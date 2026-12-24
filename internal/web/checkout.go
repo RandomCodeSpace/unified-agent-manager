@@ -48,7 +48,7 @@ func (m *Manager) locateCheckouts(sessions []*webSession) {
 	for _, s := range sessions {
 		loc := m.locateCheckout(m.ctx, s.workdir)
 		m.mu.Lock()
-		s.checkout = loc
+		s.folder.checkout = loc
 		m.mu.Unlock()
 	}
 }

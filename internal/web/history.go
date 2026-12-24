@@ -23,9 +23,35 @@ var (
 // sharedEditsTimeout bounds all record reads of one loadSharedEdits.
 var sharedEditsTimeout = 20 * time.Second
 
+// threadHistory is how far uam read the conversation's record into the
+// Thread's items and subagents.
+type threadHistory struct {
+	// state is HistoryLoaded once items and subagents hold the
+	// conversation's record, HistoryLoading while it is read, and
+	// HistoryUnavailable, with reason, when it could not be; "" until a
+	// viewer asks. logged is the failure last warned about: the same one
+	// again, as every look at a gone conversation, is a debug line.
+	state, reason string
+	logged        string
+	// recordOnly marks a record read without opening the conversation: only
+	// such a record is dropped when idle.
+	recordOnly   bool
+	recordFailed bool // the latest live record read failed
+	// archiveGone is set once the record cannot page back from the oldest
+	// retained items.
+	archiveGone bool
+	cancel      context.CancelFunc
+	done        <-chan struct{}
+	gen         uint64
+	bytes       int
+	// usedAt is when a viewer last asked for it, and failedAt when a read
+	// last failed.
+	usedAt, failedAt time.Time
+}
+
 // historyState is s's reported transcript state. Nothing asked for it yet
 // means its conversation is opening, and the open reads the record.
-func (s *webSession) historyState() string { return cmp.Or(s.history, HistoryLoading) }
+func (s *webSession) historyState() string { return cmp.Or(s.history.state, HistoryLoading) }
 
 // viewHistoryLocked records that a viewer asked for s's transcript and, when
 // the conversation is neither open nor opening and the transcript is not in
@@ -34,10 +60,10 @@ func (s *webSession) historyState() string { return cmp.Or(s.history, HistoryLoa
 // read is tried again once historyRetry passed.
 func (m *Manager) viewHistoryLocked(s *webSession) {
 	now := m.now()
-	s.historyUsed = now
+	s.history.usedAt = now
 	switch {
-	case m.closed, s.removed, s.conv != nil, s.opening != nil, s.history == HistoryLoaded, s.history == HistoryLoading,
-		s.history == HistoryUnavailable && now.Sub(s.historyFailed) < historyRetry:
+	case m.closed, s.removed, s.conv != nil, s.opening != nil, s.history.state == HistoryLoaded, s.history.state == HistoryLoading,
+		s.history.state == HistoryUnavailable && now.Sub(s.history.failedAt) < historyRetry:
 		return
 	}
 	prov := m.providers[s.provider]
@@ -53,13 +79,13 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		m.historyUnavailableLocked(s, "this thread has no provider conversation")
 		return
 	}
-	s.history, s.historyReason = HistoryLoading, ""
+	s.history.state, s.history.reason = HistoryLoading, ""
 	convID, workdir := s.convID, s.workdir
 	ctx, cancel := context.WithCancel(m.ctx)
-	s.historyCancel = cancel
-	s.historyDone = ctx.Done()
-	s.historyGen++
-	gen := s.historyGen
+	s.history.cancel = cancel
+	s.history.done = ctx.Done()
+	s.history.gen++
+	gen := s.history.gen
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("history read", &m.mu)
@@ -69,7 +95,7 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		var notes []itemNote
 		if err == nil {
 			m.mu.Lock()
-			current := !s.removed && s.historyGen == gen && s.history == HistoryLoading
+			current := !s.removed && s.history.gen == gen && s.history.state == HistoryLoading
 			m.mu.Unlock()
 			if current {
 				for i := range h.Items {
@@ -83,7 +109,7 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		// An open that finished meanwhile installed its own record.
-		if s.removed || s.historyGen != gen || s.history != HistoryLoading {
+		if s.removed || s.history.gen != gen || s.history.state != HistoryLoading {
 			return
 		}
 		if errors.Is(err, agentapi.ErrConversationNotFound) && s.unusedLocked() {
@@ -91,10 +117,10 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		}
 		if err != nil {
 			reason := historyFailure(err, convID)
-			if reason == s.historyLogged {
+			if reason == s.history.logged {
 				log.Debug("read web task transcript failed", "thread", s.id, "error", err)
 			} else {
-				s.historyLogged = reason
+				s.history.logged = reason
 				log.Warn("read web task transcript failed", "thread", s.id, "error", err)
 			}
 			m.historyUnavailableLocked(s, reason)
@@ -144,9 +170,9 @@ func (m *Manager) readSlot(ctx context.Context) (func(), error) {
 // record's, read outside mu (notesOf).
 func (m *Manager) installHistoryLocked(s *webSession, h agentapi.History, notes []itemNote) {
 	before := m.summaryLocked(s)
-	s.historyRecordFailed = false
-	if len(s.items) == 0 {
-		s.truncated = false
+	s.history.recordFailed = false
+	if len(s.items.all) == 0 {
+		s.items.truncated = false
 	}
 	m.noteHistoryLocked(s, h, notes, true)
 	for i := range h.Subagents {
@@ -160,19 +186,19 @@ func (m *Manager) installHistoryLocked(s *webSession, h agentapi.History, notes 
 	}
 	// A subagent's transcript is read from the record when it is opened.
 	var tails map[string]subagentTail
-	s.archiveGone = false
+	s.history.archiveGone = false
 	if m.pagerLocked(s) != nil {
 		h.Items, tails = archiveSubagentItems(h.Items)
 	}
 	m.archive.forget(s.id)
 	m.applyHistoryLocked(s, h, false)
 	if tails != nil {
-		s.subagentsArchived, s.subagentTails = true, tails
+		s.subagents.archived, s.subagents.tails = true, tails
 	}
 	if h.Truncated {
-		s.truncated = true
+		s.items.truncated = true
 	}
-	s.history, s.historyReason, s.historyRead = HistoryLoaded, "", true
+	s.history.state, s.history.reason, s.history.recordOnly = HistoryLoaded, "", true
 	m.rereadRewindLocked(s)
 	m.publishHistoryLocked(s)
 	if m.sessions[s.id] == s {
@@ -184,7 +210,7 @@ func (m *Manager) installHistoryLocked(s *webSession, h agentapi.History, notes 
 // historyUnavailableLocked records why s's transcript could not be read and
 // tells viewers.
 func (m *Manager) historyUnavailableLocked(s *webSession, reason string) {
-	s.history, s.historyReason, s.historyFailed = HistoryUnavailable, reason, m.now()
+	s.history.state, s.history.reason, s.history.failedAt = HistoryUnavailable, reason, m.now()
 	m.publishHistoryLocked(s)
 }
 
@@ -193,17 +219,17 @@ func (m *Manager) historyUnavailableLocked(s *webSession, reason string) {
 // record already in memory still counts. The items are live from now on and
 // are no longer dropped when idle.
 func (m *Manager) openedHistoryLocked(s *webSession, withHistory bool, err error) {
-	s.historyRecordFailed = withHistory && err != nil
+	s.history.recordFailed = withHistory && err != nil
 	switch {
 	case withHistory && err == nil:
-		s.history, s.historyReason = HistoryLoaded, ""
-	case s.history == HistoryLoaded:
+		s.history.state, s.history.reason = HistoryLoaded, ""
+	case s.history.state == HistoryLoaded:
 	case withHistory:
-		s.history, s.historyReason = HistoryUnavailable, "could not read the recorded transcript: "+shortError(err)
+		s.history.state, s.history.reason = HistoryUnavailable, "could not read the recorded transcript: "+shortError(err)
 	default:
-		s.history, s.historyReason = HistoryUnavailable, "this provider does not report the recorded transcript"
+		s.history.state, s.history.reason = HistoryUnavailable, "this provider does not report the recorded transcript"
 	}
-	s.historyRead = false
+	s.history.recordOnly = false
 	m.publishHistoryLocked(s)
 }
 
@@ -212,14 +238,14 @@ func (m *Manager) openedHistoryLocked(s *webSession, withHistory bool, err error
 func (m *Manager) publishHistoryLocked(s *webSession) {
 	m.boundHistoryLocked(s)
 	m.broadcastFilteredLocked("history", s.id, func(sub *Subscriber) bool { return legacySubscriber(sub) && !sub.recentHistory }, func(seq uint64) any {
-		return historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.historyReason,
-			Truncated: s.truncated, Items: s.agentItems(""), Subagents: s.subagentList()}
+		return historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.history.reason,
+			Truncated: s.items.truncated, Items: s.agentItems(""), Subagents: s.subagentList()}
 	})
 	m.broadcastFilteredLocked("history", s.id, func(sub *Subscriber) bool { return legacySubscriber(sub) && sub.recentHistory }, func(seq uint64) any {
 		items := s.agentItems("")
 		page := historyPage(items, len(items))
-		return historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.historyReason,
-			Truncated: s.truncated, Items: page.Items, Subagents: s.subagentList(), Before: &page.Before}
+		return historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.history.reason,
+			Truncated: s.items.truncated, Items: page.Items, Subagents: s.subagentList(), Before: &page.Before}
 	})
 	m.broadcastFilteredLocked("history", s.id, compactMain, func(seq uint64) any {
 		v := m.viewLocked(s, "", nil)
@@ -232,7 +258,7 @@ func (m *Manager) publishHistoryLocked(s *webSession) {
 			Subagents       []compactSubagent `json:"subagents"`
 			SubagentsBefore string            `json:"subagents_before,omitempty"`
 			Outline         []outlineItem     `json:"outline,omitempty"`
-		}{historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.historyReason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items)}
+		}{historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.history.reason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items)}
 	})
 	m.broadcastFilteredLocked("detail_reset", s.id, func(sub *Subscriber) bool { return sub.detail }, func(seq uint64) any { return detailBarrier{seq, m.epoch, s.id} })
 }
@@ -249,7 +275,7 @@ func (m *Manager) evictHistories() {
 	}
 	cutoff := m.now().Add(-historyIdle)
 	for _, s := range m.sessions {
-		if !s.historyRead || s.conv != nil || s.opening != nil || watched[s.id] || s.historyUsed.After(cutoff) {
+		if !s.history.recordOnly || s.conv != nil || s.opening != nil || watched[s.id] || s.history.usedAt.After(cutoff) {
 			continue
 		}
 		m.dropHistoryLocked(s)
@@ -270,79 +296,79 @@ func (size *historySize) Write(p []byte) (int, error) {
 func (m *Manager) boundHistoryLocked(s *webSession) {
 	var size historySize
 	enc := json.NewEncoder(&size)
-	bytesKept, subStart := 0, len(s.subagents)
+	bytesKept, subStart := 0, len(s.subagents.all)
 	for subStart > 0 {
-		if err := enc.Encode(s.subagents[subStart-1]); err != nil || int(size) > maxHistoryBytes/4 {
+		if err := enc.Encode(s.subagents.all[subStart-1]); err != nil || int(size) > maxHistoryBytes/4 {
 			break
 		}
 		bytesKept = int(size)
 		subStart--
 	}
 	if subStart > 0 {
-		s.subagents = append([]*agentapi.Subagent(nil), s.subagents[subStart:]...)
-		s.subIdx = make(map[string]*agentapi.Subagent, len(s.subagents))
-		for _, sa := range s.subagents {
-			s.subIdx[sa.ID] = sa
+		s.subagents.all = append([]*agentapi.Subagent(nil), s.subagents.all[subStart:]...)
+		s.subagents.index = make(map[string]*agentapi.Subagent, len(s.subagents.all))
+		for _, sa := range s.subagents.all {
+			s.subagents.index[sa.ID] = sa
 		}
-		s.subagentHead, s.subagentsOlder = max(0, s.subagentHead-subStart), true
-		s.truncated = true
+		s.subagents.head, s.subagents.older = max(0, s.subagents.head-subStart), true
+		s.items.truncated = true
 	}
 	size = historySize(bytesKept) // exclude any subagent that did not fit
-	start := len(s.items)
+	start := len(s.items.all)
 	for start > 0 {
-		if err := enc.Encode(&s.items[start-1]); err != nil || int(size) > maxHistoryBytes {
+		if err := enc.Encode(&s.items.all[start-1]); err != nil || int(size) > maxHistoryBytes {
 			break
 		}
 		bytesKept = int(size)
 		start--
 	}
-	s.historyBytes = bytesKept
+	s.history.bytes = bytesKept
 	if start == 0 {
 		return
 	}
-	s.items = append([]agentapi.Item(nil), s.items[start:]...)
-	s.itemBytes = 0
-	for _, it := range s.items {
-		s.itemBytes += itemSize(it)
+	s.items.all = append([]agentapi.Item(nil), s.items.all[start:]...)
+	s.items.bytes = 0
+	for _, it := range s.items.all {
+		s.items.bytes += itemSize(it)
 	}
 	s.rebuildIndex()
-	s.truncated = true
+	s.items.truncated = true
 }
 
 func (m *Manager) cancelHistoryLocked(s *webSession) {
-	if s.historyCancel != nil {
-		s.historyCancel()
-		s.historyCancel = nil
-		s.historyGen++
-		if s.history == HistoryLoading {
-			s.history = ""
+	if s.history.cancel != nil {
+		s.history.cancel()
+		s.history.cancel = nil
+		s.history.gen++
+		if s.history.state == HistoryLoading {
+			s.history.state = ""
 		}
 	}
 }
 
 func (m *Manager) dropHistoryLocked(s *webSession) {
 	s.stopPreviews()
-	s.itemsGen++
-	s.itemSeq = nil
-	s.textBuffers = nil
-	s.items, s.itemIdx, s.itemBytes, s.truncated = nil, map[string]int{}, 0, false
+	s.items.gen++
+	s.items.seq = nil
+	s.items.text = nil
+	s.items.all, s.items.index, s.items.bytes, s.items.truncated = nil, map[string]int{}, 0, false
 	closed := s.conv == nil && (s.stage != StageActive || s.base == StateClosed)
 	if !closed {
-		s.activity = nil
+		s.turn.evidence = nil
 	}
-	s.archiveGone, s.subagentsArchived, s.subagentTails = false, false, nil
+	s.history.archiveGone, s.subagents.archived, s.subagents.tails = false, false, nil
 	m.archive.forget(s.id)
-	s.subagents, s.subIdx, s.subagentsOlder, s.subagentHead = nil, map[string]*agentapi.Subagent{}, false, 0
-	s.history, s.historyReason, s.historyRead, s.historyBytes = "", "", false, 0
+	s.subagents.all, s.subagents.index, s.subagents.older, s.subagents.head = nil, map[string]*agentapi.Subagent{}, false, 0
+	s.history.state, s.history.reason, s.history.recordOnly, s.history.bytes = "", "", false, 0
 	// Closed Tasks still have a recorded transcript after any cache eviction.
-	s.truncated = closed && m.pagerLocked(s) != nil
+	s.items.truncated = closed && m.pagerLocked(s) != nil
 }
 
 // releaseClosedHistoryLocked frees a live transcript once its conversation
 // has closed and its last viewer left. Recorded histories retain their
 // existing cache lifetime after a subsequent view reloads them.
 func (m *Manager) releaseClosedHistoryLocked(s *webSession) {
-	if s.conv != nil || s.opening != nil || s.history != HistoryLoaded || s.historyRecordFailed ||
+	if s.conv != nil || s.opening != nil || s.history.state != HistoryLoaded || s.history.recordFailed ||
 		(s.stage == StageActive && s.base != StateClosed) || m.pagerLocked(s) == nil {
 		return
 	}
@@ -354,7 +380,7 @@ func (m *Manager) releaseClosedHistoryLocked(s *webSession) {
 			return
 		}
 	}
-	for _, item := range s.items {
+	for _, item := range s.items.all {
 		if item.SteerStatus != "" {
 			return // The provider has not recorded this local receipt yet.
 		}
@@ -368,13 +394,13 @@ func (m *Manager) releaseClosedHistoryLocked(s *webSession) {
 // read their requested windows directly from the record.
 func (m *Manager) waitReleasedHistory(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
-	if s.conv != nil || s.opening != nil || len(s.items) != 0 ||
-		(s.stage == StageActive && s.base != StateClosed) || s.historyRead || s.history == HistoryLoaded {
+	if s.conv != nil || s.opening != nil || len(s.items.all) != 0 ||
+		(s.stage == StageActive && s.base != StateClosed) || s.history.recordOnly || s.history.state == HistoryLoaded {
 		m.mu.Unlock()
 		return nil
 	}
 	m.viewHistoryLocked(s)
-	done, gen := s.historyDone, s.historyGen
+	done, gen := s.history.done, s.history.gen
 	m.mu.Unlock()
 	if done != nil {
 		select {
@@ -388,12 +414,12 @@ func (m *Manager) waitReleasedHistory(ctx context.Context, s *webSession) error 
 	switch {
 	case s.removed:
 		return newError(http.StatusNotFound, msgSessionNotFound)
-	case s.historyGen != gen:
+	case s.history.gen != gen:
 		return newError(http.StatusConflict, msgHistoryChanged)
-	case s.history == HistoryLoaded:
+	case s.history.state == HistoryLoaded:
 		return nil
-	case s.history == HistoryUnavailable:
-		return newError(http.StatusServiceUnavailable, "%s", s.historyReason)
+	case s.history.state == HistoryUnavailable:
+		return newError(http.StatusServiceUnavailable, "%s", s.history.reason)
 	default:
 		return newError(http.StatusConflict, msgHistoryChanged)
 	}
@@ -403,14 +429,14 @@ func (m *Manager) waitReleasedHistory(ctx context.Context, s *webSession) error 
 // conversations are live state and are governed by their own existing limit.
 func (m *Manager) enforceHistoryBudgetLocked(current *webSession) {
 	for {
-		total := current.historyBytes
+		total := current.history.bytes
 		var oldest *webSession
 		for _, s := range m.sessions {
-			if s == current || !s.historyRead || s.conv != nil || s.opening != nil {
+			if s == current || !s.history.recordOnly || s.conv != nil || s.opening != nil {
 				continue
 			}
-			total += s.historyBytes
-			if oldest == nil || s.historyUsed.Before(oldest.historyUsed) {
+			total += s.history.bytes
+			if oldest == nil || s.history.usedAt.Before(oldest.history.usedAt) {
 				oldest = s
 			}
 		}

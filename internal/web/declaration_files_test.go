@@ -144,7 +144,7 @@ func TestDeclarationMetadataSurvivesCompactAndNewestCardCap(t *testing.T) {
 	s := m.sessions[sum.ID]
 	m.applyHistoryLocked(s, agentapi.History{Items: items}, false)
 	count := 0
-	for i, item := range s.items {
+	for i, item := range s.items.all {
 		if item.Tool.Declaration != nil {
 			count++
 		} else if i >= 2 {
@@ -156,7 +156,7 @@ func TestDeclarationMetadataSurvivesCompactAndNewestCardCap(t *testing.T) {
 	}
 	m.upsertItemLocked(s, makeItem(130), false)
 	count = 0
-	for _, item := range s.items {
+	for _, item := range s.items.all {
 		if item.Tool.Declaration != nil {
 			count++
 		}

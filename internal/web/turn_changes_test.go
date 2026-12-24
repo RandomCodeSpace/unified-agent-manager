@@ -48,7 +48,7 @@ func ownTurnChangeReader(m *Manager, id string, c *agenttest.Conversation, read 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	s.nativeChanges = true
+	s.files.native = true
 	s.conv = &turnChangeConversation{Conversation: c, read: read}
 	// The native rows name files in /work: the Thread's folder for them.
 	s.workdir, s.realWorkdir = "/work", ""
@@ -138,7 +138,7 @@ func TestTurnChangesTwoTurnsStayImmutableThroughCloseAndReload(t *testing.T) {
 	}
 	loaded := sessionFromRecord(cfg.Sessions[store.Key(p.Name(), sum.ID)])
 	persisted[0].Changes.Additions = 999
-	if loaded.turnTimings[0].Changes.Additions != 2 {
+	if loaded.turn.timings[0].Changes.Additions != 2 {
 		t.Fatal("loaded pointer aliases config")
 	}
 	if err := m.Shutdown(context.Background()); err != nil {
@@ -169,7 +169,11 @@ func TestTurnChangesInFlightRejectsLaterActivityAndGeneration(t *testing.T) {
 		}},
 		{"working", func(_ *Manager, _ *webSession, c *agenttest.Conversation) { c.EmitTurn(agentapi.TurnWorking, "") }},
 		{"conversation generation", func(m *Manager, s *webSession, _ *agenttest.Conversation) { m.mu.Lock(); s.gen++; m.mu.Unlock() }},
-		{"history generation", func(m *Manager, s *webSession, _ *agenttest.Conversation) { m.mu.Lock(); s.historyGen++; m.mu.Unlock() }},
+		{"history generation", func(m *Manager, s *webSession, _ *agenttest.Conversation) {
+			m.mu.Lock()
+			s.history.gen++
+			m.mu.Unlock()
+		}},
 		{"close", func(m *Manager, s *webSession, _ *agenttest.Conversation) { _, _ = m.Close(s.id) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -199,7 +203,7 @@ func TestTurnChangesInFlightRejectsLaterActivityAndGeneration(t *testing.T) {
 			tc.invalidate(m, s, c)
 			finishTurnChangeCapture(t, m, func() { close(release) })
 			m.mu.Lock()
-			got := s.turnTimings[0].Changes
+			got := s.turn.timings[0].Changes
 			m.mu.Unlock()
 			if got == nil || got.Status != "unknown" {
 				t.Fatalf("stale native facts=%+v", got)
@@ -232,7 +236,7 @@ func TestTurnChangesInFlightRejectsBlockedNextSendBeforeSDKEvents(t *testing.T) 
 	}
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	seq, revision, gen, history := s.turnSeq, s.nativeDiffRevision, s.gen, s.historyGen
+	seq, revision, gen, history := s.turn.seq, s.files.nativeRevision, s.gen, s.history.gen
 	m.mu.Unlock()
 	sendEntered, sendRelease := make(chan struct{}), make(chan struct{})
 	c.SetSendHook(func(ctx context.Context, _ string) error {
@@ -267,14 +271,14 @@ func TestTurnChangesInFlightRejectsBlockedNextSendBeforeSDKEvents(t *testing.T) 
 		t.Fatal("next Send did not start")
 	}
 	m.mu.Lock()
-	if s.turnSeq == seq || s.base != StateWorking || s.activeTiming != -1 || s.nativeDiffRevision != revision || s.gen != gen || s.historyGen != history || len(s.turnTimings) != 1 || s.turnTimings[0].UserItemID != "owner" {
+	if s.turn.seq == seq || s.base != StateWorking || s.turn.activeTiming != -1 || s.files.nativeRevision != revision || s.gen != gen || s.history.gen != history || len(s.turn.timings) != 1 || s.turn.timings[0].UserItemID != "owner" {
 		m.mu.Unlock()
 		t.Fatal("fixture did not preserve the pre-SDK-event submission gap")
 	}
 	m.mu.Unlock()
 	finishTurnChangeCapture(t, m, func() { close(release) })
 	m.mu.Lock()
-	got := *s.turnTimings[0].Changes
+	got := *s.turn.timings[0].Changes
 	m.mu.Unlock()
 	if got.Status != "unknown" {
 		t.Fatalf("old native capture published during next Send: %+v", got)
@@ -605,7 +609,7 @@ func TestTurnEvidenceFilesCountTheTurnsOwnChange(t *testing.T) {
 	waitUntil(t, "the record written", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return len(m.sessions[sum.ID].turnChanges) == 0
+		return len(m.sessions[sum.ID].turn.unsavedChanges) == 0
 	})
 	check("on disk")
 }
@@ -630,7 +634,7 @@ func TestStoredTurnChangesLeaveOutFilesOutsideTheFolder(t *testing.T) {
 	waitUntil(t, "the record written", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return len(m.sessions[sum.ID].turnChanges) == 0
+		return len(m.sessions[sum.ID].turn.unsavedChanges) == 0
 	})
 	// What an older build kept: the scratch file in the rows and the counts.
 	old := TurnChanges{TimingID: timing.ID, EndedAt: timing.EndedAt, Counts: store.TurnChangeCounts{Status: "available", EventID: "native", Files: 2, Additions: 25, Deletions: 1}, Files: []agentapi.NativeTurnFile{own, scratch}}
@@ -640,8 +644,8 @@ func TestStoredTurnChangesLeaveOutFilesOutsideTheFolder(t *testing.T) {
 	s := m.sessions[sum.ID]
 	path := filepath.Join(m.taskUploadDir(sum.ID), turnChangesFile)
 	counts := old.Counts
-	s.turnTimings[len(s.turnTimings)-1].Changes = &counts
-	s.changesOwned = false
+	s.turn.timings[len(s.turn.timings)-1].Changes = &counts
+	s.turn.changesOwned = false
 	m.mu.Unlock()
 	noErr(t, os.WriteFile(path, append(line, '\n'), 0o600))
 

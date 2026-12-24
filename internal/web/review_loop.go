@@ -133,7 +133,7 @@ func (m *Manager) reviewThreads(ctx context.Context, settings bool) {
 		if s.removed || s.stage != StageActive || dirs[s.workdir] || s.workdir == "" {
 			continue
 		}
-		if !s.shipping() && (!settings && !s.gitLabReviewed.due(m.now()) || !m.settings.ReviewFeedback && !m.settings.MergeWhenGreen) {
+		if !s.shipping() && (!settings && !s.loops.gitLabReviewed.due(m.now()) || !m.settings.ReviewFeedback && !m.settings.MergeWhenGreen) {
 			continue
 		}
 		dirs[s.workdir] = true
@@ -144,9 +144,9 @@ func (m *Manager) reviewThreads(ctx context.Context, settings bool) {
 		// over for a Ship.
 		switch m.idleBlockedLocked(s) {
 		case "":
-			if !s.shipping() || s.resuming == nil && s.retry == nil {
-				todo = append(todo, candidate{id, s.workdir, s.shipping() && s.shipClicked})
-				s.shipClicked = false
+			if !s.shipping() || s.resume.interrupted == nil && s.retry.pending == nil {
+				todo = append(todo, candidate{id, s.workdir, s.shipping() && s.ship.readForOwner})
+				s.ship.readForOwner = false
 			}
 		case blockedUnsure:
 			m.shipUnsureLocked(s)
@@ -244,7 +244,7 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if s == nil || !m.settings.ReviewFeedback && !s.shipping() || m.idleBlockedLocked(s) != "" || s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds {
+	if s == nil || !m.settings.ReviewFeedback && !s.shipping() || m.idleBlockedLocked(s) != "" || s.loops.ci != nil && s.loops.ci.Rounds >= maxCIRounds {
 		return false
 	}
 	for i := range req.comments {
@@ -255,7 +255,7 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 	var fresh []reviewNote
 	size := 0
 	for _, c := range req.comments {
-		if s.review != nil && slices.Contains(s.review.Seen, c.id) {
+		if s.loops.review != nil && slices.Contains(s.loops.review.Seen, c.id) {
 			continue
 		}
 		n := len(reviewEntry(c))
@@ -268,13 +268,13 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 		return false
 	}
 	return m.queueRoundLocked(s, "", "review_rounds", func(int) (string, store.TurnCI, string, string) {
-		if s.review == nil {
-			s.review = &store.WebReviewLoop{}
+		if s.loops.review == nil {
+			s.loops.review = &store.WebReviewLoop{}
 		}
 		for _, c := range fresh {
-			s.review.Seen = append(s.review.Seen, c.id)
+			s.loops.review.Seen = append(s.loops.review.Seen, c.id)
 		}
-		s.review.Seen = s.review.Seen[max(0, len(s.review.Seen)-store.MaxReviewSeen):]
+		s.loops.review.Seen = s.loops.review.Seen[max(0, len(s.loops.review.Seen)-store.MaxReviewSeen):]
 		return reviewPrompt(req.ref, fresh), store.TurnCI{Ref: req.ref, URL: req.url, Branch: branch, Comments: len(fresh)}, shipFixing, shipDiscussions
 	})
 }
@@ -317,14 +317,14 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	m.mu.Lock()
 	s := m.sessions[id]
 	ships, faults := m.shipHoldsMergeLocked(repo, branch, req)
-	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || ships || s.review != nil && s.review.MergeTried == req.head {
+	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || ships || s.loops.review != nil && s.loops.review.MergeTried == req.head {
 		m.mu.Unlock()
 		return
 	}
-	if s.review == nil {
-		s.review = &store.WebReviewLoop{}
+	if s.loops.review == nil {
+		s.loops.review = &store.WebReviewLoop{}
 	}
-	s.review.MergeTried = req.head
+	s.loops.review.MergeTried = req.head
 	m.persistLocked(s)
 	m.mu.Unlock()
 	err := errFaultsOpen

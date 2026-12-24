@@ -507,12 +507,12 @@ func TestThreadIssueRecord(t *testing.T) {
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Issue"})
 	noErr(t, err)
 	issue := store.WebIssue{IID: 9, URL: "https://github.com/o/r/issues/9"}
-	setSession(ts.m, sum.ID, func(s *webSession) { s.issue = issue })
+	setSession(ts.m, sum.ID, func(s *webSession) { s.origin.issue = issue })
 	if got, _ := ts.m.Summary(sum.ID); got.Issue != issue {
 		t.Fatalf("issue = %+v", got.Issue)
 	}
 	rec := store.SessionRecord{ID: "x", Agent: "fake", Web: &store.WebState{Issue: store.WebIssue{IID: 3, URL: "javascript:x"}}}
-	if s := sessionFromRecord(rec); s.issue != (store.WebIssue{}) {
-		t.Fatalf("loaded %+v", s.issue)
+	if s := sessionFromRecord(rec); s.origin.issue != (store.WebIssue{}) {
+		t.Fatalf("loaded %+v", s.origin.issue)
 	}
 }

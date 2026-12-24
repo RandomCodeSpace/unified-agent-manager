@@ -109,7 +109,7 @@ func (m *Manager) uamBranches(ctx context.Context, repo *gitRepo) (branches []ua
 // caller holds mu.
 func (m *Manager) branchBusyLocked(name string) bool {
 	for _, s := range m.sessions {
-		if !s.removed && s.place != nil && s.place.Branch == name && (s.stage == StageActive || s.place.Existing) {
+		if !s.removed && s.folder.place != nil && s.folder.place.Branch == name && (s.stage == StageActive || s.folder.place.Existing) {
 			return true
 		}
 	}
@@ -233,8 +233,8 @@ func (m *Manager) mergedWork(ctx context.Context, repo *gitRepo, b uamBranch, de
 	m.mu.Lock()
 	busy := m.branchBusyLocked(b.name)
 	for _, s := range m.sessions {
-		if !s.removed && s.place != nil && s.place.Branch == b.name {
-			off = append(off, s.place.Worktree)
+		if !s.removed && s.folder.place != nil && s.folder.place.Branch == b.name {
+			off = append(off, s.folder.place.Worktree)
 		}
 	}
 	m.mu.Unlock()

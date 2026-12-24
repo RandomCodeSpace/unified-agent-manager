@@ -40,7 +40,7 @@ func routineCall(t *testing.T, m *Manager, conv *agenttest.Conversation, args, c
 		}
 		var card agentapi.Interaction
 		m.mu.Lock()
-		for _, ix := range m.sessions[id].interactions {
+		for _, ix := range m.sessions[id].asks.all {
 			if ix.ToolCallID == callID && ix.State == agentapi.InteractionPending {
 				card = ix.Interaction
 			}
@@ -114,7 +114,7 @@ func TestAgentManagesItsProjectsRoutinesInAllowAll(t *testing.T) {
 func TestAgentRoutineAsksInAllowAllAsALaunchDoes(t *testing.T) {
 	t.Parallel()
 	for name, set := range map[string]func(*Manager, *webSession){
-		"another Thread's turn": func(_ *Manager, s *webSession) { s.peerLed = true },
+		"another Thread's turn": func(_ *Manager, s *webSession) { s.peers.led = true },
 		"the switch is off":     func(m *Manager, _ *webSession) { m.settings.AllowAllLaunch = false },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -207,7 +207,7 @@ func TestAgentCannotRewriteARoutineAboveItsMode(t *testing.T) {
 		t.Fatalf("lowered = %+v", res)
 	}
 	// Leaving Allow all while the card waits counts too.
-	setSession(m, caller.ID, func(s *webSession) { s.mode, s.budget = store.ModeYolo, store.Budget{Credits: 5} })
+	setSession(m, caller.ID, func(s *webSession) { s.mode, s.budget.limit = store.ModeYolo, store.Budget{Credits: 5} })
 	done := make(chan agentapi.HostToolResult, 1)
 	go func() {
 		res, _ := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, CallID: "late", Arguments: json.RawMessage(`{"op":"routine","args":{"do":"create",` + nightlyRoutine + `}}`)})
@@ -258,17 +258,17 @@ func TestAgentRoutineRefusals(t *testing.T) {
 	refused(`{"do":"create","name":"n","prompt":"p","schedule":{"kind":"daily"}}`, "time must be HH:MM")
 	// Only the main agent of a Thread the owner started.
 	for what, set := range map[string]func(*webSession){
-		"a child":       func(s *webSession) { s.spawnedBy = "parent" },
-		"a routine run": func(s *webSession) { s.routineID = "r" },
-		"stopped":       func(s *webSession) { s.ownerStop = 1 },
-		"at its budget": func(s *webSession) { s.budget = store.Budget{Credits: 1, Reached: true} },
+		"a child":       func(s *webSession) { s.origin.spawnedBy = "parent" },
+		"a routine run": func(s *webSession) { s.origin.routineID = "r" },
+		"stopped":       func(s *webSession) { s.stop.ownerSeq = 1 },
+		"at its budget": func(s *webSession) { s.budget.limit = store.Budget{Credits: 1, Reached: true} },
 	} {
 		setSession(m, caller.ID, set)
 		if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, ""); !res.Failed || card != "" {
 			t.Errorf("%s = %+v, card %q", what, res, card)
 		}
 		setSession(m, caller.ID, func(s *webSession) {
-			s.spawnedBy, s.routineID, s.ownerStop, s.budget = "", "", 0, store.Budget{}
+			s.origin.spawnedBy, s.origin.routineID, s.stop.ownerSeq, s.budget.limit = "", "", 0, store.Budget{}
 		})
 	}
 	res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, AgentID: "sub", Arguments: json.RawMessage(`{"op":"routine","args":{"do":"create",` + nightlyRoutine + `}}`)})
@@ -277,7 +277,7 @@ func TestAgentRoutineRefusals(t *testing.T) {
 		t.Fatalf("a subagent = %+v", res)
 	}
 	// Runs spend outside the Thread's budget, so Allow all asks too.
-	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{Credits: 5} })
+	setSession(m, caller.ID, func(s *webSession) { s.budget.limit = store.Budget{Credits: 5} })
 	res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, "Create routine")
 	if res.Failed || !strings.Contains(card, "in Allow all") || !strings.Contains(card, "outside this thread's budget") {
 		t.Fatalf("with a budget = %+v, card %q", res, card)
@@ -285,7 +285,7 @@ func TestAgentRoutineRefusals(t *testing.T) {
 	if res, card := routineCall(t, m, conv, fmt.Sprintf(`{"do":"change","id":%q,"enabled":false}`, routineRow(t, res)["id"]), ""); res.Failed || card != "" {
 		t.Fatalf("pausing with a budget = %+v, card %q", res, card)
 	}
-	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{} })
+	setSession(m, caller.ID, func(s *webSession) { s.budget.limit = store.Budget{} })
 	for len(m.listRoutines(caller.ProjectID)) < maxAgentRoutines {
 		_, err := m.CreateRoutine(caller.ProjectID, in)
 		noErr(t, err)
@@ -349,10 +349,12 @@ func (c readCtx) Err() error {
 // budget since: the owner was not asked.
 func TestAgentRoutineWithoutACardNeedsAllowAllToTheEnd(t *testing.T) {
 	t.Parallel()
-	left := func(_ *Manager, s *webSession) { s.mode, s.leftYolo = store.ModeSafe, s.leftYolo+1 }
-	back := func(_ *Manager, s *webSession) { s.leftYolo++ }
-	budget := func(_ *Manager, s *webSession) { s.budget = store.Budget{Credits: 5} }
-	peer := func(_ *Manager, s *webSession) { s.peerLed = true }
+	left := func(_ *Manager, s *webSession) {
+		s.mode, s.modeChange.leftYolo = store.ModeSafe, s.modeChange.leftYolo+1
+	}
+	back := func(_ *Manager, s *webSession) { s.modeChange.leftYolo++ }
+	budget := func(_ *Manager, s *webSession) { s.budget.limit = store.Budget{Credits: 5} }
+	peer := func(_ *Manager, s *webSession) { s.peers.led = true }
 	off := func(m *Manager, _ *webSession) { m.settings.AllowAllLaunch = false }
 	const (
 		create = `{"do":"create",` + nightlyRoutine + `,"mode":"safe"}`

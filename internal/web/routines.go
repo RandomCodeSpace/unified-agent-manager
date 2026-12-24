@@ -352,7 +352,7 @@ func (m *Manager) loadRoutines(cfg store.Config) {
 		if run := r.LastTask; run.TaskID != "" && run.Outcome == RunRunning {
 			started := run.At
 			m.mu.Lock()
-			if s := m.sessions[run.TaskID]; s != nil && len(s.turnTimings) == 0 {
+			if s := m.sessions[run.TaskID]; s != nil && len(s.turn.timings) == 0 {
 				started = now // it still waits to start
 			}
 			m.mu.Unlock()
@@ -582,8 +582,8 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 	}
 	switch {
 	case run.began:
-	case len(s.turnTimings) > 0:
-		run.started, run.began = s.turnTimings[0].StartedAt, true
+	case len(s.turn.timings) > 0:
+		run.started, run.began = s.turn.timings[0].StartedAt, true
 	case m.waitsLocked(s):
 		run.started = now
 		return "", "", false
@@ -603,7 +603,7 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 		case StateInterrupted:
 			return m.failInterruptedLocked(s)
 		case StateFailed:
-			if s.retry == nil {
+			if s.retry.pending == nil {
 				return RunFailed, cmp.Or(s.detail, "the turn failed"), false
 			}
 			if now.Sub(run.started) < limit {
@@ -616,8 +616,8 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 				return RunTimeLimit, limitReason, false
 			}
 			reason := "the first message was not sent"
-			if s.last != nil && s.last.Error != "" {
-				reason = s.last.Error
+			if s.sends.last != nil && s.sends.last.Error != "" {
+				reason = s.sends.last.Error
 			}
 			return RunFailed, reason, false
 		}
@@ -633,7 +633,7 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 // has reached its time limit. The caller holds neither routines.mu nor mu.
 func (m *Manager) routineOverLimit(s *webSession) bool {
 	m.mu.Lock()
-	id := s.routineID
+	id := s.origin.routineID
 	m.mu.Unlock()
 	rs := &m.routines
 	rs.mu.Lock()
@@ -719,13 +719,13 @@ func addRun(r *store.WebRoutine, run store.WebRoutineRun) {
 func (s *webSession) routineBusyLocked(limited bool) bool {
 	// After the deadline, a failed provider list is no evidence of live
 	// shells. Keep waiting for work we can still observe.
-	if limited && s.backgroundTasks != nil && !s.backgroundTasks.Known {
+	if limited && s.subagents.backgroundTasks != nil && !s.subagents.backgroundTasks.Known {
 		return busy(s.state()) || s.runningSubagents() > 0 || s.asking ||
-			s.queueSending != nil || len(s.queue) > 0 && !s.queuePaused ||
-			slices.ContainsFunc(s.interactions, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) ||
-			s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
+			s.queue.sending != nil || len(s.queue.prompts) > 0 && !s.queue.paused ||
+			slices.ContainsFunc(s.asks.all, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) ||
+			s.execution.state != nil && s.execution.state.Objective != nil && s.execution.state.Objective.Status == "active"
 	}
-	if s.queuePaused && !busy(s.state()) && s.runningSubagents() == 0 && s.runningBackgroundTasks() == 0 {
+	if s.queue.paused && !busy(s.state()) && s.runningSubagents() == 0 && s.runningBackgroundTasks() == 0 {
 		return false
 	}
 	return s.runsOrWaitsLocked()
@@ -754,8 +754,8 @@ func (m *Manager) routineWorktrees(id string) int {
 	var paths []string
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if !s.removed && s.routineID == id && s.place != nil && s.place.Worktree != "" {
-			paths = append(paths, s.place.Worktree)
+		if !s.removed && s.origin.routineID == id && s.folder.place != nil && s.folder.place.Worktree != "" {
+			paths = append(paths, s.folder.place.Worktree)
 		}
 	}
 	m.mu.Unlock()
@@ -841,7 +841,7 @@ func (m *Manager) startRun(start routineStart, done func()) {
 func (m *Manager) countRoutineRun(id string) {
 	m.mu.Lock()
 	s := m.sessions[id]
-	shared := s != nil && (s.place == nil || s.place.Worktree == "") && s.budget.Credits == 0 && s.budget.QuotaPercent == 0
+	shared := s != nil && (s.folder.place == nil || s.folder.place.Worktree == "") && s.budget.limit.Credits == 0 && s.budget.limit.QuotaPercent == 0
 	m.mu.Unlock()
 	m.count("routine_runs")
 	if shared {
@@ -885,7 +885,7 @@ func (m *Manager) startAutopilotLocked(s *webSession, stopMark uint64) error {
 	}
 	if err == nil {
 		m.mu.Lock()
-		s.autopilotGen = s.gen
+		s.execution.autopilotGen = s.gen
 		m.mu.Unlock()
 	}
 	return err

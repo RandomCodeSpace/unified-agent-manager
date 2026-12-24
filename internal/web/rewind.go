@@ -435,7 +435,7 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 		gone[user] = true
 	}
 	var discarded []string
-	for _, t := range s.turnTimings {
+	for _, t := range s.turn.timings {
 		if t.UserItemID != "" && gone[t.UserItemID] && !slices.Contains(discarded, t.UserItemID) {
 			discarded = append(discarded, t.UserItemID)
 		}
@@ -555,16 +555,16 @@ func (m *Manager) pruneRewoundLocked(s *webSession, discarded []string) {
 		gone[user] = true
 	}
 	kept := map[string]bool{}
-	s.turnTimings = slices.DeleteFunc(s.turnTimings, func(t TurnTiming) bool {
+	s.turn.timings = slices.DeleteFunc(s.turn.timings, func(t TurnTiming) bool {
 		if gone[t.UserItemID] {
 			return true
 		}
 		kept[t.ID] = true
 		return false
 	})
-	s.turnTodos = slices.DeleteFunc(s.turnTodos, func(r TurnTodos) bool { return !kept[r.TimingID] })
-	s.turnChanges = slices.DeleteFunc(s.turnChanges, func(r TurnChanges) bool { return !kept[r.TimingID] })
-	s.timingRevision++
+	s.todos.unsaved = slices.DeleteFunc(s.todos.unsaved, func(r TurnTodos) bool { return !kept[r.TimingID] })
+	s.turn.unsavedChanges = slices.DeleteFunc(s.turn.unsavedChanges, func(r TurnChanges) bool { return !kept[r.TimingID] })
+	s.turn.timingRevision++
 }
 
 // resetRewoundLocked detaches the conversation and forgets everything
@@ -580,13 +580,13 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	m.cancelHistoryLocked(s)
 	m.dropHistoryLocked(s)
 	m.expireOwnLocked(s, "the conversation was rewound")
-	s.interactions, s.ixIdx, s.ask = nil, map[string]*interaction{}, nil
-	s.outcome, s.outcomeVerb, s.suggestions, s.settleVerdict, s.settleChecking = "", nil, nil, nil, 0
-	s.turnActivity, s.todoBase, s.promptTodoBase, s.turnIntent = TurnActivity{}, TodoView{}, nil, ""
-	s.edits, s.created, s.editsKnown, s.turnStart, s.activity, s.diff = nil, nil, false, time.Time{}, nil, nil
+	s.asks.all, s.asks.index, s.asks.shown = nil, map[string]*interaction{}, nil
+	s.assist.outcome, s.assist.outcomeVerb, s.assist.suggestions, s.settle.verdict, s.settle.checking = "", nil, nil, nil, 0
+	s.turn.activity, s.todos.base, s.todos.promptBase, s.turn.intent = TurnActivity{}, TodoView{}, nil, ""
+	s.files.edits, s.files.created, s.files.editsKnown, s.turn.start, s.turn.evidence, s.files.diff = nil, nil, false, time.Time{}, nil, nil
 	s.invalidateNativeDiff()
-	s.context = nil
-	s.compactionSummary, s.retitleReplies, s.retitleReply = "", 0, ""
+	s.usage.context = nil
+	s.compaction.summary, s.titles.replies, s.titles.lastReply = "", 0, ""
 	m.publishHistoryLocked(s)
 	return conv
 }
@@ -758,7 +758,7 @@ func (m *Manager) reconcileRewind(id, requestID string) (RewindReceipt, error) {
 	}
 	m.mu.Lock()
 	m.viewHistoryLocked(s)
-	done, gen := s.historyDone, s.historyGen
+	done, gen := s.history.done, s.history.gen
 	m.mu.Unlock()
 	if done != nil {
 		select {
@@ -769,10 +769,10 @@ func (m *Manager) reconcileRewind(id, requestID string) (RewindReceipt, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.removed || s.historyGen != gen || s.history != HistoryLoaded || s.rewind == nil || s.rewind.RequestID != requestID {
+	if s.removed || s.history.gen != gen || s.history.state != HistoryLoaded || s.rewind == nil || s.rewind.RequestID != requestID {
 		reason := "could not reread the conversation; try again"
-		if s.history == HistoryUnavailable && s.historyReason != "" {
-			reason = s.historyReason
+		if s.history.state == HistoryUnavailable && s.history.reason != "" {
+			reason = s.history.reason
 		}
 		return RewindReceipt{}, newError(http.StatusConflict, "%s", reason)
 	}

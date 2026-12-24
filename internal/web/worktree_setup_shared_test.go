@@ -233,7 +233,7 @@ func TestUAMsOwnPromptWaitsForAnotherThreadsSetup(t *testing.T) {
 	submitText(t, ts.m, a.ID, "from a", SubmissionQueued)
 	ts.m.mu.Lock()
 	s := ts.m.sessions[b.ID]
-	s.queue = []QueuedPrompt{{RequestID: ciRequestPrefix + "1", Text: "The pipeline failed."}}
+	s.queue.prompts = []QueuedPrompt{{RequestID: ciRequestPrefix + "1", Text: "The pipeline failed."}}
 	ts.m.mu.Unlock()
 	ts.m.drain(s)
 	if got := mustSummary(t, ts.m, b.ID); got.SetupStartedAt.IsZero() || got.Queued != 1 {
@@ -348,7 +348,7 @@ func TestPortsAreHeldAsLongAsTheWorktree(t *testing.T) {
 	waitUntil(t, "the range to be free", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[gone].place.PortBase == 0 && !m.worktrees.ports[freed]
+		return m.sessions[gone].folder.place.PortBase == 0 && !m.worktrees.ports[freed]
 	})
 
 	kept, path, held := create()

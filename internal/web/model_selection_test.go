@@ -19,7 +19,7 @@ func TestModelSelectionUsesConfirmedFactsAndPreservesUnknowns(t *testing.T) {
 	info := m.infos[prov.Name()]
 	info.Models = selectionModels()
 	m.infos[prov.Name()] = info
-	s.context = &agentapi.Context{Used: 12, Limit: 256000}
+	s.usage.context = &agentapi.Context{Used: 12, Limit: 256000}
 	m.mu.Unlock()
 	conv.Emit(agentapi.Event{Kind: agentapi.EventModelSelection, ModelSelection: &agentapi.ModelSelection{Model: "b"}})
 	d := detail(t, m, sum.ID)
@@ -69,7 +69,7 @@ func TestModelSelectionAutoReopensAndSendsWithCompatibleAuthoredOptions(t *testi
 	}
 	conv := prov.Last()
 	m.mu.Lock()
-	m.sessions[sum.ID].context = &agentapi.Context{Used: 12, Limit: 256000}
+	m.sessions[sum.ID].usage.context = &agentapi.Context{Used: 12, Limit: 256000}
 	m.mu.Unlock()
 	conv.Emit(agentapi.Event{Kind: agentapi.EventModelSelection, ModelSelection: &agentapi.ModelSelection{Model: "auto"}})
 	d := detail(t, m, sum.ID)

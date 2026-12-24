@@ -518,7 +518,7 @@ func (m *Manager) leaveSessionLocked(sub *Subscriber) {
 	// The idle close counts from when the last viewer left.
 	if s := m.sessions[sub.session]; s != nil {
 		s.activeAt = m.now()
-		if !s.historyRead {
+		if !s.history.recordOnly {
 			m.releaseClosedHistoryLocked(s)
 		}
 	}

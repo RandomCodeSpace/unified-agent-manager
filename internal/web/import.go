@@ -35,8 +35,8 @@ var (
 // must be retried against its new state.
 func (m *Manager) checkHolder(s *webSession) error {
 	m.mu.Lock()
-	prov, convID, external := m.providers[s.provider], s.convID, s.imported || s.terminalID != ""
-	key, gen, stop := s.key(), s.gen, s.stopSeq
+	prov, convID, external := m.providers[s.provider], s.convID, s.origin.imported || s.origin.terminalID != ""
+	key, gen, stop := s.key(), s.gen, s.stop.seq
 	m.mu.Unlock()
 	if !external || convID == "" {
 		return nil
@@ -45,7 +45,7 @@ func (m *Manager) checkHolder(s *webSession) error {
 	held, err := m.holders(m.ctx, prov, []string{convID})
 	s.op.Lock()
 	m.mu.Lock()
-	changed, removed, closed := s.key() != key || s.gen != gen || s.stopSeq != stop, s.removed, m.closed
+	changed, removed, closed := s.key() != key || s.gen != gen || s.stop.seq != stop, s.removed, m.closed
 	m.mu.Unlock()
 	switch {
 	case closed:
@@ -289,14 +289,14 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 	}
 	now := m.now()
 	s := newSession(id, name, "", p.Dir, convID, now)
-	s.checkout = m.locateCheckout(m.ctx, s.workdir)
+	s.folder.checkout = m.locateCheckout(m.ctx, s.workdir)
 	s.projectID, s.model, s.effort, s.contextSize, s.mode = p.ID, model, effort, size, mode
-	s.imported = true
+	s.origin.imported = true
 	s.title = cleanTitle(found.Title)
 	// The conversation is not open: viewing reads it, and a prompt opens it.
 	s.base = StateClosed
 	if term, ok := m.terminalRecord(name, convID); ok {
-		s.terminalID = term.ID
+		s.origin.terminalID = term.ID
 	}
 	for i := range h.Items {
 		if h.Items[i].Kind == agentapi.ItemTool {
@@ -307,12 +307,12 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 	m.mu.Lock()
 	m.installHistoryLocked(s, h, notes) // not listed yet: nobody is told
 	m.pinSkillsLocked(s, p.ID)
-	s.historyUsed = now
+	s.history.usedAt = now
 	m.mu.Unlock()
 	rec := store.SessionRecord{
 		ID: id, Agent: name, Mode: mode, Workdir: p.Dir, CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
 		ProviderSessionID: convID, Web: &store.WebState{Turn: StateClosed, UpdatedAt: now, ProjectID: p.ID, Model: model, Effort: effort,
-			ContextSize: size, Skills: s.skillChoice, Title: s.title, TerminalSession: s.terminalID, Imported: true},
+			ContextSize: size, Skills: s.skills.choice, Title: s.title, TerminalSession: s.origin.terminalID, Imported: true},
 	}
 	unlinked := func(cfg *store.Config) error {
 		if ctx.Err() != nil {

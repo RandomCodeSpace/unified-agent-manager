@@ -31,7 +31,7 @@ type Ask struct {
 // and publishes nothing.
 func (s *webSession) pendingAsk() *Ask {
 	var first *interaction
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.State != agentapi.InteractionPending || ix.claimed() {
 			continue
 		}
@@ -44,15 +44,15 @@ func (s *webSession) pendingAsk() *Ask {
 		}
 	}
 	if first == nil {
-		s.ask, s.askCommand = nil, ""
+		s.asks.shown, s.asks.shownCommand = nil, ""
 		return nil
 	}
-	s.askCommand = first.Command
+	s.asks.shownCommand = first.Command
 	next := askOf(first.Interaction)
-	if s.ask == nil || *s.ask != next {
-		s.ask = &next
+	if s.asks.shown == nil || *s.asks.shown != next {
+		s.asks.shown = &next
 	}
-	return s.ask
+	return s.asks.shown
 }
 
 func askOf(ix agentapi.Interaction) Ask {

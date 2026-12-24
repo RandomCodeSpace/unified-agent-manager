@@ -95,12 +95,12 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		m.mu.Unlock()
 		return SessionSummary{}, err
 	}
-	create := CreateRequest{ProjectID: s.projectID, Provider: s.provider, Model: req.Model, Effort: s.effort, ContextSize: s.contextSize, Mode: string(s.mode), Agent: s.agent, Skills: cloneSkills(s.skillChoice)}
+	create := CreateRequest{ProjectID: s.projectID, Provider: s.provider, Model: req.Model, Effort: s.effort, ContextSize: s.contextSize, Mode: string(s.mode), Agent: s.agent, Skills: cloneSkills(s.skills.choice)}
 	if req.Model != s.model {
 		create.Effort, create.ContextSize = "", "default"
 	}
-	key, gen, stop, sequence := s.forkKey(), s.gen, s.stopSeq, s.turnSeq
-	convID, external := s.convID, s.conv == nil || s.imported || s.terminalID != ""
+	key, gen, stop, sequence := s.forkKey(), s.gen, s.stop.seq, s.turn.seq
+	convID, external := s.convID, s.conv == nil || s.origin.imported || s.origin.terminalID != ""
 	sourcePlace, hint := s.clonedPlace(), firstNonEmpty(s.name, s.title)
 	// A No Project Thread's branch runs in its folder.
 	scratchDir := ""
@@ -121,7 +121,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		held, checkErr := m.holders(m.ctx, prov, []string{convID})
 		s.op.Lock()
 		m.mu.Lock()
-		changed := s.forkKey() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
+		changed := s.forkKey() != key || s.gen != gen || s.stop.seq != stop || s.turn.seq != sequence
 		allowed := m.forkAllowedLocked(s)
 		m.mu.Unlock()
 		if allowed != nil {
@@ -159,7 +159,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		return SessionSummary{}, forkReadError(err)
 	}
 	m.mu.Lock()
-	changed := s.forkKey() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
+	changed := s.forkKey() != key || s.gen != gen || s.stop.seq != stop || s.turn.seq != sequence
 	allowed := m.forkAllowedLocked(s)
 	wakes := s.forkWakes(req.UserItemID)
 	m.mu.Unlock()
@@ -355,12 +355,12 @@ func (m *Manager) registerFork(fork store.WebFork) (SessionSummary, error) {
 		return SessionSummary{}, newError(http.StatusConflict, "the branch project directory changed")
 	}
 	s := newSession(fork.ID, fork.Provider, "", cmp.Or(fork.Folder, fork.Workdir), fork.ProviderSessionID, fork.CreatedAt)
-	s.checkout = m.locateCheckout(m.ctx, s.workdir)
+	s.folder.checkout = m.locateCheckout(m.ctx, s.workdir)
 	s.projectID, s.model, s.effort, s.contextSize, s.mode, s.agent = fork.ProjectID, fork.Lineage.Model, fork.Effort, fork.ContextSize, fork.Mode, fork.Agent
-	s.skillChoice = fork.Skills
-	s.base, s.fork = StateClosed, &fork.Lineage
-	if s.place = m.loadedPlace(fork.Place); s.place != nil {
-		s.branch = s.place.Branch
+	s.skills.choice = fork.Skills
+	s.base, s.origin.fork = StateClosed, &fork.Lineage
+	if s.folder.place = m.loadedPlace(fork.Place); s.folder.place != nil {
+		s.folder.branch = s.folder.place.Branch
 	}
 	// The branch starts with its source's name or title as its title, marked
 	// as the branch so the two read apart.
@@ -371,7 +371,7 @@ func (m *Manager) registerFork(fork store.WebFork) (SessionSummary, error) {
 	}
 	m.mu.Unlock()
 	rec := store.SessionRecord{ID: s.id, Agent: s.provider, Workdir: s.workdir, Mode: s.mode, CreatedAt: s.createdAt, LastSeenAt: s.createdAt, Status: store.StatusActive, Surface: store.SurfaceWeb, ProviderSessionID: s.convID,
-		Web: &store.WebState{Turn: StateClosed, UpdatedAt: s.updatedAt, ProjectID: s.projectID, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skillChoice, Fork: s.fork, Title: s.title, Place: s.clonedPlace()}}
+		Web: &store.WebState{Turn: StateClosed, UpdatedAt: s.updatedAt, ProjectID: s.projectID, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skills.choice, Fork: s.origin.fork, Title: s.title, Place: s.clonedPlace()}}
 	check := func(cfg *store.Config) error {
 		if existing, exists := cfg.Sessions[store.Key(fork.Provider, fork.ID)]; exists {
 			if existing.ID == fork.ID && existing.ProviderSessionID == fork.ProviderSessionID && existing.Web != nil && existing.Web.Fork != nil && existing.Web.Fork.RequestID == fork.Lineage.RequestID {
@@ -638,15 +638,15 @@ func (s *Server) handleFork(w http.ResponseWriter, r *http.Request) {
 // those s inherited itself and its own, up to that message.
 func (s *webSession) forkWakes(user string) []store.ForkWake {
 	var out []store.ForkWake
-	if s.fork != nil {
-		for _, w := range s.fork.Wakes {
+	if s.origin.fork != nil {
+		for _, w := range s.origin.fork.Wakes {
 			out = append(out, w)
 			if w.UserItemID == user {
 				return out
 			}
 		}
 	}
-	for _, t := range s.turnTimings {
+	for _, t := range s.turn.timings {
 		if len(t.Woke) > 0 && t.UserItemID != "" {
 			out = append(out, store.ForkWake{UserItemID: t.UserItemID, StartedAt: t.StartedAt, Woke: slices.Clone(t.Woke)})
 		}
@@ -656,9 +656,9 @@ func (s *webSession) forkWakes(user string) []store.ForkWake {
 	}
 	// user is a message with no timing here (one s inherited): a wake prompt
 	// after it in the loaded conversation is not in the branch.
-	if at := slices.IndexFunc(s.items, func(it agentapi.Item) bool { return it.ID == user }); at >= 0 {
+	if at := slices.IndexFunc(s.items.all, func(it agentapi.Item) bool { return it.ID == user }); at >= 0 {
 		out = slices.DeleteFunc(out, func(w store.ForkWake) bool {
-			return slices.IndexFunc(s.items, func(it agentapi.Item) bool { return it.ID == w.UserItemID }) > at
+			return slices.IndexFunc(s.items.all, func(it agentapi.Item) bool { return it.ID == w.UserItemID }) > at
 		})
 	}
 	return out

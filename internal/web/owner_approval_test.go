@@ -270,7 +270,7 @@ func TestOwnerApprovalStaleGit(t *testing.T) {
 			}
 			command := f.gitCommand(t, raw, want, change)
 			if tc == "mode" {
-				setSession(f.m, f.s.id, func(s *webSession) { s.leftYolo++ })
+				setSession(f.m, f.s.id, func(s *webSession) { s.modeChange.leftYolo++ })
 			}
 			if tc == "turn" {
 				setSession(f.m, f.s.id, func(s *webSession) { s.setBase(StateCompleted, "") })
@@ -289,14 +289,14 @@ func TestOwnerApprovalAuthority(t *testing.T) {
 	noErr(t, err)
 	for _, tc := range []string{"subagent", "child", "routine", "investigation", "safe", "assisted", "unknown", "reached"} {
 		setSession(f.m, f.s.id, func(s *webSession) {
-			s.spawnedBy, s.routineID = "", ""
-			s.mode, s.modeUnknown, s.autoInvestigation = store.ModeYolo, tc == "unknown", tc == "investigation"
-			s.budget.Reached = tc == "reached"
+			s.origin.spawnedBy, s.origin.routineID = "", ""
+			s.mode, s.modeChange.unknown, s.origin.autoInvestigation = store.ModeYolo, tc == "unknown", tc == "investigation"
+			s.budget.limit.Reached = tc == "reached"
 			switch tc {
 			case "child":
-				s.spawnedBy = "parent"
+				s.origin.spawnedBy = "parent"
 			case "routine":
-				s.routineID = "routine"
+				s.origin.routineID = "routine"
 			case "safe", "assisted":
 				s.mode = store.Mode(tc)
 			}
@@ -322,7 +322,7 @@ func TestOwnerApprovalBudget(t *testing.T) {
 			_, err := f.m.SetBudget(f.s.id, 5, 60)
 			noErr(t, err)
 			before := budgetOf(f.m, f.s.id)
-			setSession(f.m, f.s.id, func(s *webSession) { s.usage = &agentapi.Usage{AIUnits: before.From + 2} })
+			setSession(f.m, f.s.id, func(s *webSession) { s.usage.total = &agentapi.Usage{AIUnits: before.From + 2} })
 			raw, summary := raiseRequest, "5 to 8 credits"
 			if tc == "quota" {
 				raw, summary = `{"action":"increase_budget","quota_percent":70,"reason":"Finish release tests"}`, "60% to 70%"

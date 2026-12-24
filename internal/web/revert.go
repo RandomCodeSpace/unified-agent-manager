@@ -105,7 +105,7 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 // record's paths are as the tools gave them).
 func (m *Manager) created(s *webSession, top, path string) bool {
 	m.mu.Lock()
-	dir, paths := s.workdir, slices.Collect(maps.Keys(s.created))
+	dir, paths := s.workdir, slices.Collect(maps.Keys(s.files.created))
 	m.mu.Unlock()
 	names := newRepoPaths(top, dir)
 	return slices.ContainsFunc(paths, func(p string) bool { return slices.Contains(names.of(p), path) })
@@ -147,7 +147,7 @@ func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string
 	var wants []want
 	m.mu.Lock()
 	for _, o := range m.sessions {
-		if o != s && !o.removed && o.stage != StageArchived && !o.editsKnown && !o.inheritedOnly() {
+		if o != s && !o.removed && o.stage != StageArchived && !o.files.editsKnown && !o.inheritedOnly() {
 			reader, _ := m.providers[o.provider].(agentapi.HistoryReader)
 			wants = append(wants, want{o, reader, o.convID, o.workdir})
 		}
@@ -170,7 +170,7 @@ func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string
 		if !w.o.removed {
 			m.noteHistoryLocked(w.o, h, notes, true)
 		}
-		known := w.o.removed || w.o.editsKnown
+		known := w.o.removed || w.o.files.editsKnown
 		m.mu.Unlock()
 		if !known {
 			return false

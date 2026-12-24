@@ -176,7 +176,7 @@ func TestTurnActivityIsPublishedNeverWrittenAndPerTurn(t *testing.T) {
 	noErr(t, m.flush())
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	revision, persisted := s.timingRevision, s.persisted
+	revision, persisted := s.turn.timingRevision, s.persisted
 	m.mu.Unlock()
 
 	at := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
@@ -201,7 +201,7 @@ func TestTurnActivityIsPublishedNeverWrittenAndPerTurn(t *testing.T) {
 	}
 	// sessions.json is written only when the durable key changes.
 	m.mu.Lock()
-	durable, timing := s.persisted == persisted && s.key() == persisted, s.timingRevision == revision
+	durable, timing := s.persisted == persisted && s.key() == persisted, s.turn.timingRevision == revision
 	m.mu.Unlock()
 	if !durable || !timing {
 		t.Fatalf("activity changed what is written: key unchanged %v, timing revision unchanged %v", durable, timing)
@@ -343,7 +343,7 @@ func TestTurnActivityTodosTouchedOnlyByTheRunningTurnAndNeverWritten(t *testing.
 	noErr(t, m.flush())
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	revision, persisted := s.timingRevision, s.persisted
+	revision, persisted := s.turn.timingRevision, s.persisted
 	m.mu.Unlock()
 	conv.Emit(todosEvent(true, plan...))
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -357,7 +357,7 @@ func TestTurnActivityTodosTouchedOnlyByTheRunningTurnAndNeverWritten(t *testing.
 	}
 	// Todo changes write nothing to sessions.json.
 	m.mu.Lock()
-	durable, timing := s.persisted == persisted && s.key() == persisted, s.timingRevision == revision
+	durable, timing := s.persisted == persisted && s.key() == persisted, s.turn.timingRevision == revision
 	m.mu.Unlock()
 	if !durable || !timing {
 		t.Fatalf("todos changed what is written: key unchanged %v, timing revision unchanged %v", durable, timing)

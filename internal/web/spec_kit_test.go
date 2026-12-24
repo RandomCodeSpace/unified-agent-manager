@@ -91,7 +91,7 @@ func TestSpecKitGoesInOrder(t *testing.T) {
 	project := addProject(t, ts.m, repo)
 	setSetup(t, ts.m, project, `echo "setup $PWD" >> "$HOME/log"`)
 	sum := newWorktreeThread(t, ts, project)
-	setSession(ts.m, sum.ID, func(s *webSession) { s.skillChoice = &[]string{"review"} })
+	setSession(ts.m, sum.ID, func(s *webSession) { s.skills.choice = &[]string{"review"} })
 	first := ts.prov.Last()
 	specKitSend(t, ts.m, sum.ID, "Export as CSV.", "all")
 	if d := mustSummary(t, ts.m, sum.ID); d.Title != "Export as CSV." {
@@ -288,7 +288,7 @@ func TestSpecKitInAWorktreeFromTheRemote(t *testing.T) {
 	writeRepoFile(t, wt, "specs/001-a/tasks.md", "- [ ] T001 a\n")
 	writeRepoFile(t, wt, ".specify/feature.json", `{"feature_directory":"specs/001-a"}`) // ignored, and no work
 	setSession(ts.m, sum.ID, func(s *webSession) {
-		s.nativePaths, s.nativePathsAt = []string{"specs/001-a/tasks.md"}, ts.m.now()
+		s.files.nativePaths, s.files.nativePathsAt = []string{"specs/001-a/tasks.md"}, ts.m.now()
 	})
 	finishTurn(conv, speckit.Message("Export as CSV.", speckit.Plan), "The tasks are written.")
 	waitIdle(t, ts.m, sum.ID)
@@ -346,7 +346,7 @@ func TestSpecFeatureWrittenByAShellCommand(t *testing.T) {
 	sum := specKitThread(t, ts, addProject(t, ts.m, dir))
 	writeRepoFile(t, dir, "specs/001-a/tasks.md", "- [ ] T001 a\n")
 	setSession(ts.m, sum.ID, func(s *webSession) {
-		s.nativePaths, s.nativePathsAt = []string{"specs/001-a/tasks.md"}, ts.m.now()
+		s.files.nativePaths, s.files.nativePathsAt = []string{"specs/001-a/tasks.md"}, ts.m.now()
 	})
 	if read, err := ts.m.SpecFeature(sum.ID); err != nil || read.Feature == nil || read.Feature.Folder != "specs/001-a" || !read.Feature.Build {
 		t.Fatalf("= %+v, %v", read.Feature, err)
@@ -401,8 +401,8 @@ func TestEditOfAWaitingSpecKitMessage(t *testing.T) {
 	sum := specKitThread(t, ts, addProject(t, ts.m, branchRepo(t)))
 	ids := []string{mustUUID(t), mustUUID(t), mustUUID(t)}
 	setSession(ts.m, sum.ID, func(s *webSession) {
-		s.queuePaused = true
-		s.queue = []QueuedPrompt{{RequestID: ids[0], Text: speckit.Constitution}, {RequestID: ids[1], Text: speckit.Message("Export.", speckit.Plan)}, {RequestID: ids[2], Text: "Export.", SpecKit: speckit.All}}
+		s.queue.paused = true
+		s.queue.prompts = []QueuedPrompt{{RequestID: ids[0], Text: speckit.Constitution}, {RequestID: ids[1], Text: speckit.Message("Export.", speckit.Plan)}, {RequestID: ids[2], Text: "Export.", SpecKit: speckit.All}}
 	})
 	if err := ts.m.EditQueued(sum.ID, ids[0], "x"); statusOf(err) != http.StatusConflict {
 		t.Errorf("the constitution = %v", err)

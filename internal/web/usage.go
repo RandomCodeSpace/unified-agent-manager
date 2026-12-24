@@ -25,6 +25,15 @@ const (
 	quotaCheck = 5 * time.Second
 )
 
+// threadUsage is what a Thread's conversation used, as the provider reports it.
+type threadUsage struct {
+	context *agentapi.Context // how full the context window is
+	total   *agentapi.Usage
+	// models is the use by brand (summaryModels); it is replaced, never
+	// changed in place.
+	models *[]agentapi.ModelUsage
+}
+
 // quotaCache is one usage provider's last good quotas and when they were
 // read; stale is set while its latest read failed.
 type quotaCache struct {
@@ -339,23 +348,23 @@ func validUsage(u *agentapi.Usage) bool {
 // applyUsageLocked records the conversation total u for s when its provider
 // has the usage capability.
 func (m *Manager) applyUsageLocked(s *webSession, u *agentapi.Usage) {
-	if m.infos[s.provider].Capabilities.Usage && validUsage(u) && (s.usage == nil || *s.usage != *u) {
+	if m.infos[s.provider].Capabilities.Usage && validUsage(u) && (s.usage.total == nil || *s.usage.total != *u) {
 		usage := *u
-		s.usage = &usage
+		s.usage.total = &usage
 		m.checkBudgetLocked(s)
 	}
 }
 
 // applyModelsLocked records the conversation's use by model for s when its
-// provider has the usage capability. It never touches s.usage: a Thread on
+// provider has the usage capability. It never touches s.usage.total: a Thread on
 // models that report no AI units keeps its usage not reported. A report
 // with no usable model keeps the last one.
 func (m *Manager) applyModelsLocked(s *webSession, models []agentapi.ModelUsage) {
 	if !m.infos[s.provider].Capabilities.Usage {
 		return
 	}
-	if used := summaryModels(models); used != nil && (s.modelsUsed == nil || !sameModels(*s.modelsUsed, used)) {
-		s.modelsUsed = &used
+	if used := summaryModels(models); used != nil && (s.usage.models == nil || !sameModels(*s.usage.models, used)) {
+		s.usage.models = &used
 	}
 }
 

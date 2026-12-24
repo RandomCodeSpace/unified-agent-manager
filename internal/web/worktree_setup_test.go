@@ -76,7 +76,7 @@ func readFile(t *testing.T, elem ...string) string {
 func placeOf(m *Manager, id string) store.WebPlace {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return *m.sessions[id].place
+	return *m.sessions[id].folder.place
 }
 
 func noticeTexts(t *testing.T, m *Manager, id string) []string {
@@ -502,7 +502,7 @@ func TestQueuedRoutineMessageKeepsItsAutopilot(t *testing.T) {
 	ts, sum, conv := setupThread(t, setupRepo(t, ""), "true")
 	ts.m.mu.Lock()
 	s := ts.m.sessions[sum.ID]
-	s.autopilotGen = s.gen // its launch turned Autopilot on
+	s.execution.autopilotGen = s.gen // its launch turned Autopilot on
 	ts.m.mu.Unlock()
 	if _, err := ts.m.submit(s, turnInput{text: "nightly", routine: true, launch: true}, mustUUID(t), ModeSend); err != nil {
 		t.Fatal(err)

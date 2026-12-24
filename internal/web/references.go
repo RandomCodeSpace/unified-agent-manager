@@ -103,20 +103,20 @@ func (m *Manager) References(ctx context.Context, id, reply string) ([]Reference
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !s.removed {
-		if _, ok := s.references[reply]; !ok && len(s.references) >= referenceCacheSize {
+		if _, ok := s.items.references[reply]; !ok && len(s.items.references) >= referenceCacheSize {
 			oldest := ""
-			for id, c := range s.references {
-				if oldest == "" || c.used < s.references[oldest].used {
+			for id, c := range s.items.references {
+				if oldest == "" || c.used < s.items.references[oldest].used {
 					oldest = id
 				}
 			}
-			delete(s.references, oldest)
+			delete(s.items.references, oldest)
 		}
-		if s.references == nil {
-			s.references = map[string]referencesCache{}
+		if s.items.references == nil {
+			s.items.references = map[string]referencesCache{}
 		}
-		s.referencesUsed++
-		s.references[reply] = referencesCache{key: key, gen: gen, used: s.referencesUsed, refs: refs}
+		s.items.referencesUsed++
+		s.items.references[reply] = referencesCache{key: key, gen: gen, used: s.items.referencesUsed, refs: refs}
 	}
 	return refs, nil
 }
@@ -129,17 +129,17 @@ func (m *Manager) cachedReferences(s *webSession, reply string) ([]Reference, []
 	if s.removed {
 		return nil, nil, referencesKey{}, 0, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	s.historyUsed = m.now()
-	c, cached := s.references[reply]
+	s.history.usedAt = m.now()
+	c, cached := s.items.references[reply]
 	hit := func() ([]Reference, []agentapi.Item, referencesKey, uint64, error) {
-		s.referencesUsed++
-		c.gen, c.used = s.itemsGen, s.referencesUsed
-		s.references[reply] = c
+		s.items.referencesUsed++
+		c.gen, c.used = s.items.gen, s.items.referencesUsed
+		s.items.references[reply] = c
 		return c.refs, nil, c.key, c.gen, nil
 	}
 	// No item changed since the key was last checked, so it still holds
 	// without walking the items.
-	if cached && c.gen == s.itemsGen {
+	if cached && c.gen == s.items.gen {
 		return hit()
 	}
 	items := s.agentItems("")
@@ -152,12 +152,12 @@ func (m *Manager) cachedReferences(s *webSession, reply string) ([]Reference, []
 	// the count and the newest sequence together notice any change.
 	key := referencesKey{items: len(items)}
 	for _, it := range items {
-		key.seq = max(key.seq, s.itemSeq[itemKey(it.AgentID, it.ID)])
+		key.seq = max(key.seq, s.items.seq[itemKey(it.AgentID, it.ID)])
 	}
 	if cached && c.key == key {
 		return hit()
 	}
-	return nil, items, key, s.itemsGen, nil
+	return nil, items, key, s.items.gen, nil
 }
 
 func (s *Server) handleReferences(w http.ResponseWriter, r *http.Request) {

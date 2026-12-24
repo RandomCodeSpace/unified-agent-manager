@@ -106,7 +106,7 @@ func (m *Manager) heldItems(id string) (items []agentapi.Item, truncated bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	return slices.Clone(s.items), s.truncated
+	return slices.Clone(s.items.all), s.items.truncated
 }
 
 func TestArchivePagingReachesTheRecordStartAcrossRestarts(t *testing.T) {

@@ -417,7 +417,7 @@ func TestReopenedThreadOpensInteractive(t *testing.T) {
 		t.Fatal("the reopened Thread's open kept autopilot")
 	}
 	restarted.mu.Lock()
-	left := restarted.sessions[sum.ID].leaveAutopilot
+	left := restarted.sessions[sum.ID].execution.leaveAutopilot
 	restarted.mu.Unlock()
 	if left {
 		t.Fatal("the open did not clear the request")
@@ -425,7 +425,7 @@ func TestReopenedThreadOpensInteractive(t *testing.T) {
 	noErr(t, restarted.Shutdown(context.Background()))
 	again := startManager(t, st, p)
 	again.mu.Lock()
-	left = again.sessions[sum.ID].leaveAutopilot
+	left = again.sessions[sum.ID].execution.leaveAutopilot
 	again.mu.Unlock()
 	if left {
 		t.Fatal("the cleared request came back after a restart")

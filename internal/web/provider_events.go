@@ -56,8 +56,8 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			it := clampItem(*ev.Item, m.now())
 			if startsTurn(it) || it.Tool != nil && (it.Tool.Status == agentapi.ToolCompleted || it.Tool.Status == agentapi.ToolFailed) {
 				s.invalidateNativeDiff()
-				if s.activeTiming < 0 {
-					s.idleToolEdits++
+				if s.turn.activeTiming < 0 {
+					s.files.idleToolEdits++
 				}
 			}
 			s.linkUploadsLocked(&it)
@@ -89,11 +89,11 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			m.upsertInteractionLocked(s, *ev.Interaction)
 		}
 	case agentapi.EventPlanPath:
-		path := s.planPath
+		path := s.plan.path
 		m.notePlanPathLocked(s, ev.PlanPath)
-		if ev.PlanVersion != 0 && ev.PlanVersion != s.planVersion || s.planPath != path {
+		if ev.PlanVersion != 0 && ev.PlanVersion != s.plan.version || s.plan.path != path {
 			if ev.PlanVersion != 0 {
-				s.planVersion = ev.PlanVersion
+				s.plan.version = ev.PlanVersion
 			}
 			m.broadcastLocked("plan_version", s.id, func(seq uint64) any {
 				return struct {
@@ -101,7 +101,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 					SessionID   string `json:"session_id"`
 					PlanVersion uint64 `json:"plan_version"`
 					PlanPath    string `json:"plan_path,omitempty"`
-				}{seq, s.id, s.planVersion, s.planPath}
+				}{seq, s.id, s.plan.version, s.plan.path}
 			})
 		}
 	case agentapi.EventSubagent:
@@ -111,9 +111,9 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 	case agentapi.EventExecution:
 		if ev.Execution != nil {
 			state := *ev.Execution
-			s.execution = &state
-			if state.Known && state.Mode != "" && state.Mode != s.executionMode {
-				s.executionMode = state.Mode
+			s.execution.state = &state
+			if state.Known && state.Mode != "" && state.Mode != s.execution.lastMode {
+				s.execution.lastMode = state.Mode
 				m.persistLocked(s)
 			}
 		}
@@ -141,13 +141,13 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			if usage.Cached < 0 || usage.Cached > usage.Prompt {
 				usage.Prompt, usage.Cached = 0, 0
 			}
-			if usage.CacheExpiresAt.IsZero() && s.context != nil {
+			if usage.CacheExpiresAt.IsZero() && s.usage.context != nil {
 				// A reopened conversation reports before its first model
 				// call: the cache its last call left still stands.
-				usage.CacheExpiresAt = s.context.CacheExpiresAt
+				usage.CacheExpiresAt = s.usage.context.CacheExpiresAt
 			}
-			if s.context == nil || *s.context != usage {
-				s.context = &usage
+			if s.usage.context == nil || *s.usage.context != usage {
+				s.usage.context = &usage
 				// Not part of persistKey: without this the report is saved only
 				// if something else dirties the session before the next flush.
 				m.dirty[s.id] = struct{}{}
@@ -170,19 +170,19 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			}
 		}
 	case agentapi.EventCompaction:
-		started := (ev.Compacting || ev.CompactingBackground) && !s.compacting && !s.compactingBackground
-		s.compacting, s.compactingBackground = ev.Compacting, ev.CompactingBackground
+		started := (ev.Compacting || ev.CompactingBackground) && !s.compaction.running && !s.compaction.background
+		s.compaction.running, s.compaction.background = ev.Compacting, ev.CompactingBackground
 		if started {
 			m.kickMemoryNotesLocked(s)
 		}
 		if ev.Compacted {
-			s.reads = nil // the agent may not have what it read
+			s.hints.reads = nil // the agent may not have what it read
 			if ev.CompactionSummary != "" {
-				s.compactionSummary = ev.CompactionSummary
+				s.compaction.summary = ev.CompactionSummary
 			}
 			m.kickMemoryPinLocked(s, ev.CompactionSummary)
 		}
-		if !s.compacting && !busy(s.state()) {
+		if !s.compaction.running && !busy(s.state()) {
 			// The drain waited for it (drain).
 			m.kickDrainLocked(s)
 		}
@@ -210,7 +210,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		}
 	case agentapi.EventTitle:
 		if title := cleanTitle(speckit.Title(ev.Title)); title != "" {
-			s.title, s.titleFallback = title, false
+			s.title, s.titles.fallback = title, false
 		}
 	case agentapi.EventExit:
 		// The conversation is gone. Report it when it ran or waited for
@@ -231,7 +231,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		if !waits {
 			m.pauseQueueLocked(s)
 		}
-		if s.wrap != nil {
+		if s.budget.wrap != nil {
 			m.finishWrapLocked(s, "", "the conversation ended")
 		}
 		if !lost {
@@ -253,21 +253,21 @@ func validModelSelectionID(value string, limit int) bool {
 }
 
 func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
-	if s.refused {
-		s.refused = false
+	if s.queue.refused {
+		s.queue.refused = false
 		defer m.startWaitingLocked()
 	}
 	s.invalidateNativeDiff()
 	if model := clipRunes(strings.TrimSpace(displaytext.Sanitize(turn.Model)), maxNameRunes); model != "" {
-		s.lastModel = model
+		s.turn.model = model
 	}
 	m.turnActivityTurnLocked(s, turn.State)
 	finalizedTiming := m.observeTurnTimingLocked(s, turn.State)
 	if turn.State != agentapi.TurnWorking {
 		m.kickDiffLocked(s) // the turn may have changed files without an edit tool
 		// An asked call whose request no longer waits was abandoned.
-		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool {
-			return !slices.ContainsFunc(s.interactions, func(ix *interaction) bool {
+		s.asks.calls = slices.DeleteFunc(s.asks.calls, func(id string) bool {
+			return !slices.ContainsFunc(s.asks.all, func(ix *interaction) bool {
 				return ix.ToolCallID == id && ix.State == agentapi.InteractionPending
 			})
 		})
@@ -275,43 +275,43 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 	m.outcomeTurnLocked(s, turn.State, turn.Completion)
 	s.settleTurn(turn.State)
 	if turn.State != agentapi.TurnWorking {
-		s.provRunning = false
-	} else if !s.provRunning || s.provGen != s.gen {
-		s.provTurn++
-		s.provRunning, s.provGen = true, s.gen
+		s.turn.provRunning = false
+	} else if !s.turn.provRunning || s.turn.provGen != s.gen {
+		s.turn.provCount++
+		s.turn.provRunning, s.turn.provGen = true, s.gen
 	}
 	switch turn.State {
 	case agentapi.TurnWorking:
-		if s.ownerStop != 0 && s.provTurn > s.stopTurn {
+		if s.stop.ownerSeq != 0 && s.turn.provCount > s.stop.turn {
 			// No owner action let this turn start: the provider started it
 			// by itself, or the Stop overtook the prompt that did.
-			m.stopUninvitedLocked(s, s.sending)
+			m.stopUninvitedLocked(s, s.sends.withProvider)
 		}
-		if s.ownerStop != 0 && s.conv == nil {
+		if s.stop.ownerSeq != 0 && s.conv == nil {
 			// Still opening: the Thread does not work without a conversation.
 			// The stop above waits for the open.
-			s.stopCode = stopOwner
+			s.stop.code = stopOwner
 			break
 		}
 		s.setBase(StateWorking, "")
 		m.cancelRetryLocked(s, false) // this turn takes its place
-		if s.shipping() && s.ship.State == shipNeedsYou {
+		if s.shipping() && s.ship.current.State == shipNeedsYou {
 			// The turn may solve it: the read after it says what is left.
 			m.setShipLocked(s, shipFixing, "")
 			m.persistLocked(s)
 		}
-		if s.wrap != nil && s.wrap.prompted {
-			s.wrap.started = true
+		if s.budget.wrap != nil && s.budget.wrap.prompted {
+			s.budget.wrap.started = true
 		}
-		if s.wrap == nil && !s.budget.Reached {
+		if s.budget.wrap == nil && !s.budget.limit.Reached {
 			// The handoff stays only until the Thread works again.
-			s.handoff = nil
+			s.budget.handoff = nil
 		}
 	case agentapi.TurnCompleted:
 		s.setBase(StateCompleted, "")
 		// A stop that lost the race to the turn's end must not explain a
 		// later one.
-		s.stopReason, s.stopBy = "", ""
+		s.stop.reason, s.stop.by = "", ""
 		// The whole turn is over, steers included: the queue may go on, unless
 		// the owner's Deny ended the turn (letsQueueGoOn).
 		if s.endingDenial() != nil {
@@ -319,7 +319,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		} else {
 			m.kickDrainLocked(s)
 		}
-		s.retries = 0
+		s.retry.count = 0
 	case agentapi.TurnCancelled:
 		code, detail := s.stopCause(turn.Reason)
 		if detail == "" && turn.Error != "" {
@@ -328,7 +328,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 			detail = clipRunes(displaytext.Sanitize(turn.Error), maxDetailRunes)
 		}
 		s.setBase(StateCancelled, detail)
-		s.stopReason, s.stopBy, s.stopCode = "", "", code
+		s.stop.reason, s.stop.by, s.stop.code = "", "", code
 		m.pauseQueueLocked(s)
 	case agentapi.TurnFailed:
 		detail := "the provider reported that the turn failed"
@@ -339,7 +339,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		if turn.Failure != nil {
 			s.failKind = agentapi.ErrorKindOf(string(turn.Failure.Kind))
 		}
-		s.stopReason, s.stopBy = "", ""
+		s.stop.reason, s.stop.by = "", ""
 		m.pauseQueueLocked(s)
 		m.kickSignedOutLocked(s, detail)
 		if turn.Failure != nil {
@@ -359,10 +359,10 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		m.kickBranchLocked(s.projectID)
 		m.kickWorktreeSizeLocked(s)
 		m.kickQuotaLocked(s.provider)
-		if s.routineID != "" {
+		if s.origin.routineID != "" {
 			m.kickRoutines() // its run ends now, not at the next tick
 		}
-		if s.titleWait != nil {
+		if s.titles.wait != nil {
 			m.titleAfterReplyLocked(s)
 		}
 		m.replyFallbackLocked(s)

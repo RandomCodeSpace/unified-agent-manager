@@ -79,7 +79,7 @@ func TestReconnectTaskMCPReloadRejectsUnsafeTasks(t *testing.T) {
 		},
 		"queue": func(m *Manager, id string, _ *agenttest.Provider, _ *agenttest.Conversation) {
 			m.mu.Lock()
-			m.sessions[id].queue = []QueuedPrompt{{RequestID: "queued", Text: "keep me"}}
+			m.sessions[id].queue.prompts = []QueuedPrompt{{RequestID: "queued", Text: "keep me"}}
 			m.mu.Unlock()
 		},
 		"subagent": func(_ *Manager, _ string, _ *agenttest.Provider, c *agenttest.Conversation) {
@@ -100,7 +100,7 @@ func TestReconnectTaskMCPReloadRejectsUnsafeTasks(t *testing.T) {
 		},
 		"held imported": func(m *Manager, id string, p *agenttest.Provider, c *agenttest.Conversation) {
 			m.mu.Lock()
-			m.sessions[id].imported = true
+			m.sessions[id].origin.imported = true
 			m.mu.Unlock()
 			p.SetInUse([]string{c.ID()}, nil)
 		},
@@ -115,7 +115,7 @@ func TestReconnectTaskMCPReloadRejectsUnsafeTasks(t *testing.T) {
 			}
 			if name == "queue" {
 				m.mu.Lock()
-				queue := m.sessions[sum.ID].queue
+				queue := m.sessions[sum.ID].queue.prompts
 				m.mu.Unlock()
 				if len(queue) != 1 || queue[0].Text != "keep me" {
 					t.Fatalf("refused reload discarded queued prompt: %+v", queue)
@@ -170,7 +170,7 @@ func TestReconnectTaskMCPReloadRechecksQuietStateAfterHolderCheck(t *testing.T) 
 	var calls atomic.Int32
 	wrapped.reload = func(context.Context) error { calls.Add(1); return nil }
 	m.mu.Lock()
-	m.sessions[sum.ID].imported = true
+	m.sessions[sum.ID].origin.imported = true
 	m.mu.Unlock()
 	prov.SetInUseHook(func(context.Context, []string) ([]string, error) {
 		conv.EmitTurn(agentapi.TurnWorking, "")

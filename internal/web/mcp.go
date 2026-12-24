@@ -179,7 +179,7 @@ func (m *Manager) ReconnectTaskMCP(id string) error {
 	if err == nil {
 		// The next open turns the built-in servers back to their saved
 		// settings, ending the Thread's own switches.
-		s.applyMCP = true
+		s.mcp.applySaved = true
 	}
 	if err == nil && s.conv != nil {
 		before := m.summaryLocked(s)

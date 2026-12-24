@@ -232,7 +232,7 @@ type Manager struct {
 	// sends nothing by itself, as a restart would send it again (openLine).
 	lineOpen bool
 	// lineUsed is set where a prompt gets its Waits mark or a Thread its
-	// startAfter, and cleared by a look at the line that finds neither.
+	// limit.startAfter, and cleared by a look at the line that finds neither.
 	// lineLooking is set during a look and lineAgain when it needs another
 	// one; lineLooks counts them, for tests.
 	lineUsed, lineLooking, lineAgain bool
@@ -585,7 +585,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		s := sessionFromRecord(rec)
 		if rec.Web != nil {
-			s.place = m.loadedPlace(rec.Web.Place)
+			s.folder.place = m.loadedPlace(rec.Web.Place)
 		}
 		if s.shipping() && !m.settings.Ship {
 			// The service ended before the switch had ended it.
@@ -604,18 +604,18 @@ func (m *Manager) Start(ctx context.Context) error {
 		var work *store.WebWork
 		if rec.Web != nil && (rec.Web.RunningWork != nil || rec.Web.SentPrompt != nil) {
 			work = loadedWork(rec.Web)
-			if s.unconfirmed != nil && work != nil {
-				s.unconfirmed.Work = work
+			if s.sends.unconfirmed != nil && work != nil {
+				s.sends.unconfirmed.Work = work
 			}
 			m.dirty[s.id] = struct{}{}
 		}
 		if cut := busy(s.base); cut || work != nil && !work.Stopped {
-			if cut || len(work.Agents) != 0 || s.retry != nil {
+			if cut || len(work.Agents) != 0 || s.retry.pending != nil {
 				// Subagents still running had not ended the turn for the
 				// creator (childEndLocked), nor had a wait for a retry.
 				interrupted = append(interrupted, s)
 			}
-			s.retry = nil
+			s.retry.pending = nil
 			if !cut {
 				prior = resumeBackground
 			}
@@ -634,16 +634,16 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.logThread(s.id, "turn cut by the end of UAM", "state", prior, "resumes", why == "", "reason", why)
 		}
 		if why == "" {
-			r := interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
+			r := interruptedTurn{s: s, state: prior, seq: s.turn.seq, work: work, sent: s.sends.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
 			resume = append(resume, r)
-			s.resuming = &r
+			s.resume.interrupted = &r
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
-		if s.place != nil {
-			m.holdPortsLocked(s.place.PortBase)
+		if s.folder.place != nil {
+			m.holdPortsLocked(s.folder.place.PortBase)
 		}
-		if s.budget.WrapUp {
+		if s.budget.limit.WrapUp {
 			// The restart ended its wrap-up: it gets the handoff of uam's facts.
 			m.finishWrapLocked(s, "", "uam restarted during the wrap-up")
 		}
@@ -663,8 +663,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	// Task marked as still having the creator's yolo: it follows the creator
 	// now, before anything runs. A record without the mark is left alone.
 	for _, s := range m.sessions {
-		if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo) {
-			s.mode, s.modeInherited = store.ModeSafe, false
+		if p := m.sessions[s.origin.spawnedBy]; s.modeChange.inherited && (p == nil || p.mode != store.ModeYolo) {
+			s.mode, s.modeChange.inherited = store.ModeSafe, false
 			m.dirty[s.id] = struct{}{}
 		}
 	}
@@ -707,14 +707,14 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.childEndLocked(s, SessionSummary{Stage: StageActive, State: StateWorking}, m.summaryLocked(s))
 	}
 	for _, s := range loaded {
-		if s.unconfirmed != nil {
+		if s.sends.unconfirmed != nil {
 			m.wg.Add(1)
-			go m.checkSent(s, s.unconfirmed)
+			go m.checkSent(s, s.sends.unconfirmed)
 		}
 		m.wakeCreatorLocked(s)
 		// Its answer may be lost with the restart, with nothing to wake it.
 		m.childEndOwedLocked(s)
-		if s.retry != nil || s.shipping() || len(s.queue) != 0 && !s.queuePaused {
+		if s.retry.pending != nil || s.shipping() || len(s.queue.prompts) != 0 && !s.queue.paused {
 			// It goes on by itself: its save shows first that the disk takes
 			// what it does next (openLine).
 			m.dirty[s.id] = struct{}{}
@@ -790,10 +790,10 @@ func (m *Manager) openLine(resume []interruptedTurn) {
 	}
 	for _, s := range m.sessions {
 		m.restoreRetryLocked(s)
-		if !s.queuePaused {
+		if !s.queue.paused {
 			m.kickDrainLocked(s)
 		}
-		if !s.shipWatch.stopped {
+		if !s.ship.watch.stopped {
 			m.askShipLocked(s)
 		}
 	}
@@ -868,8 +868,8 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	m.closed = true
 	for _, s := range m.sessions {
 		s.stopPreviews()
-		if s.secretRun != nil {
-			s.secretRun(errShuttingDown)
+		if s.asks.secretRun != nil {
+			s.asks.secretRun(errShuttingDown)
 		}
 	}
 	var convs []agentapi.Conversation
@@ -882,14 +882,14 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		st, work := s.state(), s.runningWork()
 		if cut := busy(st) && st != StateStarting; cut || work != nil {
 			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
-			for i := range s.queue {
+			for i := range s.queue.prompts {
 				// What waited behind the turn loads paused, as it does without
 				// a limit (interruptedTurn.queueOpen).
-				s.queue[i].Waits = s.queue[i].Waits && !cut
+				s.queue.prompts[i].Waits = s.queue.prompts[i].Waits && !cut
 			}
 			m.logThread(s.id, "UAM stops while the thread works", "state", st, "resumes", m.resumesLocked(s))
 			// Before the conversations close: what the CLI records after it is this stop's doing.
-			s.interruptedAt = m.now()
+			s.resume.interruptedAt = m.now()
 			m.cancelRetryLocked(s, false)
 			if failedOrInterrupted(before.State) {
 				// The end of its work is new. noteEndLocked marks the first
@@ -900,12 +900,12 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 				st = resumeBackground
 			}
 			if m.resumesLocked(s) {
-				s.resumeTurn = st
+				s.resume.state = st
 			}
 			if work != nil {
 				stopped := *work
 				stopped.Stopped = true
-				s.stoppedWork = &stopped
+				s.resume.stoppedWork = &stopped
 			}
 		}
 		if s.conv != nil {
@@ -913,8 +913,8 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			s.conv = nil
 		}
 		s.gen++
-		if s.retryTimer != nil {
-			s.retryTimer.Stop() // the wait is saved, for the next start
+		if s.retry.timer != nil {
+			s.retry.timer.Stop() // the wait is saved, for the next start
 		}
 		m.expirePendingLocked(s, "the uam web service stopped")
 		m.endSubagentsLocked(s)

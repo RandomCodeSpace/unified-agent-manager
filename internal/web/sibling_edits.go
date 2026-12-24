@@ -31,7 +31,7 @@ func (m *Manager) siblingEditsLocked(caller *webSession, path string) []siblingE
 			continue
 		}
 		var last time.Time
-		for p, at := range s.edits {
+		for p, at := range s.files.edits {
 			if other := editPath(s.workdir, p); (other == path || sameRepositoryFile(caller, path, s, other)) && at.After(last) {
 				last = at
 			}
@@ -53,7 +53,7 @@ func (m *Manager) siblingEditsLocked(caller *webSession, path string) []siblingE
 // repository-relative path in two checkouts of the same repository, as two
 // worktrees can. This is advisory overlap, never file ownership.
 func sameRepositoryFile(a *webSession, ap string, b *webSession, bp string) bool {
-	if a.checkout.Common == "" || a.checkout.Common != b.checkout.Common {
+	if a.folder.checkout.Common == "" || a.folder.checkout.Common != b.folder.checkout.Common {
 		return false
 	}
 	ar, aok := repositoryEditPath(a, ap)
@@ -69,6 +69,6 @@ func repositoryEditPath(s *webSession, path string) (string, bool) {
 			path = filepath.Join(s.realWorkdir, rel)
 		}
 	}
-	rel, err := filepath.Rel(s.checkout.Root, path)
+	rel, err := filepath.Rel(s.folder.checkout.Root, path)
 	return rel, err == nil && filepath.IsLocal(rel)
 }

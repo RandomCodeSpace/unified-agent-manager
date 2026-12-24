@@ -88,10 +88,10 @@ func TestTranscriptRetentionReachesSubscribers(t *testing.T) {
 			m.mu.Lock()
 			s := m.sessions[sum.ID]
 			want := map[string]agentapi.Item{}
-			for _, it := range s.items {
+			for _, it := range s.items.all {
 				want[itemKey(it.AgentID, it.ID)] = it
 			}
-			truncated := s.truncated
+			truncated := s.items.truncated
 			m.mu.Unlock()
 			if !truncated || trims == 0 || len(retained) != len(want) {
 				t.Fatalf("browser retained %d, server %d, trims %d, truncated %v", len(retained), len(want), trims, truncated)

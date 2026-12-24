@@ -12,6 +12,34 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
+// threadStop is who stopped a Thread's turn, and what the stop holds back.
+type threadStop struct {
+	// seq counts the stops, so an action can tell a newer one.
+	seq uint64
+	// reason is what asked to stop the turn when not the owner: the
+	// cancelled state's detail.
+	reason string
+	// by is the stop reason of uam's stop request (stopOwner,
+	// stopTimeLimit); "" when none.
+	by string
+	// code is why the last turn was cancelled (SessionSummary.StopReason),
+	// until the next turn starts.
+	code string
+	// ownerSeq is the seq of the owner's Stop that still holds the Thread, 0
+	// when none does: until an owner action lifts it (a message, a command
+	// that prompts, an approved request, Resume) no turn may start. An
+	// action taken before a newer Stop compares its own seq against it and
+	// is not sent. Saved (store.WebState.OwnerStop). lifts counts the owner
+	// actions that lifted it or found none.
+	ownerSeq, lifts uint64
+	// turn is the last of the provider's turns (threadTurn.provCount) the
+	// owner's Stop covers: a later one, while ownerSeq holds, started
+	// without the owner.
+	turn uint64
+	// cancelOpen ends the open under way, with the reason.
+	cancelOpen context.CancelCauseFunc
+}
+
 // cancelledLocked remembers that reqID left the queue unsent, so a repeated
 // request reports that instead of queueing it again. It is not a submission:
 // last_submission stays as it was.
@@ -23,8 +51,8 @@ func (m *Manager) cancelledLocked(s *webSession, reqID string) {
 	} else if strings.HasPrefix(reqID, wakeRequestPrefix) {
 		// Keep the notes for the owner's next turn, without recreating
 		// the wake the owner removed when the service starts again.
-		for i := range s.childNotes {
-			s.childNotes[i].Wake = false
+		for i := range s.family.childNotes {
+			s.family.childNotes[i].Wake = false
 		}
 	}
 }
@@ -66,7 +94,7 @@ func (m *Manager) cancelBecause(id, by, reason string) (_ SessionSummary, err er
 	stoppedRetry := false
 	if by == stopOwner {
 		tree = m.ownerStopTreeLocked(root)
-		if root.retry != nil {
+		if root.retry.pending != nil {
 			before := m.summaryLocked(root)
 			m.cancelRetryLocked(root, false)
 			m.endPeerTurnLocked(root, peerStopped, whyOwnerStopped)
@@ -95,8 +123,8 @@ type stopBranch struct {
 func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
 	children := make(map[string][]*webSession)
 	for _, s := range m.sessions {
-		if s.spawnedBy != "" {
-			children[s.spawnedBy] = append(children[s.spawnedBy], s)
+		if s.origin.spawnedBy != "" {
+			children[s.origin.spawnedBy] = append(children[s.origin.spawnedBy], s)
 		}
 	}
 	// A spawn can still be opening its provider, before it has a session.
@@ -124,8 +152,8 @@ func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
 		if s != root && s.stage == StageActive && s.state() == StateStarting {
 			branch.opening = true
 		}
-		if s == root || branch.opening || len(branch.children) > 0 || m.waitsLocked(s) || s.retry != nil || s.stage == StageActive && s.onWay() || s.stage == StageActive && s.conv != nil &&
-			(turnRunning(s.state()) || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution != nil && s.execution.Mode == "autopilot") {
+		if s == root || branch.opening || len(branch.children) > 0 || m.waitsLocked(s) || s.retry.pending != nil || s.stage == StageActive && s.onWay() || s.stage == StageActive && s.conv != nil &&
+			(turnRunning(s.state()) || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution.state != nil && s.execution.state.Mode == "autopilot") {
 			return branch
 		}
 		return nil
@@ -165,14 +193,14 @@ func (m *Manager) stopBranch(branch *stopBranch, by, reason string) (bool, error
 // from it yet: one the owner sent, the queue's head, or what continues s after
 // a restart. The caller holds mu.
 func (s *webSession) onWay() bool {
-	return !turnRunning(s.state()) && (s.starting || s.queueSending != nil || s.resuming != nil)
+	return !turnRunning(s.state()) && (s.limit.starting || s.queue.sending != nil || s.resume.interrupted != nil)
 }
 
 // stopStartLocked ends the start of the agent for s, when one is under way:
 // the open returns errStoppedFirst. The caller holds mu.
 func (s *webSession) stopStartLocked() {
-	if s.stopOpen != nil {
-		s.stopOpen(errStoppedFirst)
+	if s.stop.cancelOpen != nil {
+		s.stop.cancelOpen(errStoppedFirst)
 	}
 }
 
@@ -195,12 +223,12 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.mu.Unlock()
 		return false, newError(http.StatusConflict, "this provider does not support cancelling a turn")
 	}
-	setup := s.setup != nil
+	setup := s.folder.setup != nil
 	if setup {
 		m.stopSetupLocked(s)
 		state = s.state()
 	}
-	if w := s.wrap; w != nil && by == stopOwner && !w.done {
+	if w := s.budget.wrap; w != nil && by == stopOwner && !w.done {
 		// The owner's Stop ends the wrap-up: no prompt, uam's facts only.
 		w.stop, w.stopWhy = true, "you stopped the wrap-up"
 		if !busy(state) {
@@ -210,18 +238,18 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 			m.changedLocked(s, before)
 		}
 	}
-	foreground := conv != nil && state != StateStarting && (busy(state) || s.execution != nil && s.execution.Mode == "autopilot")
+	foreground := conv != nil && state != StateStarting && (busy(state) || s.execution.state != nil && s.execution.state.Mode == "autopilot")
 	var agents, shells []string
 	// A live owner stop leaves the turn's work to the provider's abort, which
 	// also kills the shells the agent holds attached, whichever turn started
 	// them. What the abort leaves running is stopped by a Stop between turns.
 	if conv != nil && (by != stopOwner || !turnRunning(state)) {
-		for _, sa := range s.subagents {
+		for _, sa := range s.subagents.all {
 			if sa.Status == agentapi.SubagentRunning {
 				agents = append(agents, sa.ID)
 			}
 		}
-		if t := s.backgroundTasks; t != nil {
+		if t := s.subagents.backgroundTasks; t != nil {
 			for _, task := range t.Tasks {
 				if task.Running() {
 					shells = append(shells, task.ID)
@@ -232,15 +260,15 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	// A prompt that waits for its compaction, or to start, is work to stop:
 	// the queue it waits in is paused below, and it keeps its words. So is a
 	// failed turn that uam would try again.
-	waits := len(s.queue) > 0 && s.queue[0].CompactFirst && !s.queuePaused || m.waitsLocked(s) || s.retry != nil
+	waits := len(s.queue.prompts) > 0 && s.queue.prompts[0].CompactFirst && !s.queue.paused || m.waitsLocked(s) || s.retry.pending != nil
 	onWay, opening := s.onWay(), s.opening != nil
 	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !waits && !setup && !onWay && !opening {
 		m.mu.Unlock()
 		return false, nil
 	}
 	m.logThread(s.id, "stop asked", "by", by, "state", state)
-	s.stopSeq++
-	s.stopReason, s.stopBy = reason, by
+	s.stop.seq++
+	s.stop.reason, s.stop.by = reason, by
 	if by == stopOwner {
 		m.holdStopLocked(s)
 	}
@@ -250,14 +278,14 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	m.unmarkResumeLocked(s) // no continuation goes
 	if !foreground && (!busy(state) || opening && onWay) {
 		s.setBase(StateCancelled, reason)
-		s.stopCode = by
+		s.stop.code = by
 	}
 	if !foreground {
-		s.stopReason, s.stopBy = "", ""
+		s.stop.reason, s.stop.by = "", ""
 	}
 	m.expireOwnLocked(s, "the turn was stopped")
-	if s.secretRun != nil {
-		s.secretRun(errSecretStopped)
+	if s.asks.secretRun != nil {
+		s.asks.secretRun(errSecretStopped)
 	}
 	m.pauseQueueLocked(s)
 	m.changedLocked(s, before)
@@ -281,11 +309,11 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	return true, errors.Join(failures...)
 }
 
-// holdStopLocked makes the stop just counted in s.stopSeq the owner's Stop
+// holdStopLocked makes the stop just counted in s.stop.seq the owner's Stop
 // that holds s. It covers the turns the provider reported so far. The caller
 // holds mu.
 func (m *Manager) holdStopLocked(s *webSession) {
-	s.ownerStop, s.stopTurn = s.stopSeq, s.provTurn
+	s.stop.ownerSeq, s.stop.turn = s.stop.seq, s.turn.provCount
 	m.persistLocked(s)
 }
 
@@ -296,10 +324,10 @@ type stopLift struct{ held, n uint64 }
 // what it lifted, for restoreStopLocked. Nothing uam does by itself calls
 // it. The caller holds mu.
 func (m *Manager) releaseStopLocked(s *webSession) stopLift {
-	s.stopLifts++
-	lift := stopLift{s.ownerStop, s.stopLifts}
+	s.stop.lifts++
+	lift := stopLift{s.stop.ownerSeq, s.stop.lifts}
 	if lift.held != 0 {
-		s.ownerStop = 0
+		s.stop.ownerSeq = 0
 		m.persistLocked(s)
 	}
 	return lift
@@ -309,8 +337,8 @@ func (m *Manager) releaseStopLocked(s *webSession) stopLift {
 // action did not go through. A newer Stop stands, and so does another owner
 // action's lift since. The caller holds mu.
 func (m *Manager) restoreStopLocked(s *webSession, lift stopLift) {
-	if lift.held > s.ownerStop && lift.n == s.stopLifts {
-		s.ownerStop = lift.held
+	if lift.held > s.stop.ownerSeq && lift.n == s.stop.lifts {
+		s.stop.ownerSeq = lift.held
 		m.persistLocked(s)
 	}
 }
@@ -327,7 +355,7 @@ const (
 	uninvitedEndedNote  = "Copilot started a turn by itself after you stopped this thread. It ended before UAM could stop it."
 )
 
-// stopUninvitedLocked has the provider's turn s.provTurn stopped: it started
+// stopUninvitedLocked has the provider's turn s.turn.provCount stopped: it started
 // while the owner's Stop holds s, by the provider itself (a background shell
 // or subagent it tracks ended, a schedule fired) or, with own, from a prompt
 // the Stop overtook on its way. Only that turn is stopped, on a goroutine
@@ -337,11 +365,11 @@ func (m *Manager) stopUninvitedLocked(s *webSession, own bool) {
 	if m.closed {
 		return
 	}
-	turn, noticeID := s.provTurn, fmt.Sprintf("uninvited-turn-%d", s.stopSeq+1)
-	s.stopTurn = turn
+	turn, noticeID := s.turn.provCount, fmt.Sprintf("uninvited-turn-%d", s.stop.seq+1)
+	s.stop.turn = turn
 	if !own {
-		s.stopSeq++
-		s.stopBy, s.stopReason = stopOwner, uninvitedStopDetail
+		s.stop.seq++
+		s.stop.by, s.stop.reason = stopOwner, uninvitedStopDetail
 		m.upsertItemLocked(s, agentapi.Item{ID: noticeID, Kind: agentapi.ItemNotice, Text: uninvitedStopDetail, Time: m.now()}, true)
 	}
 	m.wg.Add(1)
@@ -356,7 +384,7 @@ func (m *Manager) stopUninvitedLocked(s *webSession, own bool) {
 		defer s.op.Unlock()
 		m.mu.Lock()
 		conv := s.conv
-		ended := s.provTurn != turn || !s.provRunning
+		ended := s.turn.provCount != turn || !s.turn.provRunning
 		gone := m.closed || s.removed || conv == nil
 		if ended && !own && !gone {
 			before := m.summaryLocked(s)

@@ -322,10 +322,10 @@ func TestSuggestionPromptBoundsEachMessage(t *testing.T) {
 					wantUser = "REQUEST" + strings.Repeat(fill, 993) + "\n…\n" + strings.Repeat(fill, 993) + "REQUEST"
 					wantReply = "REPLY" + strings.Repeat(fill, 995) + "\n…\n" + strings.Repeat(fill, 995) + "REPLY"
 				}
-				s := &webSession{items: []agentapi.Item{
+				s := &webSession{items: threadItems{all: []agentapi.Item{
 					{Kind: agentapi.ItemUser, Text: user},
 					{Kind: agentapi.ItemAssistant, Text: reply},
-				}}
+				}}}
 				got := s.suggestionPrompt(1)
 				want := "<user_message>\n" + wantUser + "\n</user_message>\n<agent_reply>\n" + wantReply + "\n</agent_reply>"
 				if got != want {
@@ -408,11 +408,11 @@ func TestOutcomeLineReadsTheTurnEvidence(t *testing.T) {
 	t.Parallel()
 	type step func(e *evidenceTurn)
 	cmd := func(command string, exit int) step {
-		return func(e *evidenceTurn) { e.bash(fmt.Sprintf("c%d", len(e.s.items)), command, exit, "") }
+		return func(e *evidenceTurn) { e.bash(fmt.Sprintf("c%d", len(e.s.items.all)), command, exit, "") }
 	}
 	edit := func(tool, path, agent string) step {
 		return func(e *evidenceTurn) {
-			e.note(agentapi.Item{ID: fmt.Sprintf("e%d", len(e.s.items)), Kind: agentapi.ItemTool, AgentID: agent, Tool: &agentapi.ToolCall{Name: tool, Status: agentapi.ToolCompleted, Input: fmt.Sprintf(`{"path":%q}`, path)}})
+			e.note(agentapi.Item{ID: fmt.Sprintf("e%d", len(e.s.items.all)), Kind: agentapi.ItemTool, AgentID: agent, Tool: &agentapi.ToolCall{Name: tool, Status: agentapi.ToolCompleted, Input: fmt.Sprintf(`{"path":%q}`, path)}})
 		}
 	}
 	for _, tc := range []struct {

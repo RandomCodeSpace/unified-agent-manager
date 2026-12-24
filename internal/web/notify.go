@@ -131,7 +131,7 @@ func (m *Manager) noteEndLocked(s *webSession, before, after SessionSummary) {
 	if failedOrInterrupted(after.State) {
 		// Also without a turn, when the conversation does not open.
 		// A retry uam gave up is news too: the wait had no notice.
-		ended = !failedOrInterrupted(before.State) || s.gaveUp
+		ended = !failedOrInterrupted(before.State) || s.retry.gaveUp
 	}
 	if !ended {
 		return
@@ -169,7 +169,7 @@ func (m *Manager) MarkRead(ids []string) {
 // not in before. It runs from changedLocked with the published summary.
 func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 	kind := noticeKind(after)
-	if kind == noticeFinished && s.queueSending != nil {
+	if kind == noticeFinished && s.queue.sending != nil {
 		// The queue's head left it to be sent: its turn is starting.
 		kind = ""
 	}
@@ -181,7 +181,7 @@ func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 	if kind == "" || kind == noticeKind(before) || m.closed {
 		return
 	}
-	if kind == noticeFailed && before.Retry != nil && !s.gaveUp && !s.budget.Reached {
+	if kind == noticeFailed && before.Retry != nil && !s.retry.gaveUp && !s.budget.limit.Reached {
 		return // the owner ended the wait
 	}
 	if kind == noticeFinished && noticeKind(before) == noticeShip {
@@ -212,7 +212,7 @@ func (m *Manager) holdFinishedLocked(s *webSession) {
 			return
 		}
 		s.finishedHold = nil
-		if after := m.summaryLocked(s); !m.closed && m.sessions[s.id] == s && noticeKind(after) == noticeFinished && s.queueSending == nil {
+		if after := m.summaryLocked(s); !m.closed && m.sessions[s.id] == s && noticeKind(after) == noticeFinished && s.queue.sending == nil {
 			m.announceLocked(s, noticeFinished, after)
 		}
 	})
@@ -396,7 +396,7 @@ func (m *Manager) needsYouLocked() int {
 		switch st := s.state(); {
 		case st == StateAwaitingPermission || st == StateAwaitingAnswer || s.shipViewLocked().needsYou():
 			n++
-		case failedOrInterrupted(st) && s.unseenEnd && s.retry == nil && !m.waitsLocked(s):
+		case failedOrInterrupted(st) && s.unseenEnd && s.retry.pending == nil && !m.waitsLocked(s):
 			n++
 		}
 	}
@@ -424,7 +424,7 @@ func noticeText(s *webSession, kind string, ask *Ask) (title, body string) {
 	title = noticeName(s) + ": " + noticeLabels[kind]
 	if ask != nil && (kind == noticeQuestion || kind == noticePermission) {
 		body = ask.Title
-		if words := commandWords(s.askCommand); kind == noticePermission && words != "" {
+		if words := commandWords(s.asks.shownCommand); kind == noticePermission && words != "" {
 			body += ": " + words
 		}
 		body = clipNotice(body)

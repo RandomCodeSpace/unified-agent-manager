@@ -27,8 +27,8 @@ func TestOwnerStopRecord(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := sessionFromRecord(store.SessionRecord{ID: "t", Web: &tc.web})
-			if s.ownerStop != tc.want || s.stopSeq != tc.want {
-				t.Fatalf("owner stop = %d, stop sequence = %d, want %d", s.ownerStop, s.stopSeq, tc.want)
+			if s.stop.ownerSeq != tc.want || s.stop.seq != tc.want {
+				t.Fatalf("owner stop = %d, stop sequence = %d, want %d", s.stop.ownerSeq, s.stop.seq, tc.want)
 			}
 		})
 	}

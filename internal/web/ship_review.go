@@ -147,9 +147,9 @@ func cloneShipReview(r *store.WebShipReview) *store.WebShipReview {
 // endShipReview stops the review that runs, if one does. The last verdict
 // stays. The caller holds mu.
 func (s *webSession) endShipReview() {
-	if s.shipReviewRun != nil {
-		s.shipReviewRun.stop()
-		s.shipReviewRun = nil
+	if s.ship.reviewRun != nil {
+		s.ship.reviewRun.stop()
+		s.ship.reviewRun = nil
 	}
 }
 
@@ -165,8 +165,8 @@ func (m *Manager) endShipReviewsLocked() {
 // faultsToAccept is the commit whose faults s's Ship needs the owner for, or
 // "". Ship accepts them when it is given that commit. The caller holds mu.
 func (s *webSession) faultsToAccept() string {
-	if s.shipping() && s.ship.State == shipNeedsYou && s.ship.FaultyHead == s.ship.Head {
-		return s.ship.FaultyHead
+	if s.shipping() && s.ship.current.State == shipNeedsYou && s.ship.current.FaultyHead == s.ship.current.Head {
+		return s.ship.current.FaultyHead
 	}
 	return ""
 }
@@ -175,7 +175,7 @@ func (s *webSession) faultsToAccept() string {
 // AcceptedReview: s's Ship tells of them now, or accepted them before. The caller
 // holds mu.
 func (s *webSession) acceptsFaults(ship *store.WebShip) bool {
-	return s.shipping() && s.ship.Base == ship.Base && (ship.AcceptedReview == s.faultsToAccept() || ship.AcceptedReview == s.ship.AcceptedReview)
+	return s.shipping() && s.ship.current.Base == ship.Base && (ship.AcceptedReview == s.faultsToAccept() || ship.AcceptedReview == s.ship.current.AcceptedReview)
 }
 
 // shipReviewStep takes the review of the Ship, whose newest commit is here, one
@@ -185,16 +185,16 @@ func (s *webSession) acceptsFaults(ship *store.WebShip) bool {
 func (m *Manager) shipReviewStep(id string, ship *store.WebShip, at shipPlace, stale string, moving bool) (reviewing string, held bool) {
 	m.mu.Lock()
 	s := m.sessions[id]
-	if s == nil || m.closed || !s.shipping() || !s.ship.StartedAt.Equal(ship.StartedAt) || m.idleBlockedLocked(s) != "" || s.retry != nil || s.resuming != nil {
+	if s == nil || m.closed || !s.shipping() || !s.ship.current.StartedAt.Equal(ship.StartedAt) || m.idleBlockedLocked(s) != "" || s.retry.pending != nil || s.resume.interrupted != nil {
 		m.mu.Unlock()
 		return "", true
 	}
-	if run := s.shipReviewRun; run != nil && run.head == ship.Head && run.base == ship.Base {
+	if run := s.ship.reviewRun; run != nil && run.head == ship.Head && run.base == ship.Base {
 		m.mu.Unlock()
 		return shipReview, false
 	}
 	s.endShipReview() // of an older commit
-	r := s.shipReview
+	r := s.ship.review
 	if r == nil {
 		r = &store.WebShipReview{}
 	}
@@ -235,7 +235,7 @@ func shipFaultsRound(r *store.WebShipReview, stale string) shipRound {
 		stuck: "the review found: " + strings.Join(r.Faults, " "),
 		text:  "Another model read the changes and reports the faults below. It saw the diff only and can be wrong, so check each one in the code. Solve the real ones and commit. For each of the others, say in your last reply why it is no fault. That model then reads the changes and your last reply." + stale,
 		data:  strings.Join(data, "\n"),
-		sent:  func(s *webSession) { s.shipReview.Sent = true },
+		sent:  func(s *webSession) { s.ship.review.Sent = true },
 	}
 }
 
@@ -250,13 +250,13 @@ func (m *Manager) shipFaultsNeedYou(id string, ship *store.WebShip, faults bool)
 	m.updateShip(id, ship, func(w *store.WebShip) {
 		s := m.sessions[id]
 		found := "the review found: "
-		if why := reviewMissed[s.shipReview.State]; why != "" {
+		if why := reviewMissed[s.ship.review.State]; why != "" {
 			found = "the last review was not done: " + why + ". The one before found: "
 		}
-		w.State, w.Reason = shipNeedsYou, clipRunes(displaytext.Sanitize(found+strings.Join(s.shipReview.Faults, " ")), maxDetailRunes)
+		w.State, w.Reason = shipNeedsYou, clipRunes(displaytext.Sanitize(found+strings.Join(s.ship.review.Faults, " ")), maxDetailRunes)
 		if w.FaultyHead != w.Head {
 			w.FaultyHead = w.Head
-			m.noteShipLocked(s, "-review-"+w.Head, upperFirst(found)+faultList(s.shipReview))
+			m.noteShipLocked(s, "-review-"+w.Head, upperFirst(found)+faultList(s.ship.review))
 		}
 	})
 }
@@ -272,7 +272,7 @@ var errFaultsOpen = errors.New("a review by a second model found faults in it th
 // way into this base. The caller holds mu.
 func (m *Manager) shipHoldsMergeLocked(repo, branch string, req *reviewRequest) (ships, faults bool) {
 	for _, s := range m.sessions {
-		w, r := s.runningShip(), s.shipReview
+		w, r := s.runningShip(), s.ship.review
 		ships = ships || w != nil && w.Branch == branch && (w.Repo == repo || w.URL != "" && w.URL == req.url)
 		faults = faults || r != nil && r.Head == req.head && r.Base == req.base && len(r.Faults) > 0
 	}
@@ -283,12 +283,12 @@ func (m *Manager) shipHoldsMergeLocked(repo, branch string, req *reviewRequest) 
 // reviewed in the background. The caller holds mu.
 func (m *Manager) startShipReviewLocked(s *webSession, dir string) {
 	ctx, stop := context.WithTimeout(m.ctx, shipReviewTimeout)
-	run := &shipReviewRun{head: s.ship.Head, base: s.ship.Base, stop: stop}
-	if r := s.shipReview; r != nil && r.Base == run.base && len(r.Faults) > 0 {
-		run.earlier, run.answer = slices.Clone(r.Faults), redactCredentials(assistInput(lastReplyText(s.items)), diffCredentials)
+	run := &shipReviewRun{head: s.ship.current.Head, base: s.ship.current.Base, stop: stop}
+	if r := s.ship.review; r != nil && r.Base == run.base && len(r.Faults) > 0 {
+		run.earlier, run.answer = slices.Clone(r.Faults), redactCredentials(assistInput(lastReplyText(s.items.all)), diffCredentials)
 	}
-	s.shipReviewRun = run
-	s.ship.Reviews++
+	s.ship.reviewRun = run
+	s.ship.current.Reviews++
 	m.persistLocked(s)
 	m.wg.Add(1)
 	go func() {
@@ -403,10 +403,10 @@ func (m *Manager) reviewShip(ctx context.Context, s *webSession, git *shipGit, b
 func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipReviewRun, faults []shipFault, left []string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.shipReviewRun != run || m.closed {
+	if s.ship.reviewRun != run || m.closed {
 		return
 	}
-	s.shipReviewRun = nil
+	s.ship.reviewRun = nil
 	r := &store.WebShipReview{Head: run.head, Base: run.base, Left: shipFileNames(left)}
 	for _, f := range faults {
 		r.Faults = append(r.Faults, f.String())
@@ -431,7 +431,7 @@ func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipRevi
 	default:
 		r.State = reviewFailed
 	}
-	s.shipReview = r
+	s.ship.review = r
 	m.persistLocked(s)
 	m.logThread(s.id, "ship: reviewed", "state", r.State, "faults", len(faults), "left out", len(left), "error", err)
 	m.askShipLocked(s)
@@ -442,7 +442,7 @@ func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipRevi
 // the review did not see, and the faults that nobody accepted. The caller holds
 // mu.
 func (m *Manager) shipReviewNoteLocked(s *webSession, head, base string) (note string) {
-	r := cmp.Or(s.shipReview, &store.WebShipReview{})
+	r := cmp.Or(s.ship.review, &store.WebShipReview{})
 	here := r.Head == head && r.Base == base
 	names := strings.Join(r.Left[:min(len(r.Left), 3)], ", ")
 	if len(r.Left) > 3 {
@@ -450,7 +450,7 @@ func (m *Manager) shipReviewNoteLocked(s *webSession, head, base string) (note s
 	}
 	why := reviewMissed[r.State]
 	switch {
-	case !here || s.shipReviewRun != nil:
+	case !here || s.ship.reviewRun != nil:
 		why = "the request was merged first"
 	case r.State == reviewUnseen:
 		why += ", " + names
@@ -463,7 +463,7 @@ func (m *Manager) shipReviewNoteLocked(s *webSession, head, base string) (note s
 		note = " The review did not see " + names + "."
 	}
 	switch {
-	case len(r.Faults) == 0 || r.Base != base || s.ship.AcceptedReview == r.Head:
+	case len(r.Faults) == 0 || r.Base != base || s.ship.current.AcceptedReview == r.Head:
 	case here:
 		note += " The review by a second model found faults that nobody accepted:" + faultList(r)
 	case m.settings.ShipReview:
@@ -521,7 +521,7 @@ func (m *Manager) shipReviewerLocked(s *webSession) (agentapi.UtilityRunner, Uti
 		other, fit int
 		price      float64
 	}
-	author := cmp.Or(s.lastModel, s.model)
+	author := cmp.Or(s.turn.model, s.model)
 	limit, _, _ := tokenPrice(m.modelLocked(s.provider, author).Prices)
 	brand := modelBrand(author)
 	var all []candidate

@@ -7,7 +7,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// The origins of a turn (webSession.turnOrigin): a message of the owner's, one
+// The origins of a turn (webSession.turn.origin): a message of the owner's, one
 // of the Thread's Ship (ship.go), or anything else.
 const (
 	turnOther = iota
@@ -18,11 +18,66 @@ const (
 // turnOriginNames are the origins as a turn's timing saves them.
 var turnOriginNames = map[int]string{turnOwner: "owner", turnShip: "ship"}
 
+// threadNextTurn is what a send is starting a turn with. The turn takes it
+// as it starts (observeTurnTimingLocked).
+type threadNextTurn struct {
+	origin int // turnOwner, turnShip or turnOther
+	// woke names the started Threads whose notes a wake turn's send delivers.
+	woke []store.TurnWoke
+	// ci is the failed pipeline of a CI loop's turn.
+	ci *store.TurnCI
+	// prompt names the prompt uam sends on its own (turnInput.uamPrompt).
+	prompt string
+	// peer is another Thread's message (messages.go).
+	peer *store.TurnPeer
+}
+
+// threadTurn is a Thread's running turn, or its last one, and what is kept
+// of the earlier ones.
+type threadTurn struct {
+	// seq increments whenever the state changes (setBase), so a failed Send
+	// only restores the previous state when nothing else changed it meanwhile.
+	seq uint64
+	// start is when the latest ordinary prompt to the main agent began. It
+	// outlives a trimmed or evicted transcript.
+	start  time.Time
+	origin int    // of the last opened turn: turnOwner, turnShip or turnOther
+	model  string // the model the provider last named for a turn
+	// activity is the running turn's live activity (turn_activity.go); not
+	// persisted.
+	activity TurnActivity
+	// phase is the provider's latest phase, of the running turn or, between
+	// turns, of the subagents that outlived it and compaction, which
+	// activity shows with the owner's pending requests (phase.go).
+	phase *agentapi.Phase
+	// intent is the running turn's last intent, for its todo snapshot.
+	intent string
+	// timings are the turns, oldest first; activeTiming is the index of the
+	// running one, -1 for none.
+	timings        []TurnTiming
+	activeTiming   int
+	timingRevision uint64
+	pendingUser    string // the ID of the user message whose turn has not started
+	// unsavedChanges are the files of ended turns that flush has yet to append
+	// to the Task's turn-changes.jsonl (turn_changes.go), and changesOwned is
+	// set once ownStoredTurnChangesLocked ran this service run.
+	unsavedChanges []TurnChanges
+	changesOwned   bool
+	// evidence is what the turn evidence keeps of the main agent's items, by
+	// ID (turn_evidence.go). Closed and staged Tasks retain these bounded
+	// facts without item bodies; other evicted transcripts rebuild them.
+	evidence map[string]activity
+	// provCount counts the turns the provider reported starting, and
+	// provRunning is set while one runs in conversation provGen.
+	provCount, provGen uint64
+	provRunning        bool
+}
+
 // lastTurnOrigin is the origin of s's last turn, as its timing saved it.
 func lastTurnOrigin(s *webSession) int {
-	if n := len(s.turnTimings); n > 0 {
+	if n := len(s.turn.timings); n > 0 {
 		for o, name := range turnOriginNames {
-			if s.turnTimings[n-1].Origin == name {
+			if s.turn.timings[n-1].Origin == name {
 				return o
 			}
 		}
@@ -38,49 +93,49 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 	if state == agentapi.TurnWorking {
 		// Tool/model iterations and autopilot continuations share one foreground
 		// turn until the adapter supplies a terminal boundary.
-		if s.activeTiming >= 0 {
+		if s.turn.activeTiming >= 0 {
 			return nil
 		}
 		id, err := newUUID()
 		if err != nil {
 			return nil
 		}
-		s.turnOrigin, s.originArm = s.originArm, turnOther
-		timing := TurnTiming{ID: id, UserItemID: s.pendingTimingUser, StartedAt: m.now(), State: StateWorking, Peer: s.peerArm, Woke: s.wokeArm, CI: s.ciArm, UAMPrompt: s.promptArm, Origin: turnOriginNames[s.turnOrigin]}
-		s.pendingTimingUser, s.wokeArm, s.ciArm, s.promptArm = "", nil, nil, ""
+		s.turn.origin, s.nextTurn.origin = s.nextTurn.origin, turnOther
+		timing := TurnTiming{ID: id, UserItemID: s.turn.pendingUser, StartedAt: m.now(), State: StateWorking, Peer: s.nextTurn.peer, Woke: s.nextTurn.woke, CI: s.nextTurn.ci, UAMPrompt: s.nextTurn.prompt, Origin: turnOriginNames[s.turn.origin]}
+		s.turn.pendingUser, s.nextTurn.woke, s.nextTurn.ci, s.nextTurn.prompt = "", nil, nil, ""
 		// A turn opening runs: its end is one for the creator's card, even
 		// when it opens and ends while the Thread is starting.
-		s.turnRan = !s.sendUndone
-		if s.peerArm != nil {
+		s.family.turnRan = !s.sends.undone
+		if s.nextTurn.peer != nil {
 			m.peerStartedLocked(s)
 		}
-		if len(s.turnTimings) >= maxTurnTimings {
-			s.turnTimings = append([]TurnTiming(nil), s.turnTimings[len(s.turnTimings)-maxTurnTimings+1:]...)
+		if len(s.turn.timings) >= maxTurnTimings {
+			s.turn.timings = append([]TurnTiming(nil), s.turn.timings[len(s.turn.timings)-maxTurnTimings+1:]...)
 		}
-		s.turnTimings = append(s.turnTimings, timing)
-		s.activeTiming = len(s.turnTimings) - 1
+		s.turn.timings = append(s.turn.timings, timing)
+		s.turn.activeTiming = len(s.turn.timings) - 1
 		m.logThread(s.id, "turn started", "turn", timing.ID, "by", startedBy(timing))
 		m.publishTurnTimingLocked(s, timing)
 		return nil
 	}
-	if s.activeTiming < 0 || (state != agentapi.TurnCompleted && state != agentapi.TurnCancelled && state != agentapi.TurnFailed) {
+	if s.turn.activeTiming < 0 || (state != agentapi.TurnCompleted && state != agentapi.TurnCancelled && state != agentapi.TurnFailed) {
 		return nil
 	}
-	timing := s.turnTimings[s.activeTiming]
+	timing := s.turn.timings[s.turn.activeTiming]
 	timing.EndedAt, timing.State = m.now(), string(state)
-	timing.Model = s.lastModel
+	timing.Model = s.turn.model
 	finishTimingPause(&timing, timing.EndedAt)
 	// The todo list as the turn left it: its counts are written with this
 	// timing, its rows by the same flush (turn_todos.go).
 	timing.Todo = m.snapshotTodosLocked(s, timing)
 	// Only a turn with an owner prompt has native changes to read; one the
 	// provider began on its own (a background subagent's result) has none.
-	if s.nativeChanges && timing.UserItemID != "" {
+	if s.files.native && timing.UserItemID != "" {
 		timing.Changes = &store.TurnChangeCounts{Status: "unknown"}
 	}
-	s.turnTimings[s.activeTiming] = timing
-	s.activeTiming = -1
-	s.pendingTimingUser = ""
+	s.turn.timings[s.turn.activeTiming] = timing
+	s.turn.activeTiming = -1
+	s.turn.pendingUser = ""
 	m.publishTurnTimingLocked(s, timing)
 	return &timing
 }
@@ -88,10 +143,10 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 // Pending manual requests pause the clock once, even when requests overlap.
 // Yolo claims do not wait for the user and are excluded by pendingKinds.
 func (m *Manager) updateTurnTimingPauseLocked(s *webSession) {
-	if s.activeTiming < 0 {
+	if s.turn.activeTiming < 0 {
 		return
 	}
-	timing := s.turnTimings[s.activeTiming]
+	timing := s.turn.timings[s.turn.activeTiming]
 	permissions, questions := s.pendingKinds()
 	paused := permissions+questions > 0
 	if paused == !timing.PausedAt.IsZero() {
@@ -102,7 +157,7 @@ func (m *Manager) updateTurnTimingPauseLocked(s *webSession) {
 	} else {
 		finishTimingPause(&timing, m.now())
 	}
-	s.turnTimings[s.activeTiming] = timing
+	s.turn.timings[s.turn.activeTiming] = timing
 	m.publishTurnTimingLocked(s, timing)
 }
 
@@ -111,10 +166,10 @@ func (m *Manager) updateTurnTimingPauseLocked(s *webSession) {
 // not a durable change of its own: the turn's end or another change writes
 // it, or a flush lazyFlushDelay later.
 func (m *Manager) countTurnTokensLocked(s *webSession, usage agentapi.TokenUsage) {
-	if s.activeTiming < 0 {
+	if s.turn.activeTiming < 0 {
 		return
 	}
-	timing := s.turnTimings[s.activeTiming]
+	timing := s.turn.timings[s.turn.activeTiming]
 	timing.InputTokens += usage.Input
 	timing.OutputTokens += usage.Output
 	timing.GenerationMS += usage.DurationMS
@@ -122,7 +177,7 @@ func (m *Manager) countTurnTokensLocked(s *webSession, usage agentapi.TokenUsage
 	timing.Calls++
 	timing.NanoAIU += usage.NanoAIU
 	timing.PremiumCost += usage.Cost
-	s.turnTimings[s.activeTiming] = timing
+	s.turn.timings[s.turn.activeTiming] = timing
 	m.dirty[s.id] = struct{}{}
 	m.flushLaterLocked()
 	m.broadcastTurnTimingLocked(s, timing)
@@ -142,41 +197,41 @@ func (m *Manager) linkTurnTimingLocked(s *webSession, item agentapi.Item) {
 	if item.AgentID != "" || item.Kind != agentapi.ItemUser || item.Delivery != "" {
 		return
 	}
-	if i, exists := s.itemIdx[item.ID]; exists {
-		previous := s.items[i]
+	if i, exists := s.items.index[item.ID]; exists {
+		previous := s.items.all[i]
 		if previous.Delivery != agentapi.DeliverySteer || previous.SteerStatus == "" {
 			return
 		}
 	}
-	if s.activeTiming < 0 {
-		s.pendingTimingUser = item.ID
+	if s.turn.activeTiming < 0 {
+		s.turn.pendingUser = item.ID
 		return
 	}
-	timing := s.turnTimings[s.activeTiming]
+	timing := s.turn.timings[s.turn.activeTiming]
 	if timing.UserItemID != "" {
 		return
 	}
 	timing.UserItemID = item.ID
-	s.turnTimings[s.activeTiming] = timing
+	s.turn.timings[s.turn.activeTiming] = timing
 	m.publishTurnTimingLocked(s, timing)
 }
 
 func (m *Manager) forgetTurnTimingLocked(s *webSession) {
-	s.pendingTimingUser = ""
-	if s.activeTiming < 0 {
+	s.turn.pendingUser = ""
+	if s.turn.activeTiming < 0 {
 		return
 	}
-	timing := s.turnTimings[s.activeTiming]
+	timing := s.turn.timings[s.turn.activeTiming]
 	timing.State = "unknown"
-	s.turnTimings[s.activeTiming] = timing
-	s.activeTiming = -1
+	s.turn.timings[s.turn.activeTiming] = timing
+	s.turn.activeTiming = -1
 	m.logThread(s.id, "turn ended", "turn", timing.ID, "state", timing.State, "reason", "the history does not show its end")
 	m.publishTurnTimingLocked(s, timing)
 }
 
 // publishTurnTimingLocked sends timing and makes it a durable change.
 func (m *Manager) publishTurnTimingLocked(s *webSession, timing TurnTiming) {
-	s.timingRevision++
+	s.turn.timingRevision++
 	m.broadcastTurnTimingLocked(s, timing)
 }
 

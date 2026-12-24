@@ -289,7 +289,7 @@ func TestMergedThreadWithItsOwnPrefixOpensAfterARestart(t *testing.T) {
 	common := repoOf(t.Context(), h.repo)
 	h.m.forgetBranch(common, h.branch)
 	h.m.recordBranch(common, own)
-	setSession(h.m, h.id, func(s *webSession) { s.place.Branch, s.branch = own, own })
+	setSession(h.m, h.id, func(s *webSession) { s.folder.place.Branch, s.folder.branch = own, own })
 	h.branch = own
 	mergedOnHost(t, h)
 	h.m.settleMerged()

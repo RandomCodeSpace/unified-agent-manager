@@ -153,7 +153,7 @@ func (m *Manager) describeBranch(projects []string, e *KeptBranch) {
 	defer m.mu.Unlock()
 	var last *webSession
 	for _, s := range m.sessions {
-		if !s.removed && slices.Contains(projects, s.projectID) && s.place != nil && s.place.Branch == e.Branch && (last == nil || s.createdAt.After(last.createdAt)) {
+		if !s.removed && slices.Contains(projects, s.projectID) && s.folder.place != nil && s.folder.place.Branch == e.Branch && (last == nil || s.createdAt.After(last.createdAt)) {
 			last = s
 		}
 	}

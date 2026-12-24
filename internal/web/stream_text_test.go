@@ -13,7 +13,7 @@ import (
 )
 
 func textSession() (*Manager, *webSession) {
-	return &Manager{now: time.Now}, &webSession{id: "owned", itemIdx: map[string]int{}}
+	return &Manager{now: time.Now}, &webSession{id: "owned", items: threadItems{index: map[string]int{}}}
 }
 
 func appendText(m *Manager, s *webSession, agent, id string, kind agentapi.ItemKind, text string) {
@@ -44,13 +44,13 @@ func TestDeltaTextSnapshotsRemainImmutableAndAgentsSeparate(t *testing.T) {
 			}
 		}
 	}
-	for _, it := range s.items {
+	for _, it := range s.items.all {
 		if it.Text != it.AgentID+it.ID+" first within capacity"+strings.Repeat("界", 32<<10) {
 			t.Fatalf("wrong current text for %q", itemKey(it.AgentID, it.ID))
 		}
 	}
-	if len(s.textBuffers) != 4 {
-		t.Fatalf("buffers=%d for four agent-qualified items", len(s.textBuffers))
+	if len(s.items.text) != 4 {
+		t.Fatalf("buffers=%d for four agent-qualified items", len(s.items.text))
 	}
 }
 
@@ -79,7 +79,7 @@ func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
 	}
 	before := s.agentItems("")[0]
 	m.upsertItemLocked(s, agentapi.Item{ID: "same", Kind: agentapi.ItemAssistant, Text: "authoritative", Time: time.Now()}, false)
-	if s.textBuffers["same"] != nil {
+	if s.items.text["same"] != nil {
 		t.Fatal("replacement retained the previous accumulation buffer")
 	}
 	appendText(m, s, "", "same", agentapi.ItemAssistant, " next")
@@ -87,7 +87,7 @@ func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
 		t.Fatalf("replacement text=%q old snapshot=%q", got, before.Text)
 	}
 	m.applyHistoryLocked(s, agentapi.History{Items: []agentapi.Item{{ID: "same", Kind: agentapi.ItemAssistant, Text: "record"}}}, false)
-	if s.textBuffers["same"] != nil || s.textBuffers[itemKey("helper", "same")] == nil {
+	if s.items.text["same"] != nil || s.items.text[itemKey("helper", "same")] == nil {
 		t.Fatal("history did not reset its covered item and preserve the omitted live item")
 	}
 	appendText(m, s, "", "same", agentapi.ItemAssistant, " after read")
@@ -111,15 +111,15 @@ func TestDeltaTextLimitKeepsUTF8AndDropsSpareCapacity(t *testing.T) {
 			prefix := strings.Repeat("a", maxItemText-1)
 			m.upsertItemLocked(s, agentapi.Item{ID: "reply", Kind: agentapi.ItemAssistant, Text: prefix}, false)
 			appendText(m, s, "", "reply", agentapi.ItemAssistant, tc.add)
-			text := s.items[0].Text
-			if text != prefix+tc.suffix || !utf8.ValidString(text) || s.itemBytes != itemSize(s.items[0]) {
-				t.Fatalf("bounded text length=%d bytes=%d", len(text), s.itemBytes)
+			text := s.items.all[0].Text
+			if text != prefix+tc.suffix || !utf8.ValidString(text) || s.items.bytes != itemSize(s.items.all[0]) {
+				t.Fatalf("bounded text length=%d bytes=%d", len(text), s.items.bytes)
 			}
-			if len(s.textBuffers) != 0 {
+			if len(s.items.text) != 0 {
 				t.Fatal("an item that cannot grow retained a builder's spare capacity")
 			}
 			appendText(m, s, "", "reply", agentapi.ItemAssistant, "ignored")
-			if s.items[0].Text != text {
+			if s.items.all[0].Text != text {
 				t.Fatal("text grew after reaching the limit")
 			}
 		})
@@ -137,8 +137,8 @@ func TestDeltaTextTrimAndHistoryBoundsRemoveBuffers(t *testing.T) {
 		}
 		appendText(m, s, "helper", "kept", agentapi.ItemReasoning, "new")
 		appendText(m, s, "helper", "kept", agentapi.ItemReasoning, " suffix")
-		if s.textBuffers["old"] != nil || len(s.textBuffers) != 1 || s.textBuffers[itemKey("helper", "kept")] == nil || !s.truncated {
-			t.Fatalf("buffers after trim=%d truncated=%v", len(s.textBuffers), s.truncated)
+		if s.items.text["old"] != nil || len(s.items.text) != 1 || s.items.text[itemKey("helper", "kept")] == nil || !s.items.truncated {
+			t.Fatalf("buffers after trim=%d truncated=%v", len(s.items.text), s.items.truncated)
 		}
 	})
 	t.Run("history bound", func(t *testing.T) {
@@ -148,8 +148,8 @@ func TestDeltaTextTrimAndHistoryBoundsRemoveBuffers(t *testing.T) {
 		// JSON escaping makes the newest item exceed the history-frame budget.
 		m.upsertItemLocked(s, agentapi.Item{ID: "large", Kind: agentapi.ItemAssistant, Text: strings.Repeat("\x00", maxHistoryBytes/6+1)}, false)
 		m.boundHistoryLocked(s)
-		if len(s.textBuffers) != 0 || !s.truncated {
-			t.Fatalf("buffers after history bound=%d truncated=%v", len(s.textBuffers), s.truncated)
+		if len(s.items.text) != 0 || !s.items.truncated {
+			t.Fatalf("buffers after history bound=%d truncated=%v", len(s.items.text), s.items.truncated)
 		}
 	})
 }
@@ -170,7 +170,7 @@ func TestDeltaTextClosedReleaseAndDeletionFreeBuffers(t *testing.T) {
 			defer m.Unsubscribe(sub)
 			m.mu.Lock()
 			s := m.sessions[sum.ID]
-			buffered := len(s.textBuffers)
+			buffered := len(s.items.text)
 			m.mu.Unlock()
 			if buffered != 1 {
 				t.Fatalf("before close buffers=%d", buffered)
@@ -189,7 +189,7 @@ func TestDeltaTextClosedReleaseAndDeletionFreeBuffers(t *testing.T) {
 				m.Unsubscribe(sub)
 			}
 			m.mu.Lock()
-			remaining := len(s.textBuffers)
+			remaining := len(s.items.text)
 			m.mu.Unlock()
 			if remaining != 0 {
 				t.Fatalf("after %s buffers=%d", action, remaining)

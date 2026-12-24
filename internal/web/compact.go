@@ -100,8 +100,8 @@ const subagentTool = "task"
 
 // compactOutline is the outline of items, the newest maxOutlineItems.
 func (s *webSession) compactOutline(items []agentapi.Item) []outlineItem {
-	spawned := make(map[string]bool, len(s.subagents))
-	for _, sa := range s.subagents {
+	spawned := make(map[string]bool, len(s.subagents.all))
+	for _, sa := range s.subagents.all {
 		spawned[sa.ParentToolCallID] = true
 	}
 	var out []outlineItem
@@ -283,22 +283,22 @@ func (s *webSession) projectSubagent(sa agentapi.Subagent, grouped map[string][]
 			}
 			return
 		}
-		for i := len(s.items) - 1; i >= 0; i-- {
-			if it := &s.items[i]; it.AgentID == sa.ID && !yield(it) {
+		for i := len(s.items.all) - 1; i >= 0; i-- {
+			if it := &s.items.all[i]; it.AgentID == sa.ID && !yield(it) {
 				return
 			}
 		}
 	}
 	report := sa.Result
-	if i, ok := s.itemIdx[itemKey("", sa.ParentToolCallID)]; ok && s.items[i].Tool != nil {
-		report = cmp.Or(s.items[i].Tool.Output, report)
+	if i, ok := s.items.index[itemKey("", sa.ParentToolCallID)]; ok && s.items.all[i].Tool != nil {
+		report = cmp.Or(s.items.all[i].Tool.Output, report)
 	}
 	// A background launch's call only acknowledges the launch: the result is
 	// the subagent's own last message, once it has stopped.
 	if sa.Background {
 		report = ""
 		if sa.Status != agentapi.SubagentRunning {
-			last := s.subagentTails[sa.ID].lastAssistant.ID
+			last := s.subagents.tails[sa.ID].lastAssistant.ID
 			for it := range items {
 				if it.Kind == agentapi.ItemAssistant {
 					last = it.ID
@@ -321,22 +321,22 @@ func (s *webSession) projectSubagent(sa agentapi.Subagent, grouped map[string][]
 		}
 	}
 	if preview == "" {
-		preview = s.subagentTails[sa.ID].preview
+		preview = s.subagents.tails[sa.ID].preview
 	}
-	return compactSubagent{Subagent: sa, Label: cmp.Or(s.subagentLabels[sa.ID], subagentLabel(sa.Description)), Preview: boundedPreview(preview, 512), ResultSummary: boundedResultSummary(result)}
+	return compactSubagent{Subagent: sa, Label: cmp.Or(s.subagents.labels[sa.ID], subagentLabel(sa.Description)), Preview: boundedPreview(preview, 512), ResultSummary: boundedResultSummary(result)}
 }
 
 // subagentResult is the result text of one item: a subagent's own assistant
 // message (agentID set), or the parent's completed task call output.
 func (s *webSession) subagentResult(itemID, agentID string) string {
-	index, ok := s.itemIdx[itemKey(agentID, itemID)]
+	index, ok := s.items.index[itemKey(agentID, itemID)]
 	if !ok {
-		if last := s.subagentTails[agentID].lastAssistant; agentID != "" && last.ID == itemID {
+		if last := s.subagents.tails[agentID].lastAssistant; agentID != "" && last.ID == itemID {
 			return last.Text
 		}
 		return ""
 	}
-	it := s.items[index]
+	it := s.items.all[index]
 	if agentID != "" && it.Kind == agentapi.ItemAssistant {
 		return it.Text
 	}
@@ -385,8 +385,8 @@ func itemPreview(it agentapi.Item) string {
 // transcript for each row. Single live updates can still stop at the first match.
 func (s *webSession) subagentItemsByID() map[string][]*agentapi.Item {
 	grouped := make(map[string][]*agentapi.Item)
-	for i := len(s.items) - 1; i >= 0; i-- {
-		if it := &s.items[i]; it.AgentID != "" {
+	for i := len(s.items.all) - 1; i >= 0; i-- {
+		if it := &s.items.all[i]; it.AgentID != "" {
 			grouped[it.AgentID] = append(grouped[it.AgentID], it)
 		}
 	}
@@ -394,12 +394,12 @@ func (s *webSession) subagentItemsByID() map[string][]*agentapi.Item {
 }
 
 func (s *webSession) compactSubagents() []compactSubagent {
-	out := make([]compactSubagent, 0, len(s.subagents))
-	if len(s.subagents) == 0 {
+	out := make([]compactSubagent, 0, len(s.subagents.all))
+	if len(s.subagents.all) == 0 {
 		return out
 	}
 	grouped := s.subagentItemsByID()
-	for _, sa := range s.subagents {
+	for _, sa := range s.subagents.all {
 		out = append(out, s.projectSubagent(*sa, grouped))
 	}
 	return out
@@ -448,7 +448,7 @@ func (m *Manager) CompactSubagent(id, agent string) (compactSubagentDetail, erro
 			}
 			continue
 		}
-		s.historyUsed = m.now()
+		s.history.usedAt = m.now()
 		v := m.viewLocked(s, agent, fresh)
 		if v.missing && fresh == nil {
 			read := m.windowReadLocked(s, agent, "", archiveWindowItems, 0)
@@ -488,11 +488,11 @@ func (m *Manager) CompactHistoryPage(id, agent, before, after string) (compactHi
 		}
 		// A subagent only the record lists is paged from it, which checks
 		// the boundary.
-		if agent != "" && s.subIdx[agent] == nil && m.pagerLocked(s) == nil {
+		if agent != "" && s.subagents.index[agent] == nil && m.pagerLocked(s) == nil {
 			m.mu.Unlock()
 			return compactHistoryPage{}, newError(404, msgSubagentNotFound)
 		}
-		s.historyUsed = m.now()
+		s.history.usedAt = m.now()
 		page, read, err := m.historyPageLocked(s, agent, boundary, after != "", fresh)
 		if read == nil || err != nil {
 			page.Seq, page.Epoch, page.Representation = m.seq, m.epoch, compactRepresentation

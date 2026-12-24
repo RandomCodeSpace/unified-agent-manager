@@ -45,7 +45,7 @@ func TestAStoppedStartKeepsARoutinesFirstMessage(t *testing.T) {
 				// A Stop that comes between the open and the command.
 				next.mu.Lock()
 				s := next.sessions[sum.ID]
-				s.stopSeq++
+				s.stop.seq++
 				next.holdStopLocked(s)
 				next.mu.Unlock()
 				close(open)
@@ -248,10 +248,10 @@ func TestThePlaceOfASetupEndsWithItsMessage(t *testing.T) {
 		waitWorks(t, m, busy)
 		w := launchNamed(t, m, project, "set up", nil)
 		m.mu.Lock()
-		m.sessions[w.ID].placed = true // the setup ended; no drain ran yet
+		m.sessions[w.ID].limit.placed = true // the setup ended; no drain ran yet
 		var err error
 		if how == "cancel" {
-			err = m.cancelQueuedLocked(w.ID, m.sessions[w.ID].queue[0].RequestID)
+			err = m.cancelQueuedLocked(w.ID, m.sessions[w.ID].queue.prompts[0].RequestID)
 		} else {
 			err = m.clearQueueLocked(w.ID)
 		}

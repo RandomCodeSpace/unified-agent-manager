@@ -100,7 +100,7 @@ func (m *Manager) setModelLocked(s *webSession, model, effort, contextSize *stri
 	m.mu.Lock()
 	before := m.summaryLocked(s)
 	s.model, s.effort, s.contextSize = nextModel, nextEffort, nextSize
-	s.context = nil
+	s.usage.context = nil
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	return m.Summary(id)

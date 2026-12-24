@@ -135,8 +135,8 @@ func TestUnarchiveRestoresFinishedTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	setSession(m, sum.ID, func(s *webSession) {
-		s.settledBy, s.unseenEnd = settledByAuto, true
-		s.detail, s.stopCode = "old stop", "old-code"
+		s.settle.by, s.unseenEnd = settledByAuto, true
+		s.detail, s.stop.code = "old stop", "old-code"
 	})
 	at := time.Date(2030, 1, 3, 3, 4, 5, 0, time.UTC)
 	setNow(m, at)
@@ -574,7 +574,7 @@ func TestBusyOrWatchedConversationStaysOpen(t *testing.T) {
 		"turn": func(_ *Manager, _ string, c *agenttest.Conversation) { c.EmitTurn(agentapi.TurnWorking, "") },
 		"queue": func(m *Manager, id string, _ *agenttest.Conversation) {
 			m.mu.Lock()
-			m.sessions[id].queue = []QueuedPrompt{{RequestID: "q"}}
+			m.sessions[id].queue.prompts = []QueuedPrompt{{RequestID: "q"}}
 			m.mu.Unlock()
 		},
 		"permission": func(_ *Manager, _ string, c *agenttest.Conversation) { c.EmitInteraction(permissionRequest("p1")) },

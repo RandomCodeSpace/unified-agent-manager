@@ -81,7 +81,7 @@ func TestShipSwitch(t *testing.T) {
 		defer func() { noErr(t, m.Shutdown(context.Background())) }()
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.settings, cloneShip(m.sessions[h.id].ship), slices.Clone(m.sessions[h.id].queue)
+		return m.settings, cloneShip(m.sessions[h.id].ship.current), slices.Clone(m.sessions[h.id].queue.prompts)
 	}
 	if set, ship, _ := restarted(); !set.Ship || ship == nil {
 		t.Fatalf("on after a restart: %v, ship %+v", set.Ship, ship)
@@ -733,11 +733,11 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 // the owner.
 func TestShipNeedsNobodyDuringARetry(t *testing.T) {
 	t.Parallel()
-	s := &webSession{base: StateFailed, activeTiming: -1, ship: &store.WebShip{State: shipNeedsYou, Reason: "failed: unit", Base: "main"}}
+	s := &webSession{base: StateFailed, turn: threadTurn{activeTiming: -1}, ship: threadShip{current: &store.WebShip{State: shipNeedsYou, Reason: "failed: unit", Base: "main"}}}
 	if v := s.shipViewLocked(); !v.needsYou() || v.Reason != "failed: unit" {
 		t.Fatalf("after the failure = %+v", v)
 	}
-	s.retry = &FailureRetry{Attempt: 1, Of: 3}
+	s.retry.pending = &FailureRetry{Attempt: 1, Of: 3}
 	if v := s.shipViewLocked(); v.needsYou() || v.State != shipFixing || v.Reason != "" {
 		t.Fatalf("during the wait = %+v", v)
 	}
@@ -794,7 +794,7 @@ func TestShipWaitsInTheLine(t *testing.T) {
 	h.turn(3, nil)
 
 	// A pause holds what the owner queued, not what waits to start before it.
-	s := &webSession{base: StateIdle, activeTiming: -1, queuePaused: true, ship: &store.WebShip{State: shipOpening}, queue: []QueuedPrompt{{Waits: true}, {}}}
+	s := &webSession{base: StateIdle, turn: threadTurn{activeTiming: -1}, queue: threadQueue{paused: true, prompts: []QueuedPrompt{{Waits: true}, {}}}, ship: threadShip{current: &store.WebShip{State: shipOpening}}}
 	if v := s.shipViewLocked(); v.Held != "" {
 		t.Errorf("held by a pause that does not hold it: %+v", v)
 	}
@@ -863,15 +863,15 @@ func TestStopShipGivesBackThePlace(t *testing.T) {
 	h.waits(shipOpening)
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]
-	s.placed = true
+	s.limit.placed = true
 	h.m.mu.Unlock()
 	if _, err := h.m.StopShip(h.id); err != nil {
 		t.Fatal(err)
 	}
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
-	if s.placed || len(s.queue) != 0 {
-		t.Fatalf("placed %v, queue %+v", s.placed, s.queue)
+	if s.limit.placed || len(s.queue.prompts) != 0 {
+		t.Fatalf("placed %v, queue %+v", s.limit.placed, s.queue.prompts)
 	}
 }
 
@@ -964,7 +964,7 @@ func TestShipRefusesNamesAShellCouldRead(t *testing.T) {
 		t.Helper()
 		h.m.mu.Lock()
 		s := h.m.sessions[h.id]
-		s.branch, s.place.Base = branch, "origin/"+base
+		s.folder.branch, s.folder.place.Base = branch, "origin/"+base
 		h.m.mu.Unlock()
 		if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "has characters uam does not put into a command") {
 			t.Errorf("%s into %s: Ship = %v", branch, base, err)
@@ -976,7 +976,7 @@ func TestShipRefusesNamesAShellCouldRead(t *testing.T) {
 	refused(h.branch, "ma;in")
 	gitIn(t, h.repo, "remote", "set-url", "origin", "git@github.com:o/r;id.git")
 	h.m.mu.Lock()
-	h.m.sessions[h.id].place.Base = "origin/main"
+	h.m.sessions[h.id].folder.place.Base = "origin/main"
 	h.m.mu.Unlock()
 	if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "o/r;id” has characters") {
 		t.Errorf("repository: Ship = %v", err)
@@ -1051,20 +1051,20 @@ func TestStopShipStopsTheMessage(t *testing.T) {
 	s.op.Lock()
 	h.conv.EmitTurn(agentapi.TurnCompleted, "")
 	h.m.mu.Lock()
-	head := s.queue[0]
-	s.queueSending, s.queue = &head, nil
+	head := s.queue.prompts[0]
+	s.queue.sending, s.queue.prompts = &head, nil
 	h.m.mu.Unlock()
 	_, err = h.m.StopShip(h.id)
 	noErr(t, err)
 	h.m.mu.Lock()
-	s.queueSending, s.queue = nil, []QueuedPrompt{head}
+	s.queue.sending, s.queue.prompts = nil, []QueuedPrompt{head}
 	h.m.kickDrainLocked(s)
 	h.m.mu.Unlock()
 	s.op.Unlock()
 	waitUntil(t, "the queue to empty", func() bool {
 		h.m.mu.Lock()
 		defer h.m.mu.Unlock()
-		return len(s.queue) == 0 && s.queueSending == nil
+		return len(s.queue.prompts) == 0 && s.queue.sending == nil
 	})
 	if got := sentTexts(h.conv); len(got) != 1 {
 		t.Fatalf("messages = %q", got)
@@ -1108,8 +1108,8 @@ func TestShipChecksAgainAfterTheReads(t *testing.T) {
 			}
 			h.m.mu.Lock()
 			defer h.m.mu.Unlock()
-			if s := h.m.sessions[h.id]; s != nil && s.ship != nil {
-				t.Fatalf("a refused Ship left %+v", s.ship)
+			if s := h.m.sessions[h.id]; s != nil && s.ship.current != nil {
+				t.Fatalf("a refused Ship left %+v", s.ship.current)
 			}
 		})
 	}
@@ -1283,7 +1283,7 @@ func TestShipQueuedRoundAfterARestart(t *testing.T) {
 	waitIdle(t, h.m, h.id)
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]
-	s.queue, s.queuePaused = []QueuedPrompt{{RequestID: mustUUID(t), Text: "mine"}}, true
+	s.queue.prompts, s.queue.paused = []QueuedPrompt{{RequestID: mustUUID(t), Text: "mine"}}, true
 	h.m.mu.Unlock()
 	if v := h.view(); v.Held != "queue" || v.needsYou() {
 		t.Fatalf("with a paused queue = %+v", v)
@@ -1471,7 +1471,7 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 		{"allowed", func(*Manager, *webSession) {}, agentapi.InteractionAnswered, shipResolution, false},
 		{"the Ship ended", func(m *Manager, s *webSession) { m.dropShipLocked(s) }, agentapi.InteractionPending, "", true},
 		{"it came again and leaves the sandbox", func(m *Manager, s *webSession) {
-			in := s.ixIdx["push"].Interaction
+			in := s.asks.index["push"].Interaction
 			in.LeavesSandbox = true
 			m.upsertInteractionLocked(s, in)
 		}, agentapi.InteractionPending, "", true},
@@ -1481,7 +1481,7 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 		}, agentapi.InteractionAnswered, switchedResolution, false},
 		{"Allow all, but a person must decide", func(m *Manager, s *webSession) {
 			s.mode = store.ModeYolo
-			s.ixIdx["push"].Options = []agentapi.Option{{ID: "deny", Reject: true}}
+			s.asks.index["push"].Options = []agentapi.Option{{ID: "deny", Reject: true}}
 			m.autoAllowPendingLocked(s, true)
 		}, agentapi.InteractionPending, "", true},
 		{"the owner stopped the turn", func(m *Manager, s *webSession) {
@@ -1497,7 +1497,7 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 			waitUntil(t, "the owner is asked", func() bool {
 				m.mu.Lock()
 				defer m.mu.Unlock()
-				return !s.ixIdx["push"].judged()
+				return !s.asks.index["push"].judged()
 			})
 		}, agentapi.InteractionPending, "", true},
 		{"expired", func(m *Manager, s *webSession) { m.expirePendingLocked(s, "stopped") }, agentapi.InteractionExpired, "stopped", false},
@@ -1530,7 +1530,7 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 			}
 			s := h.m.sessions[h.id]
 			permissions, _ := s.pendingKinds()
-			ix := s.ixIdx["push"]
+			ix := s.asks.index["push"]
 			if !silent && (permissions != 0 || !ix.public().Auto || interactionOpen(ix) == nil) {
 				t.Errorf("the request waits for the owner while the disk is read: %+v", ix.public())
 			}

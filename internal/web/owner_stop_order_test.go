@@ -233,7 +233,7 @@ func TestStopHoldsAPromptThatLeftTheQueue(t *testing.T) {
 	waitUntil(t, "the queued prompt on its way", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return s.queueSending != nil
+		return s.queue.sending != nil
 	})
 	if _, err := m.Cancel(sum.ID); err != nil { // Stop thread: its subagent runs
 		t.Fatal(err)
@@ -558,7 +558,7 @@ func TestStoppedCreatorKeepsItsChildNotes(t *testing.T) {
 	waitUntil(t, "the end note", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if notes := m.sessions[caller.ID].childNotes; len(notes) == 1 {
+		if notes := m.sessions[caller.ID].family.childNotes; len(notes) == 1 {
 			note = notes[0].Text
 		}
 		return note != ""
@@ -592,7 +592,7 @@ func TestThreadStoppedWhileOpeningStaysStopped(t *testing.T) {
 	rid := mustUUID(t)
 	m.mu.Lock()
 	c := m.sessions[child.ID]
-	c.spawnedBy, c.createReq = root.ID, rid
+	c.origin.spawnedBy, c.origin.createRequest = root.ID, rid
 	// The owner stopped its creator while it was opening.
 	m.spawns = map[string]*pendingSpawn{child.ID: {creator: root.ID, stopped: true}}
 	m.mu.Unlock()

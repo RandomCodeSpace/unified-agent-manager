@@ -132,7 +132,7 @@ func TestNoFinishedNoticeWhileTheQueueDrains(t *testing.T) {
 	waitUntil(t, "the queued prompt dispatch to finish", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return len(conv.Sends()) == 1 && m.sessions[sum.ID].queueSending == nil
+		return len(conv.Sends()) == 1 && m.sessions[sum.ID].queue.sending == nil
 	})
 	if got := notices(t, sub); len(got) != 0 {
 		t.Fatalf("notices while the queue drains = %+v", got)
@@ -316,9 +316,9 @@ func TestPermissionNoticeBody(t *testing.T) {
 		{"Run MCP tool github/search", "", `{"query":"x"}`, "Run MCP tool github/search"},
 		{"Permission request: unknown", "", "", "Permission request: unknown"},
 	} {
-		s := &webSession{name: "Thread", interactions: []*interaction{{Interaction: agentapi.Interaction{
+		s := &webSession{name: "Thread", asks: threadAsks{all: []*interaction{{Interaction: agentapi.Interaction{
 			Kind: agentapi.InteractionPermission, State: agentapi.InteractionPending, Title: tc.title, Detail: tc.detail, Command: tc.command,
-		}}}}
+		}}}}}
 		title, body := noticeText(s, noticePermission, s.pendingAsk())
 		if title != "Thread: Needs permission" || body != tc.want {
 			t.Errorf("%q: notice = %q / %q, want body %q", tc.command, title, body, tc.want)

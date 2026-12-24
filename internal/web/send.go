@@ -46,7 +46,7 @@ type turnInput struct {
 	// routine marks a routine run's first message, which keeps the
 	// autopilot its routine turned on (autopilot.go).
 	routine bool
-	// stopMark is the Thread's stopSeq when the owner's action was taken
+	// stopMark is the Thread's stop.seq when the owner's action was taken
 	// (stopMarkOf): an owner's Stop after it is newer, and holds the prompt.
 	// Zero for what uam sends by itself, which no owner's Stop lets through.
 	stopMark uint64
@@ -95,7 +95,7 @@ func (in turnInput) uamPrompt() string {
 func (m *Manager) stopMarkOf(s *webSession) uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return s.stopSeq
+	return s.stop.seq
 }
 
 // Submit sends one prompt in mode: ModeSend ("" too), ModeQueue or
@@ -191,11 +191,11 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, err
 	}
-	if s.budget.Reached {
+	if s.budget.limit.Reached {
 		m.mu.Unlock()
 		return Submission{}, errBudgetReached
 	}
-	if reqID == s.shipDropped {
+	if reqID == s.ship.dropped {
 		m.mu.Unlock()
 		return Submission{}, errShipStopped
 	}
@@ -238,10 +238,10 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// A prompt that joins a running turn or a compaction, or waits behind
 	// another, cannot compact first: only one a quiet Thread would send at
 	// once does. It waits in the queue, saved, while the drain compacts.
-	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
-	settingUp := s.setup != nil && in.command == ""
-	waits := in.command == "" && !held && !behind && !busy(state) && s.queueSending == nil && m.newWaitsLocked(s, in, reqID)
-	willQueue := held || in.specKit != "" || in.compactFirst || behind || settingUp || waits || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	in.compactFirst = in.compactFirst && !busy(state) && (!s.compaction.running || s.conv == nil) && s.queue.sending == nil && len(s.queue.prompts) == 0
+	settingUp := s.folder.setup != nil && in.command == ""
+	waits := in.command == "" && !held && !behind && !busy(state) && s.queue.sending == nil && m.newWaitsLocked(s, in, reqID)
+	willQueue := held || in.specKit != "" || in.compactFirst || behind || settingUp || waits || mode == ModeQueue && (turnRunning(state) || s.queue.sending != nil || (len(s.queue.prompts) > 0 && !s.queue.paused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -285,7 +285,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		}
 		defer m.settleAgain(s) // unless the prompt is taken
 	}
-	if in.owner && (willQueue || mode == ModeSteer && turnRunning(state) || !busy(state) && s.queueSending == nil) {
+	if in.owner && (willQueue || mode == ModeSteer && turnRunning(state) || !busy(state) && s.queue.sending == nil) {
 		// Here the request is new (s.op is held, and no outcome of it was
 		// found) and nothing of it has reached the provider. A message that
 		// was not taken leaves no event.
@@ -314,11 +314,11 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		sub, err = m.steer(s, conv, in, uploads, reqID)
 		logged = err == nil
 		return sub, err
-	case busy(state) || s.queueSending != nil:
+	case busy(state) || s.queue.sending != nil:
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
 	}
-	s.starting = true
+	s.limit.starting = true
 	m.mu.Unlock()
 	defer m.releasePlace(s)
 	defer m.settleAgain(s) // before the place is free
@@ -348,9 +348,9 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 // caller holds s.op and mu, which it releases.
 func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string, resume, waits bool) (Submission, error) {
 	sub, err := m.enqueueLocked(s, in, uploads, reqID, waits)
-	reopening := s.reopening
+	reopening := s.settle.reopening
 	if err == nil {
-		s.reopening = nil // the queue has it
+		s.settle.reopening = nil // the queue has it
 		if resume {
 			m.resumeQueueLocked(s)
 		}
@@ -361,7 +361,7 @@ func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*uplo
 	}
 	if err != nil {
 		m.mu.Lock()
-		s.reopening = reopening // submit settles it again
+		s.settle.reopening = reopening // submit settles it again
 		m.mu.Unlock()
 		return Submission{}, err
 	}
@@ -405,7 +405,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 		return sub, err
 	}
 	m.mu.Lock()
-	stopped := s.conv == nil && s.ownerStop > in.stopMark
+	stopped := s.conv == nil && s.stop.ownerSeq > in.stopMark
 	m.mu.Unlock()
 	if stopped {
 		return Submission{}, errStoppedFirst // no agent starts for it
@@ -481,14 +481,14 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	}
 	// Stop may have reached a spawned Thread while its first conversation
 	// was opening.
-	if spawn := m.spawns[s.id]; spawn != nil && spawn.stopped && reqID == s.createReq {
+	if spawn := m.spawns[s.id]; spawn != nil && spawn.stopped && reqID == s.origin.createRequest {
 		before := m.summaryLocked(s)
 		if !busy(s.state()) {
 			s.setBase(StateCancelled, "")
-			s.stopCode = stopOwner
+			s.stop.code = stopOwner
 		}
 		// It stays stopped, as a Thread stopped once it was open does.
-		s.stopSeq++
+		s.stop.seq++
 		m.holdStopLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -500,13 +500,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
 	}
-	if r := cmp.Or(in.resume, in.resend); r != nil && !m.canResumeLocked(r) || in.retry != nil && (s.retry != in.retry || !m.retryOpenLocked(s)) {
+	if r := cmp.Or(in.resume, in.resend); r != nil && !m.canResumeLocked(r) || in.retry != nil && (s.retry.pending != in.retry || !m.retryOpenLocked(s)) {
 		m.mu.Unlock()
 		return Submission{}, errStoppedFirst
 	}
 	// The budget may have been reached while this send waited for the open
 	// or the git action; nothing was sent, and a queued prompt stays queued.
-	if s.budget.Reached && !in.wrap {
+	if s.budget.limit.Reached && !in.wrap {
 		m.mu.Unlock()
 		return Submission{}, errBudgetReached
 	}
@@ -520,7 +520,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	}
 	// The owner's Stop since this prompt's action holds it: the open or the
 	// repository write it waited for gave the Stop time to come first.
-	if s.ownerStop > in.stopMark {
+	if s.stop.ownerSeq > in.stopMark {
 		m.mu.Unlock()
 		return Submission{}, errStoppedFirst
 	}
@@ -535,63 +535,63 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	plan := m.titlePlanLocked(s, in, uploads)
 	if plan != nil && plan.afterReply {
 		// Set before the send, so a turn that ends at once still finds it.
-		s.titleWait = plan
+		s.titles.wait = plan
 	}
 	fallback := ""
 	if s.sendFallbackLocked(in, uploads) {
 		fallback = s.title
 	}
 	// A wake send no turn started from leaves nothing armed for this one.
-	s.wokeArm, s.wokeTook = in.woke, false
+	s.nextTurn.woke, s.family.wokeTook = in.woke, false
 	owner := in.fromOwner(reqID)
 	m.endCheckGateLocked(s, owner)
 	m.cancelRetryLocked(s, owner)
-	s.ciArm = in.ci
+	s.nextTurn.ci = in.ci
 	switch {
 	case in.resume != nil:
 		// A continuation after a restart keeps the interrupted turn's origin.
-		s.originArm = lastTurnOrigin(s)
+		s.nextTurn.origin = lastTurnOrigin(s)
 	case s.ships(reqID):
-		s.originArm = turnShip
+		s.nextTurn.origin = turnShip
 	case owner:
-		s.originArm = turnOwner
+		s.nextTurn.origin = turnOwner
 	default:
-		s.originArm = turnOther
+		s.nextTurn.origin = turnOther
 	}
-	wasPeerLed := s.peerLed
+	wasPeerLed := s.peers.led
 	switch {
 	case strings.HasPrefix(reqID, peerRequestPrefix), strings.HasPrefix(reqID, replyRequestPrefix), strings.HasPrefix(reqID, wakeRequestPrefix):
 		s.setPeerLed(m, true)
-	case s.originArm == turnOwner && owner:
+	case s.nextTurn.origin == turnOwner && owner:
 		s.setPeerLed(m, false)
 	}
-	s.promptArm = in.uamPrompt()
-	if s.promptArm == "" && s.shipping() && reqID == s.ship.Prompt {
-		s.promptArm = "ship"
+	s.nextTurn.prompt = in.uamPrompt()
+	if s.nextTurn.prompt == "" && s.shipping() && reqID == s.ship.current.Prompt {
+		s.nextTurn.prompt = "ship"
 	}
-	prevReasked, prevResume, prevProvTurn := s.reasked, resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, s.provTurn
+	prevReasked, prevResume, prevProvTurn := s.asks.reasked, resumeMark{s.resume.state, s.resume.stoppedWork, s.resume.interrupted}, s.turn.provCount
 	m.unmarkResumeLocked(s)
 	if cut := cmp.Or(in.resume, in.resend); cut != nil {
 		// Its prompt names the work that stopped: saved until the agent has it.
-		s.stoppedWork = prevResume.work
+		s.resume.stoppedWork = prevResume.work
 	}
-	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
-		s.reasked = reask
+	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.asks.reasked {
+		s.asks.reasked = reask
 		m.dirty[s.id] = struct{}{}
 	}
-	if owner && s.ciLoop != nil {
+	if owner && s.loops.ci != nil {
 		// It starts the failed-pipeline rounds again.
-		s.ciLoop.Rounds = 0
+		s.loops.ci.Rounds = 0
 	}
 	s.setBase(StateWorking, "")
-	s.starting = false // it works from here
+	s.limit.starting = false // it works from here
 	// Only an owner's action newer than the Stop gets here while it holds,
 	// and lifts it. What uam sends by itself lifts nothing.
 	var lift stopLift
 	if in.stopMark != 0 {
 		lift = m.releaseStopLocked(s)
 	}
-	mark := s.turnSeq
+	mark := s.turn.seq
 	// Read last, so a setting turned off while this send waited counts.
 	noAutopilot := !in.routine && !m.settings.Autopilot
 	m.changedLocked(s, before)
@@ -611,27 +611,27 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 			// So did it a change of the mode of one of the two Threads.
 			blocked = m.peerBlockedLocked(s, in.peer)
 		}
-		if s.ownerStop != 0 {
+		if s.stop.ownerSeq != 0 {
 			err = errStoppedFirst
 		} else if blocked != "" {
 			err = peerBlockedError(blocked)
-		} else if reqID == s.shipDropped {
+		} else if reqID == s.ship.dropped {
 			err = errShipStopped
-		} else if in.reopen && s.reopening == nil {
+		} else if in.reopen && s.settle.reopening == nil {
 			err = errShuttingDown // which settled the Thread again
 		} else {
 			// From here on the provider may have it: the Thread is active.
-			reopening, s.reopening = s.reopening, nil
+			reopening, s.settle.reopening = s.settle.reopening, nil
 			// The turn's events can arrive before the send returns.
 			if in.retry == nil {
 				m.armPeerLocked(s, in.peer)
 			}
-			s.restartNote = ""
+			s.resume.note = ""
 			if in.resend != nil {
-				s.restartNote = in.resend.note()
+				s.resume.note = in.resend.note()
 			}
 		}
-		s.sending = err == nil
+		s.sends.withProvider = err == nil
 		m.mu.Unlock()
 	}
 	if err == nil {
@@ -644,7 +644,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 		}
 		cancel()
 		m.mu.Lock()
-		s.sending = false
+		s.sends.withProvider = false
 		m.mu.Unlock()
 	}
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
@@ -652,7 +652,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	}
 	if prevResume.work != nil {
 		m.mu.Lock()
-		s.stoppedWork = nil // prevResume puts it back when nothing was sent
+		s.resume.stoppedWork = nil // prevResume puts it back when nothing was sent
 		m.dirty[s.id] = struct{}{}
 		m.mu.Unlock()
 	}
@@ -673,38 +673,38 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	// An uncertain send keeps its arm and reservation: a turn that starts
 	// is the message's; the next send, the conversation's end or a restart
 	// ends it otherwise.
-	if in.peer != nil && s.peerArm == in.peer && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.peerArm = nil
+	if in.peer != nil && s.nextTurn.peer == in.peer && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		s.nextTurn.peer = nil
 	}
 	if in.woke != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.wokeArm = nil
+		s.nextTurn.woke = nil
 	}
 	if in.ci != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.ciArm = nil
+		s.nextTurn.ci = nil
 	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.originArm = turnOther
+		s.nextTurn.origin = turnOther
 		s.setPeerLed(m, wasPeerLed)
 	}
-	if s.promptArm != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.promptArm = ""
+	if s.nextTurn.prompt != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		s.nextTurn.prompt = ""
 	}
-	if plan != nil && s.titleWait == plan {
-		s.titleWait = nil
+	if plan != nil && s.titles.wait == plan {
+		s.titles.wait = nil
 	}
 	// A message the provider surely did not take leaves no title behind.
-	if fallback != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) && s.titleFallback && s.title == fallback {
-		s.title, s.titleFallback = "", false
+	if fallback != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) && s.titles.fallback && s.title == fallback {
+		s.title, s.titles.fallback = "", false
 	}
-	if s.turnSeq == mark {
+	if s.turn.seq == mark {
 		s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
-		s.retry = in.retry // sendRetry decides on it
+		s.retry.pending = in.retry // sendRetry decides on it
 	}
-	if prevResume.turn != "" && s.provTurn == prevProvTurn && (m.closed || !errors.Is(err, agentapi.ErrSubmissionUncertain)) {
+	if prevResume.turn != "" && s.turn.provCount == prevProvTurn && (m.closed || !errors.Is(err, agentapi.ErrSubmissionUncertain)) {
 		// The continuation is still to be sent, by the next start when this
 		// service stops.
-		s.resumeTurn, s.stoppedWork, s.resuming = prevResume.turn, prevResume.work, prevResume.of
-		s.reasked = prevReasked
+		s.resume.state, s.resume.stoppedWork, s.resume.interrupted = prevResume.turn, prevResume.work, prevResume.of
+		s.asks.reasked = prevReasked
 		m.dirty[s.id] = struct{}{}
 	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
@@ -712,26 +712,26 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 		// lifted, or a newer one.
 		m.restoreStopLocked(s, lift)
 	}
-	if errors.Is(err, errStoppedFirst) && s.stopBy == stopOwner && !busy(s.state()) {
+	if errors.Is(err, errStoppedFirst) && s.stop.by == stopOwner && !busy(s.state()) {
 		// That Stop found the prompt on its way and no turn to end.
 		s.setBase(StateCancelled, "")
-		s.stopReason, s.stopBy, s.stopCode = "", "", stopOwner
+		s.stop.reason, s.stop.by, s.stop.code = "", "", stopOwner
 	}
 	if reopening != nil && !m.closed && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		// The provider surely did not take it. A stopping service cannot tell:
 		// the next start does (checkSent).
-		s.reopening = reopening
+		s.settle.reopening = reopening
 	}
-	settled := s.reopening != nil
+	settled := s.settle.reopening != nil
 	var closing agentapi.Conversation
 	if settled {
 		closing = m.settleAgainLocked(s)
 		before = m.summaryLocked(s)
 	}
 	// A state put back after a send that started no turn is no turn's end.
-	s.sendUndone = s.turnSeq == mark
+	s.sends.undone = s.turn.seq == mark
 	m.changedLocked(s, before)
-	s.sendUndone = false
+	s.sends.undone = false
 	m.mu.Unlock()
 	if closing != nil {
 		m.closeConversation(closing)
@@ -823,9 +823,9 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 }
 
 func (s *webSession) findSubmission(reqID string) (Submission, bool) {
-	for i := len(s.submissions) - 1; i >= 0; i-- {
-		if s.submissions[i].RequestID == reqID {
-			return s.submissions[i], true
+	for i := len(s.sends.submissions) - 1; i >= 0; i-- {
+		if s.sends.submissions[i].RequestID == reqID {
+			return s.sends.submissions[i], true
 		}
 	}
 	return Submission{}, false
@@ -834,15 +834,15 @@ func (s *webSession) findSubmission(reqID string) (Submission, bool) {
 // findRequest returns the recorded outcome of reqID, or "queued" while it
 // waits in the queue.
 func (s *webSession) findRequest(reqID string) (Submission, bool) {
-	for i := len(s.commandSubmissions) - 1; i >= 0; i-- {
-		if s.commandSubmissions[i].RequestID == reqID {
-			return s.commandSubmissions[i], true
+	for i := len(s.sends.ledger) - 1; i >= 0; i-- {
+		if s.sends.ledger[i].RequestID == reqID {
+			return s.sends.ledger[i], true
 		}
 	}
 	if sub, ok := s.findSubmission(reqID); ok {
 		return sub, true
 	}
-	for _, q := range s.queue {
+	for _, q := range s.queue.prompts {
 		if q.RequestID == reqID {
 			return Submission{RequestID: reqID, Status: SubmissionQueued, Time: q.QueuedAt}, true
 		}
@@ -857,9 +857,9 @@ func (s *webSession) hasSubmission(reqID string) bool {
 
 // remember keeps sub for repeated request IDs, within maxSubmissions.
 func (s *webSession) remember(sub Submission) {
-	s.submissions = append(s.submissions, sub)
-	if len(s.submissions) > maxSubmissions {
-		s.submissions = append([]Submission(nil), s.submissions[len(s.submissions)-maxSubmissions:]...)
+	s.sends.submissions = append(s.sends.submissions, sub)
+	if len(s.sends.submissions) > maxSubmissions {
+		s.sends.submissions = append([]Submission(nil), s.sends.submissions[len(s.sends.submissions)-maxSubmissions:]...)
 	}
 }
 
@@ -869,7 +869,7 @@ func (s *webSession) remember(sub Submission) {
 func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pauseQueue bool) Submission {
 	sub := Submission{RequestID: reqID, Status: status, Error: msg, Time: m.now()}
 	m.mu.Lock()
-	if slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID }) {
+	if slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID }) {
 		// The turn ended before the provider's call did, and the message is back
 		// (backInQueueLocked): its next send is no repeat.
 		m.mu.Unlock()
@@ -882,9 +882,9 @@ func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pau
 		sub.Status, sub.Error = status, ""
 	}
 	m.noteSubmissionLocked(s, sub)
-	if s.sent != nil && s.sent.RequestID == reqID && (status == SubmissionAccepted || !m.closed) {
+	if s.sends.message != nil && s.sends.message.RequestID == reqID && (status == SubmissionAccepted || !m.closed) {
 		// What a stopping service cut off is decided at the next start.
-		s.sent = nil
+		s.sends.message = nil
 	}
 	if pauseQueue && status != SubmissionAccepted {
 		m.pauseQueueLocked(s)
@@ -909,7 +909,7 @@ func (m *Manager) noteSubmissionLocked(s *webSession, sub Submission) {
 	}
 	s.ledgerLocked(sub.RequestID, &sub)
 	last := sub
-	s.last = &last
+	s.sends.last = &last
 	m.broadcastSubmissionLocked(s, sub)
 }
 
@@ -935,7 +935,7 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, s
 	}
 	if isPeerRequest(reqID) {
 		m.mu.Lock()
-		waited := s.queueSending != nil && s.queueSending.Waits
+		waited := s.queue.sending != nil && s.queue.sending.Waits
 		m.mu.Unlock()
 		if waited {
 			// It is saved while it waits to start (savedQueue): not after this.
@@ -945,16 +945,16 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, s
 	}
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
-	if s.reopening != nil {
-		s.reopening.reserved = reqID
+	if s.settle.reopening != nil {
+		s.settle.reopening.reserved = reqID
 	} else if reopen {
 		m.mu.Unlock()
 		return errShuttingDown
 	}
 	s.ledgerLocked(reqID, &reserved)
-	s.sent, s.handed = nil, sent
+	s.sends.message, s.sends.handed = nil, sent
 	if saved {
-		s.sent = sent
+		s.sends.message = sent
 	}
 	// Only saved: viewers hear the outcome, not the reservation.
 	m.dirty[s.id] = struct{}{}
@@ -974,7 +974,7 @@ func (m *Manager) unreserve(s *webSession, reqID string) {
 	}
 	m.mu.Lock()
 	s.ledgerLocked(reqID, nil)
-	s.sent = nil
+	s.sends.message = nil
 	m.persistLocked(s)
 	m.mu.Unlock()
 }

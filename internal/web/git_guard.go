@@ -114,7 +114,7 @@ func gitCheckout(ctx context.Context, folder string) string {
 func (m *Manager) sharesFolder(ctx context.Context, s *webSession, folder string) bool {
 	top := cmp.Or(gitCheckout(ctx, folder), realPath(folder))
 	return len(m.tasksIn(top, func(o *webSession) bool {
-		return o != s && (o.holdsFolderLocked() || o.place != nil && o.place.Worktree == top)
+		return o != s && (o.holdsFolderLocked() || o.folder.place != nil && o.folder.place.Worktree == top)
 	})) > 0
 }
 

@@ -31,6 +31,34 @@ const (
 	clockSlack = 5 * time.Second
 )
 
+// threadSends is what a Thread knows of the messages it gave its agent.
+type threadSends struct {
+	// message is the owner's message on its way to the provider, and
+	// unconfirmed the one uam was sending as it last stopped, until the
+	// start's check ended (checkSent).
+	message, unconfirmed *sentPrompt
+	// handed is the last message handed to the provider, for as long as its
+	// outcome may not be known (arrivedLocked). It is not saved.
+	handed *sentPrompt
+	// steered are the owner's messages the running turn took from the queue
+	// (sendNow) and no record of the conversation holds yet.
+	steered []*sentPrompt
+	// withProvider is set while a prompt is with the provider: the turn that
+	// starts then is that prompt's.
+	withProvider bool
+	// undone is set while a failed send that started no turn puts the state
+	// back: no turn ended (childEndLocked).
+	undone bool
+	// submissions are the outcomes of the latest prompts, and last the newest
+	// outcome of all.
+	submissions []Submission
+	last        *Submission
+	// ledger holds the outcomes that outlive a restart, of commands and of
+	// prompts (ledgerLocked), and savedLedger is its saved form.
+	ledger      []Submission
+	savedLedger string
+}
+
 // sentPrompt is an owner's message on its way to the provider. It is saved
 // with its reservation (reservePrompt) and dropped once its outcome is known,
 // so a start that finds one knows uam ended in between. The provider's
@@ -67,22 +95,22 @@ func (m *Manager) sentPromptOf(s *webSession, in turnInput, uploads []*upload, r
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	after := ""
-	if i := s.lastMain(agentapi.ItemUser, len(s.items)); i >= 0 {
-		after = s.items[i].ID
+	if i := s.lastMain(agentapi.ItemUser, len(s.items.all)); i >= 0 {
+		after = s.items.all[i].ID
 	}
 	now := m.now()
 	return &sentPrompt{SentAt: now, After: after, Steer: steer, QueuedPrompt: QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: now, Files: in.files, Attachments: uploadInfos(uploads),
-		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}}}, in.resume == nil && !in.wrap && (s.routineID == "" || !in.launch)
+		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}}}, in.resume == nil && !in.wrap && (s.origin.routineID == "" || !in.launch)
 }
 
 // arrived reports whether the conversation here shows the message handed to
 // the provider as reqID: a call can fail after the provider took it. The
 // caller holds mu.
 func (s *webSession) arrived(reqID string) bool {
-	if s.handed == nil || s.handed.RequestID != reqID {
+	if s.sends.handed == nil || s.sends.handed.RequestID != reqID {
 		return false
 	}
-	found, _ := s.handed.recordedIn(agentapi.History{Items: s.items})
+	found, _ := s.sends.handed.recordedIn(agentapi.History{Items: s.items.all})
 	return found
 }
 
@@ -90,11 +118,11 @@ func (s *webSession) arrived(reqID string) bool {
 // shows it, so what waited for its outcome goes on (uamSendGuardLocked). The
 // caller holds mu and publishes the change.
 func (m *Manager) arrivedLocked(s *webSession) {
-	if s.last == nil || s.last.Status != SubmissionUncertain || !s.arrived(s.last.RequestID) {
+	if s.sends.last == nil || s.sends.last.Status != SubmissionUncertain || !s.arrived(s.sends.last.RequestID) {
 		return
 	}
-	id := s.last.RequestID
-	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == id })
+	id := s.sends.last.RequestID
+	s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == id })
 	m.noteSubmissionLocked(s, Submission{RequestID: id, Status: SubmissionAccepted, Time: m.now()})
 }
 
@@ -147,12 +175,12 @@ func (m *Manager) resend(r interruptedTurn) {
 		return
 	}
 	before := m.summaryLocked(s)
-	p.QueuedPrompt = s.queue[0] // the owner can have edited it
-	s.queue = slices.Delete(s.queue, 0, 1)
-	if !r.openQueueLocked() && len(s.queue) == 0 {
-		s.queuePaused = false
+	p.QueuedPrompt = s.queue.prompts[0] // the owner can have edited it
+	s.queue.prompts = slices.Delete(s.queue.prompts, 0, 1)
+	if !r.openQueueLocked() && len(s.queue.prompts) == 0 {
+		s.queue.paused = false
 	}
-	s.queueSending, s.queueChanged = &p.QueuedPrompt, true
+	s.queue.sending, s.queue.changed = &p.QueuedPrompt, true
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	in := turnInput{text: p.Text, files: p.Files, settings: &p.Settings, resend: &r}
@@ -166,9 +194,9 @@ func (m *Manager) resend(r interruptedTurn) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.queueSending = nil
-	if err == nil && sub.Status != SubmissionRejected || s.sent != nil || s.removed {
-		return // s.sent: another stop cut it, and the next start decides
+	s.queue.sending = nil
+	if err == nil && sub.Status != SubmissionRejected || s.sends.message != nil || s.removed {
+		return // s.sends.message: another stop cut it, and the next start decides
 	}
 	before = m.summaryLocked(s)
 	m.backInQueueLocked(s, p)
@@ -218,10 +246,10 @@ func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
 // does not tell: it goes back to the queue. The caller holds mu and publishes
 // the change.
 func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
-	p := s.unconfirmed
-	s.unconfirmed = nil
+	p := s.sends.unconfirmed
+	s.sends.unconfirmed = nil
 	if found {
-		s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
+		s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
 		m.noteSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionAccepted, Time: m.now()})
 		for _, a := range p.Attachments {
 			if u := s.uploads[a.ID]; u != nil && u.UsedAt.IsZero() {
@@ -242,17 +270,17 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 // publishes the change.
 func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	s.forgetRequestLocked(p.RequestID)
-	if s.sent != nil && s.sent.RequestID == p.RequestID {
-		s.sent = nil // else the next start puts it back again
+	if s.sends.message != nil && s.sends.message.RequestID == p.RequestID {
+		s.sends.message = nil // else the next start puts it back again
 	}
 	p.back = true
 	// The continuation of what the restart stopped goes before it.
 	at := 0
-	if len(s.queue) > 0 && s.queue[0].resume != nil {
+	if len(s.queue.prompts) > 0 && s.queue.prompts[0].resume != nil {
 		at = 1
 	}
-	s.queue = slices.Insert(s.queue, at, p.QueuedPrompt)
-	s.queuePaused, s.queueChanged = true, true
+	s.queue.prompts = slices.Insert(s.queue.prompts, at, p.QueuedPrompt)
+	s.queue.paused, s.queue.changed = true, true
 	if !p.Steer && s.base == StateInterrupted {
 		// It began no turn, or none uam knows of. The state stays: a
 		// continuation of the stopped work may be due (resumeTurn).
@@ -268,10 +296,10 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 // forgetRequestLocked drops the outcome kept for reqID, whose message waits in
 // the queue again: its next send is no repeat. The caller holds mu.
 func (s *webSession) forgetRequestLocked(reqID string) {
-	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == reqID })
+	s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == reqID })
 	s.ledgerLocked(reqID, nil)
-	if s.last != nil && s.last.RequestID == reqID {
-		s.last = nil
+	if s.sends.last != nil && s.sends.last.RequestID == reqID {
+		s.sends.last = nil
 	}
 }
 
@@ -281,12 +309,12 @@ func (s *webSession) forgetRequestLocked(reqID string) {
 func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentPrompt, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	arrived := slices.ContainsFunc(s.items, func(it agentapi.Item) bool { return it.ID == id && it.AgentID == "" && it.SteerStatus == "" })
+	arrived := slices.ContainsFunc(s.items.all, func(it agentapi.Item) bool { return it.ID == id && it.AgentID == "" && it.SteerStatus == "" })
 	if id == "" || arrived || s.removed {
 		return
 	}
 	p.itemID = id
-	s.steered = append(s.steered, p)
+	s.sends.steered = append(s.sends.steered, p)
 	if s.conv != conv {
 		// The provider ended before it said so.
 		before := m.summaryLocked(s)
@@ -300,8 +328,8 @@ func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentP
 // queue, paused; unchecked marks them as ones that may have arrived. The caller
 // holds mu and publishes the change.
 func (m *Manager) steeredBackLocked(s *webSession, unchecked bool) {
-	dropped := s.steered
-	s.steered = nil
+	dropped := s.sends.steered
+	s.sends.steered = nil
 	for _, p := range slices.Backward(dropped) {
 		p.Unchecked = unchecked
 		m.backInQueueLocked(s, p)
@@ -313,12 +341,12 @@ func (m *Manager) steeredBackLocked(s *webSession, unchecked bool) {
 // not use, and they are back at the front of the queue, paused. The caller
 // holds mu and publishes the change.
 func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
-	i := slices.IndexFunc(s.steered, func(p *sentPrompt) bool { return p.itemID == it.ID && it.AgentID == "" })
+	i := slices.IndexFunc(s.sends.steered, func(p *sentPrompt) bool { return p.itemID == it.ID && it.AgentID == "" })
 	switch {
 	case i < 0 || it.SteerStatus == agentapi.SteerAccepted:
 		return
 	case it.SteerStatus == "":
-		s.steered = slices.Delete(s.steered, i, i+1)
+		s.sends.steered = slices.Delete(s.sends.steered, i, i+1)
 	default:
 		m.steeredBackLocked(s, false)
 	}
@@ -332,20 +360,20 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 func (m *Manager) awaitConfirmed(s *webSession) (back bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if p := s.unconfirmed; p != nil {
+	if p := s.sends.unconfirmed; p != nil {
 		m.mu.Unlock()
 		<-p.checked // ends with the read, its time limit or the service
 		m.mu.Lock()
 		return p.back
 	}
-	r := s.resuming
+	r := s.resume.interrupted
 	return r != nil && r.sent != nil && r.sent.back && r.sentLeads() && m.canResumeLocked(r)
 }
 
 // uncheckedLocked reports whether a message waits in s's queue that may
 // already have arrived. The caller holds mu.
 func (s *webSession) uncheckedLocked() bool {
-	return slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Unchecked })
+	return slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.Unchecked })
 }
 
 // keptMessage is the message that goes in place of a continuation still to be
@@ -361,9 +389,9 @@ func (s *webSession) keptMessage() *sentPrompt {
 		if !r.sentLeads() {
 			return nil
 		}
-		q = &s.queue[0]
+		q = &s.queue.prompts[0]
 		if q.resume != nil {
-			q = &s.queue[1]
+			q = &s.queue.prompts[1]
 		}
 	}
 	p := *r.sent
@@ -378,8 +406,8 @@ func (s *webSession) keptMessage() *sentPrompt {
 func (s *webSession) savedResumeTurn() string {
 	r := s.dueResume()
 	switch {
-	case s.resumeTurn == "" || r == nil || s.sent != nil || s.keptMessage() != nil || !r.tookBack():
-		return s.resumeTurn
+	case s.resume.state == "" || r == nil || s.sends.message != nil || s.keptMessage() != nil || !r.tookBack():
+		return s.resume.state
 	case r.work == nil:
 		return ""
 	}
@@ -390,9 +418,9 @@ func (s *webSession) savedResumeTurn() string {
 // stop left undecided. One that is to go in place of a continuation is decided
 // again by the next start (resend).
 func (s *webSession) savedSentPrompt() *sentPrompt {
-	p := cmp.Or(s.sent, s.unconfirmed, s.keptMessage())
-	if n := len(s.steered); p == nil && n > 0 {
-		p = s.steered[n-1]
+	p := cmp.Or(s.sends.message, s.sends.unconfirmed, s.keptMessage())
+	if n := len(s.sends.steered); p == nil && n > 0 {
+		p = s.sends.steered[n-1]
 	}
 	if p == nil {
 		return nil

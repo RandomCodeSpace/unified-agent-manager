@@ -119,7 +119,7 @@ func TestSkillOptions(t *testing.T) {
 func TestForkKeepsTheSkillList(t *testing.T) {
 	t.Parallel()
 	m, p, st, source := taskForkManager(t)
-	setSession(m, source.ID, func(s *webSession) { s.skillChoice = &[]string{"review"} })
+	setSession(m, source.ID, func(s *webSession) { s.skills.choice = &[]string{"review"} })
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestForkKeepsTheSkillList(t *testing.T) {
 	if branch.Skills == nil || !slices.Equal(*branch.Skills, []string{"review"}) {
 		t.Fatalf("branch skills = %v", branch.Skills)
 	}
-	setSession(m, source.ID, func(s *webSession) { (*s.skillChoice)[0] = "changed" })
+	setSession(m, source.ID, func(s *webSession) { (*s.skills.choice)[0] = "changed" })
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}

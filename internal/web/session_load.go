@@ -111,82 +111,82 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.mode = rec.Mode
 	}
 	if web := rec.Web; web != nil {
-		s.turnTimings = store.CloneTurnTimings(web.TurnTimings)
-		if len(s.turnTimings) > maxTurnTimings {
-			s.turnTimings = s.turnTimings[len(s.turnTimings)-maxTurnTimings:]
+		s.turn.timings = store.CloneTurnTimings(web.TurnTimings)
+		if len(s.turn.timings) > maxTurnTimings {
+			s.turn.timings = s.turn.timings[len(s.turn.timings)-maxTurnTimings:]
 		}
-		for i := range s.turnTimings {
-			if s.turnTimings[i].State == StateWorking {
-				s.turnTimings[i].State = "unknown"
+		for i := range s.turn.timings {
+			if s.turn.timings[i].State == StateWorking {
+				s.turn.timings[i].State = "unknown"
 			}
 		}
-		s.loadSaved("command_submissions", web.CommandSubmissions, &s.commandSubmissions)
-		s.commandLedger = string(web.CommandSubmissions)
+		s.loadSaved("command_submissions", web.CommandSubmissions, &s.sends.ledger)
+		s.sends.savedLedger = string(web.CommandSubmissions)
 		if knownStates[web.Turn] {
 			s.base = web.Turn
 		}
-		s.detail, s.stopCode = web.Detail, web.StopReason
+		s.detail, s.stop.code = web.Detail, web.StopReason
 		switch {
 		case web.OwnerStop != nil:
-			s.ownerStop = *web.OwnerStop
-		case s.base == StateCancelled && s.stopCode == stopOwner:
+			s.stop.ownerSeq = *web.OwnerStop
+		case s.base == StateCancelled && s.stop.code == stopOwner:
 			// Saved before the field existed: the state is all there is.
-			s.ownerStop = 1
+			s.stop.ownerSeq = 1
 		}
-		s.stopSeq = s.ownerStop
+		s.stop.seq = s.stop.ownerSeq
 		if web.FailureKind != "" && s.base == StateFailed {
 			s.failKind = agentapi.ErrorKindOf(web.FailureKind)
 		}
-		s.gateRounds, s.retries = max(0, web.GateRounds), max(0, web.Retries)
-		if s.retry = loadedRetry(web.Retry, s.base, s.failKind); s.retry != nil {
-			s.retries = s.retry.Attempt - 1
-			s.turnRan = true // the failed turn has not ended (childEndLocked)
+		s.loops.gateRounds, s.retry.count = max(0, web.GateRounds), max(0, web.Retries)
+		if s.retry.pending = loadedRetry(web.Retry, s.base, s.failKind); s.retry.pending != nil {
+			s.retry.count = s.retry.pending.Attempt - 1
+			s.family.turnRan = true // the failed turn has not ended (childEndLocked)
 		}
 		s.projectID, s.model, s.title = web.ProjectID, web.Model, cleanTitle(web.Title)
-		s.terminalID = web.TerminalSession
-		s.imported = web.Imported
-		s.nativeChanges = web.NativeChanges
-		s.createReq = web.CreateRequest
-		s.spawnedBy, s.wakeCreator = web.SpawnedBy, web.WakeCreator
-		s.autoInvestigation = web.AutoInvestigation
-		s.modeInherited = web.ModeInherited && s.spawnedBy != "" && s.mode == store.ModeYolo
-		s.executionMode, s.leaveAutopilot = web.ExecutionMode, web.LeaveAutopilot
-		s.steeredPeers = slices.Clone(web.SteeredPeers[max(0, len(web.SteeredPeers)-maxItems):])
-		s.childNotes = loadChildNotes(web.ChildNotes)
-		s.ciLoop = cloneCILoop(web.CILoop)
-		s.review = cloneReviewLoop(web.Review)
-		s.ship, s.shipReview = cloneShip(web.Ship), cloneShipReview(web.ShipReview)
+		s.origin.terminalID = web.TerminalSession
+		s.origin.imported = web.Imported
+		s.files.native = web.NativeChanges
+		s.origin.createRequest = web.CreateRequest
+		s.origin.spawnedBy, s.family.wakeCreator = web.SpawnedBy, web.WakeCreator
+		s.origin.autoInvestigation = web.AutoInvestigation
+		s.modeChange.inherited = web.ModeInherited && s.origin.spawnedBy != "" && s.mode == store.ModeYolo
+		s.execution.lastMode, s.execution.leaveAutopilot = web.ExecutionMode, web.LeaveAutopilot
+		s.peers.steeredItems = slices.Clone(web.SteeredPeers[max(0, len(web.SteeredPeers)-maxItems):])
+		s.family.childNotes = loadChildNotes(web.ChildNotes)
+		s.loops.ci = cloneCILoop(web.CILoop)
+		s.loops.review = cloneReviewLoop(web.Review)
+		s.ship.current, s.ship.review = cloneShip(web.Ship), cloneShipReview(web.ShipReview)
 		s.stayQuiet()
-		s.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
-		s.routineID, s.pinned, s.noSettle = web.RoutineID, web.Pinned, web.NoSettleSuggestion
-		s.issue = loadIssue(web.Issue)
-		s.rerunOf, s.outcome, s.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)
-		s.settleVerdict = loadSettleVerdict(web.SettleVerdict)
-		s.fork = web.Fork
+		s.family.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
+		s.origin.routineID, s.pinned, s.settle.off = web.RoutineID, web.Pinned, web.NoSettleSuggestion
+		s.origin.issue = loadIssue(web.Issue)
+		s.origin.rerunOf, s.assist.outcome, s.assist.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)
+		s.settle.verdict = loadSettleVerdict(web.SettleVerdict)
+		s.origin.fork = web.Fork
 		s.rewind = loadedRewind(web.Rewind)
-		s.unseenEnd, s.interruptedAt, s.reasked, s.peerLed = web.UnseenEnd, web.InterruptedAt, web.Reasked, web.PeerLed
+		s.unseenEnd, s.resume.interruptedAt, s.asks.reasked, s.peers.led = web.UnseenEnd, web.InterruptedAt, web.Reasked, web.PeerLed
 		s.effort, s.contextSize = web.Effort, cmp.Or(web.ContextSize, "default")
 		if web.Context != nil && web.Context.Limit > 0 && web.Context.Used >= 0 {
 			usage := agentapi.Context(*web.Context)
-			s.context = &usage
+			s.usage.context = &usage
 		}
 		s.directories = web.Directories
-		s.agent, s.style, s.skillChoice = web.Agent, web.OutputStyle, web.Skills
+		s.agent, s.style, s.skills.choice = web.Agent, web.OutputStyle, web.Skills
 		if web.Budget != nil {
-			s.budget = *web.Budget
+			s.budget.limit = *web.Budget
 		}
-		s.handoff = web.Handoff
-		s.memoryNotes = loadMemoryNotes(web.MemoryNotes)
-		s.subagentLabels = loadSubagentLabels(web.SubagentLabels)
-		s.outbox, s.endOwed = keptSent(slices.Clone(web.SentMessages)), web.EndOwed
+		s.budget.handoff = web.Handoff
+		s.memory.notes = loadMemoryNotes(web.MemoryNotes)
+		s.subagents.labels = loadSubagentLabels(web.SubagentLabels)
+		s.peers.outbox, s.family.endOwed = keptSent(slices.Clone(web.SentMessages)), web.EndOwed
 		if web.NativePaths != nil {
-			s.nativePaths, s.nativePathsAt = web.NativePaths.Paths, web.NativePaths.At
+			s.files.nativePaths, s.files.nativePathsAt = web.NativePaths.Paths, web.NativePaths.At
 		}
 		// An unknown stage loads as active, as an unknown turn state is ignored.
 		if web.Stage == StageSettled || web.Stage == StageArchived {
-			s.stage, s.settledAt, s.archivedAt = web.Stage, web.SettledAt, web.ArchivedAt
+			s.stage, s.settle.at, s.archivedAt = web.Stage, web.SettledAt, web.ArchivedAt
 			if web.SettledBy == settledByAuto || web.SettledBy == settledByMerged || web.SettledBy == settledByReviewed {
-				s.settledBy = web.SettledBy
+				s.settle.by = web.SettledBy
 			}
 		}
 		if !web.UpdatedAt.IsZero() {
@@ -197,28 +197,28 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 			// waits, paused, until they resume or clear it. What waited to
 			// start keeps its place in the line, and what a Ship queued goes on:
 			// the owner's click asked for it.
-			s.queue = loadedQueue(web.Queue, s.shipping())
-			s.queuePaused = slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits }) && !s.shipQueued()
-			for i := range s.queue {
-				if s.queue[i].Waits {
-					s.queue[i].stopMark = s.stopSeq // no Stop held it
+			s.queue.prompts = loadedQueue(web.Queue, s.shipping())
+			s.queue.paused = slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return !q.Waits }) && !s.shipQueued()
+			for i := range s.queue.prompts {
+				if s.queue.prompts[i].Waits {
+					s.queue.prompts[i].stopMark = s.stop.seq // no Stop held it
 				}
 			}
-			s.startAfter = web.StartAfter
+			s.limit.startAfter = web.StartAfter
 			// The first message still waits: its words are the title until a
 			// model gives one.
-			s.titleFallback = s.title != "" && len(s.turnTimings) == 0 && len(s.queue) > 0 && s.queue[0].Waits
-			s.unconfirmed = loadedSentPrompt(web)
+			s.titles.fallback = s.title != "" && len(s.turn.timings) == 0 && len(s.queue.prompts) > 0 && s.queue.prompts[0].Waits
+			s.sends.unconfirmed = loadedSentPrompt(web)
 		}
 		if web.RequestID != "" {
 			sub := Submission{RequestID: web.RequestID, Status: web.RequestStatus, Error: web.RequestError, Time: web.UpdatedAt}
 			if len(web.CommandResult) > 0 {
 				s.loadSaved("command_result", web.CommandResult, &sub.CommandResult)
 			}
-			s.submissions = []Submission{sub}
-			s.last = &sub
+			s.sends.submissions = []Submission{sub}
+			s.sends.last = &sub
 		}
-		for _, q := range s.queue {
+		for _, q := range s.queue.prompts {
 			// It is still to be sent, whatever was saved of its request: one
 			// given to a turn that uam's end cut was accepted then (savedQueue).
 			s.forgetRequestLocked(q.RequestID)

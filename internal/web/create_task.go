@@ -25,13 +25,13 @@ import (
 // uam_create_task starts a Task in a Project or the Project of a folder.
 // Only the main agent of an owner-started Task can call it. In Allow all,
 // without a budget, no call shows a card (AllowAllLaunch), but in a turn that
-// another Thread started or joined (peerLed).
+// another Thread started or joined (peers.led).
 // A Task at its budget cannot start one, and one with a budget that has
 // room starts one only when the owner chooses launchOutside on that card:
 // the new Task spends outside the budget (spawnBudget). The new Task starts
 // in yolo mode when its creator is in yolo, else in safe mode, and follows
 // its creator out of yolo (safeChildrenLocked); it records its creator
-// (spawnedBy), does not get
+// (origin.spawnedBy), does not get
 // the tool, and one Task may have at most maxSpawns active. Each time its turn
 // ends, or it is settled or archived, its creator gets an end note
 // (childEndLocked), and a note when it waits for the owner and when the
@@ -92,6 +92,41 @@ var createTaskTool = agentapi.HostTool{
 		"wake":     map[string]any{"type": "boolean", "description": "Default false: its end notes wait for your next tool call or turn. true: when its turn ends or it is settled (not when the owner stopped it) and you are not running, uam starts a turn here with the note."},
 	}),
 	MainAgentOnly: true,
+}
+
+// threadFamily is what a Thread and the Threads it started with
+// uam_create_task tell each other.
+type threadFamily struct {
+	// childNotes are the pending end notes of the Tasks this one created, and
+	// their questions to the owner, waiting for its agent's next tool call or
+	// turn. wokeTook is set once the wake turn's prompt delivered them, and
+	// the turn names their Threads (takeChildNotes).
+	childNotes []store.WebChildNote
+	wokeTook   bool
+	// childThreads is what this Thread's page shows of each Thread it
+	// started: the log childEventLocked keeps.
+	childThreads []store.WebChildThread
+
+	// The rest is what a started Thread owes its creator
+	// (threadOrigin.spawnedBy).
+
+	// wakeCreator is set when the creator's call asked for a turn in it to
+	// deliver this Task's end notes when the creator is not running.
+	wakeCreator bool
+	// turnRan is set while a turn that ran has no end yet on the creator's
+	// card (childEndLocked).
+	turnRan bool
+	// endOwed is set when the Thread ended its turn to wait for its creator's
+	// answer: the creator was not told (childEndLocked). It is saved.
+	endOwed bool
+	// waitingOn is the request the creator was last told this Thread waits
+	// on for the owner (childWaitingLocked).
+	waitingOn string
+	// handoffSeq orders async hand-off git checks for this child so an older
+	// end never overwrites a newer one; mergeCheck caches the latest merge
+	// check for sibling merge ordering (handoff.go). Neither is persisted.
+	handoffSeq uint64
+	mergeCheck *childMergeState
 }
 
 type createTaskArgs struct {
@@ -275,12 +310,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", err
 	}
 	if caller.allowAllOwnerAgent(call.AgentID) {
-		req.Mode, req.creatorLeftYolo = string(store.ModeYolo), caller.leftYolo
+		req.Mode, req.creatorLeftYolo = string(store.ModeYolo), caller.modeChange.leftYolo
 	}
 	var projectName, projectDir string
 	folder := dest.folder
 	if dest.pending != nil {
-		if !caller.allowAllOwnerAgent(call.AgentID) || caller.leftYolo != dest.leftYolo {
+		if !caller.allowAllOwnerAgent(call.AgentID) || caller.modeChange.leftYolo != dest.leftYolo {
 			m.mu.Unlock()
 			return "", errors.New("the thread left Allow all before the project was added")
 		}
@@ -291,9 +326,9 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	// A caller on a branch uam made shares it with its child: the child
 	// starts from it and the caller merges the child's branch back.
 	callerBranch := ""
-	if caller.projectID == req.ProjectID && caller.place != nil &&
-		(caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch && caller.branch == caller.place.Branch) {
-		callerBranch = caller.place.Branch
+	if caller.projectID == req.ProjectID && caller.folder.place != nil &&
+		(caller.folder.place.Mode == placeWorktree || caller.folder.place.Mode == placeBranch && caller.folder.branch == caller.folder.place.Branch) {
+		callerBranch = caller.folder.place.Branch
 	}
 	scratch := false
 	if p := m.projects[req.ProjectID]; p != nil {
@@ -393,7 +428,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", err
 	}
 	// An Add project confirmation promises a separate launch decision.
-	skipCard := m.launchesFreeLocked(caller) && !dest.asked && !budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
+	skipCard := m.launchesFreeLocked(caller) && !dest.asked && !budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.modeChange.leftYolo == req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	modeText := "Safe mode"
@@ -442,7 +477,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		case late && !budgeted:
 			return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
 		case skipCard && !m.launchesFreeLocked(current),
-			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
+			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.modeChange.leftYolo != req.creatorLeftYolo):
 			return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")
 		}
 		return nil
@@ -577,7 +612,7 @@ func (m *Manager) projectToolCallerLocked(ctx context.Context, call agentapi.Hos
 		return nil, false, err
 	}
 	if !launch {
-		if caller.budget.Reached {
+		if caller.budget.limit.Reached {
 			return nil, false, errors.New("this thread reached its budget before the project was added")
 		}
 		return caller, false, nil
@@ -609,9 +644,9 @@ func (m *Manager) launchCallerLocked(ctx context.Context, call agentapi.HostTool
 // (launchOutside). The caller holds mu.
 func spawnBudget(caller *webSession) (budgeted bool, err error) {
 	switch {
-	case caller == nil || !caller.budget.Reached && caller.budget.Credits == 0 && caller.budget.QuotaPercent == 0:
+	case caller == nil || !caller.budget.limit.Reached && caller.budget.limit.Credits == 0 && caller.budget.limit.QuotaPercent == 0:
 		return false, nil
-	case caller.budget.Reached:
+	case caller.budget.limit.Reached:
 		return true, errors.New("this thread reached its budget, and a new thread would spend outside it: stop here and report what is done and what is left. Only the owner can start a thread beside it")
 	}
 	return true, nil
@@ -784,7 +819,7 @@ func (m *Manager) enabledModelsLocked(provider string) []agentapi.Model {
 func (m *Manager) spawnsLocked(caller string) int {
 	n := 0
 	for _, s := range m.sessions {
-		if s.spawnedBy == caller && s.stage == StageActive && !s.removed {
+		if s.origin.spawnedBy == caller && s.stage == StageActive && !s.removed {
 			n++
 		}
 	}
@@ -815,16 +850,16 @@ func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 // for its creator when s's turn ends or s leaves the active stage. Nothing
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
-	ended, ran := s.turnEnded(before, after), s.turnRan || turnRunning(before.State)
-	s.turnRan = after.Retry != nil || !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+	ended, ran := s.turnEnded(before, after), s.family.turnRan || turnRunning(before.State)
+	s.family.turnRan = after.Retry != nil || !s.sends.undone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
 	}
 	// code is the end on the creator's card. A Thread the owner stopped does
 	// not wake its creator: its note waits for the creator's next turn.
 	var end string
-	code, wake := after.State, s.wakeCreator
+	code, wake := after.State, s.family.wakeCreator
 	switch {
 	case before.Stage == StageSettled && after.Stage == StageArchived:
 		// The creator has its note from the settle: the card follows the stage.
@@ -841,7 +876,7 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	case after.State == StateCompleted && s.asksCreator():
 		// It asked its creator and ended its turn to wait: the answer starts
 		// the next one, whose end is the one to tell.
-		s.endOwed = true
+		s.family.endOwed = true
 		m.persistLocked(s)
 		return
 	default:
@@ -853,30 +888,30 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 // asksCreator reports whether a message of s to the Thread that started it
 // still waits for its answer.
 func (s *webSession) asksCreator() bool {
-	return slices.ContainsFunc(s.outbox, func(x store.WebPeerMessage) bool { return x.To == s.spawnedBy && openMessage(x) })
+	return slices.ContainsFunc(s.peers.outbox, func(x store.WebPeerMessage) bool { return x.To == s.origin.spawnedBy && openMessage(x) })
 }
 
 // childEndOwedLocked tells the creator of s that its turn ended after all,
 // when the answer it waited for does not come and nothing wakes it either. The
 // caller holds mu.
 func (m *Manager) childEndOwedLocked(s *webSession) {
-	if !s.endOwed || s.asksCreator() || busy(s.state()) || s.queueSaves > 0 || slices.ContainsFunc(s.queue, QueuedPrompt.wakes) {
+	if !s.family.endOwed || s.asksCreator() || busy(s.state()) || s.queue.saves > 0 || slices.ContainsFunc(s.queue.prompts, QueuedPrompt.wakes) {
 		return // removeQueued looks again once its removal is saved
 	}
 	if after := m.summaryLocked(s); after.State == StateCompleted {
-		m.tellChildEndLocked(s, after, "ended its turn: "+after.State, after.State, s.wakeCreator)
+		m.tellChildEndLocked(s, after, "ended its turn: "+after.State, after.State, s.family.wakeCreator)
 	}
 }
 
 // tellChildEndLocked logs the end of s on its creator's card and queues its
 // end note. The caller holds mu.
 func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, code string, wake bool) {
-	if s.endOwed {
-		s.endOwed = false
+	if s.family.endOwed {
+		s.family.endOwed = false
 		m.persistLocked(s)
 	}
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
 	}
 	if after.Budget != nil && after.Budget.Reached {
@@ -888,8 +923,8 @@ func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, c
 	}
 	m.childEventLocked(s, store.WebChildEvent{Kind: "end", End: code, Files: diffFiles(after.Diff)}, nil)
 	var reply string
-	for i := len(s.items) - 1; i >= 0; i-- {
-		if it := s.items[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+	for i := len(s.items.all) - 1; i >= 0; i-- {
+		if it := s.items.all[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
 			reply = strings.TrimSpace(it.Text)
 			break
 		}
@@ -911,7 +946,7 @@ func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, c
 	}
 	if m.queueChildNoteLocked(s, store.WebChildNote{Key: s.id + "/end", Text: text, Wake: wake, End: code}) {
 		m.count("child_end_notes")
-		m.wakeCreatorLocked(m.sessions[s.spawnedBy])
+		m.wakeCreatorLocked(m.sessions[s.origin.spawnedBy])
 	}
 }
 
@@ -921,9 +956,9 @@ func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, c
 // none, and neither does a send that was undone. A turn whose subagents
 // still run has not ended: its reply only says what it waits for, and it
 // ends when they have. Nor has a failed turn uam continues by itself
-// (failure_retry.go). childEndLocked, last to read it, keeps turnRan.
+// (failure_retry.go). childEndLocked, last to read it, keeps family.turnRan.
 func (s *webSession) turnEnded(before, after SessionSummary) bool {
-	return !s.sendUndone && (s.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 && after.Retry == nil &&
+	return !s.sends.undone && (s.family.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 && after.Retry == nil &&
 		after.State != StateIdle && after.State != StateClosed
 }
 
@@ -938,7 +973,7 @@ func diffFiles(d *DiffStat) int {
 // end on that end, while it is the newest event of s's card but for its
 // hand-off report. The caller holds mu.
 func (m *Manager) childFilesLocked(s *webSession, files int) {
-	parent := m.sessions[s.spawnedBy]
+	parent := m.sessions[s.origin.spawnedBy]
 	last := func(t *store.WebChildThread) *store.WebChildEvent {
 		n := len(t.Events)
 		if n > 0 && t.Events[n-1].Kind == "report" {
@@ -952,7 +987,7 @@ func (m *Manager) childFilesLocked(s *webSession, files int) {
 		}
 		return nil
 	}
-	if s.spawnedBy == "" || parent == nil || !slices.ContainsFunc(parent.childThreads, func(t store.WebChildThread) bool { return t.ID == s.id && last(&t) != nil }) {
+	if s.origin.spawnedBy == "" || parent == nil || !slices.ContainsFunc(parent.family.childThreads, func(t store.WebChildThread) bool { return t.ID == s.id && last(&t) != nil }) {
 		return
 	}
 	m.childEventLocked(s, store.WebChildEvent{}, func(t *store.WebChildThread) { last(t).Files = files })
@@ -962,12 +997,12 @@ func (m *Manager) childFilesLocked(s *webSession, files int) {
 // in a worktree started from the branch of the Thread that started it, so
 // that Thread merges it back; "" otherwise. The caller holds mu.
 func (m *Manager) mergesIntoCreatorLocked(s *webSession) (branch, base string) {
-	p := s.place
+	p := s.folder.place
 	if p == nil || p.Mode != placeWorktree || p.Branch == "" || p.Base == "" {
 		return "", ""
 	}
 	// A creator sharing the Project folder merges only while it is read to be on its branch.
-	if c := m.sessions[s.spawnedBy]; c != nil && !c.removed && c.place != nil && c.place.Branch == p.Base && (c.place.Mode != placeBranch || c.branch == p.Base) {
+	if c := m.sessions[s.origin.spawnedBy]; c != nil && !c.removed && c.folder.place != nil && c.folder.place.Branch == p.Base && (c.folder.place.Mode != placeBranch || c.folder.branch == p.Base) {
 		return p.Branch, p.Base
 	}
 	return "", ""
@@ -981,8 +1016,8 @@ func childNoteHead(s *webSession) string {
 // queued for a creator that is no longer active. It reports whether it
 // queued n. The caller holds mu.
 func (m *Manager) queueChildNoteLocked(s *webSession, n store.WebChildNote) bool {
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return false
 	}
 	n.Thread = s.id
@@ -997,15 +1032,15 @@ func (m *Manager) queueChildNoteLocked(s *webSession, n store.WebChildNote) bool
 // is the one that counts. The caller holds mu.
 func (m *Manager) addChildNoteLocked(parent *webSession, n store.WebChildNote) {
 	m.persistLocked(parent)
-	if i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return n.Key != "" && o.Key == n.Key }); i >= 0 {
-		if old := parent.childNotes[i]; endChildNote(n) && old.Dropped > 0 {
+	if i := slices.IndexFunc(parent.family.childNotes, func(o store.WebChildNote) bool { return n.Key != "" && o.Key == n.Key }); i >= 0 {
+		if old := parent.family.childNotes[i]; endChildNote(n) && old.Dropped > 0 {
 			// A newer end still says the Thread's answers were left out.
 			leftOut(&n, old.Dropped)
 		}
-		parent.childNotes[i] = n
+		parent.family.childNotes[i] = n
 		return
 	}
-	parent.childNotes = trimChildNotes(append(parent.childNotes, n))
+	parent.family.childNotes = trimChildNotes(append(parent.family.childNotes, n))
 }
 
 // leftOut counts k more answers of an end note's Thread left out of the
@@ -1140,24 +1175,24 @@ func writeAnswers(n *store.WebChildNote, head string) {
 // notes stay lines on the page. It returns the entry, nil without an active
 // creator or a log. The caller holds mu.
 func (m *Manager) childEventLocked(s *webSession, ev store.WebChildEvent, edit func(*store.WebChildThread)) *store.WebChildThread {
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return nil
 	}
-	i := slices.IndexFunc(parent.childThreads, func(t store.WebChildThread) bool { return t.ID == s.id })
+	i := slices.IndexFunc(parent.family.childThreads, func(t store.WebChildThread) bool { return t.ID == s.id })
 	evicted := ""
 	if i < 0 {
 		if ev.Kind != "started" {
 			return nil
 		}
-		if len(parent.childThreads) >= maxChildThreads {
-			evicted = parent.childThreads[0].ID
-			parent.childThreads = parent.childThreads[1:]
+		if len(parent.family.childThreads) >= maxChildThreads {
+			evicted = parent.family.childThreads[0].ID
+			parent.family.childThreads = parent.family.childThreads[1:]
 		}
-		parent.childThreads = append(parent.childThreads, store.WebChildThread{ID: s.id})
-		i = len(parent.childThreads) - 1
+		parent.family.childThreads = append(parent.family.childThreads, store.WebChildThread{ID: s.id})
+		i = len(parent.family.childThreads) - 1
 	}
-	t := &parent.childThreads[i]
+	t := &parent.family.childThreads[i]
 	t.Name = firstNonEmpty(s.name, s.title, "New thread")
 	if ev.Kind != "" {
 		if ev.At.IsZero() {
@@ -1173,7 +1208,7 @@ func (m *Manager) childEventLocked(s *webSession, ev store.WebChildEvent, edit f
 		edit(t)
 	}
 	m.persistLocked(parent)
-	sent := cloneChildThreads(parent.childThreads[i : i+1])[0]
+	sent := cloneChildThreads(parent.family.childThreads[i : i+1])[0]
 	m.broadcastLocked("child_thread", parent.id, func(seq uint64) any {
 		return childThreadEvent{Seq: seq, SessionID: parent.id, Thread: sent, Evicted: evicted}
 	})
@@ -1243,25 +1278,25 @@ func (m *Manager) childAskOnceLocked(s *webSession, ix *interaction) {
 // creator was last told of; a waiting note not yet delivered goes once none
 // is open. Called on each question, answer and expiry. The caller holds mu.
 func (m *Manager) childWaitingLocked(s *webSession) {
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
 	}
 	var open *interaction
-	for j := len(s.interactions) - 1; j >= 0 && open == nil; j-- {
-		if o := s.interactions[j]; o.told && o.State == agentapi.InteractionPending && !o.claimed() {
+	for j := len(s.asks.all) - 1; j >= 0 && open == nil; j-- {
+		if o := s.asks.all[j]; o.told && o.State == agentapi.InteractionPending && !o.claimed() {
 			open = o
 		}
 	}
 	switch {
 	case open == nil:
-		s.waitingOn = ""
-		if i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return o.Key == s.id+"/ask" }); i >= 0 {
-			parent.childNotes = slices.Delete(parent.childNotes, i, i+1)
+		s.family.waitingOn = ""
+		if i := slices.IndexFunc(parent.family.childNotes, func(o store.WebChildNote) bool { return o.Key == s.id+"/ask" }); i >= 0 {
+			parent.family.childNotes = slices.Delete(parent.family.childNotes, i, i+1)
 			m.persistLocked(parent)
 		}
-	case open.ID != s.waitingOn:
-		s.waitingOn = open.ID
+	case open.ID != s.family.waitingOn:
+		s.family.waitingOn = open.ID
 		n := store.WebChildNote{Key: s.id + "/ask", Text: childNoteHead(s) + "waits for the owner: " + strconv.Quote(askText(open.Interaction)) + "."}
 		if m.queueChildNoteLocked(s, n) {
 			m.count("child_owner_notes")
@@ -1294,15 +1329,15 @@ func (m *Manager) childAnswerLocked(s *webSession, ix *interaction, answer agent
 			}
 		}
 	})
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
 	}
 	m.childWaitingLocked(s)
 	// Every answer not yet delivered is a line of the one answers note.
 	n := store.WebChildNote{Key: s.id + "/answers"}
-	if i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return o.Key == n.Key }); i >= 0 {
-		n = parent.childNotes[i]
+	if i := slices.IndexFunc(parent.family.childNotes, func(o store.WebChildNote) bool { return o.Key == n.Key }); i >= 0 {
+		n = parent.family.childNotes[i]
 	}
 	n.Answers = append(slices.Clone(n.Answers), strconv.Quote(askText(ix.Interaction))+" → "+got)
 	writeAnswers(&n, childNoteHead(s))
@@ -1315,8 +1350,8 @@ func (m *Manager) childAnswerLocked(s *webSession, ix *interaction, answer agent
 // creator's card: nobody waits for that answer any more. The caller holds mu.
 func (m *Manager) childAskExpiredLocked(s *webSession, ix string) {
 	m.childWaitingLocked(s)
-	parent := m.sessions[s.spawnedBy]
-	if s.spawnedBy == "" || parent == nil || !slices.ContainsFunc(parent.childThreads, func(t store.WebChildThread) bool {
+	parent := m.sessions[s.origin.spawnedBy]
+	if s.origin.spawnedBy == "" || parent == nil || !slices.ContainsFunc(parent.family.childThreads, func(t store.WebChildThread) bool {
 		return t.ID == s.id && slices.ContainsFunc(t.Events, func(e store.WebChildEvent) bool { return e.IX == ix && e.Answer == "" && !e.Expired })
 	}) {
 		return
@@ -1361,13 +1396,13 @@ func clipLine(text string) string {
 func (m *Manager) takeChildNotes(s *webSession) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if woke := m.wokeLocked(s); len(woke) > 0 && !s.wokeTook && s.ownerStop == 0 {
-		if s.wokeArm != nil {
-			s.wokeArm, s.wokeTook = woke, true
-		} else if s.activeTiming >= 0 && s.turnTimings[s.activeTiming].Woke != nil {
-			timing := s.turnTimings[s.activeTiming]
-			timing.Woke, s.wokeTook = woke, true
-			s.turnTimings[s.activeTiming] = timing
+	if woke := m.wokeLocked(s); len(woke) > 0 && !s.family.wokeTook && s.stop.ownerSeq == 0 {
+		if s.nextTurn.woke != nil {
+			s.nextTurn.woke, s.family.wokeTook = woke, true
+		} else if s.turn.activeTiming >= 0 && s.turn.timings[s.turn.activeTiming].Woke != nil {
+			timing := s.turn.timings[s.turn.activeTiming]
+			timing.Woke, s.family.wokeTook = woke, true
+			s.turn.timings[s.turn.activeTiming] = timing
 			m.publishTurnTimingLocked(s, timing)
 		}
 	}
@@ -1378,17 +1413,17 @@ func (m *Manager) takeChildNotes(s *webSession) string {
 // came while the turn worked, so it is none of what woke it. The caller holds
 // mu.
 func (m *Manager) takeChildNotesLocked(s *webSession) string {
-	if s.ownerStop != 0 {
+	if s.stop.ownerSeq != 0 {
 		// A turn in a Thread the owner stopped is ending or being stopped:
 		// the notes it took would be lost. They wait for the owner's turn.
 		return ""
 	}
-	texts := make([]string, len(s.childNotes))
-	for i, n := range s.childNotes {
+	texts := make([]string, len(s.family.childNotes))
+	for i, n := range s.family.childNotes {
 		texts[i] = n.Text
 	}
-	if len(s.childNotes) > 0 {
-		s.childNotes = nil
+	if len(s.family.childNotes) > 0 {
+		s.family.childNotes = nil
 		m.persistLocked(s)
 	}
 	return strings.Join(texts, "\n\n")
@@ -1403,7 +1438,7 @@ const wakePrompt = "[uam] A thread you started with wake ended a turn or was set
 // timing of the turn uam starts to deliver them. The caller holds mu.
 func (m *Manager) wokeLocked(s *webSession) []store.TurnWoke {
 	var out []store.TurnWoke
-	for _, n := range s.childNotes {
+	for _, n := range s.family.childNotes {
 		if !n.Wake {
 			continue
 		}
@@ -1423,7 +1458,7 @@ func (m *Manager) wokeLocked(s *webSession) []store.TurnWoke {
 }
 
 func hasWakeNote(s *webSession) bool {
-	return slices.ContainsFunc(s.childNotes, func(n store.WebChildNote) bool { return n.Wake })
+	return slices.ContainsFunc(s.family.childNotes, func(n store.WebChildNote) bool { return n.Wake })
 }
 
 // wakes reports whether q is a creator's wake turn.
@@ -1436,9 +1471,9 @@ func (q QueuedPrompt) wakes() bool { return strings.HasPrefix(q.RequestID, wakeR
 // do. The caller holds mu and publishes the change.
 func (m *Manager) dropAtBudgetLocked(s *webSession) {
 	var gone []QueuedPrompt
-	for i := 0; i < len(s.queue); {
-		if q := s.queue[i]; q.wakes() || q.From != nil && !q.From.Reply {
-			gone, s.queue = append(gone, q), slices.Delete(s.queue, i, i+1)
+	for i := 0; i < len(s.queue.prompts); {
+		if q := s.queue.prompts[i]; q.wakes() || q.From != nil && !q.From.Reply {
+			gone, s.queue.prompts = append(gone, q), slices.Delete(s.queue.prompts, i, i+1)
 			m.logDroppedLocked(s, q.RequestID, errBudgetReached.Code)
 			if i == 0 {
 				m.forgetStartLocked(s)
@@ -1450,8 +1485,8 @@ func (m *Manager) dropAtBudgetLocked(s *webSession) {
 	if len(gone) == 0 {
 		return
 	}
-	s.queueChanged = true
-	s.queuePaused = s.queuePaused && len(s.queue) > 0
+	s.queue.changed = true
+	s.queue.paused = s.queue.paused && len(s.queue.prompts) > 0
 	for _, q := range gone {
 		if q.From != nil {
 			m.peerEndLocked(q.From, peerFailed, whyBudgetReached)
@@ -1471,8 +1506,8 @@ func (m *Manager) wakeCreatorLocked(s *webSession) {
 	// that stalled twice, was not stopped by anyone and does not hold them.
 	// At its budget no turn can start, and a prompt that only waits would keep
 	// it from being settled: setBudget looks here again.
-	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled && s.stopCode != "" || s.ownerStop != 0 || s.budget.Reached || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
-		slices.ContainsFunc(s.queue, QueuedPrompt.wakes) {
+	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled && s.stop.code != "" || s.stop.ownerSeq != 0 || s.budget.limit.Reached || !hasWakeNote(s) || len(s.queue.prompts) >= maxQueue ||
+		slices.ContainsFunc(s.queue.prompts, QueuedPrompt.wakes) {
 		return
 	}
 	id, err := newUUID()
@@ -1481,10 +1516,10 @@ func (m *Manager) wakeCreatorLocked(s *webSession) {
 		return
 	}
 	before := m.summaryLocked(s)
-	s.queue = append(s.queue, QueuedPrompt{RequestID: wakeRequestPrefix + id, Text: wakePrompt, QueuedAt: m.now(),
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: wakeRequestPrefix + id, Text: wakePrompt, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.logThread(s.id, "message queued", "request", wakeRequestPrefix+id, "by", "wake")
-	s.queueChanged = true
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
 	m.count("child_wakes")

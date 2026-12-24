@@ -59,8 +59,8 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 			return "", err
 		}
 		if _, err := m.setBudget(id, args.Credits, args.QuotaPercent, func(s *webSession) error {
-			err := budgetTightens(s.budget, s.budgetSpent(), args.Credits, args.QuotaPercent)
-			if err != nil && s.allowAllOwnerAgent("") && !s.budget.Reached {
+			err := budgetTightens(s.budget.limit, s.budgetSpent(), args.Credits, args.QuotaPercent)
+			if err != nil && s.allowAllOwnerAgent("") && !s.budget.limit.Reached {
 				return fmt.Errorf("%w. If the owner's goal requires more, use uam_request_approval for a specific increase before the limit", err)
 			}
 			return err
@@ -110,7 +110,7 @@ func (m *Manager) uamPutAway(ctx context.Context, id, op, target string) (string
 	}
 	m.mu.Lock()
 	s := m.sessions[target]
-	mine := s != nil && !s.removed && s.spawnedBy == id
+	mine := s != nil && !s.removed && s.origin.spawnedBy == id
 	m.mu.Unlock()
 	if !mine {
 		return "", fmt.Errorf("you can %s only threads you started", op)

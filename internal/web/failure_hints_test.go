@@ -72,11 +72,11 @@ func TestFailureHintPatch(t *testing.T) {
 		{"unrecognised failure", now.Add(-time.Minute), time.Time{}, "Failed to apply patch: Error: File already exists: /repo/doc.md", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			caller := &webSession{id: "caller", projectID: "p", workdir: "/repo", turnStart: now.Add(-10 * time.Minute), edits: map[string]time.Time{}}
+			caller := &webSession{id: "caller", projectID: "p", workdir: "/repo", turn: threadTurn{start: now.Add(-10 * time.Minute)}, files: threadChangedFiles{edits: map[string]time.Time{}}}
 			if !tc.own.IsZero() {
-				caller.edits["doc.md"] = tc.own
+				caller.files.edits["doc.md"] = tc.own
 			}
-			sibling := &webSession{id: "sibling", projectID: "p", workdir: "/repo", stage: StageActive, base: StateIdle, edits: map[string]time.Time{"doc.md": tc.sibling}}
+			sibling := &webSession{id: "sibling", projectID: "p", workdir: "/repo", stage: StageActive, base: StateIdle, files: threadChangedFiles{edits: map[string]time.Time{"doc.md": tc.sibling}}}
 			m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{"caller": caller, "sibling": sibling}}
 			got := m.failedToolUse(t.Context(), caller, use, tc.failure)
 			if got != tc.want || strings.Contains(got, "FILE-CONTENT-MARKER") || strings.Contains(got, "Node.js") {

@@ -273,7 +273,7 @@ func TestToolOutputSlidingWindowPaced(t *testing.T) {
 	emit("tool", "row 8\n", agentapi.ToolRunning)
 	noFrame(t, detail, "held window")
 	m.mu.Lock()
-	state := s.outputs[itemKey("", "tool")]
+	state := s.items.outputs[itemKey("", "tool")]
 	m.mu.Unlock()
 	if state == nil || state.timer == nil {
 		t.Fatal("window not held")
@@ -282,7 +282,7 @@ func TestToolOutputSlidingWindowPaced(t *testing.T) {
 	body("row 8\nexit 0", agentapi.ToolCompleted)
 	frameOf(t, main, "item")
 	m.mu.Lock()
-	if len(s.outputs) != 0 || state.timer.Stop() {
+	if len(s.items.outputs) != 0 || state.timer.Stop() {
 		t.Fatal("completion left pacing state/timer")
 	}
 	m.mu.Unlock()
@@ -294,12 +294,12 @@ func TestToolOutputSlidingWindowPaced(t *testing.T) {
 	emit("other", "c", agentapi.ToolRunning)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	state = s.outputs[itemKey("", "other")]
+	state = s.items.outputs[itemKey("", "other")]
 	if state == nil || state.timer == nil {
 		t.Fatal("second window not held")
 	}
 	m.dropHistoryLocked(s)
-	if len(s.outputs) != 0 || state.timer.Stop() {
+	if len(s.items.outputs) != 0 || state.timer.Stop() {
 		t.Fatal("history drop left pacing state/timer")
 	}
 }
@@ -342,14 +342,14 @@ func TestToolOutputTailRowPaced(t *testing.T) {
 	due := func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		state := s.outputs[key]
+		state := s.items.outputs[key]
 		return state != nil && state.timer != nil && !clock.Before(state.rowAt.Add(previewInterval))
 	}
 	settle := func() {
 		t.Helper()
 		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 			m.mu.Lock()
-			state := s.outputs[key]
+			state := s.items.outputs[key]
 			pending := state != nil && state.timer != nil
 			m.mu.Unlock()
 			if !pending {
@@ -425,7 +425,7 @@ func TestToolOutputTailRowPaced(t *testing.T) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(s.outputs) != 0 {
+	if len(s.items.outputs) != 0 {
 		t.Fatal("completion left pacing state")
 	}
 }

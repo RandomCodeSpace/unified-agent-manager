@@ -84,7 +84,7 @@ func TestUAMReadProjectScope(t *testing.T) {
 	}
 	uamReadJSON(t, conv, fmt.Sprintf(`{"op":"changes","args":{"id":%q}}`, other.ID), &page)
 	uamReadJSON(t, conv, fmt.Sprintf(`{"op":"history","args":{"id":%q}}`, other.ID), &page)
-	setSession(m, caller.ID, func(s *webSession) { s.modeUnknown = true })
+	setSession(m, caller.ID, func(s *webSession) { s.modeChange.unknown = true })
 	if res := uamReadCall(t, conv, fmt.Sprintf(`{"op":"task","args":{"id":%q}}`, other.ID)); !res.Failed {
 		t.Fatal("unknown permission mode allowed cross-project read")
 	}
@@ -165,7 +165,7 @@ func TestUAMReadSenseFiltersAndPaging(t *testing.T) {
 		m.sessions[s.id] = s
 	}
 	own := m.sessions[caller.ID]
-	own.context = &agentapi.Context{Used: 150, Limit: 1000}
+	own.usage.context = &agentapi.Context{Used: 150, Limit: 1000}
 	own.model = "model-a"
 	m.mu.Unlock()
 	var sense struct {
@@ -240,14 +240,16 @@ func TestUAMReadWhoTouched(t *testing.T) {
 	}
 	other, _ := createSession(t, m, prov)
 	at := time.Now().Add(-time.Minute).UTC()
-	setSession(m, caller.ID, func(s *webSession) { s.edits = map[string]time.Time{"README.md": at}; s.editsKnown = true })
+	setSession(m, caller.ID, func(s *webSession) { s.files.edits = map[string]time.Time{"README.md": at}; s.files.editsKnown = true })
 	setSession(m, sibling.ID, func(s *webSession) {
-		s.edits = map[string]time.Time{filepath.Join(caller.Workdir, "README.md"): at}
+		s.files.edits = map[string]time.Time{filepath.Join(caller.Workdir, "README.md"): at}
 		s.stage = StageSettled
-		s.editsKnown = false
-		s.outcome = "Updated README.md"
+		s.files.editsKnown = false
+		s.assist.outcome = "Updated README.md"
 	})
-	setSession(m, other.ID, func(s *webSession) { s.edits = map[string]time.Time{filepath.Join(caller.Workdir, "README.md"): at} })
+	setSession(m, other.ID, func(s *webSession) {
+		s.files.edits = map[string]time.Time{filepath.Join(caller.Workdir, "README.md"): at}
+	})
 	var page uamTestPage
 	uamReadJSON(t, conv, `{"op":"who_touched","args":{"path":"sub/../README.md"}}`, &page)
 	if len(page.Rows) != 2 || page.Note["partial"] != true || !strings.Contains(page.Note["source"].(string), "shell") {
@@ -261,7 +263,7 @@ func TestUAMReadWhoTouched(t *testing.T) {
 			t.Fatalf("sibling: %+v", row)
 		}
 	}
-	setSession(m, sibling.ID, func(s *webSession) { s.editsKnown = true })
+	setSession(m, sibling.ID, func(s *webSession) { s.files.editsKnown = true })
 	uamReadJSON(t, conv, `{"op":"who_touched","args":{"path":"missing.md"}}`, &page)
 	if len(page.Rows) != 0 || page.Note["partial"] != false {
 		t.Fatalf("empty result: %+v", page)
@@ -282,10 +284,10 @@ func TestUAMWhoTouchedOrder(t *testing.T) {
 	for i := 0; i <= uamMaxRows; i++ {
 		s := newSession(fmt.Sprintf("row-%03d", i), prov.Name(), "Task", caller.Workdir, "", at)
 		s.projectID = caller.ProjectID
-		s.nativePaths = []string{"README.md"}
-		s.nativePathsAt = at.Add(time.Duration(i) * time.Minute)
+		s.files.nativePaths = []string{"README.md"}
+		s.files.nativePathsAt = at.Add(time.Duration(i) * time.Minute)
 		if i == uamMaxRows {
-			s.edits = map[string]time.Time{"README.md": at}
+			s.files.edits = map[string]time.Time{"README.md": at}
 		}
 		m.sessions[s.id] = s
 	}
@@ -324,7 +326,10 @@ func TestUAMReadChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setSession(m, caller.ID, func(s *webSession) { s.edits = map[string]time.Time{"tracked.txt": time.Now()}; s.editsKnown = true })
+	setSession(m, caller.ID, func(s *webSession) {
+		s.files.edits = map[string]time.Time{"tracked.txt": time.Now()}
+		s.files.editsKnown = true
+	})
 	var page uamTestPage
 	uamReadJSON(t, prov.Last(), fmt.Sprintf(`{"op":"changes","args":{"id":%q}}`, caller.ID), &page)
 	if len(page.Rows) != 1 || page.Rows[0]["path"] != "tracked.txt" || page.Rows[0]["additions"] != float64(2) || page.Note["scope"] != ScopeTask {
@@ -484,7 +489,7 @@ func TestUAMReadHistory(t *testing.T) {
 	for i := 0; i < 55; i++ {
 		items = append(items, agentapi.Item{ID: fmt.Sprintf("a%d", i+1), Kind: agentapi.ItemAssistant, Text: fmt.Sprintf("reply %d", i)})
 	}
-	setSession(m, sibling.ID, func(s *webSession) { s.items = items })
+	setSession(m, sibling.ID, func(s *webSession) { s.items.all = items })
 	var page uamTestPage
 	args := fmt.Sprintf(`{"op":"history","args":{"id":%q}}`, sibling.ID)
 	uamReadJSON(t, conv, args, &page)
@@ -505,23 +510,23 @@ func TestUAMReadHistory(t *testing.T) {
 	// The caller may read its own conversation, as with task and changes.
 	uamReadJSON(t, conv, fmt.Sprintf(`{"op":"history","args":{"id":%q}}`, caller.ID), &page)
 	// An active Thread whose record is not in memory starts reading it.
-	setSession(m, sibling.ID, func(s *webSession) { s.conv, s.items, s.history, s.historyRead = nil, nil, "", false })
+	setSession(m, sibling.ID, func(s *webSession) { s.conv, s.items.all, s.history.state, s.history.recordOnly = nil, nil, "", false })
 	page = uamTestPage{}
 	uamReadJSON(t, conv, args, &page)
 	if len(page.Rows) != 0 || page.Note["loading"] != true {
 		t.Fatalf("loading history: %+v", page)
 	}
 	var done <-chan struct{}
-	setSession(m, sibling.ID, func(s *webSession) { done = s.historyDone })
+	setSession(m, sibling.ID, func(s *webSession) { done = s.history.done })
 	<-done
-	setSession(m, sibling.ID, func(s *webSession) { s.convID, s.items, s.history, s.historyRead = "", nil, "", false })
+	setSession(m, sibling.ID, func(s *webSession) { s.convID, s.items.all, s.history.state, s.history.recordOnly = "", nil, "", false })
 	uamReadJSON(t, conv, args, &page)
 	if !strings.Contains(fmt.Sprint(page.Note["unavailable"]), "no provider conversation") {
 		t.Fatalf("unavailable active history: %+v", page)
 	}
 	// A closed Thread without a provider conversation reports why its history is unavailable.
 	setSession(m, sibling.ID, func(s *webSession) {
-		s.conv, s.items, s.convID, s.base, s.history, s.historyRead = nil, nil, "", StateClosed, "", false
+		s.conv, s.items.all, s.convID, s.base, s.history.state, s.history.recordOnly = nil, nil, "", StateClosed, "", false
 	})
 	if res := uamReadCall(t, conv, args); !res.Failed || !strings.Contains(res.Text, "no provider conversation") {
 		t.Fatalf("unavailable history: %+v", res)
@@ -562,7 +567,7 @@ func TestUAMDelegatedAccess(t *testing.T) {
 	for _, tc := range []struct{ agent, parent, routine string }{
 		{"sub", "", ""}, {"", "parent", ""}, {"", "", "schedule"}, {"sub", "parent", ""}, {"sub", "", "schedule"},
 	} {
-		setSession(m, caller.ID, func(s *webSession) { s.spawnedBy, s.routineID = tc.parent, tc.routine })
+		setSession(m, caller.ID, func(s *webSession) { s.origin.spawnedBy, s.origin.routineID = tc.parent, tc.routine })
 		call := func(raw string) agentapi.HostToolResult {
 			t.Helper()
 			r, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, AgentID: tc.agent, Arguments: json.RawMessage(raw)})
@@ -595,7 +600,7 @@ func TestUAMDelegatedAccess(t *testing.T) {
 			t.Fatalf("nested delegation: %+v", tc)
 		}
 	}
-	setSession(m, caller.ID, func(s *webSession) { s.routineID = "" })
+	setSession(m, caller.ID, func(s *webSession) { s.origin.routineID = "" })
 	if deny := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "task"}).Deny; deny != "" {
 		t.Fatalf("parent: %s", deny)
 	}

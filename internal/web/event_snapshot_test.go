@@ -24,8 +24,8 @@ func snapshotFixture(t *testing.T) (*Manager, string, func()) {
 	m.settings.TitleModel = map[string]string{"fake": "old"}
 	m.settings.CustomModels = []CustomModel{{Name: "old"}}
 	m.settings.UtilityDailyLimit, m.settings.SuggestReplies, m.settings.CompactionThreshold = &limit, &enabled, &limit
-	s.context, s.usage = &agentapi.Context{Used: 1}, &agentapi.Usage{AIUnits: 1}
-	s.execution = &agentapi.ExecutionState{Known: true, Objective: &agentapi.AutopilotObjective{Objective: "old", CreditsUsed: &credits, CreditLimit: &credits}}
+	s.usage.context, s.usage.total = &agentapi.Context{Used: 1}, &agentapi.Usage{AIUnits: 1}
+	s.execution.state = &agentapi.ExecutionState{Known: true, Objective: &agentapi.AutopilotObjective{Objective: "old", CreditsUsed: &credits, CreditLimit: &credits}}
 	m.upsertItemLocked(s, agentapi.Item{ID: "tool", Kind: agentapi.ItemTool,
 		Tool: &agentapi.ToolCall{Name: "edit", Status: agentapi.ToolRunning, ExitCode: &exit, Tail: []agentapi.OutputLine{{Text: "old"}}, Declaration: &agentapi.FileDeclaration{ArtifactID: "old", Path: "old"},
 			EditEventID: "event", FileEdits: []agentapi.FileEdit{{Path: "/old", Kind: "edit", Additions: 1, DiffStatus: "available"}}},
@@ -34,18 +34,18 @@ func snapshotFixture(t *testing.T) (*Manager, string, func()) {
 		Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionBlocked, Summary: "old", Blocker: &agentapi.CompletionBlocker{Kind: "old", Reason: "old"}}}, false)
 	m.upsertItemLocked(s, agentapi.Item{ID: "plan", Kind: agentapi.ItemNotice,
 		Plan: &agentapi.PlanReview{RequestID: "old", Summary: "old", Actions: []agentapi.PlanAction{agentapi.PlanInteractive}}}, false)
-	s.interactions = []*interaction{{Interaction: agentapi.Interaction{ID: "question", Kind: agentapi.InteractionQuestion, State: agentapi.InteractionPending,
+	s.asks.all = []*interaction{{Interaction: agentapi.Interaction{ID: "question", Kind: agentapi.InteractionQuestion, State: agentapi.InteractionPending,
 		Options: []agentapi.Option{{ID: "old"}}, Questions: []agentapi.Question{{Text: "old", Choices: []string{"old"},
 			Field: &agentapi.Field{Name: "old", Values: []string{"old"}, Minimum: &price, MaxLength: &limit}}},
 		Elicitation: &agentapi.Elicitation{Mode: agentapi.ElicitationURL, URL: "https://old.example"}}},
 		{Interaction: agentapi.Interaction{ID: "review", Kind: agentapi.InteractionPlanReview, State: agentapi.InteractionPending,
 			Plan: &agentapi.PlanReview{RequestID: "old", Content: "old", Previous: "old", Actions: []agentapi.PlanAction{agentapi.PlanInteractive}}}}}
-	s.subagents = []*agentapi.Subagent{{ID: "child", Status: agentapi.SubagentRunning, Runs: []agentapi.SubagentRun{{Trigger: "old"}}, Retry: &agentapi.Retry{Reason: "old"}}}
-	s.queue = []QueuedPrompt{{Files: []string{"old"}, Attachments: []agentapi.Attachment{{ID: "old"}}}}
-	s.last = &Submission{CommandResult: &agentapi.CommandResult{Options: []agentapi.CommandOption{{Name: "old"}}}}
-	s.turnActivity.Retry = &agentapi.Retry{Reason: "old"}
-	s.turnActivity.Todos.Todos = []agentapi.Todo{{ID: "old"}}
-	s.turnTimings = []store.TurnTiming{{ID: "turn", State: "completed", Changes: &store.TurnChangeCounts{Status: "available", EventID: "old", Files: 1, Additions: 1}}}
+	s.subagents.all = []*agentapi.Subagent{{ID: "child", Status: agentapi.SubagentRunning, Runs: []agentapi.SubagentRun{{Trigger: "old"}}, Retry: &agentapi.Retry{Reason: "old"}}}
+	s.queue.prompts = []QueuedPrompt{{Files: []string{"old"}, Attachments: []agentapi.Attachment{{ID: "old"}}}}
+	s.sends.last = &Submission{CommandResult: &agentapi.CommandResult{Options: []agentapi.CommandOption{{Name: "old"}}}}
+	s.turn.activity.Retry = &agentapi.Retry{Reason: "old"}
+	s.turn.activity.Todos.Todos = []agentapi.Todo{{ID: "old"}}
+	s.turn.timings = []store.TurnTiming{{ID: "turn", State: "completed", Changes: &store.TurnChangeCounts{Status: "available", EventID: "old", Files: 1, Additions: 1}}}
 	s.rewind = &store.WebRewind{RequestID: "old", State: rewindUncertain, Mode: "conversation", Discarded: []string{"old"}, Result: []byte(`{"outcome":"success"}`)}
 	s.schedules = &agentapi.ScheduleSnapshot{Supported: true, Known: true, Entries: []agentapi.ScheduleEntry{{ID: "1", Cron: "old"}}}
 	m.mu.Unlock()
@@ -55,20 +55,20 @@ func snapshotFixture(t *testing.T) (*Manager, string, func()) {
 		price, credits, exit, limit, enabled = 9, 9, 9, 9, false
 		m.settings.HiddenModels["fake"][0] = "changed"
 		m.settings.TitleModel["fake"], m.settings.CustomModels[0].Name = "changed", "changed"
-		s.context.Used, s.usage.AIUnits, s.execution.Objective.Objective = 9, 9, "changed"
-		s.items[0].Tool.Tail[0].Text, s.items[0].Tool.Declaration.Path, s.items[0].Tool.FileEdits[0].Path = "changed", "changed", "/changed"
-		s.items[0].Images[0].ID, s.items[0].Attachments[0].ID = "changed", "changed"
-		s.items[1].Completion.Summary, s.items[1].Completion.Blocker.Kind = "changed", "changed"
-		s.interactions[0].Options[0].ID, s.interactions[0].Questions[0].Text, s.interactions[0].Questions[0].Choices[0] = "changed", "changed", "changed"
-		s.items[2].Plan.Summary, s.items[2].Plan.Actions[0] = "changed", agentapi.PlanExitOnly
-		s.interactions[1].Plan.Content, s.interactions[1].Plan.Previous, s.interactions[1].Plan.Actions[0] = "changed", "changed", agentapi.PlanExitOnly
-		field := s.interactions[0].Questions[0].Field
+		s.usage.context.Used, s.usage.total.AIUnits, s.execution.state.Objective.Objective = 9, 9, "changed"
+		s.items.all[0].Tool.Tail[0].Text, s.items.all[0].Tool.Declaration.Path, s.items.all[0].Tool.FileEdits[0].Path = "changed", "changed", "/changed"
+		s.items.all[0].Images[0].ID, s.items.all[0].Attachments[0].ID = "changed", "changed"
+		s.items.all[1].Completion.Summary, s.items.all[1].Completion.Blocker.Kind = "changed", "changed"
+		s.asks.all[0].Options[0].ID, s.asks.all[0].Questions[0].Text, s.asks.all[0].Questions[0].Choices[0] = "changed", "changed", "changed"
+		s.items.all[2].Plan.Summary, s.items.all[2].Plan.Actions[0] = "changed", agentapi.PlanExitOnly
+		s.asks.all[1].Plan.Content, s.asks.all[1].Plan.Previous, s.asks.all[1].Plan.Actions[0] = "changed", "changed", agentapi.PlanExitOnly
+		field := s.asks.all[0].Questions[0].Field
 		field.Name, field.Values[0], *field.Minimum, *field.MaxLength = "changed", "changed", 9, 9
-		s.interactions[0].Elicitation.URL = "https://changed.example"
-		s.subagents[0].Runs[0].Trigger, s.subagents[0].Retry.Reason = "changed", "changed"
-		s.queue[0].Files[0], s.queue[0].Attachments[0].ID = "changed", "changed"
-		s.last.CommandResult.Options[0].Name, s.turnActivity.Retry.Reason, s.turnActivity.Todos.Todos[0].ID = "changed", "changed", "changed"
-		s.turnTimings[0].Changes.EventID, s.turnTimings[0].Changes.Files = "changed", 9
+		s.asks.all[0].Elicitation.URL = "https://changed.example"
+		s.subagents.all[0].Runs[0].Trigger, s.subagents.all[0].Retry.Reason = "changed", "changed"
+		s.queue.prompts[0].Files[0], s.queue.prompts[0].Attachments[0].ID = "changed", "changed"
+		s.sends.last.CommandResult.Options[0].Name, s.turn.activity.Retry.Reason, s.turn.activity.Todos.Todos[0].ID = "changed", "changed", "changed"
+		s.turn.timings[0].Changes.EventID, s.turn.timings[0].Changes.Files = "changed", 9
 		s.rewind.RequestID, s.rewind.State, s.rewind.Discarded[0], s.rewind.Result[2] = "changed", rewindApplied, "changed", 'X'
 		s.schedules.Entries[0].Cron = "changed"
 	}
@@ -257,7 +257,7 @@ func TestSnapshotSessionsMatchUncachedEncoding(t *testing.T) {
 	}
 	check("renamed")
 	m.mu.Lock()
-	m.sessions[ids[2]].budget = store.Budget{Credits: 5}
+	m.sessions[ids[2]].budget.limit = store.Budget{Credits: 5}
 	m.mu.Unlock()
 	check("budget")
 	if _, err := m.Archive(ids[1]); err != nil {

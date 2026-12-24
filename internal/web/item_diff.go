@@ -34,7 +34,7 @@ func (m *Manager) ItemDiff(ctx context.Context, id, agent, item, event, path str
 		m.mu.Unlock()
 		return itemDiffBody{}, newError(409, "this thread has no recorded native edit detail")
 	}
-	conv, workdir, gen, historyGen := s.convID, s.workdir, s.gen, s.historyGen
+	conv, workdir, gen, historyGen := s.convID, s.workdir, s.gen, s.history.gen
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
@@ -59,7 +59,7 @@ func (m *Manager) ItemDiff(ctx context.Context, id, agent, item, event, path str
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	current := m.sessions[id]
-	if current != s || s.removed || m.closed || s.convID != conv || s.gen != gen || s.historyGen != historyGen {
+	if current != s || s.removed || m.closed || s.convID != conv || s.gen != gen || s.history.gen != historyGen {
 		return itemDiffBody{}, newError(409, msgHistoryChanged)
 	}
 	return itemDiffBody{detailBarrier: detailBarrier{m.seq, m.epoch, id}, AgentID: agent, ItemID: item, EventID: event, ItemDiff: result}, nil

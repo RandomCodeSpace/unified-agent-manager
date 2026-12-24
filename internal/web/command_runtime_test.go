@@ -294,7 +294,7 @@ func TestCommandRuntimeHeldImportedConversationNeverInvokesOrReopens(t *testing.
 		return &agentapi.CommandResult{Kind: "completed"}, nil
 	}
 	m.mu.Lock()
-	m.sessions[sum.ID].imported = true
+	m.sessions[sum.ID].origin.imported = true
 	m.mu.Unlock()
 	prov.SetInUse([]string{sum.ConversationID}, nil)
 	if _, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "autopilot"}); !errors.Is(err, errHeldElsewhere) || calls.Load() != 0 {
@@ -318,7 +318,7 @@ func TestCommandRuntimeStopInvalidatesInFlightHolderCheck(t *testing.T) {
 		return &agentapi.CommandResult{Kind: "completed"}, nil
 	}
 	m.mu.Lock()
-	m.sessions[sum.ID].imported = true
+	m.sessions[sum.ID].origin.imported = true
 	m.mu.Unlock()
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	started, release := make(chan struct{}), make(chan struct{})

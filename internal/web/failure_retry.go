@@ -34,6 +34,21 @@ const (
 	retrySpread = 30 * time.Second
 )
 
+// threadRetry is the next try of a Thread's failed turn.
+type threadRetry struct {
+	// pending is the continuation of the failed turn that waits, timer sends
+	// it, and count is how many were sent in a row.
+	pending *FailureRetry
+	timer   *time.Timer
+	count   int
+	// due is set while pending is due and waits for a place
+	// (thread_limit.go).
+	due bool
+	// gaveUp is set while uam reports that it ended the wait itself
+	// (giveUpRetryLocked).
+	gaveUp bool
+}
+
 // retryCause is a failure kind that gets a continuation, in plain words.
 func retryCause(kind agentapi.ErrorKind) string {
 	if kind == agentapi.ErrorContextLimit {
@@ -66,11 +81,11 @@ func retriesFor(kind agentapi.ErrorKind) int {
 // setting off. The caller holds mu.
 func (m *Manager) scheduleRetryLocked(s *webSession, f agentapi.TurnFailure) {
 	of := retriesFor(s.failKind)
-	if !m.settings.retriesFailures() || s.retries >= of || !m.retryOpenLocked(s) {
+	if !m.settings.retriesFailures() || s.retry.count >= of || !m.retryOpenLocked(s) {
 		return
 	}
 	now := m.now()
-	at := now.Add(retryWaits[s.retries])
+	at := now.Add(retryWaits[s.retry.count])
 	switch {
 	case s.failKind == agentapi.ErrorContextLimit:
 		at = now // the compaction is what it waits for
@@ -81,7 +96,7 @@ func (m *Manager) scheduleRetryLocked(s *webSession, f agentapi.TurnFailure) {
 	case strings.Contains(f.Code, "weekly"):
 		return // it does not lift within retryWaits
 	}
-	m.armRetryLocked(s, &FailureRetry{At: at.Round(0), Attempt: s.retries + 1, Of: of})
+	m.armRetryLocked(s, &FailureRetry{At: at.Round(0), Attempt: s.retry.count + 1, Of: of})
 }
 
 // afterReset is when to go on after a limit that lifts at reset, or lifted
@@ -97,19 +112,19 @@ func afterReset(reset, now time.Time) time.Time {
 // minute: a timer stands still while the machine sleeps. The caller holds
 // mu.
 func (m *Manager) armRetryLocked(s *webSession, r *FailureRetry) {
-	s.retry = r
+	s.retry.pending = r
 	m.retryTimerLocked(s, r, min(r.At.Sub(m.now()), time.Minute))
 }
 
 // retryTimerLocked has r looked at after wait. The caller holds mu.
 func (m *Manager) retryTimerLocked(s *webSession, r *FailureRetry, wait time.Duration) {
-	if s.retryTimer != nil {
-		s.retryTimer.Stop()
+	if s.retry.timer != nil {
+		s.retry.timer.Stop()
 	}
-	s.retryTimer = time.AfterFunc(wait, func() {
+	s.retry.timer = time.AfterFunc(wait, func() {
 		defer log.Recover("failure retry", &m.mu)
 		m.mu.Lock()
-		early := s.retry == r && !m.closed && m.now().Before(r.At)
+		early := s.retry.pending == r && !m.closed && m.now().Before(r.At)
 		if early {
 			m.armRetryLocked(s, r)
 		}
@@ -134,8 +149,8 @@ func loadedRetry(r *store.WebRetry, state string, kind agentapi.ErrorKind) *Fail
 // turn that failed since. One that fell due while uam was down is sent shortly
 // after the start. The caller holds mu.
 func (m *Manager) restoreRetryLocked(s *webSession) {
-	r := s.retry
-	if r == nil || s.retryTimer != nil || s.retryDue {
+	r := s.retry.pending
+	if r == nil || s.retry.timer != nil || s.retry.due {
 		return
 	}
 	if !m.settings.retriesFailures() || !m.retryOpenLocked(s) || m.uamSendGuardLocked(s) != nil {
@@ -145,7 +160,7 @@ func (m *Manager) restoreRetryLocked(s *webSession) {
 	if now := m.now(); r.At.Before(now) {
 		if m.settings.ThreadLimit > 0 {
 			// The line spreads them, and this one keeps its place there.
-			s.retryDue = true
+			s.retry.due = true
 			return
 		}
 		r = &FailureRetry{At: afterReset(now, now), Attempt: r.Attempt, Of: r.Of}
@@ -157,7 +172,7 @@ func (m *Manager) restoreRetryLocked(s *webSession) {
 // The caller holds mu.
 func (m *Manager) endRetriesLocked() {
 	for _, s := range m.sessions {
-		if s.retry != nil {
+		if s.retry.pending != nil {
 			before := m.summaryLocked(s)
 			m.cancelRetryLocked(s, false)
 			m.changedLocked(s, before)
@@ -169,18 +184,18 @@ func (m *Manager) endRetriesLocked() {
 // Thread is active and failed, with no Stop of the owner's held and no
 // budget reached. The caller holds mu.
 func (m *Manager) retryOpenLocked(s *webSession) bool {
-	return !m.closed && !s.removed && s.stage == StageActive && s.state() == StateFailed && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil
+	return !m.closed && !s.removed && s.stage == StageActive && s.state() == StateFailed && s.stop.ownerSeq == 0 && !s.budget.limit.Reached && s.budget.wrap == nil
 }
 
 // sendRetry sends the continuation r stands for and lets the queue go on
 // after it, so what the owner queued follows it as it would have followed the
-// failed turn. It never enters the queue, and s.retry stays until the send is
+// failed turn. It never enters the queue, and s.retry.pending stays until the send is
 // committed (send): until then the failed turn has not ended, for the Thread's
 // row, its notices and its creator. While the limit of working Threads leaves
-// no place, r waits in its line (webSession.retryDue).
+// no place, r waits in its line (webSession.retry.due).
 func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	m.mu.Lock()
-	if m.closed || s.retry != r {
+	if m.closed || s.retry.pending != r {
 		m.mu.Unlock() // a stopping service keeps r for the next start
 		return
 	}
@@ -192,7 +207,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	over := m.routineOverLimit(s)
 	m.mu.Lock()
 	switch {
-	case m.closed || s.retry != r:
+	case m.closed || s.retry.pending != r:
 		m.mu.Unlock()
 		return
 	case over:
@@ -206,9 +221,9 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 		m.mu.Unlock()
 		return
 	case !m.mayStartLocked(s, s.retryPrompt()):
-		if !s.retryDue {
+		if !s.retry.due {
 			before := m.summaryLocked(s)
-			s.retryDue, m.lineUsed = true, true
+			s.retry.due, m.lineUsed = true, true
 			m.changedLocked(s, before)
 		}
 		m.mu.Unlock()
@@ -217,10 +232,10 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	defer m.releasePlace(s)
 	before := m.summaryLocked(s)
 	detail, kind := s.detail, s.failKind
-	s.starting, s.retryDue = true, false
-	s.retries++
-	s.queueChanged = s.queuePaused
-	s.queuePaused = false // before the send: a turn that fails at once pauses it again
+	s.limit.starting, s.retry.due = true, false
+	s.retry.count++
+	s.queue.changed = s.queue.paused
+	s.queue.paused = false // before the send: a turn that fails at once pauses it again
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.count("failure_retries")
@@ -249,15 +264,15 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	before = m.summaryLocked(s)
 	m.pauseQueueLocked(s)
 	switch {
-	case s.retry != r: // the owner ended it, or a turn runs
+	case s.retry.pending != r: // the owner ended it, or a turn runs
 		m.changedLocked(s, before)
-	case signedOut != nil || sub.Status == SubmissionUncertain || s.retries >= r.Of || !m.retryOpenLocked(s):
+	case signedOut != nil || sub.Status == SubmissionUncertain || s.retry.count >= r.Of || !m.retryOpenLocked(s):
 		m.giveUpRetryLocked(s)
 	default:
 		// Another try. The Thread still failed for the reason it waits for.
 		s.setBase(StateFailed, detail)
 		s.failKind = kind
-		m.armRetryLocked(s, &FailureRetry{At: m.now().Add(retryWaits[s.retries]).Round(0), Attempt: s.retries + 1, Of: r.Of})
+		m.armRetryLocked(s, &FailureRetry{At: m.now().Add(retryWaits[s.retry.count]).Round(0), Attempt: s.retry.count + 1, Of: r.Of})
 		m.changedLocked(s, before)
 	}
 }
@@ -282,9 +297,9 @@ func (m *Manager) compactForRetry(s *webSession) error {
 func (m *Manager) giveUpRetryLocked(s *webSession) {
 	before := m.summaryLocked(s)
 	m.cancelRetryLocked(s, false)
-	s.gaveUp = true
+	s.retry.gaveUp = true
 	m.changedLocked(s, before)
-	s.gaveUp = false
+	s.retry.gaveUp = false
 }
 
 // cancelRetryLocked drops s's pending continuation for the owner's action or
@@ -292,11 +307,11 @@ func (m *Manager) giveUpRetryLocked(s *webSession) {
 // decision. The owner's message starts the retries in a row again. The caller
 // holds mu.
 func (m *Manager) cancelRetryLocked(s *webSession, owner bool) {
-	if s.retryTimer != nil {
-		s.retryTimer.Stop()
+	if s.retry.timer != nil {
+		s.retry.timer.Stop()
 	}
-	s.retry, s.retryTimer, s.retryDue = nil, nil, false
+	s.retry.pending, s.retry.timer, s.retry.due = nil, nil, false
 	if owner {
-		s.retries = 0
+		s.retry.count = 0
 	}
 }

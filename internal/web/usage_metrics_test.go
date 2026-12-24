@@ -32,7 +32,7 @@ func attachUsageMetricsReader(m *Manager, id string, base *agenttest.Conversatio
 	c := &usageMetricsConversation{Conversation: base, metrics: &agentapi.TaskUsageMetrics{StartedAt: time.Now(), UserRequests: 1, Models: []agentapi.UsageMetricModel{{Model: "native-reader-only", Input: 100, CacheRead: 80, TokenDetails: []agentapi.UsageTokenDetail{}}}, Agents: []agentapi.UsageMetricAgent{}, TokenDetails: []agentapi.UsageTokenDetail{}}}
 	m.mu.Lock()
 	m.sessions[id].conv = c
-	m.sessions[id].usage = &agentapi.Usage{AIUnits: 9}
+	m.sessions[id].usage.total = &agentapi.Usage{AIUnits: 9}
 	m.mu.Unlock()
 	return c
 }
@@ -152,7 +152,7 @@ func TestTaskUsageMetricsHeldReaderDoesNotReachProvider(t *testing.T) {
 	sum, base := createSession(t, m, p)
 	c := attachUsageMetricsReader(m, sum.ID, base)
 	m.mu.Lock()
-	m.sessions[sum.ID].terminalID = "linked"
+	m.sessions[sum.ID].origin.terminalID = "linked"
 	m.mu.Unlock()
 	p.SetInUse([]string{sum.ConversationID}, nil)
 	if _, err := m.TaskUsageMetrics(context.Background(), sum.ID); !errors.Is(err, errHeldElsewhere) || c.calls != 0 {

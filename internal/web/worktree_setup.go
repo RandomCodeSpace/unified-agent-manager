@@ -99,7 +99,7 @@ func (m *Manager) prepareWorktree(ctx context.Context, project Project, workdir 
 func (m *Manager) shareWorktreeLocked(place *store.WebPlace) {
 	m.holdPortsLocked(place.PortBase)
 	for _, s := range m.worktreeThreadsLocked()[place.Worktree] {
-		s.place.PortBase, s.place.Prepared, s.place.SetupDue = place.PortBase, place.Prepared, place.SetupDue
+		s.folder.place.PortBase, s.folder.place.Prepared, s.folder.place.SetupDue = place.PortBase, place.Prepared, place.SetupDue
 		m.persistLocked(s)
 	}
 }
@@ -107,12 +107,12 @@ func (m *Manager) shareWorktreeLocked(place *store.WebPlace) {
 // joinWorktreeLocked gives s, a Thread just listed, what the Threads already in
 // its worktree have: their setup may have run since s was made from one of them.
 func (m *Manager) joinWorktreeLocked(s *webSession) {
-	if s.place == nil || s.place.Worktree == "" {
+	if s.folder.place == nil || s.folder.place.Worktree == "" {
 		return
 	}
-	for _, other := range m.worktreeThreadsLocked()[s.place.Worktree] {
+	for _, other := range m.worktreeThreadsLocked()[s.folder.place.Worktree] {
 		if other != s {
-			m.shareWorktreeLocked(other.place)
+			m.shareWorktreeLocked(other.folder.place)
 			return
 		}
 	}
@@ -127,8 +127,8 @@ func (m *Manager) forgetWorktreeLocked(path string, base int) {
 	delete(m.worktrees.ports, base)
 	for _, s := range m.worktreeThreadsLocked()[path] {
 		before := m.summaryLocked(s)
-		delete(m.worktrees.ports, s.place.PortBase)
-		s.place.PortBase, s.place.Prepared, s.place.SetupDue, s.place.SetupNote, s.place.CopyNote = 0, nil, false, "", ""
+		delete(m.worktrees.ports, s.folder.place.PortBase)
+		s.folder.place.PortBase, s.folder.place.Prepared, s.folder.place.SetupDue, s.folder.place.SetupNote, s.folder.place.CopyNote = 0, nil, false, "", ""
 		m.changedLocked(s, before)
 	}
 }
@@ -376,9 +376,9 @@ func portsFree(base int) bool {
 // at hand then waits. It also tells the owner, once, what was not copied into
 // the worktree. The caller holds s.op and mu.
 func (m *Manager) startSetupLocked(s *webSession) bool {
-	place := s.place
-	if s.setup != nil || place == nil || place.Worktree == "" {
-		return s.setup != nil
+	place := s.folder.place
+	if s.folder.setup != nil || place == nil || place.Worktree == "" {
+		return s.folder.setup != nil
 	}
 	before := m.summaryLocked(s)
 	defer func() { m.changedLocked(s, before) }()
@@ -387,7 +387,7 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 		place.CopyNote = ""
 	}
 	if m.joinSetupLocked(s) || !place.SetupDue {
-		return s.setup != nil
+		return s.folder.setup != nil
 	}
 	command := ""
 	if p := m.projects[s.projectID]; p != nil {
@@ -401,7 +401,7 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 	ctx, cancel := context.WithTimeout(m.ctx, checkGateTimeout)
 	turns, working := m.worktreeWorkLocked(place.Worktree)
 	run := &worktreeSetup{cancel: cancel, started: m.now(), command: command, by: s, turns: turns, shared: working || m.worktreeReservedLocked(place.Worktree, s.realWorktree())}
-	s.setup = run
+	s.folder.setup = run
 	m.count("worktree_setups")
 	dir, top, prepared := s.workdir, place.Worktree, preparedSet(place)
 	env := "UAM_PORT_BASE="
@@ -418,7 +418,7 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 		made := setupOutput(found, unpreparedFiles(m.ctx, top, prepared))
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.setup == run { // else Stop took it
+		if s.folder.setup == run { // else Stop took it
 			m.setupEndedLocked(run, res, made)
 		}
 	}()
@@ -428,13 +428,13 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 // joinSetupLocked has s wait for the setup that runs in its worktree, and
 // reports whether one does.
 func (m *Manager) joinSetupLocked(s *webSession) bool {
-	if s.setup != nil || s.place == nil || s.place.Worktree == "" {
-		return s.setup != nil
+	if s.folder.setup != nil || s.folder.place == nil || s.folder.place.Worktree == "" {
+		return s.folder.setup != nil
 	}
-	for _, other := range m.worktreeThreadsLocked()[s.place.Worktree] {
-		if other.setup != nil && !other.setup.specKit { // its own only
+	for _, other := range m.worktreeThreadsLocked()[s.folder.place.Worktree] {
+		if other.folder.setup != nil && !other.folder.setup.specKit { // its own only
 			before := m.summaryLocked(s)
-			s.setup = other.setup
+			s.folder.setup = other.folder.setup
 			m.changedLocked(s, before)
 			return true
 		}
@@ -446,8 +446,8 @@ func (m *Manager) joinSetupLocked(s *webSession) bool {
 // started so far, and says whether one works there now.
 func (m *Manager) worktreeWorkLocked(path string) (turns uint64, working bool) {
 	for _, s := range m.worktreeThreadsLocked()[path] {
-		turns += s.provTurn
-		working = working || turnRunning(s.base) || s.provRunning || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0
+		turns += s.turn.provCount
+		working = working || turnRunning(s.base) || s.turn.provRunning || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0
 	}
 	return turns, working
 }
@@ -456,7 +456,7 @@ func (m *Manager) worktreeWorkLocked(path string) (turns uint64, working bool) {
 // that waited for it go on. A stop of the service leaves it due: it runs again
 // on the next prompt.
 func (m *Manager) setupEndedLocked(run *worktreeSetup, res checkResult, made []store.WebPreparedFile) {
-	note, place := "", run.by.place
+	note, place := "", run.by.folder.place
 	if m.ctx.Err() == nil {
 		place.SetupDue = false
 		// Only what nobody else can have written is the command's own.
@@ -477,18 +477,18 @@ func (m *Manager) setupEndedLocked(run *worktreeSetup, res checkResult, made []s
 // told note unless it is empty.
 func (m *Manager) releaseSetupLocked(run *worktreeSetup, note string) {
 	threads := []*webSession{run.by}
-	if p := run.by.place; p != nil && p.Worktree != "" {
+	if p := run.by.folder.place; p != nil && p.Worktree != "" {
 		threads = m.worktreeThreadsLocked()[p.Worktree]
 	}
 	for _, s := range threads {
-		if s.setup != run {
+		if s.folder.setup != run {
 			continue
 		}
 		before := m.summaryLocked(s)
-		s.setup = nil
-		s.placed = len(s.queue) > 0 || s.queueSending != nil || s.starting
+		s.folder.setup = nil
+		s.limit.placed = len(s.queue.prompts) > 0 || s.queue.sending != nil || s.limit.starting
 		if note != "" {
-			s.place.SetupNote = note
+			s.folder.place.SetupNote = note
 		}
 		m.changedLocked(s, before)
 		m.kickDrainLocked(s)
@@ -500,10 +500,10 @@ func (m *Manager) releaseSetupLocked(run *worktreeSetup, note string) {
 // those of s once the owner resumes its queue. Another Thread's goes on, and
 // only s no longer waits.
 func (m *Manager) stopSetupLocked(s *webSession) {
-	run := s.setup
+	run := s.folder.setup
 	if run.by != s {
 		before := m.summaryLocked(s)
-		s.setup = nil
+		s.folder.setup = nil
 		m.changedLocked(s, before)
 		return
 	}
@@ -512,8 +512,8 @@ func (m *Manager) stopSetupLocked(s *webSession) {
 		m.releaseSetupLocked(run, "")
 		return
 	}
-	s.place.SetupDue = false
-	m.shareWorktreeLocked(s.place)
+	s.folder.place.SetupDue = false
+	m.shareWorktreeLocked(s.folder.place)
 	m.releaseSetupLocked(run, "uam place: this worktree's setup command `"+run.command+"` was stopped before it finished.")
 }
 
@@ -537,11 +537,11 @@ func setupFailure(command string, res checkResult) (owner, agent string) {
 // takeSetupNoteLocked is what s's agent has yet to hear of a setup that did
 // not work, once.
 func (m *Manager) takeSetupNoteLocked(s *webSession) string {
-	if s.place == nil || s.place.SetupNote == "" {
+	if s.folder.place == nil || s.folder.place.SetupNote == "" {
 		return ""
 	}
-	note := s.place.SetupNote
-	s.place.SetupNote = ""
+	note := s.folder.place.SetupNote
+	s.folder.place.SetupNote = ""
 	m.persistLocked(s)
 	return note
 }
@@ -573,7 +573,7 @@ func (m *Manager) setupBeforeCommand(s *webSession, offered *agentapi.Command) e
 // realWorktree is the path of s's worktree without links. It takes it from
 // what is known of the Thread's folder and reads no disk: mu is held.
 func (s *webSession) realWorktree() string {
-	top := s.place.Worktree
+	top := s.folder.place.Worktree
 	rel, err := filepath.Rel(top, s.workdir)
 	if s.realWorkdir == "" || err != nil || !filepath.IsLocal(rel) {
 		return top
@@ -591,8 +591,8 @@ func (s *webSession) realWorktree() string {
 // starts in: dir, a path without links.
 func (m *Manager) sharedSetupLocked(dir string) {
 	for _, s := range m.sessions {
-		if s.setup != nil && s.place != nil && withinDir(s.realWorktree(), dir) {
-			s.setup.shared = true
+		if s.folder.setup != nil && s.folder.place != nil && withinDir(s.realWorktree(), dir) {
+			s.folder.setup.shared = true
 		}
 	}
 }
@@ -613,7 +613,7 @@ func preparedSet(place *store.WebPlace) map[store.WebPreparedFile]bool {
 // Thread there, as all have the same, or own once the last one is deleted.
 func (m *Manager) preparedAtLocked(path string, own *store.WebPlace) map[store.WebPreparedFile]bool {
 	if users := m.worktreeThreadsLocked()[path]; len(users) > 0 {
-		own = users[0].place
+		own = users[0].folder.place
 	}
 	return preparedSet(own)
 }

@@ -175,7 +175,7 @@ func TestSweepKeepsBranchesInUse(t *testing.T) {
 	t.Parallel()
 	for name, use := range map[string]func(t *testing.T, h *shipHost){
 		"another Thread chose it": func(t *testing.T, h *shipHost) {
-			setSession(h.m, h.id, func(s *webSession) { s.place.Existing = true })
+			setSession(h.m, h.id, func(s *webSession) { s.folder.place.Existing = true })
 		},
 		"a branch request": func(t *testing.T, h *shipHost) {
 			noErr(t, h.m.store.Update(func(cfg *store.Config) error {
@@ -214,7 +214,7 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 		sum, err := h.m.Create(CreateRequest{ProjectID: summaryOf(t, h.m, h.id).ProjectID, Provider: "fake"})
 		noErr(t, err)
 		setSession(h.m, sum.ID, func(s *webSession) {
-			s.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: h.branch, Existing: true}, StageSettled
+			s.folder.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: h.branch, Existing: true}, StageSettled
 		})
 	}
 	waits := func(t *testing.T, h *shipHost) {
@@ -251,11 +251,11 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 			"a worktree of no Thread is removed": func(t *testing.T, h *shipHost) {
 				gitIn(t, h.repo, "merge", "-q", h.branch)
 				need(t, h)
-				setSession(h.m, h.id, func(s *webSession) { s.place, s.workdir = nil, h.repo })
+				setSession(h.m, h.id, func(s *webSession) { s.folder.place, s.workdir = nil, h.repo })
 				noErr(t, h.m.RemoveWorktree(t.Context(), h.wt, false))
 			},
 			"a branch request is dismissed": func(t *testing.T, h *shipHost) {
-				setSession(h.m, h.id, func(s *webSession) { s.place = nil })
+				setSession(h.m, h.id, func(s *webSession) { s.folder.place = nil })
 				need(t, h)
 				h.m.mu.Lock()
 				h.m.kickForkWorktreesRemoveLocked([]store.WebFork{{Workdir: h.repo, Start: h.branch, Place: &store.WebPlace{Mode: placeWorktree, Branch: h.branch, Worktree: h.wt}}})
@@ -348,7 +348,7 @@ func TestRemovalReadsThePlaceOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for !worktreeGone(h.wt) {
-		setSession(h.m, h.id, func(s *webSession) { s.place.PortBase++ })
+		setSession(h.m, h.id, func(s *webSession) { s.folder.place.PortBase++ })
 	}
 	h.removals()
 }

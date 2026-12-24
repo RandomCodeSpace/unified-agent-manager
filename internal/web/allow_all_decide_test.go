@@ -70,7 +70,7 @@ func TestAllowAllDecideNote(t *testing.T) {
 		{store.ModeSafe, "", "", false, allowAllDecideOff},
 	} {
 		setSession(m, sum.ID, func(s *webSession) {
-			s.mode, s.spawnedBy, s.routineID, s.modeUnknown = tc.mode, tc.child, tc.routine, tc.unknown
+			s.mode, s.origin.spawnedBy, s.origin.routineID, s.modeChange.unknown = tc.mode, tc.child, tc.routine, tc.unknown
 		})
 		if got := quiet(); got != tc.want {
 			t.Fatalf("%+v: got %q", tc, got)

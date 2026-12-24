@@ -293,7 +293,7 @@ func TestMCPCallbackHolderAndLateCompletionDoNotClaimSuccess(t *testing.T) {
 			if mode == "held" {
 				ts.m.mu.Lock()
 				s := ts.m.sessions[id]
-				s.imported = true
+				s.origin.imported = true
 				info := ts.m.infos[s.provider]
 				info.Capabilities.Import = true
 				ts.m.infos[s.provider] = info

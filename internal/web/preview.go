@@ -21,24 +21,24 @@ func (m *Manager) itemPreviewLocked(s *webSession, it agentapi.Item) {
 		return
 	}
 	// A parent task result may arrive after the subagent's terminal status.
-	for _, sa := range s.subagents {
+	for _, sa := range s.subagents.all {
 		if sa.ParentToolCallID == it.ID {
 			m.queueSubagentPreviewLocked(s, sa.ID, true)
 		}
 	}
 }
 func (m *Manager) queueSubagentPreviewLocked(s *webSession, id string, force bool) {
-	sa := s.subIdx[id]
+	sa := s.subagents.index[id]
 	if sa == nil {
 		return
 	}
-	if s.previews == nil {
-		s.previews = map[string]*subagentPreviewState{}
+	if s.items.previews == nil {
+		s.items.previews = map[string]*subagentPreviewState{}
 	}
-	state := s.previews[id]
+	state := s.items.previews[id]
 	if state == nil {
 		state = &subagentPreviewState{}
-		s.previews[id] = state
+		s.items.previews[id] = state
 	}
 	if force || state.at.IsZero() || m.now().Sub(state.at) >= previewInterval {
 		next := s.compactSubagent(*sa)
@@ -59,11 +59,11 @@ func (m *Manager) queueSubagentPreviewLocked(s *webSession, id string, force boo
 	timer = time.AfterFunc(previewInterval-m.now().Sub(state.at), func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.closed || m.sessions[s.id] != s || s.previews[id] != state || state.timer != timer {
+		if m.closed || m.sessions[s.id] != s || s.items.previews[id] != state || state.timer != timer {
 			return
 		}
 		state.timer = nil
-		if sa := s.subIdx[id]; sa != nil {
+		if sa := s.subagents.index[id]; sa != nil {
 			next := s.compactSubagent(*sa)
 			if !reflect.DeepEqual(next, state.sent) {
 				m.sendSubagentPreviewLocked(s, state, next)
@@ -83,16 +83,16 @@ func (m *Manager) sendSubagentPreviewLocked(s *webSession, state *subagentPrevie
 	})
 }
 func (s *webSession) stopPreviews() {
-	for _, state := range s.previews {
+	for _, state := range s.items.previews {
 		if state.timer != nil {
 			state.timer.Stop()
 		}
 	}
-	s.previews = nil
-	for _, state := range s.outputs {
+	s.items.previews = nil
+	for _, state := range s.items.outputs {
 		if state.timer != nil {
 			state.timer.Stop()
 		}
 	}
-	s.outputs = nil
+	s.items.outputs = nil
 }

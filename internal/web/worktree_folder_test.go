@@ -52,7 +52,7 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 		t.Fatalf("not started from the default branch: %v", err)
 	}
 	ts.m.mu.Lock()
-	base := ts.m.sessions[second.ID].place.Base
+	base := ts.m.sessions[second.ID].folder.place.Base
 	ts.m.mu.Unlock()
 	if base != "feature" {
 		t.Fatalf("base = %q", base)

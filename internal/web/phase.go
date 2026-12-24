@@ -19,8 +19,8 @@ var modelCallsDelay = 250 * time.Millisecond
 // turn and compaction; a subagent's call or tool shown then says so.
 func (m *Manager) phaseLocked(s *webSession) *Phase {
 	var p Phase
-	w := s.workPhase
-	between := s.activeTiming < 0
+	w := s.turn.phase
+	between := s.turn.activeTiming < 0
 	if w != nil {
 		p.Calls, p.Subagents = max(w.Calls, 0), min(max(w.Subagents, 0), max(w.Calls, 0))
 	}
@@ -42,7 +42,7 @@ func (m *Manager) phaseLocked(s *webSession) *Phase {
 	} else {
 		return nil
 	}
-	if cur := s.turnActivity.Phase; p.Since.IsZero() && cur != nil && cur.Kind == p.Kind {
+	if cur := s.turn.activity.Phase; p.Since.IsZero() && cur != nil && cur.Kind == p.Kind {
 		p.Since = cur.Since
 	} else if p.Since.IsZero() {
 		p.Since = m.now()
@@ -59,7 +59,7 @@ func phaseText(s string, n int) string {
 // does; a claimed one does not wait.
 func (s *webSession) oldestWait() *interaction {
 	var oldest *interaction
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.State == agentapi.InteractionPending && !ix.claimed() && (oldest == nil || ix.Time.Before(oldest.Time)) {
 			oldest = ix
 		}
@@ -72,8 +72,8 @@ func (s *webSession) oldestWait() *interaction {
 func (s *webSession) waitDetail(ix *interaction) string {
 	switch ix.Kind {
 	case agentapi.InteractionPermission:
-		if i, ok := s.itemIdx[itemKey(ix.AgentID, ix.ToolCallID)]; ok && ix.ToolCallID != "" && s.items[i].Tool != nil {
-			if tool := phaseText(s.items[i].Tool.Name, maxNameRunes); tool != "" {
+		if i, ok := s.items.index[itemKey(ix.AgentID, ix.ToolCallID)]; ok && ix.ToolCallID != "" && s.items.all[i].Tool != nil {
+			if tool := phaseText(s.items.all[i].Tool.Name, maxNameRunes); tool != "" {
 				return "approve " + tool
 			}
 		}
@@ -87,7 +87,7 @@ func (s *webSession) waitDetail(ix *interaction) string {
 // updatePhaseLocked shows s's phase as it is now. changedLocked runs it, so
 // a request the owner answered, or one that came, moves it.
 func (m *Manager) updatePhaseLocked(s *webSession) {
-	next := s.turnActivity
+	next := s.turn.activity
 	next.Phase = m.phaseLocked(s)
 	m.setTurnActivityLocked(s, next)
 }
@@ -105,7 +105,7 @@ const maxModelCallThreads = 50
 func (m *Manager) modelCallsLocked() ModelCalls {
 	c := ModelCalls{Background: m.utilityLive, ModelThreads: []string{}, SubagentThreads: []string{}, LocalThreads: []string{}}
 	for _, s := range m.sessions {
-		p := s.turnActivity.Phase
+		p := s.turn.activity.Phase
 		if p == nil {
 			continue
 		}

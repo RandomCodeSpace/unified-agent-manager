@@ -47,7 +47,7 @@ func judged(t *testing.T, m *Manager, id string) *store.WebSettleVerdict {
 	t.Helper()
 	var v *store.WebSettleVerdict
 	waitUntil(t, "the settle verdict", func() bool {
-		setSession(m, id, func(s *webSession) { v = s.settleVerdict })
+		setSession(m, id, func(s *webSession) { v = s.settle.verdict })
 		return v != nil
 	})
 	return v
@@ -78,7 +78,7 @@ func checkErr(t *testing.T, m *Manager, want int) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		for _, s := range m.sessions {
-			if s.settleChecking != 0 {
+			if s.settle.checking != 0 {
 				return false
 			}
 		}
@@ -94,7 +94,7 @@ func finished(t *testing.T, m *Manager, id string, conv *agenttest.Conversation,
 	waitUntil(t, "the turn's end", func() bool {
 		ended := false
 		setSession(m, id, func(s *webSession) {
-			ended = s.state() == StateCompleted && len(s.items) > 0 && s.items[len(s.items)-1].ID == "a-"+user
+			ended = s.state() == StateCompleted && len(s.items.all) > 0 && s.items.all[len(s.items.all)-1].ID == "a-"+user
 		})
 		return ended
 	})
@@ -155,7 +155,7 @@ func TestSettleCheckJudgesEachFinishedTurnOnce(t *testing.T) {
 	conv2.EmitTurn(agentapi.TurnWorking, "")
 	waitUntil(t, "the new turn", func() bool { return mustSummary(t, m2, sum.ID).State == StateWorking })
 	var held *store.WebSettleVerdict
-	setSession(m2, sum.ID, func(s *webSession) { held = s.settleVerdict })
+	setSession(m2, sum.ID, func(s *webSession) { held = s.settle.verdict })
 	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != "" || held != nil {
 		t.Fatalf("in a new turn = %q, verdict %+v", got.SettleSuggestion, held)
 	}
@@ -350,7 +350,7 @@ func TestSettleCheckRetriesWhenNoCallWasMade(t *testing.T) {
 	prov.mu.Unlock()
 	checked(t, m, 1)
 	var failed *store.WebSettleVerdict
-	setSession(m, sum.ID, func(s *webSession) { failed = s.settleVerdict })
+	setSession(m, sum.ID, func(s *webSession) { failed = s.settle.verdict })
 	if failed != nil || len(prov.requests()) != 1 {
 		t.Fatalf("after a failed call: verdict %+v after %d calls", failed, len(prov.requests()))
 	}
@@ -363,7 +363,7 @@ func TestSettleCheckRetriesWhenNoCallWasMade(t *testing.T) {
 	noErr(t, err)
 	checked(t, m, 1)
 	var v *store.WebSettleVerdict
-	setSession(m, sum.ID, func(s *webSession) { v = s.settleVerdict })
+	setSession(m, sum.ID, func(s *webSession) { v = s.settle.verdict })
 	if v != nil || len(prov.requests()) != 1 {
 		t.Fatalf("paused: verdict %+v after %d calls", v, len(prov.requests()))
 	}
@@ -385,7 +385,7 @@ func TestCheckThreadSettleForces(t *testing.T) {
 	judged(t, m, sum.ID)
 	prov.setAnswer(settleAnswer(0))
 	// A pass's claim does not stop it: the pass drops its own result.
-	setSession(m, sum.ID, func(s *webSession) { s.settleChecking = 999 })
+	setSession(m, sum.ID, func(s *webSession) { s.settle.checking = 999 })
 	got, err := m.CheckThreadSettle(sum.ID)
 	noErr(t, err)
 	if got.SettleSuggestion != "" || len(prov.requests()) != 2 {
@@ -484,15 +484,15 @@ func TestSettleCheckAsksNothingWhileWorkIsUnsaved(t *testing.T) {
 			t.Fatalf("%s: %d calls", what, n)
 		}
 	}
-	setSession(m, sum.ID, func(s *webSession) { s.diff, s.diffUnsaved = &DiffStat{Files: 2}, 1 })
+	setSession(m, sum.ID, func(s *webSession) { s.files.diff, s.files.diffUnsaved = &DiffStat{Files: 2}, 1 })
 	unsaved("its own files")
 	setSession(m, sum.ID, func(s *webSession) {
-		s.diff, s.place = nil, &store.WebPlace{Worktree: s.workdir}
+		s.files.diff, s.folder.place = nil, &store.WebPlace{Worktree: s.workdir}
 		m.pendingTop, m.gitPending = map[string]string{s.workdir: s.workdir}, map[string]*GitPending{s.workdir: {Unpushed: 1}}
 	})
 	unsaved("its worktree")
 	// Saved, the turn is checked as usual.
-	setSession(m, sum.ID, func(s *webSession) { s.place = nil })
+	setSession(m, sum.ID, func(s *webSession) { s.folder.place = nil })
 	checked(t, m, 1)
 	if v := judged(t, m, sum.ID); v.Choice != settleDone || len(prov.requests()) != 1 {
 		t.Fatalf("once saved = %+v after %d calls", v, len(prov.requests()))
@@ -511,28 +511,28 @@ func TestSettleSuggestionHidesBehindUnsavedWork(t *testing.T) {
 	shown := func() string { return mustSummary(t, m, sum.ID).SettleSuggestion }
 
 	// A shared folder's Thread: its own files not committed yet.
-	setSession(m, sum.ID, func(s *webSession) { s.diff, s.diffUnsaved = &DiffStat{Files: 2}, 1 })
+	setSession(m, sum.ID, func(s *webSession) { s.files.diff, s.files.diffUnsaved = &DiffStat{Files: 2}, 1 })
 	if got := shown(); got != "" {
 		t.Fatalf("with its own unsaved files = %q", got)
 	}
 	// Files it changed and committed are saved.
-	setSession(m, sum.ID, func(s *webSession) { s.diff, s.diffUnsaved = &DiffStat{Files: 2}, 0 })
+	setSession(m, sum.ID, func(s *webSession) { s.files.diff, s.files.diffUnsaved = &DiffStat{Files: 2}, 0 })
 	if got := shown(); got != settleReason {
 		t.Fatalf("with its files committed = %q", got)
 	}
-	setSession(m, sum.ID, func(s *webSession) { s.diff = nil })
+	setSession(m, sum.ID, func(s *webSession) { s.files.diff = nil })
 	if got := shown(); got != settleReason {
 		t.Fatalf("once saved = %q", got)
 	}
 	// A Thread in its own worktree: all of the worktree's unsaved work.
 	setSession(m, sum.ID, func(s *webSession) {
-		s.place = &store.WebPlace{Worktree: s.workdir}
+		s.folder.place = &store.WebPlace{Worktree: s.workdir}
 		m.pendingTop, m.gitPending = map[string]string{s.workdir: s.workdir}, map[string]*GitPending{s.workdir: {Unpushed: 1}}
 	})
 	if got := shown(); got != "" {
 		t.Fatalf("with unpushed commits in its worktree = %q", got)
 	}
-	setSession(m, sum.ID, func(s *webSession) { s.place = nil })
+	setSession(m, sum.ID, func(s *webSession) { s.folder.place = nil })
 	if got := shown(); got != settleReason || len(prov.requests()) != 1 {
 		t.Fatalf("in a shared folder = %q after %d calls", got, len(prov.requests()))
 	}

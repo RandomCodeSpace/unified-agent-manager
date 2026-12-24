@@ -136,7 +136,7 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		}
 		// Only a stage change waits for a compaction: fork, rewind and git
 		// actions may run during one.
-		if s.compacting && s.conv != nil {
+		if s.compaction.running && s.conv != nil {
 			return nil, newError(http.StatusConflict, "the thread is compacting its conversation; wait for it to finish")
 		}
 		if s.conv != nil {
@@ -146,18 +146,18 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 	now := m.now()
 	switch to {
 	case StageSettled:
-		s.settledAt, s.settledBy = now, by
+		s.settle.at, s.settle.by = now, by
 	case StageArchived:
 		s.archivedAt = now
 	case StageActive:
-		s.settledAt, s.settledBy = time.Time{}, ""
+		s.settle.at, s.settle.by = time.Time{}, ""
 		// A reopened Thread never resumes autopilot by itself: its next
 		// open starts interactive (openLocked).
-		s.leaveAutopilot = true
+		s.execution.leaveAutopilot = true
 		if s.stage == StageArchived {
 			s.archivedAt = time.Time{}
 			s.setBase(StateCompleted, "")
-			s.stopCode, s.unseenEnd = "", false
+			s.stop.code, s.unseenEnd = "", false
 		}
 	}
 	s.stage = to
@@ -167,8 +167,8 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		m.dropShipClickLocked(s)
 		if s.shipping() {
 			if by == settledByMerged {
-				if note := m.shipReviewNoteLocked(s, s.ship.Head, s.ship.Base); note != "" {
-					m.noteShipLocked(s, "", upperFirst(s.ship.Ref)+" is merged into "+s.ship.Base+"."+note)
+				if note := m.shipReviewNoteLocked(s, s.ship.current.Head, s.ship.current.Base); note != "" {
+					m.noteShipLocked(s, "", upperFirst(s.ship.current.Ref)+" is merged into "+s.ship.current.Base+"."+note)
 				}
 				m.setShipLocked(s, shipMerged, "")
 			} else {
@@ -198,9 +198,9 @@ func (s *webSession) settleableLocked() error {
 	switch {
 	case busy(s.state()):
 		return newError(http.StatusConflict, "the thread is running or waiting for input; stop the turn first")
-	case slices.ContainsFunc(s.interactions, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }):
+	case slices.ContainsFunc(s.asks.all, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }):
 		return newError(http.StatusConflict, "a permission request is still being answered; try again")
-	case s.queued() || s.queueSending != nil || s.unconfirmed != nil:
+	case s.queued() || s.queue.sending != nil || s.sends.unconfirmed != nil:
 		return newError(http.StatusConflict, "the thread has queued prompts; send or clear them first")
 	case s.runningSubagents() > 0:
 		return newError(http.StatusConflict, "subagents are still running; wait for them or stop them first")

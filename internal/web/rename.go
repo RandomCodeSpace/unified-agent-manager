@@ -31,7 +31,7 @@ func (m *Manager) Rename(id, name string) (SessionSummary, error) {
 	}
 	before := m.summaryLocked(s)
 	s.name = clean
-	s.renames++
+	s.titles.renames++
 	m.changedLocked(s, before)
 	sum := m.summaryLocked(s)
 	conv, shown := s.conv, cmp.Or(clean, s.title)

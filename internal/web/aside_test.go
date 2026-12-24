@@ -60,7 +60,7 @@ func TestAskAsideIsTransient(t *testing.T) {
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
 	m.mu.Lock()
-	m.sessions[sum.ID].queue = []QueuedPrompt{{RequestID: "queued-1", Text: "later"}}
+	m.sessions[sum.ID].queue.prompts = []QueuedPrompt{{RequestID: "queued-1", Text: "later"}}
 	m.mu.Unlock()
 	sub, _, err := m.Subscribe(sum.ID)
 	noErr(t, err)
@@ -270,7 +270,7 @@ func TestAskAsideHeldConversationDoesNotReachProvider(t *testing.T) {
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
 	m.mu.Lock()
-	m.sessions[sum.ID].terminalID = "linked"
+	m.sessions[sum.ID].origin.terminalID = "linked"
 	m.mu.Unlock()
 	p.SetInUse([]string{sum.ConversationID}, nil)
 	if _, err := m.AskAside(context.Background(), sum.ID, "hi", ""); !errors.Is(err, errHeldElsewhere) || len(c.asked()) != 0 {

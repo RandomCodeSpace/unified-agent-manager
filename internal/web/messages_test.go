@@ -40,7 +40,7 @@ func onlyMessage(t *testing.T, m *Manager) store.WebPeerMessage {
 	defer m.mu.Unlock()
 	var all []store.WebPeerMessage
 	for _, s := range m.sessions {
-		all = append(all, s.outbox...)
+		all = append(all, s.peers.outbox...)
 	}
 	if len(all) != 1 {
 		t.Fatalf("messages = %+v", all)
@@ -51,13 +51,13 @@ func onlyMessage(t *testing.T, m *Manager) store.WebPeerMessage {
 func outboxOf(m *Manager, id string) []store.WebPeerMessage {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.sessions[id].outbox)
+	return slices.Clone(m.sessions[id].peers.outbox)
 }
 
 func setModeOf(m *Manager, id string, mode store.Mode, unknown bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.sessions[id].mode, m.sessions[id].modeUnknown = mode, unknown
+	m.sessions[id].mode, m.sessions[id].modeChange.unknown = mode, unknown
 }
 
 // runTurn plays a whole turn in conv that answers with reply.
@@ -209,7 +209,7 @@ func TestSendRefusals(t *testing.T) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if n := len(m.sessions[a.ID].outbox); n != 0 {
+	if n := len(m.sessions[a.ID].peers.outbox); n != 0 {
 		t.Fatalf("refusals left %d messages", n)
 	}
 }
@@ -235,7 +235,7 @@ func TestNoReplyAfterAStopOrACancel(t *testing.T) {
 	runTurn(ca, "a1", "I go on without it.")
 	// With b's queue paused, the next message waits there.
 	m.mu.Lock()
-	m.sessions[b.ID].queuePaused = true
+	m.sessions[b.ID].queue.paused = true
 	m.mu.Unlock()
 	sendTo(t, ca, "c2", b.ID, "two")
 	waitUntil(t, "queued", func() bool { s, _ := m.Summary(b.ID); return s.Queued == 1 })
@@ -261,7 +261,7 @@ func TestNoReplyAfterAStopOrACancel(t *testing.T) {
 func TestNoAnswerAndALostAnswerAreTold(t *testing.T) {
 	t.Parallel()
 	m, _, _, a, ca, b, cb := twoThreads(t)
-	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	setSession(m, a.ID, func(s *webSession) { s.queue.paused = true })
 	sendTo(t, ca, "c1", b.ID, "one")
 	waitSends(t, cb, 1)
 	cb.EmitTurn(agentapi.TurnWorking, "")
@@ -272,7 +272,7 @@ func TestNoAnswerAndALostAnswerAreTold(t *testing.T) {
 	}
 	sendTo(t, ca, "c2", b.ID, "two")
 	waitSends(t, cb, 2)
-	setSession(m, a.ID, func(s *webSession) { s.queue = make([]QueuedPrompt, maxQueue) })
+	setSession(m, a.ID, func(s *webSession) { s.queue.prompts = make([]QueuedPrompt, maxQueue) })
 	runTurn(cb, "b2", "an answer")
 	waitUntil(t, "the answer to be lost", func() bool { return outboxOf(m, a.ID)[1].Status == peerUndelivered })
 	if note := promptNotes(m, a.ID); !strings.Contains(note, "answered your message") || !strings.Contains(note, "but its answer did not arrive: your queue is full") {
@@ -306,7 +306,7 @@ func TestSendDoesNotWaitForTheReceiver(t *testing.T) {
 func queuedMessage(t *testing.T, m *Manager, ca *agenttest.Conversation, b SessionSummary) store.WebPeerMessage {
 	t.Helper()
 	m.mu.Lock()
-	m.sessions[b.ID].queuePaused = true
+	m.sessions[b.ID].queue.paused = true
 	m.mu.Unlock()
 	sendTo(t, ca, "c1", b.ID, "one")
 	return onlyMessage(t, m)
@@ -372,7 +372,7 @@ func uncertainDelivery(t *testing.T, m *Manager, ca, cb *agenttest.Conversation,
 	waitUntil(t, "the drain", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[b.ID].queueSending == nil
+		return m.sessions[b.ID].queue.sending == nil
 	})
 	cb.SetSendHook(nil)
 	if p := onlyMessage(t, m); p.Status != peerQueued {
@@ -523,7 +523,7 @@ func TestPeerMessageQueuesWhenItCannotSteer(t *testing.T) {
 				m.mu.Lock()
 				defer m.mu.Unlock()
 				s := m.sessions[b.ID]
-				return s.queueSending == nil && len(s.queue) == 1
+				return s.queue.sending == nil && len(s.queue.prompts) == 1
 			})
 			if p := onlyMessage(t, m); p.Status != peerQueued || len(cb.Sends()) != 0 || name != "unsupported" && len(cb.Steers()) != 0 {
 				t.Fatalf("while the turn runs = %+v", p)
@@ -631,7 +631,7 @@ func TestSendNowRefusesAMessageQueuedBeforeARestart(t *testing.T) {
 	p := queuedMessage(t, ts.m, ca, b)
 	reqID := peerRequestPrefix + p.ID
 	ts.m.mu.Lock()
-	ts.m.sessions[b.ID].queue[0].body = ""
+	ts.m.sessions[b.ID].queue.prompts[0].body = ""
 	ts.m.mu.Unlock()
 	cb.EmitTurn(agentapi.TurnWorking, "")
 	ts.want(t, http.StatusConflict, http.MethodPost, "/api/sessions/"+b.ID+"/queue/"+reqID+"/steer", "", auth)
@@ -660,9 +660,9 @@ func TestAutomaticPeerSteerKeepsOwnerTurnAndForegroundShell(t *testing.T) {
 			if reply {
 				req = replyRequestPrefix + "one"
 			}
-			s.queue = []QueuedPrompt{{RequestID: req, From: m.peerFromLocked("one", m.sessions[a.ID], reply), body: "hello"}}
+			s.queue.prompts = []QueuedPrompt{{RequestID: req, From: m.peerFromLocked("one", m.sessions[a.ID], reply), body: "hello"}}
 			if kind == "reply behind owner" {
-				s.queue = append(s.queue, QueuedPrompt{Text: "owner"})
+				s.queue.prompts = append(s.queue.prompts, QueuedPrompt{Text: "owner"})
 			}
 			if kind == "reply awaiting answer" {
 				s.base = StateAwaitingAnswer
@@ -843,7 +843,7 @@ func TestPermissionsDecideWhoMayWrite(t *testing.T) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	to := m.sessions[b.ID]
-	to.execution, to.ship = &agentapi.ExecutionState{Mode: "autopilot"}, &store.WebShip{State: shipNeedsYou}
+	to.execution.state, to.ship.current = &agentapi.ExecutionState{Mode: "autopilot"}, &store.WebShip{State: shipNeedsYou}
 	if why := m.messageRefusalLocked(m.sessions[a.ID], to); why != "" || !unattended(to) {
 		t.Errorf("to a Safe Thread in autopilot that ships: %q", why)
 	}
@@ -954,13 +954,13 @@ func TestDeliveryJudgesAfterTheSave(t *testing.T) {
 	t.Parallel()
 	m, _, _, a, ca, b, cb := twoThreads(t)
 	queuedMessage(t, m, ca, b)
-	setSession(m, b.ID, func(s *webSession) { s.queue[0].Waits = true })
+	setSession(m, b.ID, func(s *webSession) { s.queue.prompts[0].Waits = true })
 	m.persistMu.Lock()
 	err := m.ResumeQueue(b.ID)
 	waitUntil(t, "the send to save", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[b.ID].queueSending != nil && m.sessions[b.ID].base == StateWorking
+		return m.sessions[b.ID].queue.sending != nil && m.sessions[b.ID].base == StateWorking
 	})
 	setModeOf(m, b.ID, store.ModeYolo, false)
 	m.persistMu.Unlock()
@@ -984,7 +984,7 @@ func TestNoMessageJoinsAShipsTurn(t *testing.T) {
 	// As send leaves it until the provider reports the turn.
 	setSession(m, b.ID, func(s *webSession) {
 		s.setBase(StateWorking, "")
-		s.originArm = turnShip
+		s.nextTurn.origin = turnShip
 	})
 	sendTo(t, ca, "c1", b.ID, "one")
 	drainNow(m, b.ID)
@@ -1014,11 +1014,11 @@ func TestMessageLimits(t *testing.T) {
 			t.Fatalf("send = %+v, want %q", res, want)
 		}
 	}
-	setSession(m, b.ID, func(s *webSession) { s.queue = make([]QueuedPrompt, maxQueue) })
+	setSession(m, b.ID, func(s *webSession) { s.queue.prompts = make([]QueuedPrompt, maxQueue) })
 	refused("queue is full")
-	setSession(m, b.ID, func(s *webSession) { s.budget.Reached = true })
+	setSession(m, b.ID, func(s *webSession) { s.budget.limit.Reached = true })
 	refused("reached its spending limit")
-	setSession(m, a.ID, func(s *webSession) { s.ownerStop = 1 })
+	setSession(m, a.ID, func(s *webSession) { s.stop.ownerSeq = 1 })
 	refused("this thread was stopped")
 }
 
@@ -1064,7 +1064,7 @@ func TestALeavingThreadEndsItsMessages(t *testing.T) {
 				m, _, _, a, ca, b, cb := twoThreads(t)
 				_, err := m.Rename(b.ID, "Receiver")
 				noErr(t, err)
-				setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+				setSession(m, a.ID, func(s *webSession) { s.queue.paused = true })
 				sendTo(t, ca, "c1", b.ID, "one")
 				waitSends(t, cb, 1)
 				if answer == "an answer" {
@@ -1091,7 +1091,7 @@ func TestALeavingThreadEndsItsMessages(t *testing.T) {
 	}
 	// Deleting an archived Thread adds nothing to what its archive said.
 	m, _, _, a, ca, b, cb := twoThreads(t)
-	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	setSession(m, a.ID, func(s *webSession) { s.queue.paused = true })
 	sendTo(t, ca, "c1", b.ID, "one")
 	waitSends(t, cb, 1)
 	runTurn(cb, "b1", "yes")
@@ -1151,7 +1151,7 @@ func TestMessagesAcrossARestart(t *testing.T) {
 func TestAnAnswerARestartLosesIsTold(t *testing.T) {
 	t.Parallel()
 	m, _, st, a, ca, b, cb := twoThreads(t)
-	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	setSession(m, a.ID, func(s *webSession) { s.queue.paused = true })
 	sendTo(t, ca, "c1", b.ID, "one")
 	waitSends(t, cb, 1)
 	runTurn(cb, "b1", "yes")
@@ -1224,7 +1224,7 @@ func TestAWaitingMessageOfAnEarlierUAMIsSaved(t *testing.T) {
 	noErr(t, m.saveState())
 	m.mu.Lock()
 	to := m.sessions[b.ID]
-	to.queuePaused, to.queue = true, []QueuedPrompt{{RequestID: peerRequestPrefix + "q1", Text: "a message", From: &store.TurnPeer{Message: "q1", From: a.ID}}}
+	to.queue.paused, to.queue.prompts = true, []QueuedPrompt{{RequestID: peerRequestPrefix + "q1", Text: "a message", From: &store.TurnPeer{Message: "q1", From: a.ID}}}
 	m.declinedDirty = m.loadMessagesLocked(map[string]store.WebMessagePair{"old": {ID: "old", A: min(a.ID, b.ID), B: max(a.ID, b.ID), State: store.PairAllowed, Limit: 6,
 		Messages: []store.WebPeerMessage{{ID: "q1", From: a.ID, To: b.ID, Status: peerQueued}}}})
 	m.mu.Unlock()
@@ -1252,7 +1252,7 @@ func TestAnEndThatIsOwedOutlastsAKill(t *testing.T) {
 	waitUntil(t, "the child's turn to end", func() bool { return mustSummary(t, m, child.ID).State == StateCompleted })
 	// At its budget no turn starts in it, so the lost answer wakes nobody.
 	setSession(m, child.ID, func(s *webSession) {
-		s.budget = store.Budget{Credits: 1, Reached: true}
+		s.budget.limit = store.Budget{Credits: 1, Reached: true}
 		m.dirty[s.id] = struct{}{}
 	})
 	noErr(t, m.saveState())
@@ -1313,7 +1313,7 @@ func TestAChildThatAsksItsCreatorHasNotFinished(t *testing.T) {
 	}
 }
 
-func outboxLocked(m *Manager, id string) string { return m.sessions[id].outbox[0].ID }
+func outboxLocked(m *Manager, id string) string { return m.sessions[id].peers.outbox[0].ID }
 
 // The refusal tells a child where its question goes instead.
 func TestAChildReadsWhereItsQuestionGoes(t *testing.T) {
@@ -1344,7 +1344,7 @@ func TestAReachedBudgetEndsWaitingMessages(t *testing.T) {
 	reach := func(m *Manager, id string) {
 		setSession(m, id, func(s *webSession) {
 			before := m.summaryLocked(s)
-			s.budget = store.Budget{Credits: 1, Reached: true}
+			s.budget.limit = store.Budget{Credits: 1, Reached: true}
 			m.checkBudgetLocked(s)
 			m.changedLocked(s, before)
 		})
@@ -1385,7 +1385,7 @@ func TestAReachedBudgetEndsWaitingMessages(t *testing.T) {
 		m, _, _, a, ca, b, cb := twoThreads(t)
 		sendTo(t, cb, "b1", a.ID, "a question of its own")
 		waitSends(t, ca, 1)
-		setSession(m, b.ID, func(s *webSession) { s.queuePaused = true })
+		setSession(m, b.ID, func(s *webSession) { s.queue.paused = true })
 		runTurn(ca, "a1", "the answer")
 		waitUntil(t, "the answer to wait", func() bool { return len(detail(t, m, b.ID).Queue) == 1 })
 		sendTo(t, ca, "c1", b.ID, "one")
@@ -1525,7 +1525,7 @@ func TestAnEndThatIsOwedIsToldWithoutItsWake(t *testing.T) {
 			}
 			repair()
 			setSession(m, child, func(s *webSession) {
-				if !s.endOwed || !hasWakeNote(s) {
+				if !s.family.endOwed || !hasWakeNote(s) {
 					t.Error("an undone removal told the end")
 				}
 			})
@@ -1535,7 +1535,7 @@ func TestAnEndThatIsOwedIsToldWithoutItsWake(t *testing.T) {
 		"budget": func(_ *testing.T, m *Manager, _ *store.Store, child string) {
 			setSession(m, child, func(s *webSession) {
 				before := m.summaryLocked(s)
-				s.budget = store.Budget{Credits: 1, Reached: true}
+				s.budget.limit = store.Budget{Credits: 1, Reached: true}
 				m.checkBudgetLocked(s)
 				m.changedLocked(s, before)
 			})
@@ -1551,7 +1551,7 @@ func TestAnEndThatIsOwedIsToldWithoutItsWake(t *testing.T) {
 			waitSends(t, ca, 1)
 			cb.EmitItem(agentapi.Item{ID: "w", Kind: agentapi.ItemAssistant, Text: "I wait for the port."})
 			cb.EmitTurn(agentapi.TurnCompleted, "")
-			setSession(m, child.ID, func(s *webSession) { s.queuePaused = true })
+			setSession(m, child.ID, func(s *webSession) { s.queue.paused = true })
 			ca.EmitTurn(agentapi.TurnWorking, "")
 			ca.EmitTurn(agentapi.TurnFailed, "the model is gone")
 			wakeOf(t, m, child.ID)
@@ -1590,7 +1590,7 @@ func TestAMessageWaitsForARetriedTurn(t *testing.T) {
 		"at its budget": {func(_ *testing.T, m *Manager, id string) {
 			setSession(m, id, func(s *webSession) {
 				before := m.summaryLocked(s)
-				s.budget = store.Budget{Credits: 1, Reached: true}
+				s.budget.limit = store.Budget{Credits: 1, Reached: true}
 				m.checkBudgetLocked(s)
 				m.changedLocked(s, before)
 			})

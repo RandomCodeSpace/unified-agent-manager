@@ -173,7 +173,7 @@ func TestQueuedPromptTakenForSendingWhenTheServiceStopsIsKept(t *testing.T) {
 	waitUntil(t, "the queued prompt is taken for sending", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return s.queueSending != nil
+		return s.queue.sending != nil
 	})
 	noErr(t, m.Shutdown(context.Background()))
 	if len(conv.Sends()) != 1 {
@@ -216,7 +216,7 @@ func TestQueuedPromptTakenForSendingSurvivesACrash(t *testing.T) {
 	waitUntil(t, "the queued prompt is taken for sending", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return s.queueSending != nil
+		return s.queue.sending != nil
 	})
 	if err := m.CancelQueued(sum.ID, b); err == nil {
 		t.Fatal("the prompt taken for sending was cancelled")

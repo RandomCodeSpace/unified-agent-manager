@@ -408,7 +408,7 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 		t.Parallel()
 		ts, repo, sum, land := mergedThread(t)
 		gitIn(t, sum.Worktree.Path, "branch", "-m", "topic")
-		setSession(ts.m, sum.ID, func(s *webSession) { s.place.Branch = "topic" })
+		setSession(ts.m, sum.ID, func(s *webSession) { s.folder.place.Branch = "topic" })
 		gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", "topic")
 		land()
 		ts.m.settleMerged()

@@ -81,7 +81,7 @@ func TestEditQueuedReplacesTheOwnersTextWhereItWaits(t *testing.T) {
 	}
 	// Another Thread's message is not the owner's to reword.
 	m.mu.Lock()
-	m.sessions[sum.ID].queue[1].From = &store.TurnPeer{}
+	m.sessions[sum.ID].queue.prompts[1].From = &store.TurnPeer{}
 	m.mu.Unlock()
 	if err := m.EditQueued(sum.ID, second, "reworded"); statusOf(err) != http.StatusConflict {
 		t.Fatalf("edit of a peer message = %v, want 409", err)

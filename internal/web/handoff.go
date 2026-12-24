@@ -101,9 +101,9 @@ type handoffInput struct {
 // captureHandoffLocked copies everything needed for a child's hand-off note
 // while Manager.mu is held and advances the child's hand-off sequence.
 func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSummary, baseText string, wake bool, code string) handoffInput {
-	s.childHandoffSeq++
+	s.family.handoffSeq++
 	facts, ok := s.turnFacts()
-	outcome := s.outcome
+	outcome := s.assist.outcome
 	if outcome == "" && ok {
 		outcome = outcomeLine("", facts.outcome(s.workdir))
 	}
@@ -114,20 +114,20 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 		report = handoffReportChecks(facts)
 	}
 	var childBranch, creatorBranch string
-	if s.place != nil && s.place.Branch != "" {
-		childBranch = s.place.Branch
+	if s.folder.place != nil && s.folder.place.Branch != "" {
+		childBranch = s.folder.place.Branch
 	}
-	if s.branch != "" {
-		childBranch = s.branch
+	if s.folder.branch != "" {
+		childBranch = s.folder.branch
 	}
 	sameProject := parent.projectID == s.projectID
 	if sameProject {
-		creatorBranch = parent.branch
-		if creatorBranch == "" && parent.place != nil {
-			creatorBranch = parent.place.Branch
+		creatorBranch = parent.folder.branch
+		if creatorBranch == "" && parent.folder.place != nil {
+			creatorBranch = parent.folder.place.Branch
 		}
-		if creatorBranch == "" && s.place != nil {
-			creatorBranch = s.place.Base
+		if creatorBranch == "" && s.folder.place != nil {
+			creatorBranch = s.folder.place.Base
 		}
 	}
 	projectDir := ""
@@ -141,7 +141,7 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 	return handoffInput{
 		session:          s,
 		parentID:         parent.id,
-		seq:              s.childHandoffSeq,
+		seq:              s.family.handoffSeq,
 		baseText:         baseText,
 		wake:             wake,
 		code:             code,
@@ -154,7 +154,7 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 		sameProject:      sameProject,
 		childBranch:      childBranch,
 		creatorBranch:    creatorBranch,
-		inWorktree:       s.place != nil && s.place.Mode == placeWorktree,
+		inWorktree:       s.folder.place != nil && s.folder.place.Mode == placeWorktree,
 		changedFilesHint: changedFiles,
 	}
 }
@@ -183,7 +183,7 @@ func (m *Manager) finishChildHandoff(in handoffInput) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// Shutdown waits for this worker before saving the creator's notes.
-	if in.session.removed || in.session.childHandoffSeq != in.seq {
+	if in.session.removed || in.session.family.handoffSeq != in.seq {
 		return
 	}
 	m.deliverChildHandoffLocked(in, res)
@@ -198,7 +198,7 @@ func (m *Manager) deliverChildHandoffLocked(in handoffInput, res childMergeState
 	if parent == nil || parent.removed || parent.stage != StageActive {
 		return
 	}
-	in.session.childMerge = &res
+	in.session.family.mergeCheck = &res
 	// The report on the creator's card of the Thread, kept with its events.
 	if report := handoffReport(in.report, res); report != nil {
 		m.childEventLocked(in.session, store.WebChildEvent{Kind: "report", Report: report}, nil)
@@ -530,10 +530,10 @@ func mergeStatusRank(s mergeCheckStatus) int {
 func (m *Manager) suggestedMergeOrderLocked(parent *webSession) []mergeOrderEntry {
 	var entries []mergeOrderEntry
 	for _, sib := range m.sessions {
-		if sib.spawnedBy != parent.id || sib.removed || sib.stage == StageArchived || busy(sib.state()) || sib.childMerge == nil {
+		if sib.origin.spawnedBy != parent.id || sib.removed || sib.stage == StageArchived || busy(sib.state()) || sib.family.mergeCheck == nil {
 			continue
 		}
-		cm := sib.childMerge
+		cm := sib.family.mergeCheck
 		if cm.childBranch == "" || cm.status == mergeNone || cm.alreadyMerged {
 			continue
 		}

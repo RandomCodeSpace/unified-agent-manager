@@ -227,7 +227,7 @@ func (m *Manager) configStats() []SessionStat {
 		}
 		total++
 		modes[s.mode]++
-		worktrees += b2i(s.place != nil && s.place.Worktree != "")
+		worktrees += b2i(s.folder.place != nil && s.folder.place.Worktree != "")
 		active += b2i(s.stage == StageActive)
 	}
 	st := m.settings

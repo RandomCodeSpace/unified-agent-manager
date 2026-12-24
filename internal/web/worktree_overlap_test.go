@@ -41,7 +41,7 @@ func TestWorktreeOverlapWhoTouched(t *testing.T) {
 			}
 			// Historical attribution includes settled threads and keeps the
 			// latest edit once when relative and absolute inputs name one file.
-			setSession(m, sibling.ID, func(s *webSession) { s.stage = StageSettled; s.editsKnown = false })
+			setSession(m, sibling.ID, func(s *webSession) { s.stage = StageSettled; s.files.editsKnown = false })
 			for _, query := range []string{"sub/../" + path, filepath.Join(caller.Workdir, path)} {
 				var page uamTestPage
 				uamReadJSON(t, conv, fmt.Sprintf(`{"op":"who_touched","args":{"path":%q}}`, query), &page)
@@ -58,7 +58,7 @@ func TestWorktreeOverlapWhoTouched(t *testing.T) {
 				}
 			}
 			// Session tracking lists files in the sibling's own worktree.
-			setSession(m, sibling.ID, func(s *webSession) { s.nativePaths = []string{filepath.Join(sibling.Workdir, "tracked.md")} })
+			setSession(m, sibling.ID, func(s *webSession) { s.files.nativePaths = []string{filepath.Join(sibling.Workdir, "tracked.md")} })
 			var tracked uamTestPage
 			uamReadJSON(t, conv, `{"op":"who_touched","args":{"path":"tracked.md"}}`, &tracked)
 			if len(tracked.Rows) != 1 || tracked.Rows[0]["id"] != sibling.ID || tracked.Rows[0]["basis"] != "session tracking" {
@@ -104,13 +104,13 @@ func TestWorktreeOverlapAdvisoryFilters(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setSession(m, sibling.ID, func(s *webSession) {
 				s.base, s.stage = tc.state, tc.stage
-				s.edits = map[string]time.Time{filepath.Join(sibling.Workdir, "guide.md"): now.Add(-tc.age)}
-				s.subagents = nil
+				s.files.edits = map[string]time.Time{filepath.Join(sibling.Workdir, "guide.md"): now.Add(-tc.age)}
+				s.subagents.all = nil
 				if tc.child {
-					s.subagents = []*agentapi.Subagent{{ID: "helper", Status: agentapi.SubagentRunning}}
+					s.subagents.all = []*agentapi.Subagent{{ID: "helper", Status: agentapi.SubagentRunning}}
 				}
 			})
-			setSession(m, caller.ID, func(s *webSession) { s.trailPaths = nil })
+			setSession(m, caller.ID, func(s *webSession) { s.hints.trailPaths = nil })
 			use := agentapi.ToolUse{Tool: "edit", Workdir: filepath.Join(caller.Workdir, "sub"), Args: map[string]any{"path": "../guide.md"}}
 			got := conv.Request().Hooks.Pre(t.Context(), use)
 			if got.Deny != "" || got.Args != nil {
@@ -145,9 +145,9 @@ func TestWorktreeOverlapScope(t *testing.T) {
 	for _, sum := range []SessionSummary{sibling, foreign, other} {
 		setSession(m, sum.ID, func(s *webSession) {
 			s.base = StateWorking
-			s.edits = map[string]time.Time{"README.md": at, "docs/guide.md": at}
+			s.files.edits = map[string]time.Time{"README.md": at, "docs/guide.md": at}
 			if sum.ID == sibling.ID {
-				s.edits["../outside.md"] = at
+				s.files.edits["../outside.md"] = at
 			}
 		})
 	}
@@ -171,7 +171,7 @@ func TestWorktreeOverlapScope(t *testing.T) {
 			if tc.want == "" && len(page.Rows) != 0 || tc.want != "" && (len(page.Rows) != 1 || page.Rows[0]["id"] != tc.want) {
 				t.Errorf("who_touched(%q) = %+v; want only %q", tc.path, page.Rows, tc.want)
 			}
-			setSession(m, caller.ID, func(s *webSession) { s.trailPaths = nil })
+			setSession(m, caller.ID, func(s *webSession) { s.hints.trailPaths = nil })
 			got := conv.Request().Hooks.Pre(t.Context(), agentapi.ToolUse{Tool: "edit", Workdir: caller.Workdir, Args: map[string]any{"path": tc.path}})
 			if tc.want == "" && got.Context != "" || tc.want != "" && (!strings.Contains(got.Context, `Thread "Sibling"`) || strings.Count(got.Context, "uam trail:") != 1) {
 				t.Errorf("advisory for %q = %q; want only %q", tc.path, got.Context, tc.want)
@@ -195,12 +195,12 @@ func TestWorktreeOverlapLocatesOnReopen(t *testing.T) {
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	setSession(m, sum.ID, func(s *webSession) { s.checkout = checkoutLocation{} })
+	setSession(m, sum.ID, func(s *webSession) { s.folder.checkout = checkoutLocation{} })
 	mustSubmit(t, m, sum.ID, "again", mustUUID(t), "send", "accepted")
 	waitUntil(t, "reopened Thread's checkout located", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		loc := m.sessions[sum.ID].checkout
+		loc := m.sessions[sum.ID].folder.checkout
 		return loc.Common != "" && loc.Root != ""
 	})
 }

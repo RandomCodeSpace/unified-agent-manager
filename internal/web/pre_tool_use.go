@@ -11,7 +11,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// maxAskedCalls bounds a Thread's askedCalls; a call past it is refused.
+// maxAskedCalls bounds a Thread's asks.calls; a call past it is refused.
 const maxAskedCalls = 64
 
 // preToolUse is shared by the Task and its subagents. Lint never holds mu.
@@ -27,7 +27,7 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	// owner allowed their kind for the session. One that uses UAM must raise a
 	// request, which autoAllowLocked then holds for the owner without judging it
 	// again. A yolo Thread holds nothing for the owner.
-	if s.mode != store.ModeYolo || s.modeUnknown {
+	if s.mode != store.ModeYolo || s.modeChange.unknown {
 		out.AskReason = m.usesUAMLocked(shellText(use))
 		out.Ask = out.AskReason != ""
 	}
@@ -64,11 +64,11 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		switch id := use.ToolCallID; {
 		case id == "" || !validToolCallID(id):
 			out.Deny = "uam: this call needs the owner's approval, but its request could not be matched to it; run it again on its own"
-		case slices.Contains(s.askedCalls, id):
-		case len(s.askedCalls) >= maxAskedCalls:
+		case slices.Contains(s.asks.calls, id):
+		case len(s.asks.calls) >= maxAskedCalls:
 			out.Deny = "uam: too many calls already wait for the owner; wait for an answer before running another"
 		default:
-			s.askedCalls = append(s.askedCalls, id)
+			s.asks.calls = append(s.asks.calls, id)
 		}
 		m.mu.Unlock()
 	}
@@ -87,8 +87,8 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 // refusal. The caller holds mu.
 func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(context.Context) (deny string, approvable bool) {
 	worktree := ""
-	if s.place != nil && s.place.Mode == placeWorktree {
-		worktree = s.place.Worktree
+	if s.folder.place != nil && s.folder.place.Mode == placeWorktree {
+		worktree = s.folder.place.Worktree
 	}
 	approvable := s.allowAllOwnerAgent(use.AgentID)
 	folder := s.workdir
@@ -121,7 +121,7 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) age
 		switch {
 		case use.AgentID != "":
 			out.Deny = "Report any need for more agents to your main agent in your result."
-		case s.spawnedBy != "":
+		case s.origin.spawnedBy != "":
 			out.Deny = "Ask the thread that started you for assistance: in your final reply, or with uam_send when it is offered. It decides whether to delegate."
 		}
 	}

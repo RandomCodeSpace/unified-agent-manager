@@ -16,6 +16,32 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
+// threadOrigin is where a Thread came from. It does not change after the
+// Thread was made or imported.
+type threadOrigin struct {
+	// createRequest is the ID of the request that created it: the same
+	// request again finds this Thread.
+	createRequest string
+	// spawnedBy is the Task whose uam_create_task call created this one. Such
+	// a Task does not get the tool itself.
+	spawnedBy string
+	// routineID is the routine whose run created this Task. Such a Task does
+	// not get uam_create_task either.
+	routineID string
+	// autoInvestigation is set when uam started it for a failed pipeline
+	// without the owner (gitlab_monitor.go).
+	autoInvestigation bool
+	// rerunOf is the Task whose last message this one ran again (assist.go).
+	rerunOf string
+	// issue is the open issue the owner started this Task from (open_issues.go).
+	issue store.WebIssue
+	fork  *store.ForkLineage
+	// terminalID preserves links imported before terminal support was retired.
+	// It still requires the provider's external-holder check before sending.
+	terminalID string
+	imported   bool
+}
+
 // CreateRequest is the POST /api/sessions body. Name may be empty; the
 // provider's title is shown until the user names the Task.
 type CreateRequest struct {
@@ -65,7 +91,7 @@ type CreateRequest struct {
 	// budget is the budget the Task starts with (its Credits and
 	// QuotaPercent); only a run sets it, from its routine.
 	budget store.Budget
-	// creatorLeftYolo is the creator's leftYolo when a spawned Task took its
+	// creatorLeftYolo is the creator's modeChange.leftYolo when a spawned Task took its
 	// yolo mode.
 	creatorLeftYolo int
 	// rerunOf is the Task Rerun runs again.
@@ -270,33 +296,33 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}()
 	now := m.now()
 	s := newSession(id, prov.Name(), name, workdir, "", now)
-	s.checkout = m.locateCheckout(m.ctx, s.workdir)
+	s.folder.checkout = m.locateCheckout(m.ctx, s.workdir)
 	s.projectID, s.model, s.mode = req.ProjectID, req.Model, mode
-	s.place = place
+	s.folder.place = place
 	if place != nil {
-		s.branch = place.Branch
+		s.folder.branch = place.Branch
 	} else {
 		// Read, not the Project's cached branch: a Thread that just switched
 		// the shared folder updates that cache in the background.
-		s.branch, _ = readBranch(m.ctx, workdir)
+		s.folder.branch, _ = readBranch(m.ctx, workdir)
 	}
 	switched := req.Place != nil && req.samePlace == nil && (req.Place.Mode == placeSwitch || req.Place.Mode == placeBranch)
-	s.effort, s.contextSize, s.agent, s.style, s.skillChoice = req.Effort, req.ContextSize, req.Agent, req.OutputStyle, req.Skills
+	s.effort, s.contextSize, s.agent, s.style, s.skills.choice = req.Effort, req.ContextSize, req.Agent, req.OutputStyle, req.Skills
 	m.mu.Lock()
 	m.pinOutputStyleLocked(s, req.ProjectID)
 	m.pinSkillsLocked(s, req.ProjectID)
 	m.mu.Unlock()
-	s.createReq = reqID
-	s.spawnedBy, s.wakeCreator = req.spawnedBy, req.wakeCreator
-	s.modeInherited, s.creatorLeftYolo = req.spawnedBy != "" && mode == store.ModeYolo, req.creatorLeftYolo
-	s.routineID = req.routineID
-	s.autoInvestigation = req.autoInvestigation
-	s.budget = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent, QuotaFromPending: req.budget.QuotaPercent > 0}
-	s.rerunOf, s.issue, s.startAfter = req.rerunOf, issue, startAfter
-	s.nativeChanges = prov.Capabilities().SessionDiffNeedsTracking
+	s.origin.createRequest = reqID
+	s.origin.spawnedBy, s.family.wakeCreator = req.spawnedBy, req.wakeCreator
+	s.modeChange.inherited, s.modeChange.creatorLeftYolo = req.spawnedBy != "" && mode == store.ModeYolo, req.creatorLeftYolo
+	s.origin.routineID = req.routineID
+	s.origin.autoInvestigation = req.autoInvestigation
+	s.budget.limit = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent, QuotaFromPending: req.budget.QuotaPercent > 0}
+	s.origin.rerunOf, s.origin.issue, s.limit.startAfter = req.rerunOf, issue, startAfter
+	s.files.native = prov.Capabilities().SessionDiffNeedsTracking
 	// A new conversation has no earlier record: everything streams in.
-	s.history = HistoryLoaded
-	s.editsKnown = true
+	s.history.state = HistoryLoaded
+	s.files.editsKnown = true
 	s.gen = 1
 	m.mu.Lock()
 	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: id, Workdir: workdir, Title: name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(id, workdir), AssistedApprovalModel: approvalModel(mode)}, s)
@@ -343,7 +369,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	rec := store.SessionRecord{
 		ID: id, Agent: prov.Name(), Name: name, Mode: mode, Workdir: workdir,
 		CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, CreateRequest: s.createReq, SpawnedBy: req.spawnedBy, ModeInherited: s.modeInherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(s.budget), StartAfter: s.startAfter},
+		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {
@@ -369,13 +395,13 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	registered = true
 	m.mu.Lock()
-	m.logThread(id, "thread created", "project", s.projectID, "provider", prov.Name(), "conversation", convID, "place", placeMode(s.place))
+	m.logThread(id, "thread created", "project", s.projectID, "provider", prov.Name(), "conversation", convID, "place", placeMode(s.folder.place))
 	m.childEventLocked(s, store.WebChildEvent{Kind: "started", At: now}, func(t *store.WebChildThread) { t.CallID = req.spawnCall })
 	if switched {
 		// The Project and the Threads sharing its folder are on the new branch.
 		m.kickBranchLocked(req.ProjectID)
 	}
-	if s.budget != (store.Budget{}) {
+	if s.budget.limit != (store.Budget{}) {
 		// A quota budget the account is already past refuses the first message.
 		before := m.summaryLocked(s)
 		m.checkBudgetLocked(s)
@@ -437,21 +463,21 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	defer m.mu.Unlock()
 	s.convID = rec.ProviderSessionID
 	s.conv = conv
-	s.persisted = persistKey{turn: rec.Web.Turn, name: rec.Name, convID: rec.ProviderSessionID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skillChoice), title: rec.Web.Title, mode: s.mode}
+	s.persisted = persistKey{turn: rec.Web.Turn, name: rec.Name, convID: rec.ProviderSessionID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skills.choice), title: rec.Web.Title, mode: s.mode}
 	if rec.Web.Place != nil {
 		s.persisted.place = *rec.Web.Place
 	}
 	m.sessions[s.id] = s
-	m.lineUsed = m.lineUsed || s.startAfter != nil
+	m.lineUsed = m.lineUsed || s.limit.startAfter != nil
 	m.joinWorktreeLocked(s)
-	if s.historyRead {
+	if s.history.recordOnly {
 		m.enforceHistoryBudgetLocked(s)
 	}
 	// A creator that left yolo while this Task was being created takes it
 	// along, as it does the Tasks already listed (safeChildrenLocked), also
 	// when it is back in yolo by now: returning there gives nothing back.
-	if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo || p.modeUnknown || p.leftYolo != s.creatorLeftYolo) {
-		s.mode, s.modeInherited = store.ModeSafe, false
+	if p := m.sessions[s.origin.spawnedBy]; s.modeChange.inherited && (p == nil || p.mode != store.ModeYolo || p.modeChange.unknown || p.modeChange.leftYolo != s.modeChange.creatorLeftYolo) {
+		s.mode, s.modeChange.inherited = store.ModeSafe, false
 	}
 	m.autoAllowPendingLocked(s, false)
 	// Announce the new session. Events that arrived during Open may have
@@ -466,7 +492,7 @@ func (m *Manager) claimCreate(reqID string) (SessionSummary, bool) {
 	for {
 		m.mu.Lock()
 		for _, s := range m.sessions {
-			if s.createReq == reqID || s.hasSubmission(reqID) {
+			if s.origin.createRequest == reqID || s.hasSubmission(reqID) {
 				summary := m.summaryLocked(s)
 				m.mu.Unlock()
 				return summary, true

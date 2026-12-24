@@ -31,15 +31,36 @@ const assistedApprovalModel = "gpt-6-luna"
 // Assisted does not allow.
 const sandboxHold = "It asks to run outside Copilot's sandbox, so Assisted leaves it to you."
 
+// threadModeChange is what a change of a Thread's permission mode (its mode)
+// left, and where the mode came from.
+type threadModeChange struct {
+	// leavingAssisted is set while the runtime leaves assisted mode: its
+	// approving reviews no longer allow requests; not persisted.
+	leavingAssisted bool
+	// unknown is set when a failed mode change left the runtime's mode
+	// unreadable: nothing is allowed automatically until a change or an open
+	// sets it again; not persisted.
+	unknown bool
+	// inherited is set while a started Task still has the yolo mode it took
+	// from its creator: a creator that leaves yolo takes it to safe
+	// (safeChildrenLocked). The owner setting this Task's mode clears it.
+	inherited bool
+	// leftYolo counts the times this Task left yolo, and creatorLeftYolo is
+	// its creator's count when a Task being created took the creator's yolo:
+	// a count that moved before the Task is listed means the creator left
+	// yolo meanwhile, even if it is back in it (register).
+	leftYolo, creatorLeftYolo int
+}
+
 // Only the main agent in an owner-started Thread can manage Projects or
 // start Threads. A child can inherit Allow all, but never this authority.
 func (s *webSession) ownerAgent(agentID string) bool {
-	return agentID == "" && s.spawnedBy == "" && s.routineID == "" && !s.autoInvestigation
+	return agentID == "" && s.origin.spawnedBy == "" && s.origin.routineID == "" && !s.origin.autoInvestigation
 }
 
 // Subagents in an owner-started Allow all Thread share its read scope.
 func (s *webSession) allowAllOwnerThread() bool {
-	return s.ownerAgent("") && s.mode == store.ModeYolo && !s.modeUnknown
+	return s.ownerAgent("") && s.mode == store.ModeYolo && !s.modeChange.unknown
 }
 
 func (s *webSession) allowAllOwnerAgent(agentID string) bool {
@@ -50,7 +71,7 @@ func (s *webSession) allowAllOwnerAgent(agentID string) bool {
 // runs without the owner's card: Settings allow it, and no other Thread started
 // or joined the turn. The caller holds mu.
 func (m *Manager) launchesFreeLocked(s *webSession) bool {
-	return m.settings.AllowAllLaunch && !s.peerLed
+	return m.settings.AllowAllLaunch && !s.peers.led
 }
 
 func autoResolution(ix *interaction) string {
@@ -145,7 +166,7 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) (claimed bool)
 // decideLocked is autoAllowLocked for a request uam may answer. It also names
 // the gate that decided, "" while a Ship's limits are not read yet.
 func (m *Manager) decideLocked(s *webSession, ix *interaction) (claimed bool, gate string) {
-	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
+	assisted := s.mode == store.ModeAssisted && !s.modeChange.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	shipped := false
 	if s.mode != store.ModeYolo && !assisted {
 		if shipped = m.shipAllowsLocked(s, ix); ix.judged() {
@@ -188,14 +209,14 @@ func (m *Manager) decideLocked(s *webSession, ix *interaction) (claimed bool, ga
 // a pending permission request of an open Thread whose mode is known, not
 // already being answered. The caller holds m.mu.
 func (m *Manager) autoAnswerableLocked(s *webSession, ix *interaction) bool {
-	return !s.modeUnknown && !m.closed && !s.removed && s.conv != nil && ix.Kind == agentapi.InteractionPermission &&
+	return !s.modeChange.unknown && !m.closed && !s.removed && s.conv != nil && ix.Kind == agentapi.InteractionPermission &&
 		ix.State == agentapi.InteractionPending && !ix.answering
 }
 
 // askedLocked reports whether ix is the request of a call preToolUse made
 // ask. The caller holds m.mu.
 func (s *webSession) askedLocked(ix *interaction) bool {
-	return ix.ToolCallID != "" && slices.Contains(s.askedCalls, ix.ToolCallID)
+	return ix.ToolCallID != "" && slices.Contains(s.asks.calls, ix.ToolCallID)
 }
 
 // allowOnceDecision is ix's single-use allow option, "" without one: the
@@ -214,7 +235,7 @@ func allowOnceDecision(ix *interaction) string {
 // m.mu.
 func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision string, assisted bool) {
 	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: decision, Auto: true, Assisted: assisted}
-	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
+	mode, stopSeq, retried := s.mode, s.stop.seq, ix.autoRetried
 	ix.answering, ix.yolo, ix.assisted, ix.ship = true, true, assisted, nil
 	m.wg.Add(1)
 	go func() {
@@ -233,7 +254,7 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 			}
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			if s.conv == conv && s.mode == mode && s.stopSeq == stopSeq && s.ixIdx[id] == ix && !ix.autoRetried && !s.budget.Reached && s.stage == StageActive {
+			if s.conv == conv && s.mode == mode && s.stop.seq == stopSeq && s.asks.index[id] == ix && !ix.autoRetried && !s.budget.limit.Reached && s.stage == StageActive {
 				ix.autoRetried, ix.ship = true, nil
 				before := m.summaryLocked(s)
 				if m.autoAllowLocked(s, ix) {
@@ -251,7 +272,7 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 // switched s to Allow all, and a request yolo mode claims is recorded as
 // allowed by that switch.
 func (m *Manager) autoAllowPendingLocked(s *webSession, switched bool) {
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		hold, judged := ix.Hold, ix.judged()
 		if m.autoAllowLocked(s, ix) {
 			ix.switched = switched && s.mode == store.ModeYolo && !ix.assisted
@@ -307,7 +328,7 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	if md == store.ModeAssisted || s.mode == store.ModeAssisted || s.modeUnknown {
+	if md == store.ModeAssisted || s.mode == store.ModeAssisted || s.modeChange.unknown {
 		m.mu.Unlock()
 		if !opHeld {
 			s.op.Lock()
@@ -320,7 +341,7 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 		return SessionSummary{}, err
 	}
 	before := m.summaryLocked(s)
-	s.mode, s.modeInherited = md, false
+	s.mode, s.modeChange.inherited = md, false
 	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
 	m.safeChildrenLocked(s, before.Mode)
@@ -329,23 +350,23 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 
 // safeChildrenLocked runs after a change of s's mode from was. When s left
 // yolo, the Tasks it started that still have the yolo they took from it
-// (modeInherited, and in yolo now) go to safe, so ending the creator's free
+// (modeChange.inherited, and in yolo now) go to safe, so ending the creator's free
 // run ends theirs. One whose mode the owner set keeps it, and one whose
 // mode is unknown allows nothing on its own until the owner sets it.
 func (m *Manager) safeChildrenLocked(s *webSession, was string) {
-	if was != string(store.ModeYolo) || s.mode == store.ModeYolo && !s.modeUnknown {
+	if was != string(store.ModeYolo) || s.mode == store.ModeYolo && !s.modeChange.unknown {
 		return
 	}
-	s.leftYolo++
+	s.modeChange.leftYolo++
 	s.withdrawApprovalLocked()
 	for _, c := range m.sessions {
-		if c.spawnedBy != s.id || !c.modeInherited || c.removed || c.mode != store.ModeYolo {
+		if c.origin.spawnedBy != s.id || !c.modeChange.inherited || c.removed || c.mode != store.ModeYolo {
 			continue
 		}
 		// A child whose runtime mode is unknown still records Safe, which
 		// its next open or mode change applies.
 		before := m.summaryLocked(c)
-		c.mode, c.modeInherited = store.ModeSafe, false
+		c.mode, c.modeChange.inherited = store.ModeSafe, false
 		m.changedLocked(c, before)
 	}
 }
@@ -370,9 +391,9 @@ func (m *Manager) setAssistedMode(s *webSession, md store.Mode) (SessionSummary,
 	case err == nil && md == store.ModeAssisted && s.mode != store.ModeAssisted:
 		err = m.assistedSupportLocked(s.provider)
 	}
-	conv, toggle := s.conv, (md == store.ModeAssisted) != (s.mode == store.ModeAssisted) || s.modeUnknown
+	conv, toggle := s.conv, (md == store.ModeAssisted) != (s.mode == store.ModeAssisted) || s.modeChange.unknown
 	if err == nil && conv != nil && toggle && s.mode == store.ModeAssisted {
-		s.leavingAssisted = true
+		s.modeChange.leavingAssisted = true
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -392,12 +413,12 @@ func (m *Manager) setAssistedMode(s *webSession, md store.Mode) (SessionSummary,
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.leavingAssisted = false
+	s.modeChange.leavingAssisted = false
 	if s.removed {
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	before := m.summaryLocked(s)
-	s.mode, s.modeUnknown, s.modeInherited = md, false, false
+	s.mode, s.modeChange.unknown, s.modeChange.inherited = md, false, false
 	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
 	m.safeChildrenLocked(s, before.Mode)
@@ -420,7 +441,7 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.leavingAssisted = false
+	s.modeChange.leavingAssisted = false
 	if s.removed {
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
@@ -430,13 +451,13 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 		// Unchanged, or the next open applies the recorded mode.
 	case readErr != nil:
 		log.Warn("web permission mode read-back failed", "thread", s.id, "error", readErr)
-		s.modeUnknown = true
+		s.modeChange.unknown = true
 	default:
 		// The runtime's mode is known again; when it is the one asked for,
 		// the owner's choice stands as a confirmed change's does.
-		s.modeUnknown = false
+		s.modeChange.unknown = false
 		if on == (md == store.ModeAssisted) {
-			s.modeInherited = false
+			s.modeChange.inherited = false
 		}
 		switch {
 		case on:
@@ -445,7 +466,7 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 			s.mode = md
 		case before.ModeUnknown:
 			// Manual read-back cannot confirm a previous Allow all choice.
-			s.mode, s.modeInherited = store.ModeSafe, false
+			s.mode, s.modeChange.inherited = store.ModeSafe, false
 		}
 	}
 	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))

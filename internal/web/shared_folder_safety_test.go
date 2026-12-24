@@ -50,8 +50,8 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.m.mu.Lock()
-	aPlace := ts.m.sessions[a.ID].place
-	aBranch := ts.m.sessions[a.ID].branch
+	aPlace := ts.m.sessions[a.ID].folder.place
+	aBranch := ts.m.sessions[a.ID].folder.branch
 	ts.m.mu.Unlock()
 	if aPlace != nil || aBranch != "main" {
 		t.Fatalf("after B switched to main: A place=%+v branch=%q, want nil / main", aPlace, aBranch)
@@ -126,10 +126,10 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 		t.Fatalf("A prompt note from live Hooks.Prompt check = %q", note)
 	}
 
-	// 5. placeInstructionsLocked never emits a stale branch if s.branch already differs.
+	// 5. placeInstructionsLocked never emits a stale branch if s.folder.branch already differs.
 	setSession(ts.m, a.ID, func(s *webSession) {
-		s.place = &store.WebPlace{Mode: placeBranch, Branch: "uam/stale", Base: "main"}
-		s.branch = "feature"
+		s.folder.place = &store.WebPlace{Mode: placeBranch, Branch: "uam/stale", Base: "main"}
+		s.folder.branch = "feature"
 	})
 	ts.m.mu.Lock()
 	staleInstr := ts.m.placeInstructionsLocked(ts.m.sessions[a.ID])
@@ -151,7 +151,7 @@ func TestSharedFolderBranchPlaceSurvivesDetachedHead(t *testing.T) {
 		ts.m.refreshBranches(t.Context(), true, project)
 		note := convA.Request().Hooks.Prompt(t.Context())
 		ts.m.mu.Lock()
-		place, got := ts.m.sessions[a.ID].place, ts.m.sessions[a.ID].branch
+		place, got := ts.m.sessions[a.ID].folder.place, ts.m.sessions[a.ID].folder.branch
 		ts.m.mu.Unlock()
 		if place == nil || place.Branch != a.Branch || got != branch || !noted(note) {
 			t.Fatalf("%s: place=%+v branch=%q note=%q, want the place on %s and branch %q", when, place, got, note, a.Branch, branch)
@@ -506,7 +506,7 @@ func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
 	noErr(t, err)
 	// B's edit is only in its record, as after a restart before B is opened.
 	prov.SetHistory(prov.Last().ID(), agentapi.History{Items: []agentapi.Item{toolEdit("e2", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now())}})
-	forget := func() { setSession(m, b.ID, func(s *webSession) { s.edits, s.editsKnown = nil, false }) }
+	forget := func() { setSession(m, b.ID, func(s *webSession) { s.files.edits, s.files.editsKnown = nil, false }) }
 	file := filepath.Join(dir, "tracked.txt")
 	edited := "one\nthree\nfour\n"
 	noErr(t, os.WriteFile(file, []byte(edited), 0o644))
@@ -547,7 +547,7 @@ func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
 	// An unopened branch: its record is A's, copied.
 	prov.SetHistory(prov.Last().ID(), agentapi.History{Items: []agentapi.Item{edit}})
 	setSession(m, fork.ID, func(s *webSession) {
-		s.fork, s.edits, s.editsKnown, s.turnTimings = &store.ForkLineage{SourceTaskID: a.ID, UserItemID: "u1"}, nil, false, nil
+		s.origin.fork, s.files.edits, s.files.editsKnown, s.turn.timings = &store.ForkLineage{SourceTaskID: a.ID, UserItemID: "u1"}, nil, false, nil
 	})
 	file := filepath.Join(dir, "tracked.txt")
 	noErr(t, os.WriteFile(file, []byte("one\nthree\n"), 0o644))
@@ -560,7 +560,7 @@ func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
 	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "", ""); err != nil {
 		t.Fatalf("whole-file revert beside a branch with only inherited edits = %v", err)
 	}
-	setSession(m, fork.ID, func(s *webSession) { s.turnTimings = []TurnTiming{{ID: "t1", StartedAt: time.Now()}} })
+	setSession(m, fork.ID, func(s *webSession) { s.turn.timings = []TurnTiming{{ID: "t1", StartedAt: time.Now()}} })
 	noErr(t, os.WriteFile(file, []byte("one\nthree\n"), 0o644))
 	var refusal *Error
 	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "", ""); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder {
@@ -584,7 +584,7 @@ func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
 	for i := range 4 {
 		b, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: fmt.Sprintf("Sibling %d", i)})
 		noErr(t, err)
-		setSession(m, b.ID, func(s *webSession) { s.editsKnown = false })
+		setSession(m, b.ID, func(s *webSession) { s.files.editsKnown = false })
 	}
 	// Each read is quick enough alone; together they pass the deadline.
 	prov.SetReadHook(func(ctx context.Context, _ agentapi.ReadRequest) (agentapi.History, error) {
@@ -689,7 +689,7 @@ func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
 		}()
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 			ts.m.mu.Lock()
-			placed := ts.m.sessions[a.ID].place != nil
+			placed := ts.m.sessions[a.ID].folder.place != nil
 			ts.m.mu.Unlock()
 			if placed {
 				return
@@ -700,7 +700,7 @@ func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
 	ts.m.refreshBranches(t.Context(), true, project)
 	noErr(t, <-done)
 	ts.m.mu.Lock()
-	place, branch := ts.m.sessions[a.ID].place, ts.m.sessions[a.ID].branch
+	place, branch := ts.m.sessions[a.ID].folder.place, ts.m.sessions[a.ID].folder.branch
 	ts.m.mu.Unlock()
 	if place == nil || place.Branch != branch || !strings.HasPrefix(branch, store.DefaultBranchPrefix) {
 		t.Fatalf("after an older read landed: place=%+v branch=%q, want the new branch place", place, branch)

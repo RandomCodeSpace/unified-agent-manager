@@ -580,13 +580,13 @@ func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
 		t.Fatalf("a path-scoped commit was refused: %s", got)
 	}
 	m.mu.Lock()
-	mine.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: mine.workdir}
+	mine.folder.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: mine.workdir}
 	m.mu.Unlock()
 	if got := deny(); got != "" {
 		t.Fatalf("a thread in its own worktree was treated as sharing: %s", got)
 	}
 	m.mu.Lock()
-	mine.place = nil
+	mine.folder.place = nil
 	m.mu.Unlock()
 	otherConv.EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "the other Thread finishes", func() bool { return deny() == "" })
@@ -647,7 +647,7 @@ func testAnotherCheckout(t *testing.T, mode string) {
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, mine), Provider: prov.Name(), Mode: mode})
 	noErr(t, err)
 	s := budgetSession(t, m, sum.ID)
-	setSession(m, sum.ID, func(s *webSession) { s.place = &store.WebPlace{Mode: placeWorktree, Worktree: mine} })
+	setSession(m, sum.ID, func(s *webSession) { s.folder.place = &store.WebPlace{Mode: placeWorktree, Worktree: mine} })
 	check := func(dir, command string, wantDeny bool) {
 		t.Helper()
 		got := m.preToolUse(t.Context(), s, shellUse("git -C "+dir+" "+command)).Deny
@@ -703,7 +703,7 @@ func testAnotherCheckout(t *testing.T, mode string) {
 	check(other, "--work-tree="+mine+" switch main", true)
 	otherSession, err := m.Create(CreateRequest{ProjectID: addProject(t, m, other), Provider: prov.Name()})
 	noErr(t, err)
-	setSession(m, otherSession.ID, func(s *webSession) { s.place = &store.WebPlace{Mode: placeWorktree, Worktree: other} })
+	setSession(m, otherSession.ID, func(s *webSession) { s.folder.place = &store.WebPlace{Mode: placeWorktree, Worktree: other} })
 	check(other, "switch main", true)
 	check(other, "commit -am all", true)
 }

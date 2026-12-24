@@ -486,7 +486,7 @@ func TestHoldFolderThroughALink(t *testing.T) {
 		release, err := core{m}.HoldFolder(func() (string, error) { return dir, nil })
 		noErr(t, err)
 		later := newSession("later", "copilot", "", filepath.Join(link, "sub"), "", time.Now())
-		later.place = &store.WebPlace{Worktree: link}
+		later.folder.place = &store.WebPlace{Worktree: link}
 		check := func(want bool) {
 			t.Helper()
 			m.mu.Lock()
@@ -517,7 +517,7 @@ func TestRealWorktree(t *testing.T) {
 		{"/link/tree/sub", "/elsewhere", "/link/tree"}, // sub is a link itself
 		{"/other", "/real/other", "/link/tree"},
 	} {
-		s := &webSession{workdir: c.workdir, realWorkdir: c.real, place: &store.WebPlace{Worktree: "/link/tree"}}
+		s := &webSession{workdir: c.workdir, realWorkdir: c.real, folder: threadFolder{place: &store.WebPlace{Worktree: "/link/tree"}}}
 		if got := s.realWorktree(); got != c.want {
 			t.Errorf("a Thread in %s (%s): %s, want %s", c.workdir, c.real, got, c.want)
 		}

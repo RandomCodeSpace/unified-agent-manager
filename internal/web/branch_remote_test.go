@@ -336,7 +336,7 @@ func TestColleaguesBranchStays(t *testing.T) {
 	sum, err := h.m.Create(CreateRequest{ProjectID: addProject(t, h.m, other), Provider: "fake"})
 	noErr(t, err)
 	setSession(h.m, sum.ID, func(s *webSession) {
-		s.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: "uam/plain"}, StageSettled
+		s.folder.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: "uam/plain"}, StageSettled
 	})
 	// One in the same state that uam did make: only that tells them apart.
 	gitIn(t, h.repo, "branch", "uam/own", "main")

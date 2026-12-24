@@ -53,9 +53,9 @@ func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string
 	if len(paths) == 0 {
 		return ""
 	}
-	if !s.trailTurn.Equal(s.turnStart) {
-		s.trailTurn = s.turnStart
-		s.trailPaths = nil
+	if !s.hints.trailTurn.Equal(s.turn.start) {
+		s.hints.trailTurn = s.turn.start
+		s.hints.trailPaths = nil
 	}
 	var notes []string
 	now := m.now()
@@ -63,7 +63,7 @@ func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string
 		// The main agent and each subagent get the note once: one's does
 		// not reach the others.
 		key := [2]string{use.AgentID, path}
-		if s.trailPaths[key] || s.isPlanPath(path) {
+		if s.hints.trailPaths[key] || s.isPlanPath(path) {
 			continue
 		}
 		n := 0
@@ -83,10 +83,10 @@ func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string
 			}
 		}
 		if n > 0 {
-			if s.trailPaths == nil {
-				s.trailPaths = map[[2]string]bool{}
+			if s.hints.trailPaths == nil {
+				s.hints.trailPaths = map[[2]string]bool{}
 			}
-			s.trailPaths[key] = true
+			s.hints.trailPaths[key] = true
 		}
 	}
 	m.countN("trail_notes", len(notes))

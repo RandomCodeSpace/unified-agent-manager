@@ -80,7 +80,7 @@ func TestSendNowKeepsTheQueuePaused(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
-	setSession(m, sum.ID, func(s *webSession) { s.queuePaused = true })
+	setSession(m, sum.ID, func(s *webSession) { s.queue.paused = true })
 	noErr(t, m.SteerQueued(sum.ID, ids[1]))
 	if d := detail(t, m, sum.ID); queueTexts(d) != "a" || !d.QueuePaused {
 		t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
@@ -102,20 +102,20 @@ func TestSendNowRefusals(t *testing.T) {
 		code   int
 		want   string
 	}{
-		"another model":   {func(s *webSession) { s.queue[1].Settings.Model = "other" }, http.StatusConflict, "another model, effort or context size"},
-		"another effort":  {func(s *webSession) { s.queue[1].Settings.Effort = "low" }, http.StatusConflict, "another model, effort or context size"},
-		"another context": {func(s *webSession) { s.queue[1].Settings.ContextSize = "long_context" }, http.StatusConflict, "another model, effort or context size"},
+		"another model":   {func(s *webSession) { s.queue.prompts[1].Settings.Model = "other" }, http.StatusConflict, "another model, effort or context size"},
+		"another effort":  {func(s *webSession) { s.queue.prompts[1].Settings.Effort = "low" }, http.StatusConflict, "another model, effort or context size"},
+		"another context": {func(s *webSession) { s.queue.prompts[1].Settings.ContextSize = "long_context" }, http.StatusConflict, "another model, effort or context size"},
 		"uam's own": {func(s *webSession) {
-			s.queue[1].CI = &store.TurnCI{}
-			s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID
+			s.queue.prompts[1].CI = &store.TurnCI{}
+			s.queue.prompts[1].RequestID = ciRequestPrefix + s.queue.prompts[1].RequestID
 		}, http.StatusBadRequest, "only your own message"},
 		"a stop": {func(s *webSession) {
-			s.ownerStop, s.provRunning, s.provGen, s.provTurn, s.stopTurn = 1, true, s.gen, 1, 1
+			s.stop.ownerSeq, s.turn.provRunning, s.turn.provGen, s.turn.provCount, s.stop.turn = 1, true, s.gen, 1, 1
 		}, http.StatusConflict, "being stopped"},
-		"the budget":       {func(s *webSession) { s.budget.Reached = true }, http.StatusConflict, "budget"},
-		"no turn, paused":  {func(s *webSession) { s.queuePaused = true; s.setBase(StateFailed, "") }, http.StatusConflict, "resume it to send this message"},
-		"a missing upload": {func(s *webSession) { s.queue[1].Attachments = []agentapi.Attachment{{ID: "gone"}} }, http.StatusBadRequest, "is not an upload"},
-		"a missing file":   {func(s *webSession) { s.queue[1].Files = []string{"gone.md"} }, http.StatusBadRequest, "gone.md"},
+		"the budget":       {func(s *webSession) { s.budget.limit.Reached = true }, http.StatusConflict, "budget"},
+		"no turn, paused":  {func(s *webSession) { s.queue.paused = true; s.setBase(StateFailed, "") }, http.StatusConflict, "resume it to send this message"},
+		"a missing upload": {func(s *webSession) { s.queue.prompts[1].Attachments = []agentapi.Attachment{{ID: "gone"}} }, http.StatusBadRequest, "is not an upload"},
+		"a missing file":   {func(s *webSession) { s.queue.prompts[1].Files = []string{"gone.md"} }, http.StatusBadRequest, "gone.md"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -457,12 +457,14 @@ func TestSendNowRefusalsWithoutATurn(t *testing.T) {
 		change func(m *Manager, s *webSession)
 		code   int
 	}{
-		"uam's own":                  {func(_ *Manager, s *webSession) { s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID }, http.StatusBadRequest},
-		"the budget":                 {func(_ *Manager, s *webSession) { s.budget.Reached = true }, http.StatusConflict},
+		"uam's own": {func(_ *Manager, s *webSession) {
+			s.queue.prompts[1].RequestID = ciRequestPrefix + s.queue.prompts[1].RequestID
+		}, http.StatusBadRequest},
+		"the budget":                 {func(_ *Manager, s *webSession) { s.budget.limit.Reached = true }, http.StatusConflict},
 		"a backup":                   {func(m *Manager, _ *webSession) { m.backups.hold = make(chan struct{}) }, http.StatusConflict},
 		"a rewind":                   {func(_ *Manager, s *webSession) { s.rewind = &store.WebRewind{State: rewindPending} }, http.StatusConflict},
-		"the start":                  {func(_ *Manager, s *webSession) { s.setup = &worktreeSetup{} }, http.StatusConflict},
-		"a head that waits to start": {func(_ *Manager, s *webSession) { s.queue[0].Waits = true }, http.StatusConflict},
+		"the start":                  {func(_ *Manager, s *webSession) { s.folder.setup = &worktreeSetup{} }, http.StatusConflict},
+		"a head that waits to start": {func(_ *Manager, s *webSession) { s.queue.prompts[0].Waits = true }, http.StatusConflict},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -472,14 +474,14 @@ func TestSendNowRefusalsWithoutATurn(t *testing.T) {
 			m.mu.Lock()
 			s.setBase(StateCompleted, "")
 			c.change(m, s)
-			id := s.queue[1].RequestID
+			id := s.queue.prompts[1].RequestID
 			m.mu.Unlock()
 			s.op.Lock()
 			err := m.sendNow(s, id)
 			s.op.Unlock()
 			m.mu.Lock()
-			order := s.queue[0].Text + s.queue[1].Text
-			m.backups.hold, s.setup = nil, nil
+			order := s.queue.prompts[0].Text + s.queue.prompts[1].Text
+			m.backups.hold, s.folder.setup = nil, nil
 			m.mu.Unlock()
 			if statusOf(err) != c.code || order != "ab" {
 				t.Fatalf("Send now = %v (%d), queue %q", err, statusOf(err), order)
@@ -525,7 +527,7 @@ func sentOnceResumed(t *testing.T, when string, st *store.Store, sum SessionSumm
 	waitUntil(t, "the check of the last message", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[sum.ID].unconfirmed == nil
+		return m.sessions[sum.ID].sends.unconfirmed == nil
 	})
 	if d := detail(t, m, sum.ID); queueTexts(d) != "b,a" || !d.QueuePaused {
 		t.Errorf("%s: queue %q, paused %t", when, queueTexts(d), d.QueuePaused)
@@ -546,9 +548,9 @@ func TestAQueuedMessageSavedAsAcceptedIsSent(t *testing.T) {
 	sum, _, ids := sendNowSession(t, m, prov, "b", "a")
 	setSession(m, sum.ID, func(s *webSession) {
 		s.setBase(StateCancelled, "")
-		s.queuePaused = true
+		s.queue.paused = true
 		sub := Submission{RequestID: ids[0], Status: SubmissionAccepted, Time: m.now()}
-		s.last = &sub
+		s.sends.last = &sub
 		s.ledgerLocked(ids[0], &sub)
 		m.persistLocked(s)
 	})

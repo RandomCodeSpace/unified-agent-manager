@@ -28,7 +28,7 @@ func (m *Manager) BackgroundOutput(id, taskID, cursor string) (agentapi.Backgrou
 	switch {
 	case s.removed || m.closed || s.conv == nil || s.state() == StateStarting:
 		err = newError(http.StatusConflict, "the thread has no active provider conversation")
-	case s.backgroundTasks == nil || !slices.ContainsFunc(s.backgroundTasks.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID }):
+	case s.subagents.backgroundTasks == nil || !slices.ContainsFunc(s.subagents.backgroundTasks.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID }):
 		err = newError(http.StatusNotFound, "background shell task not found")
 	}
 	conv := s.conv

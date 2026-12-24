@@ -218,7 +218,7 @@ func TestLogOfANewThreadReadsItUnderTheLock(t *testing.T) {
 				m.mu.Lock()
 				if len(m.sessions) > before {
 					for _, s := range m.sessions {
-						s.place = s.clonedPlace()
+						s.folder.place = s.clonedPlace()
 					}
 					m.mu.Unlock()
 					return
@@ -335,7 +335,7 @@ func TestLogSaysOnceWhatBecameOfAMessage(t *testing.T) {
 		m.mu.Lock()
 		s := m.sessions[sum.ID]
 		conv := s.conv
-		s.conv, s.ownerStop, s.stopSeq = nil, 1, 1
+		s.conv, s.stop.ownerSeq, s.stop.seq = nil, 1, 1
 		m.mu.Unlock()
 		sub, err := m.submit(s, turnInput{text: "first", launch: true}, mustUUID(t), ModeSend)
 		if err != nil || sub.Status != SubmissionQueued {
@@ -554,28 +554,28 @@ func TestReasonsThatATurnIsNotResumed(t *testing.T) {
 		{"the thread is put away", func(s *webSession, _ *interruptedTurn) { s.stage = StageSettled }},
 		{"the thread went on without it", func(_ *webSession, r *interruptedTurn) { r.seq++ }},
 		{"the thread has no conversation", func(s *webSession, _ *interruptedTurn) { s.convID = "" }},
-		{"a routine started the thread", func(s *webSession, _ *interruptedTurn) { s.routineID = "routine" }},
-		{"the owner stopped the thread", func(s *webSession, _ *interruptedTurn) { s.ownerStop = 1 }},
-		{"its budget is reached", func(s *webSession, _ *interruptedTurn) { s.budget.Reached = true }},
+		{"a routine started the thread", func(s *webSession, _ *interruptedTurn) { s.origin.routineID = "routine" }},
+		{"the owner stopped the thread", func(s *webSession, _ *interruptedTurn) { s.stop.ownerSeq = 1 }},
+		{"its budget is reached", func(s *webSession, _ *interruptedTurn) { s.budget.limit.Reached = true }},
 	} {
-		removed, stage, convID, routineID, ownerStop, budget := s.removed, s.stage, s.convID, s.routineID, s.ownerStop, s.budget
-		r := &interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq}
+		removed, stage, convID, routineID, ownerStop, budget := s.removed, s.stage, s.convID, s.origin.routineID, s.stop.ownerSeq, s.budget.limit
+		r := &interruptedTurn{s: s, state: StateWorking, seq: s.turn.seq}
 		tc.prepare(s, r)
 		if got := m.resumeHeldLocked(r); got != tc.want {
 			t.Errorf("held = %q, want %q", got, tc.want)
 		}
-		s.removed, s.stage, s.convID, s.routineID, s.ownerStop, s.budget = removed, stage, convID, routineID, ownerStop, budget
+		s.removed, s.stage, s.convID, s.origin.routineID, s.stop.ownerSeq, s.budget.limit = removed, stage, convID, routineID, ownerStop, budget
 	}
 	for prior, want := range map[string]string{StateWorking: "", StateCompleted: "no turn ran"} {
 		if got := m.notResumedLocked(s, prior); got != want {
 			t.Errorf("not resumed after %s = %q, want %q", prior, got, want)
 		}
 	}
-	s.budget.WrapUp = true
+	s.budget.limit.WrapUp = true
 	if got := m.notResumedLocked(s, StateWorking); got != "its budget is reached" {
 		t.Errorf("not resumed at the budget = %q", got)
 	}
-	s.budget.WrapUp = false
+	s.budget.limit.WrapUp = false
 }
 
 // A worktree in a folder that cannot be read stays, and the log says so.

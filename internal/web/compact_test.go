@@ -378,12 +378,12 @@ func TestStalePreviewTimerKeepsReplacement(t *testing.T) {
 		m := NewManager(nil, nil)
 		defer m.cancel()
 		sa := &agentapi.Subagent{ID: "helper", Status: agentapi.SubagentRunning}
-		s := &webSession{id: "session", subIdx: map[string]*agentapi.Subagent{sa.ID: sa}}
+		s := &webSession{id: "session", subagents: threadSubagents{index: map[string]*agentapi.Subagent{sa.ID: sa}}}
 		m.sessions[s.id] = s
 		m.mu.Lock()
 		m.queueSubagentPreviewLocked(s, sa.ID, true)
 		m.queueSubagentPreviewLocked(s, sa.ID, false)
-		state := s.previews[sa.ID]
+		state := s.items.previews[sa.ID]
 		// A callback already in flight when stopped can still run after
 		// the next preview has acquired its own timer.
 		replacement := time.AfterFunc(time.Hour, func() {})
@@ -436,7 +436,7 @@ func TestCompactReasoningClosedAgentAndPreview(t *testing.T) {
 		t.Fatal("status did not flush")
 	}
 	m.mu.Lock()
-	if state := s.previews["helper"]; state.timer != nil {
+	if state := s.items.previews["helper"]; state.timer != nil {
 		t.Fatal("final left preview timer")
 	}
 	// A conversation read again, as after a rewind, comes with its outline: the
@@ -532,7 +532,7 @@ func TestCompactReconnectCoversLoadedAgentRangeAndTrims(t *testing.T) {
 	m.Unsubscribe(sub)
 	// If the old boundary disappeared, include every still-retained row and mark it.
 	m.mu.Lock()
-	s.items = s.items[20:]
+	s.items.all = s.items.all[20:]
 	s.rebuildIndex()
 	m.mu.Unlock()
 	sub, initial, err = m.subscribeDetailRange(sum.ID, "helper", nil, before)
@@ -568,12 +568,12 @@ func TestCompactPreviewEvictionAndBodyTrimCleanup(t *testing.T) {
 	m.upsertSubagentLocked(s, agentapi.Subagent{ID: "helper", Status: agentapi.SubagentRunning}, false)
 	m.upsertItemLocked(s, agentapi.Item{ID: "chat", AgentID: "helper", Kind: agentapi.ItemAssistant, Text: "one"}, true)
 	m.applyDeltaLocked(s, agentapi.Delta{ItemID: "chat", AgentID: "helper", Kind: agentapi.ItemAssistant, Text: " two"})
-	state := s.previews["helper"]
+	state := s.items.previews["helper"]
 	if state == nil || state.timer == nil {
 		t.Fatal("preview fixture has no trailing timer")
 	}
 	m.dropHistoryLocked(s)
-	if len(s.previews) != 0 || state.timer.Stop() {
+	if len(s.items.previews) != 0 || state.timer.Stop() {
 		t.Fatal("history eviction retained preview state/timer")
 	}
 	m.upsertItemLocked(s, agentapi.Item{ID: "tool", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash"}}, false)
@@ -662,11 +662,11 @@ func TestCompactBodyResumeCoversHiddenMutationsAndHistory(t *testing.T) {
 	for i := range maxItems + 1 {
 		m.upsertItemLocked(s, agentapi.Item{ID: fmt.Sprintf("retained-%d", i), Kind: agentapi.ItemAssistant}, false)
 	}
-	if len(s.itemSeq) != len(s.items) {
-		t.Fatalf("mutation map leaked: %d keys/%d items", len(s.itemSeq), len(s.items))
+	if len(s.items.seq) != len(s.items.all) {
+		t.Fatalf("mutation map leaked: %d keys/%d items", len(s.items.seq), len(s.items.all))
 	}
 	m.dropHistoryLocked(s)
-	if len(s.itemSeq) != 0 {
+	if len(s.items.seq) != 0 {
 		t.Fatal("eviction retained mutation map")
 	}
 	m.mu.Unlock()
@@ -695,12 +695,12 @@ func TestCompactSubagentResultSummaryKeepsMarkdownLines(t *testing.T) {
 	prefix := "## Summary\n\n```text\ndiagnostic details\n```\n\nImplemented **the fix**.\n"
 	report := prefix + strings.Repeat("界", 300)
 	parent := agentapi.Item{ID: "parent", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "task", Status: agentapi.ToolCompleted, Output: report}}
-	s := &webSession{items: []agentapi.Item{parent}, itemIdx: map[string]int{"parent": 0}}
+	s := &webSession{items: threadItems{all: []agentapi.Item{parent}, index: map[string]int{"parent": 0}}}
 	got := s.compactSubagent(agentapi.Subagent{ID: "helper", ParentToolCallID: "parent", Status: agentapi.SubagentCompleted})
 	if !strings.HasPrefix(got.ResultSummary, prefix) || len(got.ResultSummary) > 512 || !utf8.ValidString(got.ResultSummary) {
 		t.Fatalf("result summary lost Markdown lines or exceeded bound: %q", got.ResultSummary)
 	}
-	if s.items[0].Tool.Output != report {
+	if s.items.all[0].Tool.Output != report {
 		t.Fatal("summary changed the retained report")
 	}
 	if boundedResultSummary(prefix) != prefix {
@@ -711,25 +711,24 @@ func TestCompactSubagentResultSummaryKeepsMarkdownLines(t *testing.T) {
 func TestCompactSubagentsUseNewestRetainedOrArchivedItems(t *testing.T) {
 	t.Parallel()
 	s := &webSession{
-		subagents: []*agentapi.Subagent{
+		subagents: threadSubagents{all: []*agentapi.Subagent{
 			{ID: "done", Background: true, Status: agentapi.SubagentCompleted},
 			{ID: "live", Status: agentapi.SubagentRunning},
 			{ID: "old", Background: true, Status: agentapi.SubagentCompleted},
-		},
-		items: []agentapi.Item{
+		}, tails: map[string]subagentTail{
+			"old": {lastAssistant: agentapi.Item{ID: "archived", Text: "saved"}},
+		}},
+		items: threadItems{all: []agentapi.Item{
 			{AgentID: "done", ID: "first", Kind: agentapi.ItemAssistant, Text: "first"},
 			{AgentID: "live", ID: "last", Kind: agentapi.ItemNotice, Text: "busy"},
 			{AgentID: "done", ID: "last", Kind: agentapi.ItemAssistant, Text: "answer"},
 			{AgentID: "live", ID: "empty", Kind: agentapi.ItemAssistant},
-		},
-		subagentTails: map[string]subagentTail{
-			"old": {lastAssistant: agentapi.Item{ID: "archived", Text: "saved"}},
-		},
+		}},
 	}
 	s.rebuildIndex()
 	rows := s.compactSubagents()
 	for i, want := range []string{"answer", "busy", "saved"} {
-		if rows[i].Preview != want || rows[i].ResultSummary != s.compactSubagent(*s.subagents[i]).ResultSummary {
+		if rows[i].Preview != want || rows[i].ResultSummary != s.compactSubagent(*s.subagents.all[i]).ResultSummary {
 			t.Fatalf("row %d = %+v", i, rows[i])
 		}
 	}
@@ -741,7 +740,7 @@ func TestCompactBackgroundSubagentReportsItsOwnLastMessage(t *testing.T) {
 	parent := agentapi.Item{ID: "parent", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "task", Status: agentapi.ToolCompleted, Output: ack}}
 	interim := agentapi.Item{ID: "a1", AgentID: "bg", Kind: agentapi.ItemAssistant, Text: "Looking into it."}
 	final := agentapi.Item{ID: "a2", AgentID: "bg", Kind: agentapi.ItemAssistant, Text: "Found the benchmarks."}
-	s := &webSession{items: []agentapi.Item{parent, interim, final}, itemIdx: map[string]int{"parent": 0, itemKey("bg", "a1"): 1, itemKey("bg", "a2"): 2}}
+	s := &webSession{items: threadItems{all: []agentapi.Item{parent, interim, final}, index: map[string]int{"parent": 0, itemKey("bg", "a1"): 1, itemKey("bg", "a2"): 2}}}
 	got := s.compactSubagent(agentapi.Subagent{ID: "bg", ParentToolCallID: "parent", Background: true, Status: agentapi.SubagentCompleted, Result: ack})
 	if got.ResultSummary != "Found the benchmarks." || got.Preview != "Found the benchmarks." {
 		t.Fatalf("background result = %q, preview = %q", got.ResultSummary, got.Preview)
@@ -849,7 +848,7 @@ func TestCompactForwardHistoryWalkAndLimits(t *testing.T) {
 		}
 	}
 	m.mu.Lock()
-	s.items = s.items[10:]
+	s.items.all = s.items.all[10:]
 	s.rebuildIndex()
 	m.mu.Unlock()
 	if _, err = m.CompactHistoryPage(sum.ID, "", "", head); statusOf(err) != 409 {

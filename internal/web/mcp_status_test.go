@@ -180,7 +180,7 @@ func TestMCPStatusToolsPreserveReadOnlyAndHolderGuards(t *testing.T) {
 			if guard == "archived" {
 				s.stage = StageArchived
 			} else {
-				s.imported = true
+				s.origin.imported = true
 			}
 			m.mu.Unlock()
 			if guard == "held" {

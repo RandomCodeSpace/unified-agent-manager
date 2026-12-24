@@ -73,7 +73,7 @@ func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCa
 	}
 	workdir := caller.workdir
 	across := caller.allowAllOwnerAgent(call.AgentID)
-	dest.leftYolo = caller.leftYolo
+	dest.leftYolo = caller.modeChange.leftYolo
 	m.mu.Unlock()
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -136,7 +136,7 @@ func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCa
 	}
 	m.mu.Lock()
 	caller, _, err = m.projectToolCallerLocked(ctx, call, launch)
-	if err == nil && across && (!caller.allowAllOwnerAgent(call.AgentID) || caller.leftYolo != dest.leftYolo) {
+	if err == nil && across && (!caller.allowAllOwnerAgent(call.AgentID) || caller.modeChange.leftYolo != dest.leftYolo) {
 		err = errors.New("the thread left Allow all before the project was added")
 	}
 	m.mu.Unlock()

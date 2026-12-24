@@ -133,7 +133,7 @@ func TestAFailedReopenLeavesTheThreadSettled(t *testing.T) {
 			reached := func(on bool) {
 				ts.m.mu.Lock()
 				defer ts.m.mu.Unlock()
-				ts.m.sessions[was.ID].budget.Reached = on
+				ts.m.sessions[was.ID].budget.limit.Reached = on
 			}
 			ts.prov.SetOpenHook(func(*agenttest.Conversation) { reached(true) })
 			return func() { ts.prov.SetOpenHook(nil); reached(false) }

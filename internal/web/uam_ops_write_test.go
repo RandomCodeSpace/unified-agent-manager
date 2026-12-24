@@ -23,7 +23,7 @@ func uamRefused(t *testing.T, conv *agenttest.Conversation, args, want string) {
 func budgetOf(m *Manager, id string) store.Budget {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].budget
+	return m.sessions[id].budget.limit
 }
 
 // An agent renames its own Thread and sets its budget, which it may add or
@@ -60,7 +60,7 @@ func TestUAMRenameAndBudgetOwnThread(t *testing.T) {
 	}
 	uamRefused(t, conv, `{"op":"set_budget","args":{"credits":3,"quota_percent":41}}`, "only tighten")
 	// Credits already spent count: the new limit starts afresh, so it fits in what is left.
-	setSession(m, caller.ID, func(s *webSession) { s.usage = &agentapi.Usage{AIUnits: s.budget.From + 2} })
+	setSession(m, caller.ID, func(s *webSession) { s.usage.total = &agentapi.Usage{AIUnits: s.budget.limit.From + 2} })
 	uamRefused(t, conv, `{"op":"set_budget","args":{"credits":2,"quota_percent":40}}`, "credits above 0 and up to the 1.00 left, and quota_percent above 0 and up to 40")
 	uamReadJSON(t, conv, `{"op":"set_budget","args":{"credits":1,"quota_percent":40}}`, &row)
 	if b := budgetOf(m, caller.ID); b.Credits != 1 || b.Reached {
@@ -71,7 +71,7 @@ func TestUAMRenameAndBudgetOwnThread(t *testing.T) {
 	}
 	uamRefused(t, conv, `{"op":"set_budget","args":{"credits":2}}`, "only tighten the budget the owner set: give quota_percent above 0 and up to 50")
 	uamReadJSON(t, conv, `{"op":"set_budget","args":{"credits":2,"quota_percent":50}}`, &row)
-	setSession(m, caller.ID, func(s *webSession) { s.budget.Reached = true })
+	setSession(m, caller.ID, func(s *webSession) { s.budget.limit.Reached = true })
 	uamRefused(t, conv, `{"op":"set_budget","args":{"credits":1,"quota_percent":10}}`, "only the owner")
 	if b := budgetOf(m, other.ID); b != (store.Budget{}) {
 		t.Fatalf("other thread's budget = %+v", b)
@@ -103,9 +103,9 @@ func TestUAMSettleAndArchiveStartedThreads(t *testing.T) {
 		return s.ID
 	}
 	child, stranger := newThread("child"), newThread("stranger")
-	setSession(m, child, func(s *webSession) { s.spawnedBy = caller.ID })
+	setSession(m, child, func(s *webSession) { s.origin.spawnedBy = caller.ID })
 	// A Thread another Thread started is no more the caller's.
-	setSession(m, stranger, func(s *webSession) { s.spawnedBy = "someone-else" })
+	setSession(m, stranger, func(s *webSession) { s.origin.spawnedBy = "someone-else" })
 
 	for _, op := range []string{"settle", "archive"} {
 		uamRefused(t, conv, fmt.Sprintf(`{"op":%q,"args":{}}`, op), "id is required")
@@ -147,7 +147,7 @@ func TestUAMSettleStartedThreadAsksFirstWithUnsavedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setSession(g.m, child.ID, func(s *webSession) { s.spawnedBy = g.id })
+	setSession(g.m, child.ID, func(s *webSession) { s.origin.spawnedBy = g.id })
 	g.prov.Last().EmitItem(toolEdit("e1", "edit", filepath.Join(repo, "tracked.txt"), agentapi.ToolCompleted, time.Now()))
 
 	for _, op := range []string{"settle", "archive"} {

@@ -14,13 +14,13 @@ import (
 func memoryNotesOf(m *Manager, id string) []store.WebMemoryNote {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]store.WebMemoryNote{}, m.sessions[id].memoryNotes...)
+	return append([]store.WebMemoryNote{}, m.sessions[id].memory.notes...)
 }
 
 func memoryPinOf(m *Manager, id string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].memoryPin
+	return m.sessions[id].memory.pin
 }
 
 // A compaction starts a note job; once it succeeded, the notes its summary

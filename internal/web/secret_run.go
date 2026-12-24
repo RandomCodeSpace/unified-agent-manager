@@ -130,22 +130,22 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 		err = errors.New("the owner turned secret input off in Settings")
 	case !s.ownerAgent(""):
 		err = errors.New("only a thread the owner started can ask for a secret")
-	case s.secretRun != nil:
+	case s.asks.secretRun != nil:
 		err = errors.New("another command already waits for a secret or runs with one. Wait for it to end")
-	case s.declinedApprovals[key]:
+	case s.asks.declined[key]:
 		err = errors.New("the owner already declined this command. Do not retry or work around it")
 	}
 	if err != nil {
 		m.mu.Unlock()
 		return none, err
 	}
-	s.secretRun = cancel
+	s.asks.secretRun = cancel
 	m.secretRuns.Add(1)
-	dir, stop, gitDeny := s.workdir, s.stopSeq, m.gitDenyLocked(s, use)
+	dir, stop, gitDeny := s.workdir, s.stop.seq, m.gitDenyLocked(s, use)
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
-		s.secretRun = nil
+		s.asks.secretRun = nil
 		m.mu.Unlock()
 		m.secretRuns.Done()
 	}()
@@ -160,7 +160,7 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 		Questions: []agentapi.Question{{Text: a.Reason, Custom: true}},
 		Secret:    &agentapi.SecretRequest{Name: a.Name, Command: a.Command, Cwd: dir, Input: agentapi.SecretInputSecret},
 	}, func(current *webSession) error {
-		if current != s || current.stopSeq != stop || current.stage != StageActive {
+		if current != s || current.stop.seq != stop || current.stage != StageActive {
 			return errSecretStopped
 		}
 		return nil
@@ -170,10 +170,10 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 	}
 	if answer.Reject {
 		m.mu.Lock()
-		if s.declinedApprovals == nil {
-			s.declinedApprovals = map[string]bool{}
+		if s.asks.declined == nil {
+			s.asks.declined = map[string]bool{}
 		}
-		s.declinedApprovals[key] = true
+		s.asks.declined[key] = true
 		m.mu.Unlock()
 		m.count("secret_declined")
 		return none, errors.New("the owner declined to give this secret. Do not retry, ask for it another way or work around this decision")

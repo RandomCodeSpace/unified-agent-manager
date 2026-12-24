@@ -103,7 +103,7 @@ func waitNotes(t *testing.T, m *Manager, id string, n int) []string {
 func gateRunning(m *Manager, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].gate != nil
+	return m.sessions[id].loops.gate != nil
 }
 
 // A failed check goes back to the agent once; the fixed turn's check passes

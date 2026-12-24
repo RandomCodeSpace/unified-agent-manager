@@ -74,7 +74,7 @@ func TestShipReviewer(t *testing.T) {
 			}
 			_, err := m.UpdateSettings(patch)
 			noErr(t, err)
-			s := &webSession{provider: "fake", model: tc.model, lastModel: tc.last}
+			s := &webSession{provider: "fake", model: tc.model, turn: threadTurn{model: tc.last}}
 			pick := func() (UtilityModel, error) {
 				m.mu.Lock()
 				defer m.mu.Unlock()
@@ -466,10 +466,10 @@ func (h *shipHost) reviewed() (r store.WebShipReview, runs bool) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
 	s := h.m.sessions[h.id]
-	if s != nil && s.shipReview != nil {
-		r = *cloneShipReview(s.shipReview)
+	if s != nil && s.ship.review != nil {
+		r = *cloneShipReview(s.ship.review)
 	}
-	return r, s != nil && s.shipReviewRun != nil
+	return r, s != nil && s.ship.reviewRun != nil
 }
 
 // answers has the second model answer its nth review and waits until uam has
@@ -818,7 +818,7 @@ func TestShipReviewWaitsForTheRoundThatGoesOn(t *testing.T) {
 	h.conv.Emit(agentapi.Event{Kind: agentapi.EventTurn, Turn: &agentapi.Turn{State: agentapi.TurnFailed, Error: "overloaded", Failure: &agentapi.TurnFailure{Kind: agentapi.ErrorRateLimit}}})
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]
-	retry := s.retry
+	retry := s.retry.pending
 	h.m.mu.Unlock()
 	if retry == nil {
 		t.Fatal("the turn is not tried again")
@@ -846,7 +846,7 @@ func TestShipReviewAfterARestart(t *testing.T) {
 			h.conv = h.ts.prov.Last()
 			h.m.mu.Lock()
 			defer h.m.mu.Unlock()
-			return h.m.sessions[h.id].resuming == nil && h.conv != nil && len(sentTexts(h.conv)) == 1
+			return h.m.sessions[h.id].resume.interrupted == nil && h.conv != nil && len(sentTexts(h.conv)) == 1
 		})
 		h.replies(1, "Solved.", nil)
 	}
@@ -881,7 +881,7 @@ func TestShipReviewAfterARestart(t *testing.T) {
 			waitUntil(h.t, "the round", func() bool {
 				h.m.mu.Lock()
 				defer h.m.mu.Unlock()
-				return len(sentTexts(h.conv)) == 2 && h.m.sessions[h.id].queueSending == nil
+				return len(sentTexts(h.conv)) == 2 && h.m.sessions[h.id].queue.sending == nil
 			})
 			h.restart(r)
 			next(h)
@@ -1076,7 +1076,7 @@ func TestShipRefusesAStaleQuestion(t *testing.T) {
 	h, r := newReviewedShip(t, true, true)
 	h.answers(r, 1, oneFault, reviewFaults)
 	h.m.mu.Lock()
-	h.m.sessions[h.id].ciLoop = &store.WebCILoop{Rounds: maxCIRounds} // of its checks
+	h.m.sessions[h.id].loops.ci = &store.WebCILoop{Rounds: maxCIRounds} // of its checks
 	h.m.mu.Unlock()
 	h.want(shipNeedsYou, "the review found: "+theFault)
 	old := h.view().AcceptReview
@@ -1101,7 +1101,7 @@ func TestShipReviewsTheCommitForAnotherBase(t *testing.T) {
 	gitIn(t, h.wt, "fetch", "-q", "origin")
 	h.set(func(h *shipHost) { h.base = "release" })
 	h.m.mu.Lock()
-	h.m.sessions[h.id].place.Base = "origin/release"
+	h.m.sessions[h.id].folder.place.Base = "origin/release"
 	h.m.mu.Unlock()
 	if err := h.accept(true, head); !errors.Is(err, errReviewStale) {
 		t.Fatalf("faults on the way into main = %v", err)
@@ -1247,7 +1247,7 @@ func TestMergeWhenGreenLeavesTheFaults(t *testing.T) {
 	// The same request is held when glab knows its project by two names.
 	t.Run("two sign-ins", func(t *testing.T) {
 		const url = "https://git.example:8443/o/r/-/merge_requests/5"
-		m := &Manager{sessions: map[string]*webSession{"s": {ship: &store.WebShip{State: shipChecks, Repo: "https://git.example/o/r", Branch: "b", URL: url}}}}
+		m := &Manager{sessions: map[string]*webSession{"s": {ship: threadShip{current: &store.WebShip{State: shipChecks, Repo: "https://git.example/o/r", Branch: "b", URL: url}}}}}
 		for want, req := range map[bool]*reviewRequest{true: {url: url}, false: {url: url + "0"}} {
 			if ships, _ := m.shipHoldsMergeLocked("https://git.example:8443/o/r", "b", req); ships != want {
 				t.Errorf("a Ship holds %s = %v", req.url, ships)
@@ -1545,7 +1545,7 @@ func TestStopShippingEndsTheReview(t *testing.T) {
 			h.untilReviewed(r, 1)
 			h.m.mu.Lock()
 			s := h.m.sessions[h.id]
-			run := s.shipReviewRun
+			run := s.ship.reviewRun
 			h.m.mu.Unlock()
 			select {
 			case <-h.m.review.wake:
@@ -1586,7 +1586,7 @@ func TestShipReviewPanicIsLogged(t *testing.T) {
 	}
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]
-	s.ship = &store.WebShip{Head: "HEAD", Base: "main", State: shipChecks}
+	s.ship.current = &store.WebShip{Head: "HEAD", Base: "main", State: shipChecks}
 	h.m.startShipReviewLocked(s, h.wt)
 	h.m.mu.Unlock()
 	logged := func() bool { return strings.Contains(logs.String(), "background goroutine panicked") }

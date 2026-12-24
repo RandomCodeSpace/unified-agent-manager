@@ -75,11 +75,11 @@ func (m *Manager) applyImages(job imageJob, images []agentapi.Image, note string
 	if s.gen != job.gen || m.closed {
 		return
 	}
-	i, ok := s.itemIdx[itemKey(job.agentID, job.itemID)]
+	i, ok := s.items.index[itemKey(job.agentID, job.itemID)]
 	if !ok {
 		return
 	}
-	it := s.items[i]
+	it := s.items.all[i]
 	it.Images, it.ImagesNote = images, note
 	m.upsertItemLocked(s, clampItem(it, m.now()), true)
 }

@@ -465,7 +465,7 @@ func (s *webSession) queuedUpload(id string) bool {
 	carries := func(q QueuedPrompt) bool {
 		return slices.ContainsFunc(q.Attachments, func(a agentapi.Attachment) bool { return a.ID == id })
 	}
-	return s.queueSaves > 0 || s.queueSending != nil && carries(*s.queueSending) || s.unconfirmed != nil && carries(s.unconfirmed.QueuedPrompt) || slices.ContainsFunc(s.queue, carries)
+	return s.queue.saves > 0 || s.queue.sending != nil && carries(*s.queue.sending) || s.sends.unconfirmed != nil && carries(s.sends.unconfirmed.QueuedPrompt) || slices.ContainsFunc(s.queue.prompts, carries)
 }
 
 // holdUploadsLocked keeps uploads from the sweep while a send carries them:

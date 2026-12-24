@@ -24,7 +24,7 @@ import (
 // permissions than its own (messageRefusalLocked). The reply always goes back:
 // it answers a question of that Thread. Messages and replies follow the
 // owner's send default, and a turn a reply starts is never answered in turn.
-// Each Thread keeps the messages it sent (webSession.outbox); one that ends
+// Each Thread keeps the messages it sent (webSession.peers.outbox); one that ends
 // without an answer leaves its sender a note.
 
 const (
@@ -71,6 +71,23 @@ var sendTool = agentapi.HostTool{
 		"reply_to": stringProp("The ID of a message uam steered into your current turn from thread id: this call sends that message's reply."),
 	}),
 	MainAgentOnly: true,
+}
+
+// threadPeers is a Thread's messages from and to other Threads.
+type threadPeers struct {
+	// turn is the peer message the running turn answers.
+	turn *store.TurnPeer
+	// steered are the messages uam steered into the running turn that await
+	// a uam_send reply_to reply; the turn's end stops them.
+	steered []*store.TurnPeer
+	// steeredItems pair each steered message with its item in the transcript.
+	steeredItems []store.SteeredPeer
+	// led is set while another Thread has a say in this one's work: its
+	// message or its end started the last turn or joined it. The owner's next
+	// turn ends that; a reply to the message does not.
+	led bool
+	// outbox are the messages this Thread's agent sent to other Threads.
+	outbox []store.WebPeerMessage
 }
 
 // isPeerRequest reports a prompt uam sent for another agent, not the owner:
@@ -137,7 +154,7 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 		return "", errShuttingDown
 	case caller == nil || caller.removed || caller.stage != StageActive:
 		return "", errTaskEnded
-	case caller.ownerStop != 0 || caller.budget.Reached:
+	case caller.stop.ownerSeq != 0 || caller.budget.limit.Reached:
 		return "", newError(http.StatusConflict, "this thread was stopped or reached its spending limit")
 	case in.ID == taskID:
 		return "", errors.New("a thread cannot message itself")
@@ -152,8 +169,8 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	if in.ReplyTo != "" {
 		return m.replyToLocked(caller, target, in.ReplyTo, in.Message)
 	}
-	if i := slices.IndexFunc(caller.outbox, func(x store.WebPeerMessage) bool { return call.CallID != "" && x.CallID == call.CallID }); i >= 0 {
-		return fmt.Sprintf("This call already sent message %s; it is %s.", caller.outbox[i].ID, caller.outbox[i].Status), nil
+	if i := slices.IndexFunc(caller.peers.outbox, func(x store.WebPeerMessage) bool { return call.CallID != "" && x.CallID == call.CallID }); i >= 0 {
+		return fmt.Sprintf("This call already sent message %s; it is %s.", caller.peers.outbox[i].ID, caller.peers.outbox[i].Status), nil
 	}
 	if why := m.messageRefusalLocked(caller, target); why != "" {
 		return "", &Error{Status: http.StatusConflict, Code: "message_not_allowed", Message: why}
@@ -166,7 +183,7 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 		return "", err
 	}
 	now := m.now()
-	caller.outbox = keptSent(append(slices.Clone(caller.outbox), store.WebPeerMessage{ID: msgID, To: in.ID, CallID: call.CallID, Status: peerQueued, At: now, UpdatedAt: now}))
+	caller.peers.outbox = keptSent(append(slices.Clone(caller.peers.outbox), store.WebPeerMessage{ID: msgID, To: in.ID, CallID: call.CallID, Status: peerQueued, At: now, UpdatedAt: now}))
 	m.persistLocked(caller)
 	n := m.enqueuePeerLocked(target, m.peerFromLocked(msgID, caller, false), m.messageEnvelopeLocked(caller, in.Message), in.Message)
 	if m.steerablePeerLocked(target) == peerRequestPrefix+msgID {
@@ -177,7 +194,7 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	// The drain's rule: the owner's Stop holds the queue when its head
 	// came before the Stop. A message carries no stop mark, so a Stop holds
 	// it at the head; an owner prompt queued after the Stop goes first.
-	case target.queuePaused || len(target.queue) > 0 && target.ownerStop > target.queue[0].stopMark:
+	case target.queue.paused || len(target.queue.prompts) > 0 && target.stop.ownerSeq > target.queue.prompts[0].stopMark:
 		where = "that thread's queue is paused, so delivery waits for the owner"
 	case busy(target.state()) || n > 1:
 		where = fmt.Sprintf("that thread is busy; your message is number %d in its queue", n)
@@ -199,7 +216,7 @@ const (
 // what it may do on top holds in its own turn, which no message joins
 // (steersPeersLocked).
 func permissionRank(s *webSession, sender bool) int {
-	if !s.modeUnknown {
+	if !s.modeChange.unknown {
 		switch s.mode {
 		case store.ModeSafe:
 			return rankSafe
@@ -233,7 +250,7 @@ func (m *Manager) messageRefusalLocked(from, to *webSession) string {
 		return ""
 	}
 	why := fmt.Sprintf("thread %q has more permissions (%s) than this thread (%s), and a thread can write only to one with the same or fewer", peerName(to), permissionName(to), permissionName(from))
-	if to.id == from.spawnedBy {
+	if to.id == from.origin.spawnedBy {
 		return why + ". Put your question in your final reply: the thread that started you gets it"
 	}
 	return why
@@ -264,18 +281,18 @@ func (m *Manager) declinedLocked(a, b string) bool {
 // replyToLocked sends text from caller to target as the reply to msg, a
 // message from target steered into caller's turn. The caller holds mu.
 func (m *Manager) replyToLocked(caller, target *webSession, msg, text string) (string, error) {
-	i := slices.IndexFunc(caller.peerSteered, func(t *store.TurnPeer) bool { return t.Message == msg && t.From == target.id })
+	i := slices.IndexFunc(caller.peers.steered, func(t *store.TurnPeer) bool { return t.Message == msg && t.From == target.id })
 	if i < 0 {
 		return "", fmt.Errorf("no message %s from thread %s was steered into this turn and awaits a reply; answer a message that started your turn in your final reply", msg, target.id)
 	}
-	t := caller.peerSteered[i]
+	t := caller.peers.steered[i]
 	if why := m.replyBlockedLocked(target, caller); why != "" {
 		return "", errors.New(why)
 	}
-	if len(target.queue) >= maxQueue {
+	if len(target.queue.prompts) >= maxQueue {
 		return "", fmt.Errorf("thread %s's queue is full (%d prompts)", target.id, maxQueue)
 	}
-	caller.peerSteered = slices.Delete(slices.Clone(caller.peerSteered), i, i+1)
+	caller.peers.steered = slices.Delete(slices.Clone(caller.peers.steered), i, i+1)
 	m.peerStatusLocked(t, peerReplying, "")
 	m.enqueuePeerLocked(target, m.peerFromLocked(msg, caller, true), m.replyEnvelopeLocked(caller, msg, text), "")
 	return fmt.Sprintf("Reply to message %s sent to thread %s.", msg, target.id), nil
@@ -285,16 +302,16 @@ func (m *Manager) replyToLocked(caller, target *webSession, msg, text string) (s
 // yolo or assisted Thread, one whose mode is unknown, one running in
 // autopilot, or one that ships, whose pushes the owner's click allowed.
 func unattended(s *webSession) bool {
-	return s.shipping() || s.mode == store.ModeYolo || s.mode == store.ModeAssisted || s.modeUnknown || s.execution != nil && s.execution.Mode == "autopilot"
+	return s.shipping() || s.mode == store.ModeYolo || s.mode == store.ModeAssisted || s.modeChange.unknown || s.execution.state != nil && s.execution.state.Mode == "autopilot"
 }
 
 // peerRoom refuses a message the Thread to cannot take now. The caller holds
 // mu.
 func peerRoom(to *webSession) error {
 	switch {
-	case to.budget.Reached:
+	case to.budget.limit.Reached:
 		return fmt.Errorf("thread %s reached its spending limit", to.id)
-	case len(to.queue) >= maxQueue:
+	case len(to.queue.prompts) >= maxQueue:
 		return fmt.Errorf("thread %s's queue is full (%d prompts)", to.id, maxQueue)
 	}
 	return nil
@@ -392,32 +409,32 @@ func (m *Manager) enqueuePeerLocked(s *webSession, from *store.TurnPeer, text, b
 	if from.Reply {
 		prefix = replyRequestPrefix
 	}
-	s.queue = append(s.queue, QueuedPrompt{RequestID: prefix + from.Message, Text: text, QueuedAt: m.now(),
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: prefix + from.Message, Text: text, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, From: from, body: body})
 	m.logThread(s.id, "message queued", "request", prefix+from.Message, "by", s.senderLocked(turnInput{}, prefix+from.Message), "from", from.From)
-	s.queueChanged = true
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	if !busy(s.state()) || m.steersPeersLocked(s) {
 		m.kickDrainLocked(s)
 	}
-	return len(s.queue)
+	return len(s.queue.prompts)
 }
 
 // shipTurn reports whether a turn of s's Ship runs or is on its way to the
 // provider: it may do more than the Thread's mode allows, so no message or
 // reply joins it.
 func (s *webSession) shipTurn() bool {
-	return s.originArm == turnShip || s.activeTiming >= 0 && s.turnOrigin == turnShip
+	return s.nextTurn.origin == turnShip || s.turn.activeTiming >= 0 && s.turn.origin == turnShip
 }
 
 // Send now lets messages and replies join a working turn. Leave the owner's
 // queued prompts and foreground shell alone, and a Ship's own turn.
 func (m *Manager) steersPeersLocked(s *webSession) bool {
-	if m.settings.SendDefault != store.WebSendSteer || s.state() != StateWorking || s.shipTurn() || s.ownerStop != 0 || s.queuePaused || s.budget.Reached ||
-		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.From == nil }) {
+	if m.settings.SendDefault != store.WebSendSteer || s.state() != StateWorking || s.shipTurn() || s.stop.ownerSeq != 0 || s.queue.paused || s.budget.limit.Reached ||
+		slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.From == nil }) {
 		return false
 	}
-	for _, a := range s.activity {
+	for _, a := range s.turn.evidence {
 		if a.agent == "" && a.shell && (a.status == agentapi.ToolRunning || a.status == agentapi.ToolPending) {
 			return false
 		}
@@ -475,7 +492,7 @@ func peerFailure(from *store.TurnPeer) string {
 // holds mu.
 func (m *Manager) sentLocked(id string) (*webSession, int) {
 	for _, s := range m.sessions {
-		if i := slices.IndexFunc(s.outbox, func(x store.WebPeerMessage) bool { return x.ID == id }); i >= 0 {
+		if i := slices.IndexFunc(s.peers.outbox, func(x store.WebPeerMessage) bool { return x.ID == id }); i >= 0 {
 			return s, i
 		}
 	}
@@ -486,13 +503,13 @@ func (m *Manager) sentLocked(id string) (*webSession, int) {
 // answer: a dispatch that failed can wait again only then.
 func (m *Manager) peerOpenLocked(from *store.TurnPeer) bool {
 	s, i := m.sentLocked(from.Message)
-	return s != nil && openMessage(s.outbox[i])
+	return s != nil && openMessage(s.peers.outbox[i])
 }
 
 // setSentLocked moves the message i of s to status. The caller holds mu.
 func (m *Manager) setSentLocked(s *webSession, i int, status, detail string) store.WebPeerMessage {
-	s.outbox = slices.Clone(s.outbox)
-	x := &s.outbox[i]
+	s.peers.outbox = slices.Clone(s.peers.outbox)
+	x := &s.peers.outbox[i]
 	x.Status, x.Detail, x.UpdatedAt = status, detail, m.now()
 	m.persistLocked(s)
 	return *x
@@ -501,7 +518,7 @@ func (m *Manager) setSentLocked(s *webSession, i int, status, detail string) sto
 // peerEndLocked records that no answer comes to the message of from, and why,
 // and tells the Thread that sent it. The caller holds mu.
 func (m *Manager) peerEndLocked(from *store.TurnPeer, status, detail string) {
-	if s, i := m.sentLocked(from.Message); s != nil && openMessage(s.outbox[i]) {
+	if s, i := m.sentLocked(from.Message); s != nil && openMessage(s.peers.outbox[i]) {
 		m.unansweredLocked(s, m.setSentLocked(s, i, status, detail), from.Reply)
 	}
 }
@@ -543,7 +560,7 @@ const (
 // back in its queue. The caller holds mu.
 func (m *Manager) peerWaitsAgainLocked(from *store.TurnPeer) {
 	s, i := m.sentLocked(from.Message)
-	if s == nil || openMessage(s.outbox[i]) {
+	if s == nil || openMessage(s.peers.outbox[i]) {
 		return
 	}
 	status := peerQueued
@@ -551,7 +568,7 @@ func (m *Manager) peerWaitsAgainLocked(from *store.TurnPeer) {
 		status = peerReplying
 	}
 	m.setSentLocked(s, i, status, "")
-	s.childNotes = slices.DeleteFunc(slices.Clone(s.childNotes), func(n store.WebChildNote) bool { return n.Key == from.Message+messageNoteKey })
+	s.family.childNotes = slices.DeleteFunc(slices.Clone(s.family.childNotes), func(n store.WebChildNote) bool { return n.Key == from.Message+messageNoteKey })
 }
 
 // peerStatusLocked moves a message on without ending it. The caller holds
@@ -566,19 +583,19 @@ func (m *Manager) peerStatusLocked(from *store.TurnPeer, status, detail string) 
 // bypasses send, can finish a reply waiting for background subagents.
 func (m *Manager) armPeerLocked(s *webSession, from *store.TurnPeer) {
 	m.peerSteeredEndLocked(s, "its turn ended without an answer")
-	if t := s.peerTurn; t != nil && !t.Reply {
+	if t := s.peers.turn; t != nil && !t.Reply {
 		m.peerEndLocked(t, peerInterrupted, "another prompt took over before it answered")
 	}
-	if s.peerArm != nil {
-		m.peerEndLocked(s.peerArm, peerFailure(s.peerArm), "its turn did not start")
+	if s.nextTurn.peer != nil {
+		m.peerEndLocked(s.nextTurn.peer, peerFailure(s.nextTurn.peer), "its turn did not start")
 	}
-	s.peerTurn, s.peerArm = nil, from
+	s.peers.turn, s.nextTurn.peer = nil, from
 }
 
-// setPeerLed sets s.peerLed, saved with s's record. The caller holds mu.
+// setPeerLed sets s.peers.led, saved with s's record. The caller holds mu.
 func (s *webSession) setPeerLed(m *Manager, on bool) {
-	if s.peerLed != on {
-		s.peerLed = on
+	if s.peers.led != on {
+		s.peers.led = on
 		m.dirty[s.id] = struct{}{}
 	}
 }
@@ -586,8 +603,8 @@ func (s *webSession) setPeerLed(m *Manager, on bool) {
 // peerStartedLocked moves the message a send armed s with onto the turn
 // that just started. The caller holds mu.
 func (m *Manager) peerStartedLocked(s *webSession) {
-	t := s.peerArm
-	s.peerTurn, s.peerArm = t, nil
+	t := s.nextTurn.peer
+	s.peers.turn, s.nextTurn.peer = t, nil
 	if t.Reply {
 		m.peerStatusLocked(t, peerReplied, "")
 	} else {
@@ -599,7 +616,7 @@ func (m *Manager) peerStartedLocked(s *webSession) {
 // as subagents still run: the turn that follows them answers. The caller holds
 // mu.
 func (s *webSession) owesAnswer() bool {
-	return (s.peerTurn != nil && !s.peerTurn.Reply || len(s.peerSteered) > 0) && s.runningSubagents() > 0
+	return (s.peers.turn != nil && !s.peers.turn.Reply || len(s.peers.steered) > 0) && s.runningSubagents() > 0
 }
 
 // heldForAnswer reports whether q, a prompt of s's queue, waits until s
@@ -611,7 +628,7 @@ func (s *webSession) heldForAnswer(q *QueuedPrompt) bool {
 
 // triesAgain reports whether uam goes on with s's failed turn: it has not
 // ended. The caller holds mu.
-func (s *webSession) triesAgain() bool { return s.retry != nil && s.state() == StateFailed }
+func (s *webSession) triesAgain() bool { return s.retry.pending != nil && s.state() == StateFailed }
 
 // peerTurnEndLocked answers the message that started s's turn, which just
 // ended in state. A turn that completed with subagents still running has no
@@ -625,19 +642,19 @@ func (m *Manager) peerTurnEndLocked(s *webSession, state agentapi.TurnState) {
 	why := "its turn ended without an answer"
 	switch {
 	case state == agentapi.TurnCompleted:
-	case s.budget.Reached:
+	case s.budget.limit.Reached:
 		why = whyBudgetReached
-	case s.ownerStop != 0:
+	case s.stop.ownerSeq != 0:
 		why = whyOwnerStopped
 	case state == agentapi.TurnCancelled:
 		why = "it was stopped"
 	default:
 		why = "its turn failed"
 	}
-	switch t := cmp.Or(s.peerTurn, s.peerArm); state {
+	switch t := cmp.Or(s.peers.turn, s.nextTurn.peer); state {
 	case agentapi.TurnCompleted:
 		m.peerSteeredEndLocked(s, why)
-		s.peerTurn, s.peerArm = nil, nil
+		s.peers.turn, s.nextTurn.peer = nil, nil
 		if t != nil && !t.Reply {
 			m.replyLocked(s, t)
 		}
@@ -652,8 +669,8 @@ func (m *Manager) peerTurnEndLocked(s *webSession, state agentapi.TurnState) {
 // answer. The caller holds mu.
 func (m *Manager) endPeerTurnLocked(s *webSession, status, why string) {
 	m.peerSteeredEndLocked(s, why)
-	t := cmp.Or(s.peerTurn, s.peerArm)
-	s.peerTurn, s.peerArm = nil, nil
+	t := cmp.Or(s.peers.turn, s.nextTurn.peer)
+	s.peers.turn, s.nextTurn.peer = nil, nil
 	if t != nil && !t.Reply {
 		m.peerEndLocked(t, status, why)
 	}
@@ -673,10 +690,10 @@ const whyConversationEnded = "its conversation ended before it answered"
 // peerSteeredEndLocked stops the messages steered into s's turn, which
 // ended, that got no uam_send reply. The caller holds mu.
 func (m *Manager) peerSteeredEndLocked(s *webSession, why string) {
-	for _, t := range s.peerSteered {
+	for _, t := range s.peers.steered {
 		m.peerEndLocked(t, peerStopped, why)
 	}
-	s.peerSteered = nil
+	s.peers.steered = nil
 }
 
 // replyLocked sends the final reply of s's completed turn to the Thread whose
@@ -684,7 +701,7 @@ func (m *Manager) peerSteeredEndLocked(s *webSession, why string) {
 func (m *Manager) replyLocked(s *webSession, t *store.TurnPeer) {
 	sender := m.sessions[t.From]
 	why := m.replyBlockedLocked(sender, s)
-	if why == "" && len(sender.queue) >= maxQueue {
+	if why == "" && len(sender.queue.prompts) >= maxQueue {
 		why = "your queue is full"
 	}
 	if why != "" {
@@ -698,8 +715,8 @@ func (m *Manager) replyLocked(s *webSession, t *store.TurnPeer) {
 // lastReply is the main agent's last text in the turn that just ended in s,
 // clipped to maxPeerReply.
 func lastReply(s *webSession) string {
-	for i := len(s.items) - 1; i >= 0; i-- {
-		it := s.items[i]
+	for i := len(s.items.all) - 1; i >= 0; i-- {
+		it := s.items.all[i]
 		if it.AgentID != "" {
 			continue
 		}
@@ -721,14 +738,14 @@ func lastReply(s *webSession) string {
 // caller holds mu.
 func (m *Manager) endMessagesLocked(s *webSession, what string) {
 	m.dropDeclinedLocked(func(p store.WebMessagePair) bool { return p.A == s.id || p.B == s.id })
-	s.peerTurn, s.peerArm, s.peerSteered = nil, nil, nil
-	for i, x := range s.outbox {
+	s.peers.turn, s.nextTurn.peer, s.peers.steered = nil, nil, nil
+	for i, x := range s.peers.outbox {
 		if openMessage(x) {
 			m.setSentLocked(s, i, peerUndelivered, "this thread was "+what)
 		}
 	}
 	for _, from := range m.sessions {
-		for i, x := range from.outbox {
+		for i, x := range from.peers.outbox {
 			if x.To == s.id && openMessage(x) {
 				m.unansweredLocked(from, m.setSentLocked(from, i, peerUndelivered, "it was "+what), x.Status == peerReplying)
 			}
@@ -759,7 +776,7 @@ func (m *Manager) loadMessagesLocked(stored map[string]store.WebMessagePair) boo
 	for id, p := range stored {
 		for _, x := range p.Messages {
 			if s := m.sessions[x.From]; s != nil && openMessage(x) {
-				s.outbox = append(s.outbox, x)
+				s.peers.outbox = append(s.peers.outbox, x)
 				// Saved with the pairs that go: one that still waits changes
 				// no more in this start.
 				m.dirty[s.id] = struct{}{}
@@ -775,9 +792,9 @@ func (m *Manager) loadMessagesLocked(stored map[string]store.WebMessagePair) boo
 		}
 	}
 	for _, s := range m.sessions {
-		for i, x := range s.outbox {
+		for i, x := range s.peers.outbox {
 			to := m.sessions[x.To]
-			if !openMessage(x) || x.Status == peerQueued && to != nil && slices.ContainsFunc(to.queue, func(q QueuedPrompt) bool { return q.From != nil && q.RequestID == peerRequestPrefix+x.ID }) {
+			if !openMessage(x) || x.Status == peerQueued && to != nil && slices.ContainsFunc(to.queue.prompts, func(q QueuedPrompt) bool { return q.From != nil && q.RequestID == peerRequestPrefix+x.ID }) {
 				continue
 			}
 			answered := x.Status == peerReplying
@@ -819,7 +836,7 @@ func (m *Manager) uamMessagesLocked(caller, s *webSession) *uamMessageRow {
 	row := &uamMessageRow{Refused: m.messageRefusalLocked(caller, s)}
 	var at time.Time
 	for _, p := range [][2]*webSession{{caller, s}, {s, caller}} {
-		for _, x := range p[0].outbox {
+		for _, x := range p[0].peers.outbox {
 			if x.To == p[1].id && !x.At.Before(at) {
 				at, row.Last = x.At, &uamLastMessage{ID: x.ID, From: p[0].id, Status: x.Status, Detail: x.Detail}
 			}

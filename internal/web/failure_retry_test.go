@@ -31,7 +31,7 @@ func failTurn(conv *agenttest.Conversation, kind agentapi.ErrorKind, code ...str
 func pendingRetry(m *Manager, id string) *FailureRetry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].retry
+	return m.sessions[id].retry.pending
 }
 
 // fireRetry sends the pending continuation now, as its timer would.
@@ -166,13 +166,13 @@ func TestFailureRetryIsCancelled(t *testing.T) {
 				_, err = m.Archive(sum.ID)
 			case "budget":
 				m.mu.Lock()
-				m.sessions[sum.ID].budget.Reached = true
+				m.sessions[sum.ID].budget.limit.Reached = true
 				m.mu.Unlock()
 			}
 			noErr(t, err)
 			m.mu.Lock()
 			s := m.sessions[sum.ID]
-			pending := s.retry
+			pending := s.retry.pending
 			m.mu.Unlock()
 			if how == "budget" {
 				m.sendRetry(s, r)
@@ -452,9 +452,9 @@ func TestBudgetEndsAWaitingRetry(t *testing.T) {
 	waitUntil(t, "the retry", func() bool { return mustSummary(t, m, sum.ID).Retry != nil })
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	s.budget.Reached = true
+	s.budget.limit.Reached = true
 	m.checkBudgetLocked(s)
-	r := s.retry
+	r := s.retry.pending
 	m.mu.Unlock()
 	if r != nil {
 		t.Fatalf("still waiting: %+v", r)
@@ -494,7 +494,7 @@ func TestWaitingRetryDoesNotWakeTheCreator(t *testing.T) {
 	notes := func() int {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return len(m.sessions[caller.ID].childNotes) + len(m.sessions[caller.ID].queue)
+		return len(m.sessions[caller.ID].family.childNotes) + len(m.sessions[caller.ID].queue.prompts)
 	}
 	failTurn(childConv, agentapi.ErrorRateLimit)
 	waitUntil(t, "the retry", func() bool { return mustSummary(t, m, child.ID).Retry != nil })
@@ -549,7 +549,7 @@ func told(t *testing.T, m *Manager, id string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var notes []string
-	for _, n := range m.sessions[id].childNotes {
+	for _, n := range m.sessions[id].family.childNotes {
 		notes = append(notes, n.Text)
 	}
 	return strings.Join(notes, "|")
@@ -768,7 +768,7 @@ func TestTheLineOpensWithoutLosingARetry(t *testing.T) {
 	newer := &FailureRetry{At: time.Now().Add(-time.Minute), Attempt: 2, Of: 3}
 	setSession(m, sum.ID, func(s *webSession) {
 		m.retryTimerLocked(s, newer, time.Hour) // its send is on its way
-		s.retry = newer
+		s.retry.pending = newer
 	})
 	m.openLine(nil)
 	if got := pendingRetry(m, sum.ID); got != newer {

@@ -123,8 +123,8 @@ func TestAPeerMessageGoesAfterAWaitingRetry(t *testing.T) {
 	m.mu.Lock()
 	s := m.sessions[failed.ID]
 	before := m.summaryLocked(s)
-	s.queue = append(s.queue, QueuedPrompt{RequestID: ciRequestPrefix + "1", Text: "from uam", QueuedAt: m.now(), Settings: PromptSettings{Model: s.model, ContextSize: "default"}})
-	s.queueChanged = true
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: ciRequestPrefix + "1", Text: "from uam", QueuedAt: m.now(), Settings: PromptSettings{Model: s.model, ContextSize: "default"}})
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
 	m.mu.Unlock()

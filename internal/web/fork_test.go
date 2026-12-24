@@ -102,7 +102,7 @@ func TestForkRegistersExactNativePrefixWithoutOpeningOrSending(t *testing.T) {
 	}
 	s, _ := m.lookup(source.ID)
 	m.mu.Lock()
-	sourceCount := len(s.items)
+	sourceCount := len(s.items.all)
 	m.mu.Unlock()
 	if sourceCount != 2 {
 		t.Fatalf("source item count changed: %d", sourceCount)
@@ -268,7 +268,7 @@ func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T
 				p.Last().EmitTurn(agentapi.TurnWorking, "")
 			case "queue-dispatch":
 				m.mu.Lock()
-				s.queueSending = &QueuedPrompt{RequestID: "sending"}
+				s.queue.sending = &QueuedPrompt{RequestID: "sending"}
 				m.mu.Unlock()
 			case "holder":
 				if _, err := m.Close(source.ID); err != nil {

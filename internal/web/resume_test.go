@@ -111,7 +111,7 @@ func TestTheQueueGoesOnAfterAContinuedTurn(t *testing.T) {
 				waitUntil(t, "the end of the recovery", func() bool {
 					next.mu.Lock()
 					defer next.mu.Unlock()
-					return next.sessions[sum.ID].resuming == nil
+					return next.sessions[sum.ID].resume.interrupted == nil
 				})
 				sends := func() string {
 					if p.Last() == nil {
@@ -286,14 +286,14 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 	m.mu.Lock()
 	m.settings.ResumeTurns = store.ResumeAlways
 	s.setBase(StateInterrupted, interruptedDetail)
-	r := interruptedTurn{s: s, state: StateAwaitingPermission, seq: s.turnSeq}
+	r := interruptedTurn{s: s, state: StateAwaitingPermission, seq: s.turn.seq}
 	// The tool asks again through the permission gate, never through ask_user.
 	if !m.canResumeLocked(&r) || !strings.Contains(r.prompt(), "call the tool that needed permission again directly") || !strings.Contains(r.prompt(), "Do not ask me for permission with ask_user") {
 		m.mu.Unlock()
 		t.Fatal("permission needs a fresh request")
 	}
 	// A form is asked again with the tool that asked it, not as a plain question.
-	if a := (interruptedTurn{s: s, state: StateAwaitingAnswer, seq: s.turnSeq}).prompt(); !strings.Contains(a, "the same tool that asked it (ask_user or another tool's form)") || strings.Contains(a, "using ask_user again") {
+	if a := (interruptedTurn{s: s, state: StateAwaitingAnswer, seq: s.turn.seq}).prompt(); !strings.Contains(a, "the same tool that asked it (ask_user or another tool's form)") || strings.Contains(a, "using ask_user again") {
 		m.mu.Unlock()
 		t.Fatalf("answer prompt = %q", a)
 	}
@@ -310,7 +310,7 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 // Allow all only, and the true of earlier versions every one.
 func TestResumeTurnsByMode(t *testing.T) {
 	t.Parallel()
-	for s, want := range map[*webSession]bool{{mode: store.ModeAssisted}: false, {mode: store.ModeYolo}: true, {mode: store.ModeYolo, modeUnknown: true}: false} {
+	for s, want := range map[*webSession]bool{{mode: store.ModeAssisted}: false, {mode: store.ModeYolo}: true, {mode: store.ModeYolo, modeChange: threadModeChange{unknown: true}}: false} {
 		if got := (Settings{}).resumes(s); got != want {
 			t.Errorf("default resumes %+v = %v", s.mode, got)
 		}
@@ -348,7 +348,7 @@ func TestResumeTurnsByMode(t *testing.T) {
 				m.mu.Lock()
 				defer m.mu.Unlock()
 				for _, s := range m.sessions {
-					if s.resuming != nil {
+					if s.resume.interrupted != nil {
 						return false
 					}
 				}
@@ -372,18 +372,18 @@ func TestResumeTurnsByMode(t *testing.T) {
 // owner's last message.
 func useRounds(m *Manager, id string) {
 	setSession(m, id, func(s *webSession) {
-		s.ciLoop = &store.WebCILoop{Rounds: maxCIRounds}
-		s.gateRounds, s.retries = checkGateRounds, 1
+		s.loops.ci = &store.WebCILoop{Rounds: maxCIRounds}
+		s.loops.gateRounds, s.retry.count = checkGateRounds, 1
 		m.persistLocked(s)
 	})
 }
 
 func usedRounds(m *Manager, id string) (ci, gate, retries int) {
 	setSession(m, id, func(s *webSession) {
-		if s.ciLoop != nil {
-			ci = s.ciLoop.Rounds
+		if s.loops.ci != nil {
+			ci = s.loops.ci.Rounds
 		}
-		gate, retries = s.gateRounds, s.retries
+		gate, retries = s.loops.gateRounds, s.retry.count
 	})
 	return ci, gate, retries
 }

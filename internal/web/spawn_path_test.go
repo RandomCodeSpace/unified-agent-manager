@@ -209,9 +209,9 @@ func TestEditsAndGitInAnotherProjectAreNotRefused(t *testing.T) {
 		for _, worktree := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s worktree=%v", tc.name, worktree), func(t *testing.T) {
 				setSession(m, sum.ID, func(s *webSession) {
-					s.mode, s.modeUnknown, s.spawnedBy, s.routineID, s.place = tc.mode, tc.unknown, tc.parent, tc.routine, nil
+					s.mode, s.modeChange.unknown, s.origin.spawnedBy, s.origin.routineID, s.folder.place = tc.mode, tc.unknown, tc.parent, tc.routine, nil
 					if worktree {
-						s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
+						s.folder.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
 					}
 				})
 				deny := func(use agentapi.ToolUse) string {
@@ -412,7 +412,7 @@ func TestAllowAllNewProjectUsesOnlyLaunchCard(t *testing.T) {
 func TestAllowAllStoppedCallerCannotCreate(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
-	setSession(m, sum.ID, func(s *webSession) { s.ownerStop = 1 })
+	setSession(m, sum.ID, func(s *webSession) { s.stop.ownerSeq = 1 })
 	path := filepath.Join(t.TempDir(), "stopped")
 	for _, name := range []string{addProjectToolName, createTaskToolName} {
 		args := map[string]string{"path": path}

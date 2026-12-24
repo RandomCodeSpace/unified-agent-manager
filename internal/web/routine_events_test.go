@@ -183,7 +183,7 @@ func TestRoutinePromptNamesThePreviousOutcome(t *testing.T) {
 	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
 	m.checkRoutines()
 	m.mu.Lock()
-	m.sessions[first.TaskID].outcome = "Bumped 2 modules"
+	m.sessions[first.TaskID].assist.outcome = "Bumped 2 modules"
 	m.mu.Unlock()
 	next := runNow(t, m, project, r.ID)
 	sent := taskConv(t, prov, next.TaskID).Sends()[0]

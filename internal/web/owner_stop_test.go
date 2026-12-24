@@ -17,7 +17,7 @@ import (
 func stopSeqOf(m *Manager, id string) uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].stopSeq
+	return m.sessions[id].stop.seq
 }
 
 // After the owner's Stop, a turn the provider starts by itself (a background
@@ -120,8 +120,8 @@ func TestOwnerStopHoldsTurnsUamWouldStart(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCancelled, "")
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	s.childNotes = append(s.childNotes, store.WebChildNote{Text: "uam thread: done", Wake: true})
-	s.queue = append(s.queue, QueuedPrompt{RequestID: wakeRequestPrefix + mustUUID(t), Text: wakePrompt, QueuedAt: m.now(),
+	s.family.childNotes = append(s.family.childNotes, store.WebChildNote{Text: "uam thread: done", Wake: true})
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: wakeRequestPrefix + mustUUID(t), Text: wakePrompt, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.kickDrainLocked(s)
 	m.mu.Unlock()
@@ -152,8 +152,8 @@ func TestOwnerStopStaysWhenTheResumedPromptIsRefused(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCancelled, "")
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	s.childNotes = append(s.childNotes, store.WebChildNote{Text: "uam thread: done", Wake: true})
-	s.queue = append(s.queue, QueuedPrompt{RequestID: wakeRequestPrefix + mustUUID(t), Text: wakePrompt, QueuedAt: m.now(),
+	s.family.childNotes = append(s.family.childNotes, store.WebChildNote{Text: "uam thread: done", Wake: true})
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: wakeRequestPrefix + mustUUID(t), Text: wakePrompt, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.kickDrainLocked(s)
 	m.mu.Unlock()
@@ -170,7 +170,7 @@ func TestOwnerStopStaysWhenTheResumedPromptIsRefused(t *testing.T) {
 	waitUntil(t, "the drain to settle", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return s.queueSending == nil
+		return s.queue.sending == nil
 	})
 	stops := conv.Cancels()
 	conv.EmitTurn(agentapi.TurnWorking, "")

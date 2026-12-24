@@ -31,6 +31,30 @@ const (
 	maxTitleInputRunes = 2000
 )
 
+// threadTitles is how a Thread gets its title. Nothing of it is persisted.
+type threadTitles struct {
+	// renames counts Rename calls, so a title job knows when a rename came
+	// while it ran.
+	renames uint64
+	// wait is the title the first message waits for while its turn runs, to
+	// be made from the agent's reply.
+	wait *titlePlan
+	// running is set while a title job is queued or running.
+	running bool
+	// jobs counts the title jobs started for the Thread, and kept is set when
+	// the last one that ended kept the title.
+	jobs int
+	kept bool
+	// fallback is set while title is the deterministic fallback, made from
+	// the first message or reply, which a model's title replaces.
+	fallback bool
+	// replies counts the turns that ended with a new reply since the last
+	// automatic title check, and lastReply is the last one counted
+	// (retitle.go).
+	replies   int
+	lastReply string
+}
+
 // titlerLocked returns the provider's Titler when it is available, or signed
 // out (custom models title then), and has the titles capability, else nil.
 func (m *Manager) titlerLocked(name string) agentapi.Titler {
@@ -179,7 +203,7 @@ func (m *Manager) titlePlanLocked(s *webSession, in turnInput, uploads []*upload
 	// A launch's prompt is the Thread's first message, also after the launch
 	// turned autopilot on with a command, whose submission is no message.
 	first := s.untitledFirstLocked() || in.launch && s.name == ""
-	if in.command != "" || text == "" && len(uploads) == 0 && len(in.files) == 0 || s.title != "" && !s.titleFallback || !first || m.titlerLocked(s.provider) == nil {
+	if in.command != "" || text == "" && len(uploads) == 0 && len(in.files) == 0 || s.title != "" && !s.titles.fallback || !first || m.titlerLocked(s.provider) == nil {
 		return nil
 	}
 	model := m.threadUtilityModelLocked(s)
@@ -187,7 +211,7 @@ func (m *Manager) titlePlanLocked(s *webSession, in turnInput, uploads []*upload
 		return nil
 	}
 	models := []titleCandidate{{model: model}}
-	plan := &titlePlan{text: in.text, renames: s.renames}
+	plan := &titlePlan{text: in.text, renames: s.titles.renames}
 	if text != "" {
 		plan.models = models
 		return plan
@@ -210,9 +234,9 @@ func (m *Manager) titlePlanLocked(s *webSession, in turnInput, uploads []*upload
 // the provider may have taken, other than a launch's autopilot command. The
 // caller holds mu.
 func (s *webSession) untitledFirstLocked() bool {
-	return s.name == "" && !s.truncated &&
-		!slices.ContainsFunc(s.items, func(it agentapi.Item) bool { return it.Kind == agentapi.ItemUser && it.AgentID == "" }) &&
-		!slices.ContainsFunc(s.submissions, func(sub Submission) bool {
+	return s.name == "" && !s.items.truncated &&
+		!slices.ContainsFunc(s.items.all, func(it agentapi.Item) bool { return it.Kind == agentapi.ItemUser && it.AgentID == "" }) &&
+		!slices.ContainsFunc(s.sends.submissions, func(sub Submission) bool {
 			return (sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain) && !strings.HasPrefix(sub.RequestID, launchRequestPrefix)
 		})
 }
@@ -223,7 +247,7 @@ func (s *webSession) untitledFirstLocked() bool {
 // upload's or file's name. A model's title replaces it when one comes. It
 // reports whether it set one. The caller holds mu.
 func (s *webSession) sendFallbackLocked(in turnInput, uploads []*upload) bool {
-	if s.name != "" || s.title != "" && (!s.titleFallback || !s.untitledFirstLocked()) {
+	if s.name != "" || s.title != "" && (!s.titles.fallback || !s.untitledFirstLocked()) {
 		return false
 	}
 	text := in.specKitTitle(s)
@@ -239,7 +263,7 @@ func (s *webSession) sendFallbackLocked(in turnInput, uploads []*upload) bool {
 	}
 	for _, name := range names {
 		if title := fallbackTitle(name); title != "" {
-			s.title, s.titleFallback = title, true
+			s.title, s.titles.fallback = title, true
 			return true
 		}
 	}
@@ -254,15 +278,15 @@ func (m *Manager) replyFallbackLocked(s *webSession) {
 		return
 	}
 	title := ""
-	for _, it := range s.items {
+	for _, it := range s.items.all {
 		if ownerMessage(it) {
 			own, _ := speckit.Split(it.Text)
 			title = fallbackTitle(own)
 			break
 		}
 	}
-	for i := len(s.items) - 1; title == "" && i >= 0; i-- {
-		if it := s.items[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+	for i := len(s.items.all) - 1; title == "" && i >= 0; i-- {
+		if it := s.items.all[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
 			for line := range strings.Lines(it.Text) {
 				if title = fallbackTitle(strings.TrimLeft(line, "#>*-` \t")); title != "" {
 					break
@@ -274,7 +298,7 @@ func (m *Manager) replyFallbackLocked(s *webSession) {
 	if title == "" {
 		return
 	}
-	s.title, s.titleFallback = title, true
+	s.title, s.titles.fallback = title, true
 }
 
 // fallbackTitle is text as a title until a model gives one: its words on
@@ -348,8 +372,8 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 		return
 	}
 	call := UtilityCall{Purpose: purposeTitle, Provider: s.provider, TaskID: s.id, ProjectID: s.projectID}
-	s.titling = true
-	s.titleJob++
+	s.titles.running = true
+	s.titles.jobs++
 	m.titles.Add(1)
 	go m.title(s, titler, plan.models, blobs, req, call, plan.renames, nil)
 }
@@ -359,14 +383,14 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 // such as a stale end the open conversation reports, leaves it waiting. A
 // name given meanwhile ends the wait. The caller holds mu.
 func (m *Manager) titleAfterReplyLocked(s *webSession) {
-	plan := s.titleWait
-	if s.name != "" || s.renames != plan.renames {
-		s.titleWait = nil
+	plan := s.titles.wait
+	if s.name != "" || s.titles.renames != plan.renames {
+		s.titles.wait = nil
 		return
 	}
-	for i := len(s.items) - 1; i >= 0; i-- {
-		if it := s.items[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
-			s.titleWait = nil
+	for i := len(s.items.all) - 1; i >= 0; i-- {
+		if it := s.items.all[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+			s.titles.wait = nil
 			m.startTitleLocked(s, plan, nil, it.Text)
 			return
 		}
@@ -395,8 +419,8 @@ func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 		return SessionSummary{}, pausedError(reason, limit)
 	}
 	// A rename made while the record is read ends the request.
-	renames := s.renames
-	items := s.items
+	renames := s.titles.renames
+	items := s.items.all
 	text, reply := titleTexts(items)
 	if reader, _ := m.providers[s.provider].(agentapi.HistoryReader); text == "" && reply == "" && reader != nil && s.convID != "" {
 		convID, workdir := s.convID, s.workdir
@@ -411,17 +435,17 @@ func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 		if s, model, err = m.titleableLocked(id); err != nil {
 			return SessionSummary{}, err
 		}
-		if s.renames != renames {
+		if s.titles.renames != renames {
 			return SessionSummary{}, newError(http.StatusConflict, "the thread was renamed while its record was read")
 		}
 		items = h.Items
 	}
 	before := m.summaryLocked(s)
 	m.startRetitleLocked(s, model, threadSummary(m.threadPartsLocked(s, items)), renames, true)
-	if !s.titling {
+	if !s.titles.running {
 		return SessionSummary{}, newError(http.StatusUnprocessableEntity, "the thread has no text to title it from")
 	}
-	s.retitleReplies = 0
+	s.titles.replies = 0
 	m.changedLocked(s, before)
 	return m.summaryLocked(s), nil
 }
@@ -436,7 +460,7 @@ func (m *Manager) titleableLocked(id string) (*webSession, string, error) {
 	if s.stage == StageArchived {
 		return nil, "", s.readOnlyLocked()
 	}
-	if s.titling || s.titleWait != nil {
+	if s.titles.running || s.titles.wait != nil {
 		return nil, "", newError(http.StatusConflict, "a title is already being made for this thread")
 	}
 	model := m.threadUtilityModelLocked(s)
@@ -477,11 +501,11 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 		return
 	}
 	before := m.summaryLocked(s)
-	s.titling = false
+	s.titles.running = false
 	switch {
 	case title == "":
 		log.Info("the thread keeps its title", "thread", s.id)
-	case s.renames != renames:
+	case s.titles.renames != renames:
 		log.Info("task renamed while its title was generated; the name stays", "thread", s.id)
 		title = ""
 	case stillOK != nil && !stillOK():
@@ -490,9 +514,9 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 	default:
 		// A first message is titled only without a name, and Rename counts
 		// in renames, so this clears only the name a regeneration replaces.
-		s.name, s.title, s.titleFallback = "", title, false
+		s.name, s.title, s.titles.fallback = "", title, false
 	}
-	s.titleKept = title == ""
+	s.titles.kept = title == ""
 	conv := s.conv
 	m.changedLocked(s, before)
 	m.mu.Unlock()

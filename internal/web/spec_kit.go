@@ -58,13 +58,13 @@ func (m *Manager) SpecFeature(id string) (SpecFeatureRead, error) {
 		m.mu.Unlock()
 		return SpecFeatureRead{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	dir, edits := s.workdir, maps.Clone(s.edits)
+	dir, edits := s.workdir, maps.Clone(s.files.edits)
 	if edits == nil {
 		edits = map[string]time.Time{}
 	}
-	for _, path := range s.nativePaths { // also what a shell command wrote
+	for _, path := range s.files.nativePaths { // also what a shell command wrote
 		if _, ok := edits[path]; !ok {
-			edits[path] = s.nativePathsAt
+			edits[path] = s.files.nativePathsAt
 		}
 	}
 	folder, tasks := speckit.Edited(dir, s.realWorkdir, edits)
@@ -130,9 +130,9 @@ func (m *Manager) startSpecKitLocked(s *webSession) {
 	before := m.summaryLocked(s)
 	ctx, cancel := context.WithTimeout(m.ctx, specKitTimeout)
 	run := &worktreeSetup{cancel: cancel, started: m.now(), by: s, specKit: true}
-	s.setup = run
+	s.folder.setup = run
 	m.changedLocked(s, before)
-	id, dir := s.queue[0].RequestID, s.workdir
+	id, dir := s.queue.prompts[0].RequestID, s.workdir
 	company := speckit.Company{Constitution: m.settings.SpecKitConstitution, Extensions: m.settings.SpecKitExtensions}
 	m.wg.Add(1)
 	go func() {
@@ -145,7 +145,7 @@ func (m *Manager) startSpecKitLocked(s *webSession) {
 		defer s.op.Unlock()
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.setup != run { // Stop took it, and holds the queue
+		if s.folder.setup != run { // Stop took it, and holds the queue
 			return
 		}
 		if conv := m.specKitEndedLocked(s, id, unwritten, skills, err); conv != nil {
@@ -153,7 +153,7 @@ func (m *Manager) startSpecKitLocked(s *webSession) {
 			m.closeConversation(conv)
 			m.mu.Lock()
 		}
-		if s.setup == run {
+		if s.folder.setup == run {
 			m.releaseSetupLocked(run, "")
 		}
 	}()
@@ -166,7 +166,7 @@ func (m *Manager) startSpecKitLocked(s *webSession) {
 func (m *Manager) specKitEndedLocked(s *webSession, id string, unwritten bool, skills []string, err error) agentapi.Conversation {
 	before := m.summaryLocked(s)
 	defer func() { m.changedLocked(s, before) }()
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == id })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == id })
 	if i < 0 || m.ctx.Err() != nil {
 		return nil // removed meanwhile, or the next start does it
 	}
@@ -185,29 +185,29 @@ func (m *Manager) specKitEndedLocked(s *webSession, id string, unwritten bool, s
 		m.pauseQueueLocked(s)
 		return nil
 	}
-	q := s.queue[i]
+	q := s.queue.prompts[i]
 	q.Text, q.SpecKit = speckit.Message(q.Text, q.SpecKit), ""
-	if q.autopilot = s.conv != nil && s.autopilotGen == s.gen; s.execution != nil && s.execution.Known {
-		q.autopilot = s.conv != nil && s.execution.Mode == "autopilot" // changed since
+	if q.autopilot = s.conv != nil && s.execution.autopilotGen == s.gen; s.execution.state != nil && s.execution.state.Known {
+		q.autopilot = s.conv != nil && s.execution.state.Mode == "autopilot" // changed since
 	}
 	next := []QueuedPrompt{q}
 	if first, err := newUUID(); unwritten && !m.constitutionWaitsLocked(s.workdir) && err == nil {
 		next = []QueuedPrompt{{RequestID: first, Text: speckit.Constitution, QueuedAt: m.now(), Settings: q.Settings, stopMark: q.stopMark, autopilot: q.autopilot}, q}
 	}
-	s.queue, s.queueChanged = slices.Replace(s.queue, i, i+1, next...), true
-	if s.skillChoice != nil {
-		all := append(slices.Clone(*s.skillChoice), skills...)
+	s.queue.prompts, s.queue.changed = slices.Replace(s.queue.prompts, i, i+1, next...), true
+	if s.skills.choice != nil {
+		all := append(slices.Clone(*s.skills.choice), skills...)
 		slices.Sort(all)
 		all = slices.Compact(all)
-		s.skillChoice = &all
+		s.skills.choice = &all
 	}
 	if s.conv == nil {
 		return nil
 	}
 	first := s.untitledFirstLocked()
 	conv := m.disconnectLocked(s, "Spec Kit is prepared")
-	if s.queuePaused = false; first {
-		s.truncated = false // the closed one had no message, so the next is the first
+	if s.queue.paused = false; first {
+		s.items.truncated = false // the closed one had no message, so the next is the first
 	}
 	return conv
 }
@@ -217,8 +217,8 @@ func (m *Manager) specKitEndedLocked(s *webSession, id string, unwritten bool, s
 func (m *Manager) constitutionWaitsLocked(dir string) bool {
 	is := func(q QueuedPrompt) bool { return q.Text == speckit.Constitution }
 	for _, s := range m.sessions {
-		if s.workdir == dir && !s.removed && (slices.ContainsFunc(s.queue, is) || s.queueSending != nil && is(*s.queueSending) ||
-			s.promptArm == "constitution" || s.activeTiming >= 0 && s.turnTimings[s.activeTiming].UAMPrompt == "constitution") {
+		if s.workdir == dir && !s.removed && (slices.ContainsFunc(s.queue.prompts, is) || s.queue.sending != nil && is(*s.queue.sending) ||
+			s.nextTurn.prompt == "constitution" || s.turn.activeTiming >= 0 && s.turn.timings[s.turn.activeTiming].UAMPrompt == "constitution") {
 			return true
 		}
 	}
@@ -228,8 +228,8 @@ func (m *Manager) constitutionWaitsLocked(dir string) bool {
 // specKitTitle is what titles a Thread whose turn in starts: the owner's own
 // words, also while the constitution goes before them.
 func (in turnInput) specKitTitle(s *webSession) string {
-	if in.text == speckit.Constitution && len(s.queue) > 0 {
-		in.text = s.queue[0].Text
+	if in.text == speckit.Constitution && len(s.queue.prompts) > 0 {
+		in.text = s.queue.prompts[0].Text
 	}
 	own, _ := speckit.Split(in.text)
 	return own

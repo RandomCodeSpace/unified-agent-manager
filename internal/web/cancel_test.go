@@ -18,7 +18,7 @@ func TestLimitStopLeavesSpawnedThreadsRunning(t *testing.T) {
 			root, parent := busySession(t, m, prov)
 			child, worker := busySession(t, m, prov)
 			m.mu.Lock()
-			m.sessions[child.ID].spawnedBy = root.ID
+			m.sessions[child.ID].origin.spawnedBy = root.ID
 			m.mu.Unlock()
 			if _, err := m.cancelBecause(root.ID, cause, "limit reached"); err != nil {
 				t.Fatal(err)
@@ -65,8 +65,8 @@ func TestStopAcceptsAlreadyEndedWork(t *testing.T) {
 		conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
 		conv.SetCancelSubagentHook(func(context.Context, string) error {
 			m.mu.Lock()
-			delete(m.sessions[root.ID].subIdx, "worker")
-			m.sessions[root.ID].subagents = nil
+			delete(m.sessions[root.ID].subagents.index, "worker")
+			m.sessions[root.ID].subagents.all = nil
 			m.mu.Unlock()
 			return errors.New("already gone")
 		})
@@ -139,7 +139,7 @@ func TestOwnerStopJoinsConcurrentChildren(t *testing.T) {
 	for range 2 {
 		child, conv := busySession(t, m, prov)
 		m.mu.Lock()
-		m.sessions[child.ID].spawnedBy = root.ID
+		m.sessions[child.ID].origin.spawnedBy = root.ID
 		m.mu.Unlock()
 		conv.SetCancelHook(func(context.Context) error {
 			if parent.Cancels() != 1 {
@@ -181,7 +181,7 @@ func TestOwnerStopPreservesReopeningCreatorState(t *testing.T) {
 	m.mu.Lock()
 	s := m.sessions[root.ID]
 	s.opening = make(chan struct{})
-	m.sessions[child.ID].spawnedBy = root.ID
+	m.sessions[child.ID].origin.spawnedBy = root.ID
 	base := s.base
 	m.mu.Unlock()
 	_, err := m.Cancel(root.ID)
@@ -225,7 +225,7 @@ func TestOwnerStopSurvivesAPanickingChild(t *testing.T) {
 	for i := range 2 {
 		child, conv := busySession(t, m, prov)
 		m.mu.Lock()
-		m.sessions[child.ID].spawnedBy = root.ID
+		m.sessions[child.ID].origin.spawnedBy = root.ID
 		m.mu.Unlock()
 		if i == 0 {
 			conv.SetCancelHook(func(context.Context) error { panic("child cancel") })

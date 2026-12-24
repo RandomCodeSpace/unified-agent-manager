@@ -228,7 +228,7 @@ func TestBranchLinkOfARemovedWorktreeReadsTheProjectRepository(t *testing.T) {
 	run("update-ref", "refs/remotes/origin/feat/a", "HEAD")
 	ts.m.mu.Lock()
 	s := ts.m.sessions[sum.ID]
-	s.workdir, s.branch = filepath.Join(t.TempDir(), "removed-worktree"), "feat/a"
+	s.workdir, s.folder.branch = filepath.Join(t.TempDir(), "removed-worktree"), "feat/a"
 	ts.m.mu.Unlock()
 	ts.m.checkBranchLink(t.Context(), sum.ID)
 	got, err := ts.m.Summary(sum.ID)

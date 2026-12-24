@@ -82,13 +82,13 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 		switch {
 		case !s.allowAllOwnerAgent(call.AgentID):
 			err = errors.New("only the main agent of an owner-started Allow all thread can request an exception. Report the need to the parent if there is one")
-		case s.declinedApprovals[a.key()]:
+		case s.asks.declined[a.key()]:
 			err = errors.New("the owner already declined this action. Do not retry or delegate it")
-		case s.approval != nil:
+		case s.asks.approval != nil:
 			err = errors.New("a decision is already pending or an approved command is waiting to run. Continue independent work")
 		default:
-			a.dir, a.leftYolo, a.stop, a.gen, a.budget = s.workdir, s.leftYolo, s.stopSeq, s.gen, s.budget
-			s.approval = a
+			a.dir, a.leftYolo, a.stop, a.gen, a.budget = s.workdir, s.modeChange.leftYolo, s.stop.seq, s.gen, s.budget.limit
+			s.asks.approval = a
 			err = m.checkApprovalLocked(ctx, s, a)
 		}
 	}
@@ -96,8 +96,8 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 	defer func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s != nil && s.approval == a && !a.ready {
-			s.approval = nil
+		if s != nil && s.asks.approval == a && !a.ready {
+			s.asks.approval = nil
 		}
 	}()
 	if err != nil {
@@ -135,21 +135,21 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 		return "", err
 	}
 	if answer.Reject || len(answer.Answers) != 1 || !slices.Equal(answer.Answers[0], []string{allow}) {
-		if s.declinedApprovals == nil {
-			s.declinedApprovals = map[string]bool{}
+		if s.asks.declined == nil {
+			s.asks.declined = map[string]bool{}
 		}
-		s.declinedApprovals[a.key()] = true
+		s.asks.declined[a.key()] = true
 		return "", errors.New("the owner declined. Do not retry, delegate or work around this decision")
 	}
 	if a.Action == "increase_budget" {
-		s.approval = nil
+		s.asks.approval = nil
 		before := m.summaryLocked(s)
 		if a.Credits > 0 {
-			s.budget.Credits = a.Credits
+			s.budget.limit.Credits = a.Credits
 		} else {
-			s.budget.QuotaPercent = a.QuotaPercent
+			s.budget.limit.QuotaPercent = a.QuotaPercent
 		}
-		s.budgetWarned = false
+		s.budget.warned = false
 		m.count("budget_set")
 		m.checkBudgetLocked(s)
 		m.changedLocked(s, before)
@@ -161,8 +161,8 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 
 // Withdraw the question through askIf and invalidate any unused command.
 func (s *webSession) withdrawApprovalLocked() {
-	if a := s.approval; a != nil {
-		s.approval = nil
+	if a := s.asks.approval; a != nil {
+		s.asks.approval = nil
 		a.cancel()
 	}
 }
@@ -174,12 +174,12 @@ func (a *ownerApproval) key() string {
 // The caller holds mu. Stop, leaving Allow all (even briefly), a new
 // conversation or turn, and reaching a limit all invalidate an approval.
 func (m *Manager) checkApprovalLocked(ctx context.Context, s *webSession, a *ownerApproval) error {
-	if ctx.Err() != nil || m.closed || m.sessions[s.id] != s || s.approval != a ||
-		s.stage != StageActive || s.removed || s.base == StateClosed || s.ownerStop != 0 ||
-		s.stopSeq != a.stop || s.gen != a.gen || s.workdir != a.dir ||
-		s.leftYolo != a.leftYolo || !s.allowAllOwnerAgent("") ||
-		s.wrap != nil || s.budget.Reached || s.budgetStopping || m.budgetOverLocked(s) != "" ||
-		a.Action == "increase_budget" && s.budget != a.budget {
+	if ctx.Err() != nil || m.closed || m.sessions[s.id] != s || s.asks.approval != a ||
+		s.stage != StageActive || s.removed || s.base == StateClosed || s.stop.ownerSeq != 0 ||
+		s.stop.seq != a.stop || s.gen != a.gen || s.workdir != a.dir ||
+		s.modeChange.leftYolo != a.leftYolo || !s.allowAllOwnerAgent("") ||
+		s.budget.wrap != nil || s.budget.limit.Reached || s.budget.stopping || m.budgetOverLocked(s) != "" ||
+		a.Action == "increase_budget" && s.budget.limit != a.budget {
 		return errApprovalChanged
 	}
 	return nil

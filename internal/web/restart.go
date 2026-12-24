@@ -427,12 +427,12 @@ func busyThreadStateLocked(s *webSession) string {
 	if st := s.state(); busy(st) {
 		return st
 	}
-	if s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.asking || s.queueSending != nil ||
-		(s.backgroundTasks != nil && s.conv != nil && !s.backgroundTasks.Known) ||
-		(s.conv != nil && s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active") {
+	if s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.asking || s.queue.sending != nil ||
+		(s.subagents.backgroundTasks != nil && s.conv != nil && !s.subagents.backgroundTasks.Known) ||
+		(s.conv != nil && s.execution.state != nil && s.execution.state.Objective != nil && s.execution.state.Objective.Status == "active") {
 		return StateWorking
 	}
-	if slices.ContainsFunc(s.interactions, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) {
+	if slices.ContainsFunc(s.asks.all, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) {
 		return StateAwaitingPermission
 	}
 	return "queued"

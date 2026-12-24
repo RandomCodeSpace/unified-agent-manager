@@ -81,6 +81,18 @@ var memorySchema = map[string]any{
 	"additionalProperties": false,
 }
 
+// threadMemory is the notes of a Thread that uam pins again after a
+// compaction.
+type threadMemory struct {
+	notes []store.WebMemoryNote
+	// through is the newest item the last note job read, run the job in
+	// flight (closed when it ends) and pin what the main agent's next tool
+	// call carries.
+	through time.Time
+	run     chan struct{}
+	pin     string
+}
+
 // memoryItem is a conversation item a note job reads, numbered from 1.
 type memoryItem struct {
 	Item int    `json:"item"`
@@ -128,10 +140,10 @@ func memoryItems(items []agentapi.Item, since time.Time) (out []memoryItem, thro
 // kickMemoryNotesLocked starts a note job on the conversation since the
 // last one, unless one runs or no Utility model is set. The caller holds mu.
 func (m *Manager) kickMemoryNotesLocked(s *webSession) {
-	if s.memoryRun != nil || m.closed {
+	if s.memory.run != nil || m.closed {
 		return
 	}
-	items, through := memoryItems(s.agentItems(""), s.memoryThrough)
+	items, through := memoryItems(s.agentItems(""), s.memory.through)
 	if len(items) == 0 {
 		return
 	}
@@ -140,7 +152,7 @@ func (m *Manager) kickMemoryNotesLocked(s *webSession) {
 		return // Without a Utility model the pin holds uam's own records alone.
 	}
 	run := make(chan struct{})
-	s.memoryRun = run
+	s.memory.run = run
 	call := UtilityCall{Purpose: memoryPurpose, Provider: model.Provider, Model: model.Model, TaskID: s.id, ProjectID: s.projectID}
 	go func() {
 		defer m.titles.Done()
@@ -150,12 +162,12 @@ func (m *Manager) kickMemoryNotesLocked(s *webSession) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			close(run)
-			if s.memoryRun == run {
-				s.memoryRun = nil
+			if s.memory.run == run {
+				s.memory.run = nil
 			}
 			if ok && !s.removed && m.sessions[s.id] == s {
-				s.memoryThrough = through
-				s.memoryNotes = mergeMemoryNotes(s.memoryNotes, notes)
+				s.memory.through = through
+				s.memory.notes = mergeMemoryNotes(s.memory.notes, notes)
 				m.persistLocked(s)
 			}
 		}()
@@ -281,8 +293,8 @@ func loadMemoryNotes(stored []store.WebMemoryNote) []store.WebMemoryNote {
 // for the main agent's next tool call: once a note job in flight ended, the
 // notes summary does not carry and uam's own records. The caller holds mu.
 func (m *Manager) kickMemoryPinLocked(s *webSession, summary string) {
-	in := handoffNotes{workdir: s.workdir, edits: maps.Clone(s.edits), turnStart: s.turnStart, started: s.createdAt, intent: s.turnIntent, todos: s.turnActivity.Todos}
-	run := s.memoryRun
+	in := handoffNotes{workdir: s.workdir, edits: maps.Clone(s.files.edits), turnStart: s.turn.start, started: s.createdAt, intent: s.turn.intent, todos: s.turn.activity.Todos}
+	run := s.memory.run
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -303,14 +315,14 @@ func (m *Manager) kickMemoryPinLocked(s *webSession, summary string) {
 		if s.removed || m.sessions[s.id] != s {
 			return
 		}
-		s.memoryPin = memoryPin(s.id, droppedNotes(s.memoryNotes, summary), strings.TrimSpace(facts))
+		s.memory.pin = memoryPin(s.id, droppedNotes(s.memory.notes, summary), strings.TrimSpace(facts))
 	}()
 }
 
 // takeMemoryPinLocked returns the pin and clears it. The caller holds mu.
 func (m *Manager) takeMemoryPinLocked(s *webSession) string {
-	pin := s.memoryPin
-	s.memoryPin = ""
+	pin := s.memory.pin
+	s.memory.pin = ""
 	return pin
 }
 

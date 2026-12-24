@@ -180,8 +180,8 @@ func (s *Server) handleCheckCommands(w http.ResponseWriter, _ *http.Request) {
 // active and idle after a completed turn, with nothing of the owner's
 // waiting, no Stop holding it and no budget reached. The caller holds mu.
 func (m *Manager) checkGateOpenLocked(s *webSession) bool {
-	return m.settings.CheckGate && s.mode == store.ModeYolo && !s.modeUnknown && !m.closed && !s.removed && s.stage == StageActive && s.state() == StateCompleted &&
-		s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil && len(s.queue) == 0
+	return m.settings.CheckGate && s.mode == store.ModeYolo && !s.modeChange.unknown && !m.closed && !s.removed && s.stage == StageActive && s.state() == StateCompleted &&
+		s.stop.ownerSeq == 0 && !s.budget.limit.Reached && s.budget.wrap == nil && len(s.queue.prompts) == 0
 }
 
 // startCheckGateLocked runs the check gate after s's turn that completed at
@@ -190,13 +190,13 @@ func (m *Manager) checkGateOpenLocked(s *webSession) bool {
 func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 	f, ok := s.turnFacts()
 	p := m.projects[s.projectID]
-	if !ok || len(f.edits) == 0 || p == nil || s.gate != nil || !m.checkGateOpenLocked(s) {
+	if !ok || len(f.edits) == 0 || p == nil || s.loops.gate != nil || !m.checkGateOpenLocked(s) {
 		return
 	}
 	override, dir := p.CheckCommand, s.workdir
 	ctx, cancel := context.WithTimeout(m.ctx, checkGateTimeout)
 	run := &checkGateRun{cancel: cancel}
-	s.gate = run
+	s.loops.gate = run
 	m.count("check_gate_runs")
 	m.wg.Add(1)
 	go func() {
@@ -214,10 +214,10 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.awaitQueueLocked(s) // a message the owner removes can be back
-		if s.gate != run {
+		if s.loops.gate != run {
 			return // a new turn or the Thread's end took it
 		}
-		s.gate = nil
+		s.loops.gate = nil
 		if command != "" && !res.cancelled && m.checkGateOpenLocked(s) {
 			m.checkGateEndLocked(s, command, res, ended)
 		}
@@ -229,12 +229,12 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 // Thread ends. anew starts the gate's rounds again: the owner's message does,
 // and the Thread's end. The caller holds mu.
 func (m *Manager) endCheckGateLocked(s *webSession, anew bool) {
-	if s.gate != nil {
-		s.gate.cancel()
-		s.gate = nil
+	if s.loops.gate != nil {
+		s.loops.gate.cancel()
+		s.loops.gate = nil
 	}
 	if anew {
-		s.gateRounds = 0
+		s.loops.gateRounds = 0
 	}
 }
 
@@ -254,13 +254,13 @@ func (m *Manager) checkGateEndLocked(s *webSession, command string, res checkRes
 	} else {
 		tail := checkGateTail(res.output)
 		failure := checkGateFailure(res)
-		if s.gateRounds < checkGateRounds {
-			s.gateRounds++
-			note += fmt.Sprintf("%s · sent the failures back (%d of %d)", failure, s.gateRounds, checkGateRounds)
-			s.queue = append(s.queue, QueuedPrompt{RequestID: gateRequestPrefix + id, Text: checkGatePrompt(command, res, tail, s.gateRounds), QueuedAt: m.now(),
+		if s.loops.gateRounds < checkGateRounds {
+			s.loops.gateRounds++
+			note += fmt.Sprintf("%s · sent the failures back (%d of %d)", failure, s.loops.gateRounds, checkGateRounds)
+			s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: gateRequestPrefix + id, Text: checkGatePrompt(command, res, tail, s.loops.gateRounds), QueuedAt: m.now(),
 				Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
-			m.logThread(s.id, "message queued", "request", gateRequestPrefix+id, "by", "gate", "round", s.gateRounds)
-			s.queueChanged = true
+			m.logThread(s.id, "message queued", "request", gateRequestPrefix+id, "by", "gate", "round", s.loops.gateRounds)
+			s.queue.changed = true
 			m.count("check_gate_prompts")
 		} else {
 			note += fmt.Sprintf("%s · not sent back: its %d rounds were used", failure, checkGateRounds)

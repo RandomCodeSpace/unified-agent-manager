@@ -241,7 +241,10 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, repo)})
 	noErr(t, err)
 	writeRepoFile(t, repo, "README.md", "edited\n")
-	setSession(m, sum.ID, func(s *webSession) { s.edits = map[string]time.Time{"README.md": time.Now()}; s.editsKnown = true })
+	setSession(m, sum.ID, func(s *webSession) {
+		s.files.edits = map[string]time.Time{"README.md": time.Now()}
+		s.files.editsKnown = true
+	})
 	writeRepoFile(t, repo, "regions.json", "{}\n") // sed -i, say
 	writeRepoFile(t, repo, "other.txt", "not mine\n")
 	prov.Last().SetDiff([]agentapi.FileDiff{
@@ -315,7 +318,7 @@ func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
 	waitUntil(t, "the turn-end session read", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return slices.Equal(m.sessions[sum.ID].nativePaths, []string{"shell.txt"})
+		return slices.Equal(m.sessions[sum.ID].files.nativePaths, []string{"shell.txt"})
 	})
 	idle, err := m.Create(CreateRequest{Provider: "native", ProjectID: sum.ProjectID}) // never prompted
 	noErr(t, err)

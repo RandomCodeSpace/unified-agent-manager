@@ -88,8 +88,8 @@ func (m *Manager) findRemotes() {
 	var found []left
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if p := m.projects[s.projectID]; p != nil && !s.removed && s.place != nil && s.place.BranchRemoved && !s.place.Existing {
-			found = append(found, left{p.Dir, s.place.Branch})
+		if p := m.projects[s.projectID]; p != nil && !s.removed && s.folder.place != nil && s.folder.place.BranchRemoved && !s.folder.place.Existing {
+			found = append(found, left{p.Dir, s.folder.place.Branch})
 		}
 	}
 	m.mu.Unlock()

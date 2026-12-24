@@ -69,12 +69,12 @@ func keySkills(key string) *[]string {
 // its Project's, else nil for every skill. Later Project changes leave the
 // Thread as it is.
 func (m *Manager) pinSkillsLocked(s *webSession, projectID string) {
-	if s.skillChoice != nil {
+	if s.skills.choice != nil {
 		return
 	}
 	if p := m.projects[projectID]; p != nil && p.Skills != nil {
 		list := slices.Clone(*p.Skills)
-		s.skillChoice = &list
+		s.skills.choice = &list
 	}
 }
 

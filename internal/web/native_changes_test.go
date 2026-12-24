@@ -217,7 +217,7 @@ func TestNativeChangesInFlightPathsDoNotSurviveNewTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
-	paths := m.sessions[sum.ID].nativePaths
+	paths := m.sessions[sum.ID].files.nativePaths
 	m.mu.Unlock()
 	if paths != nil {
 		t.Fatalf("older in-flight read recorded invalidated native paths: %v", paths)

@@ -243,7 +243,7 @@ func TestTerminalLinkedTaskChecksForAnotherHolder(t *testing.T) {
 	m, prov, _, _ := importManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
-	m.sessions[sum.ID].terminalID = "linked"
+	m.sessions[sum.ID].origin.terminalID = "linked"
 	m.mu.Unlock()
 	prov.SetInUse([]string{sum.ConversationID}, nil)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); !errors.Is(err, errHeldElsewhere) || len(conv.Sends()) != 0 {
@@ -485,7 +485,7 @@ func TestImportedTaskPreservesLegacyTerminalRecord(t *testing.T) {
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
 	noErr(t, err)
-	if got := m.sessions[sum.ID].terminalID; got != termID {
+	if got := m.sessions[sum.ID].origin.terminalID; got != termID {
 		t.Fatalf("legacy terminal link = %q, want %q", got, termID)
 	}
 
@@ -496,7 +496,7 @@ func TestImportedTaskPreservesLegacyTerminalRecord(t *testing.T) {
 	m2 := NewManager(st, []agentapi.Provider{prov2})
 	noErr(t, m2.Start(context.Background()))
 	t.Cleanup(func() { _ = m2.Shutdown(context.Background()) })
-	if got := m2.sessions[sum.ID].terminalID; got != termID {
+	if got := m2.sessions[sum.ID].origin.terminalID; got != termID {
 		t.Fatalf("legacy terminal link after restart = %q, want %q", got, termID)
 	}
 	prov2.SetInUse([]string{prevA}, nil)
@@ -595,8 +595,8 @@ func TestConcurrentImportsRespectAggregateHistoryBudget(t *testing.T) {
 	defer m.mu.Unlock()
 	total := 0
 	for _, s := range m.sessions {
-		if s.historyRead {
-			total += s.historyBytes
+		if s.history.recordOnly {
+			total += s.history.bytes
 		}
 	}
 	if total > maxCachedHistoryBytes {

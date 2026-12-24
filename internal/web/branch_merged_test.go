@@ -201,7 +201,7 @@ func TestReopenAfterAMergeIntoAnotherBranch(t *testing.T) {
 			t.Fatalf("started again at %s, want release at %s", got, want)
 		}
 		h.m.mu.Lock()
-		place := *h.m.sessions[h.id].place
+		place := *h.m.sessions[h.id].folder.place
 		h.m.mu.Unlock()
 		if place.BranchRemoved || place.MergedInto != "" {
 			t.Fatalf("place = %+v", place)

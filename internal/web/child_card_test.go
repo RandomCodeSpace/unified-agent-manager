@@ -55,7 +55,7 @@ func TestChildReopenRefusedIsNoTurnEnd(t *testing.T) {
 		t.Fatalf("after a refused reopen: %s", k)
 	}
 	m.mu.Lock()
-	notes, queued := len(m.sessions[caller.ID].childNotes), len(m.sessions[caller.ID].queue)
+	notes, queued := len(m.sessions[caller.ID].family.childNotes), len(m.sessions[caller.ID].queue.prompts)
 	m.mu.Unlock()
 	if notes != 0 || queued != 0 || len(conv.Sends()) != 1 {
 		t.Fatalf("a refused reopen left %d notes, %d queued, sends %q", notes, queued, conv.Sends())
@@ -130,7 +130,7 @@ func TestForkKeepsWakeTurnsMarked(t *testing.T) {
 	woke := []store.TurnWoke{{Thread: "child", Name: "Helper", End: "finished"}}
 	m.mu.Lock()
 	s := m.sessions[source.ID]
-	s.turnTimings = append(s.turnTimings,
+	s.turn.timings = append(s.turn.timings,
 		TurnTiming{ID: "t-wake", UserItemID: "u-wake", StartedAt: time.Unix(100, 0).UTC(), State: StateCompleted, Woke: woke},
 		TurnTiming{ID: "t-later", UserItemID: "u-later", StartedAt: time.Unix(200, 0).UTC(), State: StateCompleted, Woke: woke})
 	m.mu.Unlock()
@@ -182,7 +182,7 @@ func TestWakeTurnNamesEveryDeliveredChild(t *testing.T) {
 		waitUntil(t, "the second end note", func() bool {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			return len(m.sessions[caller.ID].childNotes) == 2
+			return len(m.sessions[caller.ID].family.childNotes) == 2
 		})
 		return nil
 	})
@@ -303,7 +303,7 @@ func TestChildCardEndTakesALaterFileCount(t *testing.T) {
 	// After a restart the cache is empty while the card has a count: an
 	// empty recount still clears it.
 	m.mu.Lock()
-	m.sessions[sum.ID].diff = nil
+	m.sessions[sum.ID].files.diff = nil
 	m.setDiffLocked(m.sessions[sum.ID], nil, 0)
 	m.mu.Unlock()
 	if got := files(); got != 0 {
@@ -359,15 +359,15 @@ func TestOlderChildNotesLoadWithinTheBounds(t *testing.T) {
 // A form's chosen action reaches the creator with the fields it went with.
 func TestChildFormAnswerKeepsItsAction(t *testing.T) {
 	t.Parallel()
-	parent := &webSession{id: "parent", ownerStop: 1}
-	child := &webSession{id: "c", name: "c", spawnedBy: parent.id}
+	parent := &webSession{id: "parent", stop: threadStop{ownerSeq: 1}}
+	child := &webSession{id: "c", name: "c", origin: threadOrigin{spawnedBy: parent.id}}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
 	for i, action := range []string{"deploy", "hold"} {
 		ix := &interaction{Interaction: agentapi.Interaction{ID: fmt.Sprintf("f%d", i), Kind: agentapi.InteractionQuestion, State: agentapi.InteractionAnswered,
 			Questions: []agentapi.Question{{Text: "Environment"}}, Options: []agentapi.Option{{ID: "deploy", Label: "Deploy"}, {ID: "hold", Label: "Hold"}}}}
 		m.childAnswerLocked(child, ix, agentapi.Answer{Decision: action, Answers: [][]string{{"staging"}}})
 	}
-	if n := parent.childNotes; len(n) != 1 || !strings.Contains(n[0].Text, `"Environment" → Deploy: staging`) || !strings.Contains(n[0].Text, `"Environment" → Hold: staging`) {
+	if n := parent.family.childNotes; len(n) != 1 || !strings.Contains(n[0].Text, `"Environment" → Deploy: staging`) || !strings.Contains(n[0].Text, `"Environment" → Hold: staging`) {
 		t.Fatalf("notes %+v", n)
 	}
 }
@@ -376,16 +376,16 @@ func TestChildFormAnswerKeepsItsAction(t *testing.T) {
 // creator's card when the open returns.
 func TestChildTurnDuringOpenEnds(t *testing.T) {
 	t.Parallel()
-	parent := &webSession{id: "parent", ownerStop: 1}
-	child := &webSession{id: "c", name: "c", spawnedBy: parent.id, activeTiming: -1}
+	parent := &webSession{id: "parent", stop: threadStop{ownerSeq: 1}}
+	child := &webSession{id: "c", name: "c", origin: threadOrigin{spawnedBy: parent.id}, turn: threadTurn{activeTiming: -1}}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
 	m.childEventLocked(child, store.WebChildEvent{Kind: "started"}, nil)
 	starting := SessionSummary{State: StateStarting}
 	m.observeTurnTimingLocked(child, agentapi.TurnWorking)
 	m.childEndLocked(child, starting, starting)
 	m.childEndLocked(child, starting, SessionSummary{State: StateCompleted})
-	if e := parent.childThreads[0].Events; len(e) != 2 || e[1].Kind != "end" || e[1].End != StateCompleted || len(parent.childNotes) != 1 {
-		t.Fatalf("events %+v, notes %+v", e, parent.childNotes)
+	if e := parent.family.childThreads[0].Events; len(e) != 2 || e[1].Kind != "end" || e[1].End != StateCompleted || len(parent.family.childNotes) != 1 {
+		t.Fatalf("events %+v, notes %+v", e, parent.family.childNotes)
 	}
 }
 
@@ -393,10 +393,10 @@ func TestChildTurnDuringOpenEnds(t *testing.T) {
 // left the active stage undelivered.
 func TestChildAnswersOutlastOtherEnds(t *testing.T) {
 	t.Parallel()
-	parent := &webSession{id: "parent", ownerStop: 1}
+	parent := &webSession{id: "parent", stop: threadStop{ownerSeq: 1}}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
 	child := func(id string) *webSession {
-		c := &webSession{id: id, name: id, spawnedBy: parent.id, wakeCreator: true}
+		c := &webSession{id: id, name: id, origin: threadOrigin{spawnedBy: parent.id}, family: threadFamily{wakeCreator: true}}
 		m.sessions[id] = c
 		return c
 	}
@@ -405,7 +405,7 @@ func TestChildAnswersOutlastOtherEnds(t *testing.T) {
 	}
 	ix := &interaction{Interaction: agentapi.Interaction{ID: "q", Kind: agentapi.InteractionQuestion, State: agentapi.InteractionAnswered, Questions: []agentapi.Question{{Text: "Port?"}}}}
 	m.childAnswerLocked(child("x"), ix, agentapi.Answer{Answers: [][]string{{"8080"}}})
-	if n := parent.childNotes; len(n) != maxChildNotes || !slices.ContainsFunc(n, func(o store.WebChildNote) bool { return o.Key == "x/answers" && strings.Contains(o.Text, "8080") }) {
+	if n := parent.family.childNotes; len(n) != maxChildNotes || !slices.ContainsFunc(n, func(o store.WebChildNote) bool { return o.Key == "x/answers" && strings.Contains(o.Text, "8080") }) {
 		t.Fatalf("notes %+v", n)
 	}
 }
@@ -414,26 +414,26 @@ func TestChildAnswersOutlastOtherEnds(t *testing.T) {
 // after an answer, an expiry or a delivery of a newer one.
 func TestChildWaitingNoteFollowsTheOpenQuestions(t *testing.T) {
 	t.Parallel()
-	parent := &webSession{id: "parent", ownerStop: 1}
+	parent := &webSession{id: "parent", stop: threadStop{ownerSeq: 1}}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
 	waiting := func(id string) string {
-		i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return o.Key == id+"/ask" })
+		i := slices.IndexFunc(parent.family.childNotes, func(o store.WebChildNote) bool { return o.Key == id+"/ask" })
 		if i < 0 {
 			return ""
 		}
-		return parent.childNotes[i].Text
+		return parent.family.childNotes[i].Text
 	}
 	for _, id := range []string{"answered", "expired"} {
-		c := &webSession{id: id, name: id, spawnedBy: parent.id}
+		c := &webSession{id: id, name: id, origin: threadOrigin{spawnedBy: parent.id}}
 		m.sessions[id] = c
 		var asked []*interaction
 		for _, q := range []string{"Older?", "Newer?"} {
 			ix := &interaction{Interaction: agentapi.Interaction{ID: q, Kind: agentapi.InteractionQuestion, State: agentapi.InteractionPending, Questions: []agentapi.Question{{Text: q}}}}
-			c.interactions = append(c.interactions, ix)
+			c.asks.all = append(c.asks.all, ix)
 			m.childAskLocked(c, ix)
 			asked = append(asked, ix)
 		}
-		parent.childNotes = nil // delivered
+		parent.family.childNotes = nil // delivered
 		if id == "answered" {
 			asked[1].State = agentapi.InteractionAnswered
 			m.childAnswerLocked(c, asked[1], agentapi.Answer{Answers: [][]string{{"yes"}}})
@@ -481,13 +481,13 @@ func TestChildEndNoteKeepsTheAnswersLeftOut(t *testing.T) {
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
 	end := store.WebChildNote{Key: "a/end", Thread: "a", End: StateCompleted, Text: "uam thread: a ended its turn: completed."}
 	leftOut(&end, 2)
-	parent.childNotes = []store.WebChildNote{end}
+	parent.family.childNotes = []store.WebChildNote{end}
 	m.addChildNoteLocked(parent, store.WebChildNote{Key: "a/end", Thread: "a", End: StageSettled, Text: "uam thread: a was settled."})
-	if n := parent.childNotes; len(n) != 1 || n[0].Text != "uam thread: a was settled. The owner's answers to 2 of its questions were left out." || n[0].Dropped != 2 {
+	if n := parent.family.childNotes; len(n) != 1 || n[0].Text != "uam thread: a was settled. The owner's answers to 2 of its questions were left out." || n[0].Dropped != 2 {
 		t.Fatalf("notes %+v", n)
 	}
-	leftOut(&parent.childNotes[0], 1)
-	if n := parent.childNotes[0]; n.Text != "uam thread: a was settled. The owner's answers to 3 of its questions were left out." {
+	leftOut(&parent.family.childNotes[0], 1)
+	if n := parent.family.childNotes[0]; n.Text != "uam thread: a was settled. The owner's answers to 3 of its questions were left out." {
 		t.Fatalf("note %q", n.Text)
 	}
 }
@@ -525,7 +525,7 @@ func TestChildFailedRetryWaitsAgain(t *testing.T) {
 	waitUntil(t, "the waiting note", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return slices.ContainsFunc(m.sessions[caller.ID].childNotes, func(n store.WebChildNote) bool { return n.Key == sum.ID+"/ask" })
+		return slices.ContainsFunc(m.sessions[caller.ID].family.childNotes, func(n store.WebChildNote) bool { return n.Key == sum.ID+"/ask" })
 	})
 }
 
@@ -534,9 +534,9 @@ func TestForkOfAForkKeepsWakesBeforeItsPoint(t *testing.T) {
 	t.Parallel()
 	woke := []store.TurnWoke{{Thread: "t", End: "finished"}}
 	s := &webSession{
-		fork:        &store.ForkLineage{Wakes: []store.ForkWake{{UserItemID: "wake-early", Woke: woke}, {UserItemID: "wake-later", Woke: woke}}},
-		items:       []agentapi.Item{{ID: "wake-early"}, {ID: "owner"}, {ID: "wake-later"}, {ID: "local-later"}},
-		turnTimings: []TurnTiming{{UserItemID: "local-later", Woke: woke}},
+		origin: threadOrigin{fork: &store.ForkLineage{Wakes: []store.ForkWake{{UserItemID: "wake-early", Woke: woke}, {UserItemID: "wake-later", Woke: woke}}}},
+		items:  threadItems{all: []agentapi.Item{{ID: "wake-early"}, {ID: "owner"}, {ID: "wake-later"}, {ID: "local-later"}}},
+		turn:   threadTurn{timings: []TurnTiming{{UserItemID: "local-later", Woke: woke}}},
 	}
 	for user, want := range map[string][]string{"wake-early": {"wake-early"}, "owner": {"wake-early"}, "local-later": {"wake-early", "wake-later", "local-later"}} {
 		var got []string
@@ -564,7 +564,7 @@ func TestChildFailedAutomaticApprovalReachesTheCreator(t *testing.T) {
 	waitUntil(t, "the failed approvals", func() bool { return len(child.Responds()) == 2 })
 	waitUntil(t, "the ask on the card", func() bool { return cardKinds(t, m, caller.ID) == "started, ask" })
 	m.mu.Lock()
-	waits := slices.ContainsFunc(m.sessions[caller.ID].childNotes, func(n store.WebChildNote) bool { return n.Key == sum.ID+"/ask" })
+	waits := slices.ContainsFunc(m.sessions[caller.ID].family.childNotes, func(n store.WebChildNote) bool { return n.Key == sum.ID+"/ask" })
 	m.mu.Unlock()
 	if !waits {
 		t.Fatal("no waiting note for the request")
@@ -624,7 +624,7 @@ func TestWakeTurnNamesOnlyWhatItsPromptDelivered(t *testing.T) {
 
 // queueSends reports whether a prompt from the queue of id is on its way.
 func queueSends(m *Manager, id string) (sending bool) {
-	setSession(m, id, func(s *webSession) { sending = s.queueSending != nil })
+	setSession(m, id, func(s *webSession) { sending = s.queue.sending != nil })
 	return sending
 }
 

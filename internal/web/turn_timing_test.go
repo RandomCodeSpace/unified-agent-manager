@@ -220,8 +220,8 @@ func TestTurnTimingHistoryDoesNotInventDurations(t *testing.T) {
 	}
 	record := store.SessionRecord{ID: "old", Web: &store.WebState{TurnTimings: []store.TurnTiming{{ID: "interrupted", State: StateWorking, StartedAt: time.Now()}}}}
 	loaded := sessionFromRecord(record)
-	if loaded.activeTiming != -1 || loaded.turnTimings[0].State != "unknown" || !loaded.turnTimings[0].EndedAt.IsZero() {
-		t.Fatalf("stale persisted interval=%+v", loaded.turnTimings)
+	if loaded.turn.activeTiming != -1 || loaded.turn.timings[0].State != "unknown" || !loaded.turn.timings[0].EndedAt.IsZero() {
+		t.Fatalf("stale persisted interval=%+v", loaded.turn.timings)
 	}
 }
 
