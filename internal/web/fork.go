@@ -458,7 +458,7 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	}
 	for _, name := range threadFiles {
 		if err := copyThreadFile(filepath.Join(from, name), filepath.Join(to, name)); err != nil {
-			log.Warn("copy branch file failed", "session", branch.id, "file", name, "error", err)
+			log.Warn("copy branch file failed", "thread", branch.id, "file", name, "error", err)
 		}
 	}
 	source.artifactMu.Lock()
