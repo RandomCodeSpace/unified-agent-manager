@@ -2,7 +2,8 @@
 // request and the reason at each step.
 //
 // A message was sent twice:
-//   - queue.go: drain, sendNow and steerQueued take it from the queue
+//   - queue_drain.go: drain takes it from the queue
+//   - send_now.go: so do sendNow and steerQueued, for the running turn
 //   - send.go: send gives it to the provider
 //   - prompt_outcome.go: reservePrompt and recordSubmission, what is known of it
 //   - sent_prompt.go: what a start does with one that was on its way
