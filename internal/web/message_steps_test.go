@@ -141,8 +141,8 @@ func TestAMessageWaitsWhenItsAutopilotCannotStart(t *testing.T) {
 		t.Errorf("queue = %q, paused %t, quiet %t", texts, paused, quiet)
 	}
 	conv := taskConv(t, prov.Provider, sum.ID)
-	if _, known := findSubmission(m, sum.ID, id); !known || len(conv.Sends()) != 0 {
-		t.Errorf("known %t, sent %q", known, conv.Sends())
+	if sub, _ := findSubmission(m, sum.ID, id); sub.Status != SubmissionQueued || len(conv.Sends()) != 0 {
+		t.Errorf("submission = %+v, sent %q", sub, conv.Sends())
 	}
 	prov.fail = nil
 	noErr(t, m.ResumeQueue(sum.ID))
@@ -225,9 +225,8 @@ func TestAMessageAddedToTheTurnArrivesOnce(t *testing.T) {
 				_, _, quiet := queueState(m, b.ID)
 				return len(cb.Steers()) == 1 && quiet
 			})
-			drainNow(m, b.ID)
 			if tc.during == agentapi.TurnCompleted {
-				waitSends(t, cb, 1) // the message starts the next turn
+				waitSends(t, cb, 1) // the message starts the next turn by itself
 				drainNow(m, b.ID)
 				if len(cb.Sends()) != 1 {
 					t.Errorf("sent %q", cb.Sends())
@@ -235,8 +234,8 @@ func TestAMessageAddedToTheTurnArrivesOnce(t *testing.T) {
 				return
 			}
 			texts, paused, _ := queueState(m, b.ID)
-			if (texts != "") != tc.queued || paused != tc.paused || len(cb.Sends()) != 0 {
-				t.Errorf("queue = %q, paused %t, sent %q", texts, paused, cb.Sends())
+			if (texts != "") != tc.queued || paused != tc.paused || len(cb.Steers()) != 1 || len(cb.Sends()) != 0 {
+				t.Errorf("queue = %q, paused %t, added %q, sent %q", texts, paused, cb.Steers(), cb.Sends())
 			}
 			if p := onlyMessage(t, m); p.Status != tc.status {
 				t.Errorf("message = %+v, want %s", p, tc.status)
