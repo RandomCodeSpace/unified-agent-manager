@@ -20,6 +20,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Settle, Archive and Delete remove a Thread's worktree and keep its branch;
@@ -115,7 +116,7 @@ func removeWorktree(ctx context.Context, path, branch string, force bool, prepar
 	} else if n, err := ignoredToKeep(ctx, git, path, prepared); err != nil {
 		return err
 	} else if n > 0 {
-		return newError(http.StatusConflict, "%d ignored %s would be lost", n, plural(n, "file or folder", "files or folders"))
+		return newError(http.StatusConflict, "%d ignored %s would be lost", n, feature.Plural(n, "file or folder", "files or folders"))
 	}
 	if _, err := runGitWrite(ctx, strings.TrimSpace(string(common)), nil, append(args, path)...); err != nil {
 		return gitFailed("Could not remove the worktree", err)
@@ -458,7 +459,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	if !force {
 		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted > 0 {
 			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
-				Message: strconv.Itoa(uncommitted) + " " + plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
+				Message: strconv.Itoa(uncommitted) + " " + feature.Plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
 		}
 		// A worktree no Thread has leaves a branch nothing will use again.
 		if len(users) == 0 {

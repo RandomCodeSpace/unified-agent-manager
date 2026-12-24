@@ -11,11 +11,11 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // uam_create_task starts a Task in a Project or the Project of a folder.
@@ -40,8 +40,6 @@ const (
 	// creates still running: settling, archiving or deleting one frees its
 	// place.
 	maxSpawns = 5
-	// maxSpawnPrompt bounds a created Task's first message, in bytes.
-	maxSpawnPrompt = 16 << 10
 )
 
 var createTaskTool = agentapi.HostTool{
@@ -60,7 +58,7 @@ var createTaskTool = agentapi.HostTool{
 	Parameters: toolSchema([]string{"prompt"}, map[string]any{
 		"project":  stringProp("An existing project: its ID, or its exact name."),
 		"path":     stringProp("A folder to work in: absolute, ~/..., or relative to your folder."),
-		"prompt":   stringProp(fmt.Sprintf("The new thread's first message, up to %d bytes.", maxSpawnPrompt)),
+		"prompt":   stringProp(fmt.Sprintf("The new thread's first message, up to %d bytes.", feature.MaxFirstMessage)),
 		"name":     stringProp(fmt.Sprintf("The new thread's name, up to %d characters. Without one, the thread is titled from its prompt.", maxNameRunes)),
 		"model":    stringProp("A model ID the owner enabled (uam op models). Without one, your own model, and your own effort unless you name one; the owner's default for new threads when yours is hidden."),
 		"effort":   stringProp("A reasoning effort the model offers (uam op models). Without one, the model's default."),
@@ -206,7 +204,7 @@ func spawnArgs(taskID string, call agentapi.HostToolCall) (createTaskArgs, error
 	if err := decodeToolArgs(call.Arguments, &in); err != nil {
 		return in, err
 	}
-	if err := checkSpawnPrompt(in.Prompt); err != nil {
+	if err := feature.CheckFirstMessage(in.Prompt); err != nil {
 		return in, err
 	}
 	if in.Project == "" && in.Path == "" {
@@ -668,21 +666,6 @@ func homeShort(dir string) string {
 // spawnCapError refuses a Thread past its creator's maxSpawns active ones.
 func spawnCapError(n int) error {
 	return newError(http.StatusConflict, "this thread already has %d active threads it started: an agent can start a new thread only while fewer than %d it started are active; settle or archive one first (uam op settle or archive, or ask the owner)", n, maxSpawns)
-}
-
-// checkSpawnPrompt refuses a first message that is blank, longer than
-// maxSpawnPrompt bytes, or holds a control character other than a newline or
-// a tab.
-func checkSpawnPrompt(prompt string) error {
-	switch {
-	case strings.TrimSpace(prompt) == "":
-		return errors.New("prompt is required")
-	case len(prompt) > maxSpawnPrompt:
-		return fmt.Errorf("prompt is longer than %d bytes", maxSpawnPrompt)
-	case strings.ContainsFunc(prompt, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):
-		return errors.New("prompt has a control character; only newlines and tabs may be used")
-	}
-	return nil
 }
 
 // spawnProjectLocked returns the ID and name of the Project ref names: by

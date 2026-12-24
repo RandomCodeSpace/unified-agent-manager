@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // SinceSummary says what changed in a Task between two looks.
@@ -30,7 +31,7 @@ func series(parts []string) string {
 }
 
 func count(n int, word string) string {
-	return fmt.Sprintf("%d %s", n, plural(n, word, word+"s"))
+	return fmt.Sprintf("%d %s", n, feature.Plural(n, word, word+"s"))
 }
 
 // sinceYouLeft says what changed in s after mark (the owner's last look)

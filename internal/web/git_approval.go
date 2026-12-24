@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
 
@@ -118,7 +119,7 @@ func (m *Manager) previewBranchDelete(ctx context.Context, r *gitPreviewRun, bra
 	}
 	r.command += " branch -D -- " + shellQuote(branch)
 	n := strings.Count(commits, "\n") + 1
-	r.summary = fmt.Sprintf("Delete local branch %q in %s? %d %s outside HEAD could be lost.", branch, r.repo.top, n, plural(n, "commit", "commits"))
+	r.summary = fmt.Sprintf("Delete local branch %q in %s? %d %s outside HEAD could be lost.", branch, r.repo.top, n, feature.Plural(n, "commit", "commits"))
 	r.detail = "Branch tip " + tip + "\n" + commits
 	return nil
 }
@@ -147,7 +148,7 @@ func (m *Manager) previewRemoteDelete(ctx context.Context, s *webSession, r *git
 	if r.command, err = refs.deletion(branch); err != nil || countErr != nil {
 		return errGitPreview
 	}
-	r.summary = fmt.Sprintf("Delete the branch %q on the remote %q? %d %s only there and could be lost.", branch, remote, n, plural(n, "commit is", "commits are"))
+	r.summary = fmt.Sprintf("Delete the branch %q on the remote %q? %d %s only there and could be lost.", branch, remote, n, feature.Plural(n, "commit is", "commits are"))
 	if n == 0 {
 		r.summary = fmt.Sprintf("Delete the branch %q on the remote %q? Another branch or a tag here has all its commits.", branch, remote)
 	}
@@ -179,7 +180,7 @@ func (m *Manager) previewWorktreeRemoval(ctx context.Context, r *gitPreviewRun, 
 	if err != nil {
 		return err
 	}
-	r.summary = fmt.Sprintf("Remove worktree %s? All its files will be deleted, including %d unsaved %s. The branch stays.", target.top, n, plural(n, "file", "files"))
+	r.summary = fmt.Sprintf("Remove worktree %s? All its files will be deleted, including %d unsaved %s. The branch stays.", target.top, n, feature.Plural(n, "file", "files"))
 	return nil
 }
 
@@ -202,7 +203,7 @@ func (m *Manager) previewDiscard(ctx context.Context, s *webSession, r *gitPrevi
 		return err
 	}
 	r.command += " restore --source=" + head + " --staged --worktree -- ."
-	r.summary = fmt.Sprintf("Discard staged and unstaged changes to %d tracked %s in %s? Git will restore HEAD. Uncommitted work could be lost.", n, plural(n, "file", "files"), r.repo.top)
+	r.summary = fmt.Sprintf("Discard staged and unstaged changes to %d tracked %s in %s? Git will restore HEAD. Uncommitted work could be lost.", n, feature.Plural(n, "file", "files"), r.repo.top)
 	return nil
 }
 

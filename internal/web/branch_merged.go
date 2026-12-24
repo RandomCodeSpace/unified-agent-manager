@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // How uam knows that the work on a branch it made is merged, so that the
@@ -164,14 +165,14 @@ func branchProof(ctx context.Context, dir string, inTree bool, prepared map[stor
 			return unread
 		}
 		if n := len(entries); n > 0 {
-			return mergeProof{kept: fmt.Sprintf("%d %s not committed", n, plural(n, "file", "files"))}
+			return mergeProof{kept: fmt.Sprintf("%d %s not committed", n, feature.Plural(n, "file", "files"))}
 		}
 		n, err := ignoredToKeep(ctx, repo.git, dir, prepared)
 		if err != nil {
 			return unread
 		}
 		if n > 0 {
-			return mergeProof{kept: fmt.Sprintf("%d ignored %s would be lost", n, plural(n, "file", "files"))}
+			return mergeProof{kept: fmt.Sprintf("%d ignored %s would be lost", n, feature.Plural(n, "file", "files"))}
 		}
 	}
 	stashes, code := git("stash", "list", "--format=%gs")
@@ -209,7 +210,7 @@ func unmerged(host *hostAnswer) string {
 	case host.lost != "":
 		return host.lost
 	case host.moved > 0:
-		return fmt.Sprintf("moved after the merge: %d new %s", host.moved, plural(host.moved, "commit", "commits"))
+		return fmt.Sprintf("moved after the merge: %d new %s", host.moved, feature.Plural(host.moved, "commit", "commits"))
 	}
 	return "not merged"
 }

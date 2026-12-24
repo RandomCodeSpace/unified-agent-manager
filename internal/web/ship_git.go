@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
@@ -46,7 +47,7 @@ func (m *Manager) shipFollow(ctx context.Context, id string, was *store.WebShip,
 	case ship.Same:
 		return "", true, nil
 	case ship.Foreign:
-		m.shipNeedsYou(id, was, fmt.Sprintf("%d new %s not from this thread", n, plural(n, "commit on the request is", "commits on the request are")))
+		m.shipNeedsYou(id, was, fmt.Sprintf("%d new %s not from this thread", n, feature.Plural(n, "commit on the request is", "commits on the request are")))
 		m.updateShip(id, was, func(w *store.WebShip) { w.TheirHead, w.Theirs = w.Head, n })
 	case ship.Unpushed:
 		// GitLab has a push on the branch some seconds before the request shows it.
@@ -59,7 +60,7 @@ func (m *Manager) shipFollow(ctx context.Context, id string, was *store.WebShip,
 			text:  fmt.Sprintf("%s does not have the commits of this branch. If origin/%s has commits you do not, fetch and merge them.", upperFirst(was.Ref), was.Branch),
 		})
 	case ship.Dropped:
-		m.shipNeedsYou(id, was, fmt.Sprintf("%d %s not in the request after its update", n, plural(n, "commit here is", "commits here are")))
+		m.shipNeedsYou(id, was, fmt.Sprintf("%d %s not in the request after its update", n, feature.Plural(n, "commit here is", "commits here are")))
 	case ship.Behind:
 		if found.Updated {
 			m.shipUpdated(id, was) // also when the answer to it was lost

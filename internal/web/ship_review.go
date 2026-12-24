@@ -231,7 +231,7 @@ func shipFaultsRound(r *store.WebShipReview, stale string) shipRound {
 		data = append(data, "Not seen by the review: "+strings.Join(r.Left, ", "))
 	}
 	return shipRound{
-		state: shipFixing, reason: shipReview, why: fmt.Sprintf("has %d %s of a review", len(r.Faults), plural(len(r.Faults), "finding", "findings")),
+		state: shipFixing, reason: shipReview, why: fmt.Sprintf("has %d %s of a review", len(r.Faults), feature.Plural(len(r.Faults), "finding", "findings")),
 		stuck: "the review found: " + strings.Join(r.Faults, " "),
 		text:  "Another model read the changes and reports the faults below. It saw the diff only and can be wrong, so check each one in the code. Solve the real ones and commit. For each of the others, say in your last reply why it is no fault. That model then reads the changes and your last reply." + stale,
 		data:  strings.Join(data, "\n"),
@@ -363,7 +363,7 @@ func (m *Manager) reviewShip(ctx context.Context, s *webSession, git *ship.Git, 
 		if errors.Is(err, ship.ErrAnswer) {
 			call.Valid, call.Reason = new(false), "invalid_answer"
 		} else if err == nil {
-			call.Valid, call.Answer = new(true), fmt.Sprintf("%d %s, %d %s left out", len(faults), plural(len(faults), "fault", "faults"), len(left), plural(len(left), "file", "files"))
+			call.Valid, call.Answer = new(true), fmt.Sprintf("%d %s, %d %s left out", len(faults), feature.Plural(len(faults), "fault", "faults"), len(left), feature.Plural(len(left), "file", "files"))
 		}
 	})
 	return faults, left, err
