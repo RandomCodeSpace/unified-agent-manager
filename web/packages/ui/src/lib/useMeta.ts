@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { describeError, type ApiClient, type Meta } from '../api';
-import type { Auth } from '../state';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
+import { describeError, type ApiClient, type CustomModel, type Meta } from '../api';
+import type { Auth, State } from '../state';
 import { editing, popupOpen } from './overlays';
 import { checkDue, decideUpdate, reloadOrOffer, type UpdateBlockers, type UpdateDecision } from './update';
 import { increment } from './useEventStream';
@@ -109,4 +109,21 @@ export function useMeta({
     [meta, checkVersion],
   );
   return { meta, metaError, checkVersion, refreshMeta, updated, replacePage };
+}
+
+/** The same for the page: with the custom models of Settings, and `onCodeLost` for a press whose code did not come. */
+export function useCatalog(
+  api: ApiClient,
+  auth: Auth,
+  { loaded, settings }: State,
+  setNotice: Dispatch<string | null>,
+) {
+  // Any settings frame replaces the settings object: the custom models keep one array while their JSON is unchanged.
+  const customModelsJSON = JSON.stringify(settings.custom_models ?? []);
+  const customModels = useMemo<readonly CustomModel[]>(() => JSON.parse(customModelsJSON), [customModelsJSON]);
+  const { replacePage, ...catalog } = useMeta({ api, auth, customModels: loaded ? customModelsJSON : null });
+  const onCodeLost = useCallback(() => {
+    replacePage().catch((e: unknown) => setNotice(`Could not open this: ${describeError(e)}`));
+  }, [replacePage, setNotice]);
+  return { ...catalog, customModels, onCodeLost };
 }

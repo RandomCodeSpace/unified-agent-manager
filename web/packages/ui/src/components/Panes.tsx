@@ -9,6 +9,7 @@ import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
 import { Appear } from './ui/appear';
 import { usePresence } from './ui/collapse';
 import type { TerminalHandle } from './CommandRunner';
+import type { ThreadViews } from '../lib/useThreadViews';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
@@ -291,4 +292,40 @@ export function useTerminalDock({ state }: { state: State }) {
     toggleTerminal,
     closeTerminal,
   };
+}
+
+/** The dock itself. It shows under a Task only; elsewhere (and under a view) it is `hidden`, its shell kept. */
+export function DockedTerminal({
+  terminal: { terminalOpens, docked, terminalDock, terminalPanel, terminalProject, closeTerminal },
+  views,
+  sessions,
+  hidden,
+}: Readonly<{
+  terminal: ReturnType<typeof useTerminalDock>;
+  /** Its code, once it is here. */
+  views: ThreadViews | null;
+  sessions: State['sessions'];
+  hidden: boolean;
+}>) {
+  const TerminalDock = views?.TerminalDock;
+  if (!TerminalDock || !terminalDock.mounted || !docked) return null;
+  return (
+    <TerminalDock
+      key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
+      project={docked.project}
+      thread={
+        docked.task
+          ? {
+              id: docked.task,
+              dir: sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir,
+            }
+          : undefined
+      }
+      open={!!terminalProject}
+      hidden={hidden}
+      panel={terminalPanel}
+      onClose={closeTerminal}
+      onClosed={terminalDock.onClosed}
+    />
+  );
 }

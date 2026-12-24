@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch } from 'react';
 import {
   ACCOUNT_NOT_LINKED,
   SIGNED_OUT,
@@ -9,17 +9,18 @@ import {
   provider,
   resolveTaskDefaults,
   type ApiClient,
-  type Meta,
-  type Project,
   type SessionSummary,
-  type Settings,
   type TaskDefaults,
 } from '../api';
 import type { FirstMessage } from '../components/Composer';
-import type { Action } from '../state';
+import type { Action, State } from '../state';
 import { kindOf } from './attachments';
 import { createRequest, draftKey, writeDraft, type DraftAttachment } from './drafts';
 import { sessionsUpdate } from './overlays';
+import type { useCatalog } from './useMeta';
+import type { useNoticeLine } from './useNoticeLine';
+import type { PageCode } from './usePageCode';
+import type { ViewState } from './useViewState';
 
 /** A touch screen: focusing the composer would raise the keyboard over the conversation just opened. */
 export const COARSE = '(pointer: coarse)';
@@ -39,38 +40,29 @@ export interface NewTaskDraft {
  */
 export function useNewTask({
   api,
-  meta,
-  metaError,
-  away,
-  projects,
-  settings,
-  select,
-  setNotice,
-  setFirstSendNotice,
-  newTask,
-  paneReady,
-  setNewTask,
-  refreshMeta,
+  state: { projects, settings, selectedId },
   dispatch,
+  catalog: { meta, metaError, refreshMeta },
+  view: { newTask, viewOpen, set },
+  select,
+  noticeLine: { setNotice, setFirstSendNotice },
+  code: { views },
 }: {
   api: ApiClient;
-  meta: Meta | null;
-  metaError: string | null;
-  /** Another view than Home is on screen. */
-  away: boolean;
-  projects: Project[];
-  settings: Settings;
-  select: (id: string | null) => void;
-  setNotice: Dispatch<SetStateAction<string | null>>;
-  /** Records the notice that a new Thread's first message was not sent, with its Thread and what else it said. */
-  setFirstSendNotice: Dispatch<SetStateAction<{ task: string; text: string; rest: string | null } | null>>;
-  newTask: NewTaskDraft | null;
-  /** The draft's pane can show: its composer takes the focus from then on. */
-  paneReady: boolean;
-  setNewTask: Dispatch<SetStateAction<NewTaskDraft | null>>;
-  refreshMeta: () => void;
+  state: State;
   dispatch: Dispatch<Action>;
+  catalog: ReturnType<typeof useCatalog>;
+  view: ViewState;
+  select: (id: string | null) => void;
+  noticeLine: ReturnType<typeof useNoticeLine>;
+  /** The code of a Thread, once it is here. */
+  code: PageCode;
 }) {
+  // The draft's pane can show: its composer takes the focus from then on.
+  const paneReady = !!views;
+  const { setNewTask } = set;
+  // Another view than Home is on screen.
+  const away = !!selectedId || viewOpen;
   const newTaskTick = useRef(0);
   // A Project picked before the provider list has loaded: its draft opens once it has, unless another view was opened meanwhile.
   const early = useRef<string | null>(null);

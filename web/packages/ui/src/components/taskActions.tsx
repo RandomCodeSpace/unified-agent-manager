@@ -28,7 +28,7 @@ export interface Renaming {
 /**
  * Task lifecycle shared by the sidebar rows, their context menus and the open Task's
  * header menu, so every entry point runs the same rules and the same confirmations.
- * The dialogs live in App; these are the verbs.
+ * The dialogs live in app/ThreadDialogs.tsx; these are the verbs.
  */
 export interface TaskActions {
   select: (id: string) => void;

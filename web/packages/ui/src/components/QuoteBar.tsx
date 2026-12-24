@@ -15,7 +15,7 @@ const GAP = 8;
 const HEIGHT = 36;
 const COARSE_HEIGHT = 52;
 const HALF = 140;
-/** The dock lies over this much of the conversation's foot (Task.tsx). */
+/** The dock lies over this much of the conversation's foot (TaskDock.tsx). */
 const DOCK = 44;
 
 const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);

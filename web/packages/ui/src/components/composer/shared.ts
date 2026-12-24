@@ -25,7 +25,7 @@ import {
 import { type Kind } from '../../lib/attachments';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
-import { sameOutsideTranscript } from '../../state';
+import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
 import { type CommandOutput } from '../CommandOutput';
 import { type Editing } from '../EditResend';

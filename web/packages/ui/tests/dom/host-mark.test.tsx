@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { AppProvider, GitLabMark, HostMark } from '../../src/components/common';
-import { DEFAULT_SETTINGS } from '../../src/state';
+import { DEFAULT_SETTINGS } from '../../src/state/connection';
 
 const mark = (href: string, hosts: string[]) =>
   render(

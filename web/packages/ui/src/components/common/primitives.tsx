@@ -13,7 +13,8 @@ import {
 } from 'react';
 import { type AccountUsage, type Meta, type Settings } from '../../api';
 import { cn } from '../../lib/cn';
-import { DEFAULT_SETTINGS, type Action } from '../../state';
+import type { Action } from '../../state';
+import { DEFAULT_SETTINGS } from '../../state/connection';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Spinner } from '../ui/spinner';

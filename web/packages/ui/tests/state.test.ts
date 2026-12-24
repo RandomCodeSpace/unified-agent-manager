@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initialState, reducer, withOlderSubagents } from '../src/state.ts';
+import { initialState, reducer } from '../src/state.ts';
+import { withOlderSubagents } from '../src/state/subagents.ts';
 
 const running = { id: 'helper', name: 'Helper', status: 'running' };
 const completed = { ...running, status: 'completed', ended_at: '2026-09-24T12:00:00Z' };

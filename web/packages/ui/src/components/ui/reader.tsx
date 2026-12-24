@@ -189,7 +189,7 @@ export function BottomSheet({
 
 type VirtualAnchor = { getBoundingClientRect: () => DOMRect };
 
-/** True while Settings or Routines cover the Thread beneath (App provides it around the pane). */
+/** True while Settings or Routines cover the Thread beneath (MainPane provides it around the pane). */
 export const CoveredContext = createContext(false);
 
 /** The reader's surface: a column at most 80% of the viewport tall and the room beside its anchor wide. */

@@ -21,7 +21,7 @@ import { WaitingMessages } from './waiting';
  * what it was asked (by whom, when), its work, then its Result (or Error) as returned to its
  * spawner; a running one follows its end. A scroller filling the pane that keeps its scrolling to
  * itself. Mounting loads it from the subagent route, after which live frames tagged with this
- * agent_id keep it current (frames during the fetch are buffered and replayed, see state.ts).
+ * agent_id keep it current (frames during the fetch are buffered and replayed, see state/subagents.ts).
  * Reloads on every fresh snapshot to close any gap.
  */
 export function AgentTranscriptView({
