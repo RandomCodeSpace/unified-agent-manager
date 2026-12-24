@@ -31,8 +31,10 @@ import (
 // maxShipReviews reads the owner decides.
 //
 // It runs beside the checks; only the merge waits for it, at most
-// shipReviewTimeout. A review that could not be done holds nothing when no
-// fault is known: the notice after the merge says so.
+// shipReviewTimeout for each. A review that failed is made again, and when there
+// is none as the merge is due, the owner decides (shipAsksUnreviewed). Where the
+// settings or the files leave nothing to do, the merge goes on and the notice
+// after it says so.
 
 // The states of a review (store.WebShipReview); all but the first two say why
 // there is no verdict.
@@ -58,6 +60,11 @@ var reviewMissed = map[string]string{
 	reviewTime:    "it took too long",
 	reviewFailed:  "it failed",
 }
+
+// reviewNeedsYou are the states that the owner does not expect: a merge asks
+// first. The others hold for each Ship until a setting changes, or for these
+// files, and to ask each time would tell nothing new.
+var reviewNeedsYou = []string{reviewLimit, reviewPaused, reviewTime, reviewFailed}
 
 // reviewSkipped is the state of a review Background AI did not make.
 var reviewSkipped = map[skipReason]string{skippedOff: reviewOff, skippedLimit: reviewLimit, skippedInvalid: reviewPaused}
@@ -165,11 +172,17 @@ func (m *Manager) endShipReviewsLocked() {
 	}
 }
 
-// faultsToAccept is the commit whose faults s's Ship needs the owner for, or
-// "". Ship accepts them when it is given that commit. The caller holds mu.
+// unreviewedMark starts what the owner accepts instead of a commit's faults: that
+// it is merged without a review. So a question about a missing review never
+// accepts faults that a later one found.
+const unreviewedMark = "unreviewed:"
+
+// faultsToAccept is the commit whose faults s's Ship needs the owner for, with
+// unreviewedMark when it needs them for the missing review, or "". Ship accepts
+// it when it is given the same. The caller holds mu.
 func (s *webSession) faultsToAccept() string {
-	if s.shipping() && s.ship.current.State == shipNeedsYou && s.ship.current.FaultyHead == s.ship.current.Head {
-		return s.ship.current.FaultyHead
+	if w := s.ship.current; s.shipping() && w.State == shipNeedsYou && strings.TrimPrefix(w.FaultyHead, unreviewedMark) == w.Head {
+		return w.FaultyHead
 	}
 	return ""
 }
@@ -204,12 +217,14 @@ func (m *Manager) shipReviewStep(id string, ship *store.WebShip, at shipPlace, s
 	here := r.Head == ship.Head && r.Base == ship.Base
 	open := here && len(r.Faults) > 0
 	// A read that gave no verdict is made again after a new click, and for a
-	// fault that is known when it can end better at once.
-	again := r.Sent || reviewMissed[r.State] != "" && ship.Reviews == 0 || open && (r.State == reviewTime || r.State == reviewFailed)
+	// known fault or a merge when it can end better at once.
+	again := r.Sent || reviewMissed[r.State] != "" && ship.Reviews == 0 || (open || ship.Merge) && (r.State == reviewTime || r.State == reviewFailed)
 	read := m.settings.ShipReview && (!here || again)
 	left := m.settings.ShipReview && ship.Reviews < maxShipReviews
 	switch {
-	case ship.AcceptedReview == ship.Head, !read && !open, read && moving:
+	case ship.AcceptedReview == ship.Head, !open && ship.AcceptedReview == unreviewedMark+ship.Head,
+		!read && !open, read && moving,
+		here && !open && !left: // shipAsksUnreviewed asks when the merge is due
 		m.mu.Unlock()
 		return "", false
 	case read && left:
@@ -225,6 +240,37 @@ func (m *Manager) shipReviewStep(id string, ship *store.WebShip, at shipPlace, s
 	m.mu.Unlock()
 	m.shipFaultsNeedYou(id, ship, open)
 	return "", true
+}
+
+// endUnreviewed ends the question of shipAsksUnreviewed: w moves on, or needs the
+// owner for something else.
+func endUnreviewed(w *store.WebShip) {
+	if strings.HasPrefix(w.FaultyHead, unreviewedMark) {
+		w.FaultyHead = ""
+	}
+}
+
+// shipAsksUnreviewed has the owner decide about the merge that is due now, when
+// the newest commit has no review for a reason of reviewNeedsYou and the owner
+// did not accept that. It reports whether the merge has to wait.
+func (m *Manager) shipAsksUnreviewed(id string, ship *store.WebShip) bool {
+	m.mu.Lock()
+	why := ""
+	due := ship.MergeTries < shipMergeTries
+	if s := m.sessions[id]; s != nil && due && m.settings.ShipReview && ship.AcceptedReview != unreviewedMark+ship.Head {
+		if r := s.ship.review; r != nil && r.Head == ship.Head && r.Base == ship.Base && len(r.Faults) == 0 && slices.Contains(reviewNeedsYou, r.State) {
+			why = reviewMissed[r.State]
+		}
+	}
+	m.mu.Unlock()
+	if why == "" {
+		return false
+	}
+	m.updateShip(id, ship, func(w *store.WebShip) {
+		w.State, w.FaultyHead = shipNeedsYou, unreviewedMark+w.Head
+		w.Reason = "the review by a second model was not done: " + why + "; ship again to merge without it"
+	})
+	return true
 }
 
 // shipFaultsRound asks the agent to solve what the review r found.

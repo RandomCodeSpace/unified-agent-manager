@@ -1445,19 +1445,16 @@ func TestShipWaitsForAPersonWhileItIsReviewed(t *testing.T) {
 	}
 }
 
-func TestShipGoesOnWithoutAReview(t *testing.T) {
+// The owner expects a review, so a merge without one is the owner's decision. A
+// review that failed or took too long is made again first.
+func TestShipAsksBeforeAMergeWithoutAReview(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct{ say, state, note string }{
-		"the daily limit":   {"", reviewLimit, "The review by a second model was not done: the daily limit of Background AI was reached."},
-		"no Background AI":  {"", reviewOff, "The review by a second model was not done: Background AI is off."},
-		"no model":          {"", "no_model", "The review by a second model was not done: no model is there for it."},
-		"wrong answers":     {"", reviewPaused, "The review by a second model was not done: it is paused until tomorrow after wrong answers."},
-		"all are left out":  {"", reviewUnseen, "The review by a second model was not done: UAM left out all the changed files, .env."},
-		"no answer":         {"time", reviewTime, "The review by a second model was not done: it took too long."},
-		"an error":          {"error", reviewFailed, "The review by a second model was not done: it failed."},
-		"not valid":         {"Fine.", reviewFailed, "The review by a second model was not done: it failed."},
-		"a file left out":   {noFault, reviewClean, "The review did not see .env."},
-		"many are left out": {noFault, reviewClean, "The review did not see 1.pem, 2.pem, 3.pem and others."},
+	for name, tc := range map[string]struct{ say, state, why string }{
+		"the daily limit": {"", reviewLimit, "the daily limit of Background AI was reached"},
+		"wrong answers":   {"", reviewPaused, "it is paused until tomorrow after wrong answers"},
+		"no answer":       {"time", reviewTime, "it took too long"},
+		"an error":        {"error", reviewFailed, "it failed"},
+		"not valid":       {"Fine.", reviewFailed, "it failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1467,17 +1464,173 @@ func TestShipGoesOnWithoutAReview(t *testing.T) {
 				_, err := h.m.UpdateSettings(SettingsPatch{UtilityLimit: new(codeOf(1))})
 				noErr(t, err)
 				h.m.utility.reserve(h.m.now(), purposeSuggestReplies, 0, true)
+			case "wrong answers":
+				for range 4 {
+					h.m.utility.reserve(h.m.now(), purposeShipReview, 0, true)
+					h.m.utility.add(UtilityCall{At: h.m.now(), Purpose: purposeShipReview, Outcome: utilityError, Valid: new(false)})
+				}
+			}
+			if tc.say != "" {
+				for n := range int32(maxShipReviews) {
+					h.answers(r, n+1, tc.say, tc.state)
+				}
+			}
+			waitUntil(t, "the end of the review", func() bool { h.pass(); got, _ := h.reviewed(); return got.State == tc.state })
+			h.later(shipGrace)
+			h.noMerge()
+			h.want(shipNeedsYou, "the review by a second model was not done: "+tc.why+"; ship again to merge without it")
+			v := h.view()
+			if v.AcceptReview != unreviewedMark+h.head() || !v.Unreviewed {
+				t.Errorf("the question = %+v", v)
+			}
+			asked := r.asked.Load()
+			noErr(t, h.accept(true, v.AcceptReview))
+			h.wantMerge()
+			h.wantReviews(r, asked)
+			if note := h.mergeNote(); note != "The review by a second model was not done: "+tc.why+"." {
+				t.Errorf("the notice adds %q", note)
+			}
+		})
+	}
+}
+
+// What the owner is asked about ends by itself: a second try works, the owner
+// turns the review off, or a new commit comes.
+func TestShipGoesOnAfterAMissingReview(t *testing.T) {
+	t.Parallel()
+	t.Run("the next try works", func(t *testing.T) {
+		t.Parallel()
+		h, r := newReviewedShip(t, true, true)
+		h.answers(r, 1, "error", reviewFailed)
+		h.answers(r, 2, noFault, reviewClean)
+		h.wantMerge()
+		if note := h.mergeNote(); note != "" {
+			t.Errorf("the notice adds %q", note)
+		}
+	})
+	missing := func(t *testing.T) (*shipHost, *reviewer) {
+		h, r := newReviewedShip(t, true, true)
+		for n := range int32(maxShipReviews) {
+			h.answers(r, n+1, "error", reviewFailed)
+		}
+		h.pass()
+		h.later(shipGrace)
+		h.pass()
+		if v := h.view(); v.State != shipNeedsYou || !v.Unreviewed {
+			t.Fatalf("ship = %+v", v)
+		}
+		return h, r
+	}
+	t.Run("the review is turned off", func(t *testing.T) {
+		t.Parallel()
+		h, _ := missing(t)
+		h.switches(map[string]bool{"ship_review": false})
+		h.wantMerge()
+	})
+	t.Run("the click counts for its commit only", func(t *testing.T) {
+		t.Parallel()
+		h, r := missing(t)
+		h.set(func(h *shipHost) { h.checks = "running" })
+		noErr(t, h.accept(true, h.view().AcceptReview))
+		h.push("work.txt", "more\n")
+		h.set(func(h *shipHost) { h.checks = "success" })
+		h.answers(r, maxShipReviews+1, noFault, reviewClean)
+		h.wantMerge()
+	})
+	t.Run("an old question accepts no faults", func(t *testing.T) {
+		t.Parallel()
+		h, r := missing(t)
+		old := h.view().AcceptReview
+		_, err := h.m.StopShip(h.id)
+		noErr(t, err)
+		h.ship(true)
+		for n := range int32(maxShipReviews) {
+			h.answers(r, maxShipReviews+n+1, oneFault, reviewFaults)
+			if h.pass(); h.view().State != shipNeedsYou {
+				h.replies(int(n)+2, "It is no fault.", nil)
+			}
+		}
+		h.want(shipNeedsYou, "the review found: "+theFault)
+		if err := h.accept(true, old); statusOf(err) != http.StatusConflict {
+			t.Errorf("the old question = %v", err)
+		}
+		h.noMerge()
+	})
+	t.Run("the question comes when the merge is due", func(t *testing.T) {
+		t.Parallel()
+		h, r := newReviewedShip(t, true, true)
+		h.set(func(h *shipHost) { h.checks = "running" })
+		for n := range int32(maxShipReviews) {
+			h.answers(r, n+1, "error", reviewFailed)
+		}
+		h.pass()
+		h.want(shipChecks, "")
+		h.set(func(h *shipHost) { h.checks = "success" })
+		h.later(shipGrace)
+		if h.pass(); !h.view().Unreviewed {
+			t.Fatalf("ship = %+v", h.view())
+		}
+		// Another reason to need the owner is no question about the review.
+		h.m.shipNeedsYou(h.id, h.m.shipOf(h.id), "failed: unit")
+		if v := h.view(); v.Unreviewed || v.AcceptReview != "" {
+			t.Errorf("with failed checks: %+v", v)
+		}
+	})
+	t.Run("a message that got lost is another question", func(t *testing.T) {
+		t.Parallel()
+		h, _ := missing(t)
+		h.conv.SetSendHook(func(context.Context, string) error {
+			return fmt.Errorf("%w: timed out", agentapi.ErrSubmissionUncertain)
+		})
+		mustSubmit(t, h.m, h.id, "wait", mustUUID(t), ModeSend, SubmissionUncertain)
+		h.m.mu.Lock()
+		h.m.setShipLocked(h.m.sessions[h.id], shipFixing, "") // as at the start of a turn
+		h.m.mu.Unlock()
+		h.later(shipOpenWait)
+		h.want(shipNeedsYou, "not known whether the last message arrived")
+		if v := h.view(); v.Unreviewed || v.AcceptReview != "" {
+			t.Errorf("ship = %+v", v)
+		}
+	})
+	t.Run("the host did not finish the merge before", func(t *testing.T) {
+		t.Parallel()
+		h, r := newReviewedShip(t, true, true)
+		h.switches(map[string]bool{"ship_review": false})
+		h.set(func(h *shipHost) { h.slow = true })
+		h.pass()
+		h.later(shipGrace)
+		for range shipMergeTries {
+			h.pass()
+			h.later(shipMergeWait)
+		}
+		h.want(shipNeedsYou, "the host did not finish the merge")
+		h.switches(map[string]bool{"ship_review": true})
+		for n := r.asked.Load(); n < maxShipReviews; n++ {
+			h.answers(r, n+1, "error", reviewFailed)
+		}
+		h.want(shipNeedsYou, "the host did not finish the merge")
+	})
+}
+
+func TestShipGoesOnWithoutAReview(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ say, state, note string }{
+		"no Background AI":  {"", reviewOff, "The review by a second model was not done: Background AI is off."},
+		"no model":          {"", "no_model", "The review by a second model was not done: no model is there for it."},
+		"all are left out":  {"", reviewUnseen, "The review by a second model was not done: UAM left out all the changed files, .env."},
+		"a file left out":   {noFault, reviewClean, "The review did not see .env."},
+		"many are left out": {noFault, reviewClean, "The review did not see 1.pem, 2.pem, 3.pem and others."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r := newReviewedShip(t, true, true)
+			switch name {
 			case "no Background AI":
 				_, err := h.m.UpdateSettings(SettingsPatch{UtilityLimit: new(codeOf(0))})
 				noErr(t, err)
 			case "no model":
 				_, err := h.m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": store.WebTitleModelNone}})
 				noErr(t, err)
-			case "wrong answers":
-				for range 4 {
-					h.m.utility.reserve(h.m.now(), purposeShipReview, 0, true)
-					h.m.utility.add(UtilityCall{At: h.m.now(), Purpose: purposeShipReview, Outcome: utilityError, Valid: new(false)})
-				}
 			case "all are left out":
 				gitIn(t, h.wt, "rm", "-q", "work.txt")
 				h.push(".env", "PLAIN=x\n")
@@ -1521,9 +1674,7 @@ func TestShipReviewsACommitOnce(t *testing.T) {
 	h.untilReviewed(r, 1)
 	again(2) // the first was stopped
 	h.answers(r, 2, "error", reviewFailed)
-	h.pass()
-	h.wantReviews(r, 2) // not again by itself
-	again(3)
+	h.untilReviewed(r, 3) // again by itself
 	h.answers(r, 3, noFault, reviewClean)
 	again(3)
 	h.push("work.txt", "more\n")

@@ -328,7 +328,7 @@ shows the Thread, the worktree and the branch go as in [[#Cleanup and recovery]]
 
 Turn on **Review by a second model** below **Ship**. It is off by default. When the
 request is open, another model reads its changes, beside the checks. The merge waits for
-it, at most five minutes.
+it, at most five minutes for each try.
 
 UAM takes a model of another vendor if you have one: the one with the highest price that
 is not above the price of the Thread's model. If you have only one model, that one does it.
@@ -345,13 +345,18 @@ confirmed:
   UAM merges that commit. **Open it, do not merge** accepts nothing.
 - **A new commit, or another branch to merge into**: the model reads it. What you accepted
   before does not count for it.
+- **No review**: if the review fails or takes too long, UAM tries it again. If it still has
+  none, or the daily limit is reached, the Ship **needs you** and says why. If you choose
+  **Ship** again, UAM merges that commit without a review. To have it reviewed, choose
+  **Stop shipping** and then **Ship**.
 
 It reports only real faults: a wrong result, lost data, a security hole or something that
 no longer works.
 
-**One Ship has at most three reviews.** Each new commit needs one. A commit with failed
-checks, or one that the host is about to update, does not get one. When none is left for
-the newest commit, the Ship needs you. Choose **Ship** again to get three more.
+**One Ship has at most three reviews.** Each new commit needs one, and each new try is one.
+A commit with failed checks, or one that the host is about to update, does not get one.
+When none is left for a newer commit, the Ship needs you. Choose **Ship** again to get
+three more.
 
 **Known faults stay with the commit.** If you stop the Ship or turn it off,
 [[guide/agents-and-automation#Review comments and merging|Merge when green]] does not merge
@@ -366,10 +371,11 @@ yourself at code from people that you do not trust.
   are not text or have the name of a credential file, and removes the keys and passwords
   that it knows. Do not rely on that for secrets in your code.
 - A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
-  AI]]. If it fails, takes too long, is over the limit or gets no file, UAM continues
-  without it. The notice after the merge tells you why, and names the files that the review
-  did not see. After **Open it, do not merge**, a notice tells you this when the request is
-  ready to merge. If a fault is known already, the Ship needs you instead.
+  AI]]. If Background AI is off, no model is there for the review, or it gets no file, UAM
+  merges without it. The notice after the merge tells you why, and names the files that the
+  review did not see. After **Open it, do not merge**, a notice tells you when the request is
+  ready to merge, also if the review failed. If a fault is known already, the Ship needs you
+  instead.
 - If you turn the setting off, UAM stops a review that runs and starts no other. A fault
   that it knows in the newest commit still needs you.
 
