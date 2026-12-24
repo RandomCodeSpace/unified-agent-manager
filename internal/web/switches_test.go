@@ -45,6 +45,11 @@ func TestEverySwitchIsInTheBrowserAndTheAPI(t *testing.T) {
 		controls.Write(src)
 		return err
 	}))
+	// onCheckedChange={(key) => void save({ key })}, or save({ key: next }).
+	saves := make(map[string]bool)
+	for _, m := range regexp.MustCompile(`[sS]ave\(\{ (\w+)`).FindAllStringSubmatch(controls.String(), -1) {
+		saves[m[1]] = true
+	}
 	ts := newTestServer(t, ServerConfig{})
 	shown := func() map[string]any {
 		t.Helper()
@@ -58,8 +63,7 @@ func TestEverySwitchIsInTheBrowserAndTheAPI(t *testing.T) {
 		if !strings.Contains(settings, "\n  "+key+"?: boolean;") {
 			t.Errorf("%s: the Settings type in api/types-platform.ts has no %q", f.Name, key+"?: boolean;")
 		}
-		// onCheckedChange={(key) => void save({ key })}, or save({ key: next }).
-		if !regexp.MustCompile(`[sS]ave\(\{ ` + key + `\b`).MatchString(controls.String()) {
+		if !saves[key] {
 			t.Errorf("%s: no control in components saves %s", f.Name, key)
 		}
 		for _, on := range []bool{true, false} {

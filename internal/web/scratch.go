@@ -39,20 +39,18 @@ var scratchRoots sync.Map
 // No Project root, from finding a repository that holds the config folder.
 // It is empty for any other dir.
 func gitCeiling(dir string) []string {
-	var env []string
-	scratchRoots.Range(func(k, _ any) bool {
-		root := k.(string)
-		if dir != root && !strings.HasPrefix(dir, root+string(filepath.Separator)) {
-			return true
+	for at := filepath.Clean(dir); ; at = filepath.Dir(at) {
+		if _, ok := scratchRoots.Load(at); ok {
+			ceiling := filepath.Dir(at)
+			if old := os.Getenv("GIT_CEILING_DIRECTORIES"); old != "" {
+				ceiling += string(filepath.ListSeparator) + old
+			}
+			return []string{"GIT_CEILING_DIRECTORIES=" + ceiling}
 		}
-		ceiling := filepath.Dir(root)
-		if old := os.Getenv("GIT_CEILING_DIRECTORIES"); old != "" {
-			ceiling += string(filepath.ListSeparator) + old
+		if at == filepath.Dir(at) {
+			return nil
 		}
-		env = []string{"GIT_CEILING_DIRECTORIES=" + ceiling}
-		return false
-	})
-	return env
+	}
 }
 
 // scratchRoot is the folder No Project's Thread folders are made in, beside

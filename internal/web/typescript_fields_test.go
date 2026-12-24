@@ -494,6 +494,9 @@ func noNull(from string, data []byte) error {
 	if string(bytes.TrimSpace(data)) == "null" {
 		return fmt.Errorf("%s is null: send an empty list or object", from)
 	}
+	if !bytes.Contains(data, []byte(`":null`)) { // most answers, and much faster than the expression
+		return nil
+	}
 	for _, m := range nullField.FindAllSubmatch(data, -1) {
 		if allowed, err := nullable(); err != nil || !allowed[string(m[1])] {
 			return cmp.Or(err, fmt.Errorf("%s has null for %q, and no type in web/packages/ui/src/api lets it be null: send an empty list, or add | null there", from, m[1]))

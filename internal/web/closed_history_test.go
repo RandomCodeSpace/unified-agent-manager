@@ -95,7 +95,7 @@ func TestClosedTranscriptDirectReadsRecoverFromTheRecord(t *testing.T) {
 			record := agentapi.History{
 				Items: []agentapi.Item{
 					{ID: "prompt", Kind: agentapi.ItemUser, Text: "run the tests", Time: at},
-					{ID: "check", Kind: agentapi.ItemTool, Time: at.Add(time.Second), Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Input: `{"command":"go test ./..."}`, Output: goOK + strings.Repeat("output\n", maxToolText), ExitCode: &exit}},
+					{ID: "check", Kind: agentapi.ItemTool, Time: at.Add(time.Second), Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Input: `{"command":"go test ./..."}`, Output: goOK + strings.Repeat("output\n", maxToolText/6), ExitCode: &exit}},
 					{ID: "reply", Kind: agentapi.ItemAssistant, Text: "All tests passed.", Time: at.Add(2 * time.Second)},
 					{ID: "child", Kind: agentapi.ItemAssistant, AgentID: "sa", Text: "recorded child reply", Time: at.Add(time.Second)},
 				},
