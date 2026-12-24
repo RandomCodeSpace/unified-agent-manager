@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -480,7 +479,7 @@ func TestRunGlabFromThePath(t *testing.T) {
 		t.Fatalf("without glab: %v", err)
 	}
 	bin := filepath.Join(t.TempDir(), "glab")
-	noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$2\" = rebase ] && { echo no rights >&2; exit 1; }\necho \"$GLAB_CHECK_UPDATE $GITLAB_TOKEN $*\"\n"), 0o700))
+	writeProgram(t, bin, "#!/bin/sh\n[ \"$2\" = rebase ] && { echo no rights >&2; exit 1; }\necho \"$GLAB_CHECK_UPDATE $GITLAB_TOKEN $*\"\n")
 	api.lookPath = func(string) (string, error) { return bin, nil }
 	if out, err := m.runGlab(t.Context(), t.TempDir(), []string{"GITLAB_TOKEN=x"}, "mr", "merge", "5"); err != nil || out != "false x mr merge 5\n" {
 		t.Fatalf("glab = %q, %v", out, err)
@@ -498,7 +497,7 @@ func TestRunGlabLongAnswerAndCredentials(t *testing.T) {
 	api := newGitLabClient(nil)
 	m.glab.useClient(api)
 	bin := filepath.Join(t.TempDir(), "glab")
-	noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = mr ] && { echo 'Get https://oauth2:fake-word@git.corp.example/api/v4: PRIVATE-TOKEN: "+gitLabFakeToken+" is refused' >&2; exit 1; }\nhead -c 1048577 /dev/zero\n"), 0o700))
+	writeProgram(t, bin, "#!/bin/sh\n[ \"$1\" = mr ] && { echo 'Get https://oauth2:fake-word@git.corp.example/api/v4: PRIVATE-TOKEN: "+gitLabFakeToken+" is refused' >&2; exit 1; }\nhead -c 1048577 /dev/zero\n")
 	api.lookPath = func(string) (string, error) { return bin, nil }
 	if out, err := m.runGlab(t.Context(), t.TempDir(), nil, "issue", "list"); out != "" || !errors.Is(err, errGlabLong) {
 		t.Errorf("a long answer = %d bytes, %v", len(out), err)

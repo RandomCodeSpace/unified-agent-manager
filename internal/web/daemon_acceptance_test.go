@@ -32,7 +32,7 @@ func TestAcceptanceSpawnReadinessProtocol(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exe := filepath.Join(t.TempDir(), "ready-helper")
-			noErr(t, os.WriteFile(exe, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700))
+			writeProgram(t, exe, "#!/bin/sh\n"+tc.script+"\n")
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			if tc.cancel {
@@ -62,7 +62,7 @@ func TestAcceptanceSpawnLeavesTheLauncherServiceUnderTheUserManager(t *testing.T
 	}
 	dir := t.TempDir()
 	out, exe := filepath.Join(dir, "cgroup"), filepath.Join(dir, "ready-helper")
-	noErr(t, os.WriteFile(exe, []byte("#!/bin/sh\ncat /proc/self/cgroup > '"+out+"'\nprintf 'ok\\n' >&3\n"), 0o700))
+	writeProgram(t, exe, "#!/bin/sh\ncat /proc/self/cgroup > '"+out+"'\nprintf 'ok\\n' >&3\n")
 	for _, tc := range []struct {
 		name    string
 		runtime func(t *testing.T) string // XDG_RUNTIME_DIR, unless nil

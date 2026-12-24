@@ -472,7 +472,7 @@ func TestGitLabAuthGlabGetsTheEnvironmentTokenOnlyForItsHost(t *testing.T) {
 	script := "#!/bin/sh\n" +
 		`echo "$1 ${GITLAB_TOKEN:-none} ${GITLAB_ACCESS_TOKEN:-none} ${OAUTH_TOKEN:-none} ${GL_TOKEN:-none}" >> '` + calls + "'\n" +
 		`if [ "$1" = config ]; then echo "${GITLAB_TOKEN:-${GITLAB_ACCESS_TOKEN:-$OAUTH_TOKEN}}"; fi` + "\n"
-	noErr(t, os.WriteFile(glab, []byte(script), 0o700))
+	writeProgram(t, glab, script)
 	t.Setenv("GITLAB_HOST", "gitlab.example.com")
 	t.Setenv("GITLAB_TOKEN", "glpat-service")
 	t.Setenv("GITLAB_ACCESS_TOKEN", "access-service")

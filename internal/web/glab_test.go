@@ -70,9 +70,7 @@ func TestGlabGitUsesTheReadOnlyGitFlags(t *testing.T) {
 	repo := gitRepoFixture(t)
 	marker := filepath.Join(t.TempDir(), "ran")
 	script := filepath.Join(t.TempDir(), "monitor.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeProgram(t, script, "#!/bin/sh\ntouch "+marker+"\n")
 	gitIn(t, repo, "config", "core.fsmonitor", script)
 	out, err := glabGit(t.Context(), repo, "diff", "--name-only", "-z", "--")
 	if err != nil || out != "tracked.txt\x00" {

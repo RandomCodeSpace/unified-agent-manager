@@ -67,7 +67,7 @@ func TestLsRemoteReadsOnlyTheAnswer(t *testing.T) {
 	h := newShipHost(t, true)
 	h.push("work.txt", "work\n")
 	greeting := filepath.Join(t.TempDir(), "ssh")
-	noErr(t, os.WriteFile(greeting, []byte("#!/bin/sh\necho '"+h.rev("main")+" refs/heads/uam/none' >&2\nexec "+gitOutput(t, h.repo, "config", "core.sshCommand")+" \"$@\"\n"), 0o700))
+	writeProgram(t, greeting, "#!/bin/sh\necho '"+h.rev("main")+" refs/heads/uam/none' >&2\nexec "+gitOutput(t, h.repo, "config", "core.sshCommand")+" \"$@\"\n")
 	gitIn(t, h.repo, "config", "core.sshCommand", greeting)
 	if tip, err := originTip(t.Context(), h.repo, "refs/heads/uam/none"); err != nil || tip != "" {
 		t.Fatalf("a branch that is not there = %q, %v", tip, err)
@@ -98,8 +98,8 @@ func TestGitNeverAsksAPerson(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	opened, prompt, helper := filepath.Join(dir, "opened"), filepath.Join(dir, "prompt"), filepath.Join(dir, "helper")
-	noErr(t, os.WriteFile(prompt, []byte("#!/bin/sh\ntouch '"+opened+"'\nsleep 20\n"), 0o700))
-	noErr(t, os.WriteFile(helper, []byte("#!/bin/sh\necho username=me\necho password=right\n"), 0o700))
+	writeProgram(t, prompt, "#!/bin/sh\ntouch '"+opened+"'\nsleep 20\n")
+	writeProgram(t, helper, "#!/bin/sh\necho username=me\necho password=right\n")
 	for _, name := range []string{"GIT_ASKPASS", "SSH_ASKPASS"} {
 		t.Setenv(name, prompt)
 	}
@@ -130,7 +130,7 @@ func TestSSHAsksNothing(t *testing.T) {
 	said := filepath.Join(bin, "said")
 	fake := func(name string) string {
 		path := filepath.Join(bin, name)
-		noErr(t, os.WriteFile(path, []byte("#!/bin/sh\necho \"$(basename \"$0\") $SSH_AUTH_SOCK $*\" >>'"+said+"'\nexit 1\n"), 0o700))
+		writeProgram(t, path, "#!/bin/sh\necho \"$(basename \"$0\") $SSH_AUTH_SOCK $*\" >>'"+said+"'\nexit 1\n")
 		return path
 	}
 	fake("ssh")

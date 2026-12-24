@@ -192,7 +192,7 @@ func gitlabIssuesFixture(t *testing.T) (ts *testServer, project, bin string) {
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GITLAB_TOKEN", "test-only")
-	noErr(t, os.WriteFile(filepath.Join(bin, "glab"), []byte(issuesGlab), 0o700)) // #nosec G306 -- a test CLI stand-in.
+	writeProgram(t, filepath.Join(bin, "glab"), issuesGlab)
 	ts = newTestServer(t, ServerConfig{})
 	repo := t.TempDir()
 	gitIn(t, repo, "init", "-q")

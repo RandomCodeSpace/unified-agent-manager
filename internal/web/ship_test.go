@@ -107,7 +107,7 @@ func newShipHostWith(t *testing.T, github bool, prov *agenttest.Provider) *shipH
 	gitIn(t, h.repo, "clone", "-q", h.bare, h.host)
 	writeGitIdentity(t, h.host)
 	ssh := filepath.Join(root, "ssh")
-	noErr(t, os.WriteFile(ssh, []byte("#!/bin/sh\nfor cmd; do :; done\nexec ${cmd%% *} '"+h.bare+"'\n"), 0o755))
+	writeProgram(t, ssh, "#!/bin/sh\nfor cmd; do :; done\nexec ${cmd%% *} '"+h.bare+"'\n")
 	for _, repo := range []string{h.repo, h.bare, h.host} {
 		gitIn(t, repo, "config", "gc.auto", "0") // for uam's own git too
 	}

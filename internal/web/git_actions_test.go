@@ -279,7 +279,7 @@ func TestACommitWhoseHookLeavesAHelperIsMade(t *testing.T) {
 	gitIdentity(t)
 	dir := t.TempDir()
 	gitOutput(t, dir, "init", "-q")
-	noErr(t, os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-commit"), []byte("#!/bin/sh\nsleep 20 &\necho $! >helper\n"), 0o755)) // #nosec G306 -- a hook runs.
+	writeProgram(t, filepath.Join(dir, ".git", "hooks", "pre-commit"), "#!/bin/sh\nsleep 20 &\necho $! >helper\n")
 	noErr(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600))
 	gitOutput(t, dir, "add", "a.txt")
 	_, err := runGitWrite(t.Context(), dir, nil, "commit", "-m", "with a helper")

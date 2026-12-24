@@ -30,7 +30,8 @@ func specKitProgram(t *testing.T, more string) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH")) // before one of this computer's own
-	writeRepoFile(t, home, ".local/bin/specify", "#!/bin/sh\necho \"$PWD $*\" >> \"$HOME/log\"\n"+more+`
+	mkdirs(t, home, ".local/bin")
+	writeProgram(t, filepath.Join(home, ".local/bin/specify"), "#!/bin/sh\necho \"$PWD $*\" >> \"$HOME/log\"\n"+more+`
 [ "$1" = init ] || exit 0
 mkdir -p .specify/memory .specify/templates
 for skill in specify plan tasks implement; do
@@ -41,7 +42,6 @@ echo '[PRINCIPLE_1_NAME]' > .specify/memory/constitution.md
 echo '# Tasks' > .specify/templates/tasks-template.md
 echo feature.json > .specify/.gitignore
 `)
-	noErr(t, os.Chmod(filepath.Join(home, ".local/bin/specify"), 0o700)) // #nosec G302 -- a test program.
 }
 
 var specKitSkills = []string{"speckit-implement", "speckit-plan", "speckit-specify", "speckit-tasks"}

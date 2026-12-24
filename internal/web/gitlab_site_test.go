@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -264,7 +263,7 @@ func TestGitLabTokenBesideANoticeOfGlab(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			bin := filepath.Join(t.TempDir(), "glab")
-			noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\necho '"+notice+"' >&2\nif [ \"$1\" = config ]; then "+tc.get+"; else "+tc.status+"; fi\n"), 0o700))
+			writeProgram(t, bin, "#!/bin/sh\necho '"+notice+"' >&2\nif [ \"$1\" = config ]; then "+tc.get+"; else "+tc.status+"; fi\n")
 			c := &gitLabClient{lookPath: func(string) (string, error) { return bin, nil }, run: runGitLabHelper, getenv: func(string) string { return "" }}
 			if got := c.glabToken(t.Context(), "gitlab.example.com", t.TempDir()); got != tc.want {
 				t.Fatalf("token = %q, want %q", got, tc.want)
