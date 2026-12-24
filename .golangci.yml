@@ -56,7 +56,6 @@ linters:
       - { path: 'internal/web/ship\.go$', linters: [revive] }
       - { path: 'internal/web/turn_evidence\.go$', linters: [revive] }
       - { path: 'internal/web/worktree_cleanup\.go$', linters: [revive] }
-      - { path: 'internal/web/worktrees\.go$', linters: [revive] }
 
 formatters:
   enable:
