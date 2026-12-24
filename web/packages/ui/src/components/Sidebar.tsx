@@ -42,7 +42,7 @@ const ROW_BATCH = 24;
 
 /**
  * The Threads beside the main pane: the header's controls, the list with Settled under it, and the footer. Its parts are
- * in `sidebar/`; what is open, focused and mounted is kept here. On a phone App.tsx shows it in the drawer.
+ * in `sidebar/`; what is open, focused and mounted is kept here. On a phone app/SidebarColumn.tsx shows it in the drawer.
  */
 export const Sidebar = memo(function Sidebar({
   activity,

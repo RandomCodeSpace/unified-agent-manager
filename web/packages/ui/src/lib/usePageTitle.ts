@@ -1,5 +1,21 @@
 import { useEffect } from 'react';
-import { pageTitle } from './tasks';
+import { taskName, type SessionSummary } from '../api';
+import { BUDGET_REACHED, budgetHeld, pageTitle } from './tasks';
+import type { ViewState } from './useViewState';
+
+/** The title names what the pane shows, in the pane's own order; a new or untitled Task shows as "New task". Only real Tasks count as needing you. */
+export function paneName(
+  { settingsOpen, routinesFor, newTask }: ViewState,
+  blocked: boolean,
+  selected: SessionSummary | null,
+): string | null {
+  if (settingsOpen) return 'Settings';
+  if (blocked) return null;
+  if (routinesFor) return 'Routines';
+  if (newTask) return '';
+  if (!selected) return null;
+  return budgetHeld(selected) ? `${taskName(selected)} · ${BUDGET_REACHED}` : taskName(selected);
+}
 
 /** The tab shows activity. The installed app badge counts only threads needing attention. */
 export function usePageTitle(attention: number, shownName: string | null, loggedOut: boolean, working: number) {

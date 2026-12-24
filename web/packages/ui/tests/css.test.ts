@@ -84,8 +84,8 @@ test('a Thread row has one height, and a collapsed sidebar stops its rings', () 
   const sidebar = source('components/sidebar/row.tsx');
   assert.match(sidebar, /'h-\[31px\] rounded-xs px-2\.5 py-0 [^']*pointer-coarse:h-11'/);
   assert.match(sidebar, /<span\s+ref=\{setEl\}\s+data-row-mark=""/);
-  // App.tsx marks the collapsed sidebar aria-hidden; the rule pauses the rings under it.
-  assert.match(source('App.tsx'), /aria-hidden=\{!sidebarOpen\}/);
+  // SidebarColumn.tsx marks the collapsed sidebar aria-hidden; the rule pauses the rings under it.
+  assert.match(source('components/app/SidebarColumn.tsx'), /aria-hidden=\{!sidebarOpen\}/);
   assert.match(
     source('index.css'),
     /\[aria-hidden='true'\] \[data-row-mark\] \[data-spinner\],[^{]*\{\s*animation-play-state: paused !important;/,
@@ -631,7 +631,7 @@ const LOOKS = [
   ['components/Subagents.tsx', /\bbg-badge-/, "a subagent's mark is its number: a hue would read as a state", false],
   ['components/Subagents.tsx', /BADGE_TEXT/, "a subagent's name is ink, never a hue that reads as a state", false],
   [
-    'App.tsx',
+    'components/app/SettingsAndRoutines.tsx',
     /label="Settings"[\s\S]*?className="[^"]*\bbg-canvas\b[^"]*\bdark:\[--color-canvas:var\(--color-float\)\]/,
     'the Settings dialog reads raised in dark, like the Tools popover, and stays on the canvas tone in light',
   ],
