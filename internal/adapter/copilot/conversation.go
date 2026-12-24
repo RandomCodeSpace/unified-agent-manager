@@ -24,6 +24,9 @@ type conversation struct {
 	id     string
 	sink   agentapi.EventSink
 	hooks  agentapi.ToolHooks
+	// notesWait is set while the turn the CLI's own note started has yet to
+	// give the main agent uam's notes (userPromptSubmitted).
+	notesWait atomic.Bool
 	// skillDirs are uam's built-in skill folders; reading a file in them
 	// needs no approval (preToolUse).
 	skillDirs []string

@@ -117,6 +117,14 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 	}
 }
 
+// holdsNotes reports whether the notes for the agent of s wait: a turn in a
+// Thread the owner stopped is ending or being stopped, and would lose them.
+func (m *Manager) holdsNotes(s *webSession) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closed || s.removed || s.stop.ownerSeq != 0
+}
+
 // takePromptNotes returns the uam notes waiting for s's next turn: a live
 // branch check for shared-folder Threads (catching switches before the
 // background refresh lands), a worktree setup that did not work, what a

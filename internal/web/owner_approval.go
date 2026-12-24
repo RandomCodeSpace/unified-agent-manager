@@ -149,7 +149,7 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 		} else {
 			s.budget.limit.QuotaPercent = a.QuotaPercent
 		}
-		s.budget.warned = false
+		s.budget.warned = nil
 		m.count("budget_set")
 		m.checkBudgetLocked(s)
 		m.changedLocked(s, before)

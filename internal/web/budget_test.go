@@ -91,6 +91,13 @@ func TestBudgetLimitMidToolWrapsUpWithTheHandoffReply(t *testing.T) {
 		t.Fatalf("tool under budget = %+v", v)
 	}
 	reportUnits(conv, 6.7) // 1.7 of 2: past the warning share
+	// A subagent's note does not reach the main agent, which gets its own.
+	if v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", AgentID: "sub-1"}); v.Deny != "" || !strings.Contains(v.Context, "uam budget") {
+		t.Fatalf("subagent's tool near budget = %+v", v)
+	}
+	if tt := detail(t, m, sum.ID).TurnTimings; len(tt) != 0 && tt[len(tt)-1].BudgetWrapAt != 0 {
+		t.Fatalf("turn timings after a subagent's note = %+v", tt)
+	}
 	if v := m.preToolUse(t.Context(), s, use); v.Deny != "" || !strings.Contains(v.Context, "uam budget") {
 		t.Fatalf("tool near budget = %+v", v)
 	}

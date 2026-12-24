@@ -38,9 +38,10 @@ var errBudgetReached = &Error{Status: http.StatusConflict, Code: "budget_reached
 type threadBudget struct {
 	limit store.Budget
 	view  *BudgetView // the summary's, kept while unchanged (budgetViewLocked)
-	// warned is set once the agent was told to wrap up, stopping while uam's
-	// stop for the limit is on its way.
-	warned, stopping bool
+	// warned holds the agents told to wrap up, "" for the main one, and
+	// stopping is set while uam's stop for the limit is on its way.
+	warned   map[string]bool
+	stopping bool
 	// wrap is the wrap-up at the limit, and handoff what it left.
 	wrap    *budgetWrap
 	handoff *store.WebHandoff
@@ -233,8 +234,9 @@ func (m *Manager) checkQuotaBudgetsLocked() {
 
 // budgetToolLocked is the budget's part of a tool call: deny once it is
 // reached, during the wrap-up with the handoff instruction, and a note to
-// wrap up, once, as it nears.
-func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
+// wrap up as it nears, once for each agent: a subagent's does not reach the
+// main agent, whose ID is "".
+func (m *Manager) budgetToolLocked(s *webSession, agentID string) (deny, note string) {
 	b := s.budget.limit
 	if s.budget.wrap != nil {
 		return wrapDeny, ""
@@ -242,7 +244,7 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	if b.Reached {
 		return budgetDenyLead + " Stop working, and report what is done and what is left.", ""
 	}
-	if s.budget.warned {
+	if s.budget.warned[agentID] {
 		return "", ""
 	}
 	near := b.Credits > 0 && s.budgetSpent() >= b.Credits*budgetWarnShare
@@ -257,9 +259,12 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	if !near {
 		return "", ""
 	}
-	s.budget.warned = true
+	if s.budget.warned == nil {
+		s.budget.warned = map[string]bool{}
+	}
+	s.budget.warned[agentID] = true
 	// The turn that got the note says so on its sign-off.
-	if s.turn.activeTiming >= 0 {
+	if agentID == "" && s.turn.activeTiming >= 0 {
 		timing := s.turn.timings[s.turn.activeTiming]
 		timing.BudgetWrapAt = max(1, int(share*100+1e-9))
 		s.turn.timings[s.turn.activeTiming] = timing
@@ -368,7 +373,7 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 		s.asks.withdrawApprovalLocked()
 	}
 	s.budget.dropWrapLocked()
-	s.budget.limit, s.budget.warned = store.Budget{}, false
+	s.budget.limit, s.budget.warned = store.Budget{}, nil
 	if credits > 0 || quotaPercent > 0 {
 		s.budget.limit = store.Budget{Credits: credits, From: s.usage.units(), QuotaPercent: quotaPercent, QuotaFromPending: quotaPercent > 0}
 		m.count("budget_set")
