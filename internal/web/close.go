@@ -161,3 +161,7 @@ func (s *webSession) runsOrWaitsLocked() bool {
 	}
 	return s.conv != nil && s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
 }
+
+func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.m.Close(r.PathValue("id")))
+}

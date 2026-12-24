@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -333,7 +334,7 @@ func signInEnded(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// signOutBody is what both routes take: the browser's own push subscription.
+// signOutBody is what handleSignOutOthers and handleNewAccessToken take: the browser's own push subscription.
 type signOutBody struct {
 	PushEndpoint string `json:"push_endpoint"`
 }
@@ -361,4 +362,65 @@ func (s *Server) handleNewAccessToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+}
+
+func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": s.authenticated(r), "required": true})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	// Login needs no cookie, so bound how long and how much a client may send
+	// before it is judged; slow senders must not hold connections open.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(loginReadWait))
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBytes)
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if wait := s.signIns.admit(r); wait > 0 {
+		log.Warn("web login limited", "remote", r.RemoteAddr, "client", signInClient(r))
+		setRetryAfter(w, wait)
+		writeError(w, http.StatusTooManyRequests, "too many sign-in attempts; try again later")
+		return
+	}
+	// Compare digests: ConstantTimeCompare returns early on a length
+	// mismatch, and an owner-set token's length is part of the secret.
+	token, key := s.accessToken()
+	given, want := sha256.Sum256([]byte(strings.TrimSpace(body.Token))), sha256.Sum256([]byte(token))
+	if subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
+		log.Warn("web login rejected", "remote", r.RemoteAddr, "client", signInClient(r))
+		writeError(w, http.StatusUnauthorized, "invalid access token")
+		return
+	}
+	s.signIns.succeeded(r)
+	now := time.Now().Unix()
+	s.setCookie(w, r, cookieName, "/", sessionCookie(key, r.Host, now+cookieMaxAge), cookieMaxAge)
+	s.setCookie(w, r, knownCookieName, "/api/login", knownCookie(key, r.Host, now+knownMaxAge), knownMaxAge)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	// The route is behind authentication, so the cookie verified: end its
+	// session on the server too, or a copy of it would work until it expires.
+	// Other browsers' cookies have their own MAC and stay signed in. The file
+	// views opened under the session end with it; they can outlive its cookie
+	// by up to fileKeyTTL. Its open requests end now, but for this one.
+	if mac, exp, ok := s.sessionMAC(r); ok {
+		now := time.Now().Unix()
+		// Both are recorded even when a save fails: the set still holds in
+		// this process.
+		err := s.revoked.revoke(fileSession(mac), max(exp, now+int64(fileKeyTTL/time.Second)), now)
+		if sessionErr := s.revoked.revoke(mac, exp, now); sessionErr != nil {
+			err = sessionErr
+		}
+		if err != nil {
+			log.Warn("web logout: the signed-out session may come back after a restart", "err", err)
+		}
+		session, asking := fileSession(mac), openRequestOf(r)
+		s.open.end(errSignedOut, func(r *openRequest) bool { return r.session == session && r != asking })
+	}
+	s.setCookie(w, r, cookieName, "/", "", -1)
+	w.WriteHeader(http.StatusNoContent)
 }

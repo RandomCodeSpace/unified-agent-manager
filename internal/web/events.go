@@ -1,13 +1,17 @@
 package web
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Subscriber bounds. A browser that cannot keep up is disconnected and
@@ -571,4 +575,160 @@ func (m *Manager) queueLocked(sub *Subscriber, frame []byte) {
 	default:
 		m.dropLocked(sub)
 	}
+}
+
+// handleEvents streams events. The stream only observes: it ending, for any
+// reason, has no effect on providers.
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	// The cross-origin check in ServeHTTP skips GET, so the event streams
+	// check the request origin here, as the event socket does.
+	if otherOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+		return
+	}
+	id := r.URL.Query().Get("session")
+	if id != "" {
+		if err := s.m.View(r.Context(), id); err != nil {
+			writeFailure(w, err)
+			return
+		}
+		s.m.checkBranchLinkSoon(id)
+	}
+	// watch=1 names the stream, so POST /api/events/watch can point it at
+	// another Thread without the workspace state being sent again.
+	var stream string
+	if r.URL.Query().Get("watch") == "1" {
+		stream = rand.Text()
+	}
+	sub, snapshot, err := s.m.subscribeStream(id, stream, r.URL.Query().Get("tool_output") == "delta", r.URL.Query().Get("history") == "recent", r.URL.Query().Get("view") == compactRepresentation)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	defer s.m.Unsubscribe(sub)
+	if page := r.URL.Query().Get("page"); validPageID(page) {
+		s.m.notePage(sub, page)
+	}
+	if signInEnded(w, r) {
+		return
+	}
+	rc := http.NewResponseController(w)
+	h := w.Header()
+	h.Set(headerContentType, "text/event-stream")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	write := func(frame []byte) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(streamWriteWait))
+		if _, err := w.Write(frame); err != nil { // #nosec G705 -- text/event-stream contains JSON-escaped data and fixed event names, never HTML.
+			return false
+		}
+		return rc.Flush() == nil
+	}
+	if !write(append([]byte("retry: 2000\n\n"), snapshot...)) {
+		return
+	}
+	s.streamEvents(r.Context(), sub, write)
+}
+
+// handleWatch is POST /api/events/watch with {"stream","session","order"}:
+// the event stream named stream (its snapshot's "stream") follows Thread
+// session from now on, none for "", and sends its detail as a thread frame.
+// order rises with each watch a page sends, so a late one changes nothing.
+func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Stream  string `json:"stream"`
+		Session string `json:"session"`
+		Order   uint64 `json:"order"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if !validPageID(body.Stream) || body.Order == 0 {
+		writeError(w, http.StatusBadRequest, "invalid stream or order")
+		return
+	}
+	if body.Session != "" {
+		if err := s.m.ViewWatch(r.Context(), body.Session); err != nil {
+			writeFailure(w, err)
+			return
+		}
+		s.m.checkBranchLinkSoon(body.Session)
+	}
+	if err := s.m.Watch(body.Stream, body.Session, body.Order); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keepAliveFrame is the heartbeat of the main and detail streams.
+var keepAliveFrame = feature.KeepAliveFrame
+
+// streamEvents sends queued updates and heartbeats after the handler has sent
+// its initial frames. The handler remains responsible for unsubscribing.
+func (s *Server) streamEvents(ctx context.Context, sub *Subscriber, write func([]byte) bool) {
+	ticker := time.NewTicker(s.heartbeat)
+	defer ticker.Stop()
+	var pending []byte
+	for {
+		// A continuously refilled queue must still honor cancellation and
+		// heartbeats, including when a byte-boundary frame is held for later.
+		select {
+		case <-ctx.Done():
+			return
+		case <-sub.Gone():
+			return
+		case <-ticker.C:
+			if !write(keepAliveFrame) {
+				return
+			}
+		default:
+		}
+		frame := pending
+		if frame == nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-sub.Gone():
+				return
+			case frame = <-sub.Frames():
+			case <-ticker.C:
+				if !write(keepAliveFrame) {
+					return
+				}
+				continue
+			}
+		}
+		frame, pending = drainStreamFrames(sub, frame)
+		if !write(frame) {
+			return
+		}
+	}
+}
+
+// Drain only frames already queued, without a timer or changes to their SSE
+// encoding. Oversized individual frames remain valid and are written alone.
+func drainStreamFrames(sub *Subscriber, first []byte) (batch, pending []byte) {
+	const maxFrames, maxBytes = 32, 64 << 10
+	batch = first
+	sub.Sent(first)
+	for count := 1; count < maxFrames && len(batch) < maxBytes; count++ {
+		select {
+		case next := <-sub.Frames():
+			if len(next) > maxBytes-len(batch) {
+				return batch, next // still counted as queued until the next write
+			}
+			if count == 1 {
+				// Encoded frames are shared by subscribers. Own the batch's
+				// backing array before appending, even if first has spare capacity.
+				capacity := max(len(first)+len(next), min(maxBytes, maxFrames*len(first)))
+				batch = append(make([]byte, 0, capacity), first...)
+			}
+			batch = append(batch, next...)
+			sub.Sent(next)
+		default:
+			return batch, nil
+		}
+	}
+	return batch, nil
 }

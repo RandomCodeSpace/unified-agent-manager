@@ -125,3 +125,20 @@ func (m *Manager) cancelSubagent(s *webSession, agentID string, expected agentap
 		return agentapi.Subagent{}, newError(http.StatusBadGateway, "could not stop subagent: %s", shortError(err))
 	}
 }
+
+func (s *Server) handleSubagent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.m.View(r.Context(), id); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if r.URL.Query().Get("view") == compactRepresentation {
+		respond(w, http.StatusOK)(s.m.CompactSubagent(id, r.PathValue("agent_id")))
+		return
+	}
+	respond(w, http.StatusOK)(s.m.subagent(r.Context(), id, r.PathValue("agent_id")))
+}
+
+func (s *Server) handleCancelSubagent(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.m.CancelSubagent(r.PathValue("id"), r.PathValue("agent_id")))
+}

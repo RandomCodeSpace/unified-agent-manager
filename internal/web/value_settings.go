@@ -341,3 +341,21 @@ func cleanCoAuthor(_ *Manager, key string, c store.WebCoAuthor) (store.WebCoAuth
 }
 
 func loadedSuggestion(saved *bool) *bool { return suggestSetting(saved == nil || *saved) }
+
+// hiddenModelsBody decodes a hidden_models object, or
+// returns nil when raw is not an object of string lists (null included).
+func hiddenModelsBody(raw json.RawMessage) map[string][]string {
+	var byProvider map[string]json.RawMessage
+	if json.Unmarshal(raw, &byProvider) != nil || byProvider == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(byProvider))
+	for provider, list := range byProvider {
+		var ids []string
+		if json.Unmarshal(list, &ids) != nil || ids == nil {
+			return nil
+		}
+		out[provider] = ids
+	}
+	return out
+}

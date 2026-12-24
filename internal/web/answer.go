@@ -200,3 +200,11 @@ func interactionOpen(ix *interaction) error {
 		return newError(http.StatusConflict, "the interaction was already resolved")
 	}
 }
+
+func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
+	var answer agentapi.Answer
+	if !decodeBody(w, r, &answer) {
+		return
+	}
+	respond(w, http.StatusOK)(s.m.Answer(r.PathValue("id"), r.PathValue("iid"), answer))
+}

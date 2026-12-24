@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -905,4 +907,56 @@ func (m *Manager) Attachment(id, attachmentID string) (agentapi.Attachment, []by
 		return agentapi.Attachment{}, nil, time.Time{}, newError(http.StatusNotFound, "attachment not found")
 	}
 	return u.info(), blobs[0].Data, u.CreatedAt, nil
+}
+
+// handleUpload stores the request body as one attachment named by the name
+// query parameter.
+func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "attachments can be at most 10 MiB")
+			return
+		}
+		if errors.Is(err, errUploadStopped) || errors.Is(err, errUploadSignIn) {
+			writeFailure(w, err)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "could not read the upload")
+		return
+	}
+	var model *string
+	if r.URL.Query().Has("model") {
+		value := r.URL.Query().Get("model")
+		model = &value
+	}
+	respond(w, http.StatusCreated)(s.m.upload(r.PathValue("id"), r.URL.Query().Get("name"), data, model))
+}
+
+// handleAttachment serves a stored upload with the type UAM sniffed, never
+// as HTML. Images are shown inline; other files download.
+func (s *Server) handleAttachment(w http.ResponseWriter, r *http.Request) {
+	att, data, modified, err := s.m.Attachment(r.PathValue("id"), r.PathValue("attachment_id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	h := w.Header()
+	contentType, disposition := att.MIME, "attachment"
+	if att.MIME == mimeText {
+		contentType = "text/plain; charset=utf-8"
+	}
+	if isImage(att.MIME) && r.URL.Query().Get("download") != "1" {
+		disposition = "inline"
+	}
+	h.Set(headerContentType, contentType)
+	h.Set(headerContentTypeOptions, "nosniff")
+	// A tool image may have no name.
+	if value := mime.FormatMediaType(disposition, map[string]string{"filename": att.Name}); value != "" && att.Name != "" {
+		h.Set(headerContentDisposition, value)
+	} else {
+		h.Set(headerContentDisposition, disposition)
+	}
+	http.ServeContent(w, r, "", modified, bytes.NewReader(data))
 }

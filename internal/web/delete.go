@@ -128,3 +128,7 @@ func (m *Manager) forgetLocked(s *webSession) agentapi.Conversation {
 	m.startWaitingLocked()
 	return conv
 }
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.Delete(r.PathValue("id")))
+}

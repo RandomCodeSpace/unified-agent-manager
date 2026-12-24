@@ -130,3 +130,74 @@ func (m *Manager) validateSelectionLocked(provider, model, effort, contextSize s
 	}
 	return nil
 }
+
+// handlePatch applies Task settings. The model settings change first: this is
+// the part that can be refused, and a refused request should change nothing.
+func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name        *string `json:"name"`
+		Model       *string `json:"model"`
+		Effort      *string `json:"effort"`
+		ContextSize *string `json:"context_size"`
+		Mode        *string `json:"mode"`
+		Agent       *string `json:"agent"`
+		Budget      *struct {
+			Credits      float64 `json:"credits"`
+			QuotaPercent float64 `json:"quota_percent"`
+		} `json:"budget"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Name == nil && body.Model == nil && body.Effort == nil && body.ContextSize == nil && body.Mode == nil && body.Agent == nil && body.Budget == nil {
+		writeError(w, http.StatusBadRequest, "name, model, effort, context_size, mode, agent or budget is required")
+		return
+	}
+	if body.Name != nil {
+		if _, err := cleanTaskName(*body.Name); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	if body.Mode != nil {
+		if _, err := parseMode(*body.Mode); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	id := r.PathValue("id")
+	var summary SessionSummary
+	var err error
+	if body.Model != nil || body.Effort != nil || body.ContextSize != nil {
+		if summary, err = s.m.SetModel(id, body.Model, body.Effort, body.ContextSize); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	if body.Agent != nil {
+		if summary, err = s.m.SetAgent(id, *body.Agent); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+
+	if body.Mode != nil {
+		if summary, err = s.m.SetMode(id, *body.Mode); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	if body.Name != nil {
+		if summary, err = s.m.Rename(id, *body.Name); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	if body.Budget != nil {
+		if summary, err = s.m.SetBudget(id, body.Budget.Credits, body.Budget.QuotaPercent); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, summary)
+}

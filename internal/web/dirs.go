@@ -225,3 +225,33 @@ func dirError(field string, err error) error {
 
 // isDir reports whether a server-known dir is an existing directory.
 func isDir(dir string) bool { return feature.IsDir(dir) }
+
+func (s *Server) handleListDirs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	path := q.Get("path")
+	if path == "" {
+		path = s.m.Settings().DefaultProjectDir
+	}
+	filter := q.Get("filter")
+	if len(filter) > maxDirNameBytes {
+		writeError(w, http.StatusBadRequest, "filter is longer than a folder name")
+		return
+	}
+	respond(w, http.StatusOK)(listDirs(path, q.Get("hidden") == "1", filter, maxDirEntries))
+}
+
+func (s *Server) handleMakeDir(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Parent string `json:"parent"`
+		Name   string `json:"name"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	p, err := makeDir(body.Parent, body.Name)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"path": p})
+}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -403,4 +404,46 @@ func (m *Manager) removeProject(id string) error {
 	}
 	log.Info("web project removed", "project", id, "tasks", len(tasks))
 	return nil
+}
+
+func (s *Server) handleProjects(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string][]Project{"projects": s.m.Projects()})
+}
+
+func (s *Server) handleAddProject(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Dir  string `json:"dir"`
+		Name string `json:"name"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	respond(w, http.StatusCreated)(s.m.AddProject(body.Dir, body.Name))
+}
+
+func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		projectPatch
+		// Skills is a list of skill names, or null for every skill.
+		Skills json.RawMessage `json:"skills"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.SetupCommand == nil && body.Badge == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command, setup_command or badge is required")
+		return
+	}
+	if body.Skills != nil {
+		body.skills = &skillsPatch{}
+		if json.Unmarshal(body.Skills, &body.skills.list) != nil {
+			writeError(w, http.StatusBadRequest, "skills must be a list of skill names or null")
+			return
+		}
+	}
+	respond(w, http.StatusOK)(s.m.patchProject(r.PathValue("id"), body.projectPatch))
+}
+
+func (s *Server) handleRemoveProject(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.RemoveProject(r.PathValue("id")))
 }
