@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Export as Markdown writes a Task's whole main conversation as one
@@ -305,7 +306,7 @@ func renderExport(t exportTask, note string, now time.Time) []byte {
 				writeBlock(&b, "text", it.Tool.Output)
 			}
 			if n := len(it.Images); n > 0 {
-				fmt.Fprintf(&b, "%d %s returned.\n\n", n, plural(n, "image", "images"))
+				fmt.Fprintf(&b, "%d %s returned.\n\n", n, feature.Plural(n, "image", "images"))
 			}
 			b.WriteString("</details>\n\n")
 		}

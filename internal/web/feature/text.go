@@ -7,11 +7,19 @@ import (
 	"strings"
 )
 
+// Plural is one for a count of 1, and many for each other count.
+func Plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // lineBreaks are the line separators a reader may break a line at.
 var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n", "\u0085", "\n")
 
-// QuoteLines starts every line of an agent's text with "> ", so no line of
-// it can pass for uam's own lead line.
+// QuoteLines starts every line of an agent's or a repository's text with "> ",
+// so no line of it can pass for uam's own lead line.
 func QuoteLines(text string) string {
 	return "> " + strings.ReplaceAll(lineBreaks.Replace(text), "\n", "\n> ")
 }

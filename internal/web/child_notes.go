@@ -250,7 +250,7 @@ func leftOut(n *store.WebChildNote, k int) {
 		if left == 0 {
 			return ""
 		}
-		return fmt.Sprintf(" The owner's %s left out.", plural(left, "answer to 1 of its questions was", fmt.Sprintf("answers to %d of its questions were", left)))
+		return fmt.Sprintf(" The owner's %s left out.", feature.Plural(left, "answer to 1 of its questions was", fmt.Sprintf("answers to %d of its questions were", left)))
 	}
 	n.Text = strings.TrimSuffix(n.Text, say(n.Dropped)) + say(n.Dropped+k)
 	n.Dropped += k
@@ -355,7 +355,7 @@ func loadChildNotes(in []store.WebChildNote) []store.WebChildNote {
 func writeAnswers(n *store.WebChildNote, head string) {
 	for {
 		total := len(n.Answers) + n.Dropped
-		n.Text = head + "got the owner's " + plural(total, "answer to 1 question", fmt.Sprintf("answers to %d questions", total))
+		n.Text = head + "got the owner's " + feature.Plural(total, "answer to 1 question", fmt.Sprintf("answers to %d questions", total))
 		if n.Dropped > 0 {
 			n.Text += fmt.Sprintf(" (the %d oldest are left out)", n.Dropped)
 		}

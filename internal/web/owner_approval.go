@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 var approvalTool = agentapi.HostTool{
@@ -186,7 +187,7 @@ func (m *Manager) checkApprovalLocked(ctx context.Context, s *webSession, a *own
 }
 
 func (a *ownerApproval) budgetQuestion() (string, error) {
-	if err := checkBudgetLimits(a.Credits, a.QuotaPercent); err != nil {
+	if err := feature.CheckBudget(a.Credits, a.QuotaPercent); err != nil {
 		return "", err
 	}
 	b := a.budget

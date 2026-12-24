@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // threadOrigin is where a Thread came from. It does not change after the
@@ -200,7 +201,7 @@ func (m *Manager) checkCreateIn(req *CreateRequest, pending *Project) (agentapi.
 		return nil, "", "", err
 	}
 	if b := req.Budget; b != nil {
-		if err := checkBudgetLimits(b.Credits, b.QuotaPercent); err != nil {
+		if err := feature.CheckBudget(b.Credits, b.QuotaPercent); err != nil {
 			return nil, "", "", err
 		}
 		req.budget = store.Budget{Credits: b.Credits, QuotaPercent: b.QuotaPercent}

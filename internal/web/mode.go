@@ -295,16 +295,6 @@ func parseMode(mode string) (store.Mode, error) {
 	return "", newError(http.StatusBadRequest, "mode must be safe, yolo or assisted")
 }
 
-// parseDefaultMode validates the mode of routines: nobody watches a run, so
-// assisted is not offered there.
-func parseDefaultMode(mode string) (store.Mode, error) {
-	switch store.Mode(mode) {
-	case store.ModeSafe, store.ModeYolo:
-		return store.Mode(mode), nil
-	}
-	return "", newError(http.StatusBadRequest, "mode must be safe or yolo")
-}
-
 // SetMode sets the Task's permission mode at any time, even while a turn
 // runs. It applies to permission requests raised afterwards; switching to yolo
 // also answers the ones already pending. Switching into or out of assisted

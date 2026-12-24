@@ -15,14 +15,12 @@ covers:
   - internal/web/artifacts.go
   - internal/web/artifact_bundle.go
   - internal/web/whole_page.go
-  - internal/web/routines.go
+  - internal/web/routines/
   - internal/web/autopilot_start.go
-  - internal/web/routine_edit.go
-  - internal/web/routine_runs.go
-  - internal/web/routine_schedule.go
+  - internal/web/routine_core.go
   - internal/web/ci_loop.go
   - internal/web/review_loop.go
-  - internal/web/routine_events.go
+  - internal/web/repo_events.go
   - web/e2e/act-subagents.spec.ts
   - web/e2e/act-thread-*.spec.ts
   - web/e2e/composer-routines.spec.ts

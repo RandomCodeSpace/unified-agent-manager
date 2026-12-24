@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 var assistedCaps = func() agentapi.Capabilities { c := allCaps; c.AssistedPermissions = true; return c }()
@@ -485,11 +486,11 @@ func TestAssistedIsRefusedForRoutinesAndKeptInTaskDefaults(t *testing.T) {
 	m, _, st, project := newRoutineManager(t)
 	in := hourly("Reviewed")
 	in.Mode = ptr("assisted")
-	if _, err := m.CreateRoutine(project, in); statusOf(err) != http.StatusBadRequest {
+	if _, err := m.features.routines.Create(project, in, nil); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("assisted routine = %v, want 400", err)
 	}
 	r := mustRoutine(t, m, project, hourly("Plain"))
-	if _, err := m.UpdateRoutine(r.ID, RoutineInput{Mode: ptr("assisted")}); statusOf(err) != http.StatusBadRequest {
+	if _, err := m.features.routines.Update(r.ID, routines.Input{Mode: ptr("assisted")}, nil); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("routine to assisted = %v, want 400", err)
 	}
 	if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m1", Mode: "auto"}}); statusOf(err) != http.StatusBadRequest {

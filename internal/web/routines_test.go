@@ -12,12 +12,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 var routineModels = []agentapi.Model{{ID: "m1", Name: "Model one"}}
@@ -35,13 +37,13 @@ func newRoutineManager(t *testing.T) (*Manager, *agenttest.Provider, *store.Stor
 	return m, prov, st, addProject(t, m, t.TempDir())
 }
 
-func hourly(name string) RoutineInput {
-	return RoutineInput{Name: ptr(name), Prompt: ptr("check the dependencies"), Model: ptr("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 1}}
+func hourly(name string) routines.Input {
+	return routines.Input{Name: ptr(name), Prompt: ptr("check the dependencies"), Model: ptr("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 1}}
 }
 
-func mustRoutine(t *testing.T, m *Manager, project string, in RoutineInput) Routine {
+func mustRoutine(t *testing.T, m *Manager, project string, in routines.Input) routines.Routine {
 	t.Helper()
-	r, err := m.CreateRoutine(project, in)
+	r, err := m.features.routines.Create(project, in, nil)
 	if err != nil {
 		t.Fatalf("CreateRoutine: %v", err)
 	}
@@ -49,23 +51,51 @@ func mustRoutine(t *testing.T, m *Manager, project string, in RoutineInput) Rout
 }
 
 // routine returns the routine id as listed in project.
-func routine(t *testing.T, m *Manager, project, id string) Routine {
+func routine(t *testing.T, m *Manager, project, id string) routines.Routine {
 	t.Helper()
-	list, err := m.Routines(project)
-	noErr(t, err)
-	for _, r := range list {
+	for _, r := range m.features.routines.List(project) {
 		if r.ID == id {
 			return r
 		}
 	}
 	t.Fatalf("routine %s not listed", id)
-	return Routine{}
+	return routines.Routine{}
+}
+
+// checkRoutines makes the routines of a started Manager check once, from the
+// start to the end: the loop takes the second wake-up after the check that
+// follows the first one, and the last one finds room only then.
+func checkRoutines(m *Manager) {
+	for range 3 {
+		select {
+		case m.routineWake <- struct{}{}:
+		case <-m.ctx.Done():
+			return
+		}
+	}
+}
+
+// startLater is startManager with a clock that later moves on.
+func startLater(t *testing.T, st *store.Store, providers ...agentapi.Provider) (m *Manager, later func(time.Duration)) {
+	t.Helper()
+	var ahead atomic.Int64
+	m = NewManager(st, providers)
+	m.now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	noErr(t, m.Start(context.Background()))
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+	return m, func(d time.Duration) { ahead.Add(int64(d)) }
+}
+
+// holdRoutines runs during with the lock of the routines held: the removal of a
+// Project that has none.
+func holdRoutines(m *Manager, during func()) {
+	_ = m.features.routines.RemoveProject("no project", func() error { during(); return nil })
 }
 
 // runNow fires id and waits until the run has its Task or ended.
 func runNow(t *testing.T, m *Manager, project, id string) store.WebRoutineRun {
 	t.Helper()
-	r, err := m.RunRoutine(id)
+	r, err := m.features.routines.Fire(id, nil)
 	if err != nil {
 		t.Fatalf("RunRoutine: %v", err)
 	}
@@ -77,70 +107,27 @@ func runNow(t *testing.T, m *Manager, project, id string) store.WebRoutineRun {
 				run = got
 			}
 		}
-		return run.TaskID != "" || run.Outcome != RunRunning
+		return run.TaskID != "" || run.Outcome != "running"
 	})
 	return run
 }
 
-func TestNextRun(t *testing.T) {
-	t.Parallel()
-	loc := time.FixedZone("test", 2*3600)
-	// Friday 2026-10-02 10:30 local.
-	now := time.Date(2026, 10, 2, 10, 30, 0, 0, loc)
-	at := func(d, h, mi int) time.Time { return time.Date(2026, 10, d, h, mi, 0, 0, loc) }
-	for _, tc := range []struct {
-		name  string
-		s     store.RoutineSchedule
-		prev  time.Time
-		want  time.Time
-		after time.Time
-	}{
-		{"daily later today", store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "11:00"}, time.Time{}, at(2, 11, 0), now},
-		{"daily passed today", store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}, time.Time{}, at(3, 9, 0), now},
-		{"weekdays skips the weekend", store.RoutineSchedule{Kind: store.ScheduleWeekdays, Time: "09:00"}, time.Time{}, at(5, 9, 0), now},
-		{"weekly on Wednesday", store.RoutineSchedule{Kind: store.ScheduleWeekly, Time: "08:15", Weekday: 3}, time.Time{}, at(7, 8, 15), now},
-		{"weekly today later", store.RoutineSchedule{Kind: store.ScheduleWeekly, Time: "12:00", Weekday: 5}, time.Time{}, at(2, 12, 0), now},
-		{"hours from now", store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 6}, time.Time{}, at(2, 16, 30), now},
-		{"hours from the due firing", store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 6}, at(2, 10, 0), at(2, 16, 0), now},
-		// Down for days: the next firing is the first step after now, not a backlog.
-		{"hours after a long gap", store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 6}, at(1, 4, 0).Add(-48 * time.Hour), at(2, 16, 0), now},
-	} {
-		if got := nextRun(tc.s, tc.prev, tc.after); !got.Equal(tc.want) {
-			t.Errorf("%s: next = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestRoutineScheduleValidation(t *testing.T) {
+// A routine takes only a model that the provider offers, and its Project must
+// exist.
+func TestRoutineNeedsAModelAndAProject(t *testing.T) {
 	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
-	for _, s := range []store.RoutineSchedule{
-		{Kind: "cron", Time: "09:00"},
-		{Kind: store.ScheduleDaily, Time: "9am"},
-		{Kind: store.ScheduleDaily, Time: "25:00"},
-		{Kind: store.ScheduleHours, Hours: 0},
-		{Kind: store.ScheduleHours, Hours: 25},
-		{Kind: store.ScheduleWeekly, Time: "09:00", Weekday: 7},
-		{Kind: store.ScheduleDaily, Time: "09:00", Weekday: 2},
-	} {
-		in := hourly("x")
-		in.Schedule = &s
-		if _, err := m.CreateRoutine(project, in); statusOf(err) != http.StatusBadRequest {
-			t.Errorf("schedule %+v: err = %v, want 400", s, err)
-		}
-	}
 	in := hourly("x")
 	in.Model = ptr("not-offered")
-	if _, err := m.CreateRoutine(project, in); statusOf(err) != http.StatusBadRequest {
+	if _, err := m.features.routines.Create(project, in, nil); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("unknown model: err = %v", err)
 	}
-	if _, err := m.CreateRoutine("nope", hourly("x")); statusOf(err) != http.StatusNotFound {
+	if _, err := m.features.routines.Create("nope", hourly("x"), nil); !errors.Is(err, errProjectNotFound) {
 		t.Fatalf("unknown project: err = %v", err)
 	}
-	in = hourly("x")
-	in.MaxMinutes = ptr(0)
-	if _, err := m.CreateRoutine(project, in); statusOf(err) != http.StatusBadRequest {
-		t.Fatalf("zero minutes: err = %v", err)
+	r := store.WebRoutine{ID: "r", ProjectID: "gone"}
+	if err := (core{m}).SaveRoutines(map[string]*store.WebRoutine{r.ID: &r}, r.ProjectID); !errors.Is(err, errProjectNotFound) {
+		t.Fatalf("a project that went before the save: err = %v", err)
 	}
 }
 
@@ -203,13 +190,18 @@ func (p *commandProvider) ran() []string {
 	return slices.Clone(p.commands)
 }
 
-// newCommandRoutineManager is newRoutineManager with a provider whose
-// conversations offer /autopilot.
-func newCommandRoutineManager(t *testing.T) (*Manager, *commandProvider, string) {
-	t.Helper()
+// newCommandProvider is a provider whose conversations offer /autopilot.
+func newCommandProvider() *commandProvider {
 	prov := &commandProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	prov.SetModels(routineModels, nil)
 	prov.SetCommands([]agentapi.Command{{Name: "autopilot", AllowDuringTurn: true}}, nil)
+	return prov
+}
+
+// newCommandRoutineManager is newRoutineManager with a newCommandProvider.
+func newCommandRoutineManager(t *testing.T) (*Manager, *commandProvider, string) {
+	t.Helper()
+	prov := newCommandProvider()
 	m := startManager(t, openTestStore(t), prov)
 	return m, prov, addProject(t, m, t.TempDir())
 }
@@ -283,7 +275,7 @@ func TestRoutineAutopilotIsByChoice(t *testing.T) {
 		t.Fatalf("prompts sent with NoAutopilot = %v", got)
 	}
 	// An edit that says nothing of autopilot keeps the routine's choice.
-	if edited, err := m.UpdateRoutine(r.ID, RoutineInput{Name: ptr("Renamed")}); err != nil || !edited.Autopilot {
+	if edited, err := m.features.routines.Update(r.ID, routines.Input{Name: ptr("Renamed")}, nil); err != nil || !edited.Autopilot {
 		t.Fatalf("edit = %+v, %v", edited, err)
 	}
 }
@@ -298,7 +290,7 @@ func TestRoutineRunFailsWhenAutopilotCannotStart(t *testing.T) {
 	in.Autopilot = ptr(true)
 	r := mustRoutine(t, m, project, in)
 	run := runNow(t, m, project, r.ID)
-	if run.Outcome != RunFailed || !strings.Contains(run.Reason, "autopilot could not be turned on") || !strings.Contains(run.Reason, "catalogue is unavailable") || run.TaskID == "" {
+	if run.Outcome != "failed" || !strings.Contains(run.Reason, "autopilot could not be turned on") || !strings.Contains(run.Reason, "catalogue is unavailable") || run.TaskID == "" {
 		t.Fatalf("run = %+v", run)
 	}
 	if sends := taskConv(t, prov.Provider, run.TaskID).Sends(); len(sends) != 0 {
@@ -306,7 +298,7 @@ func TestRoutineRunFailsWhenAutopilotCannotStart(t *testing.T) {
 	}
 	// The failed run does not hold the next one back.
 	prov.fail = nil
-	if next := runNow(t, m, project, r.ID); next.Outcome != RunRunning || next.TaskID == "" {
+	if next := runNow(t, m, project, r.ID); next.Outcome != "running" || next.TaskID == "" {
 		t.Fatalf("next run = %+v", next)
 	}
 }
@@ -319,7 +311,7 @@ func TestRoutineExplicitModesSkipAutopilot(t *testing.T) {
 	safe.Mode = ptr("safe")
 	yolo := hourly("One turn")
 	yolo.Mode, yolo.Autopilot = ptr("yolo"), ptr(false)
-	for _, in := range []RoutineInput{safe, yolo} {
+	for _, in := range []routines.Input{safe, yolo} {
 		r := mustRoutine(t, m, project, in)
 		if r.Mode != *in.Mode || r.Autopilot {
 			t.Fatalf("created = %+v", r)
@@ -344,11 +336,11 @@ func TestRoutineRunStartsATaskAndRecordsItsOutcome(t *testing.T) {
 	in := hourly("Deps check")
 	in.Mode = ptr("safe")
 	r := mustRoutine(t, m, project, in)
-	if r.Mode != "safe" || r.Autopilot || !r.Enabled || r.MaxRunsPerDay != defaultRoutineRunsPerDay || r.MaxMinutes != defaultRoutineMinutes || r.NextRun.IsZero() {
+	if r.Mode != "safe" || r.Autopilot || !r.Enabled || r.MaxRunsPerDay != 24 || r.MaxMinutes != 30 || r.NextRun.IsZero() {
 		t.Fatalf("created = %+v", r)
 	}
 	run := runNow(t, m, project, r.ID)
-	if run.Trigger != TriggerManual || run.Outcome != RunRunning || run.TaskID == "" {
+	if run.Trigger != "manual" || run.Outcome != "running" || run.TaskID == "" {
 		t.Fatalf("run = %+v", run)
 	}
 	sum, err := m.Summary(run.TaskID)
@@ -366,13 +358,13 @@ func TestRoutineRunStartsATaskAndRecordsItsOutcome(t *testing.T) {
 	if stats := m.uamStats(); !slices.Contains(stats, SessionStat{"uam.routine_runs", "1"}) || !slices.Contains(stats, SessionStat{"uam.routine_runs_project_folder_no_budget", "1"}) {
 		t.Fatalf("stats = %v", stats)
 	}
-	m.checkRoutines()
-	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunRunning {
+	checkRoutines(m)
+	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != "running" {
 		t.Fatalf("run while working = %+v", got)
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunFinished || got.EndedAt.IsZero() {
+	checkRoutines(m)
+	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != "finished" || got.EndedAt.IsZero() {
 		t.Fatalf("run after the turn = %+v", got)
 	}
 }
@@ -385,41 +377,17 @@ func TestRoutineRunEndsWithItsTurn(t *testing.T) {
 	run := runNow(t, m, project, r.ID)
 	taskConv(t, prov, run.TaskID).EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "the run to finish before the next tick", func() bool {
-		return routine(t, m, project, r.ID).Runs[0].Outcome == RunFinished
+		return routine(t, m, project, r.ID).Runs[0].Outcome == "finished"
 	})
-}
-
-// A firing while the previous run's Task still works is recorded as skipped
-// and starts nothing.
-func TestRoutineRunsNeverOverlap(t *testing.T) {
-	t.Parallel()
-	m, prov, _, project := newRoutineManager(t)
-	r := mustRoutine(t, m, project, hourly("Flaky tests"))
-	first := runNow(t, m, project, r.ID)
-	opens := len(prov.Opens())
-	second, err := m.RunRoutine(r.ID)
-	noErr(t, err)
-	if got := second.Runs[0]; got.Outcome != RunSkipped || got.Reason != "still running" || got.TaskID != "" {
-		t.Fatalf("second run = %+v", got)
-	}
-	if len(prov.Opens()) != opens {
-		t.Fatal("a skipped run opened a conversation")
-	}
-	// The run ended, but the owner sent its Task a follow-up: still running.
-	conv := taskConv(t, prov, first.TaskID)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	mustSubmit(t, m, first.TaskID, "and the lock file", mustUUID(t), ModeSend, SubmissionAccepted)
-	if third, _ := m.RunRoutine(r.ID); third.Runs[0].Outcome != RunSkipped {
-		t.Fatalf("run beside a working follow-up = %+v", third.Runs[0])
-	}
 }
 
 // A turn still running after the time limit is cancelled, and the run says
 // so: the safety net of an autopilot run that never calls task_complete.
 func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
 	t.Parallel()
-	m, prov, project := newCommandRoutineManager(t)
+	prov := newCommandProvider()
+	m, later := startLater(t, openTestStore(t), prov)
+	project := addProject(t, m, t.TempDir())
 	in := hourly("Long one")
 	in.MaxMinutes = ptr(5)
 	in.Autopilot = ptr(true)
@@ -429,22 +397,20 @@ func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
 		t.Fatalf("commands = %q", got)
 	}
 	conv := taskConv(t, prov.Provider, run.TaskID)
-	m.checkRoutines()
+	checkRoutines(m)
 	if conv.Cancels() != 0 {
 		t.Fatal("cancelled within the limit")
 	}
-	m.routines.mu.Lock()
-	m.routines.active[r.ID].started = m.now().Add(-6 * time.Minute)
-	m.routines.mu.Unlock()
-	m.checkRoutines()
+	later(6 * time.Minute)
+	checkRoutines(m)
 	// The scheduler's own pass, kicked when the run's Task was recorded, may
 	// have armed the limit first and still be sending its cancel: the two
 	// passes send one between them.
 	waitUntil(t, "the cancel", func() bool { return conv.Cancels() == 1 })
 	conv.EmitTurn(agentapi.TurnCancelled, "")
-	m.checkRoutines()
+	checkRoutines(m)
 	got := routine(t, m, project, r.ID).Runs[0]
-	if got.Outcome != RunTimeLimit || !strings.Contains(got.Reason, "5 minutes") {
+	if got.Outcome != "time_limit" || !strings.Contains(got.Reason, "5 minutes") {
 		t.Fatalf("run = %+v", got)
 	}
 	// The Task says the routine stopped it, not the owner.
@@ -461,152 +427,6 @@ func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCancelled, "")
 	if sum, _ := m.Summary(run.TaskID); sum.State != StateCancelled || sum.StateDetail != "" || sum.StopReason != stopOwner {
 		t.Fatalf("task after the owner's stop = %s, %q, %q", sum.State, sum.StateDetail, sum.StopReason)
-	}
-}
-
-// Runs that started a Task count against the day's limit; skips do not.
-func TestRoutineDailyLimit(t *testing.T) {
-	t.Parallel()
-	m, prov, _, project := newRoutineManager(t)
-	in := hourly("Twice a day")
-	in.MaxRunsPerDay = ptr(2)
-	r := mustRoutine(t, m, project, in)
-	first := runNow(t, m, project, r.ID)
-	if busy, err := m.RunRoutine(r.ID); err != nil || busy.Runs[0].Outcome != RunSkipped || busy.Runs[0].Reason != "still running" {
-		t.Fatalf("run while busy = %+v, %v", busy.Runs, err)
-	}
-	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	second := runNow(t, m, project, r.ID)
-	if second.TaskID == "" {
-		t.Fatalf("second run = %+v, want a Task: the skip must not count", second)
-	}
-	taskConv(t, prov, second.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	again, err := m.RunRoutine(r.ID)
-	noErr(t, err)
-	if got := again.Runs[0]; got.Outcome != RunSkipped || !strings.Contains(got.Reason, "limit of 2 runs a day") {
-		t.Fatalf("third run = %+v", got)
-	}
-}
-
-func TestRoutineSkipsCannotDisplaceRunLimits(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, reason string
-		limit        int
-	}{
-		{"daily", "limit of 1 run a day", 1},
-		{"follow-up", "still running", 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m, prov, st, project := newRoutineManager(t)
-			in := hourly("Keep the previous run")
-			in.MaxRunsPerDay = &tc.limit
-			r := mustRoutine(t, m, project, in)
-			first := runNow(t, m, project, r.ID)
-			taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-			m.checkRoutines()
-			if tc.name == "follow-up" {
-				mustSubmit(t, m, first.TaskID, "more work", mustUUID(t), ModeSend, SubmissionAccepted)
-			}
-			for i := range store.MaxRoutineRuns + 1 {
-				got, err := m.RunRoutine(r.ID)
-				noErr(t, err)
-				if run := got.Runs[0]; run.Outcome != RunSkipped || !strings.Contains(run.Reason, tc.reason) {
-					t.Fatalf("after %d skips: %+v", i, run)
-				}
-			}
-			if tc.name == "follow-up" {
-				taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-			}
-			noErr(t, m.Shutdown(context.Background()))
-			reopened, err := store.Open(st.Path())
-			noErr(t, err)
-			m = startManager(t, reopened, prov)
-			history := routine(t, m, project, r.ID).Runs
-			if len(history) != store.MaxRoutineRuns || history[len(history)-1].Outcome != RunSkipped {
-				t.Fatal("expected a full history of skipped runs")
-			}
-			if tc.name == "follow-up" {
-				mustSubmit(t, m, first.TaskID, "after restart", mustUUID(t), ModeSend, SubmissionAccepted)
-			}
-			if run := runNow(t, m, project, r.ID); run.Outcome != RunSkipped || !strings.Contains(run.Reason, tc.reason) {
-				t.Fatalf("after restart: %+v", run)
-			}
-			if tc.name == "follow-up" {
-				taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-				if next := runNow(t, m, project, r.ID); next.TaskID == "" {
-					t.Fatalf("after follow-up finished: %+v", next)
-				}
-			}
-		})
-	}
-}
-
-func TestRoutineOldHistoryAndLocalMidnight(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 10, 2, 23, 59, 0, 0, time.FixedZone("local", 5*3600))
-	m := NewManager(openTestStore(t), nil)
-	m.now = func() time.Time { return now }
-	// A pre-upgrade record has no daily count or separate Thread link.
-	m.loadRoutines(store.Config{WebRoutines: map[string]store.WebRoutine{
-		"r": {ID: "r", MaxRunsPerDay: 2, Runs: []store.WebRoutineRun{
-			{At: now.Add(-24 * time.Hour), Outcome: RunFinished},
-			{At: now.Add(-time.Hour), Outcome: RunFinished, TaskID: "previous"},
-			{At: now.Add(-time.Minute), Outcome: RunFailed},
-			{At: now, Outcome: RunSkipped},
-		}},
-	}})
-	m.routines.mu.Lock()
-	defer m.routines.mu.Unlock()
-	r := m.routines.list["r"]
-	if r.RunsOnDay != 2 || r.LastTask.TaskID != "previous" {
-		t.Fatalf("restored %d attempts, last Thread %q", r.RunsOnDay, r.LastTask.TaskID)
-	}
-	if start, ok := m.fireLocked(r, TriggerSchedule, now); ok || start.run.Outcome != RunSkipped {
-		t.Fatalf("scheduled before midnight: %+v", start.run)
-	}
-	if start, ok := m.fireLocked(r, TriggerEvent, now.Add(time.Minute)); !ok || r.RunsOnDay != 1 {
-		t.Fatalf("event at local midnight: %+v, counted %d", start.run, r.RunsOnDay)
-	}
-}
-
-func TestRoutineRestartWithOnlySkipsInHistory(t *testing.T) {
-	t.Parallel()
-	m := NewManager(openTestStore(t), nil)
-	now := m.now()
-	last := store.RoutineTask{RunID: "run", TaskID: "thread", At: now.Add(-time.Hour), Outcome: RunRunning}
-	m.loadRoutines(store.Config{WebRoutines: map[string]store.WebRoutine{
-		"r": {ID: "r", LastTask: last, Runs: []store.WebRoutineRun{{At: now, Outcome: RunSkipped}}},
-	}})
-	active := m.routines.active["r"]
-	if active == nil || active.runID != last.RunID || active.taskID != last.TaskID || !active.started.Equal(last.At) {
-		t.Fatalf("restored active run: %+v", active)
-	}
-	r := m.routines.list["r"]
-	endRun(r, last.RunID, RunTimeLimit, "deadline", now)
-	if r.LastTask.Outcome != RunTimeLimit || r.Runs[0].Outcome != RunSkipped {
-		t.Fatalf("after deadline: last task %+v, history %+v", r.LastTask, r.Runs)
-	}
-}
-
-// Pausing clears the next run and stops firings; resuming sets the next one.
-func TestRoutinePauseAndResume(t *testing.T) {
-	t.Parallel()
-	m, _, _, project := newRoutineManager(t)
-	r := mustRoutine(t, m, project, hourly("Pausable"))
-	paused, err := m.UpdateRoutine(r.ID, RoutineInput{Enabled: ptr(false)})
-	if err != nil || paused.Enabled || !paused.NextRun.IsZero() {
-		t.Fatalf("paused = %+v, %v", paused, err)
-	}
-	resumed, err := m.UpdateRoutine(r.ID, RoutineInput{Enabled: ptr(true), Mode: ptr("yolo")})
-	if err != nil || !resumed.Enabled || resumed.NextRun.IsZero() || resumed.Mode != "yolo" {
-		t.Fatalf("resumed = %+v, %v", resumed, err)
-	}
-	noErr(t, m.DeleteRoutine(r.ID))
-	if list, _ := m.Routines(project); len(list) != 0 {
-		t.Fatalf("routines after delete = %+v", list)
 	}
 }
 
@@ -642,14 +462,14 @@ func TestRoutineRestartRunsAMissedFiringOnce(t *testing.T) {
 	noErr(t, m2.Start(context.Background()))
 	t.Cleanup(func() { _ = m2.Shutdown(context.Background()) })
 	waitUntil(t, "the missed firing", func() bool { return len(routine(t, m2, project, missed.ID).Runs) > 0 })
-	m2.checkRoutines()
+	checkRoutines(m2)
 	got := routine(t, m2, project, missed.ID)
-	if len(got.Runs) != 1 || got.Runs[0].Trigger != TriggerMissed || !got.NextRun.After(time.Now()) || got.NextRun.After(time.Now().Add(time.Hour)) {
+	if len(got.Runs) != 1 || got.Runs[0].Trigger != "missed" || !got.NextRun.After(time.Now()) || got.NextRun.After(time.Now().Add(time.Hour)) {
 		t.Fatalf("missed routine = %+v", got)
 	}
 	if k := routine(t, m2, project, kept.ID); !k.NextRun.Equal(kept.NextRun) || len(k.Runs) != 1 {
 		t.Fatalf("kept routine = %+v, next run was %v", k, kept.NextRun)
-	} else if k.Runs[0].ID != interrupted.ID || k.Runs[0].Outcome != RunFailed || k.Runs[0].Reason != restartedDetail {
+	} else if k.Runs[0].ID != interrupted.ID || k.Runs[0].Outcome != "failed" || k.Runs[0].Reason != restartedDetail {
 		t.Fatalf("interrupted run = %+v", k.Runs[0])
 	}
 	// The run's Thread failed, with the failure notice an unattended run needs.
@@ -675,7 +495,7 @@ func TestRoutineRestartKeepsARunningRunBeforeASkip(t *testing.T) {
 	project := addProject(t, m, t.TempDir())
 	r := mustRoutine(t, m, project, hourly("Busy"))
 	run := runNow(t, m, project, r.ID)
-	if again, err := m.RunRoutine(r.ID); err != nil || again.Runs[0].Outcome != RunSkipped {
+	if again, err := m.features.routines.Fire(r.ID, nil); err != nil || again.Runs[0].Outcome != "skipped" {
 		t.Fatalf("second run = %+v, %v", again.Runs, err)
 	}
 	taskConv(t, prov, run.TaskID).EmitTurn(agentapi.TurnCompleted, "")
@@ -683,16 +503,16 @@ func TestRoutineRestartKeepsARunningRunBeforeASkip(t *testing.T) {
 	// The stored run is as the crash left it: still running.
 	if err := st.Update(func(cfg *store.Config) error {
 		stored := cfg.WebRoutines[r.ID]
-		stored.Runs[0].Outcome, stored.Runs[0].EndedAt = RunRunning, time.Time{}
+		stored.Runs[0].Outcome, stored.Runs[0].EndedAt = "running", time.Time{}
 		cfg.WebRoutines[r.ID] = stored
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	m2 := startManager(t, st, prov)
-	m2.checkRoutines()
+	checkRoutines(m2)
 	runs := routine(t, m2, project, r.ID).Runs
-	if len(runs) != 2 || runs[1].ID != run.ID || runs[1].Outcome != RunFinished {
+	if len(runs) != 2 || runs[1].ID != run.ID || runs[1].Outcome != "finished" {
 		t.Fatalf("runs after restart = %+v", runs)
 	}
 }
@@ -711,18 +531,39 @@ func TestRoutineTaskExportNamesTheRoutine(t *testing.T) {
 	}
 }
 
-// A run whose Thread was deleted failed, and one stopped in its Thread was cancelled.
-func TestRunOutcomeNamesTheThread(t *testing.T) {
+// The end of a run depends on how its Thread is.
+func TestRunProgressOfAThread(t *testing.T) {
 	t.Parallel()
-	m := &Manager{sessions: map[string]*webSession{"stopped": {base: StateCancelled}}}
-	r := &store.WebRoutine{MaxMinutes: 30}
-	for id, want := range map[string][2]string{
-		"gone":    {RunFailed, "the thread was deleted"},
-		"stopped": {RunCancelled, "stopped in the thread"},
+	now := time.Now()
+	began := now.Add(-time.Minute)
+	turn := threadTurn{timings: []TurnTiming{{StartedAt: began}}}
+	m := &Manager{sessions: map[string]*webSession{
+		"stopped": {base: StateCancelled},
+		"closed":  {base: StateClosed},
+		"done":    {base: StateCompleted, turn: turn},
+		"failed":  {base: StateFailed, detail: "no space"},
+		"unsent":  {base: StateIdle},
+		"refused": {base: StateIdle, sends: threadSends{last: &Submission{Error: "signed out"}}},
+		"works":   {base: StateWorking, turn: turn},
+	}}
+	for id, want := range map[string]routines.Progress{
+		"gone":    {State: routines.ThreadGone},
+		"stopped": {State: routines.ThreadStopped},
+		"closed":  {State: routines.ThreadStopped},
+		"done":    {State: routines.ThreadDone, Began: began},
+		"failed":  {State: routines.ThreadFailed, Reason: "no space"},
+		"unsent":  {State: routines.ThreadUnsent, Reason: "the first message was not sent"},
+		"refused": {State: routines.ThreadUnsent, Reason: "signed out"},
+		"works":   {State: routines.ThreadWorks, Began: began},
 	} {
-		if outcome, reason, _ := m.runOutcome(r, &activeRun{taskID: id}, time.Now()); outcome != want[0] || reason != want[1] {
-			t.Fatalf("%s: outcome %q, reason %q", id, outcome, reason)
+		if got := (core{m}).RunProgress(routines.Run{Thread: id, Now: now, Started: now, Limit: time.Hour}); got != want {
+			t.Errorf("%s: %+v, want %+v", id, got, want)
 		}
+	}
+	// A service that stops leaves an interrupted run to its next start.
+	m.closed, m.sessions["cut"] = true, &webSession{base: StateInterrupted}
+	if got := (core{m}).RunProgress(routines.Run{Thread: "cut", Now: now, Started: now}); got.State != routines.ThreadGoesOn {
+		t.Errorf("cut by the stop: %+v", got)
 	}
 }
 
@@ -739,8 +580,8 @@ func TestRoutineRunInterruptedWithoutRestart(t *testing.T) {
 	m.mu.Lock()
 	m.sessions[run.TaskID].setBase(StateInterrupted, "the provider exited")
 	m.mu.Unlock()
-	m.checkRoutines()
-	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunFailed || got.Reason != "interrupted" {
+	checkRoutines(m)
+	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != "failed" || got.Reason != "interrupted" {
 		t.Fatalf("run = %+v", got)
 	}
 	if s := mustSummary(t, m, run.TaskID); s.State != StateFailed || s.StateDetail != "interrupted" {
@@ -763,21 +604,6 @@ func TestExportNamesTheOriginThread(t *testing.T) {
 	}
 }
 
-// A weekly routine on Sunday keeps its day in what the page reads: weekday 0
-// is a day, not an empty value.
-func TestWeeklyRoutineOnSundayListsItsDay(t *testing.T) {
-	t.Parallel()
-	m, _, _, project := newRoutineManager(t)
-	in := hourly("Sunday review")
-	in.Schedule = &store.RoutineSchedule{Kind: store.ScheduleWeekly, Time: "09:00", Weekday: 0}
-	r := mustRoutine(t, m, project, in)
-	body, err := json.Marshal(routine(t, m, project, r.ID))
-	noErr(t, err)
-	if !strings.Contains(string(body), `"schedule":{"kind":"weekly","time":"09:00","weekday":0}`) {
-		t.Fatalf("listed routine = %s", body)
-	}
-}
-
 // Removing a Project removes its routines, on disk too.
 func TestRemoveProjectRemovesItsRoutines(t *testing.T) {
 	t.Parallel()
@@ -789,9 +615,7 @@ func TestRemoveProjectRemovesItsRoutines(t *testing.T) {
 	if len(cfg.WebRoutines) != 0 {
 		t.Fatalf("stored routines = %+v", cfg.WebRoutines)
 	}
-	m.routines.mu.Lock()
-	defer m.routines.mu.Unlock()
-	if len(m.routines.list) != 0 {
+	if len(m.features.routines.List("")) != 0 {
 		t.Fatal("routine still held")
 	}
 }
@@ -846,17 +670,15 @@ func TestStoredSavedPromptsSurvive(t *testing.T) {
 // the next run one step on.
 func TestRoutineFiresOnSchedule(t *testing.T) {
 	t.Parallel()
-	m, _, _, project := newRoutineManager(t)
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels(routineModels, nil)
+	m, later := startLater(t, openTestStore(t), prov)
+	project := addProject(t, m, t.TempDir())
 	r := mustRoutine(t, m, project, hourly("Scheduled"))
-	due := m.now().Add(-time.Second)
-	m.routines.mu.Lock()
-	// The service has run since before the firing was due.
-	m.routines.started = due.Add(-time.Minute)
-	m.routines.list[r.ID].NextRun = due
-	m.routines.mu.Unlock()
-	m.checkRoutines()
+	later(time.Hour + time.Second)
+	checkRoutines(m)
 	got := routine(t, m, project, r.ID)
-	if len(got.Runs) != 1 || got.Runs[0].Trigger != TriggerSchedule || !got.NextRun.Equal(due.Add(time.Hour)) {
+	if len(got.Runs) != 1 || got.Runs[0].Trigger != "schedule" || !got.NextRun.Equal(r.NextRun.Add(time.Hour)) {
 		t.Fatalf("routine = %+v", got)
 	}
 	waitUntil(t, "the scheduled run's task", func() bool { return routine(t, m, project, r.ID).Runs[0].TaskID != "" })
@@ -879,7 +701,7 @@ func TestAllRoutinesListsEveryProject(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	var got struct{ Routines []Routine }
+	var got struct{ Routines []routines.Routine }
 	noErr(t, json.Unmarshal(w.Body.Bytes(), &got))
 	ids := make([]string, 0, len(got.Routines))
 	for _, r := range got.Routines {
@@ -892,14 +714,14 @@ func TestAllRoutinesListsEveryProject(t *testing.T) {
 
 // worktreeRoutineManager is a started Manager with a Project at a repository
 // (worktreeRepo), whose new worktrees go under the returned root.
-func worktreeRoutineManager(t *testing.T) (m *Manager, prov *agenttest.Provider, st *store.Store, project, repo, root string) {
+func worktreeRoutineManager(t *testing.T) (m *Manager, later func(time.Duration), prov *agenttest.Provider, st *store.Store, project, repo, root string) {
 	t.Helper()
 	repo = worktreeRepo(t)
 	prov = agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(routineModels, nil)
 	st = openTestStore(t)
-	m = startManager(t, st, prov)
-	return m, prov, st, addProject(t, m, repo), repo, useWorktreeRoot(t, m)
+	m, later = startLater(t, st, prov)
+	return m, later, prov, st, addProject(t, m, repo), repo, useWorktreeRoot(t, m)
 }
 
 // folderRuns is the count of runs whose Thread worked in the Project's folder
@@ -917,16 +739,16 @@ func folderRuns(m *Manager) string {
 // branch from its base, a fresh one for every run, and is not counted as a
 // run in the Project's folder. A routine saved without a place runs there.
 func TestRoutineRunsInItsOwnWorktree(t *testing.T) {
-	m, prov, _, project, repo, root := worktreeRoutineManager(t)
+	m, _, prov, _, project, repo, root := worktreeRoutineManager(t)
 	in := hourly("Deps check")
-	in.Place = &PlaceRequest{Mode: placeWorktree, Base: "feature", Remote: true}
+	in.Place = &routines.Place{Mode: placeWorktree, Base: "feature", Remote: true}
 	if r := mustRoutine(t, m, project, in); r.Place == nil || !r.Place.Remote {
 		t.Fatalf("a routine dropped its remote start: %+v", r.Place)
 	}
 	in = hourly("Deps check")
-	in.Place = &PlaceRequest{Mode: placeWorktree, Base: "feature"}
+	in.Place = &routines.Place{Mode: placeWorktree, Base: "feature"}
 	r := mustRoutine(t, m, project, in)
-	if r.Place == nil || *r.Place != (PlaceRequest{Mode: placeWorktree, Base: "feature"}) || routinePlaceText(r.Place, false) != "New worktree from feature" {
+	if r.Place == nil || *r.Place != (routines.Place{Mode: placeWorktree, Base: "feature"}) || routinePlaceText(r.Place, false) != "New worktree from feature" {
 		t.Fatalf("created place = %+v", r.Place)
 	}
 	first := mustSummary(t, m, runNow(t, m, project, r.ID).TaskID)
@@ -940,7 +762,7 @@ func TestRoutineRunsInItsOwnWorktree(t *testing.T) {
 		t.Fatalf("a worktree run counted as %s runs in the project folder", got)
 	}
 	taskConv(t, prov, first.ID).EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
+	checkRoutines(m)
 	second := mustSummary(t, m, runNow(t, m, project, r.ID).TaskID)
 	if second.Worktree.Path == "" || second.Worktree.Path == first.Worktree.Path || second.Worktree.Branch == first.Worktree.Branch {
 		t.Fatalf("second run's place = %+v, first %+v", second.Worktree, first.Worktree)
@@ -965,11 +787,11 @@ func TestRoutineRunsInItsOwnWorktree(t *testing.T) {
 // A run whose worktree cannot be made fails with the reason, and starts no
 // Thread: it never moves to the Project's folder.
 func TestRoutineRunFailsWhenItsWorktreeCannotBeMade(t *testing.T) {
-	m, _, _, project, _, _ := worktreeRoutineManager(t)
+	m, _, _, _, project, _, _ := worktreeRoutineManager(t)
 	plainDir := addProject(t, m, t.TempDir())
-	worktree := func(base string) RoutineInput {
+	worktree := func(base string) routines.Input {
 		in := hourly("Deps check")
-		in.Place = &PlaceRequest{Mode: placeWorktree, Base: base}
+		in.Place = &routines.Place{Mode: placeWorktree, Base: base}
 		return in
 	}
 	for _, c := range []struct{ name, project, base, want string }{
@@ -978,7 +800,7 @@ func TestRoutineRunFailsWhenItsWorktreeCannotBeMade(t *testing.T) {
 	} {
 		r := mustRoutine(t, m, c.project, worktree(c.base))
 		run := runNow(t, m, c.project, r.ID)
-		if run.Outcome != RunFailed || !strings.Contains(run.Reason, c.want) || run.TaskID != "" || run.EndedAt.IsZero() {
+		if run.Outcome != "failed" || !strings.Contains(run.Reason, c.want) || run.TaskID != "" || run.EndedAt.IsZero() {
 			t.Errorf("%s: run = %+v, want failed with %q", c.name, run, c.want)
 		}
 	}
@@ -988,18 +810,19 @@ func TestRoutineRunFailsWhenItsWorktreeCannotBeMade(t *testing.T) {
 }
 
 // A routine whose runs each get a worktree starts no run while
-// maxRoutineWorktrees of those worktrees are on disk, on its schedule and on
+// ten of those worktrees are on disk, on its schedule and on
 // Run now alike, and removes nothing to make room. Folders are counted, not
 // Threads: a settled Thread's worktree that stayed counts, a removed one does
 // not. Runs in the Project's folder are never limited.
 func TestRoutineWorktreeLimit(t *testing.T) {
-	m, prov, _, project, _, _ := worktreeRoutineManager(t)
+	const routineWorktrees = 10
+	m, later, prov, _, project, _, _ := worktreeRoutineManager(t)
 	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "caller"}); err != nil {
 		t.Fatal(err)
 	}
 	caller := prov.Last()
 	in := hourly("Deps check")
-	in.Place = &PlaceRequest{Mode: placeWorktree}
+	in.Place = &routines.Place{Mode: placeWorktree}
 	r := mustRoutine(t, m, project, in)
 	// start runs r now and ends the run's turn, so that the next firing is not
 	// skipped as still running.
@@ -1010,18 +833,18 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 			t.Fatalf("%s: run = %+v, want a Thread", what, run)
 		}
 		taskConv(t, prov, run.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-		m.checkRoutines()
+		checkRoutines(m)
 		return mustSummary(t, m, run.TaskID)
 	}
 	var threads []SessionSummary
-	for range maxRoutineWorktrees {
+	for range routineWorktrees {
 		threads = append(threads, start("below the limit"))
 	}
-	want := fmt.Sprintf("%d earlier runs still have worktrees. Settle those threads, or remove the worktrees in Settings → Projects & worktrees.", maxRoutineWorktrees)
+	want := fmt.Sprintf("%d earlier runs still have worktrees. Settle those threads, or remove the worktrees in Settings → Projects & worktrees.", routineWorktrees)
 	listed, opens := len(m.List()), len(prov.Opens())
 	skipped := func(what string, run store.WebRoutineRun, trigger string) {
 		t.Helper()
-		if run.Trigger != trigger || run.Outcome != RunSkipped || run.Reason != want || run.TaskID != "" || run.EndedAt.IsZero() {
+		if run.Trigger != trigger || run.Outcome != "skipped" || run.Reason != want || run.TaskID != "" || run.EndedAt.IsZero() {
 			t.Fatalf("%s: run = %+v, want skipped with %q", what, run, want)
 		}
 		if len(m.List()) != listed || len(prov.Opens()) != opens {
@@ -1029,20 +852,16 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 		}
 	}
 
-	due := m.now().Add(-time.Second)
-	m.routines.mu.Lock()
-	m.routines.started = due.Add(-time.Minute)
-	m.routines.list[r.ID].NextRun = due
-	m.routines.mu.Unlock()
-	m.checkRoutines()
-	skipped("a scheduled firing", routine(t, m, project, r.ID).Runs[0], TriggerSchedule)
-	now, err := m.RunRoutine(r.ID)
+	later(time.Hour + time.Second)
+	checkRoutines(m)
+	skipped("a scheduled firing", routine(t, m, project, r.ID).Runs[0], "schedule")
+	now, err := m.features.routines.Fire(r.ID, nil)
 	noErr(t, err)
-	skipped("Run now", now.Runs[0], TriggerManual)
+	skipped("Run now", now.Runs[0], "manual")
 	// The uam tool's routines list gives an agent the whole reason.
 	var page uamTestPage
 	uamReadJSON(t, caller, `{"op":"routines"}`, &page)
-	if got := page.Rows[0]["runs"].([]any)[0].(map[string]any); got["outcome"] != RunSkipped || got["reason"] != want {
+	if got := page.Rows[0]["runs"].([]any)[0].(map[string]any); got["outcome"] != "skipped" || got["reason"] != want {
 		t.Fatalf("the routines list gives %+v, want %q", got, want)
 	}
 
@@ -1052,10 +871,10 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 	if _, err := m.Settle(kept.ID); err != nil {
 		t.Fatal(err)
 	}
-	if now, err = m.RunRoutine(r.ID); err != nil {
+	if now, err = m.features.routines.Fire(r.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	skipped("beside a settled Thread's kept worktree", now.Runs[0], TriggerManual)
+	skipped("beside a settled Thread's kept worktree", now.Runs[0], "manual")
 	for _, thread := range threads {
 		if worktreeGone(thread.Worktree.Path) {
 			t.Fatalf("the worktree of %s was removed to make room", thread.Name)
@@ -1063,20 +882,20 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 	}
 
 	// In the Project's folder the same routine runs whatever is on disk.
-	if _, err := m.UpdateRoutine(r.ID, RoutineInput{Place: &PlaceRequest{Mode: placeCurrent}}); err != nil {
+	if _, err := m.features.routines.Update(r.ID, routines.Input{Place: &routines.Place{Mode: placeCurrent}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if inFolder := start("in the Project folder"); inFolder.Worktree != (WorktreeInfo{}) {
 		t.Fatalf("a Project folder run worked in %+v", inFolder.Worktree)
 	}
-	if _, err := m.UpdateRoutine(r.ID, RoutineInput{Place: &PlaceRequest{Mode: placeWorktree}}); err != nil {
+	if _, err := m.features.routines.Update(r.ID, routines.Input{Place: &routines.Place{Mode: placeWorktree}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	listed, opens = len(m.List()), len(prov.Opens())
-	if now, err = m.RunRoutine(r.ID); err != nil {
+	if now, err = m.features.routines.Fire(r.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	skipped("back in worktrees", now.Runs[0], TriggerManual)
+	skipped("back in worktrees", now.Runs[0], "manual")
 
 	// One worktree removed, as Settings does: the next run starts.
 	noErr(t, m.RemoveWorktree(t.Context(), kept.Worktree.Path, true))
@@ -1097,10 +916,10 @@ func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
 	noErr(t, m.Start(context.Background()))
 	project := addProject(t, m, t.TempDir())
 	in := hourly("Deps check")
-	in.Place = &PlaceRequest{Mode: placeWorktree, Base: "origin/main"}
+	in.Place = &routines.Place{Mode: placeWorktree, Base: "origin/main"}
 	r := mustRoutine(t, m, project, in)
-	for _, bad := range []PlaceRequest{{Mode: placeBranch}, {Mode: placeSwitch, Branch: "main"}, {Mode: placeWorktree, Base: "-x"}, {Mode: placeWorktree, Branch: "main"}} {
-		if _, err := m.UpdateRoutine(r.ID, RoutineInput{Place: &bad}); statusOf(err) != http.StatusBadRequest {
+	for _, bad := range []routines.Place{{Mode: placeBranch}, {Mode: placeSwitch, Branch: "main"}, {Mode: placeWorktree, Base: "-x"}, {Mode: placeWorktree, Branch: "main"}} {
+		if _, err := m.features.routines.Update(r.ID, routines.Input{Place: &bad}, nil); statusOf(err) != http.StatusBadRequest {
 			t.Errorf("place %+v: err = %v, want 400", bad, err)
 		}
 	}
@@ -1116,16 +935,16 @@ func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
 	}
 
 	m2 := startManager(t, st, prov)
-	paused, err := m2.UpdateRoutine(r.ID, RoutineInput{Enabled: ptr(false)})
+	paused, err := m2.features.routines.Update(r.ID, routines.Input{Enabled: ptr(false)}, nil)
 	if err != nil || paused.Place == nil || *paused.Place != *in.Place || stored() == nil {
 		t.Fatalf("after a restart and a pause: place %+v, stored %+v, %v", paused.Place, stored(), err)
 	}
 	for _, folder := range []string{placeCurrent, ""} {
-		got, err := m2.UpdateRoutine(r.ID, RoutineInput{Place: &PlaceRequest{Mode: folder}})
+		got, err := m2.features.routines.Update(r.ID, routines.Input{Place: &routines.Place{Mode: folder}}, nil)
 		if err != nil || got.Place != nil || stored() != nil {
 			t.Fatalf("mode %q: place %+v, stored %+v, %v", folder, got.Place, stored(), err)
 		}
-		if _, err := m2.UpdateRoutine(r.ID, RoutineInput{Place: in.Place}); err != nil || stored() == nil {
+		if _, err := m2.features.routines.Update(r.ID, routines.Input{Place: in.Place}, nil); err != nil || stored() == nil {
 			t.Fatalf("back to a worktree: stored %+v, %v", stored(), err)
 		}
 	}
@@ -1138,16 +957,35 @@ func TestRoutineWaitsForWorkBetweenTurns(t *testing.T) {
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	now := m.now()
-	r := store.WebRoutine{MaxMinutes: 1, LastTask: store.RoutineTask{TaskID: sum.ID}}
-	run := activeRun{taskID: sum.ID, started: now}
-	if end, _, stop := m.runOutcome(&r, &run, now); end != "" || stop || !m.lastRunBusy(&r) {
-		t.Fatalf("ended with a running subagent: outcome=%q stop=%v", end, stop)
+	state := func(limited bool) routines.ThreadState {
+		return core{m}.RunProgress(routines.Run{Thread: sum.ID, Now: now, Started: now, Limit: time.Minute, Limited: limited}).State
 	}
-	if end, _, stop := m.runOutcome(&r, &run, now.Add(time.Minute)); end != "" || !stop {
-		t.Fatalf("missed deadline: outcome=%q stop=%v", end, stop)
+	if got := state(false); got != routines.ThreadWorks || !(core{m}).RunThread(sum.ID, false).Busy {
+		t.Fatalf("with a running subagent: %v", got)
 	}
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentCancelled})
-	if end, _, _ := m.runOutcome(&r, &run, now.Add(time.Minute)); end != RunTimeLimit {
-		t.Fatalf("after deadline: outcome=%q", end)
+	if got := state(true); got != routines.ThreadDone || (core{m}).RunThread(sum.ID, true).Busy {
+		t.Fatalf("after its end: %v", got)
+	}
+}
+
+// A routine's run, Run now included, names the previous run's outcome.
+func TestRoutinePromptNamesThePreviousOutcome(t *testing.T) {
+	t.Parallel()
+	m, prov, _, project := newRoutineManager(t)
+	r := mustRoutine(t, m, project, hourly("Deps"))
+	first := runNow(t, m, project, r.ID)
+	if sends := taskConv(t, prov, first.TaskID).Sends(); !slices.Equal(sends, []string{"check the dependencies"}) {
+		t.Fatalf("first run sent %q", sends)
+	}
+	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+	checkRoutines(m)
+	m.mu.Lock()
+	m.sessions[first.TaskID].assist.outcome = "Bumped 2 modules"
+	m.mu.Unlock()
+	next := runNow(t, m, project, r.ID)
+	sent := taskConv(t, prov, next.TaskID).Sends()[0]
+	if !strings.HasPrefix(sent, "check the dependencies\n\n[uam] The previous run of this routine (") || !strings.HasSuffix(sent, ") ended finished. Its thread's outcome, quoted:\n> Bumped 2 modules") {
+		t.Fatalf("second run sent:\n%s", sent)
 	}
 }

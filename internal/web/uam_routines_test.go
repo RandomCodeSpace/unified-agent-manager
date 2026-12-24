@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // routineCall calls the uam tool's routine op, answers its card with choice
@@ -103,7 +104,7 @@ func TestAgentManagesItsProjectsRoutinesInAllowAll(t *testing.T) {
 		return len(runs) == 1 && runs[0].TaskID != ""
 	})
 	do(fmt.Sprintf(`{"do":"delete","id":%q}`, id))
-	if rs := m.listRoutines(caller.ProjectID); len(rs) != 0 {
+	if rs := m.features.routines.List(caller.ProjectID); len(rs) != 0 {
 		t.Fatalf("left = %+v", rs)
 	}
 }
@@ -122,7 +123,7 @@ func TestAgentRoutineAsksInAllowAllAsALaunchDoes(t *testing.T) {
 			m, prov, _, _ := newRoutineManager(t)
 			caller, conv := createTask(t, m, prov, "yolo")
 			setSession(m, caller.ID, func(s *webSession) { set(m, s) })
-			if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, confirmCancel); !res.Failed || card == "" || len(m.listRoutines(caller.ProjectID)) != 0 {
+			if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, confirmCancel); !res.Failed || card == "" || len(m.features.routines.List(caller.ProjectID)) != 0 {
 				t.Fatalf("declined = %+v, card %q", res, card)
 			}
 			res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, "Create routine")
@@ -159,7 +160,7 @@ func TestAgentRoutineAsksOnceOutsideAllowAll(t *testing.T) {
 		if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`,"mode":"yolo"}`, ""); !res.Failed || card != "" || !strings.Contains(res.Text, "higher mode than this thread") {
 			t.Fatalf("%s: Allow all = %+v, card %q", mode, res, card)
 		}
-		if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, confirmCancel); !res.Failed || card == "" || !strings.Contains(res.Text, "declined") || len(m.listRoutines(caller.ProjectID)) != 0 {
+		if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, confirmCancel); !res.Failed || card == "" || !strings.Contains(res.Text, "declined") || len(m.features.routines.List(caller.ProjectID)) != 0 {
 			t.Fatalf("%s: declined = %+v, card %q", mode, res, card)
 		}
 		res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, "Create routine")
@@ -192,7 +193,7 @@ func TestAgentCannotRewriteARoutineAboveItsMode(t *testing.T) {
 	t.Parallel()
 	m, prov, _, _ := newRoutineManager(t)
 	caller, conv := createSession(t, m, prov)
-	r, err := m.CreateRoutine(caller.ProjectID, RoutineInput{Name: new("Owner's"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}})
+	r, err := m.features.routines.Create(caller.ProjectID, routines.Input{Name: new("Owner's"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}, nil)
 	noErr(t, err)
 	change := func(set, yes string) (agentapi.HostToolResult, string) {
 		return routineCall(t, m, conv, fmt.Sprintf(`{"do":"change","id":%q,%s}`, r.ID, set), yes)
@@ -225,7 +226,7 @@ func TestAgentCannotRewriteARoutineAboveItsMode(t *testing.T) {
 	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeSafe })
 	_, err = m.Answer(caller.ID, card.ID, agentapi.Answer{Answers: [][]string{{"Create routine"}}})
 	noErr(t, err)
-	if res := <-done; !res.Failed || !strings.Contains(res.Text, "higher mode than this thread") || len(m.listRoutines(caller.ProjectID)) != 1 {
+	if res := <-done; !res.Failed || !strings.Contains(res.Text, "higher mode than this thread") || len(m.features.routines.List(caller.ProjectID)) != 1 {
 		t.Fatalf("after leaving Allow all = %+v", res)
 	}
 }
@@ -235,8 +236,8 @@ func TestAgentRoutineRefusals(t *testing.T) {
 	m, prov, _, _ := newRoutineManager(t)
 	caller, conv := createTask(t, m, prov, "yolo")
 	other := namedProject(t, m, "Elsewhere")
-	in := RoutineInput{Name: new("There"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}
-	there, err := m.CreateRoutine(other, in)
+	in := routines.Input{Name: new("There"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}
+	there, err := m.features.routines.Create(other, in, nil)
 	noErr(t, err)
 	refused := func(args, want string) {
 		t.Helper()
@@ -286,8 +287,8 @@ func TestAgentRoutineRefusals(t *testing.T) {
 		t.Fatalf("pausing with a budget = %+v, card %q", res, card)
 	}
 	setSession(m, caller.ID, func(s *webSession) { s.budget.limit = store.Budget{} })
-	for len(m.listRoutines(caller.ProjectID)) < maxAgentRoutines {
-		_, err := m.CreateRoutine(caller.ProjectID, in)
+	for len(m.features.routines.List(caller.ProjectID)) < maxAgentRoutines {
+		_, err := m.features.routines.Create(caller.ProjectID, in, nil)
 		noErr(t, err)
 	}
 	refused(`{"do":"create",`+nightlyRoutine+`}`, fmt.Sprintf("already has %d routines", maxAgentRoutines))
@@ -299,9 +300,9 @@ func TestAgentRoutineLimitHoldsForCallsAtOnce(t *testing.T) {
 	t.Parallel()
 	m, prov, _, _ := newRoutineManager(t)
 	caller, conv := createSession(t, m, prov)
-	in := RoutineInput{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}
+	in := routines.Input{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}
 	for range maxAgentRoutines - 1 {
-		_, err := m.CreateRoutine(caller.ProjectID, in)
+		_, err := m.features.routines.Create(caller.ProjectID, in, nil)
 		noErr(t, err)
 	}
 	done := make(chan agentapi.HostToolResult, 2)
@@ -329,7 +330,7 @@ func TestAgentRoutineLimitHoldsForCallsAtOnce(t *testing.T) {
 			}
 		}
 	}
-	if n := len(m.listRoutines(caller.ProjectID)); n != maxAgentRoutines || refused != 1 {
+	if n := len(m.features.routines.List(caller.ProjectID)); n != maxAgentRoutines || refused != 1 {
 		t.Fatalf("%d routines, %d refused", n, refused)
 	}
 }
@@ -382,25 +383,25 @@ func TestAgentRoutineWithoutACardNeedsAllowAllToTheEnd(t *testing.T) {
 			t.Parallel()
 			m, prov, _, _ := newRoutineManager(t)
 			caller, _ := createTask(t, m, prov, "yolo")
-			held, err := m.CreateRoutine(caller.ProjectID, RoutineInput{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}})
+			held, err := m.features.routines.Create(caller.ProjectID, routines.Input{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}, nil)
 			noErr(t, err)
 			args := tc.args
 			if strings.Contains(args, "%q") {
 				args = fmt.Sprintf(args, held.ID)
 			}
 			// The call reads the Thread, then waits here for the routines.
-			m.routines.mu.Lock()
 			read, done := make(chan struct{}), make(chan error, 1)
 			ctx := readCtx{t.Context(), sync.OnceFunc(func() { close(read) })}
-			go func() {
-				_, err := m.uamRoutine(ctx, agentapi.HostToolCall{TaskID: caller.ID, CallID: "call"}, json.RawMessage(args))
-				done <- err
-			}()
-			<-read
-			setSession(m, caller.ID, func(s *webSession) { tc.since(m, s) })
-			m.routines.mu.Unlock()
+			holdRoutines(m, func() {
+				go func() {
+					_, err := m.uamRoutine(ctx, agentapi.HostToolCall{TaskID: caller.ID, CallID: "call"}, json.RawMessage(args))
+					done <- err
+				}()
+				<-read
+				setSession(m, caller.ID, func(s *webSession) { tc.since(m, s) })
+			})
 			err = <-done
-			list := m.listRoutines(caller.ProjectID)
+			list := m.features.routines.List(caller.ProjectID)
 			if tc.ok {
 				noErr(t, err)
 				return
@@ -421,16 +422,16 @@ func TestARoutineCheckedLastStaysAsItWas(t *testing.T) {
 	t.Parallel()
 	m, prov, _, _ := newRoutineManager(t)
 	caller, _ := createTask(t, m, prov, "yolo")
-	held, err := m.CreateRoutine(caller.ProjectID, RoutineInput{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}})
+	held, err := m.features.routines.Create(caller.ProjectID, routines.Input{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}, nil)
 	noErr(t, err)
-	refuse := func(*store.WebRoutine) error { return errRoutineAboveMode }
-	if _, err := m.runRoutine(held.ID, refuse); !errors.Is(err, errRoutineAboveMode) {
+	refuse := func(routines.Routine, int) error { return errRoutineAboveMode }
+	if _, err := m.features.routines.Fire(held.ID, refuse); !errors.Is(err, errRoutineAboveMode) {
 		t.Errorf("run = %v", err)
 	}
-	if err := m.deleteRoutine(held.ID, refuse); !errors.Is(err, errRoutineAboveMode) {
+	if err := m.features.routines.Delete(held.ID, refuse); !errors.Is(err, errRoutineAboveMode) {
 		t.Errorf("delete = %v", err)
 	}
-	if list := m.listRoutines(caller.ProjectID); len(list) != 1 || len(list[0].Runs) != 0 {
+	if list := m.features.routines.List(caller.ProjectID); len(list) != 1 || len(list[0].Runs) != 0 {
 		t.Fatalf("routines = %+v", list)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // fillDisk leaves the disk of st's folder without space until the returned
@@ -43,17 +44,17 @@ func TestARoutineThatCannotBeSavedStaysAsItWas(t *testing.T) {
 	m, _, st, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Night check"))
 	free := fillDisk(t, st)
-	_, err := m.UpdateRoutine(r.ID, RoutineInput{Name: new("Day check"), Enabled: new(false)})
+	_, err := m.features.routines.Update(r.ID, routines.Input{Name: new("Day check"), Enabled: new(false)}, nil)
 	wantNoSpace(t, "an edit", err)
-	wantNoSpace(t, "a delete", m.DeleteRoutine(r.ID))
+	wantNoSpace(t, "a delete", m.features.routines.Delete(r.ID, nil))
 	if got := routine(t, m, project, r.ID); !reflect.DeepEqual(got, r) {
 		t.Fatalf("routine = %+v, want %+v", got, r)
 	}
 	free()
-	if got, err := m.UpdateRoutine(r.ID, RoutineInput{Name: new("Day check")}); err != nil || got.Name != "Day check" {
+	if got, err := m.features.routines.Update(r.ID, routines.Input{Name: new("Day check")}, nil); err != nil || got.Name != "Day check" {
 		t.Fatalf("an edit with space again = %+v, %v", got, err)
 	}
-	noErr(t, m.DeleteRoutine(r.ID))
+	noErr(t, m.features.routines.Delete(r.ID, nil))
 	if cfg, err := st.Load(); err != nil || len(cfg.WebRoutines) != 0 {
 		t.Fatalf("saved routines = %+v, %v", cfg.WebRoutines, err)
 	}
@@ -71,18 +72,18 @@ func TestARoutineDueOnAFullDiskRunsOnceThereIsSpace(t *testing.T) {
 	hour := mustRoutine(t, m, project, hourly("Each hour"))
 	free := fillDisk(t, c.st)
 	c.set(due.Add(time.Second))
-	m.checkRoutines()
-	_, err := m.RunRoutine(hour.ID)
+	checkRoutines(m)
+	_, err := m.features.routines.Fire(hour.ID, nil)
 	wantNoSpace(t, "Run now", err)
 	pause()
-	for _, want := range []Routine{r, hour} {
+	for _, want := range []routines.Routine{r, hour} {
 		if got := routine(t, m, project, want.ID); !reflect.DeepEqual(got, want) || len(m.List()) != 0 {
 			t.Fatalf("on a full disk: %+v, %d Threads; want %+v", got, len(m.List()), want)
 		}
 	}
 	free()
 	c.set(due.Add(time.Minute))
-	m.checkRoutines()
+	checkRoutines(m)
 	waitUntil(t, "the run's Thread", func() bool {
 		got := routine(t, m, project, r.ID)
 		return got.DoneRun != "" && len(got.Runs) == 1 && got.Runs[0].TaskID != ""
@@ -100,7 +101,7 @@ func TestARunsThreadIsSavedOnceThereIsSpace(t *testing.T) {
 	prov.SetOpenHook(func(c *agenttest.Conversation) {
 		c.SetSendHook(func(context.Context, string) error { free = fillDisk(t, st); return nil })
 	})
-	_, err := m.RunRoutine(r.ID)
+	_, err := m.features.routines.Fire(r.ID, nil)
 	noErr(t, err)
 	waitUntil(t, "the run's Thread", func() bool { return routine(t, m, project, r.ID).Runs[0].TaskID != "" })
 	saved := func() string {
@@ -112,7 +113,7 @@ func TestARunsThreadIsSavedOnceThereIsSpace(t *testing.T) {
 		t.Fatal("the full disk took the link")
 	}
 	free()
-	m.checkRoutines()
+	checkRoutines(m)
 	if saved() == "" {
 		t.Fatal("the link was not saved once there was space")
 	}
@@ -330,7 +331,7 @@ func TestAFullDiskLosesNothing(t *testing.T) {
 	}
 	_, err = m.Submit(sum.ID, PromptRequest{Text: "B", RequestID: mustUUID(t), Mode: ModeQueue})
 	wantNoSpace(t, "a queued message", err)
-	_, err = m.CreateRoutine(project, hourly("Second"))
+	_, err = m.features.routines.Create(project, hourly("Second"), nil)
 	wantNoSpace(t, "a routine", err)
 	_, err = m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "new", RequestID: mustUUID(t)})
 	wantNoSpace(t, "a new Thread", err)
@@ -368,8 +369,8 @@ func TestAFullDiskLosesNothing(t *testing.T) {
 	p := agenttest.NewProvider("fake", allCaps)
 	p.AddConversation(sum.ConversationID, nil)
 	next := startManager(t, copied, p)
-	if d := detail(t, next, sum.ID); queueTexts(d) != "A" || d.State != StateInterrupted || next.Settings().ThreadLimit != 3 || len(next.AllRoutines()) != 1 {
-		t.Fatalf("after a crash: queue %q, state %s, limit %d, %d routines", queueTexts(d), d.State, next.Settings().ThreadLimit, len(next.AllRoutines()))
+	if d := detail(t, next, sum.ID); queueTexts(d) != "A" || d.State != StateInterrupted || next.Settings().ThreadLimit != 3 || len(next.features.routines.List("")) != 1 {
+		t.Fatalf("after a crash: queue %q, state %s, limit %d, %d routines", queueTexts(d), d.State, next.Settings().ThreadLimit, len(next.features.routines.List("")))
 	}
 }
 

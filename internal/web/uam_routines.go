@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // The uam tool's routine op: the main agent of a Thread the owner started
@@ -36,20 +37,20 @@ type uamRoutineArgs struct {
 	Model         *string                `json:"model"`
 	MaxRunsPerDay *int                   `json:"max_runs_per_day"`
 	MaxMinutes    *int                   `json:"max_minutes"`
-	Budget        *RoutineBudget         `json:"budget"`
+	Budget        *routines.Budget       `json:"budget"`
 	Worktree      *bool                  `json:"worktree"`
 }
 
 // input is the routine fields of a, or why the op cannot take them.
-func (a uamRoutineArgs) input() (RoutineInput, error) {
-	in := RoutineInput{Name: a.Name, Prompt: a.Prompt, Schedule: a.Schedule, Enabled: a.Enabled, Mode: a.Mode, Model: a.Model, MaxRunsPerDay: a.MaxRunsPerDay, MaxMinutes: a.MaxMinutes, Budget: a.Budget}
+func (a uamRoutineArgs) input() (routines.Input, error) {
+	in := routines.Input{Name: a.Name, Prompt: a.Prompt, Schedule: a.Schedule, Enabled: a.Enabled, Mode: a.Mode, Model: a.Model, MaxRunsPerDay: a.MaxRunsPerDay, MaxMinutes: a.MaxMinutes, Budget: a.Budget}
 	if a.Worktree != nil {
-		in.Place = &PlaceRequest{Mode: placeCurrent}
+		in.Place = &routines.Place{Mode: placeCurrent}
 		if *a.Worktree {
 			in.Place.Mode = placeWorktree
 		}
 	}
-	empty := in == RoutineInput{}
+	empty := in == routines.Input{}
 	switch a.Do {
 	case "create":
 		if a.ID != "" {
@@ -120,18 +121,16 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		in.Mode = new(string(store.ModeSafe))
 	}
 	// Pausing and deleting only lower what runs.
-	pausing := args.Do == "change" && in == RoutineInput{Enabled: in.Enabled} && !*in.Enabled
+	pausing := args.Do == "change" && in == routines.Input{Enabled: in.Enabled} && !*in.Enabled
 	lowers := pausing || args.Do == "delete"
-	resuming := args.Do == "change" && in == RoutineInput{Enabled: in.Enabled} && !pausing
+	resuming := args.Do == "change" && in == routines.Input{Enabled: in.Enabled} && !pausing
 	card := !across || (budgeted || !free) && !lowers
-	// check runs under routines.mu where the routine is about to change: the
-	// Thread may have left Allow all, got a budget or another Thread's message
+	// check runs where the routine is about to change, with nothing in between:
+	// the Thread may have left Allow all, got a budget or another Thread's message
 	// since, also while a card waited.
-	check := func(next *store.WebRoutine) error {
-		if args.Do == "create" {
-			if n := m.routinesOfLocked(project); n >= maxAgentRoutines {
-				return fmt.Errorf("this project already has %d routines; change or delete one, or leave it to the owner", n)
-			}
+	check := func(next routines.Routine, kept int) error {
+		if args.Do == "create" && kept >= maxAgentRoutines {
+			return fmt.Errorf("this project already has %d routines; change or delete one, or leave it to the owner", kept)
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -139,14 +138,14 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		switch {
 		case err != nil:
 			return err
-		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == store.ModeYolo && !caller.allowAllOwnerThread():
+		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == string(store.ModeYolo) && !caller.allowAllOwnerThread():
 			return errRoutineAboveMode
 		case !card && (!caller.allowAllOwnerThread() || caller.modeChange.leftYolo != leftYolo || !lowers && (caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
 			return errors.New("what this thread may do without asking changed, and the owner was not asked: try again")
 		}
 		return nil
 	}
-	next, err := m.previewRoutine(project, args.ID, in, check)
+	next, err := m.features.routines.Preview(project, args.ID, in, check)
 	if err != nil {
 		return "", err
 	}
@@ -166,16 +165,16 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 			return "", errors.New("the owner declined. Do not retry or ask again")
 		}
 	}
-	var out Routine
+	var out routines.Routine
 	switch args.Do {
 	case "create":
-		out, err = m.createRoutine(project, in, check)
+		out, err = m.features.routines.Create(project, in, check)
 	case "change":
-		out, err = m.updateRoutine(args.ID, in, check)
+		out, err = m.features.routines.Update(args.ID, in, check)
 	case "run":
-		out, err = m.runRoutine(args.ID, check)
+		out, err = m.features.routines.Fire(args.ID, check)
 	default:
-		out, err = next, m.deleteRoutine(args.ID, check)
+		out, err = next, m.features.routines.Delete(args.ID, check)
 	}
 	if err != nil {
 		return "", err
@@ -187,45 +186,23 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	return uamJSON(row)
 }
 
-// previewRoutine is the routine id as in would leave it, or the one in
-// would create for "", checked but not saved.
-func (m *Manager) previewRoutine(project, id string, in RoutineInput, check func(*store.WebRoutine) error) (Routine, error) {
-	rs := &m.routines
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	if id == "" {
-		next, err := m.newRoutine(project, in)
-		if err == nil {
-			err = check(&next)
-		}
-		return routineView(&next), err
+// routinePlaceText says where a routine's runs work, in the routine form's
+// words; a No Project (scratch) routine's runs each get a new folder.
+func routinePlaceText(p *routines.Place, scratch bool) string {
+	switch {
+	case scratch:
+		return "New folder for each run"
+	case p == nil:
+		return "Project folder"
+	case p.Base != "":
+		return "New worktree from " + p.Base
 	}
-	held := rs.list[id]
-	if held == nil || held.ProjectID != project {
-		return Routine{}, errors.New("no routine of this project has that id")
-	}
-	next, err := m.editedRoutine(held, in)
-	if err == nil {
-		err = check(&next)
-	}
-	return routineView(&next), err
-}
-
-// routinesOfLocked is how many routines project has. The caller holds
-// routines.mu.
-func (m *Manager) routinesOfLocked(project string) int {
-	n := 0
-	for _, r := range m.routines.list {
-		if r.ProjectID == project {
-			n++
-		}
-	}
-	return n
+	return "New worktree"
 }
 
 // routineCard is the question the owner answers: what happens to r and, for
 // all but a pause and a delete, when, how and with what it then runs.
-func (m *Manager) routineCard(verb string, r Routine, budgeted bool) string {
+func (m *Manager) routineCard(verb string, r routines.Routine, budgeted bool) string {
 	mode := "Safe mode"
 	if r.Mode == string(store.ModeYolo) {
 		mode = "Allow all"

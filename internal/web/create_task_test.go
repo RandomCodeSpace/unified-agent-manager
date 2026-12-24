@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // A host tool call made for another Thread is refused before anything runs.
@@ -276,7 +277,7 @@ func TestCreateTaskRefusals(t *testing.T) {
 		"project and path":  {`{"project":"Target","path":"/tmp","prompt":"p"}`, "give project or path, not both"},
 		"path argument":     {fmt.Sprintf(`{"project":%q,"prompt":"p","dir":"/tmp"}`, target.ID), `unknown field "dir"`},
 		"blank prompt":      {`{"project":"Target","prompt":"  \n"}`, "prompt is required"},
-		"long prompt":       {fmt.Sprintf(`{"project":"Target","prompt":%q}`, strings.Repeat("x", maxSpawnPrompt+1)), "longer than 16384 bytes"},
+		"long prompt":       {fmt.Sprintf(`{"project":"Target","prompt":%q}`, strings.Repeat("x", feature.MaxFirstMessage+1)), "longer than 16384 bytes"},
 		"control in prompt": {`{"project":"Target","prompt":"ring\u0007"}`, "control character"},
 		"carriage return":   {`{"project":"Target","prompt":"a\r\nb"}`, "control character"},
 		"long name":         {fmt.Sprintf(`{"project":"Target","prompt":"p","name":%q}`, strings.Repeat("n", maxNameRunes+1)), "name is longer than"},

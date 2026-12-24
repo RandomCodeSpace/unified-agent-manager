@@ -11,6 +11,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
@@ -26,7 +27,7 @@ func (m *Manager) checkSwitch(ctx context.Context, repo *gitRepo, existing bool)
 	if ids, names := m.busyThreads(repo.top); len(ids) > 0 {
 		who := "“" + names[0] + "”"
 		if len(names) > 1 {
-			who += fmt.Sprintf(" and %d other %s", len(names)-1, plural(len(names)-1, "thread", "threads"))
+			who += fmt.Sprintf(" and %d other %s", len(names)-1, feature.Plural(len(names)-1, "thread", "threads"))
 		}
 		return &Error{Status: http.StatusConflict, Code: codeBranchBusy, Refs: ids, Message: who + " is working in this folder. Wait for it to finish."}
 	}
@@ -38,7 +39,7 @@ func (m *Manager) checkSwitch(ctx context.Context, repo *gitRepo, existing bool)
 		return err
 	}
 	if n > 0 {
-		return &Error{Status: http.StatusConflict, Code: codeBranchDirty, Refs: []string{strconv.Itoa(n)}, Message: fmt.Sprintf("%d %s not committed", n, plural(n, "file", "files"))}
+		return &Error{Status: http.StatusConflict, Code: codeBranchDirty, Refs: []string{strconv.Itoa(n)}, Message: fmt.Sprintf("%d %s not committed", n, feature.Plural(n, "file", "files"))}
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
@@ -431,7 +432,7 @@ func outcomeLine(verb string, ev turnOutcome) string {
 		parts = append(parts, verb)
 	}
 	if n := ev.files; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s", n, plural(n, "file changed", "files changed")))
+		parts = append(parts, fmt.Sprintf("%d %s", n, feature.Plural(n, "file changed", "files changed")))
 	}
 	switch ev.tests {
 	case outcomePass:
@@ -440,7 +441,7 @@ func outcomeLine(verb string, ev turnOutcome) string {
 		parts = append(parts, "tests fail")
 	}
 	if ev.failed > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s", ev.failed, plural(ev.failed, "command failed", "commands failed")))
+		parts = append(parts, fmt.Sprintf("%d %s", ev.failed, feature.Plural(ev.failed, "command failed", "commands failed")))
 	}
 	line := strings.Join(parts, "; ")
 	if r, size := utf8.DecodeRuneInString(line); size > 0 {

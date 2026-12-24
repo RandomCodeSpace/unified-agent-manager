@@ -1,4 +1,4 @@
-package web
+package routines
 
 import (
 	"time"
@@ -12,11 +12,11 @@ import (
 // (clockMoments). It is zero for a one-time schedule whose time has passed.
 func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
 	if s.Event() {
-		// An event routine polls at once, then every routineEventPoll.
+		// An event routine polls at once, then every EventPoll.
 		if prev.IsZero() {
 			return now
 		}
-		return now.Add(routineEventPoll)
+		return now.Add(EventPoll)
 	}
 	if s.Kind == store.ScheduleHours {
 		step := time.Duration(s.Hours) * time.Hour

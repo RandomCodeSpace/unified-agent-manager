@@ -10,6 +10,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 /* ---------- Checks ---------- */
@@ -293,13 +294,13 @@ func countsOf(output string) *testCounts {
 	failedTests := len(goFailTestRE.FindAllString(output, -1))
 	var parts []string
 	if ok > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s ok", ok, plural(ok, "package", "packages")))
+		parts = append(parts, fmt.Sprintf("%d %s ok", ok, feature.Plural(ok, "package", "packages")))
 	}
 	if failedPkgs > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s failed", failedPkgs, plural(failedPkgs, "package", "packages")))
+		parts = append(parts, fmt.Sprintf("%d %s failed", failedPkgs, feature.Plural(failedPkgs, "package", "packages")))
 	}
 	if failedTests > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s failed", failedTests, plural(failedTests, "test", "tests")))
+		parts = append(parts, fmt.Sprintf("%d %s failed", failedTests, feature.Plural(failedTests, "test", "tests")))
 	}
 	return &testCounts{passed: ok, failed: failedPkgs + failedTests, label: strings.Join(parts, ", ")}
 }

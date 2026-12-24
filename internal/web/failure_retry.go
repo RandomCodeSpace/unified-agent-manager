@@ -211,7 +211,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 		m.mu.Unlock()
 		return
 	case over:
-		// The run ends at its limit, and this wait with it (runOutcome).
+		// The run ends at its limit, and this wait with it (RunProgress).
 		m.retryTimerLocked(s, r, time.Minute)
 		m.mu.Unlock()
 		m.kickRoutines()

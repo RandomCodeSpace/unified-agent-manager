@@ -285,13 +285,10 @@ func TestAChildThreadAndAJobExcludeEachOther(t *testing.T) {
 	}
 }
 
-// dueRoutine is a manager with an hourly routine, r, that is due when due is.
-func dueRoutine(t *testing.T, due bool) (*Manager, *agenttest.Provider) {
+// hourlyRoutine is a manager with the hourly routine r, which is due once later
+// moved the clock on by two hours.
+func hourlyRoutine(t *testing.T) (m *Manager, prov *agenttest.Provider, later func(time.Duration)) {
 	t.Helper()
-	at := time.Now().Add(time.Hour)
-	if due {
-		at = time.Now().Add(-time.Minute)
-	}
 	st := openTestStore(t)
 	noErr(t, st.Update(func(c *store.Config) error {
 		c.WebProjects = map[string]store.WebProject{"p": {ID: "p", Name: "p", Dir: t.TempDir()}}
@@ -299,28 +296,21 @@ func dueRoutine(t *testing.T, due bool) (*Manager, *agenttest.Provider) {
 			Schedule: store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 1}, Enabled: true, Mode: store.ModeSafe, MaxRunsPerDay: 5, MaxMinutes: 5, NextRun: time.Now().Add(time.Hour)}}
 		return nil
 	}))
-	prov := agenttest.NewProvider("fake", allCaps)
-	m := startManager(t, st, prov)
-	m.routines.mu.Lock()
-	m.routines.list["r"].NextRun = at
-	m.routines.mu.Unlock()
-	return m, prov
+	prov = agenttest.NewProvider("fake", allCaps)
+	m, later = startLater(t, st, prov)
+	return m, prov, later
 }
 
-func routineRuns(m *Manager) int {
-	m.routines.mu.Lock()
-	defer m.routines.mu.Unlock()
-	return len(m.routines.list["r"].Runs)
-}
+func routineRuns(m *Manager) int { return len(m.features.routines.List("")[0].Runs) }
 
 // A routine's run holds a job back from its firing until its Thread is made.
 // Run now is refused during a job; a due routine fires right after it.
 func TestARoutineRunAndAJobExcludeEachOther(t *testing.T) {
 	t.Parallel()
-	m, prov := dueRoutine(t, false)
+	m, prov, later := hourlyRoutine(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	prov.SetOpenHook(func(*agenttest.Conversation) { close(entered); <-release })
-	_, err := m.RunRoutine("r")
+	_, err := m.features.routines.Fire("r", nil)
 	noErr(t, err)
 	reach[any](t, entered, nil)
 	noJobStarts(t, m)
@@ -328,15 +318,13 @@ func TestARoutineRunAndAJobExcludeEachOther(t *testing.T) {
 	close(release)
 	waitUntil(t, "the run's message", func() bool { return len(prov.Last().Prompts()) == 1 })
 	prov.Last().EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
+	checkRoutines(m)
 
 	startJob(t, m, backup.KindExport)
-	_, err = m.RunRoutine("r")
+	_, err = m.features.routines.Fire("r", nil)
 	refusedByJob(t, "Run now", backup.KindExport, err)
-	m.routines.mu.Lock()
-	m.routines.list["r"].NextRun = time.Now().Add(-time.Minute)
-	m.routines.mu.Unlock()
-	m.checkRoutines()
+	later(2 * time.Hour)
+	checkRoutines(m)
 	if n := routineRuns(m); n != 1 {
 		t.Fatalf("%d runs during the backup, want the one before it", n)
 	}
@@ -345,24 +333,25 @@ func TestARoutineRunAndAJobExcludeEachOther(t *testing.T) {
 }
 
 // A job that starts while a routine is about to fire either does not start or
-// the routine does not fire. The list's lock holds the firing between its
-// check and its first change.
+// the routine does not fire. The lock of the routines holds the firing between
+// its check and its first change.
 func TestNoRoutineFiresIntoAJob(t *testing.T) {
 	t.Parallel()
 	for name, fire := range map[string]func(m *Manager){
-		"due":     func(m *Manager) { m.checkRoutines() },
-		"run now": func(m *Manager) { _, _ = m.RunRoutine("r") },
+		"due":     checkRoutines,
+		"run now": func(m *Manager) { _, _ = m.features.routines.Fire("r", nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			m, _ := dueRoutine(t, false)
-			m.routines.mu.Lock()
-			m.routines.list["r"].NextRun = time.Now().Add(-time.Minute)
+			m, _, later := hourlyRoutine(t)
+			var err error
 			done := make(chan struct{})
-			go func() { fire(m); close(done) }()
-			time.Sleep(50 * time.Millisecond)
-			_, err := m.startBackupJob("b", backup.KindExport)
-			m.routines.mu.Unlock()
+			holdRoutines(m, func() {
+				later(2 * time.Hour)
+				go func() { fire(m); close(done) }()
+				time.Sleep(50 * time.Millisecond)
+				_, err = m.startBackupJob("b", backup.KindExport)
+			})
 			<-done
 			if n := routineRuns(m); err == nil && n != 0 {
 				t.Fatalf("the routine fired %d times into the backup", n)
@@ -374,25 +363,27 @@ func TestNoRoutineFiresIntoAJob(t *testing.T) {
 // An event routine reads its events during a backup and fires after it.
 func TestAnEventRoutineFiresAfterTheBackup(t *testing.T) {
 	t.Parallel()
-	repo := branchRepo(t)
-	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
-	m, prov, gh, project := githubRoutineManager(t, openTestStore(t), repo)
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}})
-	noErr(t, err)
-	r := mustRoutine(t, m, project, labelRoutine("Triage"))
-	pollNow(m, r.ID)
-	gh.set(4, 3)
-	startJob(t, m, backup.KindExport)
-	before := savedState(t, m)
-	done := make(chan struct{})
-	go func() { pollNow(m, r.ID); close(done) }()
+	e := newEventRoutine(t, openTestStore(t))
+	e.gh.set(4, 3)
+	reading, read := make(chan struct{}), make(chan struct{})
+	e.m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+		if args[0] == "issue" {
+			close(reading)
+			<-read
+		}
+		return e.gh.gh(ctx, dir, args...)
+	})
+	e.poll()
+	<-reading
+	startJob(t, e.m, backup.KindExport)
+	before := savedState(t, e.m)
+	close(read)
 	time.Sleep(100 * time.Millisecond)
-	if n := len(routine(t, m, project, r.ID).Runs); n != 0 || len(prov.Opens()) != 0 || savedState(t, m) != before {
+	if n := len(e.runs()); n != 0 || len(e.prov.Opens()) != 0 || savedState(t, e.m) != before {
 		t.Errorf("the routine fired during the backup: %d runs", n)
 	}
-	m.endBackupJob("b", nil)
-	<-done
-	waitUntil(t, "the routine to fire after the backup", func() bool { return len(prov.Opens()) == 1 })
+	e.m.endBackupJob("b", nil)
+	waitUntil(t, "the routine to fire after the backup", func() bool { return len(e.prov.Opens()) == 1 })
 }
 
 // GitLab's automatic investigation starts at a later check when a backup runs,

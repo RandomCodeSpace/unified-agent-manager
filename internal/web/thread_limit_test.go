@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 func setLimit(t *testing.T, m *Manager, n int) {
@@ -743,20 +744,20 @@ func TestRoutineTimeLimitWaitsForTheStart(t *testing.T) {
 	first := launchNamed(t, m, project, "first", nil)
 	waitWorks(t, m, first)
 	sum := launchNamed(t, m, project, "run", func(r *CreateRequest) { r.routineID = "r" })
-	r := &store.WebRoutine{ID: "r", MaxMinutes: 5}
-	began := m.now()
-	run := &activeRun{taskID: sum.ID, started: began}
-	hour := began.Add(time.Hour)
-	if outcome, _, cancel := m.runOutcome(r, run, hour); outcome != "" || cancel {
-		t.Fatalf("a run that waits: %q, cancel %t", outcome, cancel)
+	progress := func() routines.Progress {
+		return core{m}.RunProgress(routines.Run{Thread: sum.ID, Now: m.now(), Started: m.now(), Limit: 5 * time.Minute})
+	}
+	if got := progress(); got.State != routines.ThreadWaits || !got.Began.IsZero() {
+		t.Fatalf("a run that waits: %+v", got)
 	}
 	convOf(t, prov, first).EmitTurn(agentapi.TurnCompleted, "")
 	waitWorks(t, m, sum)
-	if _, _, cancel := m.runOutcome(r, run, hour.Add(4*time.Minute)); cancel {
-		t.Fatal("cancelled before its time")
+	if got := progress(); got.State != routines.ThreadWorks {
+		t.Fatalf("a run that started: %+v", got)
 	}
-	if _, _, cancel := m.runOutcome(r, run, hour.Add(6*time.Minute)); !cancel {
-		t.Fatal("not cancelled after its time")
+	convOf(t, prov, sum).EmitTurn(agentapi.TurnWorking, "")
+	if got := progress(); !got.Began.Equal(detail(t, m, sum.ID).TurnTimings[0].StartedAt) {
+		t.Fatalf("its time counts from %v", got.Began)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Hand-off evidence and read-only merge checks for child Threads
@@ -242,7 +243,7 @@ func collectHandoffChecks(facts turnFacts, workdir string) []string {
 		}
 	}
 	if extra := len(ordered) - shown; extra > 0 {
-		lines = append(lines, fmt.Sprintf("(+%d more %s)", extra, plural(extra, "failed or unverified check", "failed or unverified checks")))
+		lines = append(lines, fmt.Sprintf("(+%d more %s)", extra, feature.Plural(extra, "failed or unverified check", "failed or unverified checks")))
 	}
 	var unverified []EvidenceClaim
 	for _, cl := range facts.judgeClaims(workdir) {
@@ -255,7 +256,7 @@ func collectHandoffChecks(facts turnFacts, workdir string) []string {
 		lines = append(lines, clipRunes(handoffLine(fmt.Sprintf("unverified claim: %s (%s)", clipRunes(handoffLine(cl.Text), 80), handoffLine(cl.Detail))), maxHandoffLine))
 	}
 	if extra := len(unverified) - shownClaims; extra > 0 {
-		lines = append(lines, fmt.Sprintf("(+%d more %s)", extra, plural(extra, "unverified claim", "unverified claims")))
+		lines = append(lines, fmt.Sprintf("(+%d more %s)", extra, feature.Plural(extra, "unverified claim", "unverified claims")))
 	}
 	return lines
 }

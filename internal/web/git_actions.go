@@ -255,13 +255,6 @@ func (m *Manager) GitInit(ctx context.Context, id string) error {
 	return nil
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 // gitError is a write action git refused: its exit code and the tail of its
 // output.
 type gitError struct {

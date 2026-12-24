@@ -19,11 +19,10 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
-	// maxBudgetCredits bounds a Thread's credit budget.
-	maxBudgetCredits = 1_000_000
 	// At budgetWarnShare of the credits, or of the quota room the budget
 	// started with, the agent is told to wrap up. A quota budget with no
 	// start reading warns budgetWarnPoints short of its limit instead
@@ -340,18 +339,10 @@ func (m *Manager) SetBudget(id string, credits, quotaPercent float64) (SessionSu
 	return m.setBudget(id, credits, quotaPercent, nil)
 }
 
-// checkBudgetLimits refuses limits no budget can have.
-func checkBudgetLimits(credits, quotaPercent float64) error {
-	if !(credits >= 0 && credits <= maxBudgetCredits) || !(quotaPercent >= 0 && quotaPercent <= 100) {
-		return newError(http.StatusBadRequest, "budget credits must be 0 to %d and quota_percent 0 to 100", maxBudgetCredits)
-	}
-	return nil
-}
-
 // setBudget is SetBudget, refused when allow, given, refuses the Thread as
 // it is under mu.
 func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func(*webSession) error) (SessionSummary, error) {
-	if err := checkBudgetLimits(credits, quotaPercent); err != nil {
+	if err := feature.CheckBudget(credits, quotaPercent); err != nil {
 		return SessionSummary{}, err
 	}
 	m.mu.Lock()
@@ -968,7 +959,7 @@ func writeHandoffGit(b *strings.Builder, repos []handoffRepo) {
 	// The rest of the working trees (shell commands, other Threads, the
 	// owner) as a count.
 	if others > 0 {
-		fmt.Fprintf(b, "- **Other changes in the folder:** %d %s from `HEAD` that this Thread's edit tools did not touch (shell commands or others may have).\n", others, plural(others, "file differs", "files differ"))
+		fmt.Fprintf(b, "- **Other changes in the folder:** %d %s from `HEAD` that this Thread's edit tools did not touch (shell commands or others may have).\n", others, feature.Plural(others, "file differs", "files differ"))
 	}
 }
 

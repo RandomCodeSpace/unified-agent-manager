@@ -124,10 +124,10 @@ func repeatRule(who string) string {
 func (r interruptedTurn) stopped() string {
 	var stopped []string
 	if n := len(r.work.Agents); n != 0 {
-		stopped = append(stopped, fmt.Sprintf("%s %s", plural(n, "your subagent", "your subagents"), workOwnNames(r.work.Agents)))
+		stopped = append(stopped, fmt.Sprintf("%s %s", feature.Plural(n, "your subagent", "your subagents"), workOwnNames(r.work.Agents)))
 	}
 	if n := len(r.work.Commands); n != 0 {
-		stopped = append(stopped, fmt.Sprintf("%s %s", plural(n, "your background command", "your background commands"), workOwnNames(r.work.Commands)))
+		stopped = append(stopped, fmt.Sprintf("%s %s", feature.Plural(n, "your background command", "your background commands"), workOwnNames(r.work.Commands)))
 	}
 	what := strings.Join(stopped, " and ") + "."
 	if len(r.work.Commands) != 0 {
@@ -237,7 +237,7 @@ func (s *webSession) interruptedWhy(cut bool, work *store.WebWork) string {
 		return "UAM stopped while this turn was running; it was not resumed or resent. " + alsoRan(work)
 	}
 	what, names, total := workInWords(work)
-	return fmt.Sprintf("UAM stopped while %s %s running: %s. %s not started again.", what, plural(total, "was", "were"), names, plural(total, "It was", "They were"))
+	return fmt.Sprintf("UAM stopped while %s %s running: %s. %s not started again.", what, feature.Plural(total, "was", "were"), names, feature.Plural(total, "It was", "They were"))
 }
 
 // alsoRan is the sentence that names the work which stopped beside a turn or
@@ -257,7 +257,7 @@ func workInWords(work *store.WebWork) (what, list string, total int) {
 		if len(items) == 0 {
 			return
 		}
-		counts = append(counts, fmt.Sprintf("%d %s", len(items), plural(len(items), one, many)))
+		counts = append(counts, fmt.Sprintf("%d %s", len(items), feature.Plural(len(items), one, many)))
 		for _, it := range items {
 			names = append(names, clipRunes(it.Name, 60))
 		}

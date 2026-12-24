@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // A failed job's chip names what failed ("Tests failed · 2 tests"), read
@@ -63,7 +64,7 @@ func gitLabFailureOf(tail string) store.WebGitLabFailure {
 	// The line patterns read each line as the job printed it.
 	tail = gitLabRunnerStampRE.ReplaceAllString(tail, "")
 	if n := gitLabFailedTests(tail); n > 0 {
-		return store.WebGitLabFailure{Kind: "tests", Detail: fmt.Sprintf("%d %s", n, plural(n, "test", "tests"))}
+		return store.WebGitLabFailure{Kind: "tests", Detail: fmt.Sprintf("%d %s", n, feature.Plural(n, "test", "tests"))}
 	}
 	for _, k := range gitLabFailureKinds {
 		if k.re.MatchString(tail) {

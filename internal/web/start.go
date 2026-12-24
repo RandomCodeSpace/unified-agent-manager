@@ -84,7 +84,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		defer m.wg.Done()
 		m.locateCheckouts(loaded)
 	}()
-	m.loadRoutines(cfg)
+	m.features.routines.Load(cfg.WebRoutines)
 	m.loadUploads()
 	m.sweepUploads()
 	m.loadUtilityLog()
@@ -414,7 +414,7 @@ func (m *Manager) startLoops(usage bool, cliNames []string) {
 	go m.supervise("github loop", m.githubLoop)
 	go m.supervise("persist loop", m.persistLoop)
 	go m.supervise("sweep loop", m.sweepLoop)
-	go m.supervise("routine loop", m.routineLoop)
+	go m.supervise("routine loop", m.features.routines.Run)
 	go m.supervise("alert loop", m.features.alerts.Run)
 	go m.supervise("disk loop", m.diskLoop)
 	if usage {

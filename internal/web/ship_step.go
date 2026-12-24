@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
@@ -262,7 +263,7 @@ func (m *Manager) shipAskFiles(ctx context.Context, id string, was *store.WebShi
 	names := ship.FileNames(files)
 	m.shipRound(id, was, shipRound{
 		key: "files:" + strings.Join(files, "\x00"), state: shipFixing, reason: shipFiles, why: "does not have every changed file",
-		stuck: fmt.Sprintf("%d changed %s not in the request: %s", len(files), plural(len(files), "file is", "files are"), strings.Join(names[:min(len(names), 3)], ", ")),
+		stuck: fmt.Sprintf("%d changed %s not in the request: %s", len(files), feature.Plural(len(files), "file is", "files are"), strings.Join(names[:min(len(names), 3)], ", ")),
 		text:  "These changed files are not in the request. Commit those that belong to it. For each of the others, say why it does not." + stale,
 		data:  strings.Join(names, "\n"),
 		sent:  func(s *webSession) { s.ship.current.Files = append(s.ship.current.Files, files...) },

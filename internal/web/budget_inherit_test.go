@@ -14,6 +14,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // A Thread with a budget starts another only as the owner's exception on
@@ -331,8 +333,8 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 	project := addProject(t, m, t.TempDir())
 	in := hourly("Capped")
 	in.Mode = ptr("safe")
-	for _, bad := range []string{`{"credits":-1}`, fmt.Sprintf(`{"credits":%d}`, maxBudgetCredits+1), `{"quota_percent":101}`} {
-		if _, err := m.CreateRoutine(project, withBudget(t, in, bad)); statusOf(err) != http.StatusBadRequest {
+	for _, bad := range []string{`{"credits":-1}`, fmt.Sprintf(`{"credits":%d}`, feature.MaxBudgetCredits+1), `{"quota_percent":101}`} {
+		if _, err := m.features.routines.Create(project, withBudget(t, in, bad), nil); statusOf(err) != http.StatusBadRequest {
 			t.Errorf("budget %s: err = %v, want 400", bad, err)
 		}
 	}
@@ -364,7 +366,7 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 		t.Fatalf("stored thread budget = %+v", rec.Web)
 	}
 	m = startManager(t, st, prov)
-	paused, err := m.UpdateRoutine(r.ID, RoutineInput{Enabled: ptr(false)})
+	paused, err := m.features.routines.Update(r.ID, routines.Input{Enabled: ptr(false)}, nil)
 	if err != nil || paused.Budget == nil || *paused.Budget != want {
 		t.Fatalf("after a restart and a pause: %+v, %v", paused.Budget, err)
 	}
@@ -379,7 +381,7 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 		{`{"credits":3,"quota_percent":0}`, &store.Budget{Credits: 3}},
 		{`{"credits":0,"quota_percent":0}`, nil},
 	} {
-		got, err := m.UpdateRoutine(r.ID, withBudget(t, RoutineInput{}, step.body))
+		got, err := m.features.routines.Update(r.ID, withBudget(t, routines.Input{}, step.body), nil)
 		if err != nil || (got.Budget == nil) != (step.want == nil) || got.Budget != nil && *got.Budget != *step.want {
 			t.Fatalf("after the edit %s: budget %+v, %v; want %+v", step.body, got.Budget, err, step.want)
 		}
@@ -387,9 +389,9 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 }
 
 // withBudget is in with the budget of a request body.
-func withBudget(t *testing.T, in RoutineInput, budget string) RoutineInput {
+func withBudget(t *testing.T, in routines.Input, budget string) routines.Input {
 	t.Helper()
-	var body RoutineInput
+	var body routines.Input
 	noErr(t, json.Unmarshal([]byte(`{"budget":`+budget+`}`), &body))
 	in.Budget = body.Budget
 	return in
@@ -427,8 +429,8 @@ func TestRoutineBudgetLimitsItsRun(t *testing.T) {
 	if sends := taskConv(t, prov, sum.ID).Sends(); sum.Budget == nil || !sum.Budget.Reached || len(sends) != 0 {
 		t.Fatalf("thread past the quota = %+v, sends %q", sum.Budget, sends)
 	}
-	m.checkRoutines()
-	if got := routine(t, m, project, r.ID).Runs[0]; got.ID != second.ID || got.Outcome != RunFailed {
+	checkRoutines(m)
+	if got := routine(t, m, project, r.ID).Runs[0]; got.ID != second.ID || got.Outcome != "failed" {
 		t.Fatalf("run = %+v", got)
 	}
 }
@@ -455,7 +457,7 @@ func TestRoutineQuotaLimitNeedsACurrentReading(t *testing.T) {
 	m.refreshQuota()
 	opens := len(prov.Opens())
 	run := runNow(t, m, project, r.ID)
-	if run.TaskID != "" || run.Outcome != RunFailed || !strings.Contains(run.Reason, "the account quota could not be read") || len(prov.Opens()) != opens {
+	if run.TaskID != "" || run.Outcome != "failed" || !strings.Contains(run.Reason, "the account quota could not be read") || len(prov.Opens()) != opens {
 		t.Fatalf("run without a reading = %+v, opens %d", run, len(prov.Opens())-opens)
 	}
 
@@ -463,7 +465,7 @@ func TestRoutineQuotaLimitNeedsACurrentReading(t *testing.T) {
 	prov.SetQuota([]agentapi.Quota{}, nil)
 	m.refreshQuota()
 	run = runNow(t, m, project, r.ID)
-	if run.TaskID != "" || run.Outcome != RunFailed || len(prov.Opens()) != opens {
+	if run.TaskID != "" || run.Outcome != "failed" || len(prov.Opens()) != opens {
 		t.Fatalf("run on an empty reading = %+v, opens %d", run, len(prov.Opens())-opens)
 	}
 
