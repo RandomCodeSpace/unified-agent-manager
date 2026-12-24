@@ -12,6 +12,7 @@ covers:
   - internal/web/cards/
   - internal/web/alerts/
   - internal/web/terminal/
+  - internal/web/shell/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -104,6 +105,7 @@ of `webSession` fields that it uses.
 |---|---|---|---|---|---|
 | Search | 254 | 2 | 3 | 9 | Leaves first. Smallest, one route, one agent tool |
 | Terminal | 496 | 6 | 2 | 9 | Leaves. Smallest one with a stop and a setting |
+| Reading of shell commands | 653 | 0 | 0 | 6 | Leaves as a library. See "Shell commands" |
 | Backups | 1,944 | 40 | 1 | 14 | Stays. See "Step 5" |
 | GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Leaves as a library. It has no Thread state |
 | Charts | 1,240 | 15 | 2 | 16 | Leaves. No test uses its internals |
@@ -292,6 +294,17 @@ feature packages too. A test that filled `m.searchSlot` is now a test of the sea
 Step 2 was tried on a copy that is not on this branch. The store tests and about 800 tests of `internal/web`
 that use settings passed, with 342 fewer lines. That copy also showed the trap in `knownKeys`. Steps 3 to 12
 are not tried.
+
+## Shell commands
+
+The reading of a shell command is the library `shell/`: text goes in, and the commands with their words, variables
+and folder come out. It runs nothing and reads no file. The folder that a `cd` leads to can need the disk for links, so the
+caller gives that function (`cdTarget` in `git_guard.go`). The core uses `Walk`, `Call`, `Literal`, `Plain`,
+`IsGitEnv` and `GitScopeEnv`.
+
+The rules of the git guard stay in `git_guard.go`, together with the reading of git's own options: each rule needs its
+own part of them. The checks of a test command (`turn_evidence.go`) and of a Ship (`ship.go`) also read a script,
+but for their own question, so they stay too.
 
 ## Consequences
 

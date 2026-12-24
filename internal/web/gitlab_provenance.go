@@ -11,6 +11,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -75,7 +76,7 @@ func markGitLabCommits(command, action string) string {
 		}
 		words := make([]string, len(c.Args))
 		for i, word := range c.Args {
-			words[i] = glabLiteral(word.Parts)
+			words[i] = shell.Literal(word.Parts)
 		}
 		if len(words) > 0 && (words[0] == "source" || words[0] == "." || words[0] == "eval" || words[0] == "alias") {
 			unsupported = true

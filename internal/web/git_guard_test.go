@@ -434,33 +434,6 @@ func TestGitGuardReadsTheTextOfAScript(t *testing.T) {
 	}
 }
 
-// A command near 64 KB takes a bounded amount of work to read.
-func TestGitGuardReadsLargeCommandsWithBoundedWork(t *testing.T) {
-	t.Parallel()
-	const size = 64 << 10
-	fill := func(unit string) string { return strings.Repeat(unit, size/len(unit)) }
-	nest := func(open, inner, shut string) string {
-		n := size / (len(open) + len(shut))
-		return strings.Repeat(open, n) + inner + strings.Repeat(shut, n)
-	}
-	for name, text := range map[string]string{
-		"lines before a parse error": fill("ls\n") + ")",
-		"nested substitutions":       nest(`echo "$(`, "ls", `)"`),
-		"nested loops":               nest("for a in b; do ", "ls", "; done"),
-		"many words":                 "ls" + fill(" word1"),
-		"many pipes":                 "ls" + fill(" | ls"),
-		"many scripts":               fill(`sh -c "$(printf '%s ' "${a:-b}${c:-d}${e:-f}" x)"; `),
-		"a script in scripts":        "sh -c " + nest(`"$(echo `, "ls", `)"`),
-		"many choices":               fill(`sh -c "${a:-b}${c:-d}${e:-f}${g:-h}"; `),
-	} {
-		left := maxReading
-		walkShellScript(text, 2, shellCall{left: &left}, func(shellCall) string { return "" })
-		if used := maxReading - left; used > maxReading*11/10 {
-			t.Errorf("%s took %d steps of %d", name, used, maxReading)
-		}
-	}
-}
-
 // The guard reads any text without a failure of its own.
 func FuzzGitGuard(f *testing.F) {
 	for _, command := range []string{

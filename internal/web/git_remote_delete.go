@@ -16,6 +16,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
 
 // The way through the git guard for a branch on a remote. The main agent of an
@@ -58,7 +59,7 @@ func readRemoteDelete(use agentapi.ToolUse, folder string) (d remoteDelete, ok b
 	}
 	words := make([]string, len(call.Args))
 	for i, w := range call.Args {
-		words[i] = glabLiteral(w.Parts)
+		words[i] = shell.Literal(w.Parts)
 	}
 	if slices.Contains(words, "") || path.Base(words[0]) != "git" {
 		return d, false
