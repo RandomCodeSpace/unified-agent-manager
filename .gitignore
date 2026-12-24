@@ -15,7 +15,6 @@ coverage.*
 *.local.md
 graphify_out/
 graphify-out/
-/_site/
 web/node_modules/
 /.github/copilot-cli/node_modules/
 web/packages/*/node_modules/

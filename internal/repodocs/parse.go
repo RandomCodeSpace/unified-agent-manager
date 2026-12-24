@@ -103,7 +103,7 @@ func shouldSkipDir(rel string) bool {
 	switch base {
 	// testdata holds test fixtures, which Go tooling ignores too.
 	case "testdata", ".git", ".claude", ".worktrees", ".superpowers", ".omo", "graphify_out", "graphify-out",
-		"_site", "node_modules", "bin", "dist", "coverage", "playwright-report", "test-results":
+		"node_modules", "bin", "dist", "coverage", "playwright-report", "test-results":
 		return true
 	}
 	if rel == "internal/web/dist" || rel == "internal/web/skills" {
@@ -370,7 +370,6 @@ func parseWikiLinkInner(inner, raw string, line int) WikiLink {
 	targetPart := inner
 	if pipe := strings.IndexByte(inner, '|'); pipe >= 0 {
 		targetPart = strings.TrimSpace(inner[:pipe])
-		wl.Alias = strings.TrimSpace(inner[pipe+1:])
 	}
 	if hash := strings.IndexByte(targetPart, '#'); hash >= 0 {
 		wl.Target = strings.TrimSpace(targetPart[:hash])
