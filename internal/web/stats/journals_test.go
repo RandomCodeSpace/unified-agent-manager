@@ -220,14 +220,14 @@ func TestPromptSizesAndBackgroundShells(t *testing.T) {
 }
 
 // The cost counts: each model's cost and AI units, the main agent's model
-// calls per prompt (prompts with none recorded left out) and its tool calls,
+// calls per prompt (prompts with none recorded left out),
 // and web_fetch failures by class with retries of a blocked host (not one
 // that only answered 404). No host or URL reaches the file.
 func TestCostCounts(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	usage := func(at, model, initiator string, cost, nano float64, tools int) string {
-		return fmt.Sprintf(`{"type":"session.usage_record","timestamp":"2026-10-05T10:00:%sZ","data":{"usage":{"model":%q,"initiator":%q,"cost":%g,"numToolCalls":%d,"copilotUsage":{"totalNanoAiu":%g}}}}`, at, model, initiator, cost, tools, nano)
+	usage := func(at, model, initiator string, cost, nano float64) string {
+		return fmt.Sprintf(`{"type":"session.usage_record","timestamp":"2026-10-05T10:00:%sZ","data":{"usage":{"model":%q,"initiator":%q,"cost":%g,"copilotUsage":{"totalNanoAiu":%g}}}}`, at, model, initiator, cost, nano)
 	}
 	fetch := func(at, id, raw, agent string) string {
 		return fmt.Sprintf(`{"type":"tool.execution_start","agentId":%q,"timestamp":"2026-10-05T10:00:%sZ","data":{"toolCallId":%q,"toolName":"web_fetch","arguments":{"url":%q}}}`, agent, at, id, raw)
@@ -237,21 +237,21 @@ func TestCostCounts(t *testing.T) {
 	}
 	journal(t, home, "a",
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:00Z","data":{"content":"p"}}`,
-		usage("01", "opus", "user", 10, 3e9, 2),
+		usage("01", "opus", "user", 10, 3e9),
 		fetch("02", "f1", "https://Blocked.test/news", ""),
 		failed("03", "f1", "Error: Failed to fetch https://Blocked.test/news - status code 403"),
-		usage("04", "opus", "", 10, 2e9, 1),
+		usage("04", "opus", "", 10, 2e9),
 		fetch("05", "f2", "https://blocked.test/index", ""),
 		failed("06", "f2", "Error: Failed to fetch https://blocked.test/index - status code 429"),
-		usage("07", "opus", "", 10, 1e9, 0),
+		usage("07", "opus", "", 10, 1e9),
 		fetch("08", "f3", "https://slow.test/x", "a1"),
 		failed("09", "f3", "TimeoutError: The operation was aborted due to timeout"),
-		usage("10", "sol", "sub-agent", 1, 0.5e9, 1),
+		usage("10", "sol", "sub-agent", 1, 0.5e9),
 		fetch("10", "f4", "https://docs.test/wrong", ""),
 		failed("10", "f4", "Error: Failed to fetch https://docs.test/wrong - status code 404"),
 		fetch("10", "f5", "https://docs.test/right", ""),
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:11Z","data":{"content":"p2"}}`,
-		usage("12", "opus", "user", 10, 1e9, 0),
+		usage("12", "opus", "user", 10, 1e9),
 	)
 	journal(t, home, "b",
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:00Z","data":{"content":"p"}}`,
@@ -270,8 +270,6 @@ func TestCostCounts(t *testing.T) {
 		"main.model_calls":                          "4",
 		"main.model_calls_per_prompt_median":        "1",
 		"main.model_calls_per_prompt_p90":           "3",
-		"main.calls_with_tools":                     "2",
-		"main.multi_tool_calls_pct":                 "50",
 		"main.tool_calls":                           "5",
 		"main.tool_calls_pct":                       "83",
 		"main_tools.web_fetch":                      "5",
@@ -287,9 +285,10 @@ func TestCostCounts(t *testing.T) {
 	assertExcludes(t, text(got), "blocked.test")
 }
 
-// The main agent's model calls that did nothing but keep the todo list, or
-// but read a subagent: a call beside other work, another table, a subagent's
-// call and one without a tool are not among them. No query reaches the file.
+// The main agent's model calls with tools, and those that did nothing but keep
+// the todo list, or but read a subagent: a call beside other work, another
+// table, a subagent's call and one without a tool are not among them. No query
+// reaches the file.
 func TestLoneCalls(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -327,6 +326,8 @@ func TestLoneCalls(t *testing.T) {
 	got := count(t, home, time.Now())
 	assertRows(t, rowMap(got.All), map[string]string{
 		"scan.skipped":               "0",
+		"main.calls_with_tools":      "10",
+		"main.multi_tool_calls_pct":  "50",
 		"main.calls_only_todos":      "2",
 		"main.calls_only_read_agent": "1",
 	})

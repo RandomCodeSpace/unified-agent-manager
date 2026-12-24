@@ -73,7 +73,6 @@ type journalEvent struct {
 			ReasoningTokens    float64 `json:"reasoningTokens"`
 			Cost               float64 `json:"cost"`
 			TimeToFirstTokenMs float64 `json:"timeToFirstTokenMs"`
-			NumToolCalls       float64 `json:"numToolCalls"`
 			ToolTokenCount     float64 `json:"toolTokenCount"`
 			AvailableToolCount float64 `json:"availableToolCount"`
 			CopilotUsage       struct {
@@ -292,6 +291,8 @@ func (t *tally) add(e *journalEvent, js *journalScan) bool {
 			t.TurnTools = append(t.TurnTools, float64(turn.tools))
 			t.NoTools += b2i(turn.tools == 0)
 			if e.AgentID == "" && turn.tools > 0 {
+				t.MainWithTools++
+				t.MainMulti += b2i(turn.tools >= 2)
 				t.MainOnlyTodos += b2i(turn.todos == turn.tools)
 				t.MainOnlyReads += b2i(turn.reads == turn.tools)
 			}
@@ -522,8 +523,6 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 		if js.mainSince >= 0 {
 			js.mainSince++
 		}
-		t.MainWithTools += b2i(u.NumToolCalls >= 1)
-		t.MainMulti += b2i(u.NumToolCalls >= 2)
 	}
 	// A record without a tool count is an older CLI's: it says nothing here.
 	if u.AvailableToolCount > 0 {
