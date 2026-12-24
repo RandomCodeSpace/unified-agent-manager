@@ -9,7 +9,6 @@ covers:
   - internal/web/charts/
   - internal/web/feature/
   - internal/web/search/
-  - internal/web/cards/
   - internal/web/alerts/
   - internal/web/terminal/
   - internal/web/shell/
@@ -75,6 +74,8 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
 | Loop | `Run()` in the Manager's loops | Alerts |
 | Saved state | `Core.ChangeAlerts(change func(*store.WebAlerts) error) error`: one part of the file | Alerts |
+
+Agent cards were removed on 2026-12-24, and with them the browser event (`Frame`): only they used it.
 
 ### The lock
 

@@ -58,8 +58,6 @@ import type {
   IssueRef,
   SpecFeature,
   SpecKitChoice,
-  Surface,
-  SurfaceAction,
   ThreadPlace,
   TurnEvidence,
   TurnReceipts,
@@ -504,14 +502,6 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     /** The chart a Task drew with the `uam_chart` call `callId`. */
     chart: (id: string, callId: string, signal?: AbortSignal) =>
       call<Chart>('GET', `/api/sessions/${enc(id)}/chart?call=${enc(callId)}`, undefined, false, signal),
-    /** The surface the `uam_surface` call `callId` created, and a Button's action (queued as the user's message). */
-    surface: (id: string, callId: string, signal?: AbortSignal) =>
-      call<Surface>('GET', `/api/sessions/${enc(id)}/surface?call=${enc(callId)}`, undefined, false, signal),
-    /** The press's submission; undefined when a 202 carried no body, which still means queued. */
-    surfaceAction: (id: string, body: SurfaceAction) =>
-      call<Submission>('POST', `/api/sessions/${enc(id)}/surface/action`, body).catch((err: unknown): undefined => {
-        if (!(err instanceof SyntaxError)) throw err;
-      }),
     taskUsageMetrics: (id: string, signal?: AbortSignal) =>
       call<TaskUsageMetrics>('GET', `/api/sessions/${enc(id)}/usage-metrics`, undefined, false, signal),
     taskTimeSplit: (id: string, signal?: AbortSignal) =>

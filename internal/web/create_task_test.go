@@ -17,7 +17,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -119,7 +118,7 @@ func toolNames(tools []agentapi.HostTool) []string {
 }
 
 // plainTaskTools are the tools of a Task that may create Tasks.
-var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, charts.ToolName, publishToolName, cards.ToolName, uamToolName}
+var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, charts.ToolName, publishToolName, uamToolName}
 
 // startedTask is the Task ID a uam_create_task result names.
 var startedTask = regexp.MustCompile(`^Started thread ([0-9a-f-]{36})\b`)
@@ -237,7 +236,7 @@ func TestCreateTaskStartsATaskInAnExistingProject(t *testing.T) {
 	if sends := child.Sends(); !slices.Equal(sends, []string{"fix the build\n\tthen test"}) {
 		t.Fatalf("first messages = %q", sends)
 	}
-	if req := child.Request(); !slices.Equal(toolNames(req.Tools), []string{charts.ToolName, publishToolName, cards.ToolName, uamToolName}) || req.CallTool == nil {
+	if req := child.Request(); !slices.Equal(toolNames(req.Tools), []string{charts.ToolName, publishToolName, uamToolName}) || req.CallTool == nil {
 		t.Fatalf("a created task has tools: %q", toolNames(req.Tools))
 	}
 	child.EmitTurn(agentapi.TurnCompleted, "")
@@ -740,7 +739,7 @@ func TestCreateTaskSpawnedBySurvivesARestart(t *testing.T) {
 		t.Fatalf("after a restart: %+v, %v", sum, err)
 	}
 	mustSubmit(t, m, child.ID, "again", mustUUID(t), ModeSend, SubmissionAccepted)
-	if req := prov.Last().Request(); req.SessionID != child.ID || !slices.Equal(toolNames(req.Tools), []string{charts.ToolName, publishToolName, cards.ToolName, uamToolName}) {
+	if req := prov.Last().Request(); req.SessionID != child.ID || !slices.Equal(toolNames(req.Tools), []string{charts.ToolName, publishToolName, uamToolName}) {
 		t.Fatalf("reopened created task = %+v", req)
 	}
 }

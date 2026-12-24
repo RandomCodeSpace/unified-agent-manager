@@ -468,7 +468,7 @@ for (const [scheme, tokens] of [
           `${text} on viz-selected over ${ground}`,
         );
       // Marks are shapes: 3:1 against the surface and against the track behind a bar.
-      for (const mark of ['viz-accent', 'viz-neutral', 'viz-neutral-alt']) {
+      for (const mark of ['viz-accent', 'viz-neutral']) {
         check(tokens[mark], tokens[ground], 3, `${mark} on ${ground}`);
         check(tokens[mark], tokens['viz-track'], 3, `${mark} on viz-track`);
       }
@@ -484,14 +484,7 @@ for (const [scheme, tokens] of [
   test(`${scheme} selection stays apart from state colours on a dimmed screen`, () => {
     // A selected row can hold a passed, failed or running mark: teal must not read as one of them. Data views mark
     // passed with `success`, as the transcript does: `positive` (the confirm button's green) is too near teal dimmed.
-    // In a stacked strip any segment can be selected, so teal sits beside either neutral, and the neutrals sit side by side.
-    const pairs = [
-      ...['success', 'error', 'activity', 'attention', 'warning', 'viz-neutral', 'viz-neutral-alt'].map((k) => [
-        'viz-accent',
-        k,
-      ]),
-      ['viz-neutral', 'viz-neutral-alt'],
-    ];
+    const pairs = ['success', 'error', 'activity', 'attention', 'warning', 'viz-neutral'].map((k) => ['viz-accent', k]);
     const close = pairs
       .map(([a, b]) => [a, b, Math.hypot(...dimmed(tokens[a]).map((v, i) => v - dimmed(tokens[b])[i]))])
       .filter(([, , d]) => d < 0.028)

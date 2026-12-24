@@ -6,7 +6,6 @@ import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
 import { hintPath, nameTails, tailOf } from '../../lib/filePaths';
 import { localHints } from '../../lib/fileReferences';
-import { isSurfaceCall } from '../../lib/surface';
 import {
   BUDGET_STOPPED,
   approvalMark,
@@ -49,7 +48,6 @@ import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /** A chart card loads with the first chart shown, never with the app; meanwhile it stands as the card does while its rows load. */
 const ChartCard = lazy(() => import('../Chart').then((m) => ({ default: m.ChartCard })));
-const SurfaceCard = lazy(() => import('../Surface').then((m) => ({ default: m.SurfaceCard })));
 const ArtifactCard = lazy(() => import('../Artifacts').then((m) => ({ default: m.ArtifactCard })));
 const InlinePatch = lazy(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
@@ -545,8 +543,7 @@ export function ToolImages({
 }
 
 /** Whether a call's product stands in the answer in its own card (`CallProduct`). */
-export const ownsProduct = (item: Item) =>
-  callProduct(item) === 'chart' || callProduct(item) === 'surface' || callProduct(item) === 'artifact';
+export const ownsProduct = (item: Item) => callProduct(item) === 'chart' || callProduct(item) === 'artifact';
 
 /**
  * What a folded call produced for the person (DESIGN.md promotion), standing in the answer
@@ -569,12 +566,6 @@ export const CallProduct = memo(function CallProduct({
           fallback={<Skeleton label="Loading the chart…" rows={3} className="rounded-lg bg-raised p-4 shadow-raised" />}
         >
           <ChartCard sessionId={sessionId} callId={item.id} />
-        </Suspense>
-      ) : isSurfaceCall(item) && sessionId ? (
-        <Suspense
-          fallback={<Skeleton label="Loading the card…" rows={3} className="rounded-lg bg-raised p-4 shadow-raised" />}
-        >
-          <SurfaceCard sessionId={sessionId} callId={item.id} />
         </Suspense>
       ) : isPublishCall(item) && sessionId ? (
         <Suspense fallback={<PageCardSkeleton callId={item.id} />}>

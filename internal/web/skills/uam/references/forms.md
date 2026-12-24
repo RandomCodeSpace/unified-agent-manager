@@ -8,8 +8,8 @@ a guarded operation.
 
 For other decisions use `ask_user`, in the form your instructions give.
 
-Never ask for a password, token or key in a reply, with `ask_user` or in a
-card. If `uam_run_with_secret` is available, use it for one short command
+Never ask for a password, token or key in a reply or with `ask_user`.
+If `uam_run_with_secret` is available, use it for one short command
 that needs the value: the owner types it in UAM and you get the output
 without it. For Git, SSH and sudo (`sudo -A`) run bash as usual: they ask
 the owner themselves, but only for the main agent: do not give such a

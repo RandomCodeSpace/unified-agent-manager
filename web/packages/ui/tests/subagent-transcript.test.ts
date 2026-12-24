@@ -7,8 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { runModule } from './oxc.ts';
 import * as chart from '../src/lib/chart.ts';
 import * as transcript from '../src/lib/transcript.ts';
-import * as surfaceLib from '../src/lib/surface.ts';
-import * as presentationAsk from '../src/lib/presentationAsk.ts';
+import * as cardPressLib from '../src/lib/cardPress.ts';
 import * as specKitLib from '../src/lib/specKit.ts';
 import * as history from '../src/lib/historyState.ts';
 import * as subagentsLib from '../src/lib/subagents.ts';
@@ -53,12 +52,11 @@ const modules = {
   '../lib/fileReferences': { localHints: () => [] },
   '../lib/previewContext': { usePreview: () => null },
   '../lib/chart': chart,
-  '../lib/surface': surfaceLib,
-  '../lib/presentationAsk': presentationAsk,
+  '../lib/cardPress': cardPressLib,
   '../lib/specKit': specKitLib,
   './SpecKit': { SpecKitNote: () => null },
   './Chart': { ChartCard: () => null },
-  './SurfaceActionChip': { SurfaceActionChip: () => null },
+  './CardPressChip': { CardPressChip: () => null },
   '../lib/clipboard': { useCopied: () => [false, () => {}] },
   '../lib/cn': { cn: (...values) => values.filter((value) => typeof value === 'string').join(' ') },
   '../lib/transcript': transcript,

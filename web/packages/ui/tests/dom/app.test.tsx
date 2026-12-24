@@ -466,7 +466,7 @@ describe('collapsed sidebar rail', () => {
     expect(logo.querySelector('[data-badge="working"]')?.getAttribute('data-count')).toBe('4');
     await user.hover(logo);
     const list = within(await screen.findByRole('dialog', { name: '4 working' }));
-    expect(list.getByText('21 open')).toBeTruthy();
+    expect(list.getByText('20 open')).toBeTruthy();
     expect(list.getAllByRole('button')).toHaveLength(4);
     expect(list.getByText('Audit every package for dead exports')).toBeTruthy();
     await user.click(list.getByRole('button', { name: /Fix re-attach redraw regression/ }));

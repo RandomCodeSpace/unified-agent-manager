@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 func TestBuiltinSkillsHaveFrontmatter(t *testing.T) {
@@ -158,22 +156,5 @@ func TestTaskConversationsLoadBuiltinSkills(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "uam", "SKILL.md")); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestInstalledSurfaceCatalog(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	noErr(t, installSkills(dir))
-	data, err := os.ReadFile(filepath.Join(dir, "uam", "references", "surfaces.md"))
-	noErr(t, err)
-	catalog := string(data)
-	for source, text := range map[string]string{"tool description": cards.Tool.Description, "installed reference": catalog} {
-		if !strings.Contains(text, "Do not track your own work in a card") || !strings.Contains(text, "`todos`") {
-			t.Errorf("%s must leave the agent's progress to the native todo list", source)
-		}
-	}
-	if !strings.Contains(catalog, cards.ComponentHelp()) {
-		t.Error("the installed reference does not list the components")
 	}
 }

@@ -1,9 +1,9 @@
 ---
 id: guide/agents-and-automation
 kind: guide
-summary: Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines.
+summary: Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, published pages, and routines.
 status: current
-topics: [agents, subagents, messages, charts, forms, cards, publish, routines, pipelines]
+topics: [agents, subagents, messages, charts, forms, publish, routines, pipelines]
 covers:
   - internal/web/create_task.go
   - internal/web/handoff.go
@@ -218,12 +218,8 @@ has a tab above the message box. **Answer** sends all fields. **Decline** tells
 the agent that you do not answer. Do not type passwords in a form. UAM removes
 the form when you stop the turn or UAM restarts.
 
-## Cards (uam_surface)
-
-An agent can show a card with a state or with buttons. **A button sends a message
-to the agent, which can start work and cost credits.** What you type stays on the
-card until you press a button. If the card changed before your press, UAM sends
-nothing: read the new values. A Thread can have eight cards.
+Agents cannot draw cards with buttons since 24 December 2026. In an older Thread, such
+a card is a line in the details of its turn. Your press of a button stays readable.
 
 ## Published pages
 

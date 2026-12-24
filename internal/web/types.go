@@ -31,10 +31,10 @@ const (
 // Submission outcomes. A queued prompt is "queued" until it is sent, then
 // takes the send's outcome; one removed from the queue unsent is "cancelled".
 const (
-	SubmissionAccepted  = feature.SubmissionAccepted
+	SubmissionAccepted  = "accepted"
 	SubmissionRejected  = "rejected"
 	SubmissionUncertain = "uncertain"
-	SubmissionQueued    = feature.SubmissionQueued
+	SubmissionQueued    = "queued"
 	SubmissionCancelled = "cancelled"
 )
 
@@ -941,7 +941,13 @@ type SubagentDetail struct {
 }
 
 // Submission is the recorded outcome of one prompt request.
-type Submission = feature.Submission
+type Submission struct {
+	RequestID     string                  `json:"request_id"`
+	Status        string                  `json:"status"`
+	Error         string                  `json:"error"`
+	Time          time.Time               `json:"time"`
+	CommandResult *agentapi.CommandResult `json:"command_result,omitempty"`
+}
 
 // ChangedFile is one entry of a Changes listing.
 type ChangedFile struct {

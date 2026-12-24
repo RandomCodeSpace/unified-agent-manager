@@ -1,6 +1,6 @@
-// The React Flow view of a Mermaid or structured graph (Diagram.tsx loads it on demand): Pele reads
-// a flowchart's source (lib/flowGraph.ts), or a caller supplies a structured FlowGraph directly; ELK
-// lays it out (lib/flowLayout.ts), and the nodes render in UAM's live light/dark tokens.
+// The React Flow view of a Mermaid flowchart (Diagram.tsx loads it on demand): Pele reads the
+// source (lib/flowGraph.ts), ELK lays it out (lib/flowLayout.ts), and the nodes render in UAM's
+// live light/dark tokens.
 
 import '@xyflow/react/dist/style.css';
 import './FlowDiagram.css';
@@ -22,7 +22,7 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { flowGraph, type FlowEdgeState, type FlowGraph, type FlowNodeState, type FlowVariant } from '../lib/flowGraph';
+import { flowGraph, type FlowGraph } from '../lib/flowGraph';
 import { layoutFlow, type FlowEdgeData, type FlowLayout, type FlowNodeData, type Pt } from '../lib/flowLayout';
 import { useScheme } from '../lib/theme';
 import { Spinner } from './common';
@@ -31,55 +31,31 @@ import type { FlowMiss } from './Diagram';
 /** The card's height bounds; the diagram is fitted to the card's width inside them. */
 const MIN_HEIGHT = 120;
 const MAX_HEIGHT = 560;
-const INLINE_MIN_HEIGHT = 96;
-const INLINE_MAX_HEIGHT = 280;
 const PAD = 24;
-const INLINE_PAD = 16;
 /** Below this zoom a chart's text is too small to read, so the other direction is tried. */
 const READABLE = 0.75;
 // A small chart keeps its own size; only a large one shrinks to the card.
 const FIT = { padding: `${PAD / 2}px` as const, maxZoom: 1 };
-const INLINE_FIT = { padding: `${INLINE_PAD / 2}px` as const, maxZoom: 1 };
 
 export interface FlowDiagramProps {
-  /** Mermaid source. Optional when `graph` is provided directly. */
-  source?: string;
-  /** Direct structured graph input. Bypasses Mermaid parsing. */
-  graph?: FlowGraph;
-  /** Called if `source` cannot be drawn in React Flow. Optional when `graph` is provided. */
-  onUnavailable?: (why: FlowMiss) => void;
+  /** Mermaid source. */
+  source: string;
+  /** Called if `source` cannot be drawn in React Flow. */
+  onUnavailable: (why: FlowMiss) => void;
   /** The height to stand at until the layout is in (default: the card's least). */
   reserve?: number;
   /** Told the height the card takes once it is laid out, and again when it changes. */
   onHeight?: (height: number) => void;
-  /** Layout framing: `'flow'` (dot grid, bordered nodes, controls) or `'inline'` (compact, canvas-integrated). */
-  variant?: FlowVariant;
-  /** Enable mouse drag, pan and zoom controls. Defaults to `true` for `'flow'`, `false` for `'inline'`. */
-  interactive?: boolean;
-  /** Accessible figure label. Default: `'Diagram'`. */
-  ariaLabel?: string;
-  /** Controlled selected node ID (stable `FlowNode.id`). Missing or non-selectable IDs clear selection. */
-  selectedId?: string | null;
-  /** Fired with the stable `FlowNode.id` when the user selects a selectable node via pointer or keyboard. */
-  onSelect?: (id: string) => void;
-  /** Optional explicit node status overrides keyed by stable `FlowNode.id`. */
-  nodeStates?: Readonly<Record<string, FlowNodeState>>;
-  /** Optional explicit edge route state overrides keyed by `FlowEdge.id` (or `e${index}`). */
-  edgeStates?: Readonly<Record<string, FlowEdgeState>>;
 }
 
 /** The zoom the card draws `layout` at: fitted to the card's width and its tallest height, never above 1. */
-function fitScale(layout: Pick<FlowLayout, 'width' | 'height'>, width: number, maxHeight: number, pad: number): number {
+function fitScale(layout: Pick<FlowLayout, 'width' | 'height'>, width: number): number {
   if (layout.width <= 0 || layout.height <= 0) return 1;
-  return Math.min(1, Math.max(0.1, (width - pad) / layout.width), Math.max(0.1, (maxHeight - pad) / layout.height));
+  return Math.min(1, Math.max(0.1, (width - PAD) / layout.width), Math.max(0.1, (MAX_HEIGHT - PAD) / layout.height));
 }
 
-function cardHeight(layout: Pick<FlowLayout, 'width' | 'height'>, width: number, variant: FlowVariant): number {
-  const minH = variant === 'inline' ? INLINE_MIN_HEIGHT : MIN_HEIGHT;
-  const maxH = variant === 'inline' ? INLINE_MAX_HEIGHT : MAX_HEIGHT;
-  const pad = variant === 'inline' ? INLINE_PAD : PAD;
-  const scale = fitScale(layout, width, maxH, pad);
-  return Math.round(Math.min(maxH, Math.max(minH, layout.height * scale + pad)));
+function cardHeight(layout: Pick<FlowLayout, 'width' | 'height'>, width: number): number {
+  return Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, layout.height * fitScale(layout, width) + PAD)));
 }
 
 // Edges are drawn from ELK's points; the handles exist only because React Flow anchors every edge end.
@@ -102,41 +78,6 @@ function Anchors({ dir }: Readonly<{ dir: 'LR' | 'TB' }>) {
   );
 }
 
-/** Restrained non-colour status marks, rendered only when explicit structured state is known. */
-function StateMark({ state }: Readonly<{ state?: FlowNodeState }>) {
-  if (!state || state === 'pending') return null;
-  if (state === 'passed') {
-    return (
-      <svg viewBox="0 0 24 24" width="14" height="14" className="flow-state-icon is-passed" aria-hidden="true">
-        <circle cx="12" cy="12" r="9.5" />
-        <path d="M8.5 12.2l2.4 2.4 4.8-5.1" />
-      </svg>
-    );
-  }
-  if (state === 'failed') {
-    return (
-      <svg viewBox="0 0 24 24" width="14" height="14" className="flow-state-icon is-failed" aria-hidden="true">
-        <circle cx="12" cy="12" r="9.5" />
-        <path d="M9 9l6 6M15 9l-6 6" />
-      </svg>
-    );
-  }
-  if (state === 'skipped') {
-    return (
-      <svg viewBox="0 0 24 24" width="14" height="14" className="flow-state-icon is-skipped" aria-hidden="true">
-        <circle cx="12" cy="12" r="9.5" />
-        <path d="M8.5 12h7" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 24 24" width="14" height="14" className="flow-state-icon is-running" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" strokeDasharray="16 8" />
-      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 /** A label's first line is the node's name; explicit line breaks under it render in `.flow-detail`. */
 function Label({ title, detail }: Readonly<{ title: string; detail?: string }>) {
   return (
@@ -148,18 +89,13 @@ function Label({ title, detail }: Readonly<{ title: string; detail?: string }>) 
 }
 
 const Box = memo(function Box({ id, data, selected }: NodeProps<Node<FlowNodeData>>) {
-  const stateClass = data.state ? ` is-state-${data.state}` : '';
-  const selectClass = selected ? ' is-selected' : '';
-  const interactClass = data.selectable ? ' is-selectable' : ' is-static';
   return (
     <div
       data-node-id={id}
       data-kind={data.kind}
-      data-state={data.state}
       data-selected={selected ? 'true' : undefined}
-      className={`flow-node flow-${data.kind}${stateClass}${selectClass}${interactClass}`}
+      className={`flow-node flow-${data.kind}${selected ? ' is-selected' : ''}`}
     >
-      <StateMark state={data.state} />
       {data.kind === 'store' && (
         <svg viewBox="0 0 24 24" width="14" height="14" className="flow-icon" aria-hidden="true">
           <ellipse cx="12" cy="6" rx="7" ry="2.8" />
@@ -179,16 +115,12 @@ const Decision = memo(function Decision({
   width = 140,
   height = 72,
 }: NodeProps<Node<FlowNodeData>>) {
-  const stateClass = data.state ? ` is-state-${data.state}` : '';
-  const selectClass = selected ? ' is-selected' : '';
-  const interactClass = data.selectable ? ' is-selectable' : ' is-static';
   return (
     <div
       data-node-id={id}
       data-kind="decision"
-      data-state={data.state}
       data-selected={selected ? 'true' : undefined}
-      className={`flow-decision${stateClass}${selectClass}${interactClass}`}
+      className={`flow-decision${selected ? ' is-selected' : ''}`}
     >
       <svg width={width} height={height} aria-hidden="true">
         <path
@@ -201,7 +133,6 @@ const Decision = memo(function Decision({
         />
       </svg>
       <span className="flow-decision-content">
-        <StateMark state={data.state} />
         <Label title={data.title} detail={data.detail} />
       </span>
       <Anchors dir={data.dir} />
@@ -290,14 +221,12 @@ const ElkEdge = memo(function ElkEdge({
   sourcePosition,
   targetPosition,
 }: EdgeProps<Edge<FlowEdgeData>>) {
-  const { points, label, labelPos, dashed, thick, head, routeState, hasRouteState, hot, free } = data!;
+  const { points, label, labelPos, dashed, thick, head, hot, free } = data!;
   const clean = useMemo(() => cleanPoints(points), [points]);
   if (!free && clean.length < 2) return null;
 
   const isIncident = !!hot && (hot === source || hot === target);
-  // Explicit route states stay authoritative; selection highlights/dims ordinary edges without masking failed/inactive routes.
-  const selectionClass = routeState ? '' : !hot ? '' : isIncident ? ' is-hot' : hasRouteState ? '' : ' is-dim';
-  const routeClass = routeState ? ` is-route-${routeState}` : '';
+  const selectionClass = !hot ? '' : isIncident ? ' is-hot' : ' is-dim';
 
   // ELK's route holds until an end is dragged; then the edge steps between the handles.
   const [d, labelX, labelY] = free
@@ -319,8 +248,7 @@ const ElkEdge = memo(function ElkEdge({
     <>
       <g
         data-edge-id={id}
-        data-route={routeState}
-        className={`flow-edge${dashed ? ' is-dashed' : ''}${thick ? ' is-thick' : ''}${routeClass}${selectionClass}`}
+        className={`flow-edge${dashed ? ' is-dashed' : ''}${thick ? ' is-thick' : ''}${selectionClass}`}
       >
         <path id={id} d={d} className="flow-edge-line" />
         {endHead && <path d={endHead} className="flow-edge-head" />}
@@ -330,7 +258,7 @@ const ElkEdge = memo(function ElkEdge({
         <EdgeLabelRenderer>
           <div
             data-edge-label={id}
-            className={`flow-edge-label nodrag nopan${routeClass}${selectionClass}`}
+            className={`flow-edge-label nodrag nopan${selectionClass}`}
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
           >
             {label}
@@ -365,51 +293,27 @@ function withInside(nodes: Node[], id: string): string[] {
 interface FlowInnerProps {
   layout: FlowLayout;
   height: number;
-  variant: FlowVariant;
-  interactive: boolean;
-  selectedId?: string | null;
-  onSelect?: (id: string) => void;
   onUserAdjust: (adjusted: boolean) => void;
   onResetLayout: () => void;
 }
 
-function Flow({
-  layout,
-  height,
-  variant,
-  interactive,
-  selectedId,
-  onSelect,
-  onUserAdjust,
-  onResetLayout,
-}: Readonly<FlowInnerProps>) {
+function Flow({ layout, height, onUserAdjust, onResetLayout }: Readonly<FlowInnerProps>) {
   const scheme = useScheme();
-  const controlled = selectedId !== undefined;
-  const fitOptions = variant === 'inline' ? INLINE_FIT : FIT;
 
   // Selection and drags change the nodes (no connect); React Flow applies them through this state.
   const [nodes, setNodes, onNodesChange] = useNodesState(layout.nodes);
   const [prevLayout, setPrevLayout] = useState(layout);
   const [localHot, setLocalHot] = useState<string | null>(null);
   const [dragged, setDragged] = useState<ReadonlySet<string>>(new Set());
-  const onSelectRef = useRef(onSelect);
-  useEffect(() => {
-    onSelectRef.current = onSelect;
-  }, [onSelect]);
-  const lastReportedRef = useRef<string | null>(null);
 
-  // Sync nodes when ELK re-lays out (e.g. graph/source/state update or responsive direction switch).
+  // Sync nodes when ELK re-lays out (e.g. source update or responsive direction switch).
   if (prevLayout !== layout) {
     setPrevLayout(layout);
     setDragged(new Set());
-    if (controlled) {
-      setNodes(layout.nodes);
-    } else {
-      const prevSelected = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
-      setNodes(
-        layout.nodes.map((n) => (n.selectable !== false && prevSelected.has(n.id) ? { ...n, selected: true } : n)),
-      );
-    }
+    const prevSelected = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
+    setNodes(
+      layout.nodes.map((n) => (n.selectable !== false && prevSelected.has(n.id) ? { ...n, selected: true } : n)),
+    );
   }
 
   // Derive moved nodes from both drag-start tracking and position deltas so single drags, multi-node drags and keyboard arrow moves all stay synced.
@@ -430,33 +334,10 @@ function Flow({
   }, [moved.size, onUserAdjust]);
 
   const selectableIds = useMemo(
-    () => new Set(layout.nodes.filter((n) => n.type !== 'group' && n.selectable !== false).map((n) => n.id)),
+    () => new Set(layout.nodes.filter((n) => n.type !== 'group').map((n) => n.id)),
     [layout.nodes],
   );
-  const selectableIdsRef = useRef(selectableIds);
-  useEffect(() => {
-    selectableIdsRef.current = selectableIds;
-  }, [selectableIds]);
-
-  // Missing or non-selectable controlled IDs clear selection cleanly.
-  const activeId = controlled
-    ? selectedId != null && selectableIds.has(selectedId)
-      ? selectedId
-      : null
-    : localHot != null && selectableIds.has(localHot)
-      ? localHot
-      : null;
-
-  const displayNodes = useMemo(
-    () =>
-      controlled
-        ? nodes.map((n) => {
-            const want = n.type !== 'group' && n.selectable !== false && n.id === activeId;
-            return n.selected === want ? n : { ...n, selected: want };
-          })
-        : nodes,
-    [controlled, nodes, activeId],
-  );
+  const activeId = localHot != null && selectableIds.has(localHot) ? localHot : null;
 
   const edges = useMemo(
     () =>
@@ -469,7 +350,6 @@ function Flow({
 
   // A drag moves a node or pans with a mouse; on touch it scrolls the conversation, as over any other block.
   const fine = useFinePointer();
-  const allowDragPan = interactive && fine;
 
   // When the card changes width (a window resize, a phone turned), the chart fits it again, unless the owner panned or zoomed.
   const pane = useRef<HTMLDivElement>(null);
@@ -485,14 +365,14 @@ function Flow({
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
-        if (!viewed.current && movedSizeRef.current === 0) void flow.current?.fitView(fitOptions);
+        if (!viewed.current && movedSizeRef.current === 0) void flow.current?.fitView(FIT);
       });
     });
     return () => {
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };
-  }, [layout, height, fitOptions]);
+  }, [layout, height]);
 
   useEffect(() => {
     const element = pane.current;
@@ -506,7 +386,7 @@ function Flow({
       paneHeight = element.clientHeight;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!viewed.current && movedSizeRef.current === 0) void flow.current?.fitView(fitOptions);
+        if (!viewed.current && movedSizeRef.current === 0) void flow.current?.fitView(FIT);
       }, 100);
     });
     observer.observe(element);
@@ -514,38 +394,19 @@ function Flow({
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [fitOptions]);
+  }, []);
 
   const handleSelectionChange = useCallback(
-    ({ nodes: selected }: { nodes: Node[] }) => {
-      if (controlled) return;
-      const id = selected[0]?.id ?? null;
-      setLocalHot(id);
-      if (id && selectableIdsRef.current.has(id)) {
-        if (lastReportedRef.current !== id) {
-          lastReportedRef.current = id;
-          onSelectRef.current?.(id);
-        }
-      } else {
-        lastReportedRef.current = null;
-      }
-    },
-    [controlled],
+    ({ nodes: selected }: { nodes: Node[] }) => setLocalHot(selected[0]?.id ?? null),
+    [],
   );
 
   const selectNode = useCallback(
     (id: string) => {
-      if (!selectableIds.has(id)) return;
-      if (controlled) {
-        onSelectRef.current?.(id);
-      } else {
-        setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === id })));
-        setLocalHot(id);
-        lastReportedRef.current = id;
-        onSelectRef.current?.(id);
-      }
+      setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === id })));
+      setLocalHot(id);
     },
-    [controlled, selectableIds, setNodes],
+    [setNodes],
   );
 
   // Handle Enter, Space and Escape in capture phase before React Flow's own node keydown handler,
@@ -556,11 +417,8 @@ function Flow({
       const nodeEl = target?.closest<HTMLElement>('.react-flow__node[data-id]');
       if (event.key === 'Escape') {
         if (nodeEl) event.stopPropagation();
-        if (!controlled) {
-          setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
-          setLocalHot(null);
-          lastReportedRef.current = null;
-        }
+        setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
+        setLocalHot(null);
         nodeEl?.blur();
         return;
       }
@@ -574,7 +432,7 @@ function Flow({
         }
       }
     },
-    [controlled, selectableIds, selectNode, setNodes],
+    [selectableIds, selectNode, setNodes],
   );
 
   return (
@@ -591,12 +449,9 @@ function Flow({
           onUserAdjust(true);
         }
       }}
-      nodes={displayNodes}
+      nodes={nodes}
       edges={edges}
       onNodesChange={onNodesChange}
-      onNodeClick={(_, node) => {
-        if (controlled && selectableIds.has(node.id)) onSelectRef.current?.(node.id);
-      }}
       onSelectionChange={handleSelectionChange}
       onNodeDragStart={(_, node, draggedNodes) => {
         onUserAdjust(true);
@@ -606,11 +461,11 @@ function Flow({
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       forceColorMode={scheme}
-      nodesDraggable={allowDragPan}
+      nodesDraggable={fine}
       nodesConnectable={false}
       edgesFocusable={false}
-      panOnDrag={allowDragPan}
-      zoomOnPinch={allowDragPan}
+      panOnDrag={fine}
+      zoomOnPinch={fine}
       zoomOnScroll={false}
       zoomOnDoubleClick={false}
       preventScrolling={false}
@@ -618,119 +473,94 @@ function Flow({
       panActivationKeyCode={null}
       deleteKeyCode={null}
       fitView
-      fitViewOptions={fitOptions}
+      fitViewOptions={FIT}
       minZoom={0.1}
       maxZoom={2}
       proOptions={{ hideAttribution: true }}
     >
-      {variant === 'flow' && <Background variant={BackgroundVariant.Dots} gap={16} size={0.9} className="flow-dots" />}
-      {interactive && (
-        <Controls
-          showInteractive={false}
-          position="top-right"
-          orientation="horizontal"
-          className="flow-controls"
-          onZoomIn={() => {
-            viewed.current = true;
-            onUserAdjust(true);
-          }}
-          onZoomOut={() => {
-            viewed.current = true;
-            onUserAdjust(true);
-          }}
-          onFitView={() => {
-            viewed.current = false;
-            if (moved.size === 0) onUserAdjust(false);
-          }}
-        >
-          {moved.size > 0 && (
-            <ControlButton
-              title="Reset layout"
-              aria-label="Reset layout"
-              onClick={() => {
-                viewed.current = false;
-                onUserAdjust(false);
-                setDragged(new Set());
-                setNodes(layout.nodes);
-                onResetLayout();
-                requestAnimationFrame(() => void flow.current?.fitView(fitOptions));
-              }}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </ControlButton>
-          )}
-        </Controls>
-      )}
+      <Background variant={BackgroundVariant.Dots} gap={16} size={0.9} className="flow-dots" />
+      <Controls
+        showInteractive={false}
+        position="top-right"
+        orientation="horizontal"
+        className="flow-controls"
+        onZoomIn={() => {
+          viewed.current = true;
+          onUserAdjust(true);
+        }}
+        onZoomOut={() => {
+          viewed.current = true;
+          onUserAdjust(true);
+        }}
+        onFitView={() => {
+          viewed.current = false;
+          if (moved.size === 0) onUserAdjust(false);
+        }}
+      >
+        {moved.size > 0 && (
+          <ControlButton
+            title="Reset layout"
+            aria-label="Reset layout"
+            onClick={() => {
+              viewed.current = false;
+              onUserAdjust(false);
+              setDragged(new Set());
+              setNodes(layout.nodes);
+              onResetLayout();
+              requestAnimationFrame(() => void flow.current?.fitView(FIT));
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </ControlButton>
+        )}
+      </Controls>
     </ReactFlow>
   );
 }
 
-async function layoutForWidth(
-  graph: FlowGraph,
-  width: number,
-  variant: FlowVariant,
-  nodeStates?: Readonly<Record<string, FlowNodeState>>,
-  edgeStates?: Readonly<Record<string, FlowEdgeState>>,
-): Promise<{ layout: FlowLayout; height: number }> {
-  const maxH = variant === 'inline' ? INLINE_MAX_HEIGHT : MAX_HEIGHT;
-  const pad = variant === 'inline' ? INLINE_PAD : PAD;
-  const opts = { variant, nodeStates, edgeStates };
-  let layout = await layoutFlow(graph, graph.direction, opts);
-  // A wide chart is often tall the other way, and the card can grow to maxH.
-  if (fitScale(layout, width, maxH, pad) < READABLE) {
-    const other = await layoutFlow(graph, graph.direction === 'LR' ? 'TB' : 'LR', opts);
-    if (fitScale(other, width, maxH, pad) > fitScale(layout, width, maxH, pad)) layout = other;
+async function layoutForWidth(graph: FlowGraph, width: number): Promise<{ layout: FlowLayout; height: number }> {
+  let layout = await layoutFlow(graph, graph.direction);
+  // A wide chart is often tall the other way, and the card can grow to MAX_HEIGHT.
+  if (fitScale(layout, width) < READABLE) {
+    const other = await layoutFlow(graph, graph.direction === 'LR' ? 'TB' : 'LR');
+    if (fitScale(other, width) > fitScale(layout, width)) layout = other;
   }
-  return { layout, height: cardHeight(layout, width, variant) };
+  return { layout, height: cardHeight(layout, width) };
 }
 
 /** How tall the card draws `source` at `width`, found without drawing it; undefined for one this view cannot read itself. */
-export async function flowHeight(source: string, width: number, variant: FlowVariant): Promise<number | undefined> {
+export async function flowHeight(source: string, width: number): Promise<number | undefined> {
   const graph = flowGraph(source);
   if (!graph || graph === 'too-big') return undefined;
-  return (await layoutForWidth(graph, width, variant)).height;
+  return (await layoutForWidth(graph, width)).height;
 }
 
 /**
- * The diagram in `source` or structured `graph`, laid out for the card: a chart that would shrink
- * too far to read is laid out in the other direction when that draws it larger. `onUnavailable` says
- * why the view cannot draw a Mermaid source, so the card shows the Mermaid view.
+ * The diagram in `source`, laid out for the card: a chart that would shrink too far to read is laid
+ * out in the other direction when that draws it larger. `onUnavailable` says why the view cannot
+ * draw the source, so the card shows the Mermaid view.
  */
-export function FlowDiagram({
-  source,
-  graph: directGraph,
-  onUnavailable,
-  reserve,
-  onHeight,
-  variant = 'flow',
-  interactive = variant !== 'inline',
-  ariaLabel = 'Diagram',
-  selectedId,
-  onSelect,
-  nodeStates,
-  edgeStates,
-}: Readonly<FlowDiagramProps>) {
-  const read = useMemo(() => (directGraph ? directGraph : source ? flowGraph(source) : null), [directGraph, source]);
+export function FlowDiagram({ source, onUnavailable, reserve, onHeight }: Readonly<FlowDiagramProps>) {
+  const read = useMemo(() => flowGraph(source), [source]);
   const box = useRef<HTMLDivElement>(null);
   const [laid, setLaid] = useState<{ layout: FlowLayout; height: number; graph: FlowGraph; width: number } | null>(
     null,
   );
-  const [layoutError, setLayoutError] = useState<string | null>(null);
   const userAdjusted = useRef(false);
   const setUserAdjusted = useCallback((adjusted: boolean) => {
     userAdjusted.current = adjusted;
   }, []);
 
-  const minHeight = reserve ?? (variant === 'inline' ? INLINE_MIN_HEIGHT : MIN_HEIGHT);
+  const minHeight = reserve ?? MIN_HEIGHT;
   const height = laid?.height;
   useEffect(() => {
     if (height) onHeight?.(height);
@@ -738,28 +568,21 @@ export function FlowDiagram({
 
   useEffect(() => {
     if (read === 'too-big' || read === null) {
-      onUnavailable?.(read ?? 'unreadable');
+      onUnavailable(read ?? 'unreadable');
       return;
     }
     const width = box.current?.clientWidth || 640;
     let on = true;
     (async () => {
-      const next = await layoutForWidth(read, width, variant, nodeStates, edgeStates);
-      if (on) {
-        setLayoutError(null);
-        setLaid({ ...next, graph: read, width });
-      }
-    })().catch((err: unknown) => {
-      if (!on) return;
-      const reason = err instanceof Error ? err.message : 'Diagram layout failed';
-      setLaid(null);
-      setLayoutError(reason);
-      onUnavailable?.('unreadable');
+      const next = await layoutForWidth(read, width);
+      if (on) setLaid({ ...next, graph: read, width });
+    })().catch(() => {
+      if (on) onUnavailable('unreadable');
     });
     return () => {
       on = false;
     };
-  }, [read, onUnavailable, variant, nodeStates, edgeStates]);
+  }, [read, onUnavailable]);
 
   // Single-finger touch swipes always scroll the conversation instead of letting d3-zoom/d3-drag
   // intercept touchstart on touchscreens or desktop touch emulation; taps still fire click to select.
@@ -788,16 +611,14 @@ export function FlowDiagram({
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (!active || userAdjusted.current) return;
-        const maxH = variant === 'inline' ? INLINE_MAX_HEIGHT : MAX_HEIGHT;
-        const pad = variant === 'inline' ? INLINE_PAD : PAD;
-        const currentScale = fitScale(laid.layout, nextWidth, maxH, pad);
+        const currentScale = fitScale(laid.layout, nextWidth);
         const needsDirectionCheck = currentScale < READABLE || laid.layout.direction !== laid.graph.direction;
         if (!needsDirectionCheck) {
-          const nextHeight = cardHeight(laid.layout, nextWidth, variant);
+          const nextHeight = cardHeight(laid.layout, nextWidth);
           setLaid((cur) => (cur ? { ...cur, height: nextHeight, width: nextWidth } : cur));
           return;
         }
-        void layoutForWidth(laid.graph, nextWidth, variant, nodeStates, edgeStates)
+        void layoutForWidth(laid.graph, nextWidth)
           .then((next) => {
             if (active && !userAdjusted.current) {
               setLaid((cur) => (cur ? { ...cur, ...next, width: nextWidth } : cur));
@@ -812,53 +633,41 @@ export function FlowDiagram({
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [laid, variant, nodeStates, edgeStates]);
+  }, [laid]);
 
   const handleResetLayout = useCallback(() => {
     const element = box.current;
     if (!element || !laid) return;
     const nextWidth = element.clientWidth;
     if (!nextWidth || Math.abs(nextWidth - laid.width) < 12) return;
-    void layoutForWidth(laid.graph, nextWidth, variant, nodeStates, edgeStates)
+    void layoutForWidth(laid.graph, nextWidth)
       .then((next) => {
         if (!userAdjusted.current) {
           setLaid((cur) => (cur ? { ...cur, ...next, width: nextWidth } : cur));
         }
       })
       .catch(() => {});
-  }, [laid, variant, nodeStates, edgeStates]);
-
-  const className = ['flow-diagram', variant === 'inline' ? 'is-inline' : 'is-flow'].filter(Boolean).join(' ');
+  }, [laid]);
 
   return (
     <div
       ref={box}
       role="figure"
-      aria-label={ariaLabel}
-      aria-busy={!laid && !layoutError}
-      data-variant={variant}
-      className={className}
+      aria-label="Diagram"
+      aria-busy={!laid}
+      className="flow-diagram"
       style={{ height: height ?? minHeight }}
     >
       {laid && (
         <Flow
           layout={laid.layout}
           height={laid.height}
-          variant={variant}
-          interactive={interactive}
-          selectedId={selectedId}
-          onSelect={onSelect}
           onUserAdjust={setUserAdjusted}
           onResetLayout={handleResetLayout}
         />
       )}
-      {!laid && layoutError && (
-        <p role="status" className="flex h-full items-center justify-center px-3 text-caption text-muted">
-          Diagram unavailable: {layoutError}
-        </p>
-      )}
       {/* Until the layout is in, the card shows a spinner. */}
-      {!laid && !layoutError && (
+      {!laid && (
         <p className="flex h-full items-center justify-center gap-2 text-caption text-muted">
           <Spinner className="border-muted" />
         </p>

@@ -320,8 +320,6 @@ export interface ToolCall {
   unasked?: boolean;
   /** The Thread's budget denied it: it never ran, so it did not fail. */
   budget_stopped?: boolean;
-  /** A `uam_surface` call that created a surface: that surface's id, kept after the agent deletes it. */
-  surface_id?: string;
   /** Client-only semantic outcome retained after page eviction. */
   question_outcome?: 'pending' | 'answered' | 'declined' | 'cancelled' | 'none' | 'failed';
 }
@@ -649,8 +647,6 @@ export interface LoadedSkill {
 }
 
 export interface SessionDetail extends SessionSummary, Representation {
-  /** Client only: the latest `surface` event's version, by creating call id. */
-  surface_versions?: Record<string, number>;
   /** Client only: how many `gitlab` events arrived for the Thread; each has its page read the pipeline again. */
   gitlab_version?: number;
   turn_timings: TurnTiming[];

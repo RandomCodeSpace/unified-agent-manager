@@ -305,7 +305,7 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
   model,
   workdir,
 }) => {
-  const rare = ['uam_add_project', 'uam_chart', 'uam_create_task', 'uam_publish', 'uam_surface'];
+  const rare = ['uam_add_project', 'uam_chart', 'uam_create_task', 'uam_publish'];
   fs.writeFileSync(path.join(workdir, 'page.html'), '<!doctype html><title>Pack page</title><p>Hello</p>');
   const search = (id: string, query: string) => ({ id, name: 'tool_search_tool', arguments: { query } });
   script(
@@ -316,7 +316,6 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
         search('find_project', 'register a folder as a project'),
         search('find_thread', 'start a new thread'),
         search('find_publish', 'publish an html page'),
-        search('find_card', 'live card surface for the owner'),
         search('find_chart', 'draw an interactive chart'),
       ],
       [

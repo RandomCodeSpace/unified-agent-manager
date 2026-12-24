@@ -984,23 +984,3 @@ test("a started thread's card follows its events and leaves when uam drops it", 
     ['b', 'c'],
   );
 });
-
-test('a surface frame moves a card only forward: a repeated or older version leaves the state as it was', () => {
-  const frame = (seq, version, call_id = 'call') => ({
-    type: 'update',
-    data: { name: 'surface', seq, session_id: 'task', call_id, surface_id: 'ci', version },
-  });
-  let state = { ...initialState, selectedId: 'task', snapshotSeq: 1, detail: { id: 'task' } };
-  state = reducer(state, frame(2, 2));
-  assert.deepEqual(state.detail.surface_versions, { call: 2 });
-  const shown = state;
-  assert.equal(reducer(shown, frame(3, 2)), shown);
-  assert.equal(reducer(shown, frame(4, 1)), shown);
-  state = reducer(shown, frame(5, 3));
-  assert.deepEqual(state.detail.surface_versions, { call: 3 });
-  // Another card of the Thread has its own version; a frame of another Thread changes nothing here.
-  state = reducer(state, frame(6, 1, 'other'));
-  assert.deepEqual(state.detail.surface_versions, { call: 3, other: 1 });
-  const elsewhere = { type: 'update', data: { ...frame(7, 9).data, session_id: 'another' } };
-  assert.equal(reducer(state, elsewhere), state);
-});

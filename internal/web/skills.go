@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 // builtinSkills are the skills uam gives every Task, each skills/<name>/SKILL.md.
@@ -28,9 +27,6 @@ func installSkills(dir string) error {
 		data, err := builtinSkills.ReadFile(name)
 		if err != nil {
 			return err
-		}
-		if name == "skills/uam/references/surfaces.md" {
-			data = bytes.ReplaceAll(data, []byte("{{components}}"), []byte(cards.ComponentHelp()))
 		}
 		rel, err := filepath.Rel("skills", filepath.FromSlash(name))
 		if err != nil {

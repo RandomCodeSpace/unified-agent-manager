@@ -38,7 +38,7 @@ func (c *fakeCore) StartCall(ctx context.Context, id string) (context.Context, f
 	return ctx, func() {}, err
 }
 
-func (c *fakeCore) ThreadWritten(id string, _ ...feature.Frame) error {
+func (c *fakeCore) ThreadWritten(id string) error {
 	if id == c.gone {
 		return feature.Errorf(http.StatusNotFound, "session not found")
 	}

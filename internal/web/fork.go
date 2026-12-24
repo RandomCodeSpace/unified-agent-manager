@@ -18,7 +18,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 const maxPendingForks = 64
@@ -427,13 +426,12 @@ func branchTitle(source string) string {
 // copyUploads gives a branch its source's kept files, the uploads its
 // prompts carried and the images its tools returned, so the copied history
 // shows them as chips and thumbnails as the source does, and its
-// threadFiles and committed artifact versions, so its cards and lists show
+// threadFiles and committed artifact versions, so its charts and lists show
 // too. The caller holds branch's artifactMu. Each upload keeps its ID
 // and record; the bytes are linked where the file system allows, else
 // copied. A file that cannot be copied shows by name only, as before.
 func (m *Manager) copyUploads(source, branch *webSession) {
 	m.mu.Lock()
-	sourceDir, branchDir := source.workdir, branch.workdir
 	var kept []upload
 	for _, u := range source.uploads {
 		if u.Tool || !u.UsedAt.IsZero() {
@@ -459,13 +457,7 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 		copied[u.ID] = u
 	}
 	for _, name := range threadFiles {
-		var err error
-		if name == cards.File && sourceDir != branchDir {
-			err = m.features.cards.CopyToWorktree(source.id, branch.id, sourceDir)
-		} else {
-			err = copyThreadFile(filepath.Join(from, name), filepath.Join(to, name))
-		}
-		if err != nil {
+		if err := copyThreadFile(filepath.Join(from, name), filepath.Join(to, name)); err != nil {
 			log.Warn("copy branch file failed", "session", branch.id, "file", name, "error", err)
 		}
 	}

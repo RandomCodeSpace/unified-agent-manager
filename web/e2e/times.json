@@ -37,7 +37,7 @@
     "settings-usage.spec.ts": 23,
     "workspace-changes.spec.ts": 22,
     "workspace-gitlab.spec.ts": 22,
-    "host-tools.spec.ts": 22,
+    "host-tools.spec.ts": 5,
     "transcript.spec.ts": 22,
     "workspace-rewind.spec.ts": 22,
     "sign-out-others.spec.ts": 22,

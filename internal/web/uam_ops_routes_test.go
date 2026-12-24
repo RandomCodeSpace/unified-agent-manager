@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -110,7 +109,6 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/sessions/{id}/background-tasks/{task_id}/cancel": "the owner's stop of a background task",
 	"POST /api/sessions/{id}/command":                           "slash commands change the Thread's mode, model and session",
 	"POST /api/sessions/{id}/interactions/{iid}":                "answers a permission request or question to the owner",
-	"POST /api/sessions/{id}/surface/action":                    "the owner's answer to a uam_surface card",
 	"POST /api/sessions/{id}/queue/resume":                      "the owner's prompt queue",
 	"POST /api/sessions/{id}/queue/clear":                       "the owner's prompt queue",
 	"DELETE /api/sessions/{id}/queue/{request_id}":              "the owner's prompt queue",
@@ -253,7 +251,7 @@ func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}
-	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, approvalTool, sendTool, charts.Tool, publishTool, cards.Tool, uamTool} {
+	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, approvalTool, sendTool, charts.Tool, publishTool, uamTool} {
 		tools[tool.Name] = true
 	}
 	seen := map[string]bool{}

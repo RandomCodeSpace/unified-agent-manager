@@ -7,7 +7,6 @@ import { Lightbox } from './Attachments';
 import { CodeBlock, DRAWN_BLOCK, Note, Spinner } from './common';
 import { Button } from './ui/button';
 import type { ReactNode } from 'react';
-import type { FlowEdgeState, FlowNodeState, FlowVariant } from '../lib/flowGraph';
 
 const FlowDiagram = lazy(() => import('./FlowDiagram'));
 /** The card's height before a diagram never drawn here is laid out (FlowDiagram's least). */
@@ -34,20 +33,10 @@ export function DiagramCard({
   source,
   ready,
   children,
-  selectedId,
-  onSelect,
-  variant = 'flow',
-  nodeStates,
-  edgeStates,
 }: Readonly<{
   source: string;
   ready: boolean;
   children: ReactNode;
-  selectedId?: string | null;
-  onSelect?: (id: string) => void;
-  variant?: FlowVariant;
-  nodeStates?: Readonly<Record<string, FlowNodeState>>;
-  edgeStates?: Readonly<Record<string, FlowEdgeState>>;
 }>) {
   const preview = usePreview();
   const [miss, setMiss] = useState<FlowMiss | null>(null);
@@ -98,7 +87,7 @@ export function DiagramCard({
     let on = true;
     const measure = async () => {
       const { flowHeight } = await import('./FlowDiagram');
-      const height = on && (await flowHeight(source, el.clientWidth || 640, variant));
+      const height = on && (await flowHeight(source, el.clientWidth || 640));
       if (!on || !height) return;
       keepDrawnHeight(source, height);
       setMeasured(height);
@@ -111,7 +100,7 @@ export function DiagramCard({
       on = false;
       cancel(handle);
     };
-  }, [near, ready, view, reserved, source, variant]);
+  }, [near, ready, view, reserved, source]);
   // The SVG carries the scheme's colours, so a scheme change renders it again.
   const scheme = useScheme();
 
@@ -179,17 +168,7 @@ export function DiagramCard({
     view === 'flow' &&
     (near ? (
       <Suspense fallback={<div style={{ height: reserved ?? LEAST_HEIGHT }} />}>
-        <FlowDiagram
-          source={source}
-          reserve={reserved}
-          onHeight={keepHeight}
-          onUnavailable={setMiss}
-          variant={variant}
-          selectedId={selectedId}
-          onSelect={onSelect}
-          nodeStates={nodeStates}
-          edgeStates={edgeStates}
-        />
+        <FlowDiagram source={source} reserve={reserved} onHeight={keepHeight} onUnavailable={setMiss} />
       </Suspense>
     ) : (
       <div ref={flowSlot} style={{ height: reserved ?? LEAST_HEIGHT }} />

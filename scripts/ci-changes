@@ -72,8 +72,6 @@ for f in "${files[@]}"; do
     docs/guide/getting-started.md) web=true docs_only=false web_files+=(packages/ui/tests/dom/login.test.tsx) ;;
     internal/web/artifact_theme.css) web=true web_files+=(packages/ui/tests/theme.test.ts) ;;
     internal/web/charts/options.go) web=true web_files+=(packages/ui/tests/dom/echarts.test.tsx) ;;
-    internal/web/skills/* | web/packages/ui/src/mock/surfaces/* | web/packages/ui/tests/dom/fixtures/a2ui-conformance/*)
-      go=true dirs+=(internal/web/cards) ;;
     web/packages/ui/src/api/* | web/packages/ui/src/lib/specKit.ts | web/packages/ui/src/components/settings/*)
       go=true dirs+=(internal/web) ;;
   esac

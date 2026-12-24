@@ -8,7 +8,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/alerts"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/search"
@@ -23,14 +22,13 @@ import (
 // The Manager calls no feature while it holds mu, but for alert.
 type features struct {
 	search   *search.Feature
-	cards    *cards.Feature
 	charts   *charts.Feature
 	alerts   *alerts.Feature
 	terminal *terminal.Feature
 }
 
 func newFeatures(c core) features {
-	return features{search: search.New(c), cards: cards.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c)}
+	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c)}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -45,15 +43,9 @@ func (f features) stop() {
 
 func (f features) routes(mux *http.ServeMux) {
 	f.search.Routes(mux)
-	f.cards.Routes(mux)
 	f.charts.Routes(mux)
 	f.alerts.Routes(mux)
 	f.terminal.Routes(mux)
-}
-
-// surfaceCall runs a uam_surface call of the Task taskID.
-func (m *Manager) surfaceCall(ctx context.Context, taskID string, call agentapi.HostToolCall) agentapi.HostToolResult {
-	return m.features.cards.Call(ctx, taskID, call)
 }
 
 // chartCall runs a uam_chart call of the Task taskID.
@@ -115,17 +107,12 @@ func (c core) StartCall(ctx context.Context, id string) (context.Context, func()
 	return c.m.startCall(ctx, id)
 }
 
-// ThreadWritten ends a feature's write to the Thread id's directory: it sends
-// frames to the Thread's subscribers. When the Thread was deleted meanwhile,
-// it removes the directory written after the Thread's removal.
-func (c core) ThreadWritten(id string, frames ...feature.Frame) error {
+// ThreadWritten ends a feature's write to the Thread id's directory. When the
+// Thread was deleted meanwhile, it removes the directory written after the
+// Thread's removal.
+func (c core) ThreadWritten(id string) error {
 	c.m.mu.Lock()
 	removed := c.m.sessions[id] == nil
-	if !removed {
-		for _, f := range frames {
-			c.m.broadcastLocked(f.Event, id, func(seq uint64) any { *f.Seq = seq; return f.Data })
-		}
-	}
 	c.m.mu.Unlock()
 	if removed {
 		removeUploads(c.m.taskUploadDir(id))
@@ -139,21 +126,6 @@ func (c core) TerminalOn() bool { return c.m.Settings().Terminal }
 
 // Count adds one to the number name of the session stats.
 func (c core) Count(name string) { c.m.count(name) }
-
-// Submission is the outcome of the Thread threadID's request requestID.
-func (c core) Submission(threadID, requestID string) (feature.Submission, bool) {
-	c.m.mu.Lock()
-	defer c.m.mu.Unlock()
-	if s := c.m.sessions[threadID]; s != nil {
-		return s.findRequest(requestID)
-	}
-	return feature.Submission{}, false
-}
-
-// QueuePrompt submits text to the Thread threadID in the queue mode.
-func (c core) QueuePrompt(threadID, requestID, text string) (feature.Submission, error) {
-	return c.m.Submit(threadID, PromptRequest{Text: text, RequestID: requestID, Mode: ModeQueue})
-}
 
 // ProjectDir is the Project id's folder.
 func (c core) ProjectDir(id string) (string, error) {
