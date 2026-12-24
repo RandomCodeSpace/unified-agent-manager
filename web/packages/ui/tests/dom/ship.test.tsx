@@ -159,12 +159,11 @@ function links(ship: Partial<Ship>, requests: GitLabPipelineState['merge_request
       >
         <LinksSection
           sessionId="t"
-          links={{ pages: 0, charts: 0, ship: { state: 'checks', base: 'main', ...ship } }}
+          links={{ pages: 0, ship: { state: 'checks', base: 'main', ...ship } }}
           actions={{
             openChanges: noop,
             openEvidence: noop,
             toggleArtifacts: noop,
-            toggleCharts: noop,
           }}
         />
       </GitLabItemsContext.Provider>

@@ -110,7 +110,6 @@ test('on a phone the menu always has what the work column holds: the row above t
   // That row opens the same things here.
   await screen.findByRole('button', { name: /^Links\b.*Show the checks and links$/ });
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: /^Pinned charts \d+$/ })).toBeTruthy();
   expect(menu.getByRole('menuitem', { name: 'Published pages 2' })).toBeTruthy();
   expect(menu.getAllByRole('menuitem').flatMap(joinedWords)).toEqual([]);
 });

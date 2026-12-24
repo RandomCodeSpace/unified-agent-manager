@@ -1,11 +1,8 @@
 package web
 
 import (
-	"context"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +10,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 // uamRefused calls the uam tool and wants it refused with want.
@@ -88,64 +84,6 @@ func TestUAMRenameAndBudgetOwnThread(t *testing.T) {
 	res := m.uamCall(t.Context(), caller.ID, agentapi.HostToolCall{TaskID: caller.ID, Name: uamToolName, Arguments: []byte(`{"op":"rename","args":{"name":"again"}}`)})
 	if !res.Failed || !strings.Contains(res.Text, "can no longer use uam tools") || summaryOf(t, m, caller.ID).Name != "Parser fix" {
 		t.Fatalf("settled rename = %+v", res)
-	}
-}
-
-// An agent pins and unpins the charts its own uam_chart calls drew; a chart
-// with a command needs Yolo, and other Threads' charts are out of reach.
-func TestUAMPinChartOwnThread(t *testing.T) {
-	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	task, conv, _ := chartTask(t, m, prov, "safe")
-	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: task.ProjectID, Name: "sibling", Mode: "yolo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	siblingConv := prov.Last()
-	data := `{"title":"Lines","kind":"bar","x":"ext","y":"lines","data":[{"ext":"go","lines":1200}]}`
-	if res := chartCall(t, conv, "call-1", data); res.Failed || !strings.Contains(res.Text, `call_id for uam op pin_chart is "call-1"`) {
-		t.Fatalf("uam_chart = %+v", res)
-	}
-	if res := chartCall(t, siblingConv, "call-2", data); res.Failed {
-		t.Fatalf("sibling uam_chart = %+v", res)
-	}
-
-	var pin map[string]any
-	uamReadJSON(t, conv, `{"op":"pin_chart","args":{"call_id":"call-1"}}`, &pin)
-	if pin["pinned_id"] == "" || pin["project"] != task.ProjectID || pinCount(m, task.ProjectID) != 1 {
-		t.Fatalf("pin = %+v, count %d", pin, pinCount(m, task.ProjectID))
-	}
-	uamRefused(t, conv, `{"op":"pin_chart","args":{}}`, "call_id is required")
-	uamRefused(t, conv, `{"op":"pin_chart","args":{"call_id":"call-2"}}`, "chart not found")
-	if _, err := m.features.charts.Pin(sibling.ID, "call-2", true); err != nil {
-		t.Fatal(err)
-	}
-	uamRefused(t, conv, `{"op":"unpin_chart","args":{"call_id":"call-2"}}`, "no chart of this thread")
-	if n := pinCount(m, task.ProjectID); n != 2 {
-		t.Fatalf("pins after a refused unpin = %d", n)
-	}
-	var out map[string]any
-	uamReadJSON(t, conv, `{"op":"unpin_chart","args":{"call_id":"call-1"}}`, &out)
-	if out["unpinned_id"] != pin["pinned_id"] || pinCount(m, task.ProjectID) != 1 {
-		t.Fatalf("unpin = %+v, count %d", out, pinCount(m, task.ProjectID))
-	}
-
-	// The agent's pin of a chart an earlier uam drew from a command is a
-	// snapshot, in Allow all too: the owner's Refresh never runs that command.
-	setSession(m, task.ID, func(s *webSession) { s.mode = store.ModeYolo })
-	marker := filepath.Join(t.TempDir(), "ran")
-	storeChart(t, m, task.ID, "call-3", charts.Chart{ChartSpec: charts.ChartSpec{Title: "Echo", Kind: "bar", X: "a", Y: []string{"b"}, Command: "touch " + marker + "; printf 'a,b\\nx,1\\n'", Format: "csv"},
-		ChartData: charts.ChartData{Labels: []string{"x"}, Series: []charts.ChartSeries{{Name: "b", Values: []float64{1}}}}})
-	uamReadJSON(t, conv, `{"op":"pin_chart","args":{"call_id":"call-3"}}`, &pin)
-	id, _ := pin["pinned_id"].(string)
-	if cfg, err := m.store.Load(); err != nil || !slices.ContainsFunc(cfg.WebProjects[task.ProjectID].Charts, func(c store.WebChart) bool { return c.ID == id && c.Command == "" && !c.ByOwner }) {
-		t.Fatalf("stored pins = %+v, %v; want a snapshot", cfg.WebProjects[task.ProjectID].Charts, err)
-	}
-	if _, err := m.features.charts.Refresh(context.Background(), task.ProjectID, id, false); statusOf(err) != 409 {
-		t.Fatalf("refresh of the agent's pin = %v", err)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("the agent's pinned command ran")
 	}
 }
 

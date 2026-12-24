@@ -13,7 +13,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 // addUnreadable puts into the state file at path what a newer version could
@@ -97,21 +96,6 @@ func TestUnreadableEntriesAreToldAndMoveWithABackup(t *testing.T) {
 	noErr(t, err)
 	if m := farModel(t, restored); m["region"] != "eu" || !strings.Contains(string(restored), "ssh://build/work") {
 		t.Fatalf("restored = %s", restored)
-	}
-}
-
-// The pinned charts of a Project this version cannot read keep their rows.
-func TestSweepPinsKeepsTheRowsOfAnUnreadableProject(t *testing.T) {
-	t.Parallel()
-	e := newBackupEnv(t, true, nil)
-	addUnreadable(t, e.m.store.Path())
-	rows := filepath.Join(core{e.m}.DataDir(), charts.Dir, "c.json")
-	writeBackupFile(t, rows, "[]")
-	cfg, err := e.m.store.Load()
-	noErr(t, err)
-	e.m.sweepPins(cfg)
-	if _, err := os.Stat(rows); err != nil {
-		t.Fatalf("the rows went: %v", err)
 	}
 }
 

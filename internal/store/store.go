@@ -1005,10 +1005,6 @@ type WebProject struct {
 	// Badge is zero until the web service assigns one; it also replaces an
 	// invalid one on load.
 	Badge WebBadge `json:"badge,omitzero"`
-	// Charts are the charts the owner pinned to the Project, oldest first.
-	// The web service shows, and counts, only the ones it can check, and
-	// keeps their rows elsewhere.
-	Charts []WebChart `json:"charts,omitempty"`
 	// BranchLink is the Project's branch link: absent until detected or
 	// set, empty once the owner cleared it.
 	BranchLink *string `json:"branch_link,omitempty"`
@@ -1034,29 +1030,6 @@ type WebProject struct {
 	Scratch bool `json:"scratch,omitempty"`
 
 	unknown map[string]json.RawMessage
-}
-
-// WebChart is a chart pinned to a Project. Command, when set on a pin the
-// owner made (ByOwner), is the shell command the owner approved by pinning
-// it: the owner's Refresh runs it again in the Project directory and reads
-// Format (csv or json) for the field X and the fields Y. Any other chart,
-// including a pin made before ByOwner existed, is a snapshot of its rows.
-type WebChart struct {
-	ID       string    `json:"id"`
-	Title    string    `json:"title"`
-	Kind     string    `json:"kind"`
-	XLabel   string    `json:"x_label,omitempty"`
-	YLabel   string    `json:"y_label,omitempty"`
-	Command  string    `json:"command,omitempty"`
-	Format   string    `json:"format,omitempty"`
-	X        string    `json:"x"`
-	Y        []string  `json:"y"`
-	PinnedAt time.Time `json:"pinned_at"`
-	// TaskID and CallID name the Task's chart it was pinned from.
-	TaskID string `json:"task_id,omitempty"`
-	CallID string `json:"call_id,omitempty"`
-	// ByOwner is set when the owner's Pin button made the pin.
-	ByOwner bool `json:"by_owner,omitempty"`
 }
 
 // WebBadge is a Project's badge: Text is two uppercase ASCII letters or

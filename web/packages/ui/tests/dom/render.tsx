@@ -121,7 +121,7 @@ export async function openChanges(user: User, name: RegExp = /^Changes .*Show th
   if (first.id === 'changes-link') await user.click(await screen.findByRole('button', { name }));
 }
 
-/** Picks `item` in the Thread's actions menu, which also reaches Changes, and the charts and pages that no work column holds. */
+/** Picks `item` in the Thread's actions menu, which also reaches Changes, and the pages that no work column holds. */
 export async function openFromMenu(user: User, item: string | RegExp) {
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: item }));
 }

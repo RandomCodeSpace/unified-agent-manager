@@ -1,27 +1,20 @@
-// Package charts keeps the charts that agents draw with uam_chart, and those
-// pinned to a Project.
+// Package charts keeps the charts that agents draw with uam_chart.
 package charts
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -29,7 +22,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -37,28 +29,21 @@ import (
 // bar chart (docs/guide/agents-and-automation.md "Charts"). The rows come inline: uam runs no
 // command for an agent, which runs its own with its shell tool, where every
 // guard applies. The model gets a short summary. The chart, rows included,
-// is kept with the Task and the browser draws it. A chart a Task drew before
-// may hold a command; only the owner's Pin keeps it for Refresh
-// (pins.go).
+// is kept with the Task and the browser draws it.
 
 const (
 	// ToolName is the tool that draws a chart.
 	ToolName       = "uam_chart"
 	maxChartRows   = 500
 	maxChartSeries = 4
-	// Text limits, in runes; maxChartCommand is in bytes.
-	maxChartTitle   = 120
-	maxChartLabel   = 60
-	maxChartField   = 64
-	maxChartValue   = 80
-	maxChartCommand = 4000
-	// chartTimeout bounds one command run, maxChartOutput what it may print
-	// and chartErrTail how much of its error output a failure quotes.
-	chartTimeout   = 30 * time.Second
-	maxChartOutput = 1 << 20
-	chartErrTail   = 1 << 10
-	// Dir holds a Task's charts in its upload directory, and the
-	// pinned charts' rows beside sessions.json.
+	// Text limits, in runes.
+	maxChartTitle = 120
+	maxChartLabel = 60
+	maxChartField = 64
+	maxChartValue = 80
+	// Dir holds a Task's charts in its upload directory. Beside
+	// sessions.json it holds the rows of the charts that earlier versions
+	// pinned to a Project: nothing reads them, and a backup includes them.
 	Dir = "charts"
 )
 
@@ -74,7 +59,7 @@ var Tool = agentapi.HostTool{
 		"Use line, bar, scatter, heatmap, pie/donut, boxplot, treemap or sankey charts. For charts beyond line/bar, use kind echarts with options. " +
 		"For tabular ECharts data, prefer one dataset.source with named dimensions and an explicit sourceHeader so the same data can be inspected as a sortable, filterable table. " +
 		"Do not pass x, y or data with echarts. Options are bounded JSON only: no JavaScript, external images, maps, custom series, toolbox or force layouts. " +
-		"Use Mermaid for graphs and trees. Animations are disabled. The owner can pin the chart to the project as a snapshot of its rows.",
+		"Use Mermaid for graphs and trees. Animations are disabled.",
 	Parameters: feature.ToolSchema([]string{"title", "kind"}, map[string]any{
 		"title":   feature.StringProp(fmt.Sprintf("What the chart shows, up to %d characters, e.g. \"Commits per day, September\".", maxChartTitle)),
 		"kind":    feature.EnumProp("line for a trend, bar to compare categories, echarts for other standard 2D chart families.", "line", "bar", "echarts"),
@@ -91,9 +76,6 @@ var Tool = agentapi.HostTool{
 
 // Core is what charts need of the service.
 type Core interface {
-	Now() time.Time
-	// DataDir is the folder that holds the service's saved files.
-	DataDir() string
 	// ThreadDir is the folder that holds what uam keeps for a Thread.
 	ThreadDir(id string) string
 	// Thread is a Thread uam has; any other is not found.
@@ -106,27 +88,17 @@ type Core interface {
 	// Thread's pages. If the Thread was deleted meanwhile, it removes the
 	// folder again and answers not found.
 	ThreadWritten(id string, frames ...feature.Frame) error
-	// ProjectDir is the folder of a Project; any other is not found.
-	ProjectDir(id string) (string, error)
-	// Pins are the charts saved with a Project, oldest first.
-	Pins(projectID string) ([]store.WebChart, error)
-	// ChangePins changes the charts saved with a Project and tells the pages
-	// how many of them Shown counts. An error of change saves nothing.
-	ChangePins(projectID string, change func(*[]store.WebChart) error) error
 }
 
-// Feature draws the Threads' charts and keeps the pinned ones.
-type Feature struct {
-	core Core
-	runs chartRuns
-}
+// Feature draws the Threads' charts.
+type Feature struct{ core Core }
 
 // New builds the charts over core.
 func New(core Core) *Feature { return &Feature{core: core} }
 
 // ChartSpec is what a chart shows and where its rows come from: Command,
-// when set (a chart drawn before uam_chart dropped it, or a pin of one),
-// printed them in Format; X and Y name the fields read.
+// when set (a chart drawn before uam_chart dropped it), printed them in
+// Format and never runs again; X and Y name the fields read.
 type ChartSpec struct {
 	Title   string   `json:"title"`
 	Kind    string   `json:"kind"`
@@ -152,12 +124,10 @@ type ChartData struct {
 	At      time.Time       `json:"at"`
 }
 
-// Chart is a chart a Task drew. PinnedID is the Project's pinned chart made
-// from it, if any.
+// Chart is a chart a Task drew.
 type Chart struct {
 	ChartSpec
 	ChartData
-	PinnedID string `json:"pinned_id,omitempty"`
 }
 
 // chartArgs are uam_chart's arguments. Command and Format are read only to
@@ -199,7 +169,7 @@ func (f *fieldList) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// check refuses a spec a chart cannot be drawn or re-run from.
+// check refuses a spec a chart cannot be drawn from.
 func (c ChartSpec) check() error {
 	text := func(name, v string, limit int, required bool) error {
 		switch {
@@ -232,21 +202,6 @@ func (c ChartSpec) check() error {
 		if f == c.X || slices.Contains(c.Y[:i], f) {
 			errs = append(errs, fmt.Errorf("y field %q is repeated or is the x field", f))
 		}
-	}
-	if c.Command != "" {
-		switch {
-		case len(c.Command) > maxChartCommand:
-			errs = append(errs, fmt.Errorf("command is longer than %d bytes", maxChartCommand))
-		case !utf8.ValidString(c.Command) || strings.ContainsFunc(c.Command, func(r rune) bool { return unicode.IsControl(r) && r != '\t' && r != '\n' }):
-			errs = append(errs, errors.New("command has a control character other than a newline or a tab"))
-		}
-		if advanced && c.Format != "json" {
-			errs = append(errs, errors.New("format must be json for an echarts command"))
-		} else if c.Format != "csv" && c.Format != "json" {
-			errs = append(errs, errors.New("format must be csv or json with a command"))
-		}
-	} else if c.Format != "" {
-		errs = append(errs, errors.New("format applies only to a command"))
 	}
 	return errors.Join(errs...)
 }
@@ -284,79 +239,15 @@ func chartFromArgs(raw json.RawMessage) (ChartSpec, chartInput, error) {
 	return spec, chartInput{rows: in.Data, options: in.Options}, nil
 }
 
-// parseChartOutput reads a command's output as rows: CSV with a header row,
-// or JSON, an array of objects or a stream of them. fields lists the
-// fields the rows have, for a refusal naming a missing one.
-func parseChartOutput(format string, out []byte) (rows []map[string]any, fields []string, err error) {
-	out = bytes.TrimPrefix(out, []byte("\xef\xbb\xbf"))
-	if format == "csv" {
-		r := csv.NewReader(bytes.NewReader(out))
-		r.TrimLeadingSpace = true
-		r.LazyQuotes = true
-		records, err := r.ReadAll()
-		if err != nil {
-			return nil, nil, fmt.Errorf("the output is not CSV: %w", err)
-		}
-		if len(records) == 0 {
-			return nil, nil, errors.New("the output is empty; it needs a header row and at least one row")
-		}
-		fields = make([]string, len(records[0]))
-		for i, f := range records[0] {
-			fields[i] = strings.TrimSpace(f)
-		}
-		for _, rec := range records[1:] {
-			row := make(map[string]any, len(rec))
-			for i, v := range rec {
-				row[fields[i]] = v
-			}
-			rows = append(rows, row)
-		}
-		return rows, fields, nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(out))
-	trimmed := bytes.TrimSpace(out)
-	if bytes.HasPrefix(trimmed, []byte("[")) {
-		if err := dec.Decode(&rows); err != nil {
-			return nil, nil, fmt.Errorf("the output is not a JSON array of objects: %w", err)
-		}
-	} else {
-		for {
-			var row map[string]any
-			err := dec.Decode(&row)
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, nil, fmt.Errorf("the output is not JSON objects, one per line: %w", err)
-			}
-			rows = append(rows, row)
-		}
-	}
-	if len(rows) > 0 {
-		for f := range rows[0] {
-			fields = append(fields, f)
-		}
-		slices.Sort(fields)
-	}
-	return rows, fields, nil
-}
-
 // chartRows turns rows into a chart's labels and series, in row order. It
 // refuses too many rows, a missing field, a repeated x value and a y value
 // that is not a finite number.
-func chartRows(spec ChartSpec, rows []map[string]any, fields []string) ([]string, []ChartSeries, error) {
+func chartRows(spec ChartSpec, rows []map[string]any) ([]string, []ChartSeries, error) {
 	switch {
 	case len(rows) == 0:
 		return nil, nil, errors.New("there are no rows to chart")
 	case len(rows) > maxChartRows:
 		return nil, nil, fmt.Errorf("there are %d rows; a chart takes at most %d. Aggregate them, or keep the last ones (for example `| tail -n %d`)", len(rows), maxChartRows, maxChartRows)
-	}
-	if fields != nil {
-		for _, f := range append([]string{spec.X}, spec.Y...) {
-			if !slices.Contains(fields, f) {
-				return nil, nil, fmt.Errorf("the rows have no field %q; their fields are: %s", f, strings.Join(fields, ", "))
-			}
-		}
 	}
 	labels := make([]string, 0, len(rows))
 	series := make([]ChartSeries, len(spec.Y))
@@ -431,99 +322,16 @@ func chartValue(v any) (float64, error) {
 	return f, nil
 }
 
-// capWriter keeps up to limit bytes and cancels the run past them.
-type capWriter struct {
-	buf    bytes.Buffer
-	limit  int
-	over   bool
-	cancel context.CancelFunc
-}
-
-func (w *capWriter) Write(p []byte) (int, error) {
-	if w.buf.Len()+len(p) > w.limit {
-		w.over = true
-		w.cancel()
-		return 0, errors.New("output limit reached")
-	}
-	return w.buf.Write(p)
-}
-
-// tailWriter keeps the last limit bytes written to it.
-type tailWriter struct {
-	buf   []byte
-	limit int
-}
-
-func (w *tailWriter) Write(p []byte) (int, error) {
-	w.buf = feature.KeepTail(w.buf, p, w.limit)
-	return len(p), nil
-}
-
-// runChartCommand runs command in a shell in dir, in its own process group
-// with no input, and returns what it printed. A non-zero exit, the time
-// limit and too much output are errors that say how to fix them.
-func runChartCommand(ctx context.Context, dir, command string) ([]byte, error) {
-	shell, err := feature.Shell()
-	if err != nil {
-		return nil, fmt.Errorf("no shell found: %w", err)
-	}
-	runCtx, cancel := context.WithTimeout(ctx, chartTimeout)
-	defer cancel()
-	c := exec.CommandContext(runCtx, shell, "-c", command) // #nosec G204 G702 -- an agent's command in yolo mode, or one the owner approved by pinning it, in the service user's shell.
-	c.Dir = dir
-	c.Env = feature.CommandEnv()
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = time.Second
-	stdout := &capWriter{limit: maxChartOutput, cancel: cancel}
-	stderr := &tailWriter{limit: chartErrTail}
-	c.Stdout, c.Stderr = stdout, stderr
-	if err := c.Start(); err != nil {
-		return nil, fmt.Errorf("the shell did not start: %w", err)
-	}
-	waitErr := c.Wait()
-	_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-	switch {
-	case ctx.Err() != nil:
-		return nil, context.Cause(ctx)
-	case stdout.over:
-		return nil, fmt.Errorf("the command printed more than %d KiB; aggregate or limit its rows", maxChartOutput>>10)
-	case runCtx.Err() != nil:
-		return nil, fmt.Errorf("the command did not finish within %s", chartTimeout)
-	case waitErr != nil:
-		msg := fmt.Sprintf("the command failed with exit status %d", feature.ExitCode(c.ProcessState))
-		if tail := strings.TrimSpace(strings.ToValidUTF8(string(stderr.buf), "")); tail != "" {
-			msg += ": " + tail
-		}
-		return nil, errors.New(msg)
-	}
-	return stdout.buf.Bytes(), nil
-}
-
-// readChart reads the rows of spec: from its command, run in dir (a pinned
-// chart's Refresh), or else from inline.
-func readChart(ctx context.Context, spec ChartSpec, dir string, inline chartInput) (ChartData, error) {
-	rows, fields := inline.rows, []string(nil)
-	options := inline.options
-	if spec.Command != "" {
-		out, err := runChartCommand(ctx, dir, spec.Command)
-		if err != nil {
-			return ChartData{}, err
-		}
-		if spec.Kind == "echarts" {
-			options = out
-		} else if rows, fields, err = parseChartOutput(spec.Format, out); err != nil {
-			return ChartData{}, err
-		}
-	}
+// readChart reads the rows or options of spec from inline.
+func readChart(spec ChartSpec, inline chartInput) (ChartData, error) {
 	if spec.Kind == "echarts" {
-		checked, err := chartOptions(options)
+		checked, err := chartOptions(inline.options)
 		if err != nil {
 			return ChartData{}, err
 		}
 		return ChartData{Labels: []string{}, Series: []ChartSeries{}, Options: checked, At: time.Now().UTC()}, nil
 	}
-	labels, series, err := chartRows(spec, rows, fields)
+	labels, series, err := chartRows(spec, inline.rows)
 	if err != nil {
 		return ChartData{}, err
 	}
@@ -534,7 +342,7 @@ func readChart(ctx context.Context, spec ChartSpec, dir string, inline chartInpu
 // rows.
 func chartSummary(spec ChartSpec, data ChartData) string {
 	if spec.Kind == "echarts" {
-		return fmt.Sprintf("Charted %q (echarts) for the owner. Pinning keeps a snapshot. %s", spec.Title, chartReply)
+		return fmt.Sprintf("Charted %q (echarts) for the owner. %s", spec.Title, chartReply)
 	}
 	var b strings.Builder
 	noun := "rows"
@@ -587,12 +395,12 @@ func (f *Feature) draw(ctx context.Context, threadID string, call agentapi.HostT
 	if err != nil {
 		return "", err
 	}
-	ctx, end, err := f.core.StartCall(ctx, threadID)
+	_, end, err := f.core.StartCall(ctx, threadID)
 	if err != nil {
 		return "", err
 	}
 	defer end()
-	data, err := readChart(ctx, spec, "", inline)
+	data, err := readChart(spec, inline)
 	if err != nil {
 		return "", err
 	}
@@ -603,14 +411,12 @@ func (f *Feature) draw(ctx context.Context, threadID string, call agentapi.HostT
 	if err := f.core.ThreadWritten(threadID); err != nil {
 		return "", err
 	}
-	return chartSummary(spec, data) + fmt.Sprintf(" Its call_id for uam op pin_chart is %q.", call.CallID), nil
+	return chartSummary(spec, data), nil
 }
 
-// Chart returns the chart the Thread id drew with the call callID, with the
-// Project's pin of it, if any.
+// Chart returns the chart the Thread id drew with the call callID.
 func (f *Feature) Chart(id, callID string) (Chart, error) {
-	thread, err := f.core.Thread(id)
-	if err != nil {
+	if _, err := f.core.Thread(id); err != nil {
 		return Chart{}, err
 	}
 	if callID == "" || len(callID) > feature.MaxCallID {
@@ -621,20 +427,12 @@ func (f *Feature) Chart(id, callID string) (Chart, error) {
 	if err != nil || json.Unmarshal(data, &c) != nil {
 		return Chart{}, feature.Errorf(http.StatusNotFound, "chart not found")
 	}
-	if pins, err := f.pins(thread.ProjectID); err == nil {
-		for _, p := range pins {
-			if p.TaskID == id && p.CallID == callID {
-				c.PinnedID = p.ID
-			}
-		}
-	}
 	return c, nil
 }
 
-// chartRuns bounds pinned chart refreshes: one run per chart at a time,
-// and when each last ran.
-type chartRuns struct {
-	mu      sync.Mutex
-	running map[string]bool
-	last    map[string]time.Time
+// Routes registers the charts' HTTP route.
+func (f *Feature) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/sessions/{id}/chart", func(w http.ResponseWriter, r *http.Request) {
+		feature.Respond(w, http.StatusOK)(f.Chart(r.PathValue("id"), r.URL.Query().Get("call")))
+	})
 }

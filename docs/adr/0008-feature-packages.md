@@ -75,7 +75,6 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
 | Loop | `Run()` in the Manager's loops | Alerts |
 | Saved state | `Core.ChangeAlerts(change func(*store.WebAlerts) error) error`: one part of the file | Alerts |
-| Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
 
 ### The lock
 
@@ -225,7 +224,7 @@ released. "Lines" is code plus tests.
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
 | 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
 | 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
-| 10 | Charts (done) | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
+| 10 | Charts (done; the pinned charts were removed on 2026-12-24) | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
 | 11 | Spec set-up (stopped, see "Step 11") | `specsetup/` | 1,380 + 1,603 | spec set-up, extension, issue and suggestion tests | 6, a Utility call |
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 

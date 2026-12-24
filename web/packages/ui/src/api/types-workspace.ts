@@ -50,8 +50,6 @@ export interface Project {
   worktree_from_head?: boolean;
   /** The options that cannot work here, which are then not shown (`offers`); absent when all can be tried, and from older servers. */
   unavailable?: Unavailable[];
-  /** How many charts are pinned to the Project; absent when none. */
-  charts?: number;
   /** An https address with `{branch}` where the branch name goes, detected from origin or set in Edit project; '' once cleared (no link), absent until detected. */
   branch_link?: string;
   /** The Project's page on the web (https), from its branch link, else its origin remote; absent when the server knows neither, and from older servers. */
@@ -132,28 +130,15 @@ export interface Chart {
   options?: import('echarts').EChartsOption;
   x_label?: string;
   y_label?: string;
-  /** The shell command that printed the rows, run in the Project directory; absent for rows the agent passed. */
+  /** The shell command that printed the rows of a chart from an earlier version; absent for rows the agent passed. */
   command?: string;
-  format?: 'csv' | 'json';
+  format?: string;
   x: string;
   y: string[];
   labels: string[];
   series: { name: string; values: number[] }[];
   /** When the rows were read. */
   at: string;
-  /** The Project's pinned copy of this chart, if any. */
-  pinned_id?: string;
-}
-
-/** A chart pinned to a Project. `error` says why the latest refresh failed; the rows are then the last good ones. */
-export interface PinnedChart extends Omit<Chart, 'pinned_id'> {
-  id: string;
-  project_id: string;
-  pinned_at: string;
-  error?: string;
-  error_at?: string;
-  /** The owner's Pin made it, so Refresh may re-run its command. An older peer never sends it. */
-  by_owner?: boolean;
 }
 
 /**

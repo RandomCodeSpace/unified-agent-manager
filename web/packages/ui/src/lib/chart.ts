@@ -1,6 +1,6 @@
 /**
  * Charts an agent draws with `uam_chart` (docs/guide/agents-and-automation.md "Charts"). The rows come from the service;
- * this supplies ECharts options, CSV and a headline value for a pinned chart.
+ * this supplies ECharts options and CSV.
  */
 import type { EChartsOption } from 'echarts';
 import type { Chart } from '../api';
@@ -25,8 +25,7 @@ const SERIES_FALLBACK = ['#3260c4', '#a84c12', '#13756b', '#ad3364', '#5d6005', 
 /**
  * Each series' colour, as an index into SERIES_TOKENS. Several series take them in order, so
  * the first four always differ. A lone series takes the tone its name hashes to, so charts of
- * different measures differ and one measure keeps its colour. Both are stable across
- * refreshes: a pinned chart re-runs the same command with the same `y` fields in order.
+ * different measures differ and one measure keeps its colour.
  */
 export function seriesColorIndexes(series: readonly { name: string }[]): number[] {
   if (series.length !== 1) return series.map((_, i) => i % SERIES_TOKENS.length);
@@ -149,8 +148,6 @@ export function niceCeil(v: number): number {
 export interface ChartLook {
   width: number;
   height: number;
-  /** A sparkline: no axes or labels, only the marks. */
-  spark?: boolean;
   /** Compact axis padding for full conversation charts. */
   compact?: boolean;
   /** Ordinary series with an explicit point-to-record mapping. */
@@ -187,40 +184,36 @@ export function chartOption(
         : seriesColorIndexes(chart.series).map((i) => seriesColors()[i]),
     legend: { show: false, selected: Object.fromEntries(chart.series.map((s) => [s.name, !hidden?.has(s.name)])) },
     grid: {
-      left: look.spark ? 0 : 8,
-      right: look.spark ? 0 : 16,
-      top: look.spark ? 4 : look.compact || !chart.y_label ? 8 : 24,
+      left: 8,
+      right: 16,
+      top: look.compact || !chart.y_label ? 8 : 24,
       bottom: 4,
-      outerBoundsMode: look.spark ? 'none' : 'same',
+      outerBoundsMode: 'same',
       outerBoundsContain: 'all',
     },
     tooltip: {
-      show: !look.spark,
       trigger: 'axis',
       renderMode: 'richText',
       confine: true,
       axisPointer: { type: chart.kind === 'bar' ? 'shadow' : 'line' },
       valueFormatter: (value) => (typeof value === 'number' ? formatCell(value) : String(value ?? '—')),
     },
-    dataZoom: look.spark
-      ? []
-      : [
-          {
-            type: 'inside',
-            xAxisIndex: 0,
-            filterMode: 'none',
-            zoomOnMouseWheel: true,
-            moveOnMouseWheel: false,
-            moveOnMouseMove: true,
-          },
-        ],
+    dataZoom: [
+      {
+        type: 'inside',
+        xAxisIndex: 0,
+        filterMode: 'none',
+        zoomOnMouseWheel: true,
+        moveOnMouseWheel: false,
+        moveOnMouseMove: true,
+      },
+    ],
     xAxis: {
       type: 'category',
       data: chart.labels,
       // The crosshair still follows the pointer. Only controlled selection owns emphasis.
       axisPointer: { triggerEmphasis: !look.linked },
-      show: !look.spark,
-      name: look.spark ? '' : chart.x_label,
+      name: chart.x_label,
       nameLocation: 'middle',
       nameGap: 28,
       nameTruncate: { maxWidth: Math.max(32, look.width - 88) },
@@ -245,8 +238,7 @@ export function chartOption(
       type: 'value',
       min: lo,
       max: hi,
-      show: !look.spark,
-      name: look.spark ? '' : chart.y_label,
+      name: chart.y_label,
       nameTextStyle: { align: 'left' },
       nameTruncate: { maxWidth: Math.max(32, look.width - 88) },
       splitNumber: look.height < 240 ? 4 : 5,
@@ -402,7 +394,6 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
   // Reuse the measured chart width and ECharts' label bounds. Preserve authored
   // responsive layouts and multi-pie/coordinate layouts instead of rearranging them.
   const smallPie =
-    !look.spark &&
     look.width < 480 &&
     !option.media &&
     legends.length <= 1 &&
@@ -427,7 +418,6 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
     series.length === 1 &&
     series[0].type === 'bar' &&
     (!series[0].coordinateSystem || series[0].coordinateSystem === 'cartesian2d');
-  const fitBar = !look.spark && horizontalBar;
   const zoom = option.dataZoom
     ? Array.isArray(option.dataZoom)
       ? option.dataZoom
@@ -470,7 +460,6 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
         : pixels(legends[0].top, look.height)
       : undefined;
   const topLegend =
-    !look.spark &&
     !option.media &&
     !option.baseOption &&
     grids.length <= 1 &&
@@ -500,7 +489,7 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
       : {};
   // A draggable scale on the right labels its handles on the plot's side: keep the grid clear of them.
   const scale =
-    !look.spark && grids.length <= 1 && xAxes.length > 0
+    grids.length <= 1 && xAxes.length > 0
       ? objects(option.visualMap).find(
           (map) =>
             map.calculable &&
@@ -521,7 +510,6 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
   // the rest with its labels and axis names inside it (ECharts' outer bounds).
   const titles = objects(option.title);
   const plain =
-    !look.spark &&
     !option.media &&
     !option.baseOption &&
     grids.length <= 1 &&
@@ -591,11 +579,7 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
   // which only each indicator's own nameTruncate does.
   const radars = objects(option.radar);
   const radar =
-    !look.spark &&
-    look.width < 480 &&
-    radars.length === 1 &&
-    !Array.isArray(option.radar) &&
-    Array.isArray(radars[0].indicator)
+    look.width < 480 && radars.length === 1 && !Array.isArray(option.radar) && Array.isArray(radars[0].indicator)
       ? ({
           ...radars[0],
           indicator: objects(radars[0].indicator).map((axis) => ({
@@ -609,7 +593,7 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
     // Authored percentage margins plus containLabel can leave only a few pixels
     // for bars. Bound the whole drawing and give labels a limited share.
     grid:
-      fitBar || plain
+      horizontalBar || plain
         ? {
             ...grids[0],
             left: 8,
@@ -630,7 +614,7 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
             }
           : option.grid,
     xAxis:
-      fitBar && valueAxis
+      horizontalBar && valueAxis
         ? {
             ...valueAxis,
             nameLocation: 'middle',
@@ -643,12 +627,11 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
             ? option.xAxis.map(under)
             : under(option.xAxis)
           : option.xAxis,
-    yAxis:
-      look.spark || !option.yAxis
-        ? option.yAxis
-        : Array.isArray(option.yAxis)
-          ? option.yAxis.map(yAxis)
-          : yAxis(option.yAxis, 0),
+    yAxis: !option.yAxis
+      ? option.yAxis
+      : Array.isArray(option.yAxis)
+        ? option.yAxis.map(yAxis)
+        : yAxis(option.yAxis, 0),
     legend: smallPie
       ? legends.map((legend) => ({
           ...legend,
@@ -710,7 +693,7 @@ function specOption(options: EChartsOption, look: ChartLook): EChartsOption {
       s.type === 'graph' || s.type === 'tree' || s.type === 'treemap'
         ? { ...s, animation: false, roam: s.roam ?? true }
         : // A flow's last column is labelled on its right: on a phone it keeps a third of the width for those names.
-          s.type === 'sankey' && !look.spark && look.width < 480 && s.right === undefined
+          s.type === 'sankey' && look.width < 480 && s.right === undefined
           ? {
               ...s,
               animation: false,
@@ -754,24 +737,3 @@ export function chartCsv(chart: Pick<Chart, 'x' | 'labels' | 'series'>): string 
 const exact = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 });
 export const formatCell = (v: number) =>
   (Math.abs(v) > 0 && Math.abs(v) < 1e-6) || Math.abs(v) >= 1e21 ? String(v) : exact.format(v);
-
-const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-export const formatNumber = (v: number) => number.format(v);
-
-/**
- * The headline of a pinned chart: a line chart's latest value of its first series, a bar chart's
- * total of it. Undefined without rows.
- */
-export function headline(
-  chart: Pick<Chart, 'kind' | 'labels' | 'series'>,
-): { value: string; note: string } | undefined {
-  const first = chart.series[0];
-  if (!first?.values.length) return undefined;
-  if (chart.kind === 'bar') {
-    return {
-      value: formatNumber(first.values.reduce((a, b) => a + b, 0)),
-      note: `total ${first.name}, ${chart.labels.length} ${chart.labels.length === 1 ? 'bar' : 'bars'}`,
-    };
-  }
-  return { value: formatNumber(first.values.at(-1)!), note: `${first.name} at ${chart.labels.at(-1)}` };
-}

@@ -1,4 +1,4 @@
-import { AppWindow, ChartLine, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
+import { AppWindow, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
 import { memo, useContext, type ReactNode } from 'react';
 import type { EvidenceCheck, IssueRef, Ship } from '../../api';
 import { useApi } from '../../ApiContext';
@@ -17,17 +17,15 @@ import { statusLabel } from '../../lib/words';
 export interface WorkLinks {
   checks?: { outcome: EvidenceCheck['outcome']; words: string; at?: string };
   pages: number;
-  charts: number;
   issue?: IssueRef;
   ship?: Ship;
 }
 
-/** What opens from the column: Changes (on a file, or the first), the evidence, published pages, pinned charts. */
+/** What opens from the column: Changes (on a file, or the first), the evidence, published pages. */
 export interface WorkActions {
   openChanges: (path?: string) => void;
   openEvidence: () => void;
   toggleArtifacts: () => void;
-  toggleCharts: () => void;
 }
 
 const CHECK_MARK = {
@@ -63,14 +61,14 @@ function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
   });
 }
 
-/** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
+/** Whether the checks and links section has something of this Thread's own. */
 export function hasLinks(links: WorkLinks, gitlab: boolean) {
   return !!(links.checks || links.pages || links.issue || links.ship || gitlab);
 }
 
 /**
  * The checks and links, without a head: the finished turn's checks with their time (they open Changes, where the
- * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages and pinned charts. Rows only for what exists.
+ * evidence is), the branch's merge requests and pipeline, the issue the Thread started from and published pages. Rows only for what exists.
  */
 export const LinksSection = memo(function LinksSection({
   sessionId,
@@ -86,8 +84,8 @@ export const LinksSection = memo(function LinksSection({
     .filter((mr) => mr.web_url !== links.ship?.url)
     .sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
   const pipeline = gl?.state.pipeline;
-  if (!links.charts && !hasLinks(links, hasGitLab(gl?.state))) return null;
-  const { checks, pages, charts, issue, ship } = links;
+  if (!hasLinks(links, hasGitLab(gl?.state))) return null;
+  const { checks, pages, issue, ship } = links;
   // The Ship's request leads, with its state in place of the host's word for it.
   const shipName = ship?.ref ? ship.ref.charAt(0).toUpperCase() + ship.ref.slice(1) : 'Ship';
   const shipState = ship ? shipWords(ship) : '';
@@ -219,7 +217,6 @@ export const LinksSection = memo(function LinksSection({
           )}
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
         {pages > 0 && <PageRows sessionId={sessionId} />}
-        {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}
       </ul>
     </section>
   );

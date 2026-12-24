@@ -1,6 +1,7 @@
 // A panel beside a Thread whose code comes late: the row of tabs and the panel before it stay until it is drawn.
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import * as mockData from '../../src/mock/data';
 import { changedRow, openFromColumn, openFromMenu, openTask, wide } from './render';
 
 /** The code of the file viewer, which the last test lets come. */
@@ -32,6 +33,10 @@ test('two files opened while their code loads leave the panel that is drawn in i
 
 test('while the code of a tab loads, the row of tabs stays with a panel under it, and the focus stays in it', async () => {
   wide();
+  const state = mockData.seed();
+  state.tasks.find((t) => t.id === 't1')!.artifacts = 1;
+  vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
   const changes = await screen.findByRole('complementary', { name: 'Changes' });
@@ -48,12 +53,12 @@ test('while the code of a tab loads, the row of tabs stays with a panel under it
   expect(front().getAttribute('aria-label')).toBe('ci.yml');
   expect(changes.contains(document.activeElement)).toBe(true);
   // With a third one in front closed there is no old one: the row stands in a panel that loads.
-  await openFromColumn(user, 'Pinned charts 2');
-  await screen.findByRole('complementary', { name: 'Pinned charts' });
-  await user.click(screen.getByRole('tab', { name: 'Pinned charts' }));
+  await openFromColumn(user, /^Published pages/);
+  await screen.findByRole('complementary', { name: 'Published pages' });
+  await user.click(screen.getByRole('tab', { name: 'Published pages' }));
   await user.click(screen.getByRole('tab', { name: 'Changes' }));
   await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['ci.yml', 'Pinned charts']);
+  expect(tabs()).toEqual(['ci.yml', 'Published pages']);
   const loading = screen.getByRole('complementary', { name: 'Loading' });
   expect(loading.contains(document.activeElement)).toBe(true);
   expect(document.activeElement).toBe(front());

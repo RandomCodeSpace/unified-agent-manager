@@ -29,7 +29,7 @@ go back to earlier data.
 | In the backup | Not in the backup |
 |---|---|
 | Projects, Threads, Routines and settings | The files of your Projects |
-| Uploads, pinned charts and No Project folders | The access token and the sign-ins of browsers |
+| Uploads and No Project folders | The access token and the sign-ins of browsers |
 | The Copilot sessions of the Threads | The sign-ins of Copilot and of MCP servers |
 | Usage for each day | Push notifications of browsers |
 | | The environment file of the boot service |

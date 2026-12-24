@@ -66,8 +66,8 @@ function show(state: GitLabPipelineState, update = vi.fn(), select = vi.fn()) {
         <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update }}>
           <LinksSection
             sessionId="thread"
-            links={{ pages: 0, charts: 0 }}
-            actions={{ openChanges: noop, toggleArtifacts: noop, toggleCharts: noop }}
+            links={{ pages: 0 }}
+            actions={{ openChanges: noop, toggleArtifacts: noop }}
           />
         </GitLabItemsContext.Provider>
       </TaskActionsContext.Provider>

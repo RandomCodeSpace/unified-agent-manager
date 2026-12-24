@@ -20,14 +20,12 @@ import (
 // op ("uam <op>") or host tool that does it, scoped to what the agent may
 // touch (its own Thread, the Threads it started, its Project's routines).
 var uamRouteOps = map[string][]string{
-	"POST /api/sessions":                          {createTaskToolName},
-	"POST /api/projects":                          {addProjectToolName, createTaskToolName},
-	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget", approvalTool.Name}, // model, effort, mode and agent stay the owner's
-	"POST /api/sessions/{id}/settle":              {"uam settle"},
-	"POST /api/sessions/{id}/archive":             {"uam archive"},
-	"POST /api/sessions/{id}/chart/pin":           {"uam pin_chart"},
-	"DELETE /api/projects/{id}/charts/{chart_id}": {"uam unpin_chart"},
-	"POST /api/sessions/{id}/prompt":              {sendToolName},
+	"POST /api/sessions":              {createTaskToolName},
+	"POST /api/projects":              {addProjectToolName, createTaskToolName},
+	"PATCH /api/sessions/{id}":        {"uam rename", "uam set_budget", approvalTool.Name}, // model, effort, mode and agent stay the owner's
+	"POST /api/sessions/{id}/settle":  {"uam settle"},
+	"POST /api/sessions/{id}/archive": {"uam archive"},
+	"POST /api/sessions/{id}/prompt":  {sendToolName},
 }
 
 // uamRouteExclusions are the owner write routes no agent op takes, each with
@@ -70,7 +68,6 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/projects/{id}/routines":                                  "routines run unattended on a schedule; the owner sets them",
 	"PATCH /api/routines/{id}":                                          "routines run unattended on a schedule; the owner sets them",
 	"DELETE /api/routines/{id}":                                         "routines run unattended on a schedule; the owner sets them",
-	"POST /api/projects/{id}/charts/{chart_id}/refresh":                 "reruns a pinned chart's command without a permission request",
 	"POST /api/worktrees/remove":                                        "destroys worktrees, which can hold unsaved work",
 	"POST /api/worktrees/clean":                                         "the owner's click; the same clean-up runs every hour",
 	"POST /api/worktrees/remote-notice":                                 "says that a person has a page with the notice open, or closed it; only the page knows",
@@ -252,7 +249,7 @@ func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 	t.Parallel()
 	routes := registeredRoutes(t)
 	// One of this package, one built elsewhere in it, one of a feature package.
-	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "POST /api/sessions/{id}/chart/pin") || !slices.Contains(routes, "GET /api/search") {
+	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "GET /api/sessions/{id}/chart") || !slices.Contains(routes, "GET /api/search") {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}

@@ -456,7 +456,7 @@ the checks in the work column, or open **Changes → Evidence**.
 
 ## Side panels
 
-Changes, a file, an output, charts and pages open in a panel at the right. Drag
+Changes, a file, an output and pages open in a panel at the right. Drag
 the line beside the panel to change its width. A double click resets it.
 
 To see the work column again, close the panel or select the panel button in the

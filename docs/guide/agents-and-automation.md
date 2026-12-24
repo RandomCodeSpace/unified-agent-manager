@@ -61,9 +61,9 @@ agent of a Thread you started can add any folder without a question.
 
 The main agent can also change these things in UAM. Subagents can only read.
 
-- **Its own Thread:** the name and the pins of its charts. It can add a budget or make
-  it smaller. Only you can raise or remove one. In an Allow all Thread that you started,
-  it can ask you for more before the limit. You decide on the card.
+- **Its own Thread:** the name. It can add a budget or make it smaller. Only you can
+  raise or remove one. In an Allow all Thread that you started, it can ask you for
+  more before the limit. You decide on the card.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
   change, pause, start and delete them. In Allow all this needs no card, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
@@ -210,14 +210,6 @@ counting it**. End it on the machine.
 Ask for a chart and say what to compare, for example "Show commits per day for
 the last month". **Chart tools** shows the numbers as a **Table** or as **Data**
 that you can copy.
-
-**Pin to project** keeps the chart with the Project, up to 12 of them. Open them
-with **Pinned charts** in the work column, or in the Thread's menu where there is
-no work column. A pinned chart does not change by itself. Unpinning deletes its
-numbers.
-
-An older chart can have a command. **Pinning approves that command** for
-**Refresh**. Read it first. Refresh runs it in the Project folder without a model.
 
 ## Forms
 

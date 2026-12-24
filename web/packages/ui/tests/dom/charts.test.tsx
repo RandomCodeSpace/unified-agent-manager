@@ -1,12 +1,10 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getInstanceByDom } from 'echarts/core';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, type Chart, type PinnedChart, type Project } from '../../src/api';
-import { ChartCard, PinnedChartsPanel } from '../../src/components/Chart';
-import { PanelWidth } from '../../src/components/ui/side-panel';
-import * as data from '../../src/mock/data';
-import { openFromMenu, openMenu, openTask, wide } from './render';
+import { describe, expect, test, vi } from 'vitest';
+import { api, type Chart } from '../../src/api';
+import { ChartCard } from '../../src/components/Chart';
+import { openTask, wide } from './render';
 
 describe('charts', () => {
   test('one header tool button opens by touch, hover and keyboard without redrawing or fetching', async () => {
@@ -40,7 +38,6 @@ describe('charts', () => {
       const tools = within(await screen.findByRole('dialog', { name: 'Chart tools' }));
       expect(tools.getByRole('button', { name: 'Table', exact: true })).toBeTruthy();
       expect(tools.getByRole('button', { name: 'Copy CSV' })).toBeTruthy();
-      expect(tools.getByRole('button', { name: 'Pin to project' })).toBeTruthy();
       const start = await tools.findByRole('slider', { name: 'Start of chart range' });
       const end = tools.getByRole('slider', { name: 'End of chart range' });
       expect(start.getAttribute('aria-valuetext')).toBe('0');
@@ -196,12 +193,6 @@ describe('charts', () => {
       expect(figure.getByRole('region', { name: 'Data for Files by language' }).textContent).toContain('"type": "pie"');
       await user.click(tools.getByRole('button', { name: 'Copy JSON' }));
       expect(copy).toHaveBeenCalledWith(JSON.stringify(chart.options, null, 2));
-      await user.click(tools.getByRole('button', { name: 'Pin to project' }));
-      expect(
-        within(await screen.findByRole('dialog', { name: 'Pin to project' })).getByText(
-          /The agent supplied this chart’s data/,
-        ),
-      ).toBeTruthy();
     } finally {
       read.mockRestore();
       copy.mockRestore();
@@ -342,13 +333,13 @@ describe('charts', () => {
     }
   });
 
-  test('a chart call shows its card; pinning asks with the command, then the Thread menu counts it', async () => {
+  test('a chart call shows its card, and its rows as a table', async () => {
     wide();
     const { user } = await openTask('t-chart');
     const card = within(await screen.findByRole('figure', { name: 'Chart: Lines of code per file type' }));
     expect(card.getByText(/6 rows ·/)).toBeTruthy();
     expect(card.queryByText(/the agent gave/)).toBeNull();
-    // No code under the chart: the command shows when pinning.
+    // A chart of an earlier version says that a command made it, without the code.
     expect(card.queryByText(/git ls-files/)).toBeNull();
     expect(card.getByText(/From a command/)).toBeTruthy();
 
@@ -358,126 +349,5 @@ describe('charts', () => {
     const rows = within(card.getByRole('region', { name: 'Rows of Lines of code per file type' }));
     expect(rows.getByRole('rowheader', { name: 'go' })).toBeTruthy();
     expect(rows.getByText('41,280')).toBeTruthy();
-
-    // The Project's charts alone open no work column: the Thread's menu counts them.
-    expect(document.querySelector('[data-work-column]')).toBeNull();
-    await user.click(tools.getByRole('button', { name: 'Pin to project' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Pin to project' }));
-    expect(dialog.getByText(/no agent and no model call/)).toBeTruthy();
-    expect(dialog.getByText(/sort \| uniq -c/)).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: 'Pin' }));
-    await waitFor(() => expect(tools.getByText('Pinned')).toBeTruthy());
-    const menu = await openMenu(user, 'Thread actions');
-    expect(menu.getByRole('menuitem', { name: 'Pinned charts 3' })).toBeTruthy();
-  });
-
-  test('a pin or unpin by an agent changes what the chart tools offer, without a reload', async () => {
-    wide();
-    const read = vi.spyOn(api, 'chart');
-    onTestFinished(() => read.mockRestore());
-    const { user, mock } = await openTask('t-chart');
-    const card = within(await screen.findByRole('figure', { name: 'Chart: Lines of code per file type' }));
-    await user.click(card.getByRole('button', { name: 'Chart tools' }));
-    const tools = within(await screen.findByRole('dialog', { name: 'Chart tools' }));
-    expect(tools.getByRole('button', { name: 'Pin to project' })).toBeTruthy();
-    // Another change to the Project reads no chart again.
-    const reads = read.mock.calls.length;
-    const project = data.seed().projects.find((p) => p.id === 'p1')!;
-    mock.broadcast('project', { project: { ...project, charts: 2, name: 'Renamed' } });
-    await act(() => new Promise((r) => setTimeout(r, 100)));
-    expect(read.mock.calls.length).toBe(reads);
-    // The agent's pin reaches the page as the Project's new count.
-    const pin = await api.pinChart('t-chart', 'call-chart-2');
-    await waitFor(() => expect(tools.getByText('Pinned')).toBeTruthy());
-    expect(tools.queryByRole('button', { name: 'Pin to project' })).toBeNull();
-    await api.unpinChart('p1', pin.id);
-    await waitFor(() => expect(tools.getByRole('button', { name: 'Pin to project' })).toBeTruthy());
-    const menu = await openMenu(user, 'Thread actions');
-    expect(menu.getByRole('menuitem', { name: 'Pinned charts 2' })).toBeTruthy();
-  });
-
-  test('the pinned charts panel shows each chart, refreshes on demand and unpins', async () => {
-    const { user } = await openTask('t-chart');
-    await openFromMenu(user, 'Pinned charts 2');
-    const panel = within(await screen.findByRole('region', { name: 'Charts pinned to unified-agent-manager' }));
-    const commits = within(await panel.findByRole('region', { name: 'Commits per day, September' }));
-    expect(commits.getByText('5')).toBeTruthy();
-    expect(panel.getByText(/No model call/)).toBeTruthy();
-    expect(commits.queryByRole('group', { name: 'Chart zoom' })).toBeNull();
-
-    await user.click(commits.getByRole('button', { name: 'Show Commits per day, September large' }));
-    const zoomIn = commits.getByRole('button', { name: 'Zoom in on chart' });
-    await waitFor(() => expect(zoomIn.hasAttribute('disabled')).toBe(false));
-    await user.click(zoomIn);
-    expect(
-      (getInstanceByDom(commits.getByRole('img'))!.getOption().dataZoom as { start: number }[])[0].start,
-    ).toBeGreaterThan(0);
-    await user.click(commits.getByRole('img'));
-    expect(commits.getByRole('button', { name: 'Show Commits per day, September small' })).toBeTruthy();
-    await user.click(commits.getByRole('button', { name: 'Show Commits per day, September small' }));
-    expect(commits.queryByRole('group', { name: 'Chart zoom' })).toBeNull();
-
-    await user.click(commits.getByRole('button', { name: /^Refresh Commits per day, September/ }));
-    await waitFor(() => expect(commits.getByRole('button', { name: /refreshed just now/ })).toBeTruthy());
-    expect(commits.getByText('6')).toBeTruthy();
-    await user.click(commits.getByRole('button', { name: /^Refresh Commits per day, September/ }));
-    expect(await commits.findByText(/less than a minute ago/)).toBeTruthy();
-
-    await user.click(commits.getByRole('button', { name: 'Unpin Commits per day, September' }));
-    await user.click(
-      within(await screen.findByRole('alertdialog', { name: 'Unpin this chart?' })).getByRole('button', {
-        name: 'Unpin',
-      }),
-    );
-    await waitFor(() => expect(panel.queryByRole('region', { name: 'Commits per day, September' })).toBeNull());
-  });
-
-  test('pinned option-only echarts charts show their timestamp instead of not read yet', async () => {
-    const now = new Date().toISOString();
-    const pins: PinnedChart[] = [
-      {
-        id: 'pin-echarts',
-        project_id: 'p1',
-        pinned_at: now,
-        title: 'Files by language',
-        kind: 'echarts',
-        x: '',
-        y: [],
-        labels: [],
-        series: [],
-        at: now,
-        by_owner: true,
-        options: {
-          series: [{ type: 'pie', data: [{ name: 'Go', value: 8 }] }],
-        },
-      },
-      {
-        id: 'pin-unread',
-        project_id: 'p1',
-        pinned_at: now,
-        title: 'Pending option chart',
-        kind: 'echarts',
-        x: '',
-        y: [],
-        labels: [],
-        series: [],
-        at: '',
-        by_owner: true,
-      },
-    ];
-    const read = vi.spyOn(api, 'pinnedCharts').mockResolvedValue(pins);
-    const project = { id: 'p1', name: 'Demo', path: '/demo', badge: 'blue', charts: 2 } as Project;
-    try {
-      render(<PinnedChartsPanel project={project} inline open onClose={() => {}} onClosed={() => {}} />, {
-        wrapper: PanelWidth,
-      });
-      const loaded = within(await screen.findByRole('region', { name: 'Files by language' }));
-      expect(loaded.getByText('Snapshot, just now')).toBeTruthy();
-      expect(loaded.queryByText(/not read yet/)).toBeNull();
-      const unread = within(screen.getByRole('region', { name: 'Pending option chart' }));
-      expect(unread.getByText('Snapshot, not read yet')).toBeTruthy();
-    } finally {
-      read.mockRestore();
-    }
   });
 });
