@@ -105,7 +105,7 @@ of `webSession` fields that it uses.
 | Search | 254 | 2 | 3 | 9 | Leaves first. Smallest, one route, one agent tool |
 | Terminal | 496 | 6 | 2 | 9 | Leaves. Smallest one with a stop and a setting |
 | Backups | 1,944 | 40 | 1 | 14 | Stays. See "Step 5" |
-| GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Leaves as a library. It has no Thread state |
+| GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Stays. It has no Thread state, but the core uses most of it. See "Step 6" |
 | Charts | 1,240 | 15 | 2 | 16 | Leaves. No test uses its internals |
 | Spec set-up, extensions, issue | 2,092 | 21 | 8 | 13 | Leaves. 8 of the 13 are HTTP handlers |
 | Agent cards | 1,568 | 7 | 2 | 16 | Leaves. `fork.go` reads its file, so that needs one method |
@@ -219,7 +219,7 @@ released. "Lines" is code plus tests.
 | 3 | Rules for value settings | `settings.go`, `server.go` | 600 | settings, SDD, custom model and GitLab host tests | 2 |
 | 4 | Terminal (done) | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
 | 5 | Backups (stays, see "Step 5") | - | - | - | - |
-| 6 | GitLab and `gh` clients | `gitlab/` | 1,694 + 1,496 | GitLab client, auth, failure and backoff tests | 1, Ship |
+| 6 | GitLab and `gh` clients (stays, see "Step 6") | - | - | - | - |
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
 | 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
 | 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
@@ -261,6 +261,35 @@ Look at this decision again when one of these is true:
 - The specs repos and the scratch folder are packages. Then their three methods are calls of a library.
 - The GitLab client of step 6 is a package and gives the address of a remote.
 - A second feature needs the gate. Then the gate gets its own type in the core, and `HoldTurns` has two users.
+
+## Step 6
+
+The GitLab clients stay in the core. No code moved. A library needs a small face, about 12 functions for the core,
+so that a reader can open the library or leave it closed. Measured on 2026-12-24 (commit `d91d1ca2`), type-checked, without the
+tests. The count is without the parts that need the Manager or the settings, because these would stay:
+
+| Cut | Functions and methods that the core uses | Types | Files that use them |
+|---|---|---|---|
+| The HTTP client: `gitlab_client`, `gitlab_auth`, `gitlab_budget` | 42 | 11 | 22 |
+| Also `gitlab_address`, `glab`, `glab_status`, `gh` | 59 | 17 | 25 |
+| Also the reading parts of `gitlab_failure` and `gitlab_requests` | 67 | 18 | 27 |
+
+The number gets larger with each file that moves. The monitor, the watch, Ship, the loops, the routines and the issues
+do not ask one question, such as "the pipeline of this commit". Each one makes its own request to GitLab and has its
+own rules for a kept answer, an error and a wait. They also read 41 or more fields, of which many are private.
+
+| Part | What it needs of the core | Proposal |
+|---|---|---|
+| Requests, kept answers, budget | The clock, the saved hosts, a count for Session stats | Stays with its users |
+| Origin of a folder | `runGit`, with its limits and its messages | Stays |
+| `gh` | One function, which the Manager replaces in tests | Stays: 75 lines, and 8 files call it |
+| Status and hosts in Settings | The settings, the Projects | Stays |
+
+"Start from an issue" in "Step 11" waited for this library, so it stays too.
+
+Look at this decision again when the readers in `ship.go`, `review_loop.go`, `routine_events.go` and `gitlab_watch.go`
+ask for a result (a pipeline, a merge request, an issue) and not for an address in the API of GitLab. Make that change in the
+core first. It is a change of the code, not a move.
 
 ## Step 11
 
