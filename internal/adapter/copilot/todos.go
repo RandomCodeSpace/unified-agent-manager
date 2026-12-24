@@ -116,12 +116,12 @@ func (c *conversation) checkTodosLocked() {
 		t.again = true
 	default:
 		t.reading = true
-		go c.readTodos(c.sess)
+		sess := c.sess
+		c.goOwned("copilot todos read", nil, func(ctx context.Context) { c.readTodos(ctx, sess) })
 	}
 }
 
-func (c *conversation) readTodos(sess sdkSession) {
-	defer log.Recover("copilot todos read", &c.mu, &c.p.mu)
+func (c *conversation) readTodos(owned context.Context, sess sdkSession) {
 	for {
 		c.mu.Lock()
 		t := &c.todos
@@ -129,7 +129,7 @@ func (c *conversation) readTodos(sess sdkSession) {
 		// A turn end held before this read started waits for its list.
 		held := t.held
 		c.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), webTasksTimeout)
+		ctx, cancel := context.WithTimeout(owned, webTasksTimeout)
 		res, err := sess.ReadTodos(ctx)
 		cancel()
 		c.mu.Lock()

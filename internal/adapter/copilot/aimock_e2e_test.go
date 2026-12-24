@@ -810,6 +810,51 @@ func TestAimockResume(t *testing.T) {
 	}
 }
 
+// A conversation that is left in the middle of a turn, while its reads are on
+// their way, lets go of the session: the same session opens again and answers.
+func TestAimockLeaveMidTurnAndReopen(t *testing.T) {
+	for name, leave := range map[string]func(context.Context, *conversation) error{
+		"close": func(ctx context.Context, c *conversation) error { return c.Close(ctx) },
+		"detach": func(_ context.Context, c *conversation) error {
+			c.mu.Lock()
+			w := c.watchStopLocked()
+			c.mu.Unlock()
+			c.stopUnconfirmed(w)
+			return nil
+		},
+		"restart": func(ctx context.Context, c *conversation) error { return c.p.RestartRuntime(ctx, "restarted") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			requireAimockE2E(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			slow := reply("slow answer", strings.Repeat("slow words ", 50))
+			slow["latency"], slow["chunkSize"] = 200, 2
+			mock := startAimock(t, []mockFixture{slow, reply("quick answer", "Quick.")})
+			th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+			mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "slow answer"}))
+			awaitEvent(t, ctx, th.sink, 0, "the slow reply to stream", func(e agentapi.Event) bool { return e.Kind == agentapi.EventDelta })
+			c := th.conv.(*conversation)
+			c.mu.Lock()
+			c.checkTasksLocked()
+			c.checkTodosLocked()
+			c.checkPlanLocked()
+			c.checkSchedulesLocked()
+			c.checkExecutionLocked()
+			c.mu.Unlock()
+			began := time.Now()
+			mustOK(t, leave(ctx, c))
+			t.Logf("left after %v", time.Since(began))
+			conv, err := th.p.Open(ctx, agentapi.OpenRequest{SessionID: uuid.NewString(), ConversationID: c.id, Workdir: th.dir, Events: th.sink})
+			mustOK(t, err)
+			th.conv = conv
+			if turn := th.send(t, ctx, "quick answer"); turn.State != agentapi.TurnCompleted {
+				t.Fatalf("turn after the reopen = %+v", turn)
+			}
+		})
+	}
+}
+
 // The service takes a custom model's key out of its environment and gives it to
 // the CLI with the session: the endpoint gets the key, and the shell an agent
 // runs has no such variable.

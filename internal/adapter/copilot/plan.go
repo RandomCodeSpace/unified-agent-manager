@@ -12,7 +12,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
@@ -199,7 +198,7 @@ func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.Exi
 	// Settled turns retain only revision facts. Rehydrate bodies from the
 	// provider's exact journal outside the callback lock for the next review.
 	if (metadata.revision == 0 || metadata.dropped) && id != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), webTasksTimeout)
+		ctx, cancel := context.WithTimeout(c.ctx, webTasksTimeout)
 		versions, _, err := c.p.readPlanVersions(ctx, agentapi.ReadRequest{ConversationID: id}, "", &metadata)
 		cancel()
 		if err == nil && (metadata.revision == 0 || versions.revision == metadata.revision && versions.hash == metadata.hash) {
@@ -357,10 +356,9 @@ func (c *conversation) checkPlanLocked() {
 		return
 	}
 	c.planReading = true
-	go func() {
-		defer log.Recover("copilot plan read", &c.mu, &c.p.mu)
+	c.goOwned("copilot plan read", nil, func(owned context.Context) {
 		for {
-			ctx, cancel := context.WithTimeout(context.Background(), webTasksTimeout)
+			ctx, cancel := context.WithTimeout(owned, webTasksTimeout)
 			plan, err := runtime.ReadPlan(ctx)
 			cancel()
 			c.mu.Lock()
@@ -378,7 +376,7 @@ func (c *conversation) checkPlanLocked() {
 				return
 			}
 		}
-	}()
+	})
 }
 
 // ReadPlanReview folds the native journal at the exact request boundary. It

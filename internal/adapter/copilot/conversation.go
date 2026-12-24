@@ -32,8 +32,8 @@ type conversation struct {
 	bareSentBack atomic.Bool
 
 	// ctx ends with the conversation (endLocked calls end): what uam does to
-	// the session by itself, and not for a caller, runs under it. acting counts
-	// those calls in flight, which the detach waits for (begin).
+	// the session by itself, and not for a caller, runs under it (goOwned).
+	// acting counts those calls in flight, which the detach waits for (begin).
 	ctx    context.Context
 	end    context.CancelFunc
 	acting sync.WaitGroup
@@ -249,6 +249,26 @@ func (c *conversation) begin() bool {
 		c.acting.Add(1)
 	}
 	return !c.closed
+}
+
+// goOwned runs f, named what in the log, on a goroutine of its own that ends
+// with the conversation: f does not start once the conversation has ended, its
+// ctx ends with it, and the detach waits for it (begin). order, unless nil, is
+// a lock that f runs under. A caller's call that hangs can hold it, so Close
+// does not wait for an f that has not got it yet.
+func (c *conversation) goOwned(what string, order *sync.Mutex, f func(ctx context.Context)) {
+	go func() {
+		defer log.Recover(what, &c.mu, &c.p.mu)
+		if order != nil {
+			order.Lock()
+			defer order.Unlock()
+		}
+		if !c.begin() {
+			return
+		}
+		defer c.acting.Done()
+		f(c.ctx)
+	}()
 }
 
 func (c *conversation) emitLocked(e agentapi.Event) {

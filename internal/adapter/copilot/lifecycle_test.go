@@ -345,7 +345,7 @@ func TestWebStallContinuationAfterItsTimeOrTheConversation(t *testing.T) {
 		c.stall.aborting, c.stall.sending = true, true
 		c.mu.Unlock()
 		done := make(chan struct{})
-		go func() { defer close(done); c.sendContinuation(s, time.Minute) }()
+		c.goOwned("continuation", nil, func(ctx context.Context) { defer close(done); c.sendContinuation(ctx, s, time.Minute) })
 		<-s.sending
 		if end == "stop" {
 			c.mu.Lock()

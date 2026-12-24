@@ -111,7 +111,7 @@ func TestWebTodosDebounceCoalescesReadsOneAtATime(t *testing.T) {
 		// Changes during a read ask for one more read, not one each.
 		entered, release := make(chan struct{}, 4), make(chan struct{})
 		h.fs.mu.Lock()
-		h.fs.todoHook = func() {
+		h.fs.todoHook = func(context.Context) {
 			entered <- struct{}{}
 			<-release
 		}
@@ -277,9 +277,12 @@ func turnEndOrder(h webHarness, n int) []string {
 func gateTodoReads(t *testing.T, s *fakeSession) (entered, gate chan struct{}) {
 	entered, gate = make(chan struct{}, 8), make(chan struct{})
 	s.mu.Lock()
-	s.todoHook = func() {
+	s.todoHook = func(ctx context.Context) {
 		entered <- struct{}{}
-		<-gate
+		select {
+		case <-gate:
+		case <-ctx.Done():
+		}
 	}
 	s.mu.Unlock()
 	t.Cleanup(func() { close(gate) })

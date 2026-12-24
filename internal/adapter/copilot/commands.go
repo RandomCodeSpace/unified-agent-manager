@@ -11,7 +11,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
@@ -183,17 +182,11 @@ func (c *conversation) checkExecutionLocked() {
 	if c.sess == nil {
 		return
 	}
-	go func() {
-		defer log.Recover("copilot commands", &c.mu, &c.p.mu)
-		c.control.Lock()
-		defer c.control.Unlock()
-		if c.isClosed() {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	c.goOwned("copilot commands", &c.control, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		c.refreshExecution(ctx)
-	}()
+	})
 }
 
 // allowAllCommand is the native command the Task's permission policy handles.

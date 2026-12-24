@@ -43,13 +43,8 @@ const githubMCPServer = "github-mcp-server"
 var disabledMCPServers = []string{githubMCPServer}
 
 // turnOffGitHubMCP turns the server off in c again, within mcpSwitchTimeout.
-func (c *conversation) turnOffGitHubMCP() {
-	defer log.Recover("copilot github mcp switch", &c.mu, &c.p.mu)
-	if !c.begin() {
-		return
-	}
-	defer c.acting.Done()
-	ctx, cancel := context.WithTimeout(c.ctx, mcpSwitchTimeout)
+func (c *conversation) turnOffGitHubMCP(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, mcpSwitchTimeout)
 	defer cancel()
 	if err := c.SetMCPServerEnabled(ctx, githubMCPServer, false); err != nil && !errors.Is(err, agentapi.ErrClosed) {
 		log.Warn("switch copilot github mcp server failed", "conversation", c.id, "error", err)

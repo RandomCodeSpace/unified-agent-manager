@@ -71,7 +71,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if err != nil {
 		return nil, err
 	}
-	c.attachSession(ctx, req, sess)
+	c.attachSession(req, sess)
 	if !p.track(c) {
 		return nil, errors.Join(agentapi.ErrClosed, c.Close(ctx))
 	}
@@ -258,7 +258,7 @@ func (c *conversation) startSession(ctx context.Context, req agentapi.OpenReques
 
 // attachSession gives the conversation its session and starts the reads of
 // what the runtime knows about it.
-func (c *conversation) attachSession(ctx context.Context, req agentapi.OpenRequest, sess sdkSession) {
+func (c *conversation) attachSession(req agentapi.OpenRequest, sess sdkSession) {
 	// Under mu: a subagent event may already start a task-list read.
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -270,8 +270,7 @@ func (c *conversation) attachSession(ctx context.Context, req agentapi.OpenReque
 	}
 	c.checkSchedulesLocked()
 	if runtime, ok := sess.(sandboxSession); ok {
-		// The read outlives the open request.
-		go c.readSandbox(context.WithoutCancel(ctx), runtime)
+		c.goOwned("copilot sandbox read", nil, func(ctx context.Context) { c.readSandbox(ctx, runtime) })
 	}
 	if req.ConversationID != "" || c.relist {
 		c.relist = false
@@ -307,14 +306,14 @@ func (c *conversation) applyOpenRequest(ctx context.Context, req agentapi.OpenRe
 	// The open after the owner applies current settings turns the GitHub
 	// server off again, ending the Thread's own switch.
 	if req.ApplyMCPSettings {
-		go c.turnOffGitHubMCP()
+		c.goOwned("copilot github mcp switch", nil, c.turnOffGitHubMCP)
 	}
 	// The first proof waits for the runtime to start its tools, which
 	// includes connecting the built-in GitHub MCP server when it is on (over
 	// a second on CLI 1.0.93), so the open does not wait for it. The tools
 	// refuse calls until it passes, and a message waits for it.
 	if c.tools != nil {
-		c.tools.proveFirst(c.sess, c.uamTools)
+		c.proveFirst()
 	}
 	c.control.Lock()
 	defer c.control.Unlock()
