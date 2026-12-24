@@ -204,6 +204,9 @@ func (s *webSession) stopStartLocked() {
 	}
 }
 
+// stopThread stops s alone, and reports whether there was work to stop. With
+// stopCreator, s or a Thread it started still starts or works: then s is
+// stopped though nothing of its own runs.
 func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool) (bool, error) {
 	m.mu.Lock()
 	early := s.onWay() || s.opening != nil
@@ -228,15 +231,8 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.stopSetupLocked(s)
 		state = s.state()
 	}
-	if w := s.budget.wrap; w != nil && by == stopOwner && !w.done {
-		// The owner's Stop ends the wrap-up: no prompt, uam's facts only.
-		w.stop, w.stopWhy = true, "you stopped the wrap-up"
-		if !busy(state) {
-			before := m.summaryLocked(s)
-			stopCreator = true
-			m.finishWrapLocked(s, "", w.stopWhy)
-			m.changedLocked(s, before)
-		}
+	if by == stopOwner && m.stopWrapLocked(s) {
+		stopCreator = true
 	}
 	foreground := conv != nil && state != StateStarting && (busy(state) || s.execution.state != nil && s.execution.state.Mode == "autopilot")
 	var agents, shells []string
@@ -244,18 +240,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	// also kills the shells the agent holds attached, whichever turn started
 	// them. What the abort leaves running is stopped by a Stop between turns.
 	if conv != nil && (by != stopOwner || !turnRunning(state)) {
-		for _, sa := range s.subagents.all {
-			if sa.Status == agentapi.SubagentRunning {
-				agents = append(agents, sa.ID)
-			}
-		}
-		if t := s.subagents.backgroundTasks; t != nil {
-			for _, task := range t.Tasks {
-				if task.Running() {
-					shells = append(shells, task.ID)
-				}
-			}
-		}
+		agents, shells = s.subagents.runningIDs()
 	}
 	// A prompt that waits for its compaction, or to start, is work to stop:
 	// the queue it waits in is paused below, and it keeps its words. So is a
@@ -307,6 +292,41 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		}
 	}
 	return true, errors.Join(failures...)
+}
+
+// stopWrapLocked is the owner's Stop of s's wrap-up: no prompt of it goes, and
+// the handoff has uam's facts only. It reports whether that ended the wrap-up
+// now, as no turn runs. The caller holds mu.
+func (m *Manager) stopWrapLocked(s *webSession) bool {
+	w := s.budget.wrap
+	if w == nil || w.done {
+		return false
+	}
+	w.stop, w.stopWhy = true, "you stopped the wrap-up"
+	if busy(s.state()) {
+		return false
+	}
+	before := m.summaryLocked(s)
+	m.finishWrapLocked(s, "", w.stopWhy)
+	m.changedLocked(s, before)
+	return true
+}
+
+// runningIDs are the subagents and the background shells that run.
+func (subagents *threadSubagents) runningIDs() (agents, shells []string) {
+	for _, sa := range subagents.all {
+		if sa.Status == agentapi.SubagentRunning {
+			agents = append(agents, sa.ID)
+		}
+	}
+	if t := subagents.backgroundTasks; t != nil {
+		for _, task := range t.Tasks {
+			if task.Running() {
+				shells = append(shells, task.ID)
+			}
+		}
+	}
+	return agents, shells
 }
 
 // holdStopLocked makes the stop just counted in s.stop.seq the owner's Stop

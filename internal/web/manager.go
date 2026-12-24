@@ -14,7 +14,7 @@
 //
 // An approval did not come to the page:
 //   - pre_tool_use.go: what is refused, or made to ask, before a request
-//   - items.go: upsertInteractionLocked takes the provider's request
+//   - interactions.go: upsertInteractionLocked takes the provider's request
 //   - mode.go: decideLocked, whether UAM answers it (ship.go for a Ship)
 //   - session.go: public and asks.pendingKinds, what the page gets
 package web

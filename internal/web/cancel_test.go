@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,5 +285,59 @@ func TestStopReplyPrecedesTheBackgroundSubagentEnd(t *testing.T) {
 	}
 	if d := detail(t, m, sum.ID); d.SubagentsRunning != 0 || d.State != StateCompleted {
 		t.Fatalf("detail = %s with %d subagents running", d.State, d.SubagentsRunning)
+	}
+}
+
+// The owner's Stop between the turns of a wrap-up ends it with uam's facts
+// alone, and no wrap-up prompt goes.
+func TestStopEndsAWrapUpBetweenItsTurns(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	s := budgetSession(t, m, sum.ID)
+	m.mu.Lock()
+	s.budget.wrap = &budgetWrap{why: "Stopped at its budget"}
+	m.mu.Unlock()
+	_, err := m.Cancel(sum.ID)
+	noErr(t, err)
+	waitUntil(t, "the handoff", func() bool { return detail(t, m, sum.ID).Handoff != nil })
+	if d := detail(t, m, sum.ID); d.Handoff.NoReply != "you stopped the wrap-up" || d.StopReason != stopOwner || conv.Cancels() != 0 || len(conv.Sends()) != 0 {
+		t.Fatalf("handoff %+v, stopped by %q, cancels %d, sends %v", d.Handoff, d.StopReason, conv.Cancels(), conv.Sends())
+	}
+}
+
+// A Stop that cannot end a subagent says so, and the Thread stays stopped.
+func TestStopTellsOfASubagentThatStillRuns(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
+	conv.SetCancelSubagentHook(func(context.Context, string) error { return errors.New("provider refused") })
+	if _, err := m.Cancel(sum.ID); err == nil || !strings.Contains(err.Error(), "provider refused") {
+		t.Fatalf("Stop = %v", err)
+	}
+	if !turnIsStopped(m, sum.ID, conv) {
+		t.Fatal("the failed cancel lifted the Stop")
+	}
+}
+
+// A Thread that was settled or deleted as its Stop waited has nothing to stop.
+func TestStopOfAThreadPutAwayDoesNothing(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*webSession){
+		"settled": func(s *webSession) { s.stage = StageSettled },
+		"deleted": func(s *webSession) { s.removed = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, prov, _ := newTestManager(t)
+			sum, conv := busySession(t, m, prov)
+			s := budgetSession(t, m, sum.ID)
+			m.mu.Lock()
+			change(s)
+			m.mu.Unlock()
+			if stopped, err := m.stopThread(s, stopOwner, "", true); stopped || err != nil || conv.Cancels() != 0 || m.stopMarkOf(s) != 0 {
+				t.Fatalf("stopped %t, %v, cancels %d", stopped, err, conv.Cancels())
+			}
+		})
 	}
 }

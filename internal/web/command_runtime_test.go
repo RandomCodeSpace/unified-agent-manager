@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -351,5 +352,182 @@ func TestCommandRuntimeCloseKeepsTheLastReportedExecutionMode(t *testing.T) {
 	current := detail(t, m, sum.ID)
 	if current.Execution == nil || current.Execution.Known || current.Execution.Mode != "autopilot" || current.Execution.Objective.Status != "paused" || current.Mode != "safe" {
 		t.Fatalf("close fabricated runtime or permission state: %+v", current.Execution)
+	}
+}
+
+// ran reports whether a command with this request ID left an outcome.
+func ran(m *Manager, id, reqID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, found := m.sessions[id].findRequest(reqID)
+	return found
+}
+
+// A command that uam refuses reaches no agent and keeps no outcome, so the
+// same request can come again.
+func TestCommandRefusedBeforeItRunsKeepsNoOutcome(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		req    CommandRequest
+		before func(*testing.T, *Manager, *agenttest.Provider, string)
+		status int
+		want   string
+	}{
+		"no arguments":        {req: CommandRequest{Name: "review"}, status: http.StatusBadRequest, want: "requires arguments"},
+		"turned off":          {req: CommandRequest{Name: "plan"}, status: http.StatusConflict, want: "Plan exit approval unavailable"},
+		"files for a setting": {req: CommandRequest{Name: "model", Files: []string{"a.txt"}}, status: http.StatusBadRequest, want: "does not accept attachments"},
+		"missing file":        {req: CommandRequest{Name: "autopilot", Files: []string{"missing.txt"}}, status: http.StatusBadRequest, want: "missing.txt"},
+		"unknown upload":      {req: CommandRequest{Name: "autopilot", Attachments: []string{"unknown"}}, status: http.StatusBadRequest, want: "not an upload"},
+		"no list": {req: CommandRequest{Name: "autopilot"}, status: http.StatusBadGateway, want: "could not list",
+			before: func(_ *testing.T, _ *Manager, prov *agenttest.Provider, _ string) {
+				prov.SetCommands(nil, errors.New("connection lost"))
+			}},
+		"does not open": {req: CommandRequest{Name: "autopilot"}, status: http.StatusBadGateway, want: "no agent",
+			before: func(t *testing.T, m *Manager, prov *agenttest.Provider, id string) {
+				_, err := m.Close(id)
+				noErr(t, err)
+				prov.SetOpenError(errors.New("no agent"))
+			}},
+		"stopping": {req: CommandRequest{Name: "autopilot"}, status: http.StatusServiceUnavailable, want: "shutting down",
+			before: func(_ *testing.T, m *Manager, _ *agenttest.Provider, _ string) {
+				m.mu.Lock()
+				m.closed = true
+				m.mu.Unlock()
+			}},
+		"settled": {req: CommandRequest{Name: "autopilot"}, status: http.StatusConflict, want: "settled",
+			before: func(_ *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				m.mu.Lock()
+				m.sessions[id].stage = StageSettled
+				m.mu.Unlock()
+			}},
+		"worktree set up": {req: CommandRequest{Name: "review", Arguments: "it"}, status: http.StatusConflict, want: errTurnRunning.Message,
+			before: func(t *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				setUp := func(run *worktreeSetup) {
+					m.mu.Lock()
+					defer m.mu.Unlock()
+					m.sessions[id].folder.setup = run
+				}
+				setUp(&worktreeSetup{cancel: func() {}})
+				t.Cleanup(func() { setUp(nil) })
+			}},
+		"upload gone": {req: CommandRequest{Name: "autopilot"}, status: http.StatusConflict, want: "no longer stored",
+			before: func(t *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				noErr(t, os.RemoveAll(m.taskUploadDir(id)))
+			}},
+		"deleted": {req: CommandRequest{Name: "autopilot"}, status: http.StatusNotFound, want: msgSessionNotFound,
+			before: func(_ *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				m.mu.Lock()
+				m.sessions[id].removed = true
+				m.mu.Unlock()
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _, sum, conv, wrapped := commandManager(t)
+			prov.SetCommands([]agentapi.Command{{Name: "autopilot"}, {Name: "review", InputRequired: true}, {Name: "model"}, {Name: "plan", DisabledReason: "Plan exit approval unavailable"}}, nil)
+			var calls atomic.Int32
+			wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
+				calls.Add(1)
+				return nil, nil
+			}
+			s := budgetSession(t, m, sum.ID)
+			if name == "upload gone" {
+				tc.req.Attachments = []string{mustUpload(t, m, sum.ID, "notes.txt", []byte("notes")).ID}
+			}
+			if tc.before != nil {
+				tc.before(t, m, prov, sum.ID)
+			}
+			tc.req.RequestID = mustUUID(t)
+			_, err := m.executeCommand(s, tc.req)
+			if statusOf(err) != tc.status || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v (%d), want %q (%d)", err, statusOf(err), tc.want, tc.status)
+			}
+			if calls.Load() != 0 || len(conv.Sends()) != 0 || ran(m, sum.ID, tc.req.RequestID) {
+				t.Fatalf("a refused command ran %d times, sent %v, outcome kept %t", calls.Load(), conv.Sends(), ran(m, sum.ID, tc.req.RequestID))
+			}
+		})
+	}
+}
+
+// The owner's Stop that came after a command, but before its conversation was
+// open again, is newer: the command does not run.
+func TestCommandOlderThanAStopDoesNotRunInAReopenedConversation(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, _, _ := commandManager(t)
+	_, err := m.Close(sum.ID)
+	noErr(t, err)
+	s := budgetSession(t, m, sum.ID)
+	mark := m.stopMarkOf(s)
+	m.mu.Lock()
+	s.stop.seq++
+	m.holdStopLocked(s)
+	m.mu.Unlock()
+	req := CommandRequest{RequestID: mustUUID(t), Name: "autopilot"}
+	s.op.Lock()
+	_, err = m.executeCommandLocked(s, req, mark)
+	s.op.Unlock()
+	if !errors.Is(err, errStoppedFirst) || len(prov.Last().CommandRuns()) != 0 || ran(m, sum.ID, req.RequestID) {
+		t.Fatalf("command = %v, runs %v", err, prov.Last().CommandRuns())
+	}
+}
+
+// A conversation that takes no commands gets the command as a prompt, once,
+// and the log tells it once.
+func TestCommandOfAPromptOnlyConversationIsSentOnce(t *testing.T) {
+	logs := catchLog(t)
+	m, _, _, sum, conv, _ := commandManager(t)
+	s := budgetSession(t, m, sum.ID)
+	m.mu.Lock()
+	s.conv = &struct{ agentapi.Conversation }{conv}
+	m.mu.Unlock()
+	req := CommandRequest{RequestID: mustUUID(t), Name: "review", Arguments: "the change"}
+	for range 2 {
+		if sub, err := m.Command(sum.ID, req); err != nil || sub.Status != SubmissionAccepted {
+			t.Fatalf("command = %+v, %v", sub, err)
+		}
+	}
+	if runs := conv.CommandRuns(); len(runs)+len(conv.Sends()) != 1 {
+		t.Fatalf("sent %v and ran %v, want one of them", conv.Sends(), runs)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	if _, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "review"}); !errors.Is(err, errTurnRunning) {
+		t.Fatalf("during a turn = %v", err)
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	m.mu.Lock()
+	s.budget.limit.Reached = true
+	m.mu.Unlock()
+	if _, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "review"}); !errors.Is(err, errBudgetReached) {
+		t.Fatalf("at the budget = %v", err)
+	}
+	written(t, m)
+	told := strings.Join(story(t, logs, sum.ID), "\n")
+	if strings.Count(told, "command ran") != 1 || strings.Count(told, "command refused") != 2 || strings.Count(told, "command came again") != 1 {
+		t.Fatalf("log:\n%s", told)
+	}
+}
+
+// A command whose result cannot be saved keeps the uncertain outcome that was
+// saved before it ran, so it is not run again.
+func TestCommandWhoseResultCannotBeSavedIsNotRunAgain(t *testing.T) {
+	t.Parallel()
+	m, _, st, sum, _, wrapped := commandManager(t)
+	var calls atomic.Int32
+	free := func() {}
+	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
+		if calls.Add(1) == 1 {
+			free = fillDisk(t, st)
+		}
+		return &agentapi.CommandResult{Kind: "completed"}, nil
+	}
+	req := CommandRequest{RequestID: mustUUID(t), Name: "autopilot"}
+	sub, err := m.Command(sum.ID, req)
+	wantNoSpace(t, "the result", err)
+	if statusOf(err) != http.StatusServiceUnavailable || sub.Status != SubmissionUncertain || sub.RequestID != req.RequestID {
+		t.Fatalf("command = %+v, %v", sub, err)
+	}
+	free()
+	if _, err := m.Command(sum.ID, req); err != nil || calls.Load() != 1 {
+		t.Fatalf("again = %v, ran %d times", err, calls.Load())
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -658,5 +659,131 @@ func TestRewindWaitsForAFlushAppendingTheTurnRecordsItPrunes(t *testing.T) {
 				t.Fatalf("after the rewind: timings %v, %d queued turn records", users, queued())
 			}
 		})
+	}
+}
+
+func TestRewindRefusesABadRequest(t *testing.T) {
+	t.Parallel()
+	m, _, _, sum, rc := rewindManager(t)
+	good := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversation, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
+	for name, change := range map[string]func(*RewindRequest){
+		"request ID": func(r *RewindRequest) { r.RequestID = "again" },
+		"message":    func(r *RewindRequest) { r.UserItemID = "bad\nid" },
+		"mode":       func(r *RewindRequest) { r.Mode = "files" },
+	} {
+		req := good
+		change(&req)
+		if _, err := m.Rewind(sum.ID, req); statusOf(err) != http.StatusBadRequest || rc.rewinds() != 0 {
+			t.Errorf("%s = %v, rewinds %d", name, err, rc.rewinds())
+		}
+	}
+}
+
+// earlierRewind gives the Thread the receipt of a rewind that ended before.
+func earlierRewind(t *testing.T, m *Manager, id string) *store.WebRewind {
+	t.Helper()
+	r := &store.WebRewind{RequestID: mustUUID(t), UserItemID: "u-old", Mode: agentapi.RewindConversation, State: rewindDone}
+	m.mu.Lock()
+	m.sessions[id].rewind = r
+	m.dirty[id] = struct{}{}
+	m.mu.Unlock()
+	noErr(t, m.flush())
+	return r
+}
+
+// currentRewind is the receipt the Thread has now.
+func currentRewind(m *Manager, id string) *store.WebRewind {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id].rewind
+}
+
+// The receipt is saved before the agent is asked: a rewind whose receipt
+// cannot be saved is not asked for, and the receipt before it stays.
+func TestRewindThatCannotBeSavedChangesNothing(t *testing.T) {
+	t.Parallel()
+	m, _, st, sum, rc := rewindManager(t)
+	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
+		return agentapi.RewindResult{Outcome: "success", RestoredFiles: []string{}, SkippedFiles: []agentapi.RewindSkip{}}, nil
+	}
+	earlier := earlierRewind(t, m, sum.ID)
+	req := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversationAndFiles, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
+	free := fillDisk(t, st)
+	_, err := m.Rewind(sum.ID, req)
+	wantNoSpace(t, "a rewind", err)
+	if statusOf(err) != http.StatusServiceUnavailable || rc.rewinds() != 0 || currentRewind(m, sum.ID) != earlier || len(timingUsers(m, sum.ID)) != 3 {
+		t.Fatalf("rewind = %v, rewinds %d, receipt %+v", err, rc.rewinds(), currentRewind(m, sum.ID))
+	}
+	free()
+	if got, err := m.Rewind(sum.ID, req); err != nil || got.State != rewindApplied || rc.rewinds() != 1 {
+		t.Fatalf("with space again = %+v, %v, rewinds %d", got, err, rc.rewinds())
+	}
+}
+
+// A conversation that is replaced while the receipt is saved is not the one
+// that was previewed: it is not rewound.
+func TestRewindOfAConversationReplacedDuringTheSaveChangesNothing(t *testing.T) {
+	t.Parallel()
+	m, _, _, sum, rc := rewindManager(t)
+	earlier := earlierRewind(t, m, sum.ID)
+	req := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversationAndFiles, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
+	m.persistMu.Lock()
+	result := make(chan error, 1)
+	go func() {
+		_, err := m.Rewind(sum.ID, req)
+		result <- err
+	}()
+	waitUntil(t, "the receipt", func() bool { r := currentRewind(m, sum.ID); return r != nil && r.State == rewindPending })
+	m.mu.Lock()
+	m.sessions[sum.ID].gen++
+	m.mu.Unlock()
+	m.persistMu.Unlock()
+	if err := <-result; !errors.Is(err, errRewindStale) || rc.rewinds() != 0 || currentRewind(m, sum.ID) != earlier {
+		t.Fatalf("rewind = %v, rewinds %d, receipt %+v", err, rc.rewinds(), currentRewind(m, sum.ID))
+	}
+}
+
+// A provider that turns out to have no rewind is no longer offered one, and
+// the write gate of the folder is open again.
+func TestRewindUnsupportedIsNoLongerOffered(t *testing.T) {
+	t.Parallel()
+	m, _, _, sum, rc := rewindManager(t)
+	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
+		return agentapi.RewindResult{}, agentapi.ErrUnsupported
+	}
+	earlier := earlierRewind(t, m, sum.ID)
+	req := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversationAndFiles, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
+	if _, err := m.Rewind(sum.ID, req); statusOf(err) != http.StatusConflict || rc.rewinds() != 1 {
+		t.Fatalf("rewind = %v, rewinds %d", err, rc.rewinds())
+	}
+	m.mu.Lock()
+	offered, writes := m.infos["fake"].Capabilities.Rewind, len(m.gitWrites)
+	m.mu.Unlock()
+	if offered || writes != 0 || currentRewind(m, sum.ID) != earlier {
+		t.Fatalf("offered %t, write gates %d, receipt %+v", offered, writes, currentRewind(m, sum.ID))
+	}
+	if _, err := m.PreviewRewind(sum.ID, "u-second"); statusOf(err) != http.StatusConflict {
+		t.Fatalf("preview = %v", err)
+	}
+}
+
+// The check under the write gate sees a Thread that came to the folder after
+// the preview, and restores no files under it.
+func TestRewindUnderTheGateRefusesAFolderThatIsNowShared(t *testing.T) {
+	t.Parallel()
+	m, _, _, sum, _ := rewindManager(t)
+	s := budgetSession(t, m, sum.ID)
+	r, err := m.readRewind(s, "u-second")
+	noErr(t, err)
+	noErr(t, m.refuseSharedRewind(s, r))
+	_, err = m.Create(CreateRequest{ProjectID: sum.ProjectID, Provider: "fake", Name: "Newcomer"})
+	noErr(t, err)
+	var refusal *Error
+	if err := m.refuseSharedRewind(s, r); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "Newcomer") {
+		t.Fatalf("shared folder = %v", err)
+	}
+	r.top = ""
+	if err := m.refuseSharedRewind(s, r); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "could not verify") {
+		t.Fatalf("folder that cannot be checked = %v", err)
 	}
 }

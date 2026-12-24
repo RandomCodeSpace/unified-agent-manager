@@ -24,7 +24,9 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 	return m.executeCommandLocked(s, req, stopMark)
 }
 
-// executeCommandLocked is executeCommand for a caller that holds s.op.
+// executeCommandLocked is executeCommand for a caller that holds s.op. It
+// refuses what may not run, saves an uncertain outcome, runs the command once
+// and saves what came of it.
 func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMark uint64) (sub Submission, err error) {
 	back := m.awaitConfirmed(s)
 	m.mu.Lock()
@@ -39,23 +41,7 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 			m.logCommand(s.id, req.RequestID, sub, err)
 		}
 	}()
-	err = s.readOnlyLocked()
-	if err == nil && (back || s.uncheckedLocked()) {
-		err = errMessageWaits
-	}
-	if err == nil {
-		err = s.rewindHoldLocked()
-	}
-	if s.removed {
-		err = newError(http.StatusNotFound, msgSessionNotFound)
-	}
-	if m.closed {
-		err = errShuttingDown
-	}
-	if err == nil {
-		err = m.refuseHeldLocked()
-	}
-	if err != nil {
+	if err = m.refuseCommandLocked(s, back); err != nil {
 		m.mu.Unlock()
 		return Submission{}, err
 	}
@@ -64,74 +50,25 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	if sub, found, err := m.checkedPrompt(s, req.RequestID); found || err != nil {
 		return sub, err
 	}
-	m.mu.Lock()
-	reopens := s.conv == nil
-	m.mu.Unlock()
-	if err = m.openLocked(s, true); err != nil {
-		return Submission{}, err
-	}
-	m.mu.Lock()
-	conv, state, workdir := s.conv, s.state(), s.workdir
-	stopped := reopens && s.stop.ownerSeq > stopMark
-	m.mu.Unlock()
-	if stopped {
-		return Submission{}, errStoppedFirst
-	}
-	if conv == nil {
-		return Submission{}, newError(http.StatusConflict, msgConversationNotOpen)
-	}
-	executor, ok := conv.(agentapi.CommandExecutor)
-	if !ok { // Providers retaining the old prompt-only contract.
-		if busy(state) {
-			return Submission{}, errTurnRunning
-		}
-		if err := m.commandBudget(s, nil); err != nil {
-			return Submission{}, err
-		}
-		sub, err = m.send(s, turnInput{text: req.Arguments, command: req.Name, files: req.Files, attachments: req.Attachments, stopMark: stopMark}, req.RequestID)
-		logged = err == nil
-		return sub, err
-	}
-	commands, err := m.listCommands(conv)
+	target, err := m.openForCommand(s, stopMark)
 	if err != nil {
 		return Submission{}, err
 	}
-	var offered *agentapi.Command
-	for i := range commands {
-		c := &commands[i]
-		if c.Name == req.Name || slices.Contains(c.Aliases, req.Name) {
-			offered = c
-			break
-		}
+	executor, ok := target.conv.(agentapi.CommandExecutor)
+	if !ok { // Providers retaining the old prompt-only contract.
+		sub, err = m.sendCommandAsPrompt(s, req, target.state, stopMark)
+		logged = err == nil
+		return sub, err
 	}
-	if offered == nil {
-		return Submission{}, newError(http.StatusNotFound, "/%s is not one of this thread's commands", req.Name)
-	}
-	if offered.DisabledReason != "" {
-		return Submission{}, newError(http.StatusConflict, "%s", offered.DisabledReason)
-	}
-	noAutopilot := !req.routine && !m.autopilotOn()
-	if noAutopilot && offered.Name == agentapi.AutopilotCommand && agentapi.EntersAutopilot(req.Arguments) {
-		return Submission{}, errAutopilotOff
-	}
-	if err := m.commandBudget(s, offered); err != nil {
+	offered, err := m.offeredCommand(target.conv, req.Name)
+	if err != nil {
 		return Submission{}, err
 	}
-	if busy(state) && !offered.AllowDuringTurn {
-		return Submission{}, errTurnRunning
-	}
-	if offered.InputRequired && strings.TrimSpace(req.Arguments) == "" {
-		return Submission{}, newError(http.StatusBadRequest, "this command requires arguments")
-	}
-	if err := m.setupBeforeCommand(s, offered); err != nil {
+	if err = m.admitCommand(s, offered, req, target.state); err != nil {
 		return Submission{}, err
 	}
 	req.Name = offered.Name
-	local := isTaskCommand(req.Name)
-	if local && (len(req.Files) > 0 || len(req.Attachments) > 0) {
-		return Submission{}, newError(http.StatusBadRequest, "this command does not accept attachments")
-	}
-	files, err := checkFiles(workdir, req.Files)
+	files, err := checkFiles(target.workdir, req.Files)
 	if err != nil {
 		return Submission{}, err
 	}
@@ -147,82 +84,22 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		return Submission{}, err
 	}
 	// Reserve before either native invocation or local settings mutation.
-	reserved := Submission{RequestID: req.RequestID, Status: SubmissionUncertain, Error: "command outcome has not been confirmed; it will not be repeated", Time: m.now()}
-	m.mu.Lock()
-	last := s.sends.last
-	m.mu.Unlock()
-	if err = m.saveCommandSubmission(s, reserved, false); err != nil {
-		// Nothing ran: a retry with the same request ID may run it.
-		m.mu.Lock()
-		before := m.summaryLocked(s)
-		s.sends.ledgerLocked(req.RequestID, nil)
-		s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == req.RequestID })
-		s.sends.last = last
-		m.persistLocked(s)
-		m.changedLocked(s, before)
-		m.mu.Unlock()
-		return Submission{}, newError(http.StatusServiceUnavailable, "could not reserve the command request: %s", shortError(err))
+	reserved, err := m.reserveCommand(s, req.RequestID)
+	if err != nil {
+		return Submission{}, err
 	}
 	var result *agentapi.CommandResult
-	if local {
+	if isTaskCommand(req.Name) {
 		result, err = m.taskCommand(s, req.Name, strings.TrimSpace(req.Arguments))
 	} else {
-		var lift stopLift
-		lifted := false
-		// The owner's command that starts a turn lifts the owner's Stop, as
-		// a message does, unless a newer Stop overtook it: then it starts
-		// none.
-		startTurn := func() error {
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			if s.stop.ownerSeq > stopMark {
-				return errStoppedFirst
-			}
-			if !lifted {
-				lift, lifted = m.releaseStopLocked(s), true
-			}
-			return nil
-		}
-		if offered.Name == agentapi.AutopilotCommand && strings.TrimSpace(req.Arguments) != "" && agentapi.EntersAutopilot(req.Arguments) {
-			// In autopilot the provider starts turns by itself, with no
-			// prompt of the command's to tell by. Bare /autopilot shows a
-			// menu.
-			err = startTurn()
-		}
-		if err == nil {
-			ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-			// Read again, so a setting turned off since the check above counts.
-			noAutopilot = !req.routine && !m.autopilotOn()
-			// Any other command starts a turn only with the prompt it
-			// resolves to: one that reads, shows a menu or changes a setting
-			// leaves the owner's Stop standing, whatever it is called.
-			result, err = executor.ExecuteCommand(ctx, req.Name, agentapi.Prompt{Text: req.Arguments, Files: files, Attachments: blobs, NoAutopilot: noAutopilot, BeforeTurn: startTurn})
-			cancel()
-		}
-		if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-			// The command was refused, so the owner's Stop still stands.
-			m.mu.Lock()
-			m.restoreStopLocked(s, lift)
-			m.mu.Unlock()
-		}
+		result, err = m.runProviderCommand(s, providerCommand{executor: executor, name: req.Name, routine: req.routine, stopMark: stopMark,
+			prompt: agentapi.Prompt{Text: req.Arguments, Files: files, Attachments: blobs}})
 	}
 	if err == nil && req.Name == "compact" {
 		m.count("manual_compactions")
 	}
-	if result != nil {
-		// The reply carries the same cleaned result as the saved and broadcast one.
-		result = cleanCommandResult(*result)
-	}
-	sub = Submission{RequestID: req.RequestID, Status: SubmissionAccepted, Time: m.now(), CommandResult: result}
-	if err != nil {
-		sub.Status, sub.Error = SubmissionRejected, shortError(err)
-		if errors.Is(err, agentapi.ErrSubmissionUncertain) {
-			sub.Status = SubmissionUncertain
-		}
-	} else if result == nil {
-		m.markUsed(s, uploads)
-	}
-	if errors.Is(err, agentapi.ErrSubmissionUncertain) {
+	sub = m.commandOutcome(req.RequestID, result, err)
+	if sub.Status == SubmissionUncertain || sub.Status == SubmissionAccepted && result == nil {
 		m.markUsed(s, uploads)
 	}
 	if saveErr := m.saveCommandSubmission(s, sub, true); saveErr != nil {
@@ -231,6 +108,202 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		return reserved, newError(http.StatusServiceUnavailable, "command ran but its result could not be saved: %s", shortError(saveErr))
 	}
 	return sub, nil
+}
+
+// refuseCommandLocked says why s takes no command now, nil when it takes one.
+// back is set when an earlier message went back to the queue: it goes first.
+func (m *Manager) refuseCommandLocked(s *webSession, back bool) error {
+	if m.closed {
+		return errShuttingDown
+	}
+	if s.removed {
+		return newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	if err := s.readOnlyLocked(); err != nil {
+		return err
+	}
+	if back || s.uncheckedLocked() {
+		return errMessageWaits
+	}
+	if err := s.rewindHoldLocked(); err != nil {
+		return err
+	}
+	return m.refuseHeldLocked()
+}
+
+// commandTarget is the open conversation a command goes to, with the Thread's
+// state and folder as it was found.
+type commandTarget struct {
+	conv           agentapi.Conversation
+	state, workdir string
+}
+
+// openForCommand opens s's conversation for a command. The owner's Stop that
+// came after the command, while the conversation was closed, keeps it from
+// running. The caller holds s.op.
+func (m *Manager) openForCommand(s *webSession, stopMark uint64) (commandTarget, error) {
+	m.mu.Lock()
+	reopens := s.conv == nil
+	m.mu.Unlock()
+	if err := m.openLocked(s, true); err != nil {
+		return commandTarget{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if reopens && s.stop.ownerSeq > stopMark {
+		return commandTarget{}, errStoppedFirst
+	}
+	if s.conv == nil {
+		return commandTarget{}, newError(http.StatusConflict, msgConversationNotOpen)
+	}
+	return commandTarget{conv: s.conv, state: s.state(), workdir: s.workdir}, nil
+}
+
+// sendCommandAsPrompt sends a command to a provider that runs none: its
+// commands are prompts. state is the Thread's. The caller holds s.op.
+func (m *Manager) sendCommandAsPrompt(s *webSession, req CommandRequest, state string, stopMark uint64) (Submission, error) {
+	if busy(state) {
+		return Submission{}, errTurnRunning
+	}
+	if err := m.commandBudget(s, nil); err != nil {
+		return Submission{}, err
+	}
+	return m.send(s, turnInput{text: req.Arguments, command: req.Name, files: req.Files, attachments: req.Attachments, stopMark: stopMark}, req.RequestID)
+}
+
+// offeredCommand is the command that conv lists under name or one of its
+// aliases.
+func (m *Manager) offeredCommand(conv agentapi.Conversation, name string) (*agentapi.Command, error) {
+	commands, err := m.listCommands(conv)
+	if err != nil {
+		return nil, err
+	}
+	for i := range commands {
+		if c := &commands[i]; c.Name == name || slices.Contains(c.Aliases, name) {
+			if c.DisabledReason != "" {
+				return nil, newError(http.StatusConflict, "%s", c.DisabledReason)
+			}
+			return c, nil
+		}
+	}
+	return nil, newError(http.StatusNotFound, "/%s is not one of this thread's commands", name)
+}
+
+// admitCommand refuses offered while the settings, the budget, the turn, the
+// arguments or the worktree's setup, which it starts when due, keep it from
+// running. state is the Thread's.
+func (m *Manager) admitCommand(s *webSession, offered *agentapi.Command, req CommandRequest, state string) error {
+	noAutopilot := !req.routine && !m.autopilotOn()
+	if noAutopilot && offered.Name == agentapi.AutopilotCommand && agentapi.EntersAutopilot(req.Arguments) {
+		return errAutopilotOff
+	}
+	if err := m.commandBudget(s, offered); err != nil {
+		return err
+	}
+	if busy(state) && !offered.AllowDuringTurn {
+		return errTurnRunning
+	}
+	if offered.InputRequired && strings.TrimSpace(req.Arguments) == "" {
+		return newError(http.StatusBadRequest, "this command requires arguments")
+	}
+	if err := m.setupBeforeCommand(s, offered); err != nil {
+		return err
+	}
+	if isTaskCommand(offered.Name) && (len(req.Files) > 0 || len(req.Attachments) > 0) {
+		return newError(http.StatusBadRequest, "this command does not accept attachments")
+	}
+	return nil
+}
+
+// reserveCommand saves, before the command runs, that its outcome is not
+// known: a request that comes again then runs nothing. When that cannot be
+// saved, nothing ran, and the same request may come again.
+func (m *Manager) reserveCommand(s *webSession, reqID string) (Submission, error) {
+	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "command outcome has not been confirmed; it will not be repeated", Time: m.now()}
+	m.mu.Lock()
+	last := s.sends.last
+	m.mu.Unlock()
+	err := m.saveCommandSubmission(s, reserved, false)
+	if err == nil {
+		return reserved, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before := m.summaryLocked(s)
+	s.sends.ledgerLocked(reqID, nil)
+	s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == reqID })
+	s.sends.last = last
+	m.persistLocked(s)
+	m.changedLocked(s, before)
+	return Submission{}, newError(http.StatusServiceUnavailable, "could not reserve the command request: %s", shortError(err))
+}
+
+// providerCommand is one run of a command by the provider.
+type providerCommand struct {
+	executor agentapi.CommandExecutor
+	name     string
+	prompt   agentapi.Prompt // the arguments, files and uploads
+	routine  bool            // CommandRequest.routine
+	stopMark uint64          // the Thread's stops as the command was given
+}
+
+// runProviderCommand has the provider run a command. The owner's command that
+// starts a turn lifts the owner's Stop, as a message does, unless a newer Stop
+// overtook it: then it starts none.
+func (m *Manager) runProviderCommand(s *webSession, c providerCommand) (*agentapi.CommandResult, error) {
+	var lift stopLift
+	lifted := false
+	startTurn := func() error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if s.stop.ownerSeq > c.stopMark {
+			return errStoppedFirst
+		}
+		if !lifted {
+			lift, lifted = m.releaseStopLocked(s), true
+		}
+		return nil
+	}
+	if c.name == agentapi.AutopilotCommand && strings.TrimSpace(c.prompt.Text) != "" && agentapi.EntersAutopilot(c.prompt.Text) {
+		// In autopilot the provider starts turns by itself, with no prompt of
+		// the command's to tell by. Bare /autopilot shows a menu.
+		if err := startTurn(); err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
+	// Read again, so a setting turned off since admitCommand counts.
+	c.prompt.NoAutopilot = !c.routine && !m.autopilotOn()
+	// Any other command starts a turn only with the prompt it resolves to: one
+	// that reads, shows a menu or changes a setting leaves the owner's Stop
+	// standing, whatever it is called.
+	c.prompt.BeforeTurn = startTurn
+	result, err := c.executor.ExecuteCommand(ctx, c.name, c.prompt)
+	cancel()
+	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		// The command was refused, so the owner's Stop still stands.
+		m.mu.Lock()
+		m.restoreStopLocked(s, lift)
+		m.mu.Unlock()
+	}
+	return result, err
+}
+
+// commandOutcome is what came of a command that ran: accepted, refused by the
+// provider, or not known.
+func (m *Manager) commandOutcome(reqID string, result *agentapi.CommandResult, err error) Submission {
+	if result != nil {
+		// The reply carries the same cleaned result as the saved and broadcast one.
+		result = cleanCommandResult(*result)
+	}
+	sub := Submission{RequestID: reqID, Status: SubmissionAccepted, Time: m.now(), CommandResult: result}
+	switch {
+	case errors.Is(err, agentapi.ErrSubmissionUncertain):
+		sub.Status, sub.Error = SubmissionUncertain, shortError(err)
+	case err != nil:
+		sub.Status, sub.Error = SubmissionRejected, shortError(err)
+	}
+	return sub
 }
 
 // modelCommands are the built-in commands that start a prompt turn or

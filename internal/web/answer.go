@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -250,6 +251,164 @@ func interactionOpen(ix *interaction) error {
 	default:
 		return newError(http.StatusConflict, "the interaction was already resolved")
 	}
+}
+
+// validateAnswer checks an answer against what the provider offered, so an
+// invalid answer never reaches the provider.
+func validateAnswer(ix agentapi.Interaction, a agentapi.Answer) error {
+	if len(a.Attachments) > 0 && (ix.Kind != agentapi.InteractionQuestion || len(ix.Questions) != 1 || ix.Questions[0].Images == nil || a.Reject || a.Cancel) {
+		return newError(http.StatusBadRequest, "this request does not take images")
+	}
+	switch ix.Kind {
+	case agentapi.InteractionPermission:
+		if a.Reject || a.Cancel || len(a.Answers) > 0 || a.Plan != nil {
+			return newError(http.StatusBadRequest, "a permission request takes a decision only")
+		}
+		for _, opt := range ix.Options {
+			if opt.ID == a.Decision {
+				return nil
+			}
+		}
+		return newError(http.StatusBadRequest, "decision must be one of the offered options")
+	case agentapi.InteractionQuestion:
+		if a.Plan != nil || a.Decision != "" && !slices.ContainsFunc(ix.Options, func(o agentapi.Option) bool { return o.ID == a.Decision }) {
+			return newError(http.StatusBadRequest, "a question takes answers, and a form's action must be one of its actions")
+		}
+		if (a.Cancel || a.Reject) && a.Decision != "" {
+			return newError(http.StatusBadRequest, "a decline or cancel takes no action")
+		}
+		if a.Cancel {
+			if ix.Elicitation == nil {
+				return newError(http.StatusBadRequest, "only a form or a link can be cancelled")
+			}
+			if a.Reject || len(a.Answers) > 0 {
+				return newError(http.StatusBadRequest, "a cancel takes no answers")
+			}
+			return nil
+		}
+		if a.Reject {
+			if len(a.Answers) > 0 {
+				return newError(http.StatusBadRequest, "a rejected question takes no answers")
+			}
+			return nil
+		}
+		if len(ix.Options) > 0 && a.Decision == "" {
+			return newError(http.StatusBadRequest, "an answer to a form names one of its actions")
+		}
+		if len(a.Answers) != len(ix.Questions) {
+			return newError(http.StatusBadRequest, "answers must have one entry per question (%d)", len(ix.Questions))
+		}
+		if ix.Secret != nil {
+			return validateSecretAnswer(ix.Secret, a.Answers)
+		}
+		for i, q := range ix.Questions {
+			if len(a.Attachments) > 0 && len(a.Answers[i]) == 0 {
+				continue // images alone answer it
+			}
+			if q.Field != nil {
+				// Required fields bind the form's first action; another (the agent's own Cancel) may leave them empty.
+				if len(a.Answers[i]) == 0 && !primaryAction(ix, a.Decision) {
+					continue
+				}
+				if err := validateFieldAnswer(i, q, a.Answers[i]); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := validateQuestionAnswer(i, q, a.Answers[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	case agentapi.InteractionPlanReview:
+		if a.Plan == nil || ix.Plan == nil || a.Decision != "" || len(a.Answers) > 0 || a.Reject || a.Cancel || a.Auto {
+			return newError(http.StatusBadRequest, "a plan review takes an explicit plan answer only")
+		}
+		plan := a.Plan
+		if plan.Action != "" && plan.Feedback != "" || plan.Action == "" && strings.TrimSpace(plan.Feedback) == "" || len(plan.Feedback) > agentapi.MaxPlanFeedbackBytes {
+			return newError(http.StatusBadRequest, "a plan review takes one action or bounded feedback")
+		}
+		if plan.Action != "" && (!slices.Contains(ix.Plan.Actions, plan.Action) || ix.Plan.Truncated) {
+			return newError(http.StatusBadRequest, "plan action must be offered and the reviewed snapshot complete")
+		}
+		return nil
+	default:
+		return newError(http.StatusBadRequest, "unknown interaction kind")
+	}
+}
+
+func validateQuestionAnswer(i int, q agentapi.Question, values []string) error {
+	if len(values) == 0 {
+		return newError(http.StatusBadRequest, "question %d needs an answer", i+1)
+	}
+	if !q.Multiple && len(values) > 1 {
+		return newError(http.StatusBadRequest, "question %d accepts one answer", i+1)
+	}
+	for _, v := range values {
+		if strings.TrimSpace(v) == "" {
+			return newError(http.StatusBadRequest, "question %d has an empty answer", i+1)
+		}
+		if len(v) > maxAnswerBytes {
+			return newError(http.StatusBadRequest, "question %d answer is too long", i+1)
+		}
+		if !q.Custom && !slices.Contains(q.Choices, v) {
+			return newError(http.StatusBadRequest, "question %d only accepts the listed choices", i+1)
+		}
+	}
+	return nil
+}
+
+// primaryAction reports whether decision is the form's first action, the one its required fields are for.
+func primaryAction(ix agentapi.Interaction, decision string) bool {
+	return len(ix.Options) == 0 || decision == ix.Options[0].ID
+}
+
+// validateFieldAnswer checks a form field's answer against the field's type
+// and bounds; an optional field may be left empty.
+func validateFieldAnswer(i int, q agentapi.Question, values []string) error {
+	for _, v := range values {
+		if len(v) > maxAnswerBytes {
+			return newError(http.StatusBadRequest, "question %d answer is too long", i+1)
+		}
+	}
+	if _, _, err := q.FieldValue(values); err != nil {
+		return newError(http.StatusBadRequest, "question %d %v", i+1, err)
+	}
+	return nil
+}
+
+func resolution(ix agentapi.Interaction, a agentapi.Answer) (agentapi.InteractionState, string) {
+	if ix.Kind == agentapi.InteractionPlanReview && a.Plan != nil {
+		if a.Plan.Action != "" {
+			return agentapi.InteractionAnswered, string(a.Plan.Action)
+		}
+		return agentapi.InteractionAnswered, "feedback sent"
+	}
+	if ix.Kind == agentapi.InteractionPermission {
+		for _, opt := range ix.Options {
+			if opt.ID == a.Decision {
+				if opt.Reject {
+					return agentapi.InteractionRejected, opt.Label
+				}
+				return agentapi.InteractionAnswered, opt.Label
+			}
+		}
+	}
+	if a.Cancel {
+		return agentapi.InteractionRejected, "cancelled"
+	}
+	if a.Reject {
+		return agentapi.InteractionRejected, "declined"
+	}
+	if ix.Elicitation != nil && ix.Elicitation.Mode == agentapi.ElicitationURL {
+		return agentapi.InteractionAnswered, "accepted"
+	}
+	for _, opt := range ix.Options {
+		if opt.ID == a.Decision {
+			return agentapi.InteractionAnswered, opt.Label
+		}
+	}
+	return agentapi.InteractionAnswered, "answered"
 }
 
 func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
