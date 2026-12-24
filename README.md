@@ -114,7 +114,7 @@ git worktree, so Threads do not disturb each other. See
 - **[Issues](docs/guide/git-and-gitlab.md#threads-from-open-issues)** of the
   repository can each start a Thread.
 - **[Charts](docs/guide/agents-and-automation.md#charts) and diagrams** are drawn
-  in the reply. A pinned chart stays with the Project.
+  in the reply.
 - **[Your own setup](docs/guide/copilot.md)**: custom models (also with Ollama),
   agents, skills, hooks and MCP servers.
 - **[Since you left](docs/guide/threads.md#since-you-left)** sums up what

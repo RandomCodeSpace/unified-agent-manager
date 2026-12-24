@@ -1,6 +1,5 @@
 import {
   AppWindow,
-  ChartLine,
   ChevronRight,
   CheckCheck,
   CircleDot,
@@ -70,8 +69,6 @@ export interface HeaderProps {
   onOpenChanges: () => void;
   /** Reads Changes again: after Set up git here, so the panel does not wait for its next poll. Stable across renders. */
   onRefreshChanges: () => void;
-  chartsOpen: boolean;
-  onToggleCharts: () => void;
   artifactsOpen: boolean;
   onToggleArtifacts: () => void;
   terminal: boolean;
@@ -79,7 +76,7 @@ export interface HeaderProps {
   onTerminal: (projectId: string) => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
   evidence?: boolean;
-  /** Pinned charts, published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
+  /** Published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
   linksShown: boolean;
   /** The work column's button, while the column can sit beside the conversation: whether it shows, how many panels wait behind it, and the toggle. */
   column?: { shown: boolean; waiting: number; onToggle: () => void } | null;
@@ -257,7 +254,7 @@ function HeaderState({
 /**
  * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
  * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
- * column is closed; pinned charts and published pages are in the menu only where nothing else on the screen opens them,
+ * column is closed; published pages are in the menu only where nothing else on the screen opens them,
  * and on a phone, where the count line that does is away at times. A phone folds Terminal into the menu. The branch is
  * on the composer's control row (PlaceFoot).
  */
@@ -272,8 +269,6 @@ export const TaskHeader = memo(
     failureCause,
     onOpenChanges,
     onRefreshChanges,
-    chartsOpen,
-    onToggleCharts,
     artifactsOpen,
     onToggleArtifacts,
     terminal,
@@ -309,16 +304,6 @@ export const TaskHeader = memo(
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     work.push(...shipActions(session, actions));
     const elsewhere = linksShown && !phone;
-    const pinned = project?.charts ?? 0;
-    if (pinned > 0 && !elsewhere)
-      work.push({
-        key: 'charts',
-        label: chartsOpen ? 'Close pinned charts' : 'Pinned charts',
-        hint: chartsOpen ? undefined : String(pinned),
-        icon: <ChartLine />,
-        takesFocus: !chartsOpen,
-        onSelect: onToggleCharts,
-      });
     const published = session.artifacts ?? 0;
     if (published > 0 && !elsewhere)
       work.push({

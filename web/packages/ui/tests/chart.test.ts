@@ -5,7 +5,6 @@ import {
   chartHeight,
   chartOption,
   chartTheme,
-  headline,
   isChartCall,
   niceCeil,
   seriesColorIndexes,
@@ -148,7 +147,7 @@ test('a completed uam_chart call stands in the answer as a chart card; a refused
     assert.equal(callProduct({ ...call, tool: { ...call.tool, status } }), null);
 });
 
-test('ECharts draws data directly, with zero-based axes, mixed series, and axes-free sparklines', () => {
+test('ECharts draws data directly, with zero-based axes and mixed series', () => {
   const option = chartOption(chart, { width: 800, height: 300 });
   assert.deepEqual(option.xAxis.data, chart.labels);
   assert.equal(option.xAxis.name, 'Day');
@@ -164,11 +163,6 @@ test('ECharts draws data directly, with zero-based axes, mixed series, and axes-
     option.dataZoom.map((z) => z.type),
     ['inside'],
   );
-  const spark = chartOption(chart, { width: 300, height: 64, spark: true });
-  assert.equal(spark.xAxis.show, false);
-  assert.equal(spark.yAxis.show, false);
-  assert.equal(spark.tooltip.show, false);
-  assert.deepEqual(spark.dataZoom, []);
   const bars = chartOption(
     { ...chart, kind: 'bar', series: [...chart.series, { name: 'files', values: [1, 2, -1] }] },
     { width: 800, height: 300 },
@@ -403,7 +397,7 @@ test('a category y axis labels every category on a card tall enough for them', (
   const tall = chartOption(saved, { width: 840, height });
   assert.equal(tall.yAxis.axisLabel.interval, 0);
   assert.equal(tall.yAxis.axisLabel.overflow, 'truncate');
-  // A pinned preview stays short and lets ECharts thin the labels.
+  // A chart that stays short lets ECharts thin the labels.
   assert.equal(chartOption(saved, { width: 560, height: 180 }).yAxis.axisLabel.interval, undefined);
   const drawing = init(null, undefined, { renderer: 'svg', ssr: true, width: 840, height });
   try {
@@ -564,14 +558,11 @@ test('eight or fewer categories keep every label on a phone, wrapped to their ba
   assert.equal(option.xAxis.axisLabel.width, 65);
 });
 
-test("CSV quotes what needs it; the headline is a line's latest value or a bar's total", () => {
+test('CSV quotes what needs it; the axis ends at a round number', () => {
   assert.equal(
     chartCsv({ x: 'day', labels: ['a,b', 'c'], series: [{ name: 'n "1"', values: [1, 2.5] }] }),
     'day,"n ""1"""\n"a,b",1\nc,2.5\n',
   );
-  assert.deepEqual(headline(chart), { value: '2', note: 'commits at 09-03' });
-  assert.deepEqual(headline({ ...chart, kind: 'bar' }), { value: '12', note: 'total commits, 3 bars' });
-  assert.equal(headline({ ...chart, labels: [], series: [{ name: 'x', values: [] }] }), undefined);
   assert.equal(niceCeil(7), 8);
   assert.equal(niceCeil(41280), 50000);
   assert.equal(niceCeil(0), 0);

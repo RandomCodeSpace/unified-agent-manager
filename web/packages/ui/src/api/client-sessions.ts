@@ -53,7 +53,6 @@ import type {
   McpSignIn,
   McpTaskStatus,
   McpTool,
-  PinnedChart,
   Reference,
   Scope,
   IssueRef,
@@ -513,8 +512,6 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       call<Submission>('POST', `/api/sessions/${enc(id)}/surface/action`, body).catch((err: unknown): undefined => {
         if (!(err instanceof SyntaxError)) throw err;
       }),
-    pinChart: (id: string, callId: string) =>
-      call<PinnedChart>('POST', `/api/sessions/${enc(id)}/chart/pin`, { call_id: callId }),
     taskUsageMetrics: (id: string, signal?: AbortSignal) =>
       call<TaskUsageMetrics>('GET', `/api/sessions/${enc(id)}/usage-metrics`, undefined, false, signal),
     taskTimeSplit: (id: string, signal?: AbortSignal) =>

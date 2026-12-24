@@ -3,8 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -61,20 +59,6 @@ func (m *Manager) surfaceCall(ctx context.Context, taskID string, call agentapi.
 // chartCall runs a uam_chart call of the Task taskID.
 func (m *Manager) chartCall(ctx context.Context, taskID string, call agentapi.HostToolCall) agentapi.HostToolResult {
 	return m.features.charts.Call(ctx, taskID, call)
-}
-
-// sweepPins removes the rows of charts no Project pins any more. A Project
-// this version cannot read may pin any of them, so nothing goes while there
-// is one.
-func (m *Manager) sweepPins(cfg store.Config) {
-	if cfg.Unreadable("web_projects") > 0 {
-		return
-	}
-	var pins []store.WebChart
-	for _, p := range cfg.WebProjects {
-		pins = append(pins, p.Charts...)
-	}
-	m.features.charts.Sweep(pins)
 }
 
 // alert hands n to the alerts. The caller holds mu, which keeps the notices in
@@ -171,9 +155,6 @@ func (c core) QueuePrompt(threadID, requestID, text string) (feature.Submission,
 	return c.m.Submit(threadID, PromptRequest{Text: text, RequestID: requestID, Mode: ModeQueue})
 }
 
-// DataDir is the folder of sessions.json.
-func (c core) DataDir() string { return filepath.Dir(c.m.store.Path()) }
-
 // ProjectDir is the Project id's folder.
 func (c core) ProjectDir(id string) (string, error) {
 	c.m.mu.Lock()
@@ -182,59 +163,6 @@ func (c core) ProjectDir(id string) (string, error) {
 		return p.Dir, nil
 	}
 	return "", errProjectNotFound
-}
-
-// Pins are the charts stored with the Project id. Concurrent calls (every
-// charts view opened at once) share one store read.
-func (c core) Pins(id string) ([]store.WebChart, error) {
-	all, err := c.m.pins.read(func() (map[string][]store.WebChart, error) {
-		cfg, err := c.m.store.Load()
-		if err != nil {
-			return nil, err
-		}
-		out := make(map[string][]store.WebChart, len(cfg.WebProjects))
-		for id, p := range cfg.WebProjects {
-			out[id] = p.Charts
-		}
-		return out, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	pins, ok := all[id]
-	if !ok {
-		return nil, errProjectNotFound
-	}
-	return slices.Clone(pins), nil
-}
-
-// ChangePins saves what change makes of the charts stored with the Project
-// id, then publishes how many of them are shown.
-func (c core) ChangePins(id string, change func(*[]store.WebChart) error) error {
-	c.m.projectMu.Lock()
-	defer c.m.projectMu.Unlock()
-	count := 0
-	if err := c.m.store.Update(func(cfg *store.Config) error {
-		p, ok := cfg.WebProjects[id]
-		if !ok {
-			return errProjectNotFound
-		}
-		if err := change(&p.Charts); err != nil {
-			return err
-		}
-		cfg.WebProjects[id] = p
-		count = charts.Shown(p.Charts)
-		return nil
-	}); err != nil {
-		return err
-	}
-	c.m.mu.Lock()
-	defer c.m.mu.Unlock()
-	if p := c.m.projects[id]; p != nil && p.Charts != count {
-		p.Charts = count
-		c.m.publishProjectLocked(*p)
-	}
-	return nil
 }
 
 // Alerts are the saved settings of the alerts.

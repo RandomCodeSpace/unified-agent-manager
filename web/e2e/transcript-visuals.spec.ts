@@ -153,6 +153,9 @@ test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a 
 
   const tools = card.getByRole('button', { name: 'Chart tools' });
   await tools.click();
+  // A chart stays in its thread: the tools offer no pin to the project.
+  await expect(page.getByRole('button', { name: 'Copy CSV' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pin/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   const rows = card.getByRole('region', { name: 'Rows of Commits per day' });
   await expect(rows.getByRole('row', { name: /Mon\s*3/ })).toBeVisible();
@@ -313,57 +316,4 @@ test('uam_chart runs no command in Safe or Yolo mode and tells the agent to use 
     expect(fs.existsSync(path.join(workdir, file))).toBe(false);
     await expect(conv.getByRole('figure', { name: `Chart: ${title}` })).toHaveCount(0);
   }
-});
-
-test('the Charts panel runs no command when it opens, and only a pin the owner made has Refresh', async ({
-  page,
-  project,
-  model,
-}) => {
-  model.toolRound('chart to pin', [{ id: 'call_pin', name: 'uam_chart', arguments: COMMITS }], 'Ready to pin.');
-  await startThread(page, project, 'chart to pin');
-  const conv = conversation(page);
-  await expect(conv.getByText('Ready to pin.')).toBeVisible();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  await conv
-    .getByRole('figure', { name: 'Chart: Commits per day' })
-    .getByRole('button', { name: 'Chart tools' })
-    .click();
-  await page.getByRole('button', { name: 'Pin to project' }).click();
-  await page.getByRole('button', { name: 'Pin', exact: true }).click();
-
-  // An older peer lists a stale command pin with no by_owner; the owner's pin says by_owner.
-  const stale = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
-  const pin = (id: string, title: string, byOwner: boolean) => ({
-    id,
-    project_id: 'p',
-    pinned_at: stale,
-    at: stale,
-    title,
-    kind: 'bar',
-    x: 'day',
-    y: ['commits'],
-    command: 'printf "day,commits\\nMon,3\\n"',
-    format: 'csv',
-    labels: ['Mon'],
-    series: [{ name: 'commits', values: [3] }],
-    ...(byOwner ? { by_owner: true } : {}),
-  });
-  await page.route(/\/api\/projects\/[^/]+\/charts$/, (route) =>
-    route.fulfill({ json: { charts: [pin('legacy', 'Legacy pin', false), pin('owner', 'Owner pin', true)] } }),
-  );
-  const refreshes: string[] = [];
-  await page.route(/\/api\/projects\/[^/]+\/charts\/[^/]+\/refresh$/, (route) => {
-    refreshes.push(`${route.request().url().split('/').at(-2)} ${route.request().postData()}`);
-    return route.fulfill({ json: { ...pin('owner', 'Owner pin', true), at: new Date().toISOString() } });
-  });
-  await page.getByRole('button', { name: 'Thread actions' }).click();
-  await page.getByRole('menuitem', { name: /^Pinned charts \d+$/ }).click();
-  const panel = page.getByRole('region', { name: /^Charts pinned to / });
-  await expect(panel.getByRole('region', { name: 'Legacy pin' }).getByText(/^Snapshot, /)).toBeVisible();
-  await expect(panel.getByRole('button', { name: /^Refresh Legacy pin/ })).toHaveCount(0);
-  await expect(panel.getByText('Opening this panel runs nothing.', { exact: false })).toBeVisible();
-  await panel.getByRole('button', { name: /^Refresh Owner pin/ }).click();
-  // Only the owner's click reached the server: opening the panel sent nothing.
-  await expect.poll(() => refreshes).toEqual(['owner {}']);
 });

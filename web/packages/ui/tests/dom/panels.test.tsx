@@ -17,6 +17,14 @@ import {
 } from './render';
 import { joinedWords } from './look';
 
+/** The Thread `id` has published two pages. */
+function withPages(id: string) {
+  const state = mockData.seed();
+  state.tasks.find((t) => t.id === id)!.artifacts = 2;
+  vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+}
+
 describe('changes', () => {
   type Sheet = ReturnType<typeof within>;
   const row = (path: string) =>
@@ -725,7 +733,7 @@ describe('changes', () => {
     // One behind another is still there, not drawn.
     const aside = (label: string) =>
       document.querySelector(`aside[aria-label="${label}"]:not([style*="display: none"])`);
-    const { user } = await openTask('t-chart');
+    const { user } = await openTask('t3');
     const menuItem = async (name: RegExp | string) =>
       user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name }));
     // A lazy panel's first opening lets the outgoing one slide out while it loads: Changes has opened once first.
@@ -733,10 +741,13 @@ describe('changes', () => {
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(aside('Changes')).toBeNull());
-    await menuItem('Pinned charts 2');
-    await waitFor(() => expect(aside('Pinned charts')).toBeTruthy());
+    await user.click(composer());
+    await user.type(composer(), '/context');
+    await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/context/ });
+    await user.keyboard('{Enter}{Enter}');
+    await waitFor(() => expect(aside('Command output')).toBeTruthy());
     await menuItem('Changes');
-    expect(aside('Pinned charts')).toBeNull();
+    expect(aside('Command output')).toBeNull();
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close all tabs' }));
     expect(aside('Changes')).toBeTruthy();
@@ -760,15 +771,16 @@ describe('changes', () => {
 
   test('inline, a panel opened from the work column, which it hides, has the focus while it is open', async () => {
     wide();
+    withPages('t3');
     const { user } = await openTask('t3');
-    (await screen.findByRole('button', { name: 'Pinned charts 2' })).focus();
+    (await screen.findByRole('button', { name: 'Published pages 2' })).focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close pinned charts'));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close published pages'));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('aside[aria-label="Pinned charts"]')).toBeNull());
+    await waitFor(() => expect(document.querySelector('aside[aria-label="Published pages"]')).toBeNull());
     await waitFor(() =>
       expect(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent).toMatch(
-        /^(Pinned charts 2|Thread actions)$/,
+        /^(Published pages 2|Thread actions)$/,
       ),
     );
   });
@@ -796,10 +808,11 @@ describe('changes', () => {
       await waitFor(() => expect(aside(label)).toBeNull());
     };
     try {
+      withPages('t-chart');
       const { user } = await openTask('t-chart');
-      await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Pinned charts 2' }));
-      await waitFor(() => expect(aside('Pinned charts')).toBeTruthy());
-      await overSettings(user, 'Pinned charts');
+      await user.click(await screen.findByRole('button', { name: 'Published pages 2' }));
+      await waitFor(() => expect(aside('Published pages')).toBeTruthy());
+      await overSettings(user, 'Published pages');
       await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
       await waitFor(() => expect(aside('Changes')).toBeTruthy());
       await overSettings(user, 'Changes');
@@ -915,7 +928,7 @@ describe('the Task header', () => {
     // Closed, the column is one press away in the header; so the menu does not repeat what it holds.
     await user.click(screen.getByRole('button', { name: 'Work column' }));
     const menu = await openMenu(user, 'Thread actions');
-    expect(menu.queryByRole('menuitem', { name: /^(Published pages|Pinned charts)/ })).toBeNull();
+    expect(menu.queryByRole('menuitem', { name: /^Published pages/ })).toBeNull();
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Work column' }));
     await user.click(await screen.findByRole('button', { name: 'Published pages 2' }));
@@ -935,14 +948,13 @@ describe('the Task header', () => {
     );
     const menu = await openMenu(user, 'Thread actions');
     expect(menu.getByRole('menuitem', { name: /^Changes/ })).toBeTruthy();
-    expect(menu.queryByRole('menuitem', { name: /^Pinned charts/ })).toBeNull();
     expect(
       (await openSubmenu(user, 'Open on the web')).getByRole('menuitem', { name: /^Branch feat\/\S+$/ }),
     ).toBeTruthy();
     await user.keyboard('{Escape}{Escape}');
   });
 
-  test("the branch and the Project's pinned charts alone open no work column", async () => {
+  test('the branch alone opens no work column', async () => {
     wide();
     await openTask('t17');
     expect(screen.queryByRole('button', { name: 'Work column' })).toBeNull();

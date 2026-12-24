@@ -197,30 +197,6 @@ test('zoom buttons use the current range, stay within the data and reset after p
   expect(range()).toMatchObject({ start: 0, end: 100 });
 });
 
-test('a sparkline uses the same real renderer without axes, labels or zoom controls', async () => {
-  const chart = {
-    title: 'Trend',
-    kind: 'line' as const,
-    labels: ['Monday', 'Tuesday'],
-    series: [{ name: 'commits', values: [2, 8] }],
-  };
-  render(
-    <EChart
-      option={chartOption(chart, { width: 300, height: 64, spark: true })}
-      width={300}
-      height={64}
-      label="Trend chart"
-      zoomControls
-    />,
-  );
-  const host = screen.getByRole('img', { name: 'Trend chart' });
-  await waitFor(() => expect(host.querySelector('svg path')).toBeTruthy());
-  expect(host.querySelector('svg')?.getAttribute('height')).toBe('64');
-  expect(host.textContent).not.toContain('Monday');
-  expect(host.querySelectorAll('text')).toHaveLength(0);
-  expect(screen.queryByRole('group', { name: 'Chart zoom' })).toBeNull();
-});
-
 test('menu ranges follow nested saved options, refreshes, and independent axes', async () => {
   const user = userEvent.setup();
   const container = document.createElement('div');

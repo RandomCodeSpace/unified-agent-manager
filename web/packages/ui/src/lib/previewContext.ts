@@ -44,5 +44,3 @@ export const TempRootContext = createContext<{ temp_root?: string; temp_root_ali
 export const ScrollerContext = createContext<RefObject<HTMLElement | null> | null>(null);
 /** The Thread's `artifacts_revision`: artifact cards read the list again when it changes. */
 export const ArtifactsRevisionContext = createContext(0);
-/** How many charts the Thread's Project has pinned: chart cards read their pin again when it changes. */
-export const ChartPinsContext = createContext(0);

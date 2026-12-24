@@ -397,12 +397,11 @@ test('the work column names the newest five pages with their versions, and a pre
     <PreviewContext.Provider value={(target) => opened.push(target)}>
       <LinksSection
         sessionId="task"
-        links={{ pages: 7, charts: 0 }}
+        links={{ pages: 7 }}
         actions={{
           openChanges: noop,
           openEvidence: noop,
           toggleArtifacts: list,
-          toggleCharts: noop,
         }}
       />
     </PreviewContext.Provider>,

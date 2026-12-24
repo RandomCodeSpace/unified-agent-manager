@@ -12,9 +12,8 @@ import (
 )
 
 // sharedReads lets concurrent callers share a store read: the store's lock
-// serializes reads, so each page load's /api/meta (or each charts view's
-// /api/projects/{id}/charts) would otherwise wait for every read ahead of
-// it. A caller reuses only a read that started after it arrived, so it never
+// serializes reads, so each page load's /api/meta would otherwise wait for
+// every read ahead of it. A caller reuses only a read that started after it arrived, so it never
 // misses an earlier write. Callers must not change the value they get.
 type sharedReads[T any] struct {
 	started atomic.Uint64 // reads started; written under mu

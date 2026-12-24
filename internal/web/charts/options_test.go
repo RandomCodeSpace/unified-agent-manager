@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestChartOptionsStandardFamilies(t *testing.T) {
@@ -126,41 +124,11 @@ func TestChartOptionsRefusesUnsafeAndUnboundedInput(t *testing.T) {
 		{`{"series":[` + strings.Repeat(`{"type":"pie"},`, maxChartOptionSeries) + `{"type":"pie"}]}`, "1 to 32 series"},
 		{`{"series":[{"type":"tree","data":` + strings.Repeat(`[`, maxChartOptionDepth) + `0` + strings.Repeat(`]`, maxChartOptionDepth) + `}]}`, "nested levels"},
 		{`{"series":[{"type":"bar","data":[` + strings.Repeat(`0,`, maxChartOptionValues) + `0]}]}`, "JSON values"},
-		{`{"title":{"text":"` + strings.Repeat("x", maxChartOutput) + `"},` + valid + `}`, "exceeds 1024 KiB"},
+		{`{"title":{"text":"` + strings.Repeat("x", maxChartOptionBytes) + `"},` + valid + `}`, "exceeds 1024 KiB"},
 	} {
 		if _, err := chartOptions([]byte(tc.raw)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("options %.100s: %v; want %q", tc.raw, err, tc.want)
 		}
-	}
-}
-
-func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
-	t.Parallel()
-	f, core := newCharts(t)
-	dir := core.work
-	file := filepath.Join(dir, "options.json")
-	writeFile(t, file, `{"series":[{"type":"pie","data":[{"name":"initial","value":3}]}]}`)
-	storeChart(t, f, "command", commandChart(t, ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, dir))
-	pin, err := f.Pin("t1", "command", true)
-	if err != nil || len(pin.Options) == 0 || pin.Command != "cat options.json" {
-		t.Fatalf("pin = %+v, %v", pin, err)
-	}
-	writeFile(t, file, `{"series":[{"type":"pie","data":[{"name":"refreshed","value":7}]}]}`)
-	core.at = time.Now().Add(2 * time.Minute)
-	got, err := f.Refresh(t.Context(), "p1", pin.ID, false)
-	if err != nil || !bytes.Contains(got.Options, []byte("refreshed")) || got.Error != "" {
-		t.Fatalf("refresh = %+v, %v", got, err)
-	}
-	writeFile(t, file, `{"series":[{"type":"graph","layout":"force"}]}`)
-	core.at = time.Now().Add(4 * time.Minute)
-	failed, err := f.Refresh(t.Context(), "p1", pin.ID, false)
-	if err != nil || !strings.Contains(failed.Error, "force layouts") || !bytes.Equal(failed.Options, got.Options) {
-		t.Fatalf("failed refresh = %+v, %v", failed, err)
-	}
-	// The service that starts next reads the same files.
-	list, err := New(core).Pinned("p1")
-	if err != nil || len(list) != 1 || !bytes.Equal(list[0].Options, got.Options) || list[0].Error == "" {
-		t.Fatalf("restored pin = %+v, %v", list, err)
 	}
 }
 

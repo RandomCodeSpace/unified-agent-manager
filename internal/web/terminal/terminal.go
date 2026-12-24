@@ -393,7 +393,7 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		return done
 	}
 	shell, err := feature.Shell()
-	// Only the terminal prepends cwdTrap. Checks and charts can use other shells.
+	// Only the terminal prepends cwdTrap. Checks can use other shells.
 	if err == nil && !slices.Contains(feature.ShellNames, filepath.Base(shell)) {
 		shell, err = feature.FallbackShell()
 	}
@@ -467,7 +467,7 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		}
 	}
 	done.DurationMS = time.Since(started).Milliseconds()
-	// What the shell left running goes with it, as charts.go does: it holds
+	// What the shell left running goes with it, as in check_gate.go: it holds
 	// the pipes open. A process that left the group holds them too, so the
 	// reads are given up on after commandDrainWait.
 	_ = syscall.Kill(-pid, syscall.SIGKILL)

@@ -24,8 +24,6 @@ function words(tab: PanelTab, tabs: PanelTab[]): { label: string; full?: string 
   switch (tab.kind) {
     case 'changes':
       return { label: 'Changes' };
-    case 'charts':
-      return { label: 'Pinned charts' };
     case 'pages':
       return { label: 'Published pages' };
     case 'output':

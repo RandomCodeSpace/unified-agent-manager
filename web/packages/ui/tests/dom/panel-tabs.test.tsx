@@ -36,7 +36,18 @@ const tabs = () => screen.queryAllByRole('tab').map((t) => t.getAttribute('aria-
 const front = () => screen.getByRole('tab', { selected: true }).getAttribute('aria-label');
 /** The panel that shows; one behind it is still there, not drawn. */
 const panel = () =>
-  within(screen.getByRole('complementary', { name: /^(Changes|Preview|Command output|Pinned charts)/ }));
+  within(screen.getByRole('complementary', { name: /^(Changes|Preview|Command output|Published pages)/ }));
+
+function withPages(id = 't1') {
+  const state = mockData.seed();
+  state.tasks.find((t) => t.id === id)!.artifacts = 1;
+  vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+}
+
+/** Opens the output of a background command from the work column. */
+const openOutput = (user: User) => openFromColumn(user, /^Repeat the redraw tests .*background command/);
+const OUTPUT = 'go test ./internal/vterm/... -run Redraw -count=200';
 
 /** Opens a changed file whole, from Changes. */
 async function openFile(user: User, path: string) {
@@ -89,33 +100,34 @@ test('one open thing has no tabs; a second one makes a row of them, and each com
 
 test('the arrow keys go through the tabs; Delete and the × close one, the X closes them all', async () => {
   wide();
+  withPages();
   const { user } = await openTask('t1');
   await openFile(user, 'internal/vterm/redraw_test.go');
   await openFile(user, 'internal/vterm/redraw.go');
-  await openFromColumn(user, 'Pinned charts 2');
-  expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'redraw.go', 'Pinned charts']);
-  await user.click(screen.getByRole('tab', { name: 'Pinned charts' }));
+  await openFromColumn(user, /^Published pages/);
+  expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'redraw.go', 'Published pages']);
+  await user.click(screen.getByRole('tab', { name: 'Published pages' }));
   await user.keyboard('{ArrowRight}');
   expect(front()).toBe('Changes');
   await user.keyboard('{End}{ArrowLeft}');
   expect(front()).toBe('redraw.go');
   // The next one takes its place, and the focus.
   await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'Pinned charts']);
-  expect(front()).toBe('Pinned charts');
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('Pinned charts');
+  expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'Published pages']);
+  expect(front()).toBe('Published pages');
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Published pages');
   // One behind goes with its ×: what shows stays.
   await user.click(screen.getByTitle('Close tab Changes'));
-  expect(tabs()).toEqual(['redraw_test.go', 'Pinned charts']);
-  expect(front()).toBe('Pinned charts');
+  expect(tabs()).toEqual(['redraw_test.go', 'Published pages']);
+  expect(front()).toBe('Published pages');
   await user.keyboard('{Delete}');
   expect(tabs()).toEqual([]);
   expect(await panel().findByRole('heading', { name: 'redraw_test.go' })).toBeTruthy();
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close preview'));
-  await openFromColumn(user, 'Pinned charts 2');
+  await openFromColumn(user, /^Published pages/);
   await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
   await waitFor(() => expect(document.querySelector('aside[aria-label^="Preview"]')).toBeNull());
-  expect(document.querySelector('aside[aria-label="Pinned charts"]')).toBeNull();
+  expect(document.querySelector('aside[aria-label="Published pages"]')).toBeNull();
 });
 
 test('the same thing opens once, and a sixth takes the place of the one not looked at for the longest', async () => {
@@ -123,6 +135,7 @@ test('the same thing opens once, and a sixth takes the place of the one not look
   // An idle Thread, which can run a command, with the files of t1.
   const state = mockData.seed();
   for (const f of state.changes.p1) if (f.by?.includes('t1')) f.by.push('t3');
+  state.tasks.find((t) => t.id === 't3')!.artifacts = 1;
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
   const { user } = await openTask('t3');
@@ -132,14 +145,15 @@ test('the same thing opens once, and a sixth takes the place of the one not look
   await openFile(user, 'internal/vterm/redraw_test.go');
   expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'redraw.go', 'ci.yml']);
   expect(front()).toBe('redraw_test.go');
-  await openFromColumn(user, 'Pinned charts 2');
+  await openFromColumn(user, /^Published pages/);
   expect(tabs()).toHaveLength(5);
   await context(user);
-  expect(tabs()).toEqual(['Changes', 'redraw_test.go', '/context', 'ci.yml', 'Pinned charts']);
+  expect(tabs()).toEqual(['Changes', 'redraw_test.go', '/context', 'ci.yml', 'Published pages']);
 });
 
 test('the tabs belong to their thread: another one has its own, and going back finds them', async () => {
   wide();
+  withPages('t3');
   const { user } = await openTask('t1');
   await openFile(user, 'internal/vterm/redraw_test.go');
   const title = screen.getByRole('heading', { level: 1 }).textContent;
@@ -147,7 +161,7 @@ test('the tabs belong to their thread: another one has its own, and going back f
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
   await waitFor(() => expect(tabs()).toEqual([]));
   expect(document.querySelector('aside[aria-label="Changes"]')).toBeNull();
-  await openFromColumn(user, 'Pinned charts 2');
+  await openFromColumn(user, /^Published pages/);
   window.location.hash = '#task=t1';
   await waitFor(() => expect(tabs()).toEqual(['Changes', 'redraw_test.go']));
   expect(front()).toBe('redraw_test.go');
@@ -319,13 +333,6 @@ const resize = (width?: number) =>
   });
 
 /** t1 has published a page. */
-function withPages() {
-  const state = mockData.seed();
-  state.tasks.find((t) => t.id === 't1')!.artifacts = 1;
-  vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  onTestFinished(() => vi.restoreAllMocks());
-}
-
 test.each([
   ['beside the conversation', undefined],
   ['over it', 1000],
@@ -361,8 +368,8 @@ test.each([
   expect((await screen.findByTitle('Preview Demo site')).getAttribute('src')).toMatch(/\/v\/1\/$/);
   if (width === undefined) {
     // Its tab has the title, and says which version it is.
-    await openFromColumn(user, 'Pinned charts 2');
-    expect(tabs()).toEqual(['Demo site', 'Pinned charts']);
+    await openOutput(user);
+    expect(tabs()).toEqual(['Demo site', OUTPUT]);
     expect(screen.getByRole('tab', { name: 'Demo site' }).title).toBe('Demo site, version 1');
     await user.click(screen.getByRole('tab', { name: 'Demo site' }));
   }
@@ -375,7 +382,7 @@ test('Esc in the composer leaves every panel open; from inside one it closes the
   withPages();
   const { user } = await openTask('t1');
   await openFile(user, path);
-  for (const open of [() => openFromColumn(user, 'Pinned charts 2'), () => openFromColumn(user, /^Published pages/)]) {
+  for (const open of [() => openOutput(user), () => openFromColumn(user, /^Published pages/)]) {
     await open();
     const all = tabs();
     await user.click(composer());
@@ -391,15 +398,10 @@ test('a panel from the work column takes the focus, and gives it back to its row
   wide();
   withPages();
   const { user } = await openTask('t1');
-  for (const [row, close] of [
-    [/^Pinned charts/, 'Close pinned charts'],
-    [/^Published pages/, 'Close published pages'],
-  ] as const) {
-    await openFromColumn(user, row);
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(close));
-    await user.click(screen.getByRole('button', { name: close }));
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(row));
-  }
+  await openFromColumn(user, /^Published pages/);
+  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close published pages'));
+  await user.click(screen.getByRole('button', { name: 'Close published pages' }));
+  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Published pages/));
 });
 
 test('each tab leads to its panel, which has its name', async () => {
@@ -418,6 +420,7 @@ test('each tab leads to its panel, which has its name', async () => {
 
 test('a comment that is being written stays when a sixth tab takes the place of Changes, and while other files show', async () => {
   wide();
+  withPages();
   const { user } = await openTask('t1');
   const line = await writeComment(user);
   await user.click(panel().getByRole('button', { name: 'Previous file' }));
@@ -431,7 +434,7 @@ test('a comment that is being written stays when a sixth tab takes the place of 
   await user.click(await changedRow(path));
   diff().scrollTop = 57;
   fireEvent.scroll(diff());
-  await openFromColumn(user, 'Pinned charts 2');
+  await openFromColumn(user, /^Published pages/);
   for (const tab of tabs().slice(1)) await user.click(screen.getByRole('tab', { name: tab! }));
   await user.click(screen.getByRole('button', { name: 'Work column' }));
   await user.click(workColumn().getByRole('button', { name: /^Repeat the redraw tests .*background command/ }));
@@ -485,6 +488,7 @@ test('another thread and back: the comment, its file and the place in the diff a
 
 test('a window that is narrow for a while keeps the tabs, the comment and the places', async () => {
   wide();
+  withPages();
   const { user } = await openTask('t1');
   const line = await writeComment(user);
   await user.click(await panel().findByRole('button', { name: `Open ${path}` }));
@@ -509,15 +513,15 @@ test('a window that is narrow for a while keeps the tabs, the comment and the pl
   await goTo('t3');
   resize(1000);
   await goTo('t1');
-  await user.click(await (await openWork(user)).findByRole('button', { name: 'Pinned charts 2' }));
-  await screen.findByRole('dialog', { name: 'Pinned charts' });
+  await user.click(await (await openWork(user)).findByRole('button', { name: /^Published pages/ }));
+  await screen.findByRole('dialog', { name: 'Published pages' });
   resize();
-  await waitFor(() => expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'Pinned charts']));
-  expect(front()).toBe('Pinned charts');
+  await waitFor(() => expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'Published pages']));
+  expect(front()).toBe('Published pages');
   // What the reader closes in a narrow window stays closed, and only that.
   resize(1000);
   await user.click(
-    within(await screen.findByRole('dialog', { name: 'Pinned charts' })).getByRole('button', { name: /^Close/ }),
+    within(await screen.findByRole('dialog', { name: 'Published pages' })).getByRole('button', { name: /^Close/ }),
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   resize();
@@ -531,9 +535,9 @@ test('what a narrow window opens one after the other takes no place of the tabs 
   await openFile(user, path);
   await openFile(user, 'internal/vterm/redraw.go');
   await openFromColumn(user, /^Published pages/);
-  await openFromColumn(user, 'Pinned charts 2');
+  await openOutput(user);
   await user.click(screen.getByRole('tab', { name: 'Changes' }));
-  const all = ['Changes', 'redraw_test.go', 'redraw.go', 'Published pages', 'Pinned charts'];
+  const all = ['Changes', 'redraw_test.go', 'redraw.go', 'Published pages', OUTPUT];
   expect(tabs()).toEqual(all);
   resize(1000);
   const sheet = async (name: string) => within(await screen.findByRole('dialog', { name }));

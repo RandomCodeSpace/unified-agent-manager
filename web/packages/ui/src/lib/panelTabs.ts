@@ -25,7 +25,7 @@ export function markPlace(place: PanelPlace | null, at: Partial<PanelPlace>) {
 
 /** One thing open at the right of a Thread. */
 export type PanelTab = { key: string; place: PanelPlace } & (
-  | { kind: 'changes' | 'charts' | 'pages' }
+  | { kind: 'changes' | 'pages' }
   | { kind: 'output'; output: CommandOutput }
   | { kind: 'file'; target: PreviewTarget; opener: HTMLElement | null }
 );

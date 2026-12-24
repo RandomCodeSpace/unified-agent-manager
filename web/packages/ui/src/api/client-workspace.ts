@@ -34,7 +34,6 @@ import type {
   CheckCommandFound,
   ConfigurationDefinition,
   GitLabStatus,
-  PinnedChart,
   Project,
   Routine,
   RoutineInput,
@@ -242,14 +241,6 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
       call<void>('POST', `/api/projects/${enc(projectId)}/terminal/cancel`, { run_id: runId }),
     search: (q: string, signal?: AbortSignal) =>
       call<SearchResults>('GET', `/api/search?q=${enc(q)}`, undefined, false, signal),
-    pinnedCharts: async (projectId: string, signal?: AbortSignal) =>
-      (await call<{ charts: PinnedChart[] }>('GET', `/api/projects/${enc(projectId)}/charts`, undefined, false, signal))
-        .charts,
-    /** Runs an owner-pinned chart's command again, no model involved: at most once a minute (429 sooner). */
-    refreshChart: (projectId: string, chartId: string) =>
-      call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, {}),
-    unpinChart: (projectId: string, chartId: string) =>
-      call<void>('DELETE', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}`),
     routines: (projectId: string) => call<{ routines: Routine[] }>('GET', `/api/projects/${enc(projectId)}/routines`),
     /** Every Project's routines, oldest first. */
     allRoutines: () => call<{ routines: Routine[] }>('GET', '/api/routines'),

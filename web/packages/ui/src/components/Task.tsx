@@ -31,13 +31,7 @@ import {
 } from '../api';
 import { autopilotAction } from '../lib/composer';
 import { failureNoticeItem, failureWords } from '../lib/failure';
-import {
-  ArtifactsRevisionContext,
-  ChartPinsContext,
-  PreviewContext,
-  ScrollerContext,
-  TempRootContext,
-} from '../lib/previewContext';
+import { ArtifactsRevisionContext, PreviewContext, ScrollerContext, TempRootContext } from '../lib/previewContext';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { changedTurns } from '../lib/todos';
 import { defaultPlace } from '../lib/places';
@@ -439,7 +433,6 @@ export const Task = memo(
     const nextLinks: WorkLinks = {
       checks: checks ? { ...checks, at: session.turn_timings?.at(-1)?.ended_at } : undefined,
       pages: session.artifacts ?? 0,
-      charts: project?.charts ?? 0,
       issue: session.issue,
       ship: session.ship,
     };
@@ -447,7 +440,7 @@ export const Task = memo(
     const gitlabShown = hasGitLab(gitlabState);
     const linksShown = hasLinks(workLinks, gitlabShown);
     const workShown = !!spec || !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
-    // What opens a chart and a page besides the actions menu: the work column, also closed, or the count
+    // What opens a published page besides the actions menu: the work column, also closed, or the count
     // line's Links, which is away while the composer edits or shows a plan.
     const countsHidden = !!editing || answering?.kind === 'plan';
     const linksReached = (sidePanelInline && workShown) || (linksShown && !countsHidden);
@@ -463,7 +456,7 @@ export const Task = memo(
       changes: totals ?? undefined,
       links: linksShown,
     };
-    const { setPanelsAside, bringPanelsBack, waiting, openChangesAt, toggleArtifacts, toggleCharts } = panels;
+    const { setPanelsAside, bringPanelsBack, waiting, openChangesAt, toggleArtifacts } = panels;
     // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
     const [evidenceAsked, setEvidenceAsked] = useState(false);
     if (evidenceAsked && !panels.anyMounted) setEvidenceAsked(false);
@@ -490,9 +483,8 @@ export const Task = memo(
           setEvidenceAsked(true);
         },
         toggleArtifacts,
-        toggleCharts,
       }),
-      [openChangesAt, toggleArtifacts, toggleCharts],
+      [openChangesAt, toggleArtifacts],
     );
     // The count line and the header open the column at a section: inline, in place of any panel; else as a sheet.
     const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);
@@ -625,8 +617,6 @@ export const Task = memo(
                                 failureCause={why?.cause}
                                 onOpenChanges={panels.openChanges}
                                 onRefreshChanges={panels.refreshChanges}
-                                chartsOpen={panels.chartsOpen}
-                                onToggleCharts={panels.toggleCharts}
                                 artifactsOpen={panels.artifactsOpen}
                                 onToggleArtifacts={panels.toggleArtifacts}
                                 terminal={settings.terminal}
@@ -649,82 +639,80 @@ export const Task = memo(
                             )}
                             {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
                             <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
-                              <ChartPinsContext.Provider value={project?.charts ?? 0}>
-                                {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
-                                {viewed && (
-                                  <Suspense fallback={null}>
-                                    <SubagentView session={session} subagent={viewed} />
-                                  </Suspense>
-                                )}
-                                {!viewed && !historyLoading && (
-                                  <RailSlot
-                                    session={session}
-                                    items={history.visibleItems}
-                                    view={scroller}
-                                    log={history.log}
-                                    atEnd={!history.jump}
-                                    onGo={history.jumpToMessage}
-                                  />
-                                )}
-                                <TaskConversation
+                              {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
+                              {viewed && (
+                                <Suspense fallback={null}>
+                                  <SubagentView session={session} subagent={viewed} />
+                                </Suspense>
+                              )}
+                              {!viewed && !historyLoading && (
+                                <RailSlot
                                   session={session}
-                                  viewed={!!viewed}
-                                  scrollerRef={scroller}
-                                  logRef={history.log}
-                                  toward={history.toward}
-                                  onConversationPointerDown={panels.onConversationPointerDown}
-                                  onConversationClick={panels.onConversationClick}
-                                  scrollHandlers={history.scrollHandlers}
-                                  seeking={history.seeking}
-                                  historyLoading={historyLoading}
-                                  historyRequest={historyRequest}
-                                  historyGeneration={historyGeneration}
-                                  historyItemSeq={historyItemSeq}
-                                  snapshotSeq={snapshotSeq}
-                                  windowReset={history.windowReset}
-                                  visibleStart={history.visibleStart}
-                                  compactWindow={compactWindow}
-                                  visibleItems={history.visibleItems}
-                                  transcriptItems={transcriptItems}
-                                  liveItems={liveItems}
-                                  knownIds={history.knownIds}
-                                  visibleInteractions={history.visibleInteractions}
-                                  rerunOf={rerunOf}
-                                  forkSourceLive={forkSourceLive}
-                                  active={active}
-                                  connected={connected}
-                                  live={live}
-                                  working={working}
-                                  turnOver={turnOver}
-                                  compacting={compacting}
-                                  noGit={noGit}
-                                  answering={!!answering}
-                                  onOpenTurnChanges={panels.openTurnChanges}
-                                  onOpenChanges={panels.openChanges}
-                                  chooseFork={chooseFork}
-                                  chooseRewind={chooseRewind}
-                                  chooseEdit={chooseEdit}
-                                  rewindAt={rewindAt}
-                                  onCloseRewind={() => setRewindAt(null)}
-                                  editError={editError}
-                                  fork={fork}
-                                  onCloseFork={() => setFork(null)}
-                                  onSessionUpdate={onSessionUpdate}
-                                  cards={cards}
-                                  carded={carded}
-                                  onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
-                                  onInteractionUpdate={onCardDecided}
-                                  cutCall={cutCall}
-                                  why={why}
-                                  failureDetail={failureDetail}
-                                  onExplain={explain}
-                                />
-                                <QuoteBar
+                                  items={history.visibleItems}
                                   view={scroller}
-                                  onQuote={canQuote ? (text) => explain(text, 'quote') : undefined}
-                                  onAside={canAskAside ? (text) => explain(text, 'aside') : undefined}
+                                  log={history.log}
+                                  atEnd={!history.jump}
+                                  onGo={history.jumpToMessage}
                                 />
-                              </ChartPinsContext.Provider>
+                              )}
+                              <TaskConversation
+                                session={session}
+                                viewed={!!viewed}
+                                scrollerRef={scroller}
+                                logRef={history.log}
+                                toward={history.toward}
+                                onConversationPointerDown={panels.onConversationPointerDown}
+                                onConversationClick={panels.onConversationClick}
+                                scrollHandlers={history.scrollHandlers}
+                                seeking={history.seeking}
+                                historyLoading={historyLoading}
+                                historyRequest={historyRequest}
+                                historyGeneration={historyGeneration}
+                                historyItemSeq={historyItemSeq}
+                                snapshotSeq={snapshotSeq}
+                                windowReset={history.windowReset}
+                                visibleStart={history.visibleStart}
+                                compactWindow={compactWindow}
+                                visibleItems={history.visibleItems}
+                                transcriptItems={transcriptItems}
+                                liveItems={liveItems}
+                                knownIds={history.knownIds}
+                                visibleInteractions={history.visibleInteractions}
+                                rerunOf={rerunOf}
+                                forkSourceLive={forkSourceLive}
+                                active={active}
+                                connected={connected}
+                                live={live}
+                                working={working}
+                                turnOver={turnOver}
+                                compacting={compacting}
+                                noGit={noGit}
+                                answering={!!answering}
+                                onOpenTurnChanges={panels.openTurnChanges}
+                                onOpenChanges={panels.openChanges}
+                                chooseFork={chooseFork}
+                                chooseRewind={chooseRewind}
+                                chooseEdit={chooseEdit}
+                                rewindAt={rewindAt}
+                                onCloseRewind={() => setRewindAt(null)}
+                                editError={editError}
+                                fork={fork}
+                                onCloseFork={() => setFork(null)}
+                                onSessionUpdate={onSessionUpdate}
+                                cards={cards}
+                                carded={carded}
+                                onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
+                                onInteractionUpdate={onCardDecided}
+                                cutCall={cutCall}
+                                why={why}
+                                failureDetail={failureDetail}
+                                onExplain={explain}
+                              />
+                              <QuoteBar
+                                view={scroller}
+                                onQuote={canQuote ? (text) => explain(text, 'quote') : undefined}
+                                onAside={canAskAside ? (text) => explain(text, 'aside') : undefined}
+                              />
                             </div>
 
                             {/* The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer. */}
@@ -824,7 +812,6 @@ export const Task = memo(
                           )}
                           <TaskSidePanels
                             session={session}
-                            project={project}
                             active={active}
                             expanded={expanded}
                             onExpand={onExpand}

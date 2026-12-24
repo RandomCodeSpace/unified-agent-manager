@@ -100,7 +100,6 @@ func cloneForkLineage(l *ForkLineage) {
 
 func cloneWebProject(p *WebProject) {
 	p.Directories = slices.Clone(p.Directories)
-	p.Charts = cloneSlice(p.Charts, func(c *WebChart) { c.Y = slices.Clone(c.Y) })
 	p.BranchLink = clonePtr(p.BranchLink)
 	p.Skills = cloneDeep(p.Skills, cloneStrings)
 }

@@ -9,21 +9,12 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// uamCallerView is what the write ops read of the caller under mu.
-type uamCallerView struct {
-	project string
-	spawned bool
-}
-
-func (m *Manager) uamCallerView(ctx context.Context, id string) (uamCallerView, error) {
+// uamCheckCaller refuses a caller that can no longer use the uam tools.
+func (m *Manager) uamCheckCaller(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	caller, err := m.uamCallerLocked(ctx, id)
-	if err != nil {
-		return uamCallerView{}, err
-	}
-	return uamCallerView{project: caller.projectID,
-		spawned: caller.spawnedBy != "" || caller.routineID != ""}, nil
+	_, err := m.uamCallerLocked(ctx, id)
+	return err
 }
 
 // uamThreadRow is the Thread id's row after a change.
@@ -41,8 +32,7 @@ func (m *Manager) uamThreadRow(id string) (string, error) {
 // the owner's route calls, on the caller's own Thread, a Thread it started,
 // or a routine of its Project; uam_ops_routes_test.go maps the routes.
 func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (string, error) {
-	caller, err := m.uamCallerView(ctx, id)
-	if err != nil {
+	if err := m.uamCheckCaller(ctx, id); err != nil {
 		return "", err
 	}
 	switch in.Op {
@@ -78,25 +68,6 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 			return "", err
 		}
 		return m.uamThreadRow(id)
-	case "pin_chart", "unpin_chart":
-		var args struct {
-			CallID string `json:"call_id"`
-		}
-		if err := uamDecode(in.Args, &args); err != nil {
-			return "", err
-		}
-		if args.CallID == "" {
-			return "", errors.New("call_id is required")
-		}
-		if in.Op == "unpin_chart" {
-			return m.uamUnpin(id, caller.project, args.CallID)
-		}
-		// An agent's pin is a snapshot: a command it kept would run later on the owner's Refresh, outside every guard.
-		pin, err := m.features.charts.Pin(id, args.CallID, false)
-		if err != nil {
-			return "", err
-		}
-		return uamJSON(map[string]any{"pinned_id": pin.ID, "title": uamText(pin.Title), "project": pin.ProjectID})
 	case "settle", "archive":
 		var args struct {
 			ID string `json:"id"`
@@ -128,15 +99,6 @@ func budgetTightens(b store.Budget, spent, credits, quotaPercent float64) error 
 		return fmt.Errorf("you can only tighten the budget the owner set: give %s", strings.Join(limits, ", and "))
 	}
 	return nil
-}
-
-// uamUnpin unpins a chart the caller pinned from its own Thread.
-func (m *Manager) uamUnpin(id, project, callID string) (string, error) {
-	pin, err := m.features.charts.UnpinCall(project, id, callID)
-	if err != nil {
-		return "", err
-	}
-	return uamJSON(map[string]any{"unpinned_id": pin})
 }
 
 // uamPutAway settles or archives a Thread the caller started, refused with

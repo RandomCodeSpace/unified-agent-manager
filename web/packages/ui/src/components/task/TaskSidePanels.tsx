@@ -16,14 +16,7 @@ import {
   type RefObject,
 } from 'react';
 import { useApi } from '../../ApiContext';
-import {
-  describeError,
-  readOnly,
-  type Changes as ChangesData,
-  type Item,
-  type Project,
-  type SessionDetail,
-} from '../../api';
+import { describeError, readOnly, type Changes as ChangesData, type Item, type SessionDetail } from '../../api';
 import { registerRealWorkdir } from '../../lib/filePaths';
 import {
   NO_PANELS,
@@ -70,7 +63,6 @@ import { TabStrip } from './TabStrip';
 // The panels load apart from the Thread, each with its first opening.
 /** The Changes sheet brings the diff library: it loads with the first sheet opened, or in the idle time after a Task renders. */
 const ChangesSheet = lazy(() => import('../Changes').then((m) => ({ default: m.ChangesSheet })));
-const PinnedChartsPanel = lazy(() => import('../Chart').then((m) => ({ default: m.PinnedChartsPanel })));
 const ArtifactsPanel = lazy(() => import('../Artifacts').then((m) => ({ default: m.ArtifactsPanel })));
 const FilePreview = lazy(() => import('../FilePreview').then((m) => ({ default: m.FilePreview })));
 
@@ -122,7 +114,6 @@ export function useTaskSidePanels({
   useLayoutEffect(() => hold(), [sidePanelInline]);
   const front = panels.tabs.find((t) => t.key === panels.active);
   const sheetOpen = front?.kind === 'changes';
-  const chartsOpen = front?.kind === 'charts';
   const artifactsOpen = front?.kind === 'pages';
   /** An image over the page: it is no panel, so the panels under it stay. */
   const [image, setImage] = useState<{ target: PreviewTarget; opener: HTMLElement | null; open: boolean } | null>(null);
@@ -300,13 +291,13 @@ export function useTaskSidePanels({
   );
 
   // Again on what is in front closes it.
-  const toggle = useCallback(
-    (kind: 'charts' | 'pages') =>
-      setPanels((p) => (p.active === kind ? shut(p, kind) : openTab(p, { kind, key: kind, place: { top: 0 } }))),
+  const toggleArtifacts = useCallback(
+    () =>
+      setPanels((p) =>
+        p.active === 'pages' ? shut(p, 'pages') : openTab(p, { kind: 'pages', key: 'pages', place: { top: 0 } }),
+      ),
     [shut],
   );
-  const toggleCharts = useCallback(() => toggle('charts'), [toggle]);
-  const toggleArtifacts = useCallback(() => toggle('pages'), [toggle]);
   const showOutput = useCallback(
     (output: CommandOutput) =>
       setPanels((p) =>
@@ -382,13 +373,11 @@ export function useTaskSidePanels({
     image,
     closeImage,
     dropImage,
-    chartsOpen,
     artifactsOpen,
     changesTurn,
     openChanges,
     openTurnChanges,
     openChangedFile,
-    toggleCharts,
     toggleArtifacts,
     showOutput,
     onConversationPointerDown,
@@ -425,7 +414,6 @@ function LoadingPanel({ onClose }: Readonly<{ onClose: () => void }>) {
 
 interface TaskSidePanelsProps {
   session: SessionDetail;
-  project: Project | undefined;
   active: boolean;
   expanded: boolean;
   onExpand?: (expanded: boolean) => void;
@@ -441,7 +429,6 @@ export const TaskSidePanels = memo(OpenPanels, (a: Readonly<TaskSidePanelsProps>
 
 function OpenPanels({
   session,
-  project,
   active,
   expanded,
   onExpand,
@@ -510,8 +497,6 @@ function OpenPanels({
             memory={tab.place}
           />
         );
-      case 'charts':
-        return project && <PinnedChartsPanel {...own} project={project} />;
       case 'pages':
         return (
           <ArtifactsPanel

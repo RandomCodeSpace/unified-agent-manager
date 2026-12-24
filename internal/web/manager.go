@@ -36,7 +36,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -173,10 +172,8 @@ type Manager struct {
 	// settingsMu orders settings changes, so the stored and published
 	// settings match. It is never taken while holding mu.
 	settingsMu sync.Mutex
-	// recent shares RecentWorkdirs' store reads between concurrent callers;
-	// pins the pinned charts of every Project, for the charts package.
+	// recent shares RecentWorkdirs' store reads between concurrent callers.
 	recent sharedReads[[]string]
-	pins   sharedReads[map[string][]store.WebChart]
 
 	// imageJobs feeds the one goroutine that stores tool images, so Emit
 	// never writes a file. imageWG counts the jobs not yet finished; tests
@@ -561,7 +558,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.askAgainLocked(name)
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: charts.Shown(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch}
 		m.projects[id].image = images[id]
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
@@ -685,7 +682,6 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.loadUploads()
 	m.sweepUploads()
 	m.loadUtilityLog()
-	m.sweepPins(cfg)
 	if usageLedger != nil {
 		m.wg.Add(1)
 		go m.harnessUsageLoop(usageLedger)

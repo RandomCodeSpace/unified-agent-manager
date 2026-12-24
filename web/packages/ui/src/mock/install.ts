@@ -35,7 +35,7 @@ import { gitMock } from './git';
 import { issuesMock } from './issues';
 import { specKitMock } from './specKit';
 import { worktreesMock } from './worktrees';
-import { chartMock } from './charts';
+import { chartRoute } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
 import { accountMock } from './account';
@@ -574,7 +574,6 @@ export function install(): {
       st.projects.find((p) => p.id === projectId)?.dir,
   );
   const mcp = mcpMock();
-  const charts = chartMock(st.projects, (project) => broadcast('project', { project }));
   const surfaces = surfaceMock((name, payload, sessionId) => broadcast(name, payload, sessionId));
   const assist = assistMock({
     broadcast: (name, payload) => broadcast(name, payload),
@@ -1373,7 +1372,7 @@ export function install(): {
     if (backedUp) return backedUp;
     const gitted = git.route(method, url, body);
     if (gitted) return gitted;
-    const charted = charts(method, url, body);
+    const charted = chartRoute(method, url);
     if (charted) return charted;
     const surfaced = surfaces(method, url, body);
     if (surfaced) return surfaced;

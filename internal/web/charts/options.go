@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	maxChartOptionBytes  = 1 << 20
 	maxChartOptionDepth  = 32
 	maxChartOptionValues = 20_000
 	maxChartOptionSeries = 32
@@ -27,12 +28,12 @@ var chartOptionSeries = []string{
 
 // chartOptions accepts JSON data, not a program or an HTML document. ECharts owns
 // its chart schema; this checks the resource and execution boundaries we expose,
-// and removes animation so refreshing the same data settles on the same image.
+// and removes animation so the same data gives the same image.
 func chartOptions(raw []byte) (json.RawMessage, error) {
-	if len(raw) > maxChartOutput {
-		return nil, fmt.Errorf("options exceeds %d KiB", maxChartOutput>>10)
+	if len(raw) > maxChartOptionBytes {
+		return nil, fmt.Errorf("options exceeds %d KiB", maxChartOptionBytes>>10)
 	}
-	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))))
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var option map[string]any
 	if err := dec.Decode(&option); err != nil || option == nil {
