@@ -435,8 +435,7 @@
         "packages/ui/src/components/settings/session-stats.tsx",
         "packages/ui/src/components/settings/worktrees.tsx",
         "packages/ui/src/components/task/useTaskHistory.ts",
-        "packages/ui/src/lib/chart.ts",
-        "packages/ui/src/state.ts"
+        "packages/ui/src/lib/chart.ts"
       ],
       "rules": { "max-lines": "off" }
     },
@@ -475,8 +474,7 @@
         "packages/ui/src/components/transcript/turnHead.tsx",
         "packages/ui/src/lib/chart.ts",
         "packages/ui/src/lib/detail-state.ts",
-        "packages/ui/src/lib/useEventStream.ts",
-        "packages/ui/src/state.ts"
+        "packages/ui/src/lib/useEventStream.ts"
       ],
       "rules": { "max-lines-per-function": "off" }
     }

@@ -32,7 +32,7 @@ import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
-import { sameOutsideTranscript } from '../../state';
+import { sameOutsideTranscript } from '../../state/same';
 import { GitLabItemsContext, KindGlyph } from '../GitLabStrip';
 import { SetUpGitButton } from '../SetUpGitButton';
 import {

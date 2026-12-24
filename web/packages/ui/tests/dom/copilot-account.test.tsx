@@ -4,7 +4,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta, type ProviderAccount, type ProviderInfo } from '../../src/api';
 import { CopilotAccount } from '../../src/components/CopilotAccount';
 import { AppProvider } from '../../src/components/common';
-import { DEFAULT_SETTINGS } from '../../src/state';
+import { DEFAULT_SETTINGS } from '../../src/state/connection';
 import { install } from '../../src/mock/install';
 import { fill, renderApp, sidebar, withUam } from './render';
 

@@ -45,7 +45,7 @@ import { inPanels } from '../../lib/overlays';
 import { useChangesSheet } from '../../lib/useChangesSheet';
 import type { ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, outputHeading, type CommandOutput } from '../CommandOutput';
-import { sameOutsideTranscript } from '../../state';
+import { sameOutsideTranscript } from '../../state/same';
 import { IMAGE_FILE, Skeleton } from '../common';
 import { Contained } from '../VisualBoundary';
 import {

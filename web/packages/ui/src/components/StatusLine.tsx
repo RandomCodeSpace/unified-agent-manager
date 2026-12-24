@@ -20,7 +20,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { sameOutsideTranscript } from '../state';
+import { sameOutsideTranscript } from '../state/same';
 import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail, type SpecFeature } from '../api';
 import { cn } from '../lib/cn';
 import { lineCountsText } from '../lib/cost';

@@ -11,7 +11,7 @@ export const lines = (count: number) => Array.from({ length: count }, (_, i) => 
 /** Streams one line per chunk, `latency` ms apart. */
 export const perLine = (latency: number) => ({ latency, chunkSize: line(1).length + 2 });
 
-/** How far the conversation is from its bottom, in pixels (pinned below 32, Task.tsx BOTTOM_SLACK). */
+/** How far the conversation is from its bottom, in pixels (pinned below 32, useTaskHistory.ts BOTTOM_SLACK). */
 export const gap = (page: Page) =>
   conversation(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 

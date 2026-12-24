@@ -11,7 +11,7 @@ import {
 } from '../../api';
 import { changeSettings } from '../../lib/drafts';
 import { visibleModels } from '../../lib/models';
-import { SUMMARY_KEYS } from '../../state';
+import { SUMMARY_KEYS } from '../../state/lists';
 import { useApp } from '../common';
 import type { ComposerTask, NewTask } from './shared';
 import { useStableHandlers } from './stable';
