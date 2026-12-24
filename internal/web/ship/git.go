@@ -8,10 +8,11 @@ import (
 // maxGitOutput bounds what a git command of a Ship may say.
 const maxGitOutput = 1 << 20
 
-// Git asks git about a Ship's branch. A command that did not run, was ended, or
+// Git asks git about a Ship's branch. A read that did not run, was ended, or
 // failed says nothing about the branch, so it is neither a yes nor a no: the first
-// one is kept (Err) and no other runs. The caller uses nothing it read then, and
-// asks again later with a new Git.
+// one is kept (Err) and no other read runs. The caller uses nothing it read then,
+// and asks again later with a new Git. A command that asks origin and fails is
+// not kept: the method that made it gives back the error, and can be called again.
 type Git struct {
 	read   func(limit int, args ...string) (out []byte, code int, message string, err error)
 	remote func(args ...string) (string, error)
@@ -26,7 +27,7 @@ func NewGit(read func(limit int, args ...string) (out []byte, code int, message 
 	return &Git{read: read, remote: remote}
 }
 
-// Err is why git gave no answer, nil while it answers.
+// Err is why a read gave no answer, nil while git answers.
 func (g *Git) Err() error { return g.err }
 
 // Branch is the branch that is checked out, "" for none.
