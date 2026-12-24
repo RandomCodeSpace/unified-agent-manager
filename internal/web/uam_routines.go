@@ -79,7 +79,7 @@ func (m *Manager) ownerCallerLocked(ctx context.Context, call agentapi.HostToolC
 	if err != nil {
 		return nil, err
 	}
-	if caller.ownerStop != 0 {
+	if caller.stop.ownerSeq != 0 {
 		return nil, errors.New("the owner stopped this thread")
 	}
 	if !caller.ownerAgent(call.AgentID) {
@@ -100,7 +100,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	}
 	callerLocked := func() (*webSession, error) {
 		caller, err := m.ownerCallerLocked(ctx, call)
-		if err == nil && caller.budget.Reached {
+		if err == nil && caller.budget.limit.Reached {
 			err = errors.New("this thread reached its budget")
 		}
 		return caller, err
@@ -111,8 +111,8 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		m.mu.Unlock()
 		return "", err
 	}
-	project, across, leftYolo := caller.projectID, caller.allowAllOwnerThread(), caller.leftYolo
-	budgeted := caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0
+	project, across, leftYolo := caller.projectID, caller.allowAllOwnerThread(), caller.modeChange.leftYolo
+	budgeted := caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0
 	free := m.launchesFreeLocked(caller)
 	scratch := m.projects[project] != nil && m.projects[project].Scratch
 	m.mu.Unlock()
@@ -141,7 +141,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 			return err
 		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == store.ModeYolo && !caller.allowAllOwnerThread():
 			return errRoutineAboveMode
-		case !card && (!caller.allowAllOwnerThread() || caller.leftYolo != leftYolo || !lowers && (caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
+		case !card && (!caller.allowAllOwnerThread() || caller.modeChange.leftYolo != leftYolo || !lowers && (caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
 			return errors.New("what this thread may do without asking changed, and the owner was not asked: try again")
 		}
 		return nil

@@ -164,7 +164,7 @@ func TestContextBreakdownHeldConversationDoesNotReachReader(t *testing.T) {
 	sum, base := createSession(t, m, prov)
 	c := attachContextReader(m, sum.ID, base)
 	m.mu.Lock()
-	m.sessions[sum.ID].terminalID = "linked"
+	m.sessions[sum.ID].origin.terminalID = "linked"
 	m.mu.Unlock()
 	prov.SetInUse([]string{sum.ConversationID}, nil)
 	if _, err := m.ContextBreakdown(context.Background(), sum.ID, true); !errors.Is(err, errHeldElsewhere) || c.attributionCalls != 0 {

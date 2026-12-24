@@ -585,7 +585,7 @@ func (m *Manager) Receipts(ctx context.Context, id string, replies []string) (ma
 		return nil, err
 	}
 	m.mu.Lock()
-	held, whole := s.agentItems(""), !s.truncated
+	held, whole := s.items.ofAgent(""), !s.items.truncated
 	m.mu.Unlock()
 	out := make(map[string]Receipts, len(replies))
 	for _, reply := range replies {
@@ -685,7 +685,7 @@ func (m *Manager) named(s *webSession, r Receipt) Receipt {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r.AgentName = "Subagent"
-	if sa := s.subIdx[r.AgentID]; sa != nil && sa.Name != "" {
+	if sa := s.subagents.index[r.AgentID]; sa != nil && sa.Name != "" {
 		r.AgentName = sa.Name
 	}
 	return r
@@ -705,7 +705,7 @@ func (m *Manager) turnAgentItems(ctx context.Context, s *webSession, turn []agen
 	var ids []string
 	for grown := true; grown; {
 		grown = false
-		for _, sa := range s.subagents {
+		for _, sa := range s.subagents.all {
 			if !in[sa.ID] && (sa.ParentAgentID == "" && calls[sa.ParentToolCallID] || in[sa.ParentAgentID]) {
 				in[sa.ID], spawned[sa.ParentToolCallID], grown = true, true, true
 				ids = append(ids, sa.ID)

@@ -32,8 +32,8 @@ const headerFromProject = "Uam-From-Project"
 // the disk, without the lock.
 func (m *Manager) fileRootsLocked(s *webSession) fileRoots {
 	roots := fileRoots{written: s.workdir, own: s.workdir}
-	if s.place != nil && s.place.Worktree != "" {
-		roots.worktree = s.place.Worktree
+	if s.folder.place != nil && s.folder.place.Worktree != "" {
+		roots.worktree = s.folder.place.Worktree
 		if p := m.projects[s.projectID]; p != nil {
 			roots.project = p.Dir
 		}

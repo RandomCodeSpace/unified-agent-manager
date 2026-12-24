@@ -47,7 +47,7 @@ func (m *Manager) ViewWatch(ctx context.Context, id string) error {
 	}
 	done := m.viewOpen(s)
 	m.mu.Lock()
-	unread := s.opening != nil && s.history == "" && len(s.items) == 0
+	unread := s.opening != nil && s.history.state == "" && len(s.items.all) == 0
 	m.mu.Unlock()
 	if unread {
 		return nil
@@ -121,7 +121,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	req.Hooks.Unattended = func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return s.routineID != "" || unattended(s)
+		return s.origin.routineID != "" || unattended(s)
 	}
 	req.Hooks.Pre = func(ctx context.Context, use agentapi.ToolUse) agentapi.ToolVerdict { return m.preToolUse(ctx, s, use) }
 	req.Hooks.Failed = func(ctx context.Context, use agentapi.ToolUse, failure string) string {
@@ -138,23 +138,23 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	req.AssistedInstructions = m.assistedRules
 	req.Instructions = m.placeInstructionsLocked(s)
 	if req.Instructions != "" {
-		s.toldBranch = s.branch // "" with noBranchNote
+		s.folder.toldBranch = s.folder.branch // "" with noBranchNote
 	}
-	if s.spawnedBy != "" {
-		note := "A parent Thread (" + s.spawnedBy + ") started you. Only the parent can add projects or start another Thread. Work within your assignment. Requests for more resources or a change of scope go to the parent: put the request first in your final reply, or use uam_send when it is offered. If the owner explicitly asks for a new Thread, direct that request to the parent. Leave the decision to the parent. Do not ask the owner to relay it. The parent cannot grant owner permissions."
+	if s.origin.spawnedBy != "" {
+		note := "A parent Thread (" + s.origin.spawnedBy + ") started you. Only the parent can add projects or start another Thread. Work within your assignment. Requests for more resources or a change of scope go to the parent: put the request first in your final reply, or use uam_send when it is offered. If the owner explicitly asks for a new Thread, direct that request to the parent. Leave the decision to the parent. Do not ask the owner to relay it. The parent cannot grant owner permissions."
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
 	}
-	if s.autoInvestigation || s.routineID != "" {
+	if s.origin.autoInvestigation || s.origin.routineID != "" {
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\nThis is an automated run. Stay within its assigned Project and instructions. You cannot add Projects or launch Threads. Report unmet prerequisites in your result.")
 	}
 	req.OutputStyle = m.outputStyleLocked(s)
-	req.Skills = s.skillChoice
+	req.Skills = s.skills.choice
 	req.AdditionalDirectories = m.directoriesLocked(s)
 	s.openStyle = req.OutputStyle
 	if t := m.settings.CompactionThreshold; t != nil {
 		req.CompactionThreshold = float64(*t) / 100
 	}
-	s.compactAt = m.settings.compactionThreshold()
+	s.compaction.at = m.settings.compactionThreshold()
 	if m.hostTools != nil {
 		req.Tools, req.CallTool = m.hostTools(req.SessionID, !s.ownerAgent(""))
 		// Only where the owner works: a routine's run would wait for nobody.
@@ -182,8 +182,8 @@ func (s *webSession) unusedLocked() bool {
 	default:
 		return false // an older version kept no timing of its turns
 	}
-	return s.stage == StageActive && len(s.turnTimings) == 0 && !slices.ContainsFunc(s.items, said) && !s.imported && s.terminalID == "" && s.fork == nil && s.sent == nil && s.unconfirmed == nil &&
-		!slices.ContainsFunc(s.submissions, reached) && !slices.ContainsFunc(s.commandSubmissions, reached)
+	return s.stage == StageActive && len(s.turn.timings) == 0 && !slices.ContainsFunc(s.items.all, said) && !s.origin.imported && s.origin.terminalID == "" && s.origin.fork == nil && s.sends.message == nil && s.sends.unconfirmed == nil &&
+		!slices.ContainsFunc(s.sends.submissions, reached) && !slices.ContainsFunc(s.sends.ledger, reached)
 }
 
 // openLocked reopens s's exact conversation. The caller holds s.op. explicit
@@ -194,14 +194,14 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	// Refresh a shared-folder branch place against disk before building
 	// instructions, so reopening after a switch never tells the agent a stale branch.
 	m.mu.Lock()
-	checkPlaceBranch := !s.removed && s.place != nil && s.place.Mode == placeBranch
-	checkDir, seq := s.workdir, s.branchSeq
+	checkPlaceBranch := !s.removed && s.folder.place != nil && s.folder.place.Mode == placeBranch
+	checkDir, seq := s.workdir, s.folder.branchSeq
 	m.mu.Unlock()
 	if checkPlaceBranch && checkDir != "" {
 		// Any read but a branch name, a failed one included, is no branch.
 		branch, _ := readBranch(m.ctx, checkDir)
 		m.mu.Lock()
-		if s.branchSeq == seq {
+		if s.folder.branchSeq == seq {
 			m.applyBranchLocked(s, branch)
 		}
 		m.mu.Unlock()
@@ -232,7 +232,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		if s.convID == "" {
 			detail = "this session has no provider conversation id; uam will not create a replacement"
 		}
-		if s.reopening == nil {
+		if s.settle.reopening == nil {
 			s.setBase(StateFailed, detail)
 		}
 		m.finishOpeningLocked(s)
@@ -243,14 +243,14 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	if s.opening == nil {
 		s.opening = make(chan struct{})
 	}
-	m.cancelHistoryLocked(s)
+	s.history.stopReadLocked()
 	s.gen++
 	gen := s.gen
 	// The owner's Stop ends the start of the agent (stopStartLocked).
 	stopCtx, stopOpen := context.WithCancelCause(m.ctx)
 	defer stopOpen(nil)
-	s.stopOpen = stopOpen
-	s.compacting, s.compactingBackground = false, false
+	s.stop.cancelOpen = stopOpen
+	s.compaction.running, s.compaction.background = false, false
 	active := s.stage == StageActive
 	m.changedLocked(s, before)
 	m.mu.Unlock()
@@ -263,20 +263,20 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	before = m.summaryLocked(s)
 	// Read only now: a removal of the worktree that was under way took the
 	// ports back, and the instructions below name the ones it has.
-	if p := s.place; active && worktreeErr == nil && p != nil && p.Worktree != "" && p.PortBase == 0 {
+	if p := s.folder.place; active && worktreeErr == nil && p != nil && p.Worktree != "" && p.PortBase == 0 {
 		p.PortBase = m.freePortsLocked()
 		m.shareWorktreeLocked(p)
 	}
-	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.leaveAutopilot, ApplyMCPSettings: s.applyMCP}, s)
-	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
-		s.branchNote, s.branchNoteFor = "", "" // the new instructions already say it, or say where the folder is better
+	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.execution.leaveAutopilot, ApplyMCPSettings: s.mcp.applySaved}, s)
+	if s.folder.note == req.Instructions || req.Instructions == noBranchNote {
+		s.folder.note, s.folder.noteFor = "", "" // the new instructions already say it, or say where the folder is better
 	}
 	withHistory, unused := m.infos[s.provider].Capabilities.History, s.unusedLocked()
 	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")
 	req.Model, req.Effort, req.ContextSize = model, effort, contextSize
 	// The same conversation reopens with the context its last report gave.
 	if s.convID == "" {
-		s.context = nil
+		s.usage.context = nil
 	}
 	var selectionErr error
 	if effort != "" || contextSize != "default" {
@@ -287,12 +287,12 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	}
 	m.changedLocked(s, before)
 	// A worktree missing at Start was not located; restoring brings it back.
-	located := s.checkout.Common != ""
+	located := s.folder.checkout.Common != ""
 	m.mu.Unlock()
 	if !located {
 		loc := m.locateCheckout(m.ctx, s.workdir)
 		m.mu.Lock()
-		s.checkout = loc
+		s.folder.checkout = loc
 		m.mu.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(stopCtx, openTimeout)
@@ -353,21 +353,21 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	before = m.summaryLocked(s)
 	stale := s.gen != gen || m.closed
 	stopped := err != nil && errors.Is(context.Cause(stopCtx), errStoppedFirst)
-	s.stopOpen = nil
+	s.stop.cancelOpen = nil
 	switch {
 	case err == nil && !stale:
 		s.conv, s.convID = conv, req.ConversationID
-		s.modeUnknown = false // the open applied the recorded mode
-		if req.LeaveAutopilot && s.leaveAutopilot {
-			s.leaveAutopilot = false // the open left autopilot
+		s.modeChange.unknown = false // the open applied the recorded mode
+		if req.LeaveAutopilot && s.execution.leaveAutopilot {
+			s.execution.leaveAutopilot = false // the open left autopilot
 			m.persistLocked(s)
 		}
 		if req.ApplyMCPSettings {
-			s.applyMCP = false // the open applied the saved MCP settings
+			s.mcp.applySaved = false // the open applied the saved MCP settings
 		}
 		s.activeAt = m.now()
 		// A turn that failed while the conversation opened keeps its end.
-		if s.base == StateClosed || s.base == StateFailed && !s.turnRan {
+		if s.base == StateClosed || s.base == StateFailed && !s.family.turnRan {
 			s.setBase(StateIdle, "")
 		}
 		m.noteHistoryLocked(s, history, notes, withHistory && histErr == nil)
@@ -382,7 +382,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 			why = "a message or an action needs it"
 		}
 		m.logThread(s.id, "conversation opened", "conversation", s.convID, "reason", why)
-	case err != nil && s.reopening != nil:
+	case err != nil && s.settle.reopening != nil:
 		// Nothing is open, and the prompt stays with the owner (submit).
 		m.settleAgainLocked(s)
 		before = m.summaryLocked(s)
@@ -401,7 +401,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		// left the queue to the next trigger: this is it.
 		m.kickDrainLocked(s)
 	}
-	if err != nil && s.history == "" {
+	if err != nil && s.history.state == "" {
 		// A viewer may be waiting for the transcript this open was to read.
 		m.viewHistoryLocked(s)
 	}

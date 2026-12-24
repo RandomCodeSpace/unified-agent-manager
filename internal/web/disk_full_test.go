@@ -239,7 +239,7 @@ func TestAnUndoneQueueRemovalKeepsAnotherThreadsMessage(t *testing.T) {
 func TestAnUndoneQueueRemovalKeepsAnAnswer(t *testing.T) {
 	t.Parallel()
 	m, _, st, a, ca, b, cb := twoThreads(t)
-	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	setSession(m, a.ID, func(s *webSession) { s.queue.paused = true })
 	sendTo(t, ca, "c1", b.ID, "one")
 	waitSends(t, cb, 1)
 	runTurn(cb, "b1", "an answer")
@@ -261,15 +261,15 @@ func TestAnUndoneQueueRemovalKeepsTheNewsToTake(t *testing.T) {
 	id := wakeRequestPrefix + mustUUID(t)
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	s.childNotes = []store.WebChildNote{{Key: "k", Text: "news", Wake: true}, {Key: "seen", Text: "old"}}
-	s.queue = append(s.queue, QueuedPrompt{RequestID: id, Text: wakePrompt, QueuedAt: m.now(),
+	s.family.childNotes = []store.WebChildNote{{Key: "k", Text: "news", Wake: true}, {Key: "seen", Text: "old"}}
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: id, Text: wakePrompt, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: "default"}})
 	m.mu.Unlock()
 	free := fillDisk(t, st)
 	wantNoSpace(t, "Remove", m.CancelQueued(sum.ID, id))
 	free()
 	m.mu.Lock()
-	notes := slices.Clone(s.childNotes)
+	notes := slices.Clone(s.family.childNotes)
 	m.mu.Unlock()
 	if !notes[0].Wake || notes[1].Wake {
 		t.Fatalf("notes = %+v", notes)
@@ -440,7 +440,7 @@ func TestAStartOnAFullDiskHoldsRetriesAndQueues(t *testing.T) {
 	timer := func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[failed.ID].retryTimer != nil
+		return m.sessions[failed.ID].retry.timer != nil
 	}
 	d := detail(t, m, waits.ID)
 	if timer() || len(p.Opens()) != 0 || queueTexts(d) != "ship it" || d.QueuePaused || d.State != StateCompleted && d.State != StateIdle {

@@ -55,10 +55,10 @@ type turnChangeScope struct {
 
 func (m *Manager) kickTurnChangesLocked(s *webSession, timing TurnTiming) {
 	reader, ok := s.conv.(agentapi.TurnChangeReader)
-	if !ok || !s.nativeChanges || m.closed || s.removed || timing.UserItemID == "" || timing.EndedAt.IsZero() {
+	if !ok || !s.files.native || m.closed || s.removed || timing.UserItemID == "" || timing.EndedAt.IsZero() {
 		return
 	}
-	scope := turnChangeScope{conv: s.conv, convID: s.convID, gen: s.gen, history: s.historyGen, idleEdits: s.idleToolEdits}
+	scope := turnChangeScope{conv: s.conv, convID: s.convID, gen: s.gen, history: s.history.gen, idleEdits: s.files.idleToolEdits}
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("turn changes", &m.mu)
@@ -96,7 +96,7 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	targets := turnFileTargets(rec)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	i := slices.IndexFunc(s.turnTimings, func(t TurnTiming) bool {
+	i := slices.IndexFunc(s.turn.timings, func(t TurnTiming) bool {
 		return t.ID == timing.ID && t.UserItemID == timing.UserItemID && t.EndedAt.Equal(timing.EndedAt)
 	})
 	// Even a native result that raced a later turn is never recomputed for this
@@ -105,29 +105,29 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	// result. Later turns the provider began on its own (no owner prompt) are
 	// this prompt's work: the provider's own proof decides whether the counts
 	// are still this turn's.
-	if m.closed || s.removed || m.sessions[s.id] != s || s.conv != scope.conv || s.convID != scope.convID || s.gen != scope.gen || s.historyGen != scope.history || i < 0 {
+	if m.closed || s.removed || m.sessions[s.id] != s || s.conv != scope.conv || s.convID != scope.convID || s.gen != scope.gen || s.history.gen != scope.history || i < 0 {
 		return false
 	}
-	submitted := s.activeTiming < 0 && (s.base == StateWorking || s.base == StateStarting)
-	if submitted || s.pendingTimingUser != "" || slices.ContainsFunc(s.turnTimings[i+1:], func(t TurnTiming) bool { return t.UserItemID != "" }) {
+	submitted := s.turn.activeTiming < 0 && (s.base == StateWorking || s.base == StateStarting)
+	if submitted || s.turn.pendingUser != "" || slices.ContainsFunc(s.turn.timings[i+1:], func(t TurnTiming) bool { return t.UserItemID != "" }) {
 		return false
 	}
 	// A tool result that landed while no turn ran (the CLI hands over a
 	// background subagent's result before its own turn begins) may postdate
 	// this read: read again, or keep the initial unknown after the last read.
-	if s.idleToolEdits != scope.idleEdits {
-		scope.idleEdits = s.idleToolEdits
+	if s.files.idleToolEdits != scope.idleEdits {
+		scope.idleEdits = s.files.idleToolEdits
 		return retry
 	}
-	if retry && (s.activeTiming >= 0 || rec.Counts.Status == "busy") {
+	if retry && (s.turn.activeTiming >= 0 || rec.Counts.Status == "busy") {
 		return true
 	}
 	rec = ownTurnChanges(rec, targets, s.workdir, s.realWorkdir)
-	current := s.turnTimings[i]
+	current := s.turn.timings[i]
 	current.Changes = &rec.Counts
-	s.turnTimings[i] = current
+	s.turn.timings[i] = current
 	if rec.Counts.Status == "available" {
-		s.turnChanges = append(s.turnChanges, rec)
+		s.turn.unsavedChanges = append(s.turn.unsavedChanges, rec)
 		m.outcomeNativeLocked(s)
 	}
 	// Late file counts describe the finished turn. They must not make a read Thread unread again.
@@ -245,7 +245,7 @@ func (m *Manager) appendTurnChanges(k keptTurnChanges) {
 		log.Warn("keep native turn changes failed", "thread", k.s.id, "error", err)
 	}
 	m.mu.Lock()
-	k.s.turnChanges = afterAppend(k.s.turnChanges, len(k.records), failed)
+	k.s.turn.unsavedChanges = afterAppend(k.s.turn.unsavedChanges, len(k.records), failed)
 	removed := k.s.removed
 	m.retryAppendLocked(k.s, failed)
 	m.mu.Unlock()
@@ -260,15 +260,15 @@ func (m *Manager) TurnChanges(id, timingID string) (TurnChanges, error) {
 		return TurnChanges{}, err
 	}
 	m.mu.Lock()
-	i := slices.IndexFunc(s.turnTimings, func(t TurnTiming) bool { return t.ID == timingID })
+	i := slices.IndexFunc(s.turn.timings, func(t TurnTiming) bool { return t.ID == timingID })
 	var timing TurnTiming
 	if i >= 0 {
-		timing = store.CloneTurnTimings(s.turnTimings[i : i+1])[0]
+		timing = store.CloneTurnTimings(s.turn.timings[i : i+1])[0]
 	}
-	queued := slices.IndexFunc(s.turnChanges, func(r TurnChanges) bool { return r.TimingID == timingID })
+	queued := slices.IndexFunc(s.turn.unsavedChanges, func(r TurnChanges) bool { return r.TimingID == timingID })
 	var record TurnChanges
 	if queued >= 0 {
-		record = cloneTurnChanges(s.turnChanges[queued : queued+1])[0]
+		record = cloneTurnChanges(s.turn.unsavedChanges[queued : queued+1])[0]
 	}
 	path := filepath.Join(m.taskUploadDir(s.id), turnChangesFile)
 	workdir, realWorkdir := s.workdir, s.realWorkdir
@@ -302,11 +302,11 @@ func (m *Manager) TurnChanges(id, timingID string) (TurnChanges, error) {
 // run of the service, when a viewer first reads the Thread. It reads the
 // kept rows in the background and changes only counts that match them.
 func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
-	if s.changesOwned || m.closed || s.removed {
+	if s.turn.changesOwned || m.closed || s.removed {
 		return
 	}
-	s.changesOwned = true
-	if !slices.ContainsFunc(s.turnTimings, func(t TurnTiming) bool {
+	s.turn.changesOwned = true
+	if !slices.ContainsFunc(s.turn.timings, func(t TurnTiming) bool {
 		return t.Changes != nil && t.Changes.Status == "available" && t.Changes.Files > 0
 	}) {
 		return
@@ -321,7 +321,7 @@ func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		changed := false
-		for i, t := range s.turnTimings {
+		for i, t := range s.turn.timings {
 			rec, ok := kept[t.ID]
 			if !ok || t.Changes == nil || rec.Counts != *t.Changes || !rec.EndedAt.Equal(t.EndedAt) {
 				continue
@@ -331,7 +331,7 @@ func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
 				continue
 			}
 			t.Changes = &own.Counts
-			s.turnTimings[i] = t
+			s.turn.timings[i] = t
 			m.broadcastTurnTimingLocked(s, t)
 			changed = true
 		}

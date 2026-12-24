@@ -80,7 +80,7 @@ func TestAFolderIsReadAgainAfterTheThreadChangedAFile(t *testing.T) {
 	}
 	// An edit stamped ahead of this clock counts as made now.
 	ts.m.mu.Lock()
-	ts.m.sessions[sum.ID].edits = map[string]time.Time{filepath.Join(realDir, "notes.txt"): time.Now().Add(time.Hour)}
+	ts.m.sessions[sum.ID].files.edits = map[string]time.Time{filepath.Join(realDir, "notes.txt"): time.Now().Add(time.Hour)}
 	ts.m.mu.Unlock()
 	if got := resolve(); got != "out/late.csv" {
 		t.Fatalf("after an edit: %q", got)
@@ -93,12 +93,12 @@ func TestAFolderIsReadAgainAfterTheThreadChangedAFile(t *testing.T) {
 		noErr(t, err)
 		return got[0].Target
 	}
-	setSession(ts.m, sum.ID, func(s *webSession) { s.edits = nil })
+	setSession(ts.m, sum.ID, func(s *webSession) { s.files.edits = nil })
 	heldFileList(ts.m, realDir)("notes.txt\x00")
 	if got := ask(); got != "" {
 		t.Fatalf("the list was not shared: %q", got)
 	}
-	setSession(ts.m, sum.ID, func(s *webSession) { s.nativePaths, s.nativePathsAt = []string{"other.txt"}, time.Now() })
+	setSession(ts.m, sum.ID, func(s *webSession) { s.files.nativePaths, s.files.nativePathsAt = []string{"other.txt"}, time.Now() })
 	if got := ask(); got != "out/shell.csv" {
 		t.Fatalf("after a shell command: %q", got)
 	}
@@ -246,7 +246,9 @@ func TestAFolderThatCannotBeListedIsNotReadForEachQuestion(t *testing.T) {
 	if second := failed(); first == nil || !errors.Is(second, first) {
 		t.Fatalf("first %v, then %v", first, second)
 	}
-	setSession(ts.m, sum.ID, func(s *webSession) { s.edits = map[string]time.Time{filepath.Join(realDir, "notes.txt"): time.Now()} })
+	setSession(ts.m, sum.ID, func(s *webSession) {
+		s.files.edits = map[string]time.Time{filepath.Join(realDir, "notes.txt"): time.Now()}
+	})
 	if err := failed(); err != nil {
 		t.Fatalf("after an edit: %v", err)
 	}

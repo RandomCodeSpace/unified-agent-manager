@@ -166,13 +166,13 @@ func TestSetAgentOnlyBetweenTurns(t *testing.T) {
 	}
 	conv.EmitSubagent(agentapi.Subagent{ID: "sub-1", Name: "explore", Status: agentapi.SubagentCompleted})
 	m.mu.Lock()
-	m.sessions[sum.ID].queue = []QueuedPrompt{{RequestID: "queued", Text: "keep me"}}
+	m.sessions[sum.ID].queue.prompts = []QueuedPrompt{{RequestID: "queued", Text: "keep me"}}
 	m.mu.Unlock()
 	if _, err := m.SetAgent(sum.ID, "reviewer"); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "queued") {
 		t.Fatalf("change with a queued prompt = %v", err)
 	}
 	m.mu.Lock()
-	m.sessions[sum.ID].queue = nil
+	m.sessions[sum.ID].queue.prompts = nil
 	m.mu.Unlock()
 	for _, agent := range []string{"helper", "missing"} {
 		if _, err := m.SetAgent(sum.ID, agent); statusOf(err) != http.StatusBadRequest {

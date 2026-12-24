@@ -72,8 +72,8 @@ func (m *Manager) OlderHistory(ctx context.Context, id, before string) (HistoryP
 	if s.removed {
 		return HistoryPage{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	s.historyUsed = m.now()
-	items := s.agentItems("")
+	s.history.usedAt = m.now()
+	items := s.items.ofAgent("")
 	end := slices.IndexFunc(items, func(it agentapi.Item) bool { return it.ID == string(boundary) })
 	if end < 0 {
 		return HistoryPage{}, newError(http.StatusConflict, msgHistoryChanged)

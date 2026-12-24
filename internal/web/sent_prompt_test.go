@@ -322,8 +322,8 @@ func TestANewMessageWaitsForTheOneUAMIsAboutToSend(t *testing.T) {
 	noErr(t, err)
 	s := mustLookup(t, m, sum.ID)
 	m.mu.Lock()
-	r := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: &sentPrompt{QueuedPrompt: s.queue[0], back: true}, queueOpen: true}
-	s.resuming = &r // its turn to be continued has not come
+	r := interruptedTurn{s: s, state: StateWorking, seq: s.turn.seq, sent: &sentPrompt{QueuedPrompt: s.queue.prompts[0], back: true}, queueOpen: true}
+	s.resume.interrupted = &r // its turn to be continued has not come
 	m.mu.Unlock()
 	if _, err := m.executeCommand(s, CommandRequest{Name: "review", RequestID: mustUUID(t)}); !errors.Is(err, errMessageWaits) {
 		t.Errorf("command = %v", err)
@@ -414,14 +414,14 @@ func TestResendLooksAtTheQueueAgain(t *testing.T) {
 			m.mu.Lock()
 			m.settings.ResumeTurns = store.ResumeAlways
 			s.setBase(StateInterrupted, interruptedDetail)
-			s.queuePaused = true
+			s.queue.paused = true
 			switch now {
 			case "another message":
-				s.queue = []QueuedPrompt{{RequestID: mustUUID(t), Text: "C"}}
+				s.queue.prompts = []QueuedPrompt{{RequestID: mustUUID(t), Text: "C"}}
 			case "stopped":
-				s.queue, s.ownerStop = []QueuedPrompt{p.QueuedPrompt}, 1
+				s.queue.prompts, s.stop.ownerSeq = []QueuedPrompt{p.QueuedPrompt}, 1
 			}
-			r, waiting := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: p}, len(s.queue)
+			r, waiting := interruptedTurn{s: s, state: StateWorking, seq: s.turn.seq, sent: p}, len(s.queue.prompts)
 			m.mu.Unlock()
 			m.resend(r)
 			if d := detail(t, m, sum.ID); len(conv.Sends()) != 0 || len(d.Queue) != waiting || d.State != StateInterrupted {
@@ -449,9 +449,9 @@ func TestAMessageTheOwnerTookBackIsNotSentByItself(t *testing.T) {
 			m.settings.ResumeTurns = store.ResumeAlways
 			s.setBase(StateInterrupted, interruptedDetail)
 			if c.stopped {
-				s.queue, s.queuePaused, s.ownerStop = []QueuedPrompt{p.QueuedPrompt}, true, 1
+				s.queue.prompts, s.queue.paused, s.stop.ownerSeq = []QueuedPrompt{p.QueuedPrompt}, true, 1
 			}
-			r := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: p}
+			r := interruptedTurn{s: s, state: StateWorking, seq: s.turn.seq, sent: p}
 			m.mu.Unlock()
 			m.resumeTurn(r)
 			if got := strings.Join(conv.Sends(), "|"); !strings.HasPrefix(got, c.want) || c.want == "" && got != "" {
@@ -622,7 +622,7 @@ func TestWhatTheRecordSaysOfAMessageCutOnItsWay(t *testing.T) {
 			waitUntil(t, "the check", func() bool {
 				m.mu.Lock()
 				defer m.mu.Unlock()
-				return m.sessions[sum.ID].unconfirmed == nil
+				return m.sessions[sum.ID].sends.unconfirmed == nil
 			})
 			d, got := detail(t, m, sum.ID), arrived
 			if len(d.Queue) == 1 && d.Queue[0].RequestID == b && d.QueuePaused {
@@ -684,7 +684,7 @@ func TestAFollowUpInARoutinesThreadIsBackInTheQueue(t *testing.T) {
 	t.Parallel()
 	sum, _, st := cutSendOf(t, "direct", "crash", false, func(m *Manager, sum SessionSummary, _ *agenttest.Conversation, _ *PromptRequest) {
 		m.mu.Lock()
-		m.sessions[sum.ID].routineID = "routine"
+		m.sessions[sum.ID].origin.routineID = "routine"
 		m.mu.Unlock()
 	})
 	p := agenttest.NewProvider("fake", allCaps)
@@ -732,7 +732,7 @@ func TestAMessageCutOnItsWayKeepsItsAttachments(t *testing.T) {
 		m.mu.Lock()
 		s := m.sessions[sum.ID]
 		s.uploads[att.ID].CreatedAt = m.now().Add(-2 * uploadExpiry)
-		s.unconfirmed = &sentPrompt{SentAt: m.now().Add(-time.Second), QueuedPrompt: QueuedPrompt{RequestID: mustUUID(t), Text: "B", Attachments: []agentapi.Attachment{att}}}
+		s.sends.unconfirmed = &sentPrompt{SentAt: m.now().Add(-time.Second), QueuedPrompt: QueuedPrompt{RequestID: mustUUID(t), Text: "B", Attachments: []agentapi.Attachment{att}}}
 		m.mu.Unlock()
 		kept := func(when string) {
 			t.Helper()
@@ -746,7 +746,7 @@ func TestAMessageCutOnItsWayKeepsItsAttachments(t *testing.T) {
 		kept("before the journal was read")
 		m.mu.Lock()
 		m.confirmSentLocked(s, took, true)
-		queued := len(s.queue)
+		queued := len(s.queue.prompts)
 		m.mu.Unlock()
 		kept("after")
 		if queued != b2i(!took) {
@@ -760,7 +760,7 @@ func TestAThreadWithAMessageCutOnItsWayIsNotSettled(t *testing.T) {
 	t.Parallel()
 	s := &webSession{base: StateInterrupted}
 	noErr(t, s.settleableLocked())
-	s.unconfirmed = &sentPrompt{}
+	s.sends.unconfirmed = &sentPrompt{}
 	if s.settleableLocked() == nil {
 		t.Fatal("the Thread can be settled before the check ended")
 	}

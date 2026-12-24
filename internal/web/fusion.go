@@ -20,7 +20,7 @@ func (m *Manager) FusionTurns(id string) ([]agentapi.Fusion, error) {
 	}
 	reader, _ := m.providers[s.provider].(agentapi.FusionReader)
 	req := agentapi.ReadRequest{ConversationID: s.convID, Workdir: s.workdir}
-	gone := s.convID == "" || s.archiveGone
+	gone := s.convID == "" || s.history.archiveGone
 	m.mu.Unlock()
 	if reader == nil || gone {
 		return []agentapi.Fusion{}, nil

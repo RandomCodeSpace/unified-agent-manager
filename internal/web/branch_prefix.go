@@ -118,7 +118,7 @@ func (m *Manager) madeBranch(repo, branch string) bool {
 	dirs := map[string]bool{}
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if p := m.projects[s.projectID]; p != nil && !s.removed && ownBranch(s.place) == branch {
+		if p := m.projects[s.projectID]; p != nil && !s.removed && ownBranch(s.folder.place) == branch {
 			dirs[p.Dir] = true
 		}
 	}

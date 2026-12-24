@@ -41,6 +41,20 @@ const (
 	ciSettleAfter = 10 * time.Minute
 )
 
+// threadLoops is what uam's own checks of a Thread's work remember.
+type threadLoops struct {
+	// ci is what the CI loop remembers.
+	ci *store.WebCILoop
+	// gate is the check gate's running check, and gateRounds the failures
+	// it sent back since the owner's last message (check_gate.go).
+	gate       *checkGateRun
+	gateRounds int
+	// review is what the review loop remembers (review_loop.go), and
+	// gitLabReviewed what it read of the request (gitlab_requests.go).
+	review         *store.WebReviewLoop
+	gitLabReviewed gitLabReviewed
+}
+
 // ciFailure is one failed pipeline of a Thread's pushed commit.
 type ciFailure struct {
 	key  string // what Sent remembers: host, pipeline and attempt
@@ -75,7 +89,7 @@ func (m *Manager) ciBlockedLocked(s *webSession) string {
 	switch {
 	case !m.settings.CIFixLoop && (s == nil || !s.shipping()):
 		return "off"
-	case s != nil && s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds:
+	case s != nil && s.loops.ci != nil && s.loops.ci.Rounds >= maxCIRounds:
 		return "rounds used"
 	}
 	return m.idleBlockedLocked(s)
@@ -97,11 +111,11 @@ func (m *Manager) idleBlockedLocked(s *webSession) string {
 	case s == nil || s.removed || s.stage != StageActive:
 		// Settled and archived Threads are read-only.
 		return "not active"
-	case busy(s.state()) || s.queueSending != nil || s.shipAsks != nil:
+	case busy(s.state()) || s.queue.sending != nil || s.ship.asks != nil:
 		return "busy"
-	case s.state() == StateCancelled || s.ownerStop != 0:
+	case s.state() == StateCancelled || s.stop.ownerSeq != 0:
 		return "stopped"
-	case s.budget.Reached:
+	case s.budget.limit.Reached:
 		return "budget reached"
 	case s.queued():
 		return "prompts queued"
@@ -113,7 +127,7 @@ func (m *Manager) idleBlockedLocked(s *webSession) string {
 
 // ciSentLocked reports whether key was already sent back to s.
 func ciSentLocked(s *webSession, key string) bool {
-	return s.ciLoop != nil && slices.Contains(s.ciLoop.Sent, key)
+	return s.loops.ci != nil && slices.Contains(s.loops.ci.Sent, key)
 }
 
 // ciWanted reports whether a round for key may start in the Thread id now,
@@ -153,22 +167,22 @@ func (m *Manager) queueRoundLocked(s *webSession, key, counter string, compose f
 		return false
 	}
 	before := m.summaryLocked(s)
-	if s.ciLoop == nil {
-		s.ciLoop = &store.WebCILoop{}
+	if s.loops.ci == nil {
+		s.loops.ci = &store.WebCILoop{}
 	}
-	s.ciLoop.Rounds++
+	s.loops.ci.Rounds++
 	if key != "" {
-		s.ciLoop.Sent = append(s.ciLoop.Sent, key)
-		s.ciLoop.Sent = s.ciLoop.Sent[max(0, len(s.ciLoop.Sent)-maxCISent):]
+		s.loops.ci.Sent = append(s.loops.ci.Sent, key)
+		s.loops.ci.Sent = s.loops.ci.Sent[max(0, len(s.loops.ci.Sent)-maxCISent):]
 	}
-	text, note, state, reason := compose(s.ciLoop.Rounds)
+	text, note, state, reason := compose(s.loops.ci.Rounds)
 	if s.shipping() {
 		m.setShipLocked(s, state, reason)
 	}
-	s.queue = append(s.queue, QueuedPrompt{RequestID: ciRequestPrefix + reqID, Text: text, QueuedAt: m.now(),
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: ciRequestPrefix + reqID, Text: text, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, CI: &note})
-	m.logThread(s.id, "message queued", "request", ciRequestPrefix+reqID, "by", "ci", "round", s.ciLoop.Rounds)
-	s.queueChanged = true
+	m.logThread(s.id, "message queued", "request", ciRequestPrefix+reqID, "by", "ci", "round", s.loops.ci.Rounds)
+	s.queue.changed = true
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
@@ -282,7 +296,7 @@ var gitHubFirstPass = 5 * time.Second
 
 // githubLoop reads GitHub Actions every minute (gitHubCIPass), and every
 // other minute the review comments and merge state of both hosts' pull and
-// merge requests (reviewPass). A Ship is read when it is due (shipDue), also
+// merge requests (reviewPass). A Ship is read when it is due (ship.due), also
 // between these, and at once when its Thread's turn ends (shipPass).
 func (m *Manager) githubLoop() {
 	if m.review.every == 0 {

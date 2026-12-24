@@ -161,8 +161,8 @@ func TestPlanScratchExclusionUsesOnlyTheKnownExactPath(t *testing.T) {
 	conv.EmitItem(toolEdit("plan-write-again", "edit", "scratch/plan.md", agentapi.ToolCompleted, at.Add(time.Second)))
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(s.edits) != 1 || s.edits["docs/plan.md"].IsZero() {
-		t.Fatalf("project edit attribution = %+v", s.edits)
+	if len(s.files.edits) != 1 || s.files.edits["docs/plan.md"].IsZero() {
+		t.Fatalf("project edit attribution = %+v", s.files.edits)
 	}
 	if s.isPlanPath("docs/plan.md") || s.isPlanPath(filepath.Join(s.workdir, "plan.md")) {
 		t.Fatal("basename was treated as a scratch plan identity")

@@ -23,14 +23,26 @@ const compactFirstSendsAnyway = true
 // compactFirstNote is the notice of a compaction that failed before its prompt.
 const compactFirstNote = "Compact first did not work, so the message was sent without it: "
 
+// threadCompaction is the compaction of a Thread's conversation; not persisted.
+type threadCompaction struct {
+	// running is set while the open conversation compacts, and background
+	// while it compacts beside the running turn.
+	running, background bool
+	// at is the compaction threshold, in percent, the conversation was last
+	// opened with.
+	at int
+	// summary is the summary of the latest compaction.
+	summary string
+}
+
 // compactFirstFrom is when a prompt to s may first be sent with "Compact
 // first": when the prompt cache of its last model call expires. Zero while
 // that is not on offer: the expiry is not known, a turn runs, the
 // conversation compacts or prompts wait, or the context is too small to pay
 // the compaction back. The caller holds mu.
 func (s *webSession) compactFirstFrom() time.Time {
-	c := s.context
-	if c == nil || s.stage != StageActive || busy(s.state()) || s.compacting && s.conv != nil || s.queueSending != nil || len(s.queue) > 0 {
+	c := s.usage.context
+	if c == nil || s.stage != StageActive || busy(s.state()) || s.compaction.running && s.conv != nil || s.queue.sending != nil || len(s.queue.prompts) > 0 {
 		return time.Time{}
 	}
 	// The size gate: offered from half the model's window.
@@ -61,18 +73,18 @@ func (m *Manager) compactFirst(s *webSession, head QueuedPrompt) {
 		return
 	}
 	before := m.summaryLocked(s)
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == head.RequestID })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == head.RequestID })
 	if i >= 0 {
 		// One try: the prompt is sent next, compacted or not.
-		s.queue[i].CompactFirst = false
-		s.queueChanged = true
+		s.queue.prompts[i].CompactFirst = false
+		s.queue.changed = true
 	}
 	if err != nil {
 		log.Warn("web compact first failed", "thread", s.id, "error", err)
 		// The failed command paused the queue (saveCommandSubmission); only
 		// the owner's Stop since keeps it paused.
-		s.queuePaused = len(s.queue) > 0 && (!compactFirstSendsAnyway || s.ownerStop > head.stopMark)
-		if i >= 0 && !s.queuePaused {
+		s.queue.paused = len(s.queue.prompts) > 0 && (!compactFirstSendsAnyway || s.stop.ownerSeq > head.stopMark)
+		if i >= 0 && !s.queue.paused {
 			m.upsertItemLocked(s, agentapi.Item{ID: "compact-first-" + head.RequestID, Kind: agentapi.ItemNotice, Text: compactFirstNote + shortError(err), Time: m.now()}, true)
 		}
 	}

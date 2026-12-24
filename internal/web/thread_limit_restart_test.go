@@ -98,10 +98,10 @@ func TestAPlannedRestartKeepsAWaitingContinuation(t *testing.T) {
 	m.mu.Lock()
 	s := m.sessions[cut.ID]
 	s.setBase(StateInterrupted, interruptedDetail)
-	s.queue = []QueuedPrompt{{RequestID: mustUUID(t), Text: "one", QueuedAt: m.now()}}
-	s.queuePaused = true
+	s.queue.prompts = []QueuedPrompt{{RequestID: mustUUID(t), Text: "one", QueuedAt: m.now()}}
+	s.queue.paused = true
 	m.settings.ResumeTurns = store.ResumeAlways
-	m.queueResumeLocked(&interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, queueOpen: true})
+	m.queueResumeLocked(&interruptedTurn{s: s, state: StateWorking, seq: s.turn.seq, queueOpen: true})
 	m.startWaitingLocked()
 	m.mu.Unlock()
 	wantWaiting := func(reason string) {

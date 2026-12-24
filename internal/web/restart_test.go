@@ -376,7 +376,7 @@ func restartNowWhileBusy(t *testing.T, setting, want string) {
 		t.Fatalf("state after forced restart = %q, want %q", got.State, StateInterrupted)
 	}
 	m.mu.Lock()
-	resumeTurn := m.sessions[sum.ID].resumeTurn
+	resumeTurn := m.sessions[sum.ID].resume.state
 	m.mu.Unlock()
 	if resumeTurn != want {
 		t.Fatalf("resumeTurn = %q, want %q", resumeTurn, want)
@@ -771,7 +771,7 @@ func TestBusyThreadStateOfAQuietThread(t *testing.T) {
 	}{
 		{"busy state", &webSession{base: StateWorking}, StateWorking},
 		{"asking", &webSession{base: StateIdle, asking: true}, StateWorking},
-		{"claimed permission", &webSession{base: StateIdle, interactions: []*interaction{pending}}, StateAwaitingPermission},
+		{"claimed permission", &webSession{base: StateIdle, asks: threadAsks{all: []*interaction{pending}}}, StateAwaitingPermission},
 		{"nothing running", &webSession{base: StateIdle}, "queued"},
 	} {
 		if got := busyThreadStateLocked(tc.s); got != tc.want {

@@ -75,7 +75,7 @@ func waitWorks(t *testing.T, m *Manager, sums ...SessionSummary) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			got := m.sessions[s.ID]
-			return got.state() == StateWorking && !got.starting && got.queueSending == nil && got.shownWaiting == (WaitingToStart{})
+			return got.state() == StateWorking && !got.limit.starting && got.queue.sending == nil && got.limit.shownWaiting == (WaitingToStart{})
 		})
 		quiet(m, s.ID) // the send has returned
 	}
@@ -225,7 +225,7 @@ func TestThreadLimitLetsWaitedForWorkGoOn(t *testing.T) {
 
 	m.mu.Lock()
 	m.enqueuePeerLocked(p, &store.TurnPeer{Message: mustUUID(t), From: other.ID}, "message", "message")
-	wait := m.mayStartLocked(p, &p.queue[len(p.queue)-1])
+	wait := m.mayStartLocked(p, &p.queue.prompts[len(p.queue.prompts)-1])
 	reply := m.mayStartLocked(p, &QueuedPrompt{RequestID: replyRequestPrefix + "x"}) // above the limit
 	m.mu.Unlock()
 	if wait || !reply {
@@ -372,7 +372,7 @@ func TestThreadLimitSkipsHeldThreads(t *testing.T) {
 		t.Fatalf("a stopped waiting Thread: %s, paused %t, %+v", got.State, got.QueuePaused, got.Waiting)
 	}
 	m.mu.Lock()
-	m.sessions[budget.ID].budget.Reached = true
+	m.sessions[budget.ID].budget.limit.Reached = true
 	// The provider of one Thread alone is signed out.
 	m.sessions[out.ID].provider = "other"
 	m.infos["other"] = ProviderInfo{Name: "other", SignedOut: true}
@@ -566,7 +566,7 @@ func TestThreadLimitKeepsUAMsPromptsOverARestart(t *testing.T) {
 	msg := store.WebPeerMessage{ID: mustUUID(t), To: quiet.ID, Status: peerQueued, At: m.now(), UpdatedAt: m.now()}
 	m.mu.Lock()
 	m.settings.ThreadMessages = true
-	m.sessions[busy.ID].outbox = []store.WebPeerMessage{msg}
+	m.sessions[busy.ID].peers.outbox = []store.WebPeerMessage{msg}
 	m.persistLocked(m.sessions[busy.ID])
 	m.enqueuePeerLocked(m.sessions[quiet.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], false), "a message", "a message")
 	m.mu.Unlock()
@@ -890,7 +890,7 @@ func TestThreadLimitStopDuringAStartKeepsThePlace(t *testing.T) {
 	waitUntil(t, "the start", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[starts.ID].queueSending != nil
+		return m.sessions[starts.ID].queue.sending != nil
 	})
 	noErr(t, m.Shutdown(context.Background()))
 	p := agenttest.NewProvider("fake", allCaps)

@@ -269,8 +269,8 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	branches := make([]string, len(out.Worktrees))
 	// Path only: the goroutines above are writing the entries' other fields.
 	for i := range out.Worktrees {
-		if users := threads[out.Worktrees[i].Path]; len(users) > 0 && users[0].place != nil {
-			branches[i] = users[0].place.Branch
+		if users := threads[out.Worktrees[i].Path]; len(users) > 0 && users[0].folder.place != nil {
+			branches[i] = users[0].folder.place.Branch
 		}
 	}
 	m.mu.Unlock()
@@ -316,8 +316,8 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 	var paths, dirs []string
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if !s.removed && s.place != nil && s.place.Worktree != "" {
-			paths = append(paths, s.place.Worktree)
+		if !s.removed && s.folder.place != nil && s.folder.place.Worktree != "" {
+			paths = append(paths, s.folder.place.Worktree)
 		}
 	}
 	for _, p := range m.projects {
@@ -354,7 +354,7 @@ func (m *Manager) homeDirs() []string {
 	var dirs []string
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if !s.removed && (s.place == nil || s.place.Worktree == "") {
+		if !s.removed && (s.folder.place == nil || s.folder.place.Worktree == "") {
 			dirs = append(dirs, s.workdir)
 		}
 	}
@@ -422,8 +422,8 @@ func worktreeDirs(root string) []string {
 func (m *Manager) worktreeThreadsLocked() map[string][]*webSession {
 	out := map[string][]*webSession{}
 	for _, s := range m.sessions {
-		if !s.removed && s.place != nil && s.place.Worktree != "" {
-			out[s.place.Worktree] = append(out[s.place.Worktree], s)
+		if !s.removed && s.folder.place != nil && s.folder.place.Worktree != "" {
+			out[s.folder.place.Worktree] = append(out[s.folder.place.Worktree], s)
 		}
 	}
 	for _, users := range out {
@@ -588,11 +588,11 @@ func (m *Manager) measureLocked(paths []string) {
 // kickWorktreeSizeLocked measures the worktree of s again once its size is
 // older than sizeTTL, as a turn of s ended.
 func (m *Manager) kickWorktreeSizeLocked(s *webSession) {
-	if s.place == nil || s.place.Worktree == "" {
+	if s.folder.place == nil || s.folder.place.Worktree == "" {
 		return
 	}
-	if size, ok := m.worktrees.sizes[s.place.Worktree]; !ok || time.Since(size.at) > sizeTTL {
-		m.measureLocked([]string{s.place.Worktree})
+	if size, ok := m.worktrees.sizes[s.folder.place.Worktree]; !ok || time.Since(size.at) > sizeTTL {
+		m.measureLocked([]string{s.folder.place.Worktree})
 	}
 }
 
@@ -813,21 +813,21 @@ func removeWorktree(ctx context.Context, path, branch string, force bool, prepar
 // deleted Thread can never use its branch again, so that one also goes when git
 // takes it as fully merged (removeThreadBranch).
 func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
-	if m.closed || s.place == nil || s.place.Worktree == "" {
+	if m.closed || s.folder.place == nil || s.folder.place.Worktree == "" {
 		return
 	}
-	put := threadPutAway{place: *s.clonedPlace(), deleted: s.removed}
+	put := threadPutAway{place: *s.folder.clonedPlace(), deleted: s.removed}
 	if !put.deleted {
 		put.place.PortBase = 0 // the Thread has its ports, and can have others by then
 	}
 	if p := m.projects[s.projectID]; p != nil && !put.place.Existing {
 		put.dir = p.Dir
 	}
-	if s.ship != nil {
-		put.updated = slices.Clone(s.ship.Updated)
+	if s.ship.current != nil {
+		put.updated = slices.Clone(s.ship.current.Updated)
 	}
 	put.log = RemovedWorktree{ProjectID: s.projectID, TaskID: s.id, Thread: clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)}
-	asked := s.stage == StageSettled && s.settledBy == settledByMerged
+	asked := s.stage == StageSettled && s.settle.by == settledByMerged
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("worktree remove", &m.mu)
@@ -992,7 +992,7 @@ func (m *Manager) markBranchRemoved(repo, branch, into string) {
 	m.mu.Lock()
 	var dirs []string
 	for _, s := range m.sessions {
-		if p := m.projects[s.projectID]; p != nil && !s.removed && s.place != nil && s.place.Branch == branch && !s.place.Existing {
+		if p := m.projects[s.projectID]; p != nil && !s.removed && s.folder.place != nil && s.folder.place.Branch == branch && !s.folder.place.Existing {
 			dirs = append(dirs, p.Dir)
 		}
 	}
@@ -1004,9 +1004,9 @@ func (m *Manager) markBranchRemoved(repo, branch, into string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.sessions {
-		if p := m.projects[s.projectID]; p != nil && same[p.Dir] && !s.removed && s.place != nil && s.place.Branch == branch && !s.place.Existing {
+		if p := m.projects[s.projectID]; p != nil && same[p.Dir] && !s.removed && s.folder.place != nil && s.folder.place.Branch == branch && !s.folder.place.Existing {
 			before := m.summaryLocked(s)
-			s.place.BranchRemoved, s.place.MergedInto = true, into
+			s.folder.place.BranchRemoved, s.folder.place.MergedInto = true, into
 			m.changedLocked(s, before)
 		}
 	}
@@ -1090,7 +1090,7 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	var path, branch, dir string
 	existing := false
-	place, project, workdir := s.clonedPlace(), s.projectID, s.workdir
+	place, project, workdir := s.folder.clonedPlace(), s.projectID, s.workdir
 	if place != nil && place.Worktree != "" {
 		path, branch, existing = place.Worktree, place.Branch, place.Existing
 		if p := m.projects[project]; p != nil {
@@ -1106,8 +1106,8 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	defer m.worktrees.ops.Unlock()
 	m.mu.Lock()
 	removed, into := false, ""
-	if s.place != nil {
-		removed, into = s.place.BranchRemoved, s.place.MergedInto
+	if s.folder.place != nil {
+		removed, into = s.folder.place.BranchRemoved, s.folder.place.MergedInto
 	}
 	m.mu.Unlock()
 	made, err := m.recreateWorktree(ctx, dir, path, branch, existing, removed, into)
@@ -1120,16 +1120,16 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 		// A new checkout: what the first one was given went with it.
 		m.prepareWorktree(ctx, Project{ID: project, Dir: dir}, workdir, place)
 		m.mu.Lock()
-		s.place.CopyNote = place.CopyNote
+		s.folder.place.CopyNote = place.CopyNote
 		m.persistLocked(s)
 		m.mu.Unlock()
 	}
 	if removed {
 		// The branch exists again; a later loss is no longer uam's doing.
 		m.mu.Lock()
-		if s.place != nil && s.place.BranchRemoved {
+		if s.folder.place != nil && s.folder.place.BranchRemoved {
 			before := m.summaryLocked(s)
-			s.place.BranchRemoved, s.place.MergedInto = false, ""
+			s.folder.place.BranchRemoved, s.folder.place.MergedInto = false, ""
 			m.changedLocked(s, before)
 		}
 		m.mu.Unlock()
@@ -1241,7 +1241,7 @@ func mergedStart(ctx context.Context, repo *gitRepo, into string) string {
 func (m *Manager) keepWorktree(ctx context.Context, project Project, workdir string, place *store.WebPlace) (release func(), err error) {
 	path := place.Worktree
 	m.mu.Lock()
-	if slices.ContainsFunc(m.worktreeThreadsLocked()[path], func(s *webSession) bool { return s.setup != nil }) {
+	if slices.ContainsFunc(m.worktreeThreadsLocked()[path], func(s *webSession) bool { return s.folder.setup != nil }) {
 		m.mu.Unlock()
 		return nil, errSettingUp
 	}
@@ -1274,8 +1274,8 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	m.mu.Lock()
 	users := slices.Clone(m.worktreeThreadsLocked()[path])
 	var branch string
-	if len(users) > 0 && users[0].place != nil {
-		branch = users[0].place.Branch
+	if len(users) > 0 && users[0].folder.place != nil {
+		branch = users[0].folder.place.Branch
 	}
 	m.mu.Unlock()
 	// Held in ID order, so two removals cannot wait on each other.

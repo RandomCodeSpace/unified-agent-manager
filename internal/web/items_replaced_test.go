@@ -42,14 +42,14 @@ func TestReplacedItemsLeaveTheThread(t *testing.T) {
 	s := m.sessions[sum.ID]
 	var got []string
 	bytes := 0
-	for i, it := range s.items {
+	for i, it := range s.items.all {
 		got = append(got, it.AgentID+"/"+it.ID)
 		bytes += itemSize(it)
-		if s.itemIdx[itemKey(it.AgentID, it.ID)] != i {
-			t.Errorf("%s is indexed at %d, want %d", it.ID, s.itemIdx[itemKey(it.AgentID, it.ID)], i)
+		if s.items.index[itemKey(it.AgentID, it.ID)] != i {
+			t.Errorf("%s is indexed at %d, want %d", it.ID, s.items.index[itemKey(it.AgentID, it.ID)], i)
 		}
 	}
-	if want := []string{"child/half", "/done", "/earlier", "/whole"}; !slices.Equal(got, want) || s.itemBytes != bytes || s.truncated {
-		t.Fatalf("items = %q with %d bytes counted as %d, truncated %v; want %q", got, bytes, s.itemBytes, s.truncated, want)
+	if want := []string{"child/half", "/done", "/earlier", "/whole"}; !slices.Equal(got, want) || s.items.bytes != bytes || s.items.truncated {
+		t.Fatalf("items = %q with %d bytes counted as %d, truncated %v; want %q", got, bytes, s.items.bytes, s.items.truncated, want)
 	}
 }

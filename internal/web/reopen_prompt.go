@@ -26,11 +26,11 @@ type settledAs struct {
 // by then, its worktree goes again, as at its settling. The caller holds s.op.
 func (m *Manager) reopenWorktree(s *webSession) (release func(), err error) {
 	m.mu.Lock()
-	if s.place == nil || s.place.Worktree == "" {
+	if s.folder.place == nil || s.folder.place.Worktree == "" {
 		m.mu.Unlock()
 		return func() {}, nil
 	}
-	path := s.place.Worktree
+	path := s.folder.place.Worktree
 	free := m.holdWorktreeLocked(path)
 	m.mu.Unlock()
 	release = func() {
@@ -57,15 +57,15 @@ func (m *Manager) reopenWorktree(s *webSession) (release func(), err error) {
 }
 
 // reopenForPromptLocked makes the settled s active for a prompt. Until the
-// agent gets the prompt, or the queue has it, s.reopening tells what
+// agent gets the prompt, or the queue has it, s.settle.reopening tells what
 // settleAgainLocked puts back. The caller holds s.op and mu.
 func (m *Manager) reopenForPromptLocked(s *webSession) error {
-	was := &settledAs{settledAt: s.settledAt, settledBy: s.settledBy, updatedAt: s.updatedAt, interruptedAt: s.interruptedAt, base: s.base, detail: s.detail, failKind: s.failKind,
-		stopCode: s.stopCode, unseenEnd: s.unseenEnd, model: s.model, effort: s.effort, contextSize: s.contextSize, context: s.context}
+	was := &settledAs{settledAt: s.settle.at, settledBy: s.settle.by, updatedAt: s.updatedAt, interruptedAt: s.resume.interruptedAt, base: s.base, detail: s.detail, failKind: s.failKind,
+		stopCode: s.stop.code, unseenEnd: s.unseenEnd, model: s.model, effort: s.effort, contextSize: s.contextSize, context: s.usage.context}
 	if _, err := m.restageLocked(s, StageActive, ""); err != nil {
 		return err
 	}
-	s.reopening = was
+	s.settle.reopening = was
 	m.logThread(s.id, "thread stage changed", "stage", stageName(StageActive), "by", "a message")
 	return nil
 }
@@ -75,18 +75,18 @@ func (m *Manager) reopenForPromptLocked(s *webSession) error {
 // The messages other Threads sent it meanwhile end as at a settling. It does
 // nothing for any other Thread. The caller holds mu.
 func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
-	was := s.reopening
+	was := s.settle.reopening
 	if was == nil {
 		return nil
 	}
-	s.reopening = nil
+	s.settle.reopening = nil
 	if was.reserved != "" {
 		// The provider did not get it, so a retry with its ID may send it.
-		s.ledgerLocked(was.reserved, nil)
-		s.sent = nil
+		s.sends.ledgerLocked(was.reserved, nil)
+		s.sends.message = nil
 	}
 	before := m.summaryLocked(s)
-	if s.setup != nil {
+	if s.folder.setup != nil {
 		m.stopSetupLocked(s)
 	}
 	m.finishOpeningLocked(s)
@@ -94,21 +94,21 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	if s.conv != nil {
 		conv = m.disconnectLocked(s, "the message that reopened the thread was not taken")
 	}
-	s.starting = false
+	s.limit.starting = false
 	s.setBase(was.base, was.detail)
-	s.failKind, s.interruptedAt, s.stopCode, s.unseenEnd = was.failKind, was.interruptedAt, was.stopCode, was.unseenEnd
-	s.model, s.effort, s.contextSize, s.context = was.model, was.effort, was.contextSize, was.context
-	s.stage, s.settledAt, s.settledBy = StageSettled, was.settledAt, was.settledBy
+	s.failKind, s.resume.interruptedAt, s.stop.code, s.unseenEnd = was.failKind, was.interruptedAt, was.stopCode, was.unseenEnd
+	s.model, s.effort, s.contextSize, s.usage.context = was.model, was.effort, was.contextSize, was.context
+	s.stage, s.settle.at, s.settle.by = StageSettled, was.settledAt, was.settledBy
 	// The pages that saw it active hear of it. No turn ended and nobody settled
 	// it just now, so it is no news to the owner or to its creator.
 	before.Stage, before.State = s.stage, s.state()
-	s.sendUndone = true
-	if n := len(s.queue); n > 0 {
+	s.sends.undone = true
+	if n := len(s.queue.prompts); n > 0 {
 		// What another Thread or uam put there meanwhile does not wait in a
 		// settled Thread. The note a wake was for stays for the next prompt.
-		s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return !validRequestID(q.RequestID) })
-		if len(s.queue) < n {
-			s.queueChanged, s.queuePaused = true, s.queuePaused && len(s.queue) > 0
+		s.queue.prompts = slices.DeleteFunc(s.queue.prompts, func(q QueuedPrompt) bool { return !validRequestID(q.RequestID) })
+		if len(s.queue.prompts) < n {
+			s.queue.changed, s.queue.paused = true, s.queue.paused && len(s.queue.prompts) > 0
 			m.forgetStartLocked(s)
 			m.changedLocked(s, before)
 		}
@@ -117,7 +117,7 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	s.persisted = s.key()
 	m.persistLocked(s)
 	m.changedLocked(s, before)
-	s.sendUndone = false
+	s.sends.undone = false
 	m.endMessagesLocked(s, stageVerb(s.stage))
 	m.logThread(s.id, "thread stage changed", "stage", stageName(StageSettled), "by", "a message that was not taken")
 	return conv
@@ -127,7 +127,7 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 // stage saved. The caller holds s.op.
 func (m *Manager) settleAgain(s *webSession) {
 	m.mu.Lock()
-	undone := s.reopening != nil
+	undone := s.settle.reopening != nil
 	conv := m.settleAgainLocked(s)
 	m.mu.Unlock()
 	if conv != nil {

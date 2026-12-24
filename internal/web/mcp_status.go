@@ -9,6 +9,16 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
+// threadMCP is the MCP servers of a Thread's open conversation.
+type threadMCP struct {
+	status   *agentapi.MCPStatusSnapshot
+	revision uint64
+	// applySaved is set by ReconnectTaskMCP and cleared by the next open,
+	// which turns the provider's built-in MCP servers back to their saved
+	// settings.
+	applySaved bool
+}
+
 func (m *Manager) mcpStatusLocked(s *webSession, snapshot agentapi.MCPStatusSnapshot) {
 	if len(snapshot.Servers) > agentapi.MaxMCPStatusServers {
 		snapshot.Servers = snapshot.Servers[:agentapi.MaxMCPStatusServers]
@@ -30,18 +40,18 @@ func (m *Manager) mcpStatusLocked(s *webSession, snapshot agentapi.MCPStatusSnap
 			snapshot.Servers = append(snapshot.Servers, row)
 		}
 	}
-	before := s.mcpStatus
+	before := s.mcp.status
 	if before != nil && before.Supported == snapshot.Supported && before.Ready == snapshot.Ready && before.Truncated == snapshot.Truncated && slices.Equal(before.Servers, snapshot.Servers) {
 		return
 	}
-	s.mcpStatus = &snapshot
-	s.mcpRevision++
+	s.mcp.status = &snapshot
+	s.mcp.revision++
 	m.broadcastLocked("mcp_status", s.id, func(seq uint64) any { return mcpStatusEvent{Seq: seq, SessionID: s.id, MCPStatus: snapshot} })
 }
 
 func (m *Manager) forgetMCPStatusLocked(s *webSession) {
-	if s.mcpStatus != nil {
-		m.mcpStatusLocked(s, agentapi.MCPStatusSnapshot{Supported: s.mcpStatus.Supported, Servers: []agentapi.MCPServerStatus{}})
+	if s.mcp.status != nil {
+		m.mcpStatusLocked(s, agentapi.MCPStatusSnapshot{Supported: s.mcp.status.Supported, Servers: []agentapi.MCPServerStatus{}})
 	}
 }
 
@@ -57,7 +67,7 @@ func (m *Manager) TaskMCPStatus(id string) (agentapi.MCPStatusSnapshot, error) {
 		return agentapi.MCPStatusSnapshot{}, err
 	}
 	m.mu.Lock()
-	gen, revision := s.gen, s.mcpRevision
+	gen, revision := s.gen, s.mcp.revision
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
 	defer cancel()
@@ -70,10 +80,10 @@ func (m *Manager) TaskMCPStatus(id string) (agentapi.MCPStatusSnapshot, error) {
 	if s.gen != gen {
 		return agentapi.MCPStatusSnapshot{}, mcpFailure(agentapi.ErrClosed)
 	}
-	if s.mcpRevision == revision {
+	if s.mcp.revision == revision {
 		m.mcpStatusLocked(s, snapshot)
 	}
-	snapshot = *s.mcpStatus
+	snapshot = *s.mcp.status
 	snapshot.Servers = slices.Clone(snapshot.Servers)
 	return snapshot, nil
 }

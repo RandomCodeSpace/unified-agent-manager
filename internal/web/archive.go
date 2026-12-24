@@ -134,7 +134,7 @@ func (c *archiveCache) forget(id string) {
 // pagerLocked returns s's provider when it can page s's record.
 func (m *Manager) pagerLocked(s *webSession) agentapi.HistoryPager {
 	pager, _ := m.providers[s.provider].(agentapi.HistoryPager)
-	if s.convID == "" || s.archiveGone {
+	if s.convID == "" || s.history.archiveGone {
 		return nil
 	}
 	return pager
@@ -209,7 +209,7 @@ func (m *Manager) archiveFailure(r *archiveRead, err error) error {
 	if gone || errors.Is(err, agentapi.ErrItemNotFound) {
 		m.mu.Lock()
 		if v := m.viewLocked(r.s, r.req.AgentID, nil); gone || r.req.AgentID == "" && len(v.items) > 0 && !v.archived && v.items[0].ID == r.req.ItemID {
-			r.s.archiveGone = true
+			r.s.history.archiveGone = true
 		}
 		m.mu.Unlock()
 		return newError(http.StatusConflict, msgHistoryChanged)
@@ -239,9 +239,9 @@ type transcriptView struct {
 // viewLocked returns agent's transcript view. fresh is a window just read,
 // which the cache may already have evicted.
 func (m *Manager) viewLocked(s *webSession, agent string, fresh *archiveWindow) transcriptView {
-	v := transcriptView{items: s.agentItems(agent)}
+	v := transcriptView{items: s.items.ofAgent(agent)}
 	// A subagent that is not held may have items that are not either.
-	if m.pagerLocked(s) == nil || !s.truncated && (agent == "" || !s.subagentsArchived && s.subIdx[agent] != nil) {
+	if m.pagerLocked(s) == nil || !s.items.truncated && (agent == "" || !s.subagents.archived && s.subagents.index[agent] != nil) {
 		return v
 	}
 	v.archive = true
@@ -271,7 +271,7 @@ func (m *Manager) viewLocked(s *webSession, agent string, fresh *archiveWindow) 
 
 // truncated reports whether older items than v's exist but cannot be read.
 func (v transcriptView) truncated(s *webSession) bool {
-	return s.truncated && (!v.archive || v.missing)
+	return s.items.truncated && (!v.archive || v.missing)
 }
 
 func (v transcriptView) cursor(id string) string {
@@ -433,8 +433,8 @@ func settled(it agentapi.Item) bool {
 // record read that would provide the whole body.
 func (m *Manager) itemBodyLocked(s *webSession, agent, item string, fresh *archiveWindow) (it agentapi.Item, whole bool, read *archiveRead, err error) {
 	key := archiveKey(s.id, s.convID, agent)
-	if i, ok := s.itemIdx[itemKey(agent, item)]; ok {
-		held := s.items[i]
+	if i, ok := s.items.index[itemKey(agent, item)]; ok {
+		held := s.items.all[i]
 		if !held.Clipped || !settled(held) || m.pagerLocked(s) == nil {
 			return held, false, nil, nil
 		}
@@ -517,7 +517,7 @@ func (m *Manager) refreshBodyLocked(s *webSession, it agentapi.Item) {
 	if read.pager == nil || m.closed {
 		return
 	}
-	key, changed := itemKey(it.AgentID, it.ID), s.itemSeq[itemKey(it.AgentID, it.ID)]
+	key, changed := itemKey(it.AgentID, it.ID), s.items.seq[itemKey(it.AgentID, it.ID)]
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("archive read", &m.mu)
@@ -528,7 +528,7 @@ func (m *Manager) refreshBodyLocked(s *webSession, it agentapi.Item) {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.removed || s.itemSeq[key] != changed {
+		if s.removed || s.items.seq[key] != changed {
 			return
 		}
 		if body, whole, _, _ := m.itemBodyLocked(s, it.AgentID, it.ID, w); whole && itemSize(body) <= subscriberBytes/2 {
@@ -541,10 +541,10 @@ func (m *Manager) refreshBodyLocked(s *webSession, it agentapi.Item) {
 // list head that are not held, "" when there are none or they cannot be
 // read.
 func (m *Manager) subagentsBeforeLocked(s *webSession) string {
-	if !s.subagentsOlder || s.subagentHead >= len(s.subagents) || m.pagerLocked(s) == nil {
+	if !s.subagents.older || s.subagents.head >= len(s.subagents.all) || m.pagerLocked(s) == nil {
 		return ""
 	}
-	return archiveCursor(s.subagents[s.subagentHead].ID)
+	return archiveCursor(s.subagents.all[s.subagents.head].ID)
 }
 
 // subagentRead is a read of recorded subagents a request needs first.
@@ -577,7 +577,7 @@ func (m *Manager) readSubagents(r *subagentRead) (*archiveWindow, error) {
 	switch {
 	case errors.Is(err, agentapi.ErrConversationNotFound):
 		m.mu.Lock()
-		r.s.archiveGone = true
+		r.s.history.archiveGone = true
 		m.mu.Unlock()
 		return nil, newError(http.StatusConflict, msgHistoryChanged)
 	case errors.Is(err, agentapi.ErrItemNotFound):
@@ -607,7 +607,7 @@ func (m *Manager) readSubagents(r *subagentRead) (*archiveWindow, error) {
 // subagentLocked returns agent's record: the held one, else one a cached
 // read of the record holds. read is the record read that would find it.
 func (m *Manager) subagentLocked(s *webSession, agent string, fresh *archiveWindow) (sa agentapi.Subagent, read *subagentRead, ok bool) {
-	if held := s.subIdx[agent]; held != nil {
+	if held := s.subagents.index[agent]; held != nil {
 		return *held, nil, true
 	}
 	if agent == "" || m.pagerLocked(s) == nil {
@@ -624,7 +624,7 @@ func (m *Manager) subagentLocked(s *webSession, agent string, fresh *archiveWind
 // held record when it has one. Nothing of a conversation that is not open
 // runs, as installHistoryLocked has it.
 func (m *Manager) recordedSubagentLocked(s *webSession, sa agentapi.Subagent) agentapi.Subagent {
-	if held := s.subIdx[sa.ID]; held != nil {
+	if held := s.subagents.index[sa.ID]; held != nil {
 		return *held
 	}
 	if s.conv == nil {
@@ -664,7 +664,7 @@ func (m *Manager) OlderSubagents(id, before string) (compactSubagentPage, error)
 			m.mu.Unlock()
 			return compactSubagentPage{}, newError(http.StatusNotFound, msgSessionNotFound)
 		}
-		s.historyUsed = m.now()
+		s.history.usedAt = m.now()
 		read := m.subagentReadLocked(s, boundary, subagentWindowRecords)
 		// A window read for this page serves it even when bounded short.
 		w, at := m.archive.find(fresh, read.key(), boundary, func(w *archiveWindow, at int) bool {
@@ -673,7 +673,7 @@ func (m *Manager) OlderSubagents(id, before string) (compactSubagentPage, error)
 		if w != nil {
 			page := compactSubagentPage{Seq: m.seq, Epoch: m.epoch, Representation: compactRepresentation}
 			low := max(0, at-subagentPageRecords)
-			grouped := s.subagentItemsByID()
+			grouped := s.items.bySubagent()
 			for _, sa := range w.subagents[low:at] {
 				row := s.projectSubagent(m.recordedSubagentLocked(s, sa), grouped)
 				page.Subagents = append(page.Subagents, row)

@@ -90,11 +90,11 @@ func TestThreadPartsListChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	now := time.Now()
-	s := &webSession{workdir: dir, edits: map[string]time.Time{
+	s := &webSession{workdir: dir, files: threadChangedFiles{edits: map[string]time.Time{
 		filepath.Join(dir, "web", "form.tsx"): now,
 		"/elsewhere/secret/notes.md":          now.Add(-time.Minute),
 		"go.mod":                              now.Add(-2 * time.Minute),
-	}}
+	}}}
 	if got := (&Manager{}).threadPartsLocked(s, nil).files; !slices.Equal(got, []string{filepath.Join("web", "form.tsx"), "notes.md", "go.mod"}) {
 		t.Fatalf("files = %v", got)
 	}
@@ -225,7 +225,7 @@ func TestRegenerateTitleSkipsTheCheckOfAFallbackTitle(t *testing.T) {
 	sum, conv := retitleThread(t, m, prov, project)
 	replyTurn(conv, 1)
 	m.mu.Lock()
-	m.sessions[sum.ID].titleFallback = true
+	m.sessions[sum.ID].titles.fallback = true
 	m.mu.Unlock()
 	decideWith(prov, agentapi.DecisionAnswer{Choice: "keep"}, nil)
 	if _, err := m.RegenerateTitle(sum.ID); err != nil {
@@ -327,7 +327,7 @@ func TestAutoRetitleGates(t *testing.T) {
 			}
 		}},
 		{"settled", func(_ *testing.T, m *Manager, s *webSession) { m.mu.Lock(); s.stage = StageSettled; m.mu.Unlock() }},
-		{"titling", func(_ *testing.T, m *Manager, s *webSession) { m.mu.Lock(); s.titling = true; m.mu.Unlock() }},
+		{"titling", func(_ *testing.T, m *Manager, s *webSession) { m.mu.Lock(); s.titles.running = true; m.mu.Unlock() }},
 		{"daily limit", func(t *testing.T, m *Manager, _ *webSession) { setUtilityLimit(t, m, new(0)) }},
 		{"decision paused", func(_ *testing.T, m *Manager, _ *webSession) {
 			m.utility.mu.Lock()
@@ -335,7 +335,11 @@ func TestAutoRetitleGates(t *testing.T) {
 			m.utility.paused["decision-"+purposeTitleCheck] = true
 			m.utility.mu.Unlock()
 		}},
-		{"budget", func(_ *testing.T, m *Manager, s *webSession) { m.mu.Lock(); s.budget.Reached = true; m.mu.Unlock() }},
+		{"budget", func(_ *testing.T, m *Manager, s *webSession) {
+			m.mu.Lock()
+			s.budget.limit.Reached = true
+			m.mu.Unlock()
+		}},
 		{"no decision model", func(_ *testing.T, m *Manager, _ *webSession) {
 			m.mu.Lock()
 			info := m.infos["fake"]
@@ -544,7 +548,11 @@ func TestRetitleRechecksBeforeUsingTheTitle(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{"budget", false, func(_ *testing.T, m *Manager, s *webSession) { m.mu.Lock(); s.budget.Reached = true; m.mu.Unlock() }},
+		{"budget", false, func(_ *testing.T, m *Manager, s *webSession) {
+			m.mu.Lock()
+			s.budget.limit.Reached = true
+			m.mu.Unlock()
+		}},
 		{"switch off", false, func(t *testing.T, m *Manager, _ *webSession) { setRetitle(t, m, false) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -595,7 +603,7 @@ func TestAutoRetitleBudgetSpentDuringTheCheck(t *testing.T) {
 	}
 	<-started
 	m.mu.Lock()
-	m.sessions[sum.ID].budget.Reached = true
+	m.sessions[sum.ID].budget.limit.Reached = true
 	m.mu.Unlock()
 	close(release)
 	if s := settledTitle(t, m, sum.ID); s.Title != "Fix login form" || len(prov.TitleRequests()) != 1 || s.TitleJob != 2 || !s.TitleKept {
@@ -693,13 +701,13 @@ func TestRewindClearsTheTitleCheckState(t *testing.T) {
 	replyTurn(conv, 1)
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	s.retitleReplies = 2
-	if s.compactionSummary != "Earlier work." || s.retitleReply == "" {
+	s.titles.replies = 2
+	if s.compaction.summary != "Earlier work." || s.titles.lastReply == "" {
 		m.mu.Unlock()
-		t.Fatalf("before the rewind: %q, %q", s.compactionSummary, s.retitleReply)
+		t.Fatalf("before the rewind: %q, %q", s.compaction.summary, s.titles.lastReply)
 	}
 	closing := m.resetRewoundLocked(s)
-	got := [3]any{s.compactionSummary, s.retitleReplies, s.retitleReply}
+	got := [3]any{s.compaction.summary, s.titles.replies, s.titles.lastReply}
 	m.mu.Unlock()
 	if closing != nil {
 		noErr(t, closing.Close(context.Background()))

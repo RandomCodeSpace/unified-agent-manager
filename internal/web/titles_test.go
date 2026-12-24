@@ -961,7 +961,7 @@ func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
 	}
 	m.mu.Lock()
 	removed := filepath.Join(t.TempDir(), "removed-worktree")
-	m.sessions[sum.ID].workdir, m.sessions[sum.ID].place = removed, &store.WebPlace{Worktree: removed}
+	m.sessions[sum.ID].workdir, m.sessions[sum.ID].folder.place = removed, &store.WebPlace{Worktree: removed}
 	projectDir := m.projects[project].Dir
 	m.mu.Unlock()
 	opens := len(prov.Opens())
@@ -1023,7 +1023,7 @@ func TestUnusableTitlesPauseTitling(t *testing.T) {
 		waitUntil(t, "the title job", func() bool {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			return !m.sessions[sum.ID].titling
+			return !m.sessions[sum.ID].titles.running
 		})
 	}
 	for _, text := range []string{"good one", "bad 1", "bad 2", "bad 3"} {

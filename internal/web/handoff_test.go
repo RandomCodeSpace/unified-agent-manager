@@ -28,7 +28,7 @@ func waitChildNoteFor(t *testing.T, m *Manager, parentID, childID string) string
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if p := m.sessions[parentID]; p != nil {
-			for _, n := range p.childNotes {
+			for _, n := range p.family.childNotes {
 				if n.Key == childID+"/end" {
 					note = n.Text
 					return true
@@ -338,7 +338,7 @@ func TestHandoffEvidenceUnavailablePaths(t *testing.T) {
 
 		child, childConv := spawnOK(t, ts.m, ts.prov, parentConv, "missing-branch", fmt.Sprintf(`{"project":%q,"name":"Missing","prompt":"p","wake":true}`, project))
 		ts.m.mu.Lock()
-		ts.m.sessions[child.ID].branch = "refs/heads/does-not-exist"
+		ts.m.sessions[child.ID].folder.branch = "refs/heads/does-not-exist"
 		ts.m.mu.Unlock()
 
 		emitChildTurnWithChecks(t, childConv, nil, "Done.")
@@ -413,7 +413,7 @@ func TestPendingChildHandoffSavedDuringShutdown(t *testing.T) {
 	child, _ := createSession(t, m, prov)
 	m.mu.Lock()
 	s := m.sessions[child.ID]
-	s.spawnedBy = parent.ID
+	s.origin.spawnedBy = parent.ID
 	in := m.captureHandoffLocked(s, m.sessions[parent.ID], m.summaryLocked(s), "child finished", true, StateCompleted)
 	m.mu.Unlock()
 	// The check was scheduled before shutdown and returns after cancellation.

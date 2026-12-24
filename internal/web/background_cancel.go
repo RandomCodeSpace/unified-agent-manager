@@ -38,20 +38,20 @@ func (m *Manager) cancelBackgroundTask(s *webSession, taskID string, expected ag
 	if err == nil && (s.removed || m.closed || s.conv == nil || s.state() == StateStarting) {
 		err = newError(http.StatusConflict, "the thread has no active provider conversation")
 	}
-	if err == nil && expected == nil && (s.backgroundTasks == nil || !s.backgroundTasks.Known) {
+	if err == nil && expected == nil && (s.subagents.backgroundTasks == nil || !s.subagents.backgroundTasks.Known) {
 		err = newError(http.StatusConflict, "background shell state is unknown; refresh before stopping")
 	}
-	if err == nil && s.backgroundTasks != nil && s.backgroundTasks.Known {
-		index := slices.IndexFunc(s.backgroundTasks.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID })
-		if expected != nil && (index < 0 || !s.backgroundTasks.Tasks[index].Running()) {
+	if err == nil && s.subagents.backgroundTasks != nil && s.subagents.backgroundTasks.Known {
+		index := slices.IndexFunc(s.subagents.backgroundTasks.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID })
+		if expected != nil && (index < 0 || !s.subagents.backgroundTasks.Tasks[index].Running()) {
 			m.mu.Unlock()
 			return BackgroundTaskCancellation{}, nil
 		}
 		if index < 0 {
 			err = newError(http.StatusNotFound, "background shell task not found")
-		} else if s.backgroundTasks.Tasks[index].StopRefused {
+		} else if s.subagents.backgroundTasks.Tasks[index].StopRefused {
 			err = newError(http.StatusConflict, msgShellStopRefused)
-		} else if !s.backgroundTasks.Tasks[index].Running() {
+		} else if !s.subagents.backgroundTasks.Tasks[index].Running() {
 			err = newError(http.StatusConflict, "background shell task is not running")
 		}
 	}

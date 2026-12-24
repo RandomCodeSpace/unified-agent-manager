@@ -87,7 +87,7 @@ func timingUsers(m *Manager, id string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []string
-	for _, t := range m.sessions[id].turnTimings {
+	for _, t := range m.sessions[id].turn.timings {
 		out = append(out, t.UserItemID)
 	}
 	return out
@@ -357,7 +357,7 @@ func TestRewindCancelsFailureRetry(t *testing.T) {
 			}
 			m.sendRetry(s, r)
 			m.mu.Lock()
-			queued := len(s.queue) != 0 || s.queueSending != nil
+			queued := len(s.queue.prompts) != 0 || s.queue.sending != nil
 			m.mu.Unlock()
 			if queued || len(p.Opens()) != 1 {
 				t.Fatal("failed turn continued after rewind")
@@ -469,7 +469,7 @@ func TestRewindRefusesAConversationHeldElsewhere(t *testing.T) {
 		return agentapi.RewindResult{Outcome: "success", RestoredFiles: []string{}, SkippedFiles: []agentapi.RewindSkip{}}, nil
 	}}
 	m.mu.Lock()
-	m.sessions[sum.ID].conv, m.sessions[sum.ID].imported = rc, true
+	m.sessions[sum.ID].conv, m.sessions[sum.ID].origin.imported = rc, true
 	m.mu.Unlock()
 	req := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversation, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
 	p.SetInUse([]string{sum.ConversationID}, nil)
@@ -602,13 +602,13 @@ func TestRewindWaitsForAFlushAppendingTheTurnRecordsItPrunes(t *testing.T) {
 			flush := func() {
 				m.persistMu.Lock()
 				m.mu.Lock()
-				for _, timing := range s.turnTimings {
-					s.turnTodos = append(s.turnTodos, TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt})
-					s.turnChanges = append(s.turnChanges, TurnChanges{TimingID: timing.ID, EndedAt: timing.EndedAt})
+				for _, timing := range s.turn.timings {
+					s.todos.unsaved = append(s.todos.unsaved, TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt})
+					s.turn.unsavedChanges = append(s.turn.unsavedChanges, TurnChanges{TimingID: timing.ID, EndedAt: timing.EndedAt})
 				}
-				timings := store.CloneTurnTimings(s.turnTimings)
-				todos = keptTodos{s: s, records: slices.Clone(s.turnTodos), timings: timings}
-				changes = keptTurnChanges{s: s, records: cloneTurnChanges(s.turnChanges), timings: timings}
+				timings := store.CloneTurnTimings(s.turn.timings)
+				todos = keptTodos{s: s, records: slices.Clone(s.todos.unsaved), timings: timings}
+				changes = keptTurnChanges{s: s, records: cloneTurnChanges(s.turn.unsavedChanges), timings: timings}
 				m.mu.Unlock()
 				close(flushing)
 			}
@@ -638,7 +638,7 @@ func TestRewindWaitsForAFlushAppendingTheTurnRecordsItPrunes(t *testing.T) {
 			queued := func() int {
 				m.mu.Lock()
 				defer m.mu.Unlock()
-				return len(s.turnTodos) + len(s.turnChanges)
+				return len(s.todos.unsaved) + len(s.turn.unsavedChanges)
 			}
 			// A rewind that does not wait prunes within microseconds of the provider's answer.
 			pruned := false

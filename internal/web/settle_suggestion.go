@@ -59,6 +59,27 @@ var settleQuestion = ChoiceQuestion{
 	},
 }
 
+// threadSettle is when and why a Thread settled, and whether uam suggests it.
+type threadSettle struct {
+	at time.Time
+	// by is settledByAuto when the quiet-Task sweep settled it,
+	// settledByMerged when the merged-work sweep did, settledByReviewed when
+	// the former done check's sweep did, "" when the owner did or it is not
+	// settled.
+	by string
+	// reopening is set while a prompt that makes a settled Thread active again
+	// may still fail (settleAgainLocked).
+	reopening *settledAs
+	// off keeps the settle check and its suggestion off the Task, as the
+	// owner asked; like webSession.pinned, it is not activity.
+	off bool
+	// verdict is the decision model's verdict on the last completed turn; one
+	// with no choice marks a turn checked without one. checking is the claim
+	// of the check in flight, 0 for none.
+	verdict  *store.WebSettleVerdict
+	checking uint64
+}
+
 // suggestSettle reports whether Threads are marked as ready to settle.
 func (s Settings) suggestSettle() bool { return s.SuggestSettle == nil || *s.SuggestSettle }
 
@@ -74,7 +95,7 @@ func (s Settings) settleCheckMinutes() int {
 // verdict on the one before it, and the result of a check in flight.
 func (s *webSession) settleTurn(state agentapi.TurnState) {
 	if state == agentapi.TurnWorking {
-		s.settleVerdict, s.settleChecking = nil, 0
+		s.settle.verdict, s.settle.checking = nil, 0
 	}
 }
 
@@ -92,11 +113,11 @@ func (s *webSession) settleQuietLocked() bool {
 // unsaved git work for a Thread in its own, else the Thread's own files not
 // committed yet. The caller holds mu.
 func (m *Manager) hasUnsavedWorkLocked(s *webSession) bool {
-	if s.place != nil && s.place.Worktree != "" {
+	if s.folder.place != nil && s.folder.place.Worktree != "" {
 		p := m.gitPending[m.pendingTop[s.workdir]]
 		return p != nil && *p != (GitPending{})
 	}
-	return s.diff != nil && s.diffUnsaved > 0
+	return s.files.diff != nil && s.files.diffUnsaved > 0
 }
 
 // SettleCheckResult is a Thread's last settle check (SessionSummary).
@@ -105,9 +126,9 @@ type SettleCheckResult struct {
 	At     time.Time `json:"at,omitzero"`
 }
 
-// settleCheckResult is s's last settle check, zero for none.
-func (s *webSession) settleCheckResult() SettleCheckResult {
-	if v := s.settleVerdict; v != nil {
+// checkResult is the last settle check, zero for none.
+func (settle *threadSettle) checkResult() SettleCheckResult {
+	if v := settle.verdict; v != nil {
 		return SettleCheckResult{Choice: v.Choice, At: v.At}
 	}
 	return SettleCheckResult{}
@@ -142,8 +163,8 @@ func (m *Manager) settleCheckableLocked() error {
 // claim; a turn that starts drops it (settleTurn). The caller holds mu.
 func (m *Manager) claimSettleLocked(s *webSession) uint64 {
 	m.settleClaims++
-	s.settleChecking = m.settleClaims
-	return s.settleChecking
+	s.settle.checking = m.settleClaims
+	return s.settle.checking
 }
 
 // settleCheckTick runs the settle check once its interval passed since the
@@ -173,7 +194,7 @@ func (m *Manager) CheckSettle() (SettleCheck, error) {
 	}
 	var all []due
 	for _, s := range m.sessions {
-		if s.settleChecking == 0 && s.settleVerdict == nil && !s.noSettle && s.settleQuietLocked() && !m.hasUnsavedWorkLocked(s) {
+		if s.settle.checking == 0 && s.settle.verdict == nil && !s.settle.off && s.settleQuietLocked() && !m.hasUnsavedWorkLocked(s) {
 			all = append(all, due{s, m.claimSettleLocked(s)})
 		}
 	}
@@ -191,8 +212,8 @@ func (m *Manager) CheckSettle() (SettleCheck, error) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			for _, d := range all {
-				if d.s.settleChecking == d.claim {
-					d.s.settleChecking = 0
+				if d.s.settle.checking == d.claim {
+					d.s.settle.checking = 0
 				}
 			}
 		}()
@@ -220,7 +241,7 @@ func (m *Manager) CheckThreadSettle(id string) (SessionSummary, error) {
 	case !s.settleQuietLocked():
 		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusConflict, "only a finished thread that waits for nothing can be checked")
-	case s.noSettle:
+	case s.settle.off:
 		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusConflict, "settle suggestions are off for this thread")
 	case m.hasUnsavedWorkLocked(s):
@@ -253,9 +274,9 @@ func (m *Manager) SuggestSettle(id string, on bool) (SessionSummary, error) {
 	if err := s.readOnlyLocked(); err != nil {
 		return SessionSummary{}, err
 	}
-	if s.noSettle == on {
+	if s.settle.off == on {
 		before := m.summaryLocked(s)
-		s.noSettle = !on
+		s.settle.off = !on
 		m.changedLocked(s, before)
 		m.persistLocked(s)
 	}
@@ -299,12 +320,12 @@ func (m *Manager) checkSettle(s *webSession, claim uint64) (stop bool, err error
 // holds or s is no longer quiet.
 func (m *Manager) settleTranscript(s *webSession, claim uint64) (key, input string, err error) {
 	m.mu.Lock()
-	if len(s.items) > 0 || s.settleChecking != claim || !s.settleQuietLocked() {
+	if len(s.items.all) > 0 || s.settle.checking != claim || !s.settleQuietLocked() {
 		defer m.mu.Unlock()
-		if s.settleChecking != claim || !s.settleQuietLocked() {
+		if s.settle.checking != claim || !s.settleQuietLocked() {
 			return "", "", nil
 		}
-		key, input = settleInput(s.items, s.turnActivity.Todos, s.outcome)
+		key, input = settleInput(s.items.all, s.turn.activity.Todos, s.assist.outcome)
 		return key, input, nil
 	}
 	reader, _ := m.providers[s.provider].(agentapi.HistoryReader)
@@ -321,11 +342,11 @@ func (m *Manager) settleTranscript(s *webSession, claim uint64) (key, input stri
 	notes := notesOf(h.Items)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.settleChecking != claim || !s.settleQuietLocked() {
+	if s.settle.checking != claim || !s.settleQuietLocked() {
 		return "", "", nil
 	}
 	m.noteHistoryLocked(s, h, notes, true)
-	key, input = settleInput(h.Items, s.turnActivity.Todos, s.outcome)
+	key, input = settleInput(h.Items, s.turn.activity.Todos, s.assist.outcome)
 	return key, input, nil
 }
 
@@ -334,16 +355,16 @@ func (m *Manager) settleTranscript(s *webSession, claim uint64) (key, input stri
 func (m *Manager) endSettleCheck(s *webSession, claim uint64, verdict *store.WebSettleVerdict) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.settleChecking != claim {
+	if s.settle.checking != claim {
 		return
 	}
-	s.settleChecking = 0
+	s.settle.checking = 0
 	if verdict == nil || m.closed || s.removed {
 		return
 	}
 	before := m.summaryLocked(s)
 	verdict.At = m.now()
-	s.settleVerdict = verdict
+	s.settle.verdict = verdict
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 }
@@ -435,8 +456,8 @@ func settleInput(items []agentapi.Item, todos TodoView, outcome string) (key, in
 // work (hasUnsavedWorkLocked). Settle's guard itself still runs on Settle.
 // The caller holds mu.
 func (m *Manager) settleSuggestionLocked(s *webSession) string {
-	v := s.settleVerdict
-	if v == nil || s.noSettle || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() || m.hasUnsavedWorkLocked(s) {
+	v := s.settle.verdict
+	if v == nil || s.settle.off || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() || m.hasUnsavedWorkLocked(s) {
 		return ""
 	}
 	return settleReason

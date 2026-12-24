@@ -297,7 +297,7 @@ func TestInterruptedWorkInWords(t *testing.T) {
 	} {
 		s := &webSession{}
 		if tc.routine {
-			s.routineID = "r"
+			s.origin.routineID = "r"
 		}
 		if got := s.interruptedWhy(tc.cut, tc.work); got != tc.want {
 			t.Errorf("detail = %q, want %q", got, tc.want)
@@ -328,8 +328,8 @@ func TestRunningWorkSkipsStoppedSubagentsAndUsesTheirLabels(t *testing.T) {
 	if s.runningWork() != before {
 		t.Error("unchanged work got a new pointer, which saves the Thread again")
 	}
-	s.stoppedSubagents = map[string]bool{"tester-id": true}
-	s.subagentLabels = map[string]string{"writer-id": "API writer"}
+	s.subagents.stopped = map[string]bool{"tester-id": true}
+	s.subagents.labels = map[string]string{"writer-id": "API writer"}
 	if got := s.runningWork(); len(got.Agents) != 1 || got.Agents[0] != (store.WebWorkItem{Name: "API writer", Own: "writer"}) {
 		t.Errorf("agents = %+v", got.Agents)
 	}

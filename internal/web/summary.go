@@ -24,44 +24,44 @@ func (m *Manager) lookup(id string) (*webSession, error) {
 }
 
 func (m *Manager) summaryLocked(s *webSession) SessionSummary {
-	permissions, questions := s.pendingKinds()
+	permissions, questions := s.asks.pendingKinds()
 	capabilities := m.infos[s.provider].Capabilities
-	if capabilities.SessionDiffNeedsTracking && !s.nativeChanges {
+	if capabilities.SessionDiffNeedsTracking && !s.files.native {
 		capabilities.SessionDiff = false
 	}
 	forkOf, forkUser := "", ""
-	if s.fork != nil {
-		forkOf, forkUser = s.fork.SourceTaskID, s.fork.UserItemID
+	if s.origin.fork != nil {
+		forkOf, forkUser = s.origin.fork.SourceTaskID, s.origin.fork.UserItemID
 	}
 	out := SessionSummary{
 		ID: s.id, ProjectID: s.projectID, Provider: s.provider, Model: s.model, Name: s.name, Title: s.title,
-		Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default"), Agent: s.agent, OutputStyle: s.style, Skills: s.skillChoice, Context: s.context, Usage: s.usage, ModelsUsed: s.modelsUsed, Budget: m.budgetViewLocked(s), Handoff: s.handoff,
-		LastModel: s.lastModel, SubagentsRunning: s.runningSubagents(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
-		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
-		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue), QueuePaused: s.queuePaused, Sending: s.queueSending != nil || s.starting || s.resuming != nil && s.waitingResume() == nil,
-		Mode: string(s.mode), ModeUnknown: s.modeUnknown, Stage: s.stage, SettledAt: s.settledAt, SettledBy: s.settledBy, ArchivedAt: s.archivedAt, SpawnedBy: s.spawnedBy, RoutineID: s.routineID, Pinned: s.pinned, NoSettleSuggestion: s.noSettle,
-		Ask: s.pendingAsk(), Denied: s.deniedLast(), GrantsClearedAt: s.grantsClearedAt, EventAt: s.eventAt, Compacting: s.compacting && s.conv != nil, CompactingBackground: s.compactingBackground && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
-		Diff:       s.diff,
+		Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default"), Agent: s.agent, OutputStyle: s.style, Skills: s.skills.choice, Context: s.usage.context, Usage: s.usage.total, ModelsUsed: s.usage.models, Budget: m.budgetViewLocked(s), Handoff: s.budget.handoff,
+		LastModel: s.turn.model, SubagentsRunning: s.subagents.running(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
+		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.resume.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
+		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue.prompts), QueuePaused: s.queue.paused, Sending: s.queue.sending != nil || s.limit.starting || s.resume.interrupted != nil && s.queue.waitingResume() == nil,
+		Mode: string(s.mode), ModeUnknown: s.modeChange.unknown, Stage: s.stage, SettledAt: s.settle.at, SettledBy: s.settle.by, ArchivedAt: s.archivedAt, SpawnedBy: s.origin.spawnedBy, RoutineID: s.origin.routineID, Pinned: s.pinned, NoSettleSuggestion: s.settle.off,
+		Ask: s.asks.summary(), Denied: s.deniedLast(), GrantsClearedAt: s.asks.grantsClearedAt, EventAt: s.eventAt, Compacting: s.compaction.running && s.conv != nil, CompactingBackground: s.compaction.background && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
+		Diff:       s.files.diff,
 		GitPending: m.gitPending[m.pendingTop[s.workdir]],
-		RerunOf:    s.rerunOf, Issue: s.issue, Outcome: s.outcome, SettleSuggestion: m.settleSuggestionLocked(s), SettleCheck: s.settleCheckResult(), StopReason: s.shownStopReason(), FailureKind: string(s.failKind), Retry: s.retry,
-		ForkOf: forkOf, ForkUserItemID: forkUser, NotStarted: s.fork != nil && s.base == StateClosed && len(s.turnTimings) == 0, Rewind: s.rewindSummary(),
-		Branch:            s.branch,
-		TitlePending:      s.titling || s.titleWait != nil,
-		TitleJob:          s.titleJob,
-		TitleKept:         s.titleKept,
+		RerunOf:    s.origin.rerunOf, Issue: s.origin.issue, Outcome: s.assist.outcome, SettleSuggestion: m.settleSuggestionLocked(s), SettleCheck: s.settle.checkResult(), StopReason: s.shownStopReason(), FailureKind: string(s.failKind), Retry: s.retry.pending,
+		ForkOf: forkOf, ForkUserItemID: forkUser, NotStarted: s.origin.fork != nil && s.base == StateClosed && len(s.turn.timings) == 0, Rewind: s.rewindSummary(),
+		Branch:            s.folder.branch,
+		TitlePending:      s.titles.running || s.titles.wait != nil,
+		TitleJob:          s.titles.jobs,
+		TitleKept:         s.titles.kept,
 		Unread:            s.unseenEnd && s.stage == StageActive,
-		MergeRequest:      s.mergeRequest,
+		MergeRequest:      s.folder.mergeRequest,
 		Artifacts:         s.artifacts,
 		ArtifactsRevision: s.artifactsRevision,
 		Waiting:           m.waitingLocked(s),
 	}
 	out.Ship, out.ShipBase = s.shipViewLocked(), m.shipBaseLocked(s)
 	out.BranchLinkURL, out.BranchLinkBranch = m.branchLinkLocked(s)
-	if s.setup != nil {
-		out.SetupStartedAt, out.SetupSpecKit = s.setup.started, s.setup.specKit
+	if s.folder.setup != nil {
+		out.SetupStartedAt, out.SetupSpecKit = s.folder.setup.started, s.folder.setup.specKit
 	}
-	if s.place != nil && s.place.Worktree != "" {
-		out.Worktree = WorktreeInfo{Path: s.place.Worktree, Branch: s.place.Branch, Existing: s.place.Existing, Base: s.place.Base, SizeBytes: m.worktrees.sizes[s.place.Worktree].bytes}
+	if s.folder.place != nil && s.folder.place.Worktree != "" {
+		out.Worktree = WorktreeInfo{Path: s.folder.place.Worktree, Branch: s.folder.place.Branch, Existing: s.folder.place.Existing, Base: s.folder.place.Base, SizeBytes: m.worktrees.sizes[s.folder.place.Worktree].bytes}
 	}
 	return out
 }
@@ -69,7 +69,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 // detailLocked builds the retained web transcript and controls.
 func (m *Manager) detailLocked(s *webSession) SessionDetail {
 	d := m.detailControlsLocked(s)
-	d.Items, d.Subagents = s.agentItems(""), s.subagentList()
+	d.Items, d.Subagents = s.items.ofAgent(""), s.subagents.list()
 	return d
 }
 
@@ -77,32 +77,32 @@ func (m *Manager) detailLocked(s *webSession) SessionDetail {
 // the compact representation shadows with its own.
 func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 	m.ownStoredTurnChangesLocked(s)
-	timings := store.CloneTurnTimings(s.turnTimings)
+	timings := store.CloneTurnTimings(s.turn.timings)
 	if timings == nil {
 		timings = []TurnTiming{}
 	}
 	d := SessionDetail{
-		PlanVersion:      s.planVersion,
-		PlanPath:         s.planPath,
+		PlanVersion:      s.plan.version,
+		PlanPath:         s.plan.path,
 		SessionSummary:   m.summaryLocked(s),
 		Seq:              m.seq,
 		TurnTimings:      timings,
-		SteeredPeers:     slices.Clone(s.steeredPeers),
-		ChildThreads:     cloneChildThreads(s.childThreads),
-		Interactions:     make([]agentapi.Interaction, 0, len(s.interactions)),
-		HistoryTruncated: s.truncated,
-		Queue:            s.queueSnapshot(),
-		History:          s.historyState(),
-		HistoryReason:    s.historyReason,
+		SteeredPeers:     slices.Clone(s.peers.steeredItems),
+		ChildThreads:     cloneChildThreads(s.family.childThreads),
+		Interactions:     make([]agentapi.Interaction, 0, len(s.asks.all)),
+		HistoryTruncated: s.items.truncated,
+		Queue:            s.queue.snapshot(),
+		History:          s.history.reported(),
+		HistoryReason:    s.history.reason,
 	}
-	if s.fork != nil {
-		d.ForkWakes = s.fork.Wakes
+	if s.origin.fork != nil {
+		d.ForkWakes = s.origin.fork.Wakes
 	}
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		d.Interactions = append(d.Interactions, ix.public())
 	}
-	if s.backgroundTasks != nil {
-		snapshot := *s.backgroundTasks
+	if s.subagents.backgroundTasks != nil {
+		snapshot := *s.subagents.backgroundTasks
 		snapshot.Tasks = slices.Clone(snapshot.Tasks)
 		d.BackgroundTasks = &snapshot
 	}
@@ -111,16 +111,16 @@ func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 		snapshot.Entries = slices.Clone(snapshot.Entries)
 		d.Schedules = &snapshot
 	}
-	if s.mcpStatus != nil {
-		snapshot := *s.mcpStatus
+	if s.mcp.status != nil {
+		snapshot := *s.mcp.status
 		snapshot.Servers = slices.Clone(snapshot.Servers)
 		d.MCPStatus = &snapshot
 	}
-	d.SkillsLoaded = slices.Clone(s.skills)
-	activity := s.turnActivity
+	d.SkillsLoaded = slices.Clone(s.skills.loaded)
+	activity := s.turn.activity
 	d.TurnActivity = &activity
-	if s.last != nil {
-		last := *s.last
+	if s.sends.last != nil {
+		last := *s.sends.last
 		d.LastSubmission = &last
 	}
 	return d
@@ -236,14 +236,14 @@ func (m *Manager) Detail(id string) (SessionDetail, error) {
 // still not known: nothing runs in that mode until a live conversation
 // reports again.
 func (s *webSession) shownExecution() *agentapi.ExecutionState {
-	if s.conv != nil || s.executionMode == "" || s.execution != nil && s.execution.Known {
-		return s.execution
+	if s.conv != nil || s.execution.lastMode == "" || s.execution.state != nil && s.execution.state.Known {
+		return s.execution.state
 	}
 	state := agentapi.ExecutionState{}
-	if s.execution != nil {
-		state = *s.execution
+	if s.execution.state != nil {
+		state = *s.execution.state
 	}
-	state.Known, state.Mode = false, s.executionMode
+	state.Known, state.Mode = false, s.execution.lastMode
 	return &state
 }
 

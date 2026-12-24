@@ -28,7 +28,7 @@ func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 	}
 	timing := lastTiming(t, m, sum.ID)
 	m.mu.Lock()
-	queued := len(m.sessions[sum.ID].turnTodos)
+	queued := len(m.sessions[sum.ID].todos.unsaved)
 	m.mu.Unlock()
 	if rec, err := m.TurnTodos(sum.ID, timing.ID); err != nil || snapshotIDs(rec) != "a" || queued != 1 {
 		t.Fatalf("after a failed append: %d queued, turn todos = %+v, %v", queued, rec, err)
@@ -41,7 +41,7 @@ func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
-	queued = len(m.sessions[sum.ID].turnTodos)
+	queued = len(m.sessions[sum.ID].todos.unsaved)
 	m.mu.Unlock()
 	data, err := os.ReadFile(path)
 	if err != nil || bytes.Count(data, []byte("\n")) != 1 || queued != 0 {

@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The task and turn scopes of Changes, and the Task's cached total
@@ -48,14 +49,57 @@ var errScope = newError(http.StatusBadRequest, "scope must be %q, %q, %q or %q",
 // diffDelay batches a burst of edits into one recount of the Task's total.
 var diffDelay = time.Second
 
+// threadChangedFiles is what uam knows of the files a Thread changed.
+type threadChangedFiles struct {
+	// edits maps each file the Task's edit tools touched, as the tool gave
+	// its path, to when it was last touched. It outlives a trimmed or evicted
+	// transcript. editsKnown is set once the whole record passed through it.
+	edits      map[string]time.Time
+	editsKnown bool
+	// created are the paths among edits that a call of the Task created,
+	// as the tool gave them: the only files a revert may remove.
+	created map[string]bool
+	// diff is the cached task-scope total; diffRunning and diffDirty schedule
+	// its recount.
+	diff                   *DiffStat
+	diffUnsaved            int // diff's files not all committed (taskListing.unsaved)
+	diffRunning, diffDirty bool
+	// native is set when the provider has tracked the changes of the
+	// conversation from its start (Capabilities.SessionDiffNeedsTracking).
+	native bool
+	// An on-demand native read started before later activity cannot restore
+	// the now-unknown total after that activity invalidates it.
+	nativeRevision uint64
+	// nativePaths are the files the latest native read listed: with edits,
+	// the Thread's own files the Settle guard checks (git_pending.go). They
+	// persist, with when a read first listed them, for a closed Thread.
+	nativePaths   []string
+	nativePathsAt time.Time
+	// changedAt is when files last changed or may have: a tool or a turn ended.
+	changedAt time.Time
+	// idleToolEdits counts tool results that landed while no turn ran: a
+	// turn's native capture still in flight reads again after them
+	// (turn_changes.go).
+	idleToolEdits uint64
+}
+
+// nativePathsRecord is the native paths as stored; nil before a read. The
+// caller holds mu.
+func (files *threadChangedFiles) nativePathsRecord() *store.WebNativePaths {
+	if files.nativePaths == nil {
+		return nil
+	}
+	return &store.WebNativePaths{Paths: slices.Clone(files.nativePaths), At: files.nativePathsAt}
+}
+
 // invalidateNativeDiff marks what was read of the files before now as stale:
 // a native read no longer records native paths, and a list of the folder's
 // files answers no more questions. Even a failed tool can have committed
 // partial edits. The caller holds Manager.mu.
-func (s *webSession) invalidateNativeDiff() {
-	s.filesAt = time.Now()
-	if s.nativeChanges {
-		s.nativeDiffRevision++
+func (files *threadChangedFiles) invalidateNativeDiff() {
+	files.changedAt = time.Now()
+	if files.native {
+		files.nativeRevision++
 	}
 }
 
@@ -106,13 +150,13 @@ func notesOf(items []agentapi.Item) []itemNote {
 func (s *webSession) noteEdits(it agentapi.Item) bool {
 	if tc := it.Tool; it.Kind == agentapi.ItemTool && it.ID != "" && tc != nil && tc.Status == agentapi.ToolRunning {
 		key := itemKey(it.AgentID, it.ID)
-		if st := s.outputs[key]; st != nil {
+		if st := s.items.outputs[key]; st != nil {
 			if st.running.status != agentapi.ToolRunning || st.name != tc.Name || st.input != tc.Input {
 				st.name, st.input, st.running = tc.Name, tc.Input, activityOf(it)
 			}
 			a := st.running
 			a.at, a.ended = it.Time, it.EndedAt
-			s.noteActivity(key, a)
+			s.turn.noteEvidence(key, a)
 			return false
 		}
 	}
@@ -121,15 +165,15 @@ func (s *webSession) noteEdits(it agentapi.Item) bool {
 
 // inheritedOnly reports a branch (fork) of a Thread that has run no turn of
 // its own: every edit its record holds is its source's.
-func (s *webSession) inheritedOnly() bool { return s.fork != nil && len(s.turnTimings) == 0 }
+func (s *webSession) inheritedOnly() bool { return s.origin.fork != nil && len(s.turn.timings) == 0 }
 
 func (s *webSession) note(n itemNote) bool {
 	if n.key != "" {
-		s.noteActivity(n.key, n.activity)
+		s.turn.noteEvidence(n.key, n.activity)
 	}
 	if n.starts {
-		if n.at.After(s.turnStart) {
-			s.turnStart = n.at
+		if n.at.After(s.turn.start) {
+			s.turn.start = n.at
 		}
 		return false
 	}
@@ -139,19 +183,19 @@ func (s *webSession) note(n itemNote) bool {
 			continue
 		}
 		projectEdit = true
-		if last, ok := s.edits[p]; !ok || n.at.After(last) {
-			if s.edits == nil {
-				s.edits = map[string]time.Time{}
+		if last, ok := s.files.edits[p]; !ok || n.at.After(last) {
+			if s.files.edits == nil {
+				s.files.edits = map[string]time.Time{}
 			}
-			s.edits[p] = n.at
+			s.files.edits[p] = n.at
 		}
 	}
 	for _, p := range n.created {
 		if !s.isPlanPath(p) {
-			if s.created == nil {
-				s.created = map[string]bool{}
+			if s.files.created == nil {
+				s.files.created = map[string]bool{}
 			}
-			s.created[p] = true
+			s.files.created[p] = true
 		}
 	}
 	return projectEdit
@@ -166,7 +210,7 @@ func (m *Manager) noteHistoryLocked(s *webSession, h agentapi.History, notes []i
 		changed = s.note(n) || changed
 	}
 	if whole && !h.Truncated {
-		s.editsKnown = true
+		s.files.editsKnown = true
 	}
 	if changed {
 		m.kickDiffLocked(s)
@@ -181,14 +225,14 @@ func (m *Manager) kickDiffLocked(s *webSession) {
 	if m.closed || s.removed {
 		return
 	}
-	if len(s.edits) == 0 && len(s.nativePaths) == 0 && s.diff == nil {
+	if len(s.files.edits) == 0 && len(s.files.nativePaths) == 0 && s.files.diff == nil {
 		return
 	}
-	if s.diffRunning {
-		s.diffDirty = true
+	if s.files.diffRunning {
+		s.files.diffDirty = true
 		return
 	}
-	s.diffRunning = true
+	s.files.diffRunning = true
 	m.wg.Add(1)
 	go m.recountDiff(s)
 }
@@ -202,22 +246,22 @@ func (m *Manager) recountDiff(s *webSession) {
 		select {
 		case <-m.ctx.Done():
 			m.mu.Lock()
-			s.diffRunning = false
+			s.files.diffRunning = false
 			m.mu.Unlock()
 			return
 		case <-timer.C:
 		}
 		m.mu.Lock()
-		s.diffDirty = false
-		workdir, edits, tracked, start, since := s.workdir, maps.Clone(s.edits), slices.Clone(s.nativePaths), s.turnStart, s.changesSince()
+		s.files.diffDirty = false
+		workdir, edits, tracked, start, since := s.workdir, maps.Clone(s.files.edits), slices.Clone(s.files.nativePaths), s.turn.start, s.changesSince()
 		m.mu.Unlock()
 		l, err := listTaskChanges(m.ctx, workdir, edits, tracked, start, since)
 		m.mu.Lock()
 		if err == nil {
 			m.setDiffLocked(s, l.stat(), l.unsaved())
 		}
-		if !s.diffDirty || m.closed || s.removed {
-			s.diffRunning = false
+		if !s.files.diffDirty || m.closed || s.removed {
+			s.files.diffRunning = false
 			m.mu.Unlock()
 			return
 		}
@@ -232,9 +276,9 @@ func (m *Manager) setDiffLocked(s *webSession, d *DiffStat, unsaved int) {
 	if s.removed {
 		return
 	}
-	if (d == nil) != (s.diff == nil) || d != nil && *d != *s.diff || unsaved != s.diffUnsaved {
+	if (d == nil) != (s.files.diff == nil) || d != nil && *d != *s.files.diff || unsaved != s.files.diffUnsaved {
 		before := m.summaryLocked(s)
-		s.diff, s.diffUnsaved = d, unsaved
+		s.files.diff, s.files.diffUnsaved = d, unsaved
 		m.changedLocked(s, before)
 	}
 	// Also when the total is unchanged: after a restart the card keeps a
@@ -314,7 +358,7 @@ const (
 // (an imported or forked conversation). The caller holds Manager.mu.
 func (s *webSession) changesSince() time.Time {
 	since := s.createdAt
-	for _, at := range s.edits {
+	for _, at := range s.files.edits {
 		if !at.IsZero() && (since.IsZero() || at.Before(since)) {
 			since = at
 		}
@@ -506,16 +550,16 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 		tracked = m.sessionPaths(ctx, s)
 	}
 	m.mu.Lock()
-	workdir, edits, start, known, since := s.workdir, maps.Clone(s.edits), s.turnStart, s.editsKnown, s.changesSince()
+	workdir, edits, start, known, since := s.workdir, maps.Clone(s.files.edits), s.turn.start, s.files.editsKnown, s.changesSince()
 	if scope != ScopeTask {
-		tracked = slices.Clone(s.nativePaths)
+		tracked = slices.Clone(s.files.nativePaths)
 	}
 	var worktree, branch string
-	if s.place != nil {
-		worktree, branch = s.place.Worktree, s.place.Branch
+	if s.folder.place != nil {
+		worktree, branch = s.folder.place.Worktree, s.folder.place.Branch
 	}
 	stage := s.stage
-	created := slices.Collect(maps.Keys(s.created))
+	created := slices.Collect(maps.Keys(s.files.created))
 	m.mu.Unlock()
 	l, err := listTaskChanges(ctx, workdir, edits, tracked, start, since)
 	out := l.all
@@ -604,12 +648,12 @@ func (m *Manager) taskFileDiff(ctx context.Context, id, scope, path string) (age
 		return agentapi.FileDiff{}, err
 	}
 	m.mu.Lock()
-	workdir, edits, start, since := s.workdir, maps.Clone(s.edits), s.turnStart, s.changesSince()
+	workdir, edits, start, since := s.workdir, maps.Clone(s.files.edits), s.turn.start, s.changesSince()
 	if scope == ScopeTask {
 		if edits == nil { // maps.Clone of a Thread with no edit-tool edits
 			edits = map[string]time.Time{}
 		}
-		for _, p := range s.nativePaths {
+		for _, p := range s.files.nativePaths {
 			if _, ok := edits[p]; !ok {
 				edits[p] = time.Time{}
 			}

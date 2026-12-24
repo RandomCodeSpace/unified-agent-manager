@@ -10,7 +10,7 @@ func subagentLabelOf(m *Manager, id, agentID string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	return s.compactSubagent(*s.subIdx[agentID]).Label
+	return s.compactSubagent(*s.subagents.index[agentID]).Label
 }
 
 // What the agent says its subagent does names it. Copilot asks for three to
@@ -54,7 +54,7 @@ func TestSubagentIsNamedWithoutAModelCall(t *testing.T) {
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
 	noErr(t, err)
 	m.mu.Lock()
-	m.sessions[sum.ID].subagentLabels = loadSubagentLabels(map[string]string{"old": "Inventory bug review", "bad": "not\nvalid", "": "x"})
+	m.sessions[sum.ID].subagents.labels = loadSubagentLabels(map[string]string{"old": "Inventory bug review", "bad": "not\nvalid", "": "x"})
 	m.persistLocked(m.sessions[sum.ID])
 	m.mu.Unlock()
 	conv := prov.Last()

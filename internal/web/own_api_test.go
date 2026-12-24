@@ -241,6 +241,6 @@ func TestAskedShellCallsWaitForTheOwner(t *testing.T) {
 	waitUntil(t, "abandoned calls dropped", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return slices.Equal(s.askedCalls, []string{"call_uam"})
+		return slices.Equal(s.asks.calls, []string{"call_uam"})
 	})
 }

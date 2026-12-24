@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/stats"
@@ -24,6 +25,17 @@ var lookTools = map[string]bool{"view": true, "read_file": true, "grep": true, "
 // runDetails are the parts of a command's output that differ when it fails the
 // same way: how long something took, and the shell tool's own last line.
 var runDetails = regexp.MustCompile(`(?m)\b(?:\d+(?:\.\d+)?(?:h|m|s|ms|µs))+\b|^<[^>\n]*exit code \d+>\s*$`)
+
+// threadHints is what the hints to a Thread's agent know of its turn.
+type threadHints struct {
+	// reads are the files the reads of the turn that began at readsTurn found.
+	readsTurn time.Time
+	reads     map[[2]string]os.FileInfo // agent ID, arguments
+	// trailPaths are the files of the turn that began at trailTurn for which
+	// an agent was told of another Thread's edit (trails.go).
+	trailTurn  time.Time
+	trailPaths map[[2]string]bool // agent ID ("" is the main agent), path
+}
 
 // repeatHint is one line for the agent on a call that will tell it nothing new:
 // a read of a file that did not change since its same read in this turn, or a
@@ -66,23 +78,23 @@ func (s *webSession) readUnchanged(use agentapi.ToolUse, info os.FileInfo) bool 
 	if err != nil {
 		return false
 	}
-	if !s.readsTurn.Equal(s.turnStart) || len(s.reads) >= maxKeptReads {
-		s.readsTurn, s.reads = s.turnStart, nil
+	if !s.hints.readsTurn.Equal(s.turn.start) || len(s.hints.reads) >= maxKeptReads {
+		s.hints.readsTurn, s.hints.reads = s.turn.start, nil
 	}
 	key := [2]string{use.AgentID, string(args)}
-	last := s.reads[key]
-	if s.reads == nil {
-		s.reads = map[[2]string]os.FileInfo{}
+	last := s.hints.reads[key]
+	if s.hints.reads == nil {
+		s.hints.reads = map[[2]string]os.FileInfo{}
 	}
-	s.reads[key] = info
+	s.hints.reads[key] = info
 	// A file moved here can be older than the read, so the time alone does not
 	// tell.
 	if last == nil || !os.SameFile(last, info) || last.Size() != info.Size() || !last.ModTime().Equal(info.ModTime()) {
 		return false
 	}
 	// The call before may have been refused, or have failed.
-	for _, it := range slices.Backward(s.items) {
-		if it.Time.Before(s.turnStart) {
+	for _, it := range slices.Backward(s.items.all) {
+		if it.Time.Before(s.turn.start) {
 			return false
 		}
 		if it.Tool == nil || it.AgentID != use.AgentID || it.Tool.Name != use.Tool || it.Tool.Status != agentapi.ToolCompleted {
@@ -103,9 +115,9 @@ func (s *webSession) readUnchanged(use agentapi.ToolUse, info os.FileInfo) bool 
 // output. The caller holds mu.
 func (s *webSession) failedTwice(use agentapi.ToolUse, command string) bool {
 	var last *agentapi.ToolCall
-	for _, it := range slices.Backward(s.items) {
+	for _, it := range slices.Backward(s.items.all) {
 		switch {
-		case it.Time.Before(s.turnStart):
+		case it.Time.Before(s.turn.start):
 			return false
 		case it.Kind == agentapi.ItemAssistant || it.Kind == agentapi.ItemReasoning || it.Tool != nil && (lookTools[it.Tool.Name] || it.ID == use.ToolCallID):
 			continue

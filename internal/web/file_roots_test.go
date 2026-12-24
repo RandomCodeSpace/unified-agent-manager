@@ -40,8 +40,8 @@ func worktreeTask(t *testing.T, ts *testServer) (id, projectDir, worktree string
 	}
 	setSession(ts.m, sum.ID, func(s *webSession) {
 		s.workdir, s.realWorkdir = worktree, ""
-		s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: worktree}
-		s.edits = map[string]time.Time{filepath.Join(worktree, "shots", "x.txt"): time.Now()}
+		s.folder.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: worktree}
+		s.files.edits = map[string]time.Time{filepath.Join(worktree, "shots", "x.txt"): time.Now()}
 	})
 	return sum.ID, realDir, worktree
 }
@@ -84,7 +84,7 @@ func TestTheProjectsFolderAnswersForAWorktree(t *testing.T) {
 	})
 	noErr(t, os.RemoveAll(worktree))
 	setSession(ts.m, id, func(s *webSession) {
-		s.nativePaths = []string{worktreesFolder + "/uam-y/other.txt", "to-worktree.txt", ".git/config"}
+		s.files.nativePaths = []string{worktreesFolder + "/uam-y/other.txt", "to-worktree.txt", ".git/config"}
 	})
 	check("a removed worktree", map[string]resolvedFile{
 		"other.txt":                          none,

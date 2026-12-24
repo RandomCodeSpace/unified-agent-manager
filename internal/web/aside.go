@@ -113,7 +113,7 @@ func (m *Manager) AskAside(ctx context.Context, id, question, typed string) (*As
 		err = newError(http.StatusConflict, "this provider does not support aside questions")
 	case s.asking:
 		err = newError(http.StatusConflict, "an aside question is already waiting for its answer")
-	case s.budget.Reached:
+	case s.budget.limit.Reached:
 		// An aside is a model call of the Thread, as a send is.
 		err = errBudgetReached
 	}
@@ -160,7 +160,7 @@ func (m *Manager) AskAside(ctx context.Context, id, question, typed string) (*As
 // asideTurnLocked is the turn an aside asked now belongs to: the main
 // transcript's latest message the owner sent, as the browser keys turns.
 func asideTurnLocked(s *webSession) string {
-	for _, it := range slices.Backward(s.items) {
+	for _, it := range slices.Backward(s.items.all) {
 		if it.AgentID == "" && it.Kind == agentapi.ItemUser && it.Delivery == "" {
 			if len(it.ID) > maxAsideTurnID {
 				return ""

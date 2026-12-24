@@ -54,7 +54,7 @@ func TestCreateTaskFromABudgetedThreadIsTheOwnersException(t *testing.T) {
 	}
 
 	// At a reached budget nothing is asked: a path in no Project gets no Add project card either.
-	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{Credits: 20, Reached: true} })
+	setSession(m, caller.ID, func(s *webSession) { s.budget.limit = store.Budget{Credits: 20, Reached: true} })
 	for i, a := range []string{string(args), `{"path":"~/elsewhere","prompt":"p"}`} {
 		opens := len(prov.Opens())
 		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("reached-%d", i), Arguments: json.RawMessage(a)}, launchOutside)
@@ -85,7 +85,7 @@ func TestCreateTaskFromABudgetedThreadIsTheOwnersException(t *testing.T) {
 		{"set", launchStart, "this thread got a budget meanwhile", store.Budget{}, store.Budget{Credits: 20}},
 		{"reached", launchOutside, "this thread reached its budget", store.Budget{Credits: 20}, store.Budget{Credits: 20, Reached: true}},
 	} {
-		setSession(m, caller.ID, func(s *webSession) { s.budget = tc.before })
+		setSession(m, caller.ID, func(s *webSession) { s.budget.limit = tc.before })
 		done := make(chan agentapi.HostToolResult, 1)
 		go func() {
 			res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: createTaskToolName, CallID: "late-" + tc.name, Arguments: args})
@@ -98,14 +98,14 @@ func TestCreateTaskFromABudgetedThreadIsTheOwnersException(t *testing.T) {
 		waitUntil(t, "the launch card", func() bool {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			for _, ix := range m.sessions[caller.ID].interactions {
+			for _, ix := range m.sessions[caller.ID].asks.all {
 				if ix.ToolCallID == "late-"+tc.name && ix.State == agentapi.InteractionPending {
 					card = ix.ID
 				}
 			}
 			return card != ""
 		})
-		setSession(m, caller.ID, func(s *webSession) { s.budget = tc.meanwhile })
+		setSession(m, caller.ID, func(s *webSession) { s.budget.limit = tc.meanwhile })
 		opens := len(prov.Opens())
 		if _, err := m.Answer(caller.ID, card, agentapi.Answer{Answers: [][]string{{tc.choice}}}); err != nil {
 			t.Fatal(err)
@@ -124,7 +124,7 @@ func TestCreateTaskFromABudgetedThreadIsTheOwnersException(t *testing.T) {
 		}
 	}
 
-	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{} })
+	setSession(m, caller.ID, func(s *webSession) { s.budget.limit = store.Budget{} })
 	if sum, _ := spawnOK(t, m, prov, conv, "free", string(args)); sum.Budget != nil {
 		t.Fatalf("started thread = %+v", sum)
 	}
@@ -169,7 +169,7 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, prov)
 	// A failed mode change left this one's runtime mode unknown; it follows too.
-	setSession(m, unknown.ID, func(s *webSession) { s.modeUnknown = true })
+	setSession(m, unknown.ID, func(s *webSession) { s.modeChange.unknown = true })
 
 	if _, err := m.SetMode(caller.ID, "safe"); err != nil {
 		t.Fatal(err)
@@ -178,13 +178,13 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 		t.Fatalf("after the creator went Safe: modes = %q", got)
 	}
 	setSession(m, inherited.ID, func(s *webSession) {
-		if s.modeInherited {
+		if s.modeChange.inherited {
 			t.Error("the followed thread still counts as inheriting")
 		}
 	})
 	setSession(m, unknown.ID, func(s *webSession) {
-		if s.mode != store.ModeSafe || !s.modeUnknown || s.modeInherited {
-			t.Errorf("thread with an unknown mode: mode %q, unknown %v, inherited %v", s.mode, s.modeUnknown, s.modeInherited)
+		if s.mode != store.ModeSafe || !s.modeChange.unknown || s.modeChange.inherited {
+			t.Errorf("thread with an unknown mode: mode %q, unknown %v, inherited %v", s.mode, s.modeChange.unknown, s.modeChange.inherited)
 		}
 	})
 	// Back in Allow all the creator gives nothing back: the mode is taken at the start only.
@@ -516,12 +516,12 @@ func TestSendThatWaitedStartsNoTurnPastAReachedBudget(t *testing.T) {
 		return func() bool {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			return (s.queueSending != nil) == want
+			return (s.queue.sending != nil) == want
 		}
 	}
 	waitUntil(t, "the queued prompt is taken for sending", sending(true))
 	m.mu.Lock()
-	s.budget = store.Budget{Credits: 1, Reached: true}
+	s.budget.limit = store.Budget{Credits: 1, Reached: true}
 	delete(m.gitWrites, dir)
 	close(hold)
 	m.mu.Unlock()
@@ -542,7 +542,7 @@ func TestBudgetReachedRefusesAsides(t *testing.T) {
 		var coded *Error
 		return errors.As(err, &coded) && coded.Code == "budget_reached" && coded.Status == http.StatusConflict
 	}
-	setSession(m, sum.ID, func(s *webSession) { s.budget = store.Budget{Credits: 1, Reached: true} })
+	setSession(m, sum.ID, func(s *webSession) { s.budget.limit = store.Budget{Credits: 1, Reached: true} })
 	if _, err := m.AskAside(t.Context(), sum.ID, "what is left?", ""); !reached(err) {
 		t.Fatalf("aside at the budget = %v", err)
 	}
@@ -550,7 +550,7 @@ func TestBudgetReachedRefusesAsides(t *testing.T) {
 		t.Fatalf("a refusal reached the provider: %q", asker.asked())
 	}
 	// A budget with room does not refuse it.
-	setSession(m, sum.ID, func(s *webSession) { s.budget = store.Budget{Credits: 1} })
+	setSession(m, sum.ID, func(s *webSession) { s.budget.limit = store.Budget{Credits: 1} })
 	if _, err := m.AskAside(t.Context(), sum.ID, "what is left?", ""); err != nil {
 		t.Fatalf("aside under the budget = %v", err)
 	}

@@ -203,7 +203,7 @@ func (m *Manager) staysOnRemote(ctx context.Context, s *webSession, r *remoteRef
 	var users []user
 	m.mu.Lock()
 	for _, o := range m.sessions {
-		if o != s && !o.removed && o.stage == StageActive && (o.branch == branch || o.place != nil && o.place.Branch == branch) {
+		if o != s && !o.removed && o.stage == StageActive && (o.folder.branch == branch || o.folder.place != nil && o.folder.place.Branch == branch) {
 			users = append(users, user{clipRunes(displaytext.Sanitize(firstNonEmpty(o.name, o.title, "another thread")), maxNameRunes), o.workdir})
 		}
 	}
@@ -289,8 +289,8 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 // what was checked when every branch is proven merged, else with the refusal.
 func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use agentapi.ToolUse) (args map[string]any, deny string) {
 	m.mu.Lock()
-	folder, stop := cmp.Or(use.Workdir, s.workdir), s.stopSeq
-	declined := maps.Clone(s.declinedApprovals)
+	folder, stop := cmp.Or(use.Workdir, s.workdir), s.stop.seq
+	declined := maps.Clone(s.asks.declined)
 	m.mu.Unlock()
 	d, ok := readRemoteDelete(use, folder)
 	if !ok {
@@ -342,7 +342,7 @@ func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use age
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !s.allowAllOwnerAgent(use.AgentID) || s.stopSeq != stop {
+	if !s.allowAllOwnerAgent(use.AgentID) || s.stop.seq != stop {
 		return nil, pushDeletes
 	}
 	args = maps.Clone(use.Args)

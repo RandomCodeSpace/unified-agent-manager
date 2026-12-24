@@ -286,8 +286,8 @@ func (m *Manager) checkUnsaved(ctx context.Context, id string) (err error) {
 func (m *Manager) strayed(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	var path, branch string
-	if s.place != nil {
-		path, branch = s.place.Worktree, s.place.Branch
+	if s.folder.place != nil {
+		path, branch = s.folder.place.Worktree, s.folder.place.Branch
 	}
 	m.mu.Unlock()
 	return offBranch(ctx, path, branch)
@@ -305,7 +305,7 @@ func (m *Manager) strayed(ctx context.Context, s *webSession) error {
 func (m *Manager) putAwayWork(ctx context.Context, s *webSession) (p *GitPending, paths []string, own bool) {
 	m.mu.Lock()
 	dir := s.workdir
-	own = s.place != nil && s.place.Worktree != ""
+	own = s.folder.place != nil && s.folder.place.Worktree != ""
 	m.mu.Unlock()
 	if own {
 		git, err := execpath.Resolve("git")
@@ -359,7 +359,7 @@ func (m *Manager) putAwayWork(ctx context.Context, s *webSession) (p *GitPending
 // touched and those its native session diff lists (sessionPaths).
 func (m *Manager) threadPaths(ctx context.Context, s *webSession) []string {
 	m.mu.Lock()
-	paths := slices.Collect(maps.Keys(s.edits))
+	paths := slices.Collect(maps.Keys(s.files.edits))
 	m.mu.Unlock()
 	return append(paths, m.sessionPaths(ctx, s)...)
 }
@@ -370,10 +370,10 @@ func (m *Manager) threadPaths(ctx context.Context, s *webSession) []string {
 // failed read is logged, as a warning unless the conversation was still busy;
 // the last read stands.
 func (m *Manager) kickSessionPathsLocked(s *webSession) {
-	if !s.nativeChanges || s.conv == nil || m.closed || s.removed {
+	if !s.files.native || s.conv == nil || m.closed || s.removed {
 		return
 	}
-	conv, gen, revision := s.conv, s.gen, s.nativeDiffRevision
+	conv, gen, revision := s.conv, s.gen, s.files.nativeRevision
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("session paths", &m.mu)
@@ -396,7 +396,7 @@ func (m *Manager) kickSessionPathsLocked(s *webSession) {
 // closed conversation is not resumed for it.
 func (m *Manager) sessionPaths(ctx context.Context, s *webSession) []string {
 	m.mu.Lock()
-	native, conv, gen, revision := s.nativeChanges, s.conv, s.gen, s.nativeDiffRevision
+	native, conv, gen, revision := s.files.native, s.conv, s.gen, s.files.nativeRevision
 	m.mu.Unlock()
 	if native && conv != nil {
 		if files, err := m.readNativeDiff(ctx, s, conv, gen, revision); err == nil {
@@ -412,5 +412,5 @@ func (m *Manager) sessionPaths(ctx context.Context, s *webSession) []string {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(s.nativePaths)
+	return slices.Clone(s.files.nativePaths)
 }

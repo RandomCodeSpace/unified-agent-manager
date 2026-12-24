@@ -42,9 +42,22 @@ const (
 // before done.
 var snapshotRank = map[string]int{agentapi.TodoBlocked: 0, agentapi.TodoInProgress: 1, agentapi.TodoPending: 2, agentapi.TodoDone: 3}
 
+// threadTodos is what the todo snapshots of a Thread's turns start from.
+type threadTodos struct {
+	// base is the todo list as the running or last turn found it.
+	base TodoView
+	// promptBase is the list as the last ended turn with an owner prompt
+	// found it; nil before one ends. The turns the provider begins on its
+	// own after it keep their list against it.
+	promptBase *TodoView
+	// unsaved are the snapshots of ended turns that flush has yet to append
+	// to the Task's turn-todos.jsonl.
+	unsaved []TurnTodos
+}
+
 // snapshotTodosLocked keeps the todo list as the ending turn left it, for
 // flush to append, and returns its counts for the turn's timing. Its scope
-// is the rows the turn created or changed (against todoBase, as todosTouched
+// is the rows the turn created or changed (against todos.base, as todosTouched
 // compares): an open row an earlier turn left stays in the strip and the
 // reader, not in each later turn's card. A turn that did not touch the
 // list, a list not known and an empty scope keep nothing and count zero.
@@ -54,12 +67,12 @@ var snapshotRank = map[string]int{agentapi.TodoBlocked: 0, agentapi.TodoInProgre
 // its scope is the rows changed since that prompt's turn started, so its
 // list is the whole turn's as it stands now, not the part it changed.
 func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCounts {
-	v, base, touched := s.turnActivity.Todos, s.todoBase, s.turnActivity.Todos.Touched
+	v, base, touched := s.turn.activity.Todos, s.todos.base, s.turn.activity.Todos.Touched
 	switch {
 	case timing.UserItemID != "":
-		s.promptTodoBase = &base
-	case s.promptTodoBase != nil:
-		base = *s.promptTodoBase
+		s.todos.promptBase = &base
+	case s.todos.promptBase != nil:
+		base = *s.todos.promptBase
 		touched = todosTouched(base, v)
 	}
 	if !v.Known || !touched {
@@ -96,14 +109,14 @@ func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCoun
 	if len(rows) > maxSnapshotTodos {
 		rows, counts.Omitted = rows[:maxSnapshotTodos], len(rows)-maxSnapshotTodos
 	}
-	rec := TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt, Intent: s.turnIntent, Prompt: turnPromptLocked(s, timing), Todos: make([]snapshotTodo, len(rows)), Counts: counts}
+	rec := TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt, Intent: s.turn.intent, Prompt: turnPromptLocked(s, timing), Todos: make([]snapshotTodo, len(rows)), Counts: counts}
 	for i, t := range rows {
 		rec.Todos[i].Todo = t
-		if sa := s.subIdx[t.AgentID]; t.AgentID != "" && sa != nil {
+		if sa := s.subagents.index[t.AgentID]; t.AgentID != "" && sa != nil {
 			rec.Todos[i].Agent = clipRunes(sa.Name, maxSnapshotAgentRunes)
 		}
 	}
-	s.turnTodos = append(s.turnTodos, rec)
+	s.todos.unsaved = append(s.todos.unsaved, rec)
 	return counts
 }
 
@@ -111,10 +124,10 @@ func (m *Manager) snapshotTodosLocked(s *webSession, timing TurnTiming) TodoCoun
 // a reader whose loaded history no longer holds it: the turn's own user item,
 // else, for a turn the provider began on its own, the last owner prompt.
 func turnPromptLocked(s *webSession, timing TurnTiming) string {
-	if i, ok := s.itemIdx[timing.UserItemID]; ok && timing.UserItemID != "" {
-		return clipRunes(firstLine(s.items[i].Text), maxSnapshotPromptRunes)
+	if i, ok := s.items.index[timing.UserItemID]; ok && timing.UserItemID != "" {
+		return clipRunes(firstLine(s.items.all[i].Text), maxSnapshotPromptRunes)
 	}
-	for _, it := range slices.Backward(s.items) {
+	for _, it := range slices.Backward(s.items.all) {
 		if it.Kind == agentapi.ItemUser && it.AgentID == "" && it.Delivery == "" {
 			return clipRunes(firstLine(it.Text), maxSnapshotPromptRunes)
 		}
@@ -165,7 +178,7 @@ func (m *Manager) appendTurnTodos(k keptTodos) {
 	}
 	m.mu.Lock()
 	// Only flush, one at a time, takes from the queue's front.
-	k.s.turnTodos = afterAppend(k.s.turnTodos, len(k.records), failed)
+	k.s.todos.unsaved = afterAppend(k.s.todos.unsaved, len(k.records), failed)
 	removed := k.s.removed
 	m.retryAppendLocked(k.s, failed)
 	m.mu.Unlock()
@@ -280,11 +293,11 @@ func (m *Manager) TurnTodos(id, timingID string) (TurnTodos, error) {
 		return TurnTodos{}, err
 	}
 	m.mu.Lock()
-	held := slices.ContainsFunc(s.turnTimings, func(t TurnTiming) bool { return t.ID == timingID })
-	i := slices.IndexFunc(s.turnTodos, func(r TurnTodos) bool { return r.TimingID == timingID })
+	held := slices.ContainsFunc(s.turn.timings, func(t TurnTiming) bool { return t.ID == timingID })
+	i := slices.IndexFunc(s.todos.unsaved, func(r TurnTodos) bool { return r.TimingID == timingID })
 	var queued TurnTodos
 	if i >= 0 {
-		queued = s.turnTodos[i]
+		queued = s.todos.unsaved[i]
 	}
 	path := filepath.Join(m.taskUploadDir(s.id), turnTodosFile)
 	m.mu.Unlock()
@@ -338,9 +351,9 @@ func (m *Manager) TodoHistory(id string) (TodoHistory, error) {
 		return TodoHistory{}, err
 	}
 	m.mu.Lock()
-	timings := slices.Clone(s.turnTimings)
-	queued := slices.Clone(s.turnTodos)
-	live := s.turnActivity.Todos
+	timings := slices.Clone(s.turn.timings)
+	queued := slices.Clone(s.todos.unsaved)
+	live := s.turn.activity.Todos
 	dir := m.taskUploadDir(s.id)
 	m.mu.Unlock()
 	last := readAllTurnTodos(filepath.Join(dir, turnTodosFile))

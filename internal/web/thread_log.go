@@ -136,11 +136,11 @@ func (s *webSession) senderLocked(in turnInput, reqID string) string {
 		return "budget"
 	case in.resume != nil:
 		return in.resume.kind()
-	case in.launch && s.routineID != "":
+	case in.launch && s.origin.routineID != "":
 		return "routine"
-	case in.launch && s.spawnedBy != "":
+	case in.launch && s.origin.spawnedBy != "":
 		return "creator"
-	case s.shipping() && reqID == s.ship.Prompt, reqID != "" && reqID == s.shipDropped:
+	case s.shipping() && reqID == s.ship.current.Prompt, reqID != "" && reqID == s.ship.dropped:
 		return "ship"
 	}
 	if own, ok := strings.CutPrefix(reqID, "uam-"); ok {
@@ -205,8 +205,8 @@ func (m *Manager) logCommand(id, reqID string, sub Submission, err error) {
 
 // logHeldLocked says once why the head of s's queue waits. The caller holds mu.
 func (m *Manager) logHeldLocked(s *webSession, reqID, why string) {
-	if held := reqID + " " + why; s.heldFor != held {
-		s.heldFor = held
+	if held := reqID + " " + why; s.queue.heldFor != held {
+		s.queue.heldFor = held
 		m.logThread(s.id, "message held", "request", reqID, "by", s.senderLocked(turnInput{}, reqID), "reason", why)
 	}
 }
@@ -238,7 +238,7 @@ func startedBy(t TurnTiming) string {
 // logTurnEndLocked says how the turn t of s ended. s has its last state already.
 // The caller holds mu.
 func (m *Manager) logTurnEndLocked(s *webSession, t TurnTiming) {
-	why := s.stopCode
+	why := s.stop.code
 	if t.State == StateFailed {
 		why = cmp.Or(string(s.failKind), "the provider reported that the turn failed")
 	}
@@ -249,7 +249,7 @@ func (m *Manager) logTurnEndLocked(s *webSession, t TurnTiming) {
 // now. The caller holds mu.
 func (m *Manager) logBudgetLocked(s *webSession) {
 	limit := "the account quota is used"
-	if s.budget.Credits > 0 && s.budgetSpent() >= s.budget.Credits {
+	if s.budget.limit.Credits > 0 && s.budgetSpent() >= s.budget.limit.Credits {
 		limit = "the credits are used"
 	}
 	m.logThread(s.id, "budget reached", "reason", limit, "next", s.atBudgetLocked())
@@ -288,11 +288,11 @@ func (m *Manager) logWithdrawnLocked(s *webSession, ix *interaction, why string)
 // no code can have a name in it: only the Thread shows that one. The caller holds
 // mu.
 func (m *Manager) logShipLocked(s *webSession) {
-	why := s.ship.Reason
+	why := s.ship.current.Reason
 	if why != "" && !slices.Contains([]string{shipApproval, shipDraft, shipDiscussions, shipPolicy, shipCommits, shipFiles, shipReview, shipRefused}, why) {
 		why = "the thread shows it"
 	}
-	m.logThread(s.id, "ship changed", "state", s.ship.State, "reason", why)
+	m.logThread(s.id, "ship changed", "state", s.ship.current.State, "reason", why)
 }
 
 // placeMode is the kind of folder a Thread works in, "" for the Project's own.

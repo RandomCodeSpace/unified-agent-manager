@@ -70,7 +70,7 @@ func (m *Manager) Files(ctx context.Context, id, q string, limit int) (FileList,
 		return FileList{}, err
 	}
 	m.mu.Lock()
-	workdir, place, dir := s.workdir, s.clonedPlace(), ""
+	workdir, place, dir := s.workdir, s.folder.clonedPlace(), ""
 	if p := m.projects[s.projectID]; p != nil {
 		dir = p.Dir
 	}

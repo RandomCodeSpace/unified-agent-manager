@@ -34,6 +34,21 @@ const (
 
 var errBudgetReached = &Error{Status: http.StatusConflict, Code: "budget_reached", Message: "This thread reached its budget. Raise or remove the budget to send more."}
 
+// threadBudget is a Thread's spending limit and what happens at it.
+type threadBudget struct {
+	limit store.Budget
+	view  *BudgetView // the summary's, kept while unchanged (budgetViewLocked)
+	// warned is set once the agent was told to wrap up, stopping while uam's
+	// stop for the limit is on its way.
+	warned, stopping bool
+	// wrap is the wrap-up at the limit, and handoff what it left.
+	wrap    *budgetWrap
+	handoff *store.WebHandoff
+	// accountTold is the account state (accountFact) the agent was last
+	// told, so each is said once.
+	accountTold string
+}
+
 // BudgetView is SessionSummary.Budget. Spent is the AI units the Thread's
 // conversation reported since the budget was set; QuotaUsed is the highest
 // share, in percent, used of the provider's limited account quotas, omitted
@@ -64,15 +79,8 @@ func handoffRecord(h store.WebHandoff) *store.WebHandoff {
 	return &h
 }
 
-func (s *webSession) usedUnits() float64 {
-	if s.usage == nil {
-		return 0
-	}
-	return s.usage.AIUnits
-}
-
 func (s *webSession) budgetSpent() float64 {
-	return max(0, s.usedUnits()-s.budget.From)
+	return max(0, s.usage.units()-s.budget.limit.From)
 }
 
 // quotaUsedLocked is the highest share used of provider's limited quotas.
@@ -113,7 +121,7 @@ func quotaWarnAt(b store.Budget) float64 {
 // from: the first current reading after the limit was set, or a lower one
 // later, as after the quota's period reset. A stale reading is no start.
 func (m *Manager) budgetQuotaFromLocked(s *webSession) {
-	b := &s.budget
+	b := &s.budget.limit
 	if !b.QuotaFromPending && b.QuotaFrom == nil {
 		return
 	}
@@ -129,12 +137,12 @@ func (m *Manager) budgetQuotaFromLocked(s *webSession) {
 
 // budgetViewLocked is s's budget as its summary shows it. The pointer is
 // kept while the view is unchanged, so an unchanged summary still compares
-// equal and publishes nothing (as pendingAsk).
+// equal and publishes nothing (as asks.summary).
 func (m *Manager) budgetViewLocked(s *webSession) *BudgetView {
-	if s.budget.Credits == 0 && s.budget.QuotaPercent == 0 {
+	if s.budget.limit.Credits == 0 && s.budget.limit.QuotaPercent == 0 {
 		return nil
 	}
-	v := &BudgetView{Credits: s.budget.Credits, Spent: s.budgetSpent(), QuotaPercent: s.budget.QuotaPercent, Reached: s.budget.Reached, WrappingUp: s.budget.WrapUp}
+	v := &BudgetView{Credits: s.budget.limit.Credits, Spent: s.budgetSpent(), QuotaPercent: s.budget.limit.QuotaPercent, Reached: s.budget.limit.Reached, WrappingUp: s.budget.limit.WrapUp}
 	if v.Credits > 0 {
 		left := math.Max(0, v.Credits-v.Spent)
 		v.Left = &left
@@ -142,15 +150,15 @@ func (m *Manager) budgetViewLocked(s *webSession) *BudgetView {
 	if used, ok := m.quotaUsedLocked(s.provider); ok {
 		v.QuotaUsed = &used
 	}
-	if s.budgetView == nil || !reflect.DeepEqual(s.budgetView, v) {
-		s.budgetView = v
+	if s.budget.view == nil || !reflect.DeepEqual(s.budget.view, v) {
+		s.budget.view = v
 	}
-	return s.budgetView
+	return s.budget.view
 }
 
 // budgetOverLocked says why s's budget is spent; "" while it is not.
 func (m *Manager) budgetOverLocked(s *webSession) string {
-	b := s.budget
+	b := s.budget.limit
 	if b.Credits > 0 && s.budgetSpent() >= b.Credits {
 		return fmt.Sprintf("Stopped at its budget: %s of %s AI credits", creditText(s.budgetSpent()), creditText(b.Credits))
 	}
@@ -168,25 +176,25 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 	m.budgetQuotaFromLocked(s)
 	why := m.budgetOverLocked(s)
 	if why != "" {
-		if !s.budget.Reached {
+		if !s.budget.limit.Reached {
 			m.count("budget_reached")
 			m.logBudgetLocked(s)
 		}
-		s.budget.Reached = true
+		s.budget.limit.Reached = true
 	}
-	if s.budget.Reached {
-		s.withdrawApprovalLocked()
-		m.cancelRetryLocked(s, false)
+	if s.budget.limit.Reached {
+		s.asks.withdrawApprovalLocked()
+		s.retry.cancelLocked(false)
 		m.dropAtBudgetLocked(s)
 	}
-	if m.closed || !s.budget.Reached || s.budgetStopping || s.wrap != nil || s.budget.WrapUp || s.conv == nil {
+	if m.closed || !s.budget.limit.Reached || s.budget.stopping || s.budget.wrap != nil || s.budget.limit.WrapUp || s.conv == nil {
 		return
 	}
 	why = cmp.Or(why, "Stopped at its budget")
 	switch s.atBudgetLocked() {
 	case budgetWraps:
-		s.wrap = newWrap(s, why)
-		s.budget.WrapUp = true
+		s.budget.wrap = newWrap(s, why)
+		s.budget.limit.WrapUp = true
 	case budgetStops:
 		m.budgetStopLocked(s, why)
 	}
@@ -194,10 +202,10 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 
 // budgetStopLocked has uam stop s's running turn for its budget, saying why.
 func (m *Manager) budgetStopLocked(s *webSession, why string) {
-	if s.budgetStopping {
+	if s.budget.stopping {
 		return
 	}
-	s.budgetStopping = true
+	s.budget.stopping = true
 	id := s.id
 	m.wg.Add(1)
 	go func() {
@@ -205,7 +213,7 @@ func (m *Manager) budgetStopLocked(s *webSession, why string) {
 		defer m.wg.Done()
 		_, _ = m.cancelBecause(id, stopBudget, why)
 		m.mu.Lock()
-		s.budgetStopping = false
+		s.budget.stopping = false
 		m.mu.Unlock()
 	}()
 }
@@ -214,7 +222,7 @@ func (m *Manager) budgetStopLocked(s *webSession, why string) {
 // account quotas were read.
 func (m *Manager) checkQuotaBudgetsLocked() {
 	for _, s := range m.sessions {
-		if s.removed || s.budget.QuotaPercent == 0 {
+		if s.removed || s.budget.limit.QuotaPercent == 0 {
 			continue
 		}
 		before := m.summaryLocked(s)
@@ -227,14 +235,14 @@ func (m *Manager) checkQuotaBudgetsLocked() {
 // reached, during the wrap-up with the handoff instruction, and a note to
 // wrap up, once, as it nears.
 func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
-	b := s.budget
-	if s.wrap != nil {
+	b := s.budget.limit
+	if s.budget.wrap != nil {
 		return wrapDeny, ""
 	}
 	if b.Reached {
 		return budgetDenyLead + " Stop working, and report what is done and what is left.", ""
 	}
-	if s.budgetWarned {
+	if s.budget.warned {
 		return "", ""
 	}
 	near := b.Credits > 0 && s.budgetSpent() >= b.Credits*budgetWarnShare
@@ -249,12 +257,12 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	if !near {
 		return "", ""
 	}
-	s.budgetWarned = true
+	s.budget.warned = true
 	// The turn that got the note says so on its sign-off.
-	if s.activeTiming >= 0 {
-		timing := s.turnTimings[s.activeTiming]
+	if s.turn.activeTiming >= 0 {
+		timing := s.turn.timings[s.turn.activeTiming]
 		timing.BudgetWrapAt = max(1, int(share*100+1e-9))
-		s.turnTimings[s.activeTiming] = timing
+		s.turn.timings[s.turn.activeTiming] = timing
 		m.dirty[s.id] = struct{}{}
 		m.flushLaterLocked()
 		m.publishTurnTimingLocked(s, timing)
@@ -270,7 +278,7 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 func (m *Manager) budgetTurnNote(s *webSession) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.budget.Reached || s.wrap != nil {
+	if s.budget.limit.Reached || s.budget.wrap != nil {
 		return ""
 	}
 	return strings.TrimSpace(m.budgetNoteLocked(s) + "\n\n" + m.accountNoteLocked(s))
@@ -281,7 +289,7 @@ func (m *Manager) budgetTurnNote(s *webSession) string {
 // budget reads the quota in its budget's note.
 func (m *Manager) accountNoteLocked(s *webSession) string {
 	c := m.quota[s.provider]
-	if c == nil || c.stale || s.budget.QuotaPercent > 0 || m.customModelLocked(s.model) {
+	if c == nil || c.stale || s.budget.limit.QuotaPercent > 0 || m.customModelLocked(s.model) {
 		return ""
 	}
 	state, note := "", ""
@@ -290,15 +298,15 @@ func (m *Manager) accountNoteLocked(s *webSession) string {
 			state, note = st, n
 		}
 	}
-	if state == s.accountTold {
+	if state == s.budget.accountTold {
 		return ""
 	}
-	s.accountTold = state
+	s.budget.accountTold = state
 	return note
 }
 
 func (m *Manager) budgetNoteLocked(s *webSession) string {
-	b := s.budget
+	b := s.budget.limit
 	var parts []string
 	if b.Credits > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s AI credits used", creditText(s.budgetSpent()), creditText(b.Credits)))
@@ -356,18 +364,18 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 		}
 	}
 	before := m.summaryLocked(s)
-	if a := s.approval; a != nil && a.Action == "increase_budget" {
-		s.withdrawApprovalLocked()
+	if a := s.asks.approval; a != nil && a.Action == "increase_budget" {
+		s.asks.withdrawApprovalLocked()
 	}
-	m.dropWrapLocked(s)
-	s.budget, s.budgetWarned = store.Budget{}, false
+	s.budget.dropWrapLocked()
+	s.budget.limit, s.budget.warned = store.Budget{}, false
 	if credits > 0 || quotaPercent > 0 {
-		s.budget = store.Budget{Credits: credits, From: s.usedUnits(), QuotaPercent: quotaPercent, QuotaFromPending: quotaPercent > 0}
+		s.budget.limit = store.Budget{Credits: credits, From: s.usage.units(), QuotaPercent: quotaPercent, QuotaFromPending: quotaPercent > 0}
 		m.count("budget_set")
 		m.checkBudgetLocked(s)
 	}
 	m.changedLocked(s, before)
-	if !s.budget.Reached {
+	if !s.budget.limit.Reached {
 		m.wakeCreatorLocked(s) // with the notes that waited at the old limit
 		m.kickDrainLocked(s)
 	}
@@ -384,7 +392,7 @@ func (m *Manager) BudgetPrediction(ctx context.Context, id string) (credits floa
 	}
 	m.mu.Lock()
 	var conv agentapi.Conversation
-	if !m.closed && !s.removed && s.stage == StageActive && s.budget.Credits > 0 && !s.budget.Reached {
+	if !m.closed && !s.removed && s.stage == StageActive && s.budget.limit.Credits > 0 && !s.budget.limit.Reached {
 		conv = s.conv
 	}
 	m.mu.Unlock()
@@ -585,8 +593,8 @@ func handoffCommits(ctx context.Context, repo *gitRepo, since time.Time) ([]stri
 
 // newWrap begins s's wrap-up.
 func newWrap(s *webSession, why string) *budgetWrap {
-	w := &budgetWrap{since: lastReplyID(s), why: why, turnStart: s.turnStart, before: map[string]bool{}}
-	for _, it := range s.items {
+	w := &budgetWrap{since: s.items.lastReplyID(), why: why, turnStart: s.turn.start, before: map[string]bool{}}
+	for _, it := range s.items.all {
 		if it.Tool != nil {
 			w.before[it.ID] = true
 		}
@@ -594,19 +602,19 @@ func newWrap(s *webSession, why string) *budgetWrap {
 	return w
 }
 
-// dropWrapLocked ends s's wrap-up without a handoff.
-func (m *Manager) dropWrapLocked(s *webSession) {
-	if w := s.wrap; w != nil && w.promptWait != nil {
+// dropWrapLocked ends the wrap-up without a handoff.
+func (budget *threadBudget) dropWrapLocked() {
+	if w := budget.wrap; w != nil && w.promptWait != nil {
 		w.promptWait.Stop()
 	}
-	s.wrap = nil
+	budget.wrap = nil
 }
 
 // wrapItemLocked notes a tool call of the wrap-up: every call that started
 // after it began was denied, and a main agent's call says it got the
 // instruction. Subagents' denials do not tell the main agent anything.
-func (m *Manager) wrapItemLocked(s *webSession, it agentapi.Item) {
-	w := s.wrap
+func (budget *threadBudget) wrapItemLocked(it agentapi.Item) {
+	w := budget.wrap
 	if w == nil || w.done || it.Tool == nil || w.before[it.ID] || it.AgentID != "" {
 		return
 	}
@@ -615,22 +623,11 @@ func (m *Manager) wrapItemLocked(s *webSession, it agentapi.Item) {
 	}
 }
 
-// lastReplyID is the ID of the main agent's last reply with text; "" when
-// it has none.
-func lastReplyID(s *webSession) string {
-	for i := len(s.items) - 1; i >= 0; i-- {
-		if it := s.items[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
-			return it.ID
-		}
-	}
-	return ""
-}
-
 // wrapCallLocked counts a model call of the wrap-up, and stops the turn at
 // each call past wrapCalls: a stop the provider refused (busy, a timeout) is
 // tried again at the next.
 func (m *Manager) wrapCallLocked(s *webSession) {
-	w := s.wrap
+	w := s.budget.wrap
 	if w == nil || w.done {
 		return
 	}
@@ -646,11 +643,11 @@ func (m *Manager) wrapCallLocked(s *webSession) {
 // after the agent was told is the handoff; a turn that completed before it
 // was told gets the wrap-up prompt; otherwise the handoff is uam's facts.
 func (m *Manager) wrapTurnEndLocked(s *webSession, state agentapi.TurnState) {
-	w := s.wrap
+	w := s.budget.wrap
 	if w == nil || w.done {
 		return
 	}
-	reply := lastReplyID(s)
+	reply := s.items.lastReplyID()
 	switch {
 	case w.stop:
 		m.finishWrapLocked(s, "", w.stopWhy)
@@ -684,7 +681,7 @@ func (m *Manager) sendWrapPromptLocked(s *webSession, w *budgetWrap) {
 		s.op.Lock()
 		defer s.op.Unlock()
 		m.mu.Lock()
-		live := !m.closed && !s.removed && s.wrap == w && !w.stop && !w.done
+		live := !m.closed && !s.removed && s.budget.wrap == w && !w.stop && !w.done
 		m.mu.Unlock()
 		if !live {
 			return
@@ -702,12 +699,12 @@ func (m *Manager) sendWrapPromptLocked(s *webSession, w *budgetWrap) {
 		if err == nil && sub.Status == SubmissionUncertain {
 			// The provider may have it: a turn may still come. Without one the
 			// wrap-up ends with the facts.
-			if s.wrap == w && !w.done && !w.started && !m.closed {
+			if s.budget.wrap == w && !w.done && !w.started && !m.closed {
 				w.promptWait = time.AfterFunc(wrapPromptWait, func() { m.wrapPromptLapsed(s, w) })
 			}
 			return
 		}
-		if s.wrap == w && !w.done && !m.closed {
+		if s.budget.wrap == w && !w.done && !m.closed {
 			before := m.summaryLocked(s)
 			m.finishWrapLocked(s, "", "uam could not send the wrap-up prompt")
 			m.changedLocked(s, before)
@@ -719,7 +716,7 @@ func (m *Manager) sendWrapPromptLocked(s *webSession, w *budgetWrap) {
 func (m *Manager) wrapPromptLapsed(s *webSession, w *budgetWrap) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || s.removed || s.wrap != w || w.done || w.started || busy(s.state()) {
+	if m.closed || s.removed || s.budget.wrap != w || w.done || w.started || busy(s.state()) {
 		return
 	}
 	before := m.summaryLocked(s)
@@ -745,10 +742,10 @@ type handoffNotes struct {
 // uam's facts alone (noReply says why). The facts' git and journal reads
 // run outside the lock; the Thread shows Wrapping up until they are done.
 func (m *Manager) finishWrapLocked(s *webSession, replyID, noReply string) {
-	w := s.wrap
+	w := s.budget.wrap
 	if w == nil {
 		w = &budgetWrap{why: "Stopped at its budget"}
-		s.wrap = w
+		s.budget.wrap = w
 	}
 	if w.done {
 		return
@@ -757,12 +754,12 @@ func (m *Manager) finishWrapLocked(s *webSession, replyID, noReply string) {
 	if w.promptWait != nil {
 		w.promptWait.Stop()
 	}
-	in := handoffNotes{id: s.id, workdir: s.workdir, noReply: noReply, edits: maps.Clone(s.edits), turnStart: s.turnStart, started: s.createdAt,
-		spent: s.budgetSpent(), spentKnown: s.usage != nil, credits: s.budget.Credits, quotaPercent: s.budget.QuotaPercent, intent: s.turnIntent, todos: s.turnActivity.Todos}
+	in := handoffNotes{id: s.id, workdir: s.workdir, noReply: noReply, edits: maps.Clone(s.files.edits), turnStart: s.turn.start, started: s.createdAt,
+		spent: s.budgetSpent(), spentKnown: s.usage.total != nil, credits: s.budget.limit.Credits, quotaPercent: s.budget.limit.QuotaPercent, intent: s.turn.intent, todos: s.turn.activity.Todos}
 	if used, ok := m.quotaUsedLocked(s.provider); ok {
 		in.quotaUsed = &used
 	}
-	in.failed = failedTools(s.items, w.turnStart, w.before)
+	in.failed = failedTools(s.items.all, w.turnStart, w.before)
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("budget handoff", &m.mu)
@@ -774,14 +771,14 @@ func (m *Manager) finishWrapLocked(s *webSession, replyID, noReply string) {
 		facts := in.markdown(repos, split)
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.wrap != w || s.removed {
+		if s.budget.wrap != w || s.removed {
 			return
 		}
 		before := m.summaryLocked(s)
-		s.wrap, s.budget.WrapUp = nil, false
-		s.handoff = &store.WebHandoff{At: m.now(), ReplyID: replyID, NoReply: noReply, Facts: facts}
+		s.budget.wrap, s.budget.limit.WrapUp = nil, false
+		s.budget.handoff = &store.WebHandoff{At: m.now(), ReplyID: replyID, NoReply: noReply, Facts: facts}
 		m.count("handoffs")
-		if s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 {
+		if s.subagents.running() > 0 || s.runningBackgroundTasks() > 0 {
 			m.checkBudgetLocked(s)
 		}
 		m.changedLocked(s, before)

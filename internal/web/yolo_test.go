@@ -365,7 +365,7 @@ func testPathsOutsideTheWorktree(t *testing.T, mode string) {
 	main := s.workdir
 	m.mu.Lock()
 	s.workdir = t.TempDir()
-	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
+	s.folder.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
 	m.mu.Unlock()
 	mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")

@@ -26,13 +26,29 @@ import (
 // thread_limit_events_test.go lists what each field read here holds back and
 // what calls startWaitingLocked at its end.
 
+// threadLimit is a Thread's place among the Threads that may work at once.
+type threadLimit struct {
+	// starting is set while a send that is not the drain's starts a turn, or
+	// the drain compacts first: the Thread has its place (takesPlace).
+	starting bool
+	// placed is set once the setup of its worktree ended, which the Thread
+	// had its place for: the turn that follows has it too.
+	placed bool
+	// startAfter is the Thread this one's first turn waits for, nil for
+	// none; replaced, never changed in place.
+	startAfter *store.WebStartAfter
+	// shownWaiting is the published summary's Waiting: what it follows can
+	// change with no change of the Thread itself (startWaitingLocked).
+	shownWaiting WaitingToStart
+}
+
 // takesPlace reports whether s takes one of the limit's places: its turn
 // runs or is being started, also while its worktree is set up for it. A
 // Thread that waits for the owner takes none.
 // Neither does one that waits for a message's answer or a Thread it started:
 // its own turn has ended. The caller holds mu.
 func (s *webSession) takesPlace() bool {
-	return s.starting || s.queueSending != nil || s.setup != nil || s.state() == StateWorking
+	return s.limit.starting || s.queue.sending != nil || s.folder.setup != nil || s.state() == StateWorking
 }
 
 // continues reports whether q goes on with work that waited for another
@@ -45,7 +61,7 @@ func (q *QueuedPrompt) continues() bool {
 // goesOn reports whether the limit does not hold q, a prompt of s: it
 // continues work, or its worktree was set up for it.
 func (s *webSession) goesOn(q *QueuedPrompt) bool {
-	return q.continues() || s.placed && len(s.queue) > 0 && q == &s.queue[0]
+	return q.continues() || s.limit.placed && len(s.queue.prompts) > 0 && q == &s.queue.prompts[0]
 }
 
 // typed reports whether the owner typed q, a prompt of s: not another
@@ -54,9 +70,9 @@ func (s *webSession) goesOn(q *QueuedPrompt) bool {
 // also while uam still looks whether it arrived.
 func (s *webSession) typed(q *QueuedPrompt) bool {
 	if q.resume != nil {
-		return s.unconfirmed != nil || q.resume.sentLeads()
+		return s.sends.unconfirmed != nil || q.resume.sentLeads()
 	}
-	started := q.Launch && (s.spawnedBy != "" || s.routineID != "" || s.autoInvestigation)
+	started := q.Launch && (s.origin.spawnedBy != "" || s.origin.routineID != "" || s.origin.autoInvestigation)
 	return q.From == nil && !isPeerRequest(q.RequestID) && !started
 }
 
@@ -81,10 +97,10 @@ func lineOrder(a *webSession, p *QueuedPrompt, b *webSession, q *QueuedPrompt) i
 // holds mu.
 func (s *webSession) nextPrompt() *QueuedPrompt {
 	switch {
-	case s.retryDue:
+	case s.retry.due:
 		return s.retryPrompt()
-	case len(s.queue) > 0:
-		return &s.queue[0]
+	case len(s.queue.prompts) > 0:
+		return &s.queue.prompts[0]
 	}
 	return nil
 }
@@ -93,13 +109,13 @@ func (s *webSession) nextPrompt() *QueuedPrompt {
 // never leaves for the queue. Its place is that of the turn it goes on with.
 // The caller holds mu.
 func (s *webSession) retryPrompt() *QueuedPrompt {
-	return &QueuedPrompt{RequestID: retryRequestPrefix, QueuedAt: s.lastTurnAt(), Waits: s.retryDue, Settings: PromptSettings{Model: s.model}}
+	return &QueuedPrompt{RequestID: retryRequestPrefix, QueuedAt: s.lastTurnAt(), Waits: s.retry.due, Settings: PromptSettings{Model: s.model}}
 }
 
 // lastTurnAt is when s's last turn began. The caller holds mu.
 func (s *webSession) lastTurnAt() time.Time {
-	if n := len(s.turnTimings); n > 0 {
-		return s.turnTimings[n-1].StartedAt
+	if n := len(s.turn.timings); n > 0 {
+		return s.turn.timings[n-1].StartedAt
 	}
 	return s.createdAt
 }
@@ -111,8 +127,8 @@ func (s *webSession) lastTurnAt() time.Time {
 func (m *Manager) inLineLocked(s *webSession) bool {
 	q := s.nextPrompt()
 	return q != nil && !m.closed && m.backups.hold == nil && !s.removed && s.stage == StageActive &&
-		(!s.queuePaused || q.Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compacting || s.conv == nil) &&
-		(!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= q.stopMark && !s.heldForAnswer(q)
+		(!s.queue.paused || q.Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compaction.running || s.conv == nil) &&
+		(!s.queue.refused || s.conv == nil) && !s.budget.limit.Reached && s.stop.ownerSeq <= q.stopMark && !s.heldForAnswer(q)
 }
 
 // waitsLocked reports whether s waits to start. The caller holds mu.
@@ -138,19 +154,19 @@ func (s *webSession) nextModel() string {
 // waitingLocked is why s waits to start, for its summary. The caller holds
 // mu.
 func (m *Manager) waitingLocked(s *webSession) WaitingToStart {
-	switch a := s.startAfter; {
+	switch a := s.limit.startAfter; {
 	case !m.waitsLocked(s):
 		return WaitingToStart{}
 	case a != nil:
 		return WaitingToStart{Reason: "thread", Thread: a.Thread, Title: a.Title, Ended: a.Ended}
 	case m.infos[s.provider].Starting: // its first answer since uam started is due
-		return WaitingToStart{Reason: "restart", Retry: s.retryDue}
+		return WaitingToStart{Reason: "restart", Retry: s.retry.due}
 	case !m.canRunLocked(s):
-		return WaitingToStart{Reason: "account", Retry: s.retryDue}
+		return WaitingToStart{Reason: "account", Retry: s.retry.due}
 	case m.awaitsRestartLocked(s):
-		return WaitingToStart{Reason: "restart", Retry: s.retryDue}
+		return WaitingToStart{Reason: "restart", Retry: s.retry.due}
 	}
-	return WaitingToStart{Reason: "limit", Limit: m.settings.ThreadLimit, Retry: s.retryDue}
+	return WaitingToStart{Reason: "limit", Limit: m.settings.ThreadLimit, Retry: s.retry.due}
 }
 
 // mayStartLocked reports whether a turn of s may start with q now: the
@@ -161,7 +177,7 @@ func (m *Manager) mayStartLocked(s *webSession, q *QueuedPrompt) bool {
 	if s.goesOn(q) {
 		return true
 	}
-	if s.startAfter != nil || q.Waits && (m.awaitsRestartLocked(s) || !m.canRunLocked(s)) {
+	if s.limit.startAfter != nil || q.Waits && (m.awaitsRestartLocked(s) || !m.canRunLocked(s)) {
 		return false
 	}
 	free := m.settings.ThreadLimit
@@ -190,7 +206,7 @@ func (m *Manager) newWaitsLocked(s *webSession, in turnInput, reqID string) bool
 // nextLocked reports whether only a place holds s's next prompt. The caller
 // holds mu.
 func (m *Manager) nextLocked(s *webSession) bool {
-	return m.inLineLocked(s) && s.startAfter == nil && m.canRunLocked(s) && !m.awaitsRestartLocked(s)
+	return m.inLineLocked(s) && s.limit.startAfter == nil && m.canRunLocked(s) && !m.awaitsRestartLocked(s)
 }
 
 // awaitsRestartLocked reports whether a planned restart of uam holds s, which
@@ -205,13 +221,13 @@ func (m *Manager) awaitsRestartLocked(s *webSession) bool {
 // nothing in its queue that a restart of uam would lose or pause. The caller
 // holds mu.
 func (m *Manager) onlyWaitsLocked(s *webSession) bool {
-	if !m.waitsLocked(s) || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits && !s.queuePaused || q.From != nil && q.From.Reply }) {
+	if !m.waitsLocked(s) || slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return !q.Waits && !s.queue.paused || q.From != nil && q.From.Reply }) {
 		return false
 	}
 	// What else would keep it from being put away?
-	queue := s.queue
-	s.queue = nil
-	defer func() { s.queue = queue }()
+	queue := s.queue.prompts
+	s.queue.prompts = nil
+	defer func() { s.queue.prompts = queue }()
 	return !s.runsOrWaitsLocked()
 }
 
@@ -243,14 +259,14 @@ func (m *Manager) lookAtLineLocked() {
 	var line []*webSession
 	limit, taken := m.settings.ThreadLimit, 0
 	for _, s := range m.sessions {
-		used = used || s.startAfter != nil || s.retryDue || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Waits })
-		if s.startAfter != nil {
+		used = used || s.limit.startAfter != nil || s.retry.due || slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.Waits })
+		if s.limit.startAfter != nil {
 			m.checkAfterLocked(s)
 		}
 		m.dropStaleResumeLocked(s)
-		if m.waitingLocked(s) != s.shownWaiting {
+		if m.waitingLocked(s) != s.limit.shownWaiting {
 			before := m.summaryLocked(s)
-			before.Waiting = s.shownWaiting
+			before.Waiting = s.limit.shownWaiting
 			m.changedLocked(s, before)
 		}
 		switch {
@@ -263,11 +279,11 @@ func (m *Manager) lookAtLineLocked() {
 	m.lineUsed = used
 	slices.SortFunc(line, func(a, b *webSession) int { return lineOrder(a, a.nextPrompt(), b, b.nextPrompt()) })
 	for i, s := range line {
-		if s.unconfirmed != nil || limit > 0 && taken+i >= limit && !s.goesOn(s.nextPrompt()) {
+		if s.sends.unconfirmed != nil || limit > 0 && taken+i >= limit && !s.goesOn(s.nextPrompt()) {
 			continue // the first keeps its place until its message is checked
 		}
-		if s.retryDue {
-			m.retryTimerLocked(s, s.retry, 0)
+		if s.retry.due {
+			m.retryTimerLocked(s, s.retry.pending, 0)
 		} else {
 			m.kickDrainLocked(s)
 		}
@@ -278,14 +294,14 @@ func (m *Manager) lookAtLineLocked() {
 // has the mark: those of a paused queue keep waiting for the owner. The
 // caller holds mu.
 func (m *Manager) holdHeadLocked(s *webSession) {
-	if s.queue[0].Waits {
+	if s.queue.prompts[0].Waits {
 		return
 	}
 	before := m.summaryLocked(s)
-	for i := range s.queue {
-		s.queue[i].Waits = true
+	for i := range s.queue.prompts {
+		s.queue.prompts[i].Waits = true
 	}
-	m.lineUsed, s.queueChanged = true, true
+	m.lineUsed, s.queue.changed = true, true
 	m.changedLocked(s, before)
 }
 
@@ -294,9 +310,9 @@ func (m *Manager) holdHeadLocked(s *webSession) {
 func (m *Manager) releasePlace(s *webSession) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.starting {
+	if s.limit.starting {
 		before := m.summaryLocked(s)
-		s.starting = false
+		s.limit.starting = false
 		m.changedLocked(s, before)
 	}
 	m.startWaitingLocked()
@@ -307,9 +323,9 @@ func (m *Manager) releasePlace(s *webSession) {
 // once nothing else waits there, the Thread it was to start after. The caller
 // holds mu and publishes the change.
 func (m *Manager) forgetStartLocked(s *webSession) {
-	s.placed = false
-	if s.startAfter != nil && len(s.queue) == 0 {
-		s.startAfter = nil
+	s.limit.placed = false
+	if s.limit.startAfter != nil && len(s.queue.prompts) == 0 {
+		s.limit.startAfter = nil
 		m.persistLocked(s)
 	}
 }
@@ -319,7 +335,7 @@ func (m *Manager) forgetStartLocked(s *webSession) {
 // that ended in another way keeps s waiting, and says how, until it works
 // again or the owner chooses Start now. The caller holds mu.
 func (m *Manager) checkAfterLocked(s *webSession) {
-	next := *s.startAfter
+	next := *s.limit.startAfter
 	done := false
 	o := m.sessions[next.Thread]
 	if o != nil {
@@ -330,9 +346,9 @@ func (m *Manager) checkAfterLocked(s *webSession) {
 		next.Ended = "deleted"
 	case o.stage == StageArchived:
 		next.Ended = StageArchived
-	case o.takesPlace() || busy(o.state()) || threadWorking(o) || o.compacting && o.conv != nil || o.retry != nil || o.gate != nil || o.resuming != nil || o.unconfirmed != nil || m.waitsLocked(o):
+	case o.takesPlace() || busy(o.state()) || threadWorking(o) || o.compaction.running && o.conv != nil || o.retry.pending != nil || o.loops.gate != nil || o.resume.interrupted != nil || o.sends.unconfirmed != nil || m.waitsLocked(o):
 		next.Ended = ""
-	case o.base == StateFailed || o.base == StateIdle && o.last != nil && o.last.Status == SubmissionRejected:
+	case o.base == StateFailed || o.base == StateIdle && o.sends.last != nil && o.sends.last.Status == SubmissionRejected:
 		next.Ended = "failed"
 	case o.base == StateCancelled:
 		next.Ended = "stopped"
@@ -344,12 +360,12 @@ func (m *Manager) checkAfterLocked(s *webSession) {
 		}
 		done = next.Ended == "" && !o.queued()
 	}
-	if !done && next == *s.startAfter {
+	if !done && next == *s.limit.startAfter {
 		return
 	}
 	before := m.summaryLocked(s)
-	if s.startAfter = &next; done {
-		s.startAfter = nil
+	if s.limit.startAfter = &next; done {
+		s.limit.startAfter = nil
 	}
 	m.persistLocked(s)
 	m.changedLocked(s, before)
@@ -374,7 +390,7 @@ func (m *Manager) startAfterOf(id, project string) (*store.WebStartAfter, error)
 // above the limit. It reports false when no such prompt waits, and refuses one
 // whose provider cannot run it.
 func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
-	waits := func() bool { return m.waitsLocked(s) && !s.retryDue && s.queue[0].RequestID == reqID }
+	waits := func() bool { return m.waitsLocked(s) && !s.retry.due && s.queue.prompts[0].RequestID == reqID }
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.awaitQueueLocked(s)
@@ -392,7 +408,7 @@ func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
 		return false, nil
 	}
 	before := m.summaryLocked(s)
-	s.queue[0].now, s.startAfter = true, nil
+	s.queue.prompts[0].now, s.limit.startAfter = true, nil
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
@@ -409,10 +425,10 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	id, err := newUUID()
 	if err != nil {
 		log.Warn("resume: generate request id", "thread", s.id, "error", err)
-		s.resuming = nil
+		s.resume.interrupted = nil
 		return
 	}
-	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: s.lastTurnAt(), Waits: true, resume: r,
+	s.queue.prompts = slices.Insert(s.queue.prompts, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: s.lastTurnAt(), Waits: true, resume: r,
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.lineUsed = true
 }
@@ -430,11 +446,11 @@ type resumeMark struct {
 // caller holds mu.
 func (m *Manager) markResumeLocked(r *interruptedTurn) {
 	s := r.s
-	s.resumeTurn = r.state
+	s.resume.state = r.state
 	if r.work != nil {
 		work := *r.work
 		work.Stopped = true
-		s.stoppedWork = &work
+		s.resume.stoppedWork = &work
 	}
 	m.dirty[s.id] = struct{}{}
 }
@@ -442,27 +458,27 @@ func (m *Manager) markResumeLocked(r *interruptedTurn) {
 // unmarkResumeLocked ends what markResumeLocked saved: a turn starts in s, or
 // no continuation goes. The caller holds mu.
 func (m *Manager) unmarkResumeLocked(s *webSession) {
-	s.resuming = nil
-	if s.resumeTurn != "" || s.stoppedWork != nil {
-		s.resumeTurn, s.stoppedWork = "", nil
+	s.resume.interrupted = nil
+	if s.resume.state != "" || s.resume.stoppedWork != nil {
+		s.resume.state, s.resume.stoppedWork = "", nil
 		m.dirty[s.id] = struct{}{}
 	}
 }
 
-// waitingResume is the continuation that waits to start at the head of s's
+// waitingResume is the continuation that waits to start at the head of the
 // queue, nil for none. The caller holds mu.
-func (s *webSession) waitingResume() *interruptedTurn {
-	if len(s.queue) == 0 {
+func (queue *threadQueue) waitingResume() *interruptedTurn {
+	if len(queue.prompts) == 0 {
 		return nil
 	}
-	return s.queue[0].resume
+	return queue.prompts[0].resume
 }
 
 // dueResume is the continuation of s that is still to be sent: it waits to
 // start, for those before it (resumeInterrupted) or for the agent to open; nil
 // for none. The caller holds mu.
 func (s *webSession) dueResume() *interruptedTurn {
-	return cmp.Or(s.waitingResume(), s.resuming)
+	return cmp.Or(s.queue.waitingResume(), s.resume.interrupted)
 }
 
 // opensLater reports whether s's paused queue follows a continuation that is
@@ -476,7 +492,7 @@ func (s *webSession) opensLater() bool {
 // due: the owner went on with the Thread, or turned the setting off. The
 // caller holds mu.
 func (m *Manager) dropStaleResumeLocked(s *webSession) bool {
-	if r := s.waitingResume(); r == nil || s.unconfirmed != nil || busy(s.state()) || m.resumableLocked(r) {
+	if r := s.queue.waitingResume(); r == nil || s.sends.unconfirmed != nil || busy(s.state()) || m.resumableLocked(r) {
 		return false
 	}
 	before := m.summaryLocked(s)
@@ -488,28 +504,28 @@ func (m *Manager) dropStaleResumeLocked(s *webSession) bool {
 // dropResumeLocked drops a continuation that waits in s's queue: something
 // took its place. The caller holds mu and publishes the change.
 func (m *Manager) dropResumeLocked(s *webSession) {
-	if s.takeResumeLocked() {
+	if s.queue.takeResumeLocked() {
 		m.unmarkResumeLocked(s)
 		m.persistLocked(s)
 	}
 }
 
-// takeResumeLocked takes a continuation that waits out of s's queue, and
+// takeResumeLocked takes a continuation that waits out of the queue, and
 // reports whether there was one. The caller holds mu and publishes the change.
-func (s *webSession) takeResumeLocked() bool {
-	n := len(s.queue)
-	if s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return q.resume != nil }); len(s.queue) == n {
+func (queue *threadQueue) takeResumeLocked() bool {
+	n := len(queue.prompts)
+	if queue.prompts = slices.DeleteFunc(queue.prompts, func(q QueuedPrompt) bool { return q.resume != nil }); len(queue.prompts) == n {
 		return false
 	}
-	s.queueChanged = true
-	s.queuePaused = s.queuePaused && len(s.queue) > 0
+	queue.changed = true
+	queue.paused = queue.paused && len(queue.prompts) > 0
 	return true
 }
 
 // threadWorking reports whether a subagent, a background task or an open
 // conversation's active objective of s runs.
 func threadWorking(s *webSession) bool {
-	e := s.execution
-	return s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 ||
+	e := s.execution.state
+	return s.subagents.running() > 0 || s.runningBackgroundTasks() > 0 ||
 		s.conv != nil && e != nil && e.Known && e.Objective != nil && e.Objective.Status == "active"
 }

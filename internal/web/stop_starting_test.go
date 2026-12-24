@@ -154,7 +154,7 @@ func TestStopEndsAStartAndHoldsItsPrompt(t *testing.T) {
 			root, conv := busySession(t, m, prov)
 			conv.EmitTurn(agentapi.TurnCompleted, "")
 			sum, _ := busySession(t, m, prov)
-			setSession(m, sum.ID, func(s *webSession) { s.spawnedBy = root.ID; m.dirty[s.id] = struct{}{} })
+			setSession(m, sum.ID, func(s *webSession) { s.origin.spawnedBy = root.ID; m.dirty[s.id] = struct{}{} })
 			mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
 			m, p, opening := reopened(t, m, st, root, sum)
 			noErr(t, m.ResumeQueue(sum.ID))
@@ -291,7 +291,7 @@ func allResumed(m *Manager) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.sessions {
-		if s.resuming != nil || s.opening != nil || s.starting {
+		if s.resume.interrupted != nil || s.opening != nil || s.limit.starting {
 			return false
 		}
 	}

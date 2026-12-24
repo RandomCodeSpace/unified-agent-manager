@@ -261,7 +261,7 @@ func TestIdleHistoryIsDroppedAndReadAgain(t *testing.T) {
 	m.evictHistories()
 	m.mu.Lock()
 	s, a := m.sessions[settled.ID], m.sessions[archived.ID]
-	settledGone, archivedKept := len(s.items) == 0 && len(s.subagents) == 0 && s.history == "", len(a.items) == 3
+	settledGone, archivedKept := len(s.items.all) == 0 && len(s.subagents.all) == 0 && s.history.state == "", len(a.items.all) == 3
 	m.mu.Unlock()
 	if !settledGone || !archivedKept {
 		t.Fatalf("after idle: settled dropped %v, watched archived kept %v", settledGone, archivedKept)
@@ -307,11 +307,11 @@ func TestHistoryBoundCountsEncodedBytes(t *testing.T) {
 	item := agentapi.Item{ID: "new", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Output: strings.Repeat("<&>\n\xff\u2028", 32)}}
 	for _, extra := range []int{0, 1} {
 		maxHistoryBytes = size(child) + size(item) - extra
-		s := &webSession{subagents: []*agentapi.Subagent{old, child}, items: []agentapi.Item{item}}
+		s := &webSession{subagents: threadSubagents{all: []*agentapi.Subagent{old, child}}, items: threadItems{all: []agentapi.Item{item}}}
 		(&Manager{}).boundHistoryLocked(s)
 		want := size(child) + (1-extra)*size(item)
-		if !s.truncated || len(s.subagents) != 1 || s.subIdx[child.ID] != child || len(s.items) != 1-extra || s.historyBytes != want {
-			t.Fatalf("limit %d retained %d children, %d items and %d bytes, want %d bytes", maxHistoryBytes, len(s.subagents), len(s.items), s.historyBytes, want)
+		if !s.items.truncated || len(s.subagents.all) != 1 || s.subagents.index[child.ID] != child || len(s.items.all) != 1-extra || s.history.bytes != want {
+			t.Fatalf("limit %d retained %d children, %d items and %d bytes, want %d bytes", maxHistoryBytes, len(s.subagents.all), len(s.items.all), s.history.bytes, want)
 		}
 	}
 }
@@ -367,13 +367,13 @@ func TestHistoryBudgetEvictsLeastRecentlyViewed(t *testing.T) {
 	waitHistory(t, m, tasks[5].ID, HistoryLoaded)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.sessions[tasks[0].ID].history != HistoryLoaded || m.sessions[tasks[1].ID].history != "" {
+	if m.sessions[tasks[0].ID].history.state != HistoryLoaded || m.sessions[tasks[1].ID].history.state != "" {
 		t.Fatal("budget did not evict the least recently viewed history")
 	}
 	total := 0
 	for _, s := range m.sessions {
-		if s.historyRead {
-			total += s.historyBytes
+		if s.history.recordOnly {
+			total += s.history.bytes
 		}
 	}
 	if total > maxCachedHistoryBytes {
@@ -485,7 +485,7 @@ func TestLongRecordIsReadOutsideTheManagerLock(t *testing.T) {
 	noted := func(id string) int {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return len(m.sessions[id].activity)
+		return len(m.sessions[id].turn.evidence)
 	}
 	for i, tc := range []struct {
 		what string

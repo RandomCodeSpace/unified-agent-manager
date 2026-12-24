@@ -16,8 +16,33 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
-func (s *webSession) queueSnapshot() []QueuedPrompt {
-	return append([]QueuedPrompt{}, s.queue...)
+// threadQueue is what waits for a Thread's agent.
+type threadQueue struct {
+	// prompts wait for the running turn, oldest first. The owner's are saved
+	// with the Task (savedQueue) and come back paused after a restart;
+	// another Thread's message is not.
+	prompts []QueuedPrompt
+	// saves counts the removals from the queue that are being saved: until
+	// they are, each can still put its prompt back (queued, awaitQueueLocked).
+	saves int
+	// sending is the head removed for a send whose outcome is pending.
+	sending *QueuedPrompt
+	// paused keeps the queue from draining after a turn that did not
+	// complete or a prompt that was not accepted, until the user resumes or
+	// clears it. It is never set with an empty queue.
+	paused bool
+	// refused is set once the provider refused the head as busy: the end of
+	// the provider's turn drains the queue.
+	refused bool
+	// changed tells changedLocked to publish the queue.
+	changed bool
+	// heldFor is the head and why it waits, as last logged (logHeldLocked).
+	heldFor string
+}
+
+// snapshot is a copy of the prompts for a page.
+func (queue *threadQueue) snapshot() []QueuedPrompt {
+	return append([]QueuedPrompt{}, queue.prompts...)
 }
 
 // savedQueue is the part of the queue that is saved with the Task: the
@@ -34,7 +59,7 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	// Of the steers no record holds yet, one is saved as sent
 	// (savedSentPrompt). After a crash the others wait for the owner.
 	saved := s.savedSentPrompt()
-	for _, p := range s.steered {
+	for _, p := range s.sends.steered {
 		q := p.QueuedPrompt
 		if saved != nil && saved.RequestID == q.RequestID {
 			continue
@@ -43,7 +68,7 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 		queue = append(queue, q)
 	}
 	kept := s.keptMessage()
-	for _, q := range append(queue, s.queue...) {
+	for _, q := range append(queue, s.queue.prompts...) {
 		// A continuation has its own mark (queueResumeLocked), as the message
 		// has that goes with one, and a reply ends with its message.
 		if (q.From == nil || q.Waits && !q.From.Reply) && q.resume == nil && (kept == nil || q.RequestID != kept.RequestID) {
@@ -57,14 +82,14 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 // one is still being saved, which can put it back: nothing that waits for an
 // empty queue goes until then, and removeQueued has it look again. The caller
 // holds mu.
-func (s *webSession) queued() bool { return len(s.queue) > 0 || s.queueSaves > 0 }
+func (s *webSession) queued() bool { return len(s.queue.prompts) > 0 || s.queue.saves > 0 }
 
 // awaitQueueLocked waits until every removal from s's queue is saved, or taken
 // back: what sends from the queue, or past it, has to know its prompts and
 // their order. That is short, as a send waits for the same saves. The caller
 // holds mu, which is released meanwhile.
 func (m *Manager) awaitQueueLocked(s *webSession) {
-	for s.queueSaves > 0 {
+	for s.queue.saves > 0 {
 		m.queueSaved.Wait()
 	}
 }
@@ -72,9 +97,9 @@ func (m *Manager) awaitQueueLocked(s *webSession) {
 // takenHead is the owner's prompt a drain or resend took from the queue until
 // its request is in the ledger, or it is back in the queue; nil for none.
 func (s *webSession) takenHead() *QueuedPrompt {
-	h := s.queueSending
-	if h == nil || isPeerRequest(h.RequestID) || slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) ||
-		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == h.RequestID }) {
+	h := s.queue.sending
+	if h == nil || isPeerRequest(h.RequestID) || slices.ContainsFunc(s.sends.ledger, func(sub Submission) bool { return sub.RequestID == h.RequestID }) ||
+		slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == h.RequestID }) {
 		return nil
 	}
 	return h
@@ -126,31 +151,31 @@ func (q *QueuedPrompt) bounded() bool {
 // puts the prompt in the line of turns that wait to start: a paused queue
 // does not hold it, so it goes before what the pause holds.
 func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, reqID string, waits bool) (Submission, error) {
-	if len(s.queue) >= maxQueue {
+	if len(s.queue.prompts) >= maxQueue {
 		return Submission{}, newError(http.StatusConflict, "the queue is full (%d prompts)", maxQueue)
 	}
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
-	m.cancelRetryLocked(s, in.fromOwner(reqID))
+	s.retry.cancelLocked(in.fromOwner(reqID))
 	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, SpecKit: in.specKit, stopMark: in.stopMark, Waits: waits, Launch: in.launch, Routine: in.routine}
-	at := len(s.queue)
+	at := len(s.queue.prompts)
 	if waits {
 		m.lineUsed = true
 		// It takes over from a continuation, as it does once it is sent.
 		m.dropResumeLocked(s)
-		at = len(s.queue)
-		if i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits }); i >= 0 && s.queuePaused {
+		at = len(s.queue.prompts)
+		if i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return !q.Waits }); i >= 0 && s.queue.paused {
 			at = i
 		}
 		if at == 0 {
 			s.sendFallbackLocked(in, uploads) // its title until a model gives one
 		}
 	}
-	if in.specKit != "" && len(s.queue) == 0 {
+	if in.specKit != "" && len(s.queue.prompts) == 0 {
 		s.sendFallbackLocked(in, uploads)
 	}
-	s.queue = slices.Insert(s.queue, at, q)
-	s.queueChanged = true
+	s.queue.prompts = slices.Insert(s.queue.prompts, at, q)
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	return Submission{RequestID: reqID, Status: SubmissionQueued, Time: q.QueuedAt}, nil
 }
@@ -165,13 +190,13 @@ func (m *Manager) saveQueued(s *webSession, reqID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
-		if i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID }); i >= 0 {
+		if i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID }); i >= 0 {
 			before := m.summaryLocked(s)
-			s.queue = slices.Delete(s.queue, i, i+1)
-			if len(s.queue) == 0 {
-				s.queuePaused = false
+			s.queue.prompts = slices.Delete(s.queue.prompts, i, i+1)
+			if len(s.queue.prompts) == 0 {
+				s.queue.paused = false
 			}
-			s.queueChanged = true
+			s.queue.changed = true
 			m.changedLocked(s, before)
 		}
 		return newError(http.StatusServiceUnavailable, "the prompt was not queued: uam could not save it: %s", shortError(err))
@@ -190,41 +215,41 @@ func (m *Manager) pauseQueueLocked(s *webSession) {
 	if m.closed {
 		return
 	}
-	s.placed = false
+	s.limit.placed = false
 	m.dropResumeLocked(s)
-	if len(s.queue) == 0 || s.queuePaused && !s.queue[0].Waits {
+	if len(s.queue.prompts) == 0 || s.queue.paused && !s.queue.prompts[0].Waits {
 		return
 	}
-	for i := range s.queue {
-		s.queue[i].Waits = false
+	for i := range s.queue.prompts {
+		s.queue.prompts[i].Waits = false
 	}
-	s.queuePaused, s.queueChanged = true, true
-	m.logThread(s.id, "queue paused", "request", s.queue[0].RequestID, "state", s.state())
+	s.queue.paused, s.queue.changed = true, true
+	m.logThread(s.id, "queue paused", "request", s.queue.prompts[0].RequestID, "state", s.state())
 }
 
 // queueHeldLocked is why nothing of s's queue can be sent now, "" when its head
 // may go. The caller holds mu.
 func (m *Manager) queueHeldLocked(s *webSession) string {
 	switch {
-	case len(s.queue) == 0:
+	case len(s.queue.prompts) == 0:
 		return "nothing to send"
 	case m.closed:
 		return "UAM stops"
 	case s.removed:
 		return "the thread is deleted"
-	case s.retryDue:
+	case s.retry.due:
 		return "a retry goes first"
 	case m.backups.hold != nil:
 		return "a backup runs"
-	case s.queuePaused && !s.queue[0].Waits:
+	case s.queue.paused && !s.queue.prompts[0].Waits:
 		return "the queue is paused"
-	case s.queueSending != nil:
+	case s.queue.sending != nil:
 		return "another message is on its way"
 	case busy(s.state()):
 		return "the thread is busy"
-	case s.budget.Reached:
+	case s.budget.limit.Reached:
 		return "the budget is reached"
-	case s.compacting && s.conv != nil:
+	case s.compaction.running && s.conv != nil:
 		return "a compaction runs"
 	}
 	return ""
@@ -234,7 +259,7 @@ func (m *Manager) queueHeldLocked(s *webSession) string {
 // The drain checks everything again first, so a spare kick is harmless. Before
 // the start is saved nothing goes: openLine kicks every queue then.
 func (m *Manager) kickDrainLocked(s *webSession) {
-	if m.closed || !m.lineOpen || s.removed || len(s.queue) == 0 || s.queuePaused && !s.queue[0].Waits {
+	if m.closed || !m.lineOpen || s.removed || len(s.queue.prompts) == 0 || s.queue.paused && !s.queue.prompts[0].Waits {
 		return
 	}
 	m.wg.Add(1)
@@ -266,28 +291,28 @@ func (m *Manager) drain(s *webSession) {
 	// A compaction that holds the conversation holds the queue, and so does a
 	// backup: its end kicks the drain again. A due retry goes first.
 	if why := m.queueHeldLocked(s); why != "" {
-		if len(s.queue) > 0 {
-			m.logHeldLocked(s, s.queue[0].RequestID, why)
+		if len(s.queue.prompts) > 0 {
+			m.logHeldLocked(s, s.queue.prompts[0].RequestID, why)
 		}
 		m.mu.Unlock()
 		return
 	}
 	before := m.summaryLocked(s)
-	if s.heldForAnswer(&s.queue[0]) {
+	if s.heldForAnswer(&s.queue.prompts[0]) {
 		// The owner's message goes at once all the same, past what waits.
-		i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return !s.heldForAnswer(&q) && (q.Waits || !s.queuePaused) })
+		i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return !s.heldForAnswer(&q) && (q.Waits || !s.queue.paused) })
 		if i < 0 {
-			m.logHeldLocked(s, s.queue[0].RequestID, "the answer to another thread goes first")
+			m.logHeldLocked(s, s.queue.prompts[0].RequestID, "the answer to another thread goes first")
 			m.mu.Unlock()
 			return
 		}
-		q := s.queue[i]
-		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
-		s.queueChanged = true
+		q := s.queue.prompts[i]
+		s.queue.prompts = slices.Insert(slices.Delete(s.queue.prompts, i, i+1), 0, q)
+		s.queue.changed = true
 		m.changedLocked(s, before)
 	}
-	reqID := s.queue[0].RequestID
-	if s.ownerStop > s.queue[0].stopMark {
+	reqID := s.queue.prompts[0].RequestID
+	if s.stop.ownerSeq > s.queue.prompts[0].stopMark {
 		// The owner stopped the Thread: what was queued before that, and
 		// whatever uam or another Thread queued, waits, paused, until the
 		// owner resumes the queue.
@@ -297,17 +322,17 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
-	if m.mayStartLocked(s, &s.queue[0]) && m.joinSetupLocked(s) {
+	if m.mayStartLocked(s, &s.queue.prompts[0]) && m.joinSetupLocked(s) {
 		// Its end drains the queue.
 		m.logHeldLocked(s, reqID, "the worktree is set up first")
 		m.mu.Unlock()
 		return
 	}
-	if s.queue[0].wakes() && !hasWakeNote(s) {
+	if s.queue.prompts[0].wakes() && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
 		m.logDroppedLocked(s, reqID, "an earlier turn had its notes")
-		s.queue = slices.Delete(s.queue, 0, 1)
-		s.queueChanged = true
+		s.queue.prompts = slices.Delete(s.queue.prompts, 0, 1)
+		s.queue.changed = true
 		m.changedLocked(s, before)
 		m.childEndOwedLocked(s)
 		m.kickDrainLocked(s)
@@ -320,24 +345,24 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
-	if !m.mayStartLocked(s, &s.queue[0]) {
+	if !m.mayStartLocked(s, &s.queue.prompts[0]) {
 		m.holdHeadLocked(s)
 		m.logHeldLocked(s, reqID, "waits to start, "+m.waitingLocked(s).Reason)
 		m.mu.Unlock()
 		return
 	}
-	head := s.queue[0]
+	head := s.queue.prompts[0]
 	if head.SpecKit != "" {
 		m.logHeldLocked(s, head.RequestID, "Spec Kit is prepared first")
 		m.startSpecKitLocked(s)
 		m.mu.Unlock()
 		return
 	}
-	turnAutopilotOn := (head.Routine || head.autopilot && m.settings.Autopilot) && (s.conv == nil || s.autopilotGen != s.gen)
-	s.refused = false
+	turnAutopilotOn := (head.Routine || head.autopilot && m.settings.Autopilot) && (s.conv == nil || s.execution.autopilotGen != s.gen)
+	s.queue.refused = false
 	if head.CompactFirst {
 		m.logHeldLocked(s, head.RequestID, "the conversation is compacted first")
-		s.starting = true
+		s.limit.starting = true
 		m.changedLocked(s, before)
 		m.mu.Unlock()
 		defer m.releasePlace(s)
@@ -346,10 +371,10 @@ func (m *Manager) drain(s *webSession) {
 	}
 	if r := head.resume; r != nil {
 		// Sent once or dropped, as at a start without a limit.
-		s.starting = true
-		s.startAfter, s.placed = nil, false
-		s.takeResumeLocked()
-		s.resuming = r
+		s.limit.starting = true
+		s.limit.startAfter, s.limit.placed = nil, false
+		s.queue.takeResumeLocked()
+		s.resume.interrupted = r
 		m.changedLocked(s, before)
 		m.mu.Unlock()
 		defer m.releasePlace(s)
@@ -363,10 +388,10 @@ func (m *Manager) drain(s *webSession) {
 	if head.wakes() {
 		woke = m.wokeLocked(s)
 	}
-	s.queueSending = &head
-	s.startAfter, s.placed = nil, false
-	s.queue = slices.Delete(s.queue, 0, 1)
-	s.queueChanged = true
+	s.queue.sending = &head
+	s.limit.startAfter, s.limit.placed = nil, false
+	s.queue.prompts = slices.Delete(s.queue.prompts, 0, 1)
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
@@ -383,7 +408,7 @@ func (m *Manager) drain(s *webSession) {
 			before := m.summaryLocked(s)
 			m.peerEndLocked(head.From, peerFailure(head.From), why)
 			m.logDroppedLocked(s, head.RequestID, "its sender may not send it now")
-			s.queueSending = nil
+			s.queue.sending = nil
 			m.changedLocked(s, before)
 			m.kickDrainLocked(s)
 			m.startWaitingLocked()
@@ -405,7 +430,7 @@ func (m *Manager) drain(s *webSession) {
 		}
 		if failed != nil {
 			m.mu.Lock()
-			stopped := s.ownerStop > head.stopMark || errors.Is(failed, errStoppedFirst)
+			stopped := s.stop.ownerSeq > head.stopMark || errors.Is(failed, errStoppedFirst)
 			m.mu.Unlock()
 			if refused = !stopped && head.Routine; stopped {
 				err = errStoppedFirst
@@ -422,7 +447,7 @@ func (m *Manager) drain(s *webSession) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	onWay := m.summaryLocked(s)
-	s.queueSending = nil
+	s.queue.sending = nil
 	// The place is free again unless the turn started.
 	defer m.startWaitingLocked()
 	// Published last: a head that comes back is in the queue again by then.
@@ -455,10 +480,10 @@ func (m *Manager) drain(s *webSession) {
 		}
 		if !s.removed {
 			before := m.summaryLocked(s)
-			s.queue = slices.Insert(s.queue, 0, head)
-			s.queueChanged = true
+			s.queue.prompts = slices.Insert(s.queue.prompts, 0, head)
+			s.queue.changed = true
 			m.logThread(s.id, "message back in the queue", "request", head.RequestID, "by", s.senderLocked(turnInput{}, head.RequestID), "reason", feature.Reason(err))
-			s.refused = errors.Is(err, errProviderBusy)
+			s.queue.refused = errors.Is(err, errProviderBusy)
 			// A running turn, budget or worktree setup has its own drain
 			// trigger. Other failures need an explicit Resume, not an
 			// immediate retry.
@@ -466,7 +491,7 @@ func (m *Manager) drain(s *webSession) {
 			if s.base == StateClosed || !wait {
 				m.pauseQueueLocked(s)
 			}
-			if s.budget.Reached {
+			if s.budget.limit.Reached {
 				m.dropAtBudgetLocked(s)
 			}
 			m.changedLocked(s, before)
@@ -482,10 +507,10 @@ func (m *Manager) drain(s *webSession) {
 // queue that the drain steers into the running turn, or "". The caller
 // holds mu.
 func (m *Manager) steerablePeerLocked(s *webSession) string {
-	if m.closed || s.removed || s.queueSending != nil || !m.steersPeersLocked(s) {
+	if m.closed || s.removed || s.queue.sending != nil || !m.steersPeersLocked(s) {
 		return ""
 	}
-	for _, q := range s.queue {
+	for _, q := range s.queue.prompts {
 		if isSteerablePeer(q.RequestID) && q.From != nil && (q.From.Reply || q.body != "") && m.peerBlockedLocked(s, q.From) == "" {
 			return q.RequestID
 		}
@@ -533,7 +558,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	m.awaitConfirmed(s)
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if m.closed || s.removed || s.stage != StageActive || i < 0 {
 		defer m.mu.Unlock()
 		sub, known := s.findRequest(reqID)
@@ -550,7 +575,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 		return newError(http.StatusNotFound, "queued prompt not found")
 	}
 	joins := turnRunning(s.state()) && s.conv != nil
-	if err := m.sendNowRefusedLocked(s, &s.queue[i], joins); err != nil {
+	if err := m.sendNowRefusedLocked(s, &s.queue.prompts[i], joins); err != nil {
 		m.mu.Unlock()
 		return err
 	}
@@ -558,7 +583,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 		defer m.mu.Unlock()
 		return m.sendNextLocked(s, i)
 	}
-	q := s.queue[i]
+	q := s.queue.prompts[i]
 	in := turnInput{text: q.Text, files: q.Files, owner: true, queued: true}
 	for _, a := range q.Attachments {
 		in.attachments = append(in.attachments, a.ID)
@@ -571,9 +596,9 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	defer m.holdUploadsLocked(uploads)()
 	defer m.markChangeLocked()()
 	conv, before := s.conv, m.summaryLocked(s)
-	s.queueSending = &q
-	s.queue = slices.Delete(s.queue, i, i+1)
-	s.queueChanged = true
+	s.queue.sending = &q
+	s.queue.prompts = slices.Delete(s.queue.prompts, i, i+1)
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.count("prompt_steered")
@@ -583,17 +608,17 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	before = m.summaryLocked(s)
-	s.queueSending = nil
+	s.queue.sending = nil
 	defer m.startWaitingLocked()
 	defer m.changedLocked(s, before)
 	// A stop or the provider's end can have put it back before the steer ended.
-	back := slices.ContainsFunc(s.queue, func(k QueuedPrompt) bool { return k.RequestID == reqID })
+	back := slices.ContainsFunc(s.queue.prompts, func(k QueuedPrompt) bool { return k.RequestID == reqID })
 	if err != nil && !back && !s.removed {
-		s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
-		s.queueChanged = true
+		s.queue.prompts = slices.Insert(s.queue.prompts, min(i, len(s.queue.prompts)), q)
+		s.queue.changed = true
 	}
-	if len(s.queue) == 0 {
-		s.queuePaused = false
+	if len(s.queue.prompts) == 0 {
+		s.queue.paused = false
 	}
 	// The turn may have ended meanwhile, with no drain or pause for what is
 	// left: only a completed one lets the queue go on.
@@ -610,18 +635,18 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 // nothing would come of that now. The caller holds mu.
 func (m *Manager) sendNextLocked(s *webSession, i int) error {
 	switch {
-	case s.queue[0].Waits:
+	case s.queue.prompts[0].Waits:
 		return newError(http.StatusConflict, "the thread still waits to start; this message is sent after that")
-	case s.queuePaused:
+	case s.queue.paused:
 		return newError(http.StatusConflict, "no turn is running, and the queue is paused; resume it to send this message")
 	case busy(s.state()):
 		return newError(http.StatusConflict, "the agent is still starting; send this message once it works")
 	}
-	if i > 0 && s.queue[0].resume == nil {
+	if i > 0 && s.queue.prompts[0].resume == nil {
 		before := m.summaryLocked(s)
-		q := s.queue[i]
-		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
-		s.queueChanged = true
+		q := s.queue.prompts[i]
+		s.queue.prompts = slices.Insert(slices.Delete(s.queue.prompts, i, i+1), 0, q)
+		s.queue.changed = true
 		m.changedLocked(s, before)
 	}
 	m.kickDrainLocked(s)
@@ -645,7 +670,7 @@ func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt, joins boo
 		return newError(http.StatusConflict, "this message has another model, effort or context size than the running turn; it is sent after it")
 	case joins && s.stopping():
 		return newError(http.StatusConflict, "the turn is being stopped")
-	case s.budget.Reached:
+	case s.budget.limit.Reached:
 		return errBudgetReached
 	}
 	return cmp.Or(m.refuseHeldLocked(), s.rewindHoldLocked())
@@ -660,7 +685,7 @@ func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt, joins boo
 func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error {
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	switch {
 	case m.closed:
 		m.mu.Unlock()
@@ -671,13 +696,13 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	case s.stage != StageActive:
 		m.mu.Unlock()
 		return s.readOnlyLocked()
-	case i < 0 || s.queue[i].From == nil:
+	case i < 0 || s.queue.prompts[i].From == nil:
 		m.mu.Unlock()
 		return newError(http.StatusNotFound, "queued prompt not found")
 	case !turnRunning(s.state()) || s.conv == nil:
 		m.mu.Unlock()
 		return newError(http.StatusConflict, "no turn is running; it is sent next")
-	case s.budget.Reached:
+	case s.budget.limit.Reached:
 		m.mu.Unlock()
 		return errBudgetReached
 	case s.shipTurn():
@@ -688,7 +713,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.mu.Unlock()
 		return nil
 	}
-	q := s.queue[i]
+	q := s.queue.prompts[i]
 	if !q.From.Reply && q.body == "" {
 		// Queued before a restart: only the queued envelope survived, and it
 		// asks for a final reply, so it waits for its own turn.
@@ -705,11 +730,11 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	}
 	conv, before := s.conv, m.summaryLocked(s)
 	noAutopilot := !m.settings.Autopilot
-	wasPeerLed := s.peerLed
+	wasPeerLed := s.peers.led
 	s.setPeerLed(m, true)
-	s.queueSending = &q
-	s.queue = slices.Delete(s.queue, i, i+1)
-	s.queueChanged = true
+	s.queue.sending = &q
+	s.queue.prompts = slices.Delete(s.queue.prompts, i, i+1)
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
@@ -722,11 +747,11 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		}
 		peer := store.SteeredPeer{ID: id, Peer: *q.From}
 		var evicted string
-		if len(s.steeredPeers) >= maxItems {
-			evicted = s.steeredPeers[0].ID
-			s.steeredPeers = s.steeredPeers[1:]
+		if len(s.peers.steeredItems) >= maxItems {
+			evicted = s.peers.steeredItems[0].ID
+			s.peers.steeredItems = s.peers.steeredItems[1:]
 		}
-		s.steeredPeers = append(s.steeredPeers, peer)
+		s.peers.steeredItems = append(s.peers.steeredItems, peer)
 		m.persistLocked(s)
 		m.broadcastLocked("steered_peer", s.id, func(seq uint64) any { return steeredPeerEvent{Seq: seq, SessionID: s.id, Peer: peer, Evicted: evicted} })
 	}})
@@ -744,14 +769,14 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	before = m.summaryLocked(s)
-	s.queueSending = nil
+	s.queue.sending = nil
 	defer m.startWaitingLocked()
 	defer m.changedLocked(s, before)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.setPeerLed(m, wasPeerLed)
 		if !s.removed && m.peerOpenLocked(q.From) {
-			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
-			s.queueChanged = true
+			s.queue.prompts = slices.Insert(s.queue.prompts, min(i, len(s.queue.prompts)), q)
+			s.queue.changed = true
 			// The turn may have ended while the queue was empty. Never
 			// retry a refused steer into the same running turn.
 			if s.letsQueueGoOn() {
@@ -759,7 +784,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 			} else if !busy(s.state()) {
 				m.pauseQueueLocked(s)
 			}
-			if s.budget.Reached {
+			if s.budget.limit.Reached {
 				m.dropAtBudgetLocked(s)
 			}
 		}
@@ -776,7 +801,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.peerEndLocked(q.From, peerStopped, "its turn ended without an answer")
 	default:
 		m.peerStatusLocked(q.From, peerWorking, "steered into a running turn; waiting for a uam_send reply")
-		s.peerSteered = append(s.peerSteered, q.From)
+		s.peers.steered = append(s.peers.steered, q.From)
 	}
 	// The next peer prompt, if any, follows.
 	m.kickDrainLocked(s)
@@ -803,10 +828,10 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 		defer m.mu.Unlock()
 		return remove()
 	}
-	s.queueSaves++ // before remove: its change has what waits look at the queue
+	s.queue.saves++ // before remove: its change has what waits look at the queue
 	restore, err := m.takeQueuedLocked(s, remove)
 	if err != nil {
-		s.queueSaves--
+		s.queue.saves--
 		m.mu.Unlock()
 		return err
 	}
@@ -814,7 +839,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 	err = m.saveState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.queueSaves--
+	s.queue.saves--
 	m.queueSaved.Broadcast()
 	if err != nil {
 		restore()
@@ -833,14 +858,14 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 // puts them back, each at its place, with what their removal ended. The caller
 // holds mu, also for restore.
 func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore func(), err error) {
-	queue, paused, placed, after := slices.Clone(s.queue), s.queuePaused, s.placed, s.startAfter
-	resume, notes := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes)
+	queue, paused, placed, after := slices.Clone(s.queue.prompts), s.queue.paused, s.limit.placed, s.limit.startAfter
+	resume, notes := resumeMark{s.resume.state, s.resume.stoppedWork, s.resume.interrupted}, slices.Clone(s.family.childNotes)
 	if err := remove(); err != nil {
 		return nil, err
 	}
 	gone := make([]bool, len(queue))
 	for i, q := range queue {
-		gone[i] = !slices.ContainsFunc(s.queue, func(k QueuedPrompt) bool { return k.RequestID == q.RequestID })
+		gone[i] = !slices.ContainsFunc(s.queue.prompts, func(k QueuedPrompt) bool { return k.RequestID == q.RequestID })
 	}
 	return func() {
 		if m.closed || s.removed || s.stage != StageActive || !slices.Contains(gone, true) {
@@ -851,27 +876,27 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 			if !gone[i] {
 				continue
 			}
-			s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == q.RequestID })
-			s.ledgerLocked(q.RequestID, nil)
-			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
+			s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == q.RequestID })
+			s.sends.ledgerLocked(q.RequestID, nil)
+			s.queue.prompts = slices.Insert(s.queue.prompts, min(i, len(s.queue.prompts)), q)
 			switch {
 			case q.resume != nil:
-				s.resumeTurn, s.stoppedWork, s.resuming = resume.turn, resume.work, resume.of
+				s.resume.state, s.resume.stoppedWork, s.resume.interrupted = resume.turn, resume.work, resume.of
 			case q.From != nil:
 				m.peerWaitsAgainLocked(q.From)
 			case q.wakes():
-				for n := range s.childNotes {
-					note := &s.childNotes[n]
+				for n := range s.family.childNotes {
+					note := &s.family.childNotes[n]
 					note.Wake = note.Wake || slices.ContainsFunc(notes, func(k store.WebChildNote) bool { return k.Wake && k.Key == note.Key })
 				}
 			}
 		}
-		s.queuePaused = s.queuePaused || paused
+		s.queue.paused = s.queue.paused || paused
 		if gone[0] {
-			s.placed, s.startAfter = placed, cmp.Or(s.startAfter, after)
+			s.limit.placed, s.limit.startAfter = placed, cmp.Or(s.limit.startAfter, after)
 		}
-		m.lineUsed, s.queueChanged = true, true
-		if s.budget.Reached {
+		m.lineUsed, s.queue.changed = true, true
+		if s.budget.limit.Reached {
 			m.dropAtBudgetLocked(s) // it was reached meanwhile
 		}
 		m.persistLocked(s)
@@ -892,9 +917,9 @@ func (m *Manager) cancelQueuedLocked(id, reqID string) error {
 	case s.stage != StageActive:
 		return s.readOnlyLocked()
 	}
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if i < 0 {
-		if s.queueSending != nil && s.queueSending.RequestID == reqID {
+		if s.queue.sending != nil && s.queue.sending.RequestID == reqID {
 			return newError(http.StatusConflict, "the prompt was already sent")
 		}
 		sub, ok := s.findRequest(reqID)
@@ -908,23 +933,23 @@ func (m *Manager) cancelQueuedLocked(id, reqID string) error {
 		}
 	}
 	before := m.summaryLocked(s)
-	if from := s.queue[i].From; from != nil {
+	if from := s.queue.prompts[i].From; from != nil {
 		m.peerEndLocked(from, peerCancelled, "the owner removed it from the queue")
 	}
-	if s.queue[i].resume != nil {
+	if s.queue.prompts[i].resume != nil {
 		m.dropResumeLocked(s)
 	} else {
-		s.queue = slices.Delete(s.queue, i, i+1)
+		s.queue.prompts = slices.Delete(s.queue.prompts, i, i+1)
 	}
 	if i == 0 {
 		m.forgetStartLocked(s)
 	}
 	m.cancelledLocked(s, reqID)
 	m.logDroppedLocked(s, reqID, "the owner removed it from the queue")
-	if len(s.queue) == 0 {
-		s.queuePaused = false
+	if len(s.queue.prompts) == 0 {
+		s.queue.paused = false
 	}
-	s.queueChanged = true
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	return nil
 }
@@ -950,15 +975,15 @@ func (m *Manager) EditQueued(id, reqID, text string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if i < 0 {
 		// Sent meanwhile, with the edit.
 		return nil
 	}
-	if s.queue[i].Text == text {
+	if s.queue.prompts[i].Text == text {
 		before := m.summaryLocked(s)
-		s.queue[i].Text = old
-		s.queueChanged = true
+		s.queue.prompts[i].Text = old
+		s.queue.changed = true
 		m.changedLocked(s, before)
 	}
 	return newError(http.StatusServiceUnavailable, "the message was not changed: uam could not save it: %s", shortError(err))
@@ -978,14 +1003,14 @@ func (m *Manager) setQueuedText(id, reqID, text string) (s *webSession, old, now
 	case s.stage != StageActive:
 		return nil, "", "", s.readOnlyLocked()
 	}
-	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if i < 0 {
-		if _, ok := s.findRequest(reqID); ok || (s.queueSending != nil && s.queueSending.RequestID == reqID) {
+		if _, ok := s.findRequest(reqID); ok || (s.queue.sending != nil && s.queue.sending.RequestID == reqID) {
 			return nil, "", "", newError(http.StatusConflict, "the prompt is no longer waiting")
 		}
 		return nil, "", "", newError(http.StatusNotFound, "queued prompt not found")
 	}
-	q := &s.queue[i]
+	q := &s.queue.prompts[i]
 	if q.From != nil || isPeerRequest(reqID) || q.resume != nil || q.Text == speckit.Constitution {
 		return nil, "", "", newError(http.StatusConflict, "only your own waiting messages can be edited")
 	}
@@ -1002,7 +1027,7 @@ func (m *Manager) setQueuedText(id, reqID, text string) (s *webSession, old, now
 	before := m.summaryLocked(s)
 	old = q.Text
 	q.Text = text
-	s.queueChanged = true
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	return s, old, text, nil
 }
@@ -1021,21 +1046,21 @@ func (m *Manager) clearQueueLocked(id string) error {
 		return errShuttingDown
 	case s.stage != StageActive:
 		return s.readOnlyLocked()
-	case len(s.queue) == 0:
+	case len(s.queue.prompts) == 0:
 		return nil
 	}
 	before := m.summaryLocked(s)
 	m.dropResumeLocked(s)
-	for _, q := range s.queue {
+	for _, q := range s.queue.prompts {
 		m.cancelledLocked(s, q.RequestID)
 		m.logDroppedLocked(s, q.RequestID, "the owner cleared the queue")
 		if q.From != nil {
 			m.peerEndLocked(q.From, peerCancelled, "the owner cleared the queue")
 		}
 	}
-	s.queue, s.queuePaused = nil, false
+	s.queue.prompts, s.queue.paused = nil, false
 	m.forgetStartLocked(s)
-	s.queueChanged = true
+	s.queue.changed = true
 	m.changedLocked(s, before)
 	return nil
 }
@@ -1064,19 +1089,19 @@ func (m *Manager) ResumeQueue(id string) error {
 // resumeQueueLocked ends the pause of s's queue for the owner. The caller has
 // it drained.
 func (m *Manager) resumeQueueLocked(s *webSession) {
-	if s.queuePaused {
-		if s.ownerStop != 0 && !s.stopping() {
+	if s.queue.paused {
+		if s.stop.ownerSeq != 0 && !s.stopping() {
 			// The owner lets the queue's messages through: each is the
 			// owner's now, and lifts the Stop when it is sent. One that is
 			// refused leaves it standing, and so does a newer Stop. While a
 			// turn is still being stopped, the Stop stands.
-			for i := range s.queue {
-				s.queue[i].stopMark = s.stopSeq
+			for i := range s.queue.prompts {
+				s.queue.prompts[i].stopMark = s.stop.seq
 			}
 		}
 		before := m.summaryLocked(s)
-		s.queuePaused = false
-		s.queueChanged = true
+		s.queue.paused = false
+		s.queue.changed = true
 		m.logThread(s.id, "queue resumed", "by", "owner")
 		m.changedLocked(s, before)
 	}

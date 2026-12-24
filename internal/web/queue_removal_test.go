@@ -36,8 +36,8 @@ func pausedWith(t *testing.T, m *Manager, id string) (reqID string) {
 	t.Helper()
 	reqID = mustUUID(t)
 	setSession(m, id, func(s *webSession) {
-		s.queue = []QueuedPrompt{{RequestID: reqID, Text: "A", QueuedAt: m.now(), Settings: PromptSettings{ContextSize: "default"}}}
-		s.queuePaused = true
+		s.queue.prompts = []QueuedPrompt{{RequestID: reqID, Text: "A", QueuedAt: m.now(), Settings: PromptSettings{ContextSize: "default"}}}
+		s.queue.paused = true
 	})
 	return reqID
 }
@@ -56,7 +56,7 @@ func TestAQueueIsNotEmptyBeforeItsRemovalIsSaved(t *testing.T) {
 			after := launchNamed(t, m, project, "after", func(r *CreateRequest) { r.StartAfter = first.ID })
 			a := mustUUID(t)
 			mustSubmit(t, m, first.ID, "A", a, ModeQueue, SubmissionQueued)
-			setSession(m, first.ID, func(s *webSession) { s.queuePaused = true })
+			setSession(m, first.ID, func(s *webSession) { s.queue.paused = true })
 			convOf(t, prov, first).EmitTurn(agentapi.TurnCompleted, "")
 			if full {
 				t.Cleanup(fillDisk(t, st))
@@ -167,7 +167,7 @@ func TestAMessageThatIsBackKeepsItsThreadAndUploads(t *testing.T) {
 	att := mustUpload(t, m, sum.ID, "log.txt", []byte("LOG"))
 	a := pausedWith(t, m, sum.ID)
 	setSession(m, sum.ID, func(s *webSession) {
-		s.queue[0].Attachments = []agentapi.Attachment{att}
+		s.queue.prompts[0].Attachments = []agentapi.Attachment{att}
 		s.uploads[att.ID].CreatedAt = time.Now().Add(-uploadExpiry - time.Minute)
 	})
 	held := func() (held bool) {

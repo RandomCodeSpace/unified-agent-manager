@@ -160,7 +160,7 @@ func (m *Manager) sessionDiff(ctx context.Context, id string) ([]agentapi.FileDi
 		}
 	}
 	m.mu.Lock()
-	conv, gen, revision := s.conv, s.gen, s.nativeDiffRevision
+	conv, gen, revision := s.conv, s.gen, s.files.nativeRevision
 	m.mu.Unlock()
 	if conv == nil {
 		// Closed: the callers serve the Git-attributed task scope instead,
@@ -213,8 +213,8 @@ func (m *Manager) readNativeDiff(ctx context.Context, s *webSession, conv agenta
 		}
 	}
 	m.mu.Lock()
-	if s.nativeChanges && !s.removed && s.conv == conv && s.gen == gen && s.nativeDiffRevision == revision && (s.nativePaths == nil || !slices.Equal(s.nativePaths, paths)) {
-		s.nativePaths, s.nativePathsAt = paths, m.now()
+	if s.files.native && !s.removed && s.conv == conv && s.gen == gen && s.files.nativeRevision == revision && (s.files.nativePaths == nil || !slices.Equal(s.files.nativePaths, paths)) {
+		s.files.nativePaths, s.files.nativePathsAt = paths, m.now()
 		m.persistLocked(s)
 		m.kickDiffLocked(s)
 	}
@@ -669,7 +669,7 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	// A Thread's read applies only if it did not switch branch, or start, meanwhile.
 	seqs := make(map[*webSession]uint64, len(m.sessions))
 	for _, s := range m.sessions {
-		seqs[s] = s.branchSeq
+		seqs[s] = s.folder.branchSeq
 		if _, ok := dirs[s.projectID]; ok && !s.removed {
 			folders[s.workdir] = true
 		}
@@ -752,10 +752,10 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	m.kickGitPendingLocked(m.pendingDirsLocked(slices.Collect(maps.Keys(dirs))))
 	for _, s := range m.sessions {
 		r, read := branches[s.workdir]
-		if r.branch == "" && s.place != nil && s.place.Worktree != "" {
-			r.branch = s.place.Branch // its worktree was removed; the branch is kept
+		if r.branch == "" && s.folder.place != nil && s.folder.place.Worktree != "" {
+			r.branch = s.folder.place.Branch // its worktree was removed; the branch is kept
 		}
-		if seq, ok := seqs[s]; !read || s.removed || !ok || seq != s.branchSeq {
+		if seq, ok := seqs[s]; !read || s.removed || !ok || seq != s.folder.branchSeq {
 			continue
 		}
 		m.applyBranchLocked(s, r.branch)

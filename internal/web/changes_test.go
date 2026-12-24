@@ -947,7 +947,7 @@ func TestTaskChangesListACommittedRenameOnce(t *testing.T) {
 		conv := prov.Last()
 		if oldTracked {
 			m.mu.Lock()
-			m.sessions[sum.ID].nativePaths = []string{"unchanged.txt"}
+			m.sessions[sum.ID].files.nativePaths = []string{"unchanged.txt"}
 			m.mu.Unlock()
 		} else {
 			conv.EmitItem(toolEdit("e1", "edit", "unchanged.txt", agentapi.ToolCompleted, time.Now()))

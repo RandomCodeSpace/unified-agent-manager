@@ -443,8 +443,8 @@ func (m *Manager) routineRunPrompt(r store.WebRoutine, run store.WebRoutineRun) 
 		}
 		line += "."
 		m.mu.Lock()
-		if s := m.sessions[prev.TaskID]; s != nil && s.outcome != "" {
-			line += " Its thread's outcome, quoted:\n" + quoteLines(s.outcome)
+		if s := m.sessions[prev.TaskID]; s != nil && s.assist.outcome != "" {
+			line += " Its thread's outcome, quoted:\n" + quoteLines(s.assist.outcome)
 		}
 		m.mu.Unlock()
 		prompt += line

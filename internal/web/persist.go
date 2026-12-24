@@ -23,8 +23,8 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	after.UpdatedAt = before.UpdatedAt
 	key := s.key()
 	durable := key != s.persisted
-	queue := s.queueChanged
-	s.queueChanged = false
+	queue := s.queue.changed
+	s.queue.changed = false
 	if busy(before.State) && !busy(after.State) {
 		m.gitLabLookAtLocked(s.id, false)
 		m.askShipLocked(s)
@@ -55,11 +55,11 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.noteEndLocked(s, before, after)
 	if queue {
 		m.broadcastLocked("queue", s.id, func(seq uint64) any {
-			return queueEvent{Seq: seq, SessionID: s.id, Queue: s.queueSnapshot(), Paused: s.queuePaused}
+			return queueEvent{Seq: seq, SessionID: s.id, Queue: s.queue.snapshot(), Paused: s.queue.paused}
 		})
 	}
 	summary := m.summaryLocked(s)
-	s.shownWaiting = summary.Waiting
+	s.limit.shownWaiting = summary.Waiting
 	m.broadcastLocked("session", "", func(seq uint64) any { return sessionEvent{Seq: seq, Session: summary} })
 	m.noticeLocked(s, before, summary)
 	m.childEndLocked(s, before, summary)
@@ -191,37 +191,37 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		if s == nil {
 			continue
 		}
-		timings := store.CloneTurnTimings(s.turnTimings)
-		if len(s.turnTodos) > 0 {
-			kept = append(kept, keptTodos{s: s, records: slices.Clone(s.turnTodos), timings: timings, live: s.turnActivity.Todos})
+		timings := store.CloneTurnTimings(s.turn.timings)
+		if len(s.todos.unsaved) > 0 {
+			kept = append(kept, keptTodos{s: s, records: slices.Clone(s.todos.unsaved), timings: timings, live: s.turn.activity.Todos})
 		}
-		if len(s.turnChanges) > 0 {
-			keptChanges = append(keptChanges, keptTurnChanges{s: s, records: cloneTurnChanges(s.turnChanges), timings: timings})
+		if len(s.turn.unsavedChanges) > 0 {
+			keptChanges = append(keptChanges, keptTurnChanges{s: s, records: cloneTurnChanges(s.turn.unsavedChanges), timings: timings})
 		}
-		if len(s.planRecords) > 0 {
-			keptPlans = append(keptPlans, keptPlanReviews{s: s, records: slices.Clone(s.planRecords)})
+		if len(s.plan.unsaved) > 0 {
+			keptPlans = append(keptPlans, keptPlanReviews{s: s, records: slices.Clone(s.plan.unsaved)})
 		}
 		key := s.key()
-		ownerStop := s.ownerStop
+		ownerStop := s.stop.ownerSeq
 		var commandResult json.RawMessage
 		if key.commandResult != nil {
 			commandResult, _ = json.Marshal(key.commandResult)
 		}
 		patches = append(patches, recordPatch{
-			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(), paused: s.queuePaused && !s.opensLater(),
+			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(), paused: s.queue.paused && !s.opensLater(),
 			web: store.WebState{
 				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, RequestError: key.reqError, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, Detail: s.detail,
 				ProjectID: key.projectID, Model: key.model, Effort: key.effort, ContextSize: key.contextSize, Agent: key.agent, OutputStyle: key.style, Skills: keySkills(key.skills), Title: key.title,
-				Stage: key.stage, SettledAt: key.settledAt, SettledBy: key.settledBy, ArchivedAt: key.archivedAt, TerminalSession: s.terminalID, Imported: s.imported,
-				CreateRequest: s.createReq, SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.executionMode, LeaveAutopilot: s.leaveAutopilot, WakeCreator: s.wakeCreator, RoutineID: s.routineID, AutoInvestigation: s.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.noSettle, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt, ResumeTurn: s.savedResumeTurn(), RunningWork: savedWork(cmp.Or(key.work, s.stoppedWork), s.updatedAt), Reasked: s.reasked, PeerLed: s.peerLed,
-				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
-				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), GateRounds: s.gateRounds, Retries: s.retries, Review: cloneReviewLoop(s.review), Ship: cloneShip(s.ship), ShipReview: cloneShipReview(s.shipReview), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
-				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), SentMessages: slices.Clone(s.outbox), EndOwed: s.endOwed,
-				Issue: s.issue, StartAfter: s.startAfter,
+				Stage: key.stage, SettledAt: key.settledAt, SettledBy: key.settledBy, ArchivedAt: key.archivedAt, TerminalSession: s.origin.terminalID, Imported: s.origin.imported,
+				CreateRequest: s.origin.createRequest, SpawnedBy: s.origin.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.execution.lastMode, LeaveAutopilot: s.execution.leaveAutopilot, WakeCreator: s.family.wakeCreator, RoutineID: s.origin.routineID, AutoInvestigation: s.origin.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.settle.off, RerunOf: s.origin.rerunOf, Fork: s.origin.fork, Rewind: s.rewind.Clone(), Outcome: s.assist.outcome, Suggestions: s.assist.suggestions, SettleVerdict: s.settle.verdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.resume.interruptedAt, ResumeTurn: s.savedResumeTurn(), RunningWork: savedWork(cmp.Or(key.work, s.resume.stoppedWork), s.updatedAt), Reasked: s.asks.reasked, PeerLed: s.peers.led,
+				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.usage.context),
+				ChildNotes: slices.Clone(s.family.childNotes), CILoop: cloneCILoop(s.loops.ci), GateRounds: s.loops.gateRounds, Retries: s.retry.count, Review: cloneReviewLoop(s.loops.review), Ship: cloneShip(s.ship.current), ShipReview: cloneShipReview(s.ship.review), ChildThreads: cloneChildThreads(s.family.childThreads), SteeredPeers: slices.Clone(s.peers.steeredItems),
+				MemoryNotes: slices.Clone(s.memory.notes), SubagentLabels: maps.Clone(s.subagents.labels), NativePaths: s.files.nativePathsRecord(), SentMessages: slices.Clone(s.peers.outbox), EndOwed: s.family.endOwed,
+				Issue: s.origin.issue, StartAfter: s.limit.startAfter,
 			},
 		})
-		if s.shipClick != nil {
-			s.shipClick.record(s, &patches[len(patches)-1].web)
+		if s.ship.click != nil {
+			s.ship.click.record(s, &patches[len(patches)-1].web)
 		}
 	}
 	m.dirty = map[string]struct{}{}

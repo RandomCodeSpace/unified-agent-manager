@@ -38,7 +38,7 @@ func scopePaths(t *testing.T, m *Manager, id, scope string) (Changes, []string) 
 func cachedDiff(m *Manager, id string) *DiffStat {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].diff
+	return m.sessions[id].files.diff
 }
 
 // The task scope lists the files the Task's edit tools touched, the turn
@@ -119,7 +119,7 @@ func TestTaskScopePartialAndUnknownScope(t *testing.T) {
 	repo := gitRepoFixture(t)
 	m, id := taskInDir(t, repo)
 	m.mu.Lock()
-	m.sessions[id].editsKnown = false
+	m.sessions[id].files.editsKnown = false
 	m.mu.Unlock()
 	out, paths := scopePaths(t, m, id, ScopeTask)
 	if len(paths) != 0 || out.Reason != partialEdits || out.Files == nil {
@@ -136,7 +136,7 @@ func TestTaskScopePartialAndUnknownScope(t *testing.T) {
 func TestRunningToolNotesMatchFreshEvidence(t *testing.T) {
 	t.Parallel()
 	key := itemKey("child", "id")
-	s := &webSession{outputs: map[string]*toolOutputState{key: {}}}
+	s := &webSession{items: threadItems{outputs: map[string]*toolOutputState{key: {}}}}
 	for i, tool := range []agentapi.ToolCall{
 		{Name: "bash", Status: agentapi.ToolRunning, Input: `{"command":"go test ./..."}`},
 		{Name: "bash", Status: agentapi.ToolRunning, Input: `{"command":"go test ./..."}`, Output: "partial"},
@@ -148,7 +148,7 @@ func TestRunningToolNotesMatchFreshEvidence(t *testing.T) {
 		s.noteEdits(it)
 		want := activityOf(it)
 		want.at = time.Unix(0, 0)
-		if got := s.activity[key]; !reflect.DeepEqual(got, want) {
+		if got := s.turn.evidence[key]; !reflect.DeepEqual(got, want) {
 			t.Fatalf("event %d evidence = %+v, want %+v", i, got, want)
 		}
 	}
@@ -171,11 +171,11 @@ func TestNoteHistoryRecordsEdits(t *testing.T) {
 	}, Truncated: true}
 	m.noteHistoryLocked(s, h, notesOf(h.Items), true)
 	// The running create may yet fail: it is not an edit until it completes.
-	if s.editsKnown || len(s.edits) != 1 || !s.turnStart.Equal(at) {
-		t.Fatalf("edits = %v known %v turn %v", s.edits, s.editsKnown, s.turnStart)
+	if s.files.editsKnown || len(s.files.edits) != 1 || !s.turn.start.Equal(at) {
+		t.Fatalf("edits = %v known %v turn %v", s.files.edits, s.files.editsKnown, s.turn.start)
 	}
 	m.noteHistoryLocked(s, agentapi.History{}, nil, true)
-	if !s.editsKnown {
+	if !s.files.editsKnown {
 		t.Fatal("a whole record did not make the edits known")
 	}
 }

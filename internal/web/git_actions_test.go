@@ -173,9 +173,9 @@ func TestGitInitRefusals(t *testing.T) {
 // setEdits records paths as the Task's edits, as its edit tools would.
 func setEdits(m *Manager, id string, known bool, paths ...string) {
 	setSession(m, id, func(s *webSession) {
-		s.edits, s.editsKnown = map[string]time.Time{}, known
+		s.files.edits, s.files.editsKnown = map[string]time.Time{}, known
 		for _, p := range paths {
-			s.edits[p] = time.Now()
+			s.files.edits[p] = time.Now()
 		}
 	})
 }
@@ -192,7 +192,7 @@ func TestTaskFilesFromEditRecords(t *testing.T) {
 	noErr(t, err)
 	setEdits(g.m, g.id, true, filepath.Join(repo, "tracked.txt"))
 	setEdits(g.m, other.ID, true, "theirs.txt")
-	setSession(g.m, other.ID, func(s *webSession) { s.items = nil })
+	setSession(g.m, other.ID, func(s *webSession) { s.items.all = nil })
 	target, err := g.m.gitTarget(g.id)
 	noErr(t, err)
 	mine, others := g.m.taskFiles(target.session, repo)

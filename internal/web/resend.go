@@ -102,7 +102,7 @@ func (m *Manager) checkResendPrompt(id string, p PromptRequest) error {
 	}
 	m.mu.Lock()
 	// A request already recorded is replayed by Submit; a new one past the budget is refused before the rewind.
-	if _, sent := s.findRequest(p.RequestID); !sent && s.budget.Reached {
+	if _, sent := s.findRequest(p.RequestID); !sent && s.budget.limit.Reached {
 		m.mu.Unlock()
 		return errBudgetReached
 	}
@@ -152,11 +152,11 @@ func (m *Manager) awaitRewindReread(id, requestID string) error {
 			m.mu.Unlock()
 			return nil
 		}
-		wait := s.historyDone
+		wait := s.history.done
 		if s.opening != nil {
 			wait = s.opening
 		}
-		history := s.history
+		history := s.history.state
 		m.mu.Unlock()
 		if wait == nil || history == HistoryUnavailable {
 			return newError(http.StatusConflict, "reread the conversation, then send again")
@@ -167,7 +167,7 @@ func (m *Manager) awaitRewindReread(id, requestID string) error {
 			return newError(http.StatusGatewayTimeout, "reading it took too long")
 		}
 		m.mu.Lock()
-		state, loading := "", s.history == HistoryLoading || s.opening != nil
+		state, loading := "", s.history.state == HistoryLoading || s.opening != nil
 		if s.rewind != nil {
 			state = s.rewind.State
 		}

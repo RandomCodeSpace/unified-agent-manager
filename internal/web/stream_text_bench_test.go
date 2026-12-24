@@ -22,12 +22,12 @@ func BenchmarkDeltaTextAccumulation(b *testing.B) {
 			b.ReportAllocs()
 			b.SetBytes(int64(tc.total))
 			for i := 0; i < b.N; i++ {
-				s := &webSession{id: "owned", itemIdx: map[string]int{}}
+				s := &webSession{id: "owned", items: threadItems{index: map[string]int{}}}
 				for sent := 0; sent < tc.total; sent += len(fragment) {
 					m.applyDeltaLocked(s, agentapi.Delta{ItemID: "reply", Kind: agentapi.ItemAssistant, Text: fragment})
 				}
-				if len(s.items) != 1 || len(s.items[0].Text) != tc.total || s.itemBytes != itemSize(s.items[0]) {
-					b.Fatalf("items=%d bytes=%d", len(s.items), s.itemBytes)
+				if len(s.items.all) != 1 || len(s.items.all[0].Text) != tc.total || s.items.bytes != itemSize(s.items.all[0]) {
+					b.Fatalf("items=%d bytes=%d", len(s.items.all), s.items.bytes)
 				}
 			}
 		})
@@ -46,7 +46,7 @@ func BenchmarkDeltaTextHeapRelease(b *testing.B) {
 		for sent := 0; sent < total; sent += chunk {
 			appendText(m, s, "", "reply", agentapi.ItemAssistant, fragment)
 		}
-		for _, buffer := range s.textBuffers {
+		for _, buffer := range s.items.text {
 			capacity += int64(buffer.Cap())
 		}
 		runtime.GC()

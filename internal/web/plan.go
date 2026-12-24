@@ -32,6 +32,16 @@ const (
 	keptPlanReviewsBytes = 4 << 20
 )
 
+// threadPlan is the plan a Thread's agent wrote in plan mode.
+type threadPlan struct {
+	// path is the exact native scratch file, used only for edit attribution.
+	path    string
+	version uint64
+	// unsaved are the plan review snapshots and aliases flush has yet to
+	// append to the Task's plan-reviews.jsonl.
+	unsaved []planReviewRecord
+}
+
 type planReviewRecord struct {
 	ID       string               `json:"id"`
 	NativeID string               `json:"native_id,omitempty"`
@@ -51,7 +61,7 @@ func (m *Manager) keepPlanReviewLocked(s *webSession, ix agentapi.Interaction) {
 	}
 	plan := *ix.Plan
 	plan.Actions = slices.Clone(plan.Actions)
-	s.planRecords = append(s.planRecords, planReviewRecord{ID: ix.ID, Plan: &plan})
+	s.plan.unsaved = append(s.plan.unsaved, planReviewRecord{ID: ix.ID, Plan: &plan})
 	m.dirty[s.id] = struct{}{}
 }
 
@@ -62,7 +72,7 @@ func (m *Manager) notePlanAliasLocked(s *webSession, it agentapi.Item) {
 	if !ok || it.Plan == nil || native == "" || it.Plan.RequestID == "" || it.Plan.RequestID == native || !validToolCallID(native) {
 		return
 	}
-	s.planRecords = append(s.planRecords, planReviewRecord{ID: it.Plan.RequestID, NativeID: native})
+	s.plan.unsaved = append(s.plan.unsaved, planReviewRecord{ID: it.Plan.RequestID, NativeID: native})
 	m.dirty[s.id] = struct{}{}
 }
 
@@ -86,7 +96,7 @@ func (m *Manager) appendPlanReviews(k keptPlanReviews) {
 		log.Warn("keep the plan review failed", "thread", k.s.id, "error", err)
 	}
 	m.mu.Lock()
-	k.s.planRecords = afterAppend(k.s.planRecords, len(k.records), failed)
+	k.s.plan.unsaved = afterAppend(k.s.plan.unsaved, len(k.records), failed)
 	removed := k.s.removed
 	m.retryAppendLocked(k.s, failed)
 	m.mu.Unlock()
@@ -113,7 +123,7 @@ func compactPlanReviews(path string) error {
 // or a provider request ID, queued or appended; the last line wins.
 func (m *Manager) keptPlanReview(s *webSession, requestID string) (agentapi.PlanReview, bool) {
 	m.mu.Lock()
-	queued := slices.Clone(s.planRecords)
+	queued := slices.Clone(s.plan.unsaved)
 	path := filepath.Join(m.taskUploadDir(s.id), planReviewsFile)
 	m.mu.Unlock()
 	var records []planReviewRecord
@@ -260,30 +270,30 @@ func (s *Server) handlePlanReview(w http.ResponseWriter, r *http.Request) {
 
 // isPlanPath compares the exact provider-owned identity, never a basename.
 func (s *webSession) isPlanPath(path string) bool {
-	if s.planPath == "" {
+	if s.plan.path == "" {
 		return false
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(s.workdir, path)
 	}
-	return filepath.Clean(path) == s.planPath
+	return filepath.Clean(path) == s.plan.path
 }
 
 func (m *Manager) notePlanPathLocked(s *webSession, path string) {
 	if !filepath.IsAbs(path) || len(path) > maxGrantPathBytes || !utf8.ValidString(path) || strings.ContainsFunc(path, unicode.IsControl) {
 		return
 	}
-	if path = filepath.Clean(path); path != s.planPath {
+	if path = filepath.Clean(path); path != s.plan.path {
 		// The provider filters the scratch file from its own diff, so a
 		// total read before this identity is stale.
-		s.invalidateNativeDiff()
+		s.files.invalidateNativeDiff()
 	}
-	s.planPath = path
+	s.plan.path = path
 	changed := false
-	for edit := range s.edits {
+	for edit := range s.files.edits {
 		if s.isPlanPath(edit) {
-			delete(s.edits, edit)
-			delete(s.created, edit)
+			delete(s.files.edits, edit)
+			delete(s.files.created, edit)
 			changed = true
 		}
 	}

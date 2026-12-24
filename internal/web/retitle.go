@@ -64,11 +64,13 @@ type threadParts struct {
 // or else as base names, and its latest compaction summary. The caller holds
 // mu.
 func (m *Manager) threadPartsLocked(s *webSession, items []agentapi.Item) threadParts {
-	paths := make([]string, 0, len(s.edits))
-	for p := range s.edits {
+	paths := make([]string, 0, len(s.files.edits))
+	for p := range s.files.edits {
 		paths = append(paths, p)
 	}
-	slices.SortFunc(paths, func(a, b string) int { return cmp.Or(s.edits[b].Compare(s.edits[a]), strings.Compare(a, b)) })
+	slices.SortFunc(paths, func(a, b string) int {
+		return cmp.Or(s.files.edits[b].Compare(s.files.edits[a]), strings.Compare(a, b))
+	})
 	files := make([]string, 0, len(paths))
 	for _, p := range paths {
 		name := p
@@ -81,7 +83,7 @@ func (m *Manager) threadPartsLocked(s *webSession, items []agentapi.Item) thread
 		}
 		files = append(files, name)
 	}
-	return threadParts{items: items, todos: s.turnActivity.Todos.Todos, files: files, compaction: s.compactionSummary}
+	return threadParts{items: items, todos: s.turn.activity.Todos.Todos, files: files, compaction: s.compaction.summary}
 }
 
 // tagEscaper turns angle brackets into lookalikes, so no text of a Thread
@@ -176,7 +178,7 @@ func clipLines(text string, n int) string {
 // or its Project's for a Thread in a worktree, which may be removed once it
 // settles. The caller holds mu.
 func (m *Manager) titleWorkdirLocked(s *webSession) string {
-	if p := m.projects[s.projectID]; p != nil && s.place != nil && s.place.Worktree != "" {
+	if p := m.projects[s.projectID]; p != nil && s.folder.place != nil && s.folder.place.Worktree != "" {
 		return p.Dir
 	}
 	return s.workdir
@@ -188,7 +190,7 @@ func (s *webSession) shownTitle() (string, bool) {
 	if s.name != "" {
 		return s.name, true
 	}
-	return s.title, s.title != "" && !s.titleFallback
+	return s.title, s.title != "" && !s.titles.fallback
 }
 
 // retitleJob is one title check of a Thread.
@@ -214,8 +216,8 @@ func (m *Manager) startRetitleLocked(s *webSession, model, summary string, renam
 	current, check := s.shownTitle()
 	job := retitleJob{s: s, titler: titler, model: model, renames: renames, check: check, manual: manual,
 		req: agentapi.TitleRequest{Workdir: m.titleWorkdirLocked(s), Summary: summary, Current: summaryText(current, 2*maxTitleRunes)}}
-	s.titling = true
-	s.titleJob++
+	s.titles.running = true
+	s.titles.jobs++
 	m.titles.Add(1)
 	go m.retitle(job)
 }
@@ -227,10 +229,10 @@ func (m *Manager) startRetitleLocked(s *webSession, model, summary string, renam
 func (m *Manager) retitleStillOKLocked(job retitleJob) bool {
 	s := job.s
 	current, _ := s.shownTitle()
-	if s.removed || s.renames != job.renames || s.stage == StageArchived || summaryText(current, 2*maxTitleRunes) != job.req.Current {
+	if s.removed || s.titles.renames != job.renames || s.stage == StageArchived || summaryText(current, 2*maxTitleRunes) != job.req.Current {
 		return false
 	}
-	return job.manual || m.retitleAllowedLocked(s) && !s.budget.Reached && m.budgetOverLocked(s) == ""
+	return job.manual || m.retitleAllowedLocked(s) && !s.budget.limit.Reached && m.budgetOverLocked(s) == ""
 }
 
 // keepTitle ends a title check that keeps the Thread's title.
@@ -238,7 +240,7 @@ func (m *Manager) keepTitle(s *webSession) {
 	m.mu.Lock()
 	if !s.removed {
 		before := m.summaryLocked(s)
-		s.titling, s.titleKept = false, true
+		s.titles.running, s.titles.kept = false, true
 		m.changedLocked(s, before)
 		log.Info("the thread keeps its title", "thread", s.id)
 	}
@@ -290,7 +292,7 @@ func (m *Manager) retitle(job retitleJob) {
 // title is no fallback. The caller holds mu.
 func (m *Manager) retitleAllowedLocked(s *webSession) bool {
 	_, check := s.shownTitle()
-	return m.settings.RetitleThreads && s.name == "" && s.renames == 0 && !s.pinned && s.stage == StageActive && check
+	return m.settings.RetitleThreads && s.name == "" && s.titles.renames == 0 && !s.pinned && s.stage == StageActive && check
 }
 
 // lastReplyKey identifies the reply a main-agent turn in items ended with:
@@ -318,16 +320,16 @@ func (m *Manager) retitleAfterTurnLocked(s *webSession, state agentapi.TurnState
 	if state != agentapi.TurnCompleted || !m.retitleAllowedLocked(s) {
 		return
 	}
-	reply := lastReplyKey(s.items)
-	if reply == "" || reply == s.retitleReply {
+	reply := lastReplyKey(s.items.all)
+	if reply == "" || reply == s.titles.lastReply {
 		return
 	}
-	s.retitleReply = reply
-	if s.retitleReplies++; s.retitleReplies < retitleEvery {
+	s.titles.lastReply = reply
+	if s.titles.replies++; s.titles.replies < retitleEvery {
 		return
 	}
-	s.retitleReplies = 0
-	if s.titling || s.titleWait != nil || s.budget.Reached || m.budgetOverLocked(s) != "" || !m.decisionAvailableLocked() {
+	s.titles.replies = 0
+	if s.titles.running || s.titles.wait != nil || s.budget.limit.Reached || m.budgetOverLocked(s) != "" || !m.decisionAvailableLocked() {
 		return
 	}
 	now := m.now()
@@ -341,5 +343,5 @@ func (m *Manager) retitleAfterTurnLocked(s *webSession, state agentapi.TurnState
 	if model == "" || !m.runsLocked(s.provider, model) {
 		return
 	}
-	m.startRetitleLocked(s, model, threadSummary(m.threadPartsLocked(s, s.items)), s.renames, false)
+	m.startRetitleLocked(s, model, threadSummary(m.threadPartsLocked(s, s.items.all)), s.titles.renames, false)
 }

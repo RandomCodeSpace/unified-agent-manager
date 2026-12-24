@@ -55,7 +55,7 @@ func TestTheEndOfACheckStartsTheThreadAfter(t *testing.T) {
 			conv.EmitItem(editItem("e1"))
 			m.mu.Lock()
 			if end == "rounds used" {
-				m.sessions[sum.ID].gateRounds = checkGateRounds
+				m.sessions[sum.ID].loops.gateRounds = checkGateRounds
 			}
 			m.mu.Unlock()
 			conv.EmitTurn(agentapi.TurnCompleted, "")
@@ -90,29 +90,29 @@ func TestAContinuationThatDoesNotGoIsSaid(t *testing.T) {
 // holds back, and where its end calls startWaitingLocked. "summary" is a
 // change that changedLocked publishes, which ends with that call.
 //
-//	starting       releasePlace
-//	queueSending   drain's end, its refused peer message, and steerQueued's end
-//	setup          releaseSetupLocked, stopSetupLocked: summary (State)
-//	opening, base, interactions: summary (State)
-//	backups.hold   releaseTurnsLocked
-//	removed        forgetLocked
-//	stage          restageLocked: summary (Stage)
-//	queue, queuePaused, Waits: summary (every change sets queueChanged)
-//	compacting     EventCompaction: summary (Compacting); an open that clears it: summary (State)
-//	conv           summary (Open)
-//	unconfirmed    checkSent
-//	refused        applyTurnLocked
-//	budget         setBudget and the end of a wrap-up: summary (Budget)
-//	ownerStop      a Stop also pauses the queue; ResumeQueue and a new message: summary (queue)
-//	startAfter     checkAfterLocked itself: summary (Waiting)
-//	retry          sendRetry, and cancelRetryLocked's callers: summary (Retry)
-//	gate           startCheckGateLocked's end; endCheckGateLocked in a send (State), restageLocked (Stage) and forgetLocked
-//	resuming       resumeTurn; dropResumeLocked's callers: summary (queue)
-//	peerTurn, peerSteered: summary (SubagentsRunning), as they hold only with a subagent that runs
-//	subagents, backgroundTasks, execution: summary
-//	last, name, title: summary, or the durable key
-//	settings       UpdateSettings
-//	sign-in        applyAccount, checkAvailability, availableProvider
+//	limit.starting     releasePlace
+//	queue.sending      drain's end, its refused peer message, and steerQueued's end
+//	folder.setup       releaseSetupLocked, stopSetupLocked: summary (State)
+//	opening, base, asks.all: summary (State)
+//	backups.hold       releaseTurnsLocked
+//	removed            forgetLocked
+//	stage              restageLocked: summary (Stage)
+//	queue.prompts, queue.paused, Waits: summary (every change sets queue.changed)
+//	compaction.running EventCompaction: summary (Compacting); an open that clears it: summary (State)
+//	conv               summary (Open)
+//	sends.unconfirmed  checkSent
+//	queue.refused      applyTurnLocked
+//	budget.limit       setBudget and the end of a wrap-up: summary (Budget)
+//	stop.ownerSeq      a Stop also pauses the queue; ResumeQueue and a new message: summary (queue)
+//	limit.startAfter   checkAfterLocked itself: summary (Waiting)
+//	retry.pending      sendRetry, and retry.cancelLocked's callers: summary (Retry)
+//	loops.gate         startCheckGateLocked's end; loops.endGateLocked in a send (State), restageLocked (Stage) and forgetLocked
+//	resume.interrupted resumeTurn; dropResumeLocked's callers: summary (queue)
+//	peers.turn, peers.steered: summary (SubagentsRunning), as they hold only with a subagent that runs
+//	subagents, execution.state: summary
+//	sends.last, name, title: summary, or the durable key
+//	settings           UpdateSettings
+//	sign-in            applyAccount, checkAvailability, availableProvider
 //	planned restart: binaryLoop, RequestRestart, CancelRestart
 //
 // The minute sweep looks too, for what this table forgot.
@@ -146,7 +146,7 @@ func TestTheEndOfABackupShowsTheLineAgain(t *testing.T) {
 	shown := func() WaitingToStart {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.sessions[w.ID].shownWaiting
+		return m.sessions[w.ID].limit.shownWaiting
 	}
 	m.mu.Lock()
 	m.backups.hold = make(chan struct{})
@@ -211,12 +211,12 @@ func TestAReplyBehindAWaitingPromptIsNotKeptOverARestart(t *testing.T) {
 	msg := store.WebPeerMessage{ID: mustUUID(t), To: busy.ID, Status: peerReplying, At: m.now(), UpdatedAt: m.now()}
 	m.mu.Lock()
 	m.settings.ThreadMessages = true
-	m.sessions[w.ID].outbox = []store.WebPeerMessage{msg}
+	m.sessions[w.ID].peers.outbox = []store.WebPeerMessage{msg}
 	m.persistLocked(m.sessions[w.ID])
 	m.enqueuePeerLocked(m.sessions[w.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], true), "the reply", "")
 	s := m.sessions[w.ID]
-	for i := range s.queue {
-		s.queue[i].Waits = true
+	for i := range s.queue.prompts {
+		s.queue.prompts[i].Waits = true
 	}
 	saved := s.savedQueue()
 	m.mu.Unlock()
@@ -294,7 +294,7 @@ func TestRoutineTimeCountsFromItsFirstTurn(t *testing.T) {
 	mustSubmit(t, next, sum.ID, "more", mustUUID(t), ModeQueue, SubmissionQueued)
 	other := launchNamed(t, next, project, "other", nil)
 	next.mu.Lock()
-	next.sessions[other.ID].queue[0].QueuedAt = began.Add(-time.Hour)
+	next.sessions[other.ID].queue.prompts[0].QueuedAt = began.Add(-time.Hour)
 	next.mu.Unlock()
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitWorks(t, next, other)
@@ -343,7 +343,7 @@ func TestAPlannedRestartHoldsTheLine(t *testing.T) {
 				// It would be lost, so its Thread starts before the restart.
 				m.mu.Lock()
 				s := m.sessions[second.ID]
-				s.queue = append(s.queue, QueuedPrompt{RequestID: replyRequestPrefix + "x", Text: "reply", QueuedAt: m.now(), From: &store.TurnPeer{Reply: true}})
+				s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: replyRequestPrefix + "x", Text: "reply", QueuedAt: m.now(), From: &store.TurnPeer{Reply: true}})
 				m.mu.Unlock()
 			}
 			if code, st, body := serviceCall(t, ts, auth, "POST", "/api/service/restart"); code != 200 || st.Restart != restartPending || st.BusyTotal != 1 && act != "reply" {
@@ -417,7 +417,7 @@ func fillLine(m *Manager, first *webSession) {
 	m.settings.ThreadLimit = 1
 	for _, s := range m.sessions {
 		if s != first {
-			s.queue = []QueuedPrompt{{RequestID: s.id, Text: "x", QueuedAt: s.createdAt}}
+			s.queue.prompts = []QueuedPrompt{{RequestID: s.id, Text: "x", QueuedAt: s.createdAt}}
 			m.holdHeadLocked(s)
 		}
 	}
@@ -433,13 +433,13 @@ func TestAChangeOfTheLineIsNotAPassForEachThread(t *testing.T) {
 	m.startWaitingLocked()
 	looks := m.lineLooks
 	m.settings.ThreadLimit = 2
-	first.starting = true // both places stay taken
+	first.limit.starting = true // both places stay taken
 	other := m.sessions["s0001"]
-	other.starting = true
+	other.limit.starting = true
 	m.startWaitingLocked()
 	for _, s := range m.sessions {
-		if s != first && s != other && s.shownWaiting.Limit != 2 {
-			t.Fatalf("%s shows %+v", s.id, s.shownWaiting)
+		if s != first && s != other && s.limit.shownWaiting.Limit != 2 {
+			t.Fatalf("%s shows %+v", s.id, s.limit.shownWaiting)
 		}
 	}
 	if n := m.lineLooks - looks; n > 2 {
@@ -447,7 +447,7 @@ func TestAChangeOfTheLineIsNotAPassForEachThread(t *testing.T) {
 	}
 	// With nobody left in the line, a change looks at no Thread.
 	for _, s := range m.sessions {
-		s.queue = nil
+		s.queue.prompts = nil
 	}
 	m.startWaitingLocked()
 	looks = m.lineLooks
@@ -472,8 +472,8 @@ func BenchmarkLineLimitChange(b *testing.B) {
 	defer m.mu.Unlock()
 	fillLine(m, first)
 	m.settings.ThreadLimit = 1
-	first.starting = true
-	m.sessions["s0001"].starting = true
+	first.limit.starting = true
+	m.sessions["s0001"].limit.starting = true
 	for i := 0; b.Loop(); i++ {
 		m.settings.ThreadLimit = 1 + i%2
 		m.startWaitingLocked()

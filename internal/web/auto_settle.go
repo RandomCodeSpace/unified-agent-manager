@@ -72,10 +72,10 @@ func (m *Manager) landCandidates() []landCandidate {
 	var due []landCandidate
 	for _, s := range m.sessions {
 		p := m.projects[s.projectID]
-		if p != nil && s.place != nil && s.place.Worktree != "" && !s.place.Existing && m.unattendedLocked(s) {
-			c := landCandidate{s: s, id: s.id, dir: p.Dir, path: s.place.Worktree, branch: s.place.Branch}
-			if s.ship != nil {
-				c.updated = slices.Clone(s.ship.Updated)
+		if p != nil && s.folder.place != nil && s.folder.place.Worktree != "" && !s.folder.place.Existing && m.unattendedLocked(s) {
+			c := landCandidate{s: s, id: s.id, dir: p.Dir, path: s.folder.place.Worktree, branch: s.folder.place.Branch}
+			if s.ship.current != nil {
+				c.updated = slices.Clone(s.ship.current.Updated)
 			}
 			due = append(due, c)
 		}
@@ -246,7 +246,7 @@ func (m *Manager) unattendedLocked(s *webSession) bool {
 	if s.removed || s.pinned || s.stage != StageActive || s.opening != nil {
 		return false
 	}
-	if s.runsOrWaitsLocked() || s.pendingAsk() != nil || s.rewindHoldLocked() != nil || failedOrInterrupted(s.state()) && s.unseenEnd {
+	if s.runsOrWaitsLocked() || s.asks.summary() != nil || s.rewindHoldLocked() != nil || failedOrInterrupted(s.state()) && s.unseenEnd {
 		return false
 	}
 	return !m.watchedLocked(s.id)

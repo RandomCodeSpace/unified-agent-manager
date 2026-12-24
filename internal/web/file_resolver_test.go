@@ -183,7 +183,7 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 		for _, name := range names {
 			edits[filepath.Join(realDir, name)] = time.Now()
 		}
-		setSession(ts.m, sum.ID, func(s *webSession) { s.edits = edits })
+		setSession(ts.m, sum.ID, func(s *webSession) { s.files.edits = edits })
 	}
 	record("b/dup.txt", "a/dup.txt")
 	if got := resolve("dup.txt"); !reflect.DeepEqual(got, several) {

@@ -29,7 +29,7 @@ import (
 // under-claiming: anything unclear reads "Not verified".
 //
 // Items are noted as they arrive live or from the provider's record
-// (noteActivity), so the evidence covers the whole turn however much of the
+// (turn.noteEvidence), so the evidence covers the whole turn however much of the
 // transcript is held. Checks are the main agent's and the subagents'; the
 // rest (the final message, commands, "Since you left") is the main agent's.
 // Edits, the main agent's and the subagents', are the Task's edits
@@ -117,21 +117,21 @@ func activityOf(it agentapi.Item) activity {
 	return a
 }
 
-// noteActivity records the evidence a of the item with key.
-func (s *webSession) noteActivity(key string, a activity) {
+// noteEvidence records the evidence a of the item with key.
+func (turn *threadTurn) noteEvidence(key string, a activity) {
 	// An item keeps the time it began, as the held transcript does.
-	if prev, ok := s.activity[key]; ok && !prev.at.IsZero() && prev.at.Before(a.at) {
+	if prev, ok := turn.evidence[key]; ok && !prev.at.IsZero() && prev.at.Before(a.at) {
 		a.at = prev.at
 	}
-	if s.activity == nil {
-		s.activity = map[string]activity{}
+	if turn.evidence == nil {
+		turn.evidence = map[string]activity{}
 	}
-	s.activity[key] = a
-	if len(s.activity) > maxActivity {
-		ids := slices.Collect(maps.Keys(s.activity))
-		slices.SortFunc(ids, func(x, y string) int { return s.activity[x].at.Compare(s.activity[y].at) })
+	turn.evidence[key] = a
+	if len(turn.evidence) > maxActivity {
+		ids := slices.Collect(maps.Keys(turn.evidence))
+		slices.SortFunc(ids, func(x, y string) int { return turn.evidence[x].at.Compare(turn.evidence[y].at) })
 		for _, id := range ids[:len(ids)-maxActivity*9/10] {
-			delete(s.activity, id)
+			delete(turn.evidence, id)
 		}
 	}
 }
@@ -678,16 +678,16 @@ type turnEdit struct {
 	at   time.Time
 }
 
-// sortedActivity lists the IDs of s's activity that keep, in time order.
-func (s *webSession) sortedActivity(keep func(activity) bool) []string {
+// sortedEvidence lists the IDs of the evidence that keep, in time order.
+func (turn *threadTurn) sortedEvidence(keep func(activity) bool) []string {
 	var ids []string
-	for id, a := range s.activity {
+	for id, a := range turn.evidence {
 		if keep(a) {
 			ids = append(ids, id)
 		}
 	}
 	slices.SortFunc(ids, func(x, y string) int {
-		return cmp.Or(s.activity[x].at.Compare(s.activity[y].at), strings.Compare(x, y))
+		return cmp.Or(turn.evidence[x].at.Compare(turn.evidence[y].at), strings.Compare(x, y))
 	})
 	return ids
 }
@@ -697,7 +697,7 @@ func (s *webSession) sortedActivity(keep func(activity) bool) []string {
 func (s *webSession) evidenceCheck(key string, a activity) EvidenceCheck {
 	// The key less its itemKey prefix is the item's own ID.
 	c := EvidenceCheck{ItemID: strings.TrimPrefix(key, itemKey(a.agent, "")), AgentID: a.agent, Command: a.command, Exit: a.exit, HasOutput: a.output, at: a.at, outcomes: map[string]string{}}
-	if sa := s.subIdx[a.agent]; sa != nil {
+	if sa := s.subagents.index[a.agent]; sa != nil {
 		c.AgentName = sa.Name
 	}
 	if a.counts != nil && slices.ContainsFunc(a.checks, func(r checkRun) bool { return r.kind == checkTest }) {
@@ -724,14 +724,14 @@ func (s *webSession) evidenceCheck(key string, a activity) EvidenceCheck {
 // turnFacts gathers the evidence of s's latest turn; ok is false before
 // any turn began.
 func (s *webSession) turnFacts() (f turnFacts, ok bool) {
-	if s.turnStart.IsZero() {
+	if s.turn.start.IsZero() {
 		return f, false
 	}
-	f.start = s.turnStart
-	inTurn := func(a activity) bool { return !a.at.Before(s.turnStart) }
+	f.start = s.turn.start
+	inTurn := func(a activity) bool { return !a.at.Before(s.turn.start) }
 	finalID := ""
-	for _, key := range s.sortedActivity(inTurn) {
-		a := s.activity[key]
+	for _, key := range s.turn.sortedEvidence(inTurn) {
+		a := s.turn.evidence[key]
 		main := a.agent == ""
 		if a.text && main {
 			finalID = key
@@ -750,11 +750,11 @@ func (s *webSession) turnFacts() (f turnFacts, ok bool) {
 		}
 		f.checks = append(f.checks, s.evidenceCheck(key, a))
 	}
-	if i, held := s.itemIdx[itemKey("", finalID)]; finalID != "" && held {
-		f.final, f.finalID = s.items[i].Text, s.items[i].ID
+	if i, held := s.items.index[itemKey("", finalID)]; finalID != "" && held {
+		f.final, f.finalID = s.items.all[i].Text, s.items.all[i].ID
 	}
-	for p, at := range s.edits {
-		if !at.Before(s.turnStart) {
+	for p, at := range s.files.edits {
+		if !at.Before(s.turn.start) {
 			f.edits = append(f.edits, turnEdit{p, at})
 		}
 	}
@@ -1134,13 +1134,13 @@ func count(n int, word string) string {
 // main agent did nothing in between.
 func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	after := func(t time.Time) bool { return t.After(mark) && !t.After(until) }
-	fresh := s.sortedActivity(func(a activity) bool { return a.agent == "" && after(a.at) })
+	fresh := s.turn.sortedEvidence(func(a activity) bool { return a.agent == "" && after(a.at) })
 	if len(fresh) == 0 {
 		return nil
 	}
 	var parts []string
 	completed, last := 0, ""
-	for _, t := range s.turnTimings {
+	for _, t := range s.turn.timings {
 		if !t.EndedAt.IsZero() && after(t.EndedAt) {
 			last = t.State
 			// A turn the provider began on its own (a background subagent's
@@ -1165,7 +1165,7 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	// A main-agent command still waiting for permission, or denied it, did
 	// not run; the permission it waits for is news of its own.
 	held, permissions := map[string]bool{}, 0
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.Kind != agentapi.InteractionPermission || ix.AgentID != "" {
 			continue
 		}
@@ -1180,7 +1180,7 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	commands, tests := 0, 0
 	asked := map[string]bool{}
 	for _, id := range fresh {
-		a := s.activity[id]
+		a := s.turn.evidence[id]
 		if a.shell && !held[id] {
 			commands++
 			if slices.ContainsFunc(a.checks, func(r checkRun) bool { return r.kind == checkTest }) {
@@ -1200,7 +1200,7 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 		parts = append(parts, "ran "+count(other, "command"))
 	}
 	files := map[string]bool{}
-	for p, at := range s.edits {
+	for p, at := range s.files.edits {
 		if after(at) {
 			if !filepath.IsAbs(p) {
 				p = filepath.Join(s.workdir, p)
@@ -1211,7 +1211,7 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	if len(files) > 0 {
 		parts = append(parts, "changed "+count(len(files), "file"))
 	}
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.Kind == agentapi.InteractionQuestion && after(ix.Time) {
 			asked[cmp.Or(ix.ToolCallID, ix.ID)] = true
 		}
@@ -1252,7 +1252,7 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 		out.Since = s.sinceYouLeft(since, until)
 	}
 	facts, ok := s.turnFacts()
-	workdir, realWorkdir, edits := s.workdir, s.realWorkdir, maps.Clone(s.edits)
+	workdir, realWorkdir, edits := s.workdir, s.realWorkdir, maps.Clone(s.files.edits)
 	timing, native, queued, nativeOK := s.latestTurnChangesLocked()
 	path := filepath.Join(m.taskUploadDir(s.id), turnChangesFile)
 	m.mu.Unlock()
@@ -1286,20 +1286,20 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 // describes: the timing of the owner's latest message, when its counts are
 // available. queued says rec holds them; otherwise they are on disk.
 func (s *webSession) latestTurnChangesLocked() (timing TurnTiming, rec TurnChanges, queued, ok bool) {
-	i := len(s.turnTimings) - 1
-	for i >= 0 && s.turnTimings[i].UserItemID == "" {
+	i := len(s.turn.timings) - 1
+	for i >= 0 && s.turn.timings[i].UserItemID == "" {
 		i--
 	}
 	if i < 0 {
 		return timing, rec, false, false
 	}
-	timing = s.turnTimings[i]
-	j, held := s.itemIdx[itemKey("", timing.UserItemID)]
-	if !held || !s.items[j].Time.Equal(s.turnStart) || timing.Changes == nil || timing.Changes.Status != "available" {
+	timing = s.turn.timings[i]
+	j, held := s.items.index[itemKey("", timing.UserItemID)]
+	if !held || !s.items.all[j].Time.Equal(s.turn.start) || timing.Changes == nil || timing.Changes.Status != "available" {
 		return timing, rec, false, false
 	}
-	if k := slices.IndexFunc(s.turnChanges, func(r TurnChanges) bool { return r.TimingID == timing.ID }); k >= 0 {
-		return timing, cloneTurnChanges(s.turnChanges[k : k+1])[0], true, true
+	if k := slices.IndexFunc(s.turn.unsavedChanges, func(r TurnChanges) bool { return r.TimingID == timing.ID }); k >= 0 {
+		return timing, cloneTurnChanges(s.turn.unsavedChanges[k : k+1])[0], true, true
 	}
 	return timing, rec, false, true
 }

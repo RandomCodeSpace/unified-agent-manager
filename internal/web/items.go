@@ -39,6 +39,50 @@ var (
 
 const truncatedMarker = "\n[truncated by uam]"
 
+// threadItems is the part of a Thread's transcript that uam holds.
+type threadItems struct {
+	all   []agentapi.Item // oldest first
+	index map[string]int  // in all, by itemKey
+	bytes int
+	// seq is the Manager.seq of each item's last change, by itemKey.
+	seq map[string]uint64
+	// gen changes with every change to the retained items.
+	gen uint64
+	// truncated is set while the record may hold older items than all does.
+	truncated bool
+	// text holds the text that grows by deltas in place; Item.Text remains an
+	// immutable string for snapshots.
+	text     map[string]*strings.Builder
+	previews map[string]*subagentPreviewState
+	outputs  map[string]*toolOutputState
+	// references caches resolved replies' references (references.go); not
+	// persisted.
+	references     map[string]referencesCache
+	referencesUsed uint64
+}
+
+// lastMain returns the index of the last main-agent item of kind, at or
+// before end, or -1.
+func (items *threadItems) lastMain(kind agentapi.ItemKind, end int) int {
+	for i := min(end, len(items.all)-1); i >= 0; i-- {
+		if it := items.all[i]; it.AgentID == "" && it.Kind == kind {
+			return i
+		}
+	}
+	return -1
+}
+
+// lastReplyID is the ID of the main agent's last reply with text; "" when
+// it has none.
+func (items *threadItems) lastReplyID() string {
+	for i := len(items.all) - 1; i >= 0; i-- {
+		if it := items.all[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+			return it.ID
+		}
+	}
+	return ""
+}
+
 // clampText cuts s to at most limit bytes on a rune boundary and marks the
 // cut.
 func clampText(s string, limit int) string {
@@ -265,11 +309,11 @@ func (m *Manager) publishItemsRemovedLocked(s *webSession, removed []trimmedItem
 // Item mutation barriers are bounded to retained IDs and precede every publication.
 func (m *Manager) markItemMutationLocked(s *webSession, it agentapi.Item) {
 	m.seq++
-	s.itemsGen++
-	if s.itemSeq == nil {
-		s.itemSeq = map[string]uint64{}
+	s.items.gen++
+	if s.items.seq == nil {
+		s.items.seq = map[string]uint64{}
 	}
-	s.itemSeq[itemKey(it.AgentID, it.ID)] = m.seq
+	s.items.seq[itemKey(it.AgentID, it.ID)] = m.seq
 }
 
 func confirmedSteerReceipt(previous, next agentapi.Item) bool {
@@ -281,13 +325,13 @@ func confirmedSteerReceipt(previous, next agentapi.Item) bool {
 // stamped when it finished, not when it began.
 func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool) {
 	var previous agentapi.Item
-	delete(s.textBuffers, itemKey(it.AgentID, it.ID))
+	delete(s.items.text, itemKey(it.AgentID, it.ID))
 	// Keep only the newest declaration cards. The ordinary tool rows remain
 	// available and the provider journal remains the replay source.
 	if it.Tool != nil && it.Tool.Declaration != nil {
 		oldIndex, count := -1, 0
-		for i := range s.items {
-			existing := &s.items[i] // items are large; never copy them to look
+		for i := range s.items.all {
+			existing := &s.items.all[i] // items are large; never copy them to look
 			if existing.Tool != nil && existing.Tool.Declaration != nil && (existing.AgentID != it.AgentID || existing.ID != it.ID) {
 				count++
 				if oldIndex < 0 {
@@ -296,13 +340,13 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 			}
 		}
 		if count >= maxDeclarationCards && oldIndex >= 0 {
-			old := s.items[oldIndex]
+			old := s.items.all[oldIndex]
 			stripped := *old.Tool
 			stripped.Declaration = nil
 			old.Tool = &stripped
-			s.itemBytes -= itemSize(s.items[oldIndex])
-			s.items[oldIndex] = old
-			s.itemBytes += itemSize(old)
+			s.items.bytes -= itemSize(s.items.all[oldIndex])
+			s.items.all[oldIndex] = old
+			s.items.bytes += itemSize(old)
 			m.markItemMutationLocked(s, old)
 			if publish {
 				m.publishItemLocked(s, old, false, true)
@@ -310,8 +354,8 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 		}
 	}
 	moveIdleSteer := false
-	if i, ok := s.itemIdx[itemKey(it.AgentID, it.ID)]; ok {
-		previous = s.items[i]
+	if i, ok := s.items.index[itemKey(it.AgentID, it.ID)]; ok {
+		previous = s.items.all[i]
 		confirmedSteer := confirmedSteerReceipt(previous, it)
 		moveIdleSteer = confirmedSteer && it.Delivery == ""
 		if confirmedSteer && len(it.Attachments) == 0 {
@@ -320,23 +364,23 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 		if prev := previous.Time; !moveIdleSteer && !prev.IsZero() && prev.Before(it.Time) {
 			it.Time = prev
 		}
-		s.itemBytes -= itemSize(s.items[i])
+		s.items.bytes -= itemSize(s.items.all[i])
 		if moveIdleSteer {
-			s.items = append(s.items[:i], s.items[i+1:]...)
-			s.items = append(s.items, it)
-			s.rebuildIndex()
+			s.items.all = append(s.items.all[:i], s.items.all[i+1:]...)
+			s.items.all = append(s.items.all, it)
+			s.items.rebuildIndex()
 		} else {
-			s.items[i] = it
+			s.items.all[i] = it
 		}
 	} else {
-		s.itemIdx[itemKey(it.AgentID, it.ID)] = len(s.items)
-		s.items = append(s.items, it)
+		s.items.index[itemKey(it.AgentID, it.ID)] = len(s.items.all)
+		s.items.all = append(s.items.all, it)
 	}
 	if previous.ID == "" || !sameItem(previous, it) {
 		m.markItemMutationLocked(s, it)
 	}
-	s.itemBytes += itemSize(it)
-	removed := s.trimItems()
+	s.items.bytes += itemSize(it)
+	removed := s.items.trim()
 	if publish {
 		defer m.publishItemsTrimmedLocked(s, removed)
 		if m.paceToolOutputLocked(s, previous, it) {
@@ -449,22 +493,22 @@ type toolOutputState struct {
 // previewInterval, the latest on a trailing timer.
 func (m *Manager) paceToolOutputLocked(s *webSession, previous, it agentapi.Item) bool {
 	key := itemKey(it.AgentID, it.ID)
-	state := s.outputs[key]
+	state := s.items.outputs[key]
 	if !toolOutputOnly(previous, it) {
 		if state != nil {
 			if state.timer != nil {
 				state.timer.Stop()
 			}
-			delete(s.outputs, key)
+			delete(s.items.outputs, key)
 		}
 		return false
 	}
 	if state == nil {
-		if s.outputs == nil {
-			s.outputs = map[string]*toolOutputState{}
+		if s.items.outputs == nil {
+			s.items.outputs = map[string]*toolOutputState{}
 		}
 		state = &toolOutputState{}
-		s.outputs[key] = state
+		s.items.outputs[key] = state
 	}
 	// While a whole publication is pending the browser's copy is older than
 	// previous, so no delta applies to it.
@@ -571,24 +615,24 @@ func (m *Manager) toolOutputTimerLocked(s *webSession, key string, state *toolOu
 	timer = time.AfterFunc(wait, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.closed || m.sessions[s.id] != s || s.outputs[key] != state || state.timer != timer {
+		if m.closed || m.sessions[s.id] != s || s.items.outputs[key] != state || state.timer != timer {
 			return
 		}
 		state.timer = nil
-		i, ok := s.itemIdx[key]
+		i, ok := s.items.index[key]
 		if !ok {
-			delete(s.outputs, key)
+			delete(s.items.outputs, key)
 			return
 		}
 		if state.whole {
-			m.publishToolOutputLocked(s, state, s.items[i])
+			m.publishToolOutputLocked(s, state, s.items.all[i])
 			return
 		}
 		// The deltas kept the browser's body current; the row alone would
 		// raise the sequence it waits for.
 		state.rowAt, state.row = m.now(), false
-		m.publishCompactItemLocked(s, s.items[i], false)
-		m.publishBodyCurrentLocked(s, s.items[i])
+		m.publishCompactItemLocked(s, s.items.all[i], false)
+		m.publishBodyCurrentLocked(s, s.items.all[i])
 	})
 	state.timer = timer
 }
@@ -604,11 +648,11 @@ func (m *Manager) publishToolOutputLocked(s *webSession, state *toolOutputState,
 	m.publishItemLocked(s, it, false, row)
 }
 
-// agentItems returns the retained items of one agent ("" for the main
+// ofAgent returns the retained items of one agent ("" for the main
 // agent), oldest first.
-func (s *webSession) agentItems(agentID string) []agentapi.Item {
+func (items *threadItems) ofAgent(agentID string) []agentapi.Item {
 	out := []agentapi.Item{}
-	for _, it := range s.items {
+	for _, it := range items.all {
 		if it.AgentID == agentID {
 			out = append(out, it)
 		}
@@ -619,12 +663,12 @@ func (s *webSession) agentItems(agentID string) []agentapi.Item {
 // applyDeltaLocked appends streamed text, creating the item when absent.
 func (m *Manager) applyDeltaLocked(s *webSession, d agentapi.Delta) {
 	key := itemKey(d.AgentID, d.ItemID)
-	i, ok := s.itemIdx[key]
+	i, ok := s.items.index[key]
 	if !ok {
 		m.upsertItemLocked(s, clampItem(agentapi.Item{ID: d.ItemID, Kind: d.Kind, Text: d.Text, AgentID: d.AgentID, Partial: true}, m.now()), true)
 		return
 	}
-	it := s.items[i]
+	it := s.items.all[i]
 	room := maxItemText - len(it.Text)
 	if room <= 0 || d.Text == "" {
 		return
@@ -633,27 +677,27 @@ func (m *Manager) applyDeltaLocked(s *webSession, d agentapi.Delta) {
 	if len(add) > room {
 		add = clampText(add, room)
 	}
-	buffer := s.textBuffers[key]
+	buffer := s.items.text[key]
 	if buffer == nil {
 		buffer = &strings.Builder{}
 		buffer.Grow(len(it.Text) + len(add))
 		buffer.WriteString(it.Text)
-		if s.textBuffers == nil {
-			s.textBuffers = map[string]*strings.Builder{}
+		if s.items.text == nil {
+			s.items.text = map[string]*strings.Builder{}
 		}
-		s.textBuffers[key] = buffer
+		s.items.text[key] = buffer
 	}
 	buffer.WriteString(add)
 	it.Text = buffer.String()
 	if len(it.Text) >= maxItemText {
 		// No more deltas fit. Keep the bounded string without spare builder capacity.
 		it.Text = strings.Clone(it.Text)
-		delete(s.textBuffers, key)
+		delete(s.items.text, key)
 	}
-	s.items[i] = it
+	s.items.all[i] = it
 	m.markItemMutationLocked(s, it)
-	s.itemBytes += len(add)
-	removed := s.trimItems()
+	s.items.bytes += len(add)
+	removed := s.items.trim()
 	m.broadcastFilteredLocked("delta", s.id, func(sub *Subscriber) bool {
 		return legacySubscriber(sub) || (it.Kind != agentapi.ItemReasoning && it.Kind != agentapi.ItemTool && compactAgent(it.AgentID)(sub))
 	}, func(seq uint64) any {
@@ -675,23 +719,23 @@ func (m *Manager) applyDeltaLocked(s *webSession, d agentapi.Delta) {
 func (m *Manager) dropReplacedLocked(s *webSession, refs []agentapi.ItemRef) {
 	var removed []trimmedItem
 	for _, ref := range refs {
-		if i, ok := s.itemIdx[itemKey(ref.AgentID, ref.ID)]; ok && (s.items[i].Partial || s.items[i].Kind == agentapi.ItemReasoning) {
+		if i, ok := s.items.index[itemKey(ref.AgentID, ref.ID)]; ok && (s.items.all[i].Partial || s.items.all[i].Kind == agentapi.ItemReasoning) {
 			removed = append(removed, trimmedItem{ID: ref.ID, AgentID: ref.AgentID})
 		}
 	}
 	if len(removed) == 0 {
 		return
 	}
-	kept := make([]agentapi.Item, 0, len(s.items))
-	for _, it := range s.items {
+	kept := make([]agentapi.Item, 0, len(s.items.all))
+	for _, it := range s.items.all {
 		if slices.Contains(removed, trimmedItem{ID: it.ID, AgentID: it.AgentID}) {
-			s.itemBytes -= itemSize(it)
+			s.items.bytes -= itemSize(it)
 			continue
 		}
 		kept = append(kept, it)
 	}
-	s.items = kept
-	s.rebuildIndex()
+	s.items.all = kept
+	s.items.rebuildIndex()
 	m.publishItemsRemovedLocked(s, removed, true)
 }
 
@@ -700,7 +744,7 @@ func (m *Manager) dropReplacedLocked(s *webSession, refs []agentapi.ItemRef) {
 // streamed while it was read) are kept after it. publish sends each item and
 // subagent to viewers; without it the caller publishes the result.
 func (m *Manager) applyHistoryLocked(s *webSession, history agentapi.History, publish bool) {
-	s.subagentsArchived, s.subagentTails = false, nil
+	s.subagents.archived, s.subagents.tails = false, nil
 	m.applyUsageLocked(s, history.Usage)
 	m.applyModelsLocked(s, history.Models)
 	m.noteSkillsLocked(s, history.Skills)
@@ -713,7 +757,7 @@ func (m *Manager) applyHistoryLocked(s *webSession, history agentapi.History, pu
 		return
 	}
 	now := m.now()
-	items := make([]agentapi.Item, 0, len(history.Items)+len(s.items))
+	items := make([]agentapi.Item, 0, len(history.Items)+len(s.items.all))
 	seen := make(map[string]bool, len(history.Items))
 	for _, it := range history.Items {
 		key := itemKey(it.AgentID, it.ID)
@@ -721,16 +765,16 @@ func (m *Manager) applyHistoryLocked(s *webSession, history agentapi.History, pu
 			continue
 		}
 		seen[key] = true
-		delete(s.textBuffers, key)
-		if i, ok := s.itemIdx[key]; ok && confirmedSteerReceipt(s.items[i], it) && len(it.Attachments) == 0 {
-			it.Attachments = slices.Clone(s.items[i].Attachments)
+		delete(s.items.text, key)
+		if i, ok := s.items.index[key]; ok && confirmedSteerReceipt(s.items.all[i], it) && len(it.Attachments) == 0 {
+			it.Attachments = slices.Clone(s.items.all[i].Attachments)
 		}
 		it = clampItem(it, now)
 		s.linkUploadsLocked(&it)
 		items = append(items, it)
 	}
 	fromHistory := len(items)
-	for _, it := range s.items {
+	for _, it := range s.items.all {
 		if !seen[itemKey(it.AgentID, it.ID)] {
 			items = append(items, it)
 		}
@@ -747,21 +791,21 @@ func (m *Manager) applyHistoryLocked(s *webSession, history agentapi.History, pu
 			items[i].Tool = &stripped
 		}
 	}
-	s.items = items
+	s.items.all = items
 	for _, it := range items {
 		m.markItemMutationLocked(s, it)
 	}
-	s.itemBytes = 0
-	for _, it := range s.items {
-		s.itemBytes += itemSize(it)
+	s.items.bytes = 0
+	for _, it := range s.items.all {
+		s.items.bytes += itemSize(it)
 	}
-	s.rebuildIndex()
-	removed := s.trimItems()
+	s.items.rebuildIndex()
+	removed := s.items.trim()
 	if !publish {
 		return
 	}
 	for _, it := range items[:fromHistory] {
-		if _, kept := s.itemIdx[itemKey(it.AgentID, it.ID)]; !kept {
+		if _, kept := s.items.index[itemKey(it.AgentID, it.ID)]; !kept {
 			continue
 		}
 		m.publishItemLocked(s, it, false, true)
@@ -769,39 +813,41 @@ func (m *Manager) applyHistoryLocked(s *webSession, history agentapi.History, pu
 	m.publishItemsTrimmedLocked(s, removed)
 }
 
-func (s *webSession) rebuildIndex() {
-	s.itemsGen++
-	s.itemIdx = make(map[string]int, len(s.items))
-	for i, it := range s.items {
-		s.itemIdx[itemKey(it.AgentID, it.ID)] = i
+// rebuildIndex makes index anew after items left, and forgets what was kept
+// for those.
+func (items *threadItems) rebuildIndex() {
+	items.gen++
+	items.index = make(map[string]int, len(items.all))
+	for i, it := range items.all {
+		items.index[itemKey(it.AgentID, it.ID)] = i
 	}
-	for key := range s.itemSeq {
-		if _, ok := s.itemIdx[key]; !ok {
-			delete(s.itemSeq, key)
+	for key := range items.seq {
+		if _, ok := items.index[key]; !ok {
+			delete(items.seq, key)
 		}
 	}
-	for key := range s.textBuffers {
-		if _, ok := s.itemIdx[key]; !ok {
-			delete(s.textBuffers, key)
+	for key := range items.text {
+		if _, ok := items.index[key]; !ok {
+			delete(items.text, key)
 		}
 	}
 }
 
-// trimItems drops the oldest items once the count or byte budget is
+// trim drops the oldest items once the count or byte budget is
 // exceeded. It trims with slack so steady streaming does not reindex on
 // every event.
-func (s *webSession) trimItems() []trimmedItem {
+func (items *threadItems) trim() []trimmedItem {
 	drop := 0
-	if len(s.items) > sessionItemLimit {
-		drop = len(s.items) - sessionItemLimit*9/10
+	if len(items.all) > sessionItemLimit {
+		drop = len(items.all) - sessionItemLimit*9/10
 	}
-	if s.itemBytes > maxSessionBytes {
-		remaining := s.itemBytes
+	if items.bytes > maxSessionBytes {
+		remaining := items.bytes
 		for i := range drop {
-			remaining -= itemSize(s.items[i])
+			remaining -= itemSize(items.all[i])
 		}
-		for drop < len(s.items)-1 && remaining > maxSessionBytes*9/10 {
-			remaining -= itemSize(s.items[drop])
+		for drop < len(items.all)-1 && remaining > maxSessionBytes*9/10 {
+			remaining -= itemSize(items.all[drop])
 			drop++
 		}
 	}
@@ -810,12 +856,12 @@ func (s *webSession) trimItems() []trimmedItem {
 	}
 	removed := make([]trimmedItem, drop)
 	for i := range drop {
-		removed[i] = trimmedItem{ID: s.items[i].ID, AgentID: s.items[i].AgentID}
-		s.itemBytes -= itemSize(s.items[i])
+		removed[i] = trimmedItem{ID: items.all[i].ID, AgentID: items.all[i].AgentID}
+		items.bytes -= itemSize(items.all[i])
 	}
-	s.items = append([]agentapi.Item(nil), s.items[drop:]...)
-	s.rebuildIndex()
-	s.truncated = true
+	items.all = append([]agentapi.Item(nil), items.all[drop:]...)
+	items.rebuildIndex()
+	items.truncated = true
 	return removed
 }
 
@@ -874,11 +920,11 @@ func validToolCallID(id string) bool {
 // interaction never returns to pending.
 func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction) {
 	ix := clampInteraction(in, m.now())
-	if sa := s.subIdx[ix.AgentID]; ix.AgentID != "" && ix.State == agentapi.InteractionPending &&
-		(s.stoppedSubagents[ix.AgentID] || sa != nil && sa.Status == agentapi.SubagentCancelled) {
+	if sa := s.subagents.index[ix.AgentID]; ix.AgentID != "" && ix.State == agentapi.InteractionPending &&
+		(s.subagents.stopped[ix.AgentID] || sa != nil && sa.Status == agentapi.SubagentCancelled) {
 		ix.State, ix.Resolution = agentapi.InteractionExpired, "the subagent was stopped"
 	}
-	cur := s.ixIdx[ix.ID]
+	cur := s.asks.index[ix.ID]
 	asked := cur == nil && ix.State == agentapi.InteractionPending
 	elsewhere := cur != nil && cur.State == agentapi.InteractionPending && !cur.answering
 	if cur != nil {
@@ -904,9 +950,9 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	} else {
 		cur = &interaction{Interaction: ix}
 		m.countAsked(ix)
-		s.interactions = append(s.interactions, cur)
-		s.ixIdx[ix.ID] = cur
-		s.trimInteractions()
+		s.asks.all = append(s.asks.all, cur)
+		s.asks.index[ix.ID] = cur
+		s.asks.trim()
 		m.keepPlanReviewLocked(s, ix)
 	}
 	// Claimed first, so the browser never sees a yolo request wait for the user.
@@ -918,24 +964,24 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	m.publishInteractionLocked(s, cur)
 }
 
-// trimInteractions forgets the oldest resolved interactions beyond the cap.
+// trim forgets the oldest resolved interactions beyond the cap.
 // Pending ones are kept: forgetting them would hide a request the provider
 // still waits on.
-func (s *webSession) trimInteractions() {
-	excess := len(s.interactions) - maxInteractions
+func (asks *threadAsks) trim() {
+	excess := len(asks.all) - maxInteractions
 	if excess <= 0 {
 		return
 	}
-	kept := s.interactions[:0]
-	for _, ix := range s.interactions {
+	kept := asks.all[:0]
+	for _, ix := range asks.all {
 		if excess > 0 && ix.State != agentapi.InteractionPending {
-			delete(s.ixIdx, ix.ID)
+			delete(asks.index, ix.ID)
 			excess--
 			continue
 		}
 		kept = append(kept, ix)
 	}
-	s.interactions = kept
+	asks.all = kept
 }
 
 func (m *Manager) publishInteractionLocked(s *webSession, ix *interaction) {
@@ -961,7 +1007,7 @@ func (m *Manager) expireLocked(s *webSession, ix *interaction, reason string) {
 
 // expirePendingLocked ends every pending interaction without an answer.
 func (m *Manager) expirePendingLocked(s *webSession, reason string) {
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.State == agentapi.InteractionPending {
 			m.expireLocked(s, ix, reason)
 		}
@@ -970,7 +1016,7 @@ func (m *Manager) expirePendingLocked(s *webSession, reason string) {
 
 // expireSubagentLocked ends only this subagent's pending interactions.
 func (m *Manager) expireSubagentLocked(s *webSession, agentID string) {
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.AgentID == agentID && ix.State == agentapi.InteractionPending {
 			m.expireLocked(s, ix, "the subagent was stopped")
 		}
@@ -991,11 +1037,11 @@ func (m *Manager) upsertSubagentLocked(s *webSession, in agentapi.Subagent, publ
 		return
 	}
 	in = clampSubagent(in)
-	cur := s.subIdx[in.ID]
+	cur := s.subagents.index[in.ID]
 	if cur == nil {
 		cur = &agentapi.Subagent{}
-		s.subagents = append(s.subagents, cur)
-		s.subIdx[in.ID] = cur
+		s.subagents.all = append(s.subagents.all, cur)
+		s.subagents.index[in.ID] = cur
 	} else if cur.Status.Terminal() && (cur.Status != agentapi.SubagentCompleted ||
 		in.Status != agentapi.SubagentIdle && (in.Status != agentapi.SubagentRunning || !in.StartedAt.After(cur.EndedAt))) {
 		// Its end stands. The provider can tell what it used only after that.
@@ -1085,10 +1131,10 @@ func clampSubagent(in agentapi.Subagent) agentapi.Subagent {
 	return in
 }
 
-// subagentList returns a copy of s's subagent records.
-func (s *webSession) subagentList() []agentapi.Subagent {
-	out := make([]agentapi.Subagent, 0, len(s.subagents))
-	for _, sa := range s.subagents {
+// list returns a copy of the subagent records.
+func (subagents *threadSubagents) list() []agentapi.Subagent {
+	out := make([]agentapi.Subagent, 0, len(subagents.all))
+	for _, sa := range subagents.all {
 		out = append(out, *sa)
 	}
 	return out
@@ -1110,7 +1156,7 @@ const sessionEnded = "The session ended."
 // one completed when its conversation ends: nothing of it runs once the
 // conversation is closed, and only a live provider says one takes follow-ups.
 func (m *Manager) endSubagentsLocked(s *webSession) {
-	for _, sa := range s.subagents {
+	for _, sa := range s.subagents.all {
 		switch sa.Status {
 		case agentapi.SubagentRunning:
 			sa.Status, sa.EndedAt, sa.Error = agentapi.SubagentCancelled, m.now(), sessionEnded
@@ -1124,9 +1170,10 @@ func (m *Manager) endSubagentsLocked(s *webSession) {
 	}
 }
 
-func (s *webSession) runningSubagents() int {
+// running counts the subagents that run.
+func (subagents *threadSubagents) running() int {
 	n := 0
-	for _, sa := range s.subagents {
+	for _, sa := range subagents.all {
 		if sa.Status == agentapi.SubagentRunning {
 			n++
 		}
@@ -1138,11 +1185,11 @@ func (s *webSession) runningSubagents() int {
 // conversation last reported as running. A closed conversation runs
 // none, whatever its last snapshot said.
 func (s *webSession) runningBackgroundTasks() int {
-	if s.conv == nil || s.backgroundTasks == nil {
+	if s.conv == nil || s.subagents.backgroundTasks == nil {
 		return 0
 	}
 	n := 0
-	for _, task := range s.backgroundTasks.Tasks {
+	for _, task := range s.subagents.backgroundTasks.Tasks {
 		if task.Running() {
 			n++
 		}
@@ -1157,7 +1204,7 @@ func (m *Manager) backgroundTasksLocked(s *webSession, snapshot agentapi.Backgro
 		task.Command = clampText(displaytext.Sanitize(task.Command), maxToolText)
 		task.Description = clampText(displaytext.Sanitize(task.Description), maxLabelText)
 	}
-	s.backgroundTasks = &snapshot
+	s.subagents.backgroundTasks = &snapshot
 	m.broadcastLocked("background_tasks", s.id, func(seq uint64) any {
 		return backgroundTasksEvent{Seq: seq, SessionID: s.id, BackgroundTasks: snapshot}
 	})
@@ -1196,18 +1243,18 @@ func (m *Manager) forgetBackgroundTaskStateLocked(s *webSession) {
 	m.forgetTurnTimingLocked(s)
 	m.forgetTodosLocked(s)
 	// No subagent or compaction outlives its conversation here.
-	s.workPhase = nil
+	s.turn.phase = nil
 	m.updatePhaseLocked(s)
 	if s.schedules != nil {
 		m.schedulesLocked(s, nil)
 	}
-	if s.execution != nil {
-		state := *s.execution
+	if s.execution.state != nil {
+		state := *s.execution.state
 		state.Known = false
-		s.execution = &state
+		s.execution.state = &state
 	}
-	if s.backgroundTasks != nil && s.backgroundTasks.Known {
-		snapshot := *s.backgroundTasks
+	if s.subagents.backgroundTasks != nil && s.subagents.backgroundTasks.Known {
+		snapshot := *s.subagents.backgroundTasks
 		snapshot.Known = false
 		m.backgroundTasksLocked(s, snapshot)
 	}
@@ -1217,31 +1264,31 @@ func (m *Manager) forgetBackgroundTaskStateLocked(s *webSession) {
 // newest record stays, so every forgotten one is followed by a held one:
 // the list head, before which the record is paged.
 func (s *webSession) trimSubagents() {
-	excess := len(s.subagents) - maxSubagents
+	excess := len(s.subagents.all) - maxSubagents
 	if excess <= 0 {
 		return
 	}
-	head, dropped := s.subagentHead, 0
-	kept := s.subagents[:0]
-	for i, sa := range s.subagents {
-		if excess > 0 && sa.Status.Terminal() && i < len(s.subagents)-1 {
+	head, dropped := s.subagents.head, 0
+	kept := s.subagents.all[:0]
+	for i, sa := range s.subagents.all {
+		if excess > 0 && sa.Status.Terminal() && i < len(s.subagents.all)-1 {
 			head, dropped = max(head, i+1), dropped+1
-			delete(s.subIdx, sa.ID)
-			if state := s.previews[sa.ID]; state != nil {
+			delete(s.subagents.index, sa.ID)
+			if state := s.items.previews[sa.ID]; state != nil {
 				if state.timer != nil {
 					state.timer.Stop()
 				}
-				delete(s.previews, sa.ID)
+				delete(s.items.previews, sa.ID)
 			}
 			excess--
 			continue
 		}
 		kept = append(kept, sa)
 	}
-	s.subagents = kept
+	s.subagents.all = kept
 	if dropped > 0 {
 		// Every forgotten record came before head.
-		s.subagentHead, s.subagentsOlder = head-dropped, true
+		s.subagents.head, s.subagents.older = head-dropped, true
 	}
 }
 

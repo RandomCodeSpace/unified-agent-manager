@@ -173,7 +173,7 @@ func TestRunWithSecretRefusals(t *testing.T) {
 	}
 
 	f.m.mu.Lock()
-	f.s.spawnedBy = "parent"
+	f.s.origin.spawnedBy = "parent"
 	f.m.mu.Unlock()
 	if ix, done := f.secretCall(t, "echo two"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "only a thread the owner started") {
 		t.Fatal("a child thread asked for a secret")
@@ -293,11 +293,11 @@ func TestChildAnswerNoteLeavesOutASecret(t *testing.T) {
 	noErr(t, err)
 	m.mu.Lock()
 	p, c := m.sessions[parent.ID], m.sessions[child.ID]
-	c.spawnedBy = p.id
-	p.childThreads = []store.WebChildThread{{ID: c.id, Events: []store.WebChildEvent{{Kind: "ask", IX: "secret-1"}}}}
+	c.origin.spawnedBy = p.id
+	p.family.childThreads = []store.WebChildThread{{ID: c.id, Events: []store.WebChildEvent{{Kind: "ask", IX: "secret-1"}}}}
 	ix := &interaction{Interaction: agentapi.Interaction{ID: "secret-1", Kind: agentapi.InteractionQuestion, Resolution: "answered", Questions: []agentapi.Question{{Text: "Password"}}, Secret: &agentapi.SecretRequest{Program: "git"}}}
 	m.childAnswerLocked(c, ix, agentapi.Answer{Answers: [][]string{{testSecret}}})
-	saved, err := json.Marshal([]any{p.childNotes, p.childThreads})
+	saved, err := json.Marshal([]any{p.family.childNotes, p.family.childThreads})
 	m.mu.Unlock()
 	noErr(t, err)
 	var notes []any

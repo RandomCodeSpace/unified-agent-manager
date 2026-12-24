@@ -21,8 +21,8 @@ func TestUnreadCommandResultsAreLogged(t *testing.T) {
 		RequestID: "r1", RequestStatus: SubmissionAccepted,
 		CommandSubmissions: json.RawMessage(`{"private words":1}`), CommandResult: json.RawMessage(`["private words"]`),
 	}})
-	if s.last == nil || s.last.RequestID != "r1" || s.commandLedger == "" {
-		t.Fatalf("the Thread did not load its request: %+v, ledger %q", s.last, s.commandLedger)
+	if s.sends.last == nil || s.sends.last.RequestID != "r1" || s.sends.savedLedger == "" {
+		t.Fatalf("the Thread did not load its request: %+v, ledger %q", s.sends.last, s.sends.savedLedger)
 	}
 	for _, part := range []string{"command_submissions", "command_result"} {
 		if !strings.Contains(out.String(), `"thread":"abc12345","part":"`+part+`"`) {

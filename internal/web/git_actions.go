@@ -72,10 +72,10 @@ func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]
 	var rest []work
 	m.mu.Lock()
 	for _, o := range m.sessions {
-		if o.removed || len(o.edits) == 0 || o != s && (o.stage == StageArchived || o.inheritedOnly()) {
+		if o.removed || len(o.files.edits) == 0 || o != s && (o.stage == StageArchived || o.inheritedOnly()) {
 			continue
 		}
-		w := work{o.workdir, slices.Collect(maps.Keys(o.edits))}
+		w := work{o.workdir, slices.Collect(maps.Keys(o.files.edits))}
 		if o == s {
 			own = w
 		} else {

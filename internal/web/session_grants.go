@@ -60,7 +60,7 @@ func (m *Manager) ClearSessionGrants(id string) (SessionSummary, error) {
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	before := m.summaryLocked(s)
-	s.grantsClearedAt = m.now()
+	s.asks.grantsClearedAt = m.now()
 	m.changedLocked(s, before)
 	return m.summaryLocked(s), nil
 }
@@ -89,16 +89,16 @@ func (s *webSession) letsQueueGoOn() bool {
 // turn. It is nil unless the turn completed with that denial as the main
 // agent's last request and no reply after it.
 func (s *webSession) endingDenial() *interaction {
-	if len(s.turnTimings) == 0 {
+	if len(s.turn.timings) == 0 {
 		return nil
 	}
-	turn := s.turnTimings[len(s.turnTimings)-1]
+	turn := s.turn.timings[len(s.turn.timings)-1]
 	if turn.State != StateCompleted {
 		return nil
 	}
 	var last *interaction
-	for i := len(s.interactions) - 1; i >= 0; i-- {
-		if ix := s.interactions[i]; ix.AgentID == "" && ix.Kind != agentapi.InteractionPlanReview {
+	for i := len(s.asks.all) - 1; i >= 0; i-- {
+		if ix := s.asks.all[i]; ix.AgentID == "" && ix.Kind != agentapi.InteractionPlanReview {
 			last = ix
 			break
 		}
@@ -106,8 +106,8 @@ func (s *webSession) endingDenial() *interaction {
 	if last == nil || !last.ownerDenied || last.Time.Before(turn.StartedAt) {
 		return nil
 	}
-	for i, n := len(s.items)-1, 0; i >= 0 && n < maxDeniedScan; i, n = i-1, n+1 {
-		it := &s.items[i] // items are large; never copy them to look
+	for i, n := len(s.items.all)-1, 0; i >= 0 && n < maxDeniedScan; i, n = i-1, n+1 {
+		it := &s.items.all[i] // items are large; never copy them to look
 		if it.Time.Before(last.Time) {
 			break
 		}

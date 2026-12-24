@@ -34,6 +34,19 @@ const (
 // purposeSuggestReplies names the suggestion calls in the Utility log.
 const purposeSuggestReplies = "suggest-replies"
 
+// threadAssist is what uam says of a Thread's last completed turn.
+type threadAssist struct {
+	// outcome is the turn's outcome line.
+	outcome string
+	// outcomeVerb is the phrase outcome starts with, nil unless this run
+	// wrote the line: native turn changes that land later recount its files.
+	outcomeVerb *string
+	// suggestions are the replies suggested for the transcript's last item;
+	// suggesting is the call in flight for them.
+	suggestions *store.WebSuggestions
+	suggesting  *suggestionRun
+}
+
 // assistRoutes adds the assist endpoints.
 func (s *Server) assistRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/{id}/suggestions", s.handleSuggestions)
@@ -74,22 +87,11 @@ func assistInput(text string) string {
 	return string(runes[:half]) + "\n…\n" + string(runes[len(runes)-half:])
 }
 
-// lastMain returns the index of the last main-agent item of kind, at or
-// before end, or -1.
-func (s *webSession) lastMain(kind agentapi.ItemKind, end int) int {
-	for i := min(end, len(s.items)-1); i >= 0; i-- {
-		if it := s.items[i]; it.AgentID == "" && it.Kind == kind {
-			return i
-		}
-	}
-	return -1
-}
-
 // lastMainItem returns the index of the main agent's last item other than a
 // thought or completion receipt, or -1. Both can follow the final answer.
-func (s *webSession) lastMainItem() int { return lastMainItemOf(s.items) }
+func (items *threadItems) lastMainItem() int { return lastMainItemOf(items.all) }
 
-// lastMainItemOf is lastMainItem of items.
+// lastMainItemOf is items.lastMainItem for a list of items.
 func lastMainItemOf(items []agentapi.Item) int {
 	for i := len(items) - 1; i >= 0; i-- {
 		if items[i].AgentID == "" && items[i].Kind != agentapi.ItemReasoning && items[i].Completion == nil {
@@ -163,24 +165,24 @@ func invitesReply(text string) bool {
 // queued, and its transcript ends with an assistant message. Otherwise "".
 // The caller holds mu.
 func (s *webSession) finishedItemLocked() string {
-	if s.stage != StageActive || s.state() != StateCompleted || len(s.queue) > 0 {
+	if s.stage != StageActive || s.state() != StateCompleted || len(s.queue.prompts) > 0 {
 		return ""
 	}
-	last := s.lastMainItem()
-	if last < 0 || s.items[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items[last].Text) == "" {
+	last := s.items.lastMainItem()
+	if last < 0 || s.items.all[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items.all[last].Text) == "" {
 		return ""
 	}
-	return s.items[last].ID
+	return s.items.all[last].ID
 }
 
 // suggestionPrompt quotes the last user message and final assistant reply,
 // each bounded by assistInput.
 func (s *webSession) suggestionPrompt(last int) string {
 	user := ""
-	if i := s.lastMain(agentapi.ItemUser, last); i >= 0 {
-		user = s.items[i].Text
+	if i := s.items.lastMain(agentapi.ItemUser, last); i >= 0 {
+		user = s.items.all[i].Text
 	}
-	return "<user_message>\n" + assistInput(user) + "\n</user_message>\n<agent_reply>\n" + assistInput(s.items[last].Text) + "\n</agent_reply>"
+	return "<user_message>\n" + assistInput(user) + "\n</user_message>\n<agent_reply>\n" + assistInput(s.items.all[last].Text) + "\n</agent_reply>"
 }
 
 var errInvalidSuggestion = errors.New("invalid suggested reply answer")
@@ -287,16 +289,16 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	case key == "" || m.closed:
 		m.mu.Unlock()
 		return none, nil
-	case !invitesReply(s.items[s.lastMainItem()].Text):
+	case !invitesReply(s.items.all[s.items.lastMainItem()].Text):
 		// Answered at once: none, for the browser to keep for this item.
 		m.mu.Unlock()
 		return Suggestions{ItemID: key, Replies: []string{}}, nil
-	case s.suggestions != nil && s.suggestions.ItemID == key:
-		out := Suggestions{ItemID: key, Replies: append([]string{}, s.suggestions.Replies...)}
+	case s.assist.suggestions != nil && s.assist.suggestions.ItemID == key:
+		out := Suggestions{ItemID: key, Replies: append([]string{}, s.assist.suggestions.Replies...)}
 		m.mu.Unlock()
 		return out, nil
-	case s.suggesting != nil && s.suggesting.itemID == key:
-		run := s.suggesting
+	case s.assist.suggesting != nil && s.assist.suggesting.itemID == key:
+		run := s.assist.suggesting
 		m.mu.Unlock()
 		select {
 		case <-run.done:
@@ -305,8 +307,8 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.suggestions != nil && s.suggestions.ItemID == key {
-			return Suggestions{ItemID: key, Replies: append([]string{}, s.suggestions.Replies...)}, nil
+		if s.assist.suggestions != nil && s.assist.suggestions.ItemID == key {
+			return Suggestions{ItemID: key, Replies: append([]string{}, s.assist.suggestions.Replies...)}, nil
 		}
 		return none, nil
 	}
@@ -319,8 +321,8 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	m.titles.Add(1)
 	defer m.titles.Done()
 	run := &suggestionRun{itemID: key, done: make(chan struct{})}
-	s.suggesting = run
-	prompt := s.suggestionPrompt(s.lastMainItem())
+	s.assist.suggesting = run
+	prompt := s.suggestionPrompt(s.items.lastMainItem())
 	call := UtilityCall{Purpose: purposeSuggestReplies, Provider: model.Provider, Model: model.Model, TaskID: s.id, ProjectID: s.projectID}
 	m.mu.Unlock()
 
@@ -345,8 +347,8 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.suggesting == run {
-		s.suggesting = nil
+	if s.assist.suggesting == run {
+		s.assist.suggesting = nil
 	}
 	close(run.done)
 	// Past today's Utility limit none are shown, and none are kept: a look
@@ -354,7 +356,7 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	if m.closed || s.removed || paused {
 		return none, nil
 	}
-	s.suggestions = &store.WebSuggestions{ItemID: key, Replies: replies}
+	s.assist.suggestions = &store.WebSuggestions{ItemID: key, Replies: replies}
 	m.persistLocked(s)
 	return Suggestions{ItemID: key, Replies: append([]string{}, replies...)}, nil
 }
@@ -410,8 +412,8 @@ func (f turnFacts) outcome(workdir string) turnOutcome {
 // change chip shows them, so files changed through shell commands count.
 func (s *webSession) outcomeOf(facts turnFacts) turnOutcome {
 	ev := facts.outcome(s.workdir)
-	for i := len(s.turnTimings) - 1; i >= 0; i-- {
-		if t := s.turnTimings[i]; t.UserItemID != "" {
+	for i := len(s.turn.timings) - 1; i >= 0; i-- {
+		if t := s.turn.timings[i]; t.UserItemID != "" {
 			if t.Changes != nil && t.Changes.Status == "available" {
 				ev.files = max(ev.files, int(t.Changes.Files))
 			}
@@ -453,18 +455,18 @@ func outcomeLine(verb string, ev turnOutcome) string {
 // summary supplies a phrase before it; a turn with no edits, commands or
 // changed files reads "Answered". No model is asked. The caller holds mu.
 func (m *Manager) outcomeTurnLocked(s *webSession, state agentapi.TurnState, completion *agentapi.TaskCompletion) {
-	s.outcome, s.outcomeVerb = "", nil
+	s.assist.outcome, s.assist.outcomeVerb = "", nil
 	if state != agentapi.TurnCompleted {
 		return
 	}
 	facts, ok := s.turnFacts()
 	ev := s.outcomeOf(facts)
-	set := func(verb string) { s.outcome, s.outcomeVerb = outcomeLine(verb, ev), &verb }
+	set := func(verb string) { s.assist.outcome, s.assist.outcomeVerb = outcomeLine(verb, ev), &verb }
 	if ok {
 		set("")
 	}
-	if c := checkCompletion(completion); c != nil && c.Decision == agentapi.CompletionAccepted && c.UserItemID != "" && len(s.turnTimings) > 0 {
-		ended := s.turnTimings[len(s.turnTimings)-1]
+	if c := checkCompletion(completion); c != nil && c.Decision == agentapi.CompletionAccepted && c.UserItemID != "" && len(s.turn.timings) > 0 {
+		ended := s.turn.timings[len(s.turn.timings)-1]
 		if ended.State == string(agentapi.TurnCompleted) && ended.UserItemID == c.UserItemID && !ended.EndedAt.IsZero() {
 			if summary := cleanGeneratedTitle(c.Summary); summary != "" {
 				set(summary)
@@ -472,8 +474,8 @@ func (m *Manager) outcomeTurnLocked(s *webSession, state agentapi.TurnState, com
 			}
 		}
 	}
-	last := s.lastMainItem()
-	if !ok || last < 0 || s.items[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items[last].Text) == "" {
+	last := s.items.lastMainItem()
+	if !ok || last < 0 || s.items.all[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items.all[last].Text) == "" {
 		return
 	}
 	if len(facts.edits) == 0 && facts.commands == 0 && ev.files == 0 {
@@ -485,18 +487,18 @@ func (m *Manager) outcomeTurnLocked(s *webSession, state agentapi.TurnState, com
 // latest owner turn's native changes landed. "Answered" gives way to the
 // count once the turn changed files. The caller holds mu.
 func (m *Manager) outcomeNativeLocked(s *webSession) {
-	if s.outcomeVerb == nil {
+	if s.assist.outcomeVerb == nil {
 		return
 	}
 	facts, _ := s.turnFacts()
 	ev := s.outcomeOf(facts)
-	verb := *s.outcomeVerb
+	verb := *s.assist.outcomeVerb
 	if verb == "Answered" && ev.files > 0 {
 		verb = ""
 	}
-	if line := outcomeLine(verb, ev); line != s.outcome {
+	if line := outcomeLine(verb, ev); line != s.assist.outcome {
 		before := m.summaryLocked(s)
-		s.outcome = line
+		s.assist.outcome = line
 		m.changedLocked(s, before)
 	}
 }
@@ -533,21 +535,21 @@ func (m *Manager) Rerun(ctx context.Context, id string, req RerunRequest) (Sessi
 		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	create := CreateRequest{ProjectID: s.projectID, Provider: s.provider, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skillChoice, Mode: string(s.mode), RequestID: req.RequestID, rerunOf: s.id}
+	create := CreateRequest{ProjectID: s.projectID, Provider: s.provider, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skills.choice, Mode: string(s.mode), RequestID: req.RequestID, rerunOf: s.id}
 	if req.Model != "" && req.Model != s.model {
 		create.Model, create.Effort, create.ContextSize = req.Model, "", "default"
 	}
-	if s.place != nil && s.place.Worktree != "" {
+	if s.folder.place != nil && s.folder.place.Worktree != "" {
 		// It runs in the same worktree, on the same branch.
-		place := *s.place
+		place := *s.folder.place
 		create.samePlace, create.sameWorkdir = &place, s.workdir
 	} else if p := m.projects[s.projectID]; p != nil && p.Scratch {
 		create.sameWorkdir = s.workdir // the same No Project folder
 	}
 	text := ""
-	for i := len(s.items) - 1; i >= 0 && text == ""; i-- {
-		if ownerMessage(s.items[i]) {
-			text = s.items[i].Text
+	for i := len(s.items.all) - 1; i >= 0 && text == ""; i-- {
+		if ownerMessage(s.items.all[i]) {
+			text = s.items.all[i].Text
 		}
 	}
 	var read *archiveRead

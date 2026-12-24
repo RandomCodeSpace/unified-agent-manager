@@ -151,7 +151,7 @@ func TestReopenAfterTheSweepRemovedTheBranch(t *testing.T) {
 		t.Fatalf("submit = %+v, %v", sub, err)
 	}
 	ts.m.mu.Lock()
-	removed := ts.m.sessions[sum.ID].place.BranchRemoved
+	removed := ts.m.sessions[sum.ID].folder.place.BranchRemoved
 	ts.m.mu.Unlock()
 	if worktreeGone(sum.Worktree.Path) || !branchExists(t, repo, sum.Worktree.Branch) || removed {
 		t.Fatalf("worktree gone %v, branch %v, still marked removed %v", worktreeGone(sum.Worktree.Path), branchExists(t, repo, sum.Worktree.Branch), removed)

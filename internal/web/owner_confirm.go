@@ -60,7 +60,7 @@ func (m *Manager) askIf(ctx context.Context, taskID, prefix string, ix agentapi.
 	reply := make(chan agentapi.Answer, 1)
 	before := m.summaryLocked(s)
 	m.upsertInteractionLocked(s, ix)
-	s.ixIdx[id].reply = reply
+	s.asks.index[id].reply = reply
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	select {
@@ -71,7 +71,7 @@ func (m *Manager) askIf(ctx context.Context, taskID, prefix string, ix agentapi.
 		return answer, nil
 	case <-ctx.Done():
 		m.mu.Lock()
-		if ix := s.ixIdx[id]; ix != nil && ix.State == agentapi.InteractionPending {
+		if ix := s.asks.index[id]; ix != nil && ix.State == agentapi.InteractionPending {
 			before := m.summaryLocked(s)
 			m.expireLocked(s, ix, "the tool call ended")
 			m.changedLocked(s, before)
@@ -98,7 +98,7 @@ func (m *Manager) answerOwnLocked(s *webSession, ix *interaction, answer agentap
 
 // expireOwnLocked withdraws the questions uam itself asked on s.
 func (m *Manager) expireOwnLocked(s *webSession, reason string) {
-	for _, ix := range s.interactions {
+	for _, ix := range s.asks.all {
 		if ix.reply != nil && ix.State == agentapi.InteractionPending {
 			m.expireLocked(s, ix, reason)
 		}

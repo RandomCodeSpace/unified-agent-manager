@@ -375,14 +375,14 @@ func TestReferencesCacheEvictsLeastRecentlyUsed(t *testing.T) {
 	s, _ := m.lookup(sum.ID)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(s.references) != referenceCacheSize {
-		t.Fatalf("cache holds %d, want %d", len(s.references), referenceCacheSize)
+	if len(s.items.references) != referenceCacheSize {
+		t.Fatalf("cache holds %d, want %d", len(s.items.references), referenceCacheSize)
 	}
-	if _, ok := s.references["a-1"]; ok {
+	if _, ok := s.items.references["a-1"]; ok {
 		t.Fatal("the least recently used reply was kept")
 	}
 	for _, kept := range []string{"a-0", "a-2", fmt.Sprintf("a-%d", referenceCacheSize)} {
-		if _, ok := s.references[kept]; !ok {
+		if _, ok := s.items.references[kept]; !ok {
 			t.Fatalf("%s was evicted", kept)
 		}
 	}

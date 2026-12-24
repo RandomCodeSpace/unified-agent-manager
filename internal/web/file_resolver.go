@@ -176,20 +176,20 @@ type nameSearch struct {
 }
 
 func (s *webSession) nameSearchLocked() nameSearch {
-	in := nameSearch{workdir: s.workdir, roots: []string{s.workdir, s.realWorkdir}, recorded: slices.Collect(maps.Keys(s.edits))}
-	for _, at := range s.edits {
+	in := nameSearch{workdir: s.workdir, roots: []string{s.workdir, s.realWorkdir}, recorded: slices.Collect(maps.Keys(s.files.edits))}
+	for _, at := range s.files.edits {
 		if at.After(in.changed) {
 			in.changed = at
 		}
 	}
 	// A shell command's files are known from Copilot's own record alone, and
 	// before that is read from the folder.
-	for _, at := range []time.Time{s.nativePathsAt, s.filesAt} {
+	for _, at := range []time.Time{s.files.nativePathsAt, s.files.changedAt} {
 		if at.After(in.changed) {
 			in.changed = at
 		}
 	}
-	in.recorded = append(in.recorded, s.nativePaths...)
+	in.recorded = append(in.recorded, s.files.nativePaths...)
 	return in
 }
 

@@ -138,7 +138,7 @@ func TestResendValidatesThePromptBeforeTheRewind(t *testing.T) {
 		{"file outside the project", func(_ *Manager, _ string, r *ResendRequest) { r.Prompt.Files = []string{"../outside.txt"} }, http.StatusBadRequest},
 		{"budget reached", func(m *Manager, id string, _ *ResendRequest) {
 			m.mu.Lock()
-			m.sessions[id].budget.Reached = true
+			m.sessions[id].budget.limit.Reached = true
 			m.mu.Unlock()
 		}, http.StatusConflict},
 		{"signed out", func(m *Manager, _ string, _ *ResendRequest) {

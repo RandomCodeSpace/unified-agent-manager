@@ -218,7 +218,7 @@ func (m *Manager) uamTargetLocked(caller *webSession, agentID string, id string)
 	}
 	target := m.sessions[id]
 	// A Thread the caller started stays readable wherever it runs: its end notes point here.
-	ownChild := target != nil && target.spawnedBy == caller.id && caller.ownerAgent(agentID)
+	ownChild := target != nil && target.origin.spawnedBy == caller.id && caller.ownerAgent(agentID)
 	if target == nil || target.removed || !ownChild && !uamProjectAllowed(caller, target.projectID) {
 		return nil, errors.New("thread is unavailable in your project; reading another project requires Allow all in an owner-started thread")
 	}
@@ -256,11 +256,11 @@ func (m *Manager) uamSnapshot(ctx context.Context, id, agentID string, in uamReq
 		}
 		out := map[string]any{"id": id, "project": v.ProjectID, "workdir": v.Workdir, "mode": v.Mode, "mode_unknown": v.ModeUnknown, "model": v.Model, "context": v.Context, "usage": v.Usage, "budget": v.Budget, "queued": v.Queued, "pending": v.Pending, "siblings": siblings, "siblings_working": working}
 		out["owner_agent"] = caller.ownerAgent(agentID)
-		if caller.spawnedBy != "" {
-			out["spawned_by"] = caller.spawnedBy
+		if caller.origin.spawnedBy != "" {
+			out["spawned_by"] = caller.origin.spawnedBy
 		}
-		if caller.routineID != "" {
-			out["routine_id"] = caller.routineID
+		if caller.origin.routineID != "" {
+			out["routine_id"] = caller.origin.routineID
 		}
 		if v.Branch != "" {
 			out["branch"] = v.Branch
@@ -389,7 +389,7 @@ func (m *Manager) uamTouchedLocked(caller *webSession, raw json.RawMessage) (str
 	across := caller.allowAllOwnerThread()
 	edits := m.siblingEditsLocked(caller, path)
 	var ownEdit time.Time
-	for p, at := range caller.edits {
+	for p, at := range caller.files.edits {
 		if editPath(caller.workdir, p) == path && at.After(ownEdit) {
 			ownEdit = at
 		}
@@ -417,16 +417,16 @@ func (m *Manager) uamTouchedLocked(caller *webSession, raw json.RawMessage) (str
 	// Then the Threads whose session tracking, as last read, lists the path.
 	for _, s := range m.sessions {
 		if !s.removed && !listed[s] && (s == caller || across || caller.projectID != "" && s.projectID == caller.projectID) &&
-			slices.ContainsFunc(s.nativePaths, func(p string) bool {
+			slices.ContainsFunc(s.files.nativePaths, func(p string) bool {
 				other := editPath(s.workdir, p)
 				return other == path || sameRepositoryFile(caller, path, s, other)
 			}) {
-			rows = append(rows, uamRow{key(1, s.nativePathsAt, s.id), touchedRow{uamTaskRow: m.uamTaskRowLocked(s), Basis: "session tracking", ListedAt: s.nativePathsAt}})
+			rows = append(rows, uamRow{key(1, s.files.nativePathsAt, s.id), touchedRow{uamTaskRow: m.uamTaskRowLocked(s), Basis: "session tracking", ListedAt: s.files.nativePathsAt}})
 		}
 	}
 	partial := false
 	for _, s := range m.sessions {
-		if !s.removed && (across || s.projectID == caller.projectID) && !s.editsKnown {
+		if !s.removed && (across || s.projectID == caller.projectID) && !s.files.editsKnown {
 			partial = true
 		}
 	}
@@ -577,15 +577,15 @@ func (m *Manager) uamHistory(ctx context.Context, id, agentID string, raw json.R
 	// Starts reading a record not yet in memory, as opening the Thread does.
 	m.viewHistoryLocked(target)
 	var rows []uamRow
-	for i, it := range target.agentItems("") {
+	for i, it := range target.items.ofAgent("") {
 		if it.Kind == agentapi.ItemUser || it.Kind == agentapi.ItemAssistant {
 			// shortcut: position keys shift when older history is prepended mid-paging; restart without a cursor then.
 			rows = append(rows, uamRow{fmt.Sprintf("%08d", i), map[string]any{"kind": it.Kind, "text": clampText(it.Text, uamHistoryEntryBytes), "time": it.Time}})
 		}
 	}
-	note := map[string]any{"loading": target.history == HistoryLoading, "earlier_missing": target.truncated}
-	if target.history == HistoryUnavailable {
-		note["unavailable"] = target.historyReason
+	note := map[string]any{"loading": target.history.state == HistoryLoading, "earlier_missing": target.items.truncated}
+	if target.history.state == HistoryUnavailable {
+		note["unavailable"] = target.history.reason
 	}
 	return uamPage(rows, args.Cursor, note)
 }

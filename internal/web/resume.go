@@ -15,6 +15,27 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
+// threadResume is the work of a Thread that a stop of uam cut, until it goes
+// on after the start.
+type threadResume struct {
+	// interruptedAt is when uam's own stop interrupted the turn, while the
+	// state it set stands; zero otherwise. It survives a restart.
+	interruptedAt time.Time
+	// state is the state of the turn that is to go on, saved until its
+	// continuation is sent (markResumeLocked).
+	state string
+	// interrupted is this Thread's interrupted turn, from the start until its
+	// continuation is sent or dropped.
+	interrupted *interruptedTurn
+	// work is the running background work, kept while unchanged
+	// (runningWork), and stoppedWork what uam's stop ended of it, saved
+	// until the agent has the prompt that names it.
+	work, stoppedWork *store.WebWork
+	// note goes to the agent with the message uam sends again after a restart
+	// (interruptedTurn.note); not persisted.
+	note string
+}
+
 // An interruptedTurn belongs to a single startup. A fresh continuation goes
 // through the usual provider, permissions and submission checks. The previous
 // prompt, tool calls and queued messages are never replayed.
@@ -35,10 +56,10 @@ type interruptedTurn struct {
 // reports whether it was paused. It opens before the send, so a turn that
 // fails at once pauses it again. The caller holds mu and publishes the change.
 func (r interruptedTurn) openQueueLocked() bool {
-	if !r.queueOpen || !r.s.queuePaused {
+	if !r.queueOpen || !r.s.queue.paused {
 		return false
 	}
-	r.s.queuePaused, r.s.queueChanged = false, true
+	r.s.queue.paused, r.s.queue.changed = false, true
 	return true
 }
 
@@ -64,7 +85,7 @@ func (r interruptedTurn) prompt() string {
 // sentLeads reports whether r's message came back and is the first in the
 // queue, but for r itself when it waits to start there. The caller holds mu.
 func (r interruptedTurn) sentLeads() bool {
-	queue := r.s.queue
+	queue := r.s.queue.prompts
 	if len(queue) != 0 && queue[0].resume != nil {
 		queue = queue[1:]
 	}
@@ -162,13 +183,13 @@ const (
 func (s *webSession) runningWork() *store.WebWork {
 	var next store.WebWork
 	if s.conv != nil {
-		for _, sa := range s.subagents {
-			if sa.Status == agentapi.SubagentRunning && !s.stoppedSubagents[sa.ID] {
-				next.Agents = append(next.Agents, store.WebWorkItem{Name: clipRunes(cmp.Or(s.subagentLabels[sa.ID], subagentLabel(sa.Description), sa.Name, "subagent"), maxWorkName), Own: clipRunes(sa.Name, maxWorkName)})
+		for _, sa := range s.subagents.all {
+			if sa.Status == agentapi.SubagentRunning && !s.subagents.stopped[sa.ID] {
+				next.Agents = append(next.Agents, store.WebWorkItem{Name: clipRunes(cmp.Or(s.subagents.labels[sa.ID], subagentLabel(sa.Description), sa.Name, "subagent"), maxWorkName), Own: clipRunes(sa.Name, maxWorkName)})
 			}
 		}
-		if s.backgroundTasks != nil {
-			for _, t := range s.backgroundTasks.Tasks {
+		if s.subagents.backgroundTasks != nil {
+			for _, t := range s.subagents.backgroundTasks.Tasks {
 				// A shell its agent waits on is that agent's work.
 				if t.Running() && !t.Sync {
 					next.Commands = append(next.Commands, store.WebWorkItem{Name: clipRunes(cmp.Or(t.Description, t.Command), maxWorkName), Own: clipRunes(t.Command, maxWorkName)})
@@ -178,11 +199,11 @@ func (s *webSession) runningWork() *store.WebWork {
 	}
 	switch {
 	case len(next.Agents)+len(next.Commands) == 0:
-		s.work = nil
-	case s.work == nil || !slices.Equal(s.work.Agents, next.Agents) || !slices.Equal(s.work.Commands, next.Commands):
-		s.work = &next
+		s.resume.work = nil
+	case s.resume.work == nil || !slices.Equal(s.resume.work.Agents, next.Agents) || !slices.Equal(s.resume.work.Commands, next.Commands):
+		s.resume.work = &next
 	}
-	return s.work
+	return s.resume.work
 }
 
 // savedWork is work as saved with a Thread last changed at updated.
@@ -209,7 +230,7 @@ func loadedWork(web *store.WebState) *store.WebWork {
 // as it is when it names work.
 func (s *webSession) interruptedWhy(cut bool, work *store.WebWork) string {
 	// A routine's run ends by interruptedDetail (failInterruptedLocked).
-	if work == nil || s.routineID != "" {
+	if work == nil || s.origin.routineID != "" {
 		return interruptedDetail
 	}
 	if cut {
@@ -256,7 +277,9 @@ const resumeAllowAll = "allow_all"
 
 // resumes reports whether an interrupted turn of s is continued. The caller
 // holds mu.
-func (s Settings) resumes(t *webSession) bool { return s.ResumesIn(string(t.mode), t.modeUnknown) }
+func (s Settings) resumes(t *webSession) bool {
+	return s.ResumesIn(string(t.mode), t.modeChange.unknown)
+}
 
 // ResumesIn reports whether an interrupted turn of a Thread in mode, which
 // may not be the runtime's when unknown, is continued.
@@ -278,9 +301,9 @@ func (m *Manager) notResumedLocked(s *webSession, prior string) string {
 		return "the settings do not continue it"
 	case !turnRunning(prior) && prior != resumeBackground:
 		return "no turn ran"
-	case s.budget.WrapUp:
+	case s.budget.limit.WrapUp:
 		return "its budget is reached"
-	case prior == StateAwaitingAnswer && s.reasked:
+	case prior == StateAwaitingAnswer && s.asks.reasked:
 		return "its question was asked again once already"
 	}
 	return ""
@@ -302,15 +325,15 @@ func (m *Manager) resumeHeldLocked(r *interruptedTurn) string {
 		return "the thread is deleted"
 	case s.stage != StageActive:
 		return "the thread is put away"
-	case s.state() != StateInterrupted || s.turnSeq != r.seq:
+	case s.state() != StateInterrupted || s.turn.seq != r.seq:
 		return "the thread went on without it"
 	case s.convID == "":
 		return "the thread has no conversation"
-	case s.routineID != "":
+	case s.origin.routineID != "":
 		return "a routine started the thread"
-	case s.ownerStop != 0:
+	case s.stop.ownerSeq != 0:
 		return "the owner stopped the thread"
-	case s.budget.Reached || s.wrap != nil:
+	case s.budget.limit.Reached || s.budget.wrap != nil:
 		return "its budget is reached"
 	}
 	return feature.Reason(m.uamSendGuardLocked(s))
@@ -339,10 +362,10 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	if err := s.rewindHoldLocked(); err != nil {
 		return err
 	}
-	if s.last != nil && s.last.Status == SubmissionUncertain || s.unconfirmed != nil || s.uncheckedLocked() {
+	if s.sends.last != nil && s.sends.last.Status == SubmissionUncertain || s.sends.unconfirmed != nil || s.uncheckedLocked() {
 		return errUncertainSend
 	}
-	if s.budget.Reached {
+	if s.budget.limit.Reached {
 		return errBudgetHold
 	}
 	return nil

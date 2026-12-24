@@ -5,11 +5,56 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
+
+// threadAsks is what a Thread asks its owner, and what the owner allowed.
+type threadAsks struct {
+	all   []*interaction
+	index map[string]*interaction // by ID
+	// shown is the summary's Ask, kept while unchanged (asks.summary), and
+	// shownCommand the command of the permission it stands for; its notice
+	// names the first words.
+	shown        *Ask
+	shownCommand string
+	// calls are the tool calls preToolUse made ask; their requests wait for
+	// the owner until answered; not persisted.
+	calls []string
+	// Owner decisions are local to this turn, never persisted or inherited.
+	approval *ownerApproval
+	declined map[string]bool
+	// secretRun stops the uam_run_with_secret call that waits for the owner or
+	// runs its command; nil when there is none.
+	secretRun context.CancelCauseFunc
+	// grantsClearedAt is when the owner last cleared the session grants
+	// (ClearSessionGrants); not persisted.
+	grantsClearedAt time.Time
+	// reasked is set once a startup asked the agent to ask its unanswered
+	// question again, until another prompt or the owner's answer: a later
+	// startup leaves that question waiting (resume.go). It survives a
+	// restart.
+	reasked bool
+}
+
+// pendingKinds counts the permissions and the questions that wait for the
+// owner.
+func (asks *threadAsks) pendingKinds() (permissions, questions int) {
+	for _, ix := range asks.all {
+		if ix.State != agentapi.InteractionPending || ix.claimed() {
+			continue
+		}
+		if ix.Kind == agentapi.InteractionPermission {
+			permissions++
+		} else {
+			questions++
+		}
+	}
+	return permissions, questions
+}
 
 // Answer forwards the user's answer to a pending interaction. The first
 // answer wins. The service answers on the user's behalf only for permission
@@ -22,7 +67,7 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		m.mu.Unlock()
 		return agentapi.Interaction{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	ix := s.ixIdx[interactionID]
+	ix := s.asks.index[interactionID]
 	if ix == nil {
 		m.mu.Unlock()
 		return agentapi.Interaction{}, newError(http.StatusNotFound, "interaction not found")
@@ -53,9 +98,9 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 	// comes meanwhile stands.
 	state, _ := resolution(ix.Interaction, answer)
 	lifts := state == agentapi.InteractionAnswered && !s.stopping()
-	if state == agentapi.InteractionAnswered && s.reasked {
+	if state == agentapi.InteractionAnswered && s.asks.reasked {
 		// The owner answered: a later question may be asked again once.
-		s.reasked = false
+		s.asks.reasked = false
 		m.dirty[s.id] = struct{}{}
 	}
 	if ix.reply != nil {
@@ -154,7 +199,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 			by = ix.gate
 		}
 		defer func() { m.logAnsweredLocked(s, ix, by) }()
-		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool { return id != "" && id == ix.ToolCallID })
+		s.asks.calls = slices.DeleteFunc(s.asks.calls, func(id string) bool { return id != "" && id == ix.ToolCallID })
 		if ix.State == agentapi.InteractionPending {
 			ix.State, ix.Resolution = resolution(ix.Interaction, answer)
 			ix.DecidedAt = m.now()

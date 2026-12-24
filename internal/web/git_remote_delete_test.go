@@ -169,17 +169,17 @@ func TestAgentKeepsBranchesOnTheRemote(t *testing.T) {
 		"the default is not known":                                  {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "update-ref", "--no-deref", "HEAD", "main") }, want: "does not say which branch is its default"},
 		"it pushes to somewhere else":                               {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "remote", "set-url", "--push", "origin", h.bare) }, want: "pushes to another"},
 		"a thread in this repository": {setup: func(t *testing.T, h *shipHost) {
-			other(t, h, h.repo, func(s *webSession) { s.branch = h.branch })
+			other(t, h, h.repo, func(s *webSession) { s.folder.branch = h.branch })
 		}, want: "“Other work” works on it"},
 		"a thread in another clone": {setup: func(t *testing.T, h *shipHost) {
 			url := gitOutput(t, h.repo, "remote", "get-url", "origin")
-			other(t, h, clone(t, h, url), func(s *webSession) { s.place = &store.WebPlace{Branch: h.branch} })
+			other(t, h, clone(t, h, url), func(s *webSession) { s.folder.place = &store.WebPlace{Branch: h.branch} })
 		}, want: "“Other work” works on it"},
 		"a thread in another repository": {setup: func(t *testing.T, h *shipHost) {
-			other(t, h, clone(t, h, "git@github.com:o/another.git"), func(s *webSession) { s.branch = h.branch })
+			other(t, h, clone(t, h, "git@github.com:o/another.git"), func(s *webSession) { s.folder.branch = h.branch })
 		}},
 		"a thread that is settled": {setup: func(t *testing.T, h *shipHost) {
-			other(t, h, h.repo, func(s *webSession) { s.branch, s.stage = h.branch, StageSettled })
+			other(t, h, h.repo, func(s *webSession) { s.folder.branch, s.stage = h.branch, StageSettled })
 		}},
 		"in the default branch, and the host is silent": {setup: func(t *testing.T, h *shipHost) {
 			h.old("old")
@@ -223,12 +223,12 @@ func TestRemoteDeletionIsOnlyForTheOwnersMainAgent(t *testing.T) {
 	command := "git push origin --delete old"
 	for _, who := range []string{"subagent", "child", "routine", "investigation", "safe", "assisted", "unknown"} {
 		setSession(h.m, h.id, func(s *webSession) {
-			s.spawnedBy, s.routineID, s.mode, s.modeUnknown, s.autoInvestigation = "", "", store.ModeYolo, who == "unknown", who == "investigation"
+			s.origin.spawnedBy, s.origin.routineID, s.mode, s.modeChange.unknown, s.origin.autoInvestigation = "", "", store.ModeYolo, who == "unknown", who == "investigation"
 			switch who {
 			case "child":
-				s.spawnedBy = "parent"
+				s.origin.spawnedBy = "parent"
 			case "routine":
-				s.routineID = "routine"
+				s.origin.routineID = "routine"
 			case "safe", "assisted":
 				s.mode = store.Mode(who)
 			}
@@ -241,7 +241,7 @@ func TestRemoteDeletionIsOnlyForTheOwnersMainAgent(t *testing.T) {
 			t.Errorf("%s: %q", who, d)
 		}
 	}
-	setSession(h.m, h.id, func(s *webSession) { s.modeUnknown = false })
+	setSession(h.m, h.id, func(s *webSession) { s.modeChange.unknown = false })
 	h.yolo()
 	for _, refused := range []string{"git push --mirror origin", "git push --prune origin", "git push --prune origin --delete old"} {
 		if d := f.deny(t, refused, ""); !strings.Contains(d, "--mirror and --prune") {

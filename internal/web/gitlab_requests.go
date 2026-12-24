@@ -126,7 +126,7 @@ func (m *Manager) planShip(id string, v *shipState) {
 	}
 	// Each step of the Ship starts the times anew.
 	what := fmt.Sprint(ship.StartedAt.UnixNano(), ship.Number, ship.Head, ship.State, ship.Updates)
-	w, now := &s.shipWatch, m.now()
+	w, now := &s.ship.watch, m.now()
 	first := w.since.IsZero() && !ship.StateAt.IsZero()
 	if w.stopped { // and somebody asked for this read: another week
 		*w = gitLabWatch{}
@@ -154,8 +154,8 @@ const shipQuiet = "nothing changed for 7 days, so UAM does not ask GitLab any mo
 
 // stayQuiet has a Ship that was not read any more before a restart stay so.
 func (s *webSession) stayQuiet() {
-	if s.shipping() && s.ship.Reason == shipQuiet {
-		s.shipWatch = gitLabWatch{since: s.ship.StateAt, stopped: true}
+	if s.shipping() && s.ship.current.Reason == shipQuiet {
+		s.ship.watch = gitLabWatch{since: s.ship.current.StateAt, stopped: true}
 	}
 }
 
@@ -165,9 +165,9 @@ func (m *Manager) nextGitLabRead() (next time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.sessions {
-		at := s.gitLabReviewed.next
+		at := s.loops.gitLabReviewed.next
 		if s.shipping() {
-			at = s.shipWatch.next
+			at = s.ship.watch.next
 		}
 		if !at.IsZero() && at.After(m.now()) && (next.IsZero() || at.Before(next)) {
 			next = at
@@ -183,7 +183,7 @@ func (m *Manager) refreshRequest(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.sessions[id]; s != nil {
-		s.gitLabReviewed, s.shipHoldUntil, s.shipClicked = gitLabReviewed{}, time.Time{}, true
+		s.loops.gitLabReviewed, s.ship.holdUntil, s.ship.readForOwner = gitLabReviewed{}, time.Time{}, true
 		m.askShipLocked(s)
 	}
 }
@@ -223,13 +223,13 @@ func (m *Manager) readGitLabReviewed(ctx context.Context, gate glabGate, id, dir
 		m.mu.Unlock()
 		return nil, nil
 	}
-	if s.gitLabReviewed.branch != branch {
-		s.gitLabReviewed = gitLabReviewed{branch: branch, gitLabWatch: gitLabWatch{next: start}}
+	if s.loops.gitLabReviewed.branch != branch {
+		s.loops.gitLabReviewed = gitLabReviewed{branch: branch, gitLabWatch: gitLabWatch{next: start}}
 	}
-	happened := slices.MaxFunc([]time.Time{opened, s.updatedAt, pushed, s.gitLabReviewed.dated}, time.Time.Compare)
-	quiet, told := now.Sub(happened) >= gitLabWatchDay, s.gitLabReviewed.told
-	s.gitLabReviewed.told = quiet
-	last := s.gitLabReviewed
+	happened := slices.MaxFunc([]time.Time{opened, s.updatedAt, pushed, s.loops.gitLabReviewed.dated}, time.Time.Compare)
+	quiet, told := now.Sub(happened) >= gitLabWatchDay, s.loops.gitLabReviewed.told
+	s.loops.gitLabReviewed.told = quiet
+	last := s.loops.gitLabReviewed
 	m.mu.Unlock()
 	if quiet {
 		if last.iid != 0 && !told {
@@ -252,8 +252,8 @@ func (m *Manager) readGitLabReviewed(ctx context.Context, gate glabGate, id, dir
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.gitLabReviewed == last {
-		s.gitLabReviewed = next
+	if s.loops.gitLabReviewed == last {
+		s.loops.gitLabReviewed = next
 	}
 	return req, err
 }

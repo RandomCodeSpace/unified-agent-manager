@@ -70,7 +70,7 @@ func (m *Manager) disconnectLocked(s *webSession, why string) agentapi.Conversat
 	m.steeredBackLocked(s, true)
 	m.pauseQueueLocked(s)
 	s.setBase(StateClosed, "")
-	if s.wrap != nil {
+	if s.budget.wrap != nil {
 		m.finishWrapLocked(s, "", "the conversation was closed")
 	}
 	m.releaseClosedHistoryLocked(s)
@@ -133,7 +133,7 @@ func (m *Manager) suspendLocked(s *webSession, dropHistory bool, why string) age
 	s.gen++
 	m.endSubagentsLocked(s)
 	m.forgetBackgroundTaskStateLocked(s)
-	if s.wrap != nil {
+	if s.budget.wrap != nil {
 		m.finishWrapLocked(s, "", "the conversation was closed")
 	}
 	if dropHistory && m.infos[s.provider].Capabilities.History {
@@ -157,14 +157,14 @@ func (m *Manager) keepsOpenLocked(s *webSession) bool {
 // waits for anything: a turn, an answer, queued prompts, subagents,
 // background tasks, an active objective or an aside question.
 func (s *webSession) runsOrWaitsLocked() bool {
-	if s.asking || s.settleableLocked() != nil || s.runningSubagents() > 0 {
+	if s.asking || s.settleableLocked() != nil || s.subagents.running() > 0 {
 		return true
 	}
 	// Without an open conversation the snapshot is stale: nothing of it runs.
-	if t := s.backgroundTasks; t != nil && s.conv != nil && !t.Known {
+	if t := s.subagents.backgroundTasks; t != nil && s.conv != nil && !t.Known {
 		return true
 	}
-	return s.conv != nil && s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
+	return s.conv != nil && s.execution.state != nil && s.execution.state.Objective != nil && s.execution.state.Objective.Status == "active"
 }
 
 func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {

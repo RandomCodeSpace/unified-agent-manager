@@ -91,7 +91,7 @@ func TestItemDiffDoesNotReturnAfterTaskBindingChanges(t *testing.T) {
 	}()
 	<-started
 	m.mu.Lock()
-	m.sessions[sum.ID].historyGen++
+	m.sessions[sum.ID].history.gen++
 	m.mu.Unlock()
 	close(release)
 	if err := <-done; statusOf(err) != http.StatusConflict {

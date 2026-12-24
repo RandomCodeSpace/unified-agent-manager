@@ -112,8 +112,8 @@ func (e *evidenceTurn) note(it agentapi.Item) {
 	if it.Kind == agentapi.ItemTool && it.Tool.Status == agentapi.ToolCompleted && it.EndedAt.IsZero() {
 		it.EndedAt = it.Time.Add(500 * time.Millisecond)
 	}
-	e.s.items = append(e.s.items, it)
-	e.s.itemIdx[itemKey(it.AgentID, it.ID)] = len(e.s.items) - 1
+	e.s.items.all = append(e.s.items.all, it)
+	e.s.items.index[itemKey(it.AgentID, it.ID)] = len(e.s.items.all) - 1
 	e.s.noteEdits(it)
 }
 
@@ -244,8 +244,8 @@ func TestClaimFailureOutweighsUnclearResult(t *testing.T) {
 func TestSubagentChecksAreEvidence(t *testing.T) {
 	t.Parallel()
 	e := newEvidenceTurn()
-	start := e.s.turnStart
-	e.s.subIdx = map[string]*agentapi.Subagent{"sa": {ID: "sa", Name: "tester"}}
+	start := e.s.turn.start
+	e.s.subagents.index = map[string]*agentapi.Subagent{"sa": {ID: "sa", Name: "tester"}}
 	run := func(agent, command string, exit int, output string) {
 		input, _ := json.Marshal(map[string]string{"command": command})
 		// Both subagents' calls share an ID: each is its own evidence.
@@ -256,8 +256,8 @@ func TestSubagentChecksAreEvidence(t *testing.T) {
 	run("sb", "go build ./...", 1, "")
 	e.reply("All tests pass.")
 	e.note(agentapi.Item{ID: "sm", Kind: agentapi.ItemAssistant, AgentID: "sa", Text: "Ran them."})
-	if !e.s.turnStart.Equal(start) {
-		t.Fatalf("a subagent prompt moved the turn start to %v", e.s.turnStart)
+	if !e.s.turn.start.Equal(start) {
+		t.Fatalf("a subagent prompt moved the turn start to %v", e.s.turn.start)
 	}
 	f := e.facts(t)
 	type row struct{ id, agent, name, outcome string }
@@ -274,7 +274,7 @@ func TestSubagentChecksAreEvidence(t *testing.T) {
 	if got := claimDetails(f.judgeClaims("/repo")); !slices.Equal(got, []string{"All tests pass. | true | go test ./... · 1 package ok · exit 0"}) {
 		t.Fatalf("claims = %q", got)
 	}
-	e.s.turnTimings = []TurnTiming{{ID: "tt", StartedAt: start, EndedAt: e.at, State: StateCompleted}}
+	e.s.turn.timings = []TurnTiming{{ID: "tt", StartedAt: start, EndedAt: e.at, State: StateCompleted}}
 	if since := e.s.sinceYouLeft(start, e.at.Add(time.Hour)); since == nil || since.Text != "the agent finished" || !slices.Equal(since.IDs, []string{"a"}) {
 		t.Fatalf("since = %+v", since)
 	}
@@ -400,7 +400,7 @@ func TestTurnEvidenceCoversTheWholeTurn(t *testing.T) {
 	conv.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "All tests pass.", Time: at(maxItems + 200)})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	m.mu.Lock()
-	_, held := m.sessions[sum.ID].itemIdx["test"]
+	_, held := m.sessions[sum.ID].items.index["test"]
 	m.mu.Unlock()
 	if held {
 		t.Fatal("the test run is still held; the transcript was not trimmed")
@@ -468,14 +468,14 @@ func TestNoteEditsSkipsEditsThatDidNotComplete(t *testing.T) {
 	at := time.Now()
 	s.noteEdits(toolEdit("e", "edit", "x.go", agentapi.ToolRunning, at))
 	s.noteEdits(toolEdit("e", "edit", "x.go", agentapi.ToolFailed, at))
-	if len(s.edits) != 0 {
-		t.Fatalf("a failed edit was kept: %v", s.edits)
+	if len(s.files.edits) != 0 {
+		t.Fatalf("a failed edit was kept: %v", s.files.edits)
 	}
 	s.noteEdits(toolEdit("d", "edit", "y.go", agentapi.ToolRunning, at))
 	done := toolEdit("d", "edit", "y.go", agentapi.ToolCompleted, at)
 	done.EndedAt = at.Add(time.Second)
-	if !s.noteEdits(done) || !s.edits["y.go"].Equal(done.EndedAt) {
-		t.Fatalf("a completed edit = %v", s.edits)
+	if !s.noteEdits(done) || !s.files.edits["y.go"].Equal(done.EndedAt) {
+		t.Fatalf("a completed edit = %v", s.files.edits)
 	}
 }
 
@@ -531,7 +531,7 @@ func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
 	e.edit("e2", "/repo/README.md", "")
 	e.edit("e3", "docs/x.md", "agent-1")
 	e.reply("done")
-	e.s.turnTimings = []TurnTiming{{ID: "tt", StartedAt: mark, EndedAt: e.at, State: StateCompleted}}
+	e.s.turn.timings = []TurnTiming{{ID: "tt", StartedAt: mark, EndedAt: e.at, State: StateCompleted}}
 	since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour))
 	if since == nil || since.Text != "the agent finished, ran the tests plus 1 other command, and changed 3 files" || !slices.Equal(since.IDs, []string{"e1", "t1", "t2", "e2", "a"}) {
 		t.Fatalf("since = %+v", since)
@@ -543,7 +543,7 @@ func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
 	if got := e.s.sinceYouLeft(mark, mark.Add(1700*time.Millisecond)); got == nil || got.Text != "changed 1 file" {
 		t.Fatalf("until = %+v", got)
 	}
-	e.s.interactions = []*interaction{{Interaction: agentapi.Interaction{ID: "q", Kind: agentapi.InteractionQuestion, Time: mark.Add(time.Second)}}}
+	e.s.asks.all = []*interaction{{Interaction: agentapi.Interaction{ID: "q", Kind: agentapi.InteractionQuestion, Time: mark.Add(time.Second)}}}
 	e.s.base = StateWorking
 	if got := e.s.sinceYouLeft(mark, mark.Add(1700*time.Millisecond)); got == nil || got.Text != "the agent is still working, changed 1 file, and asked you a question" {
 		t.Fatalf("working = %+v", got)
@@ -600,16 +600,16 @@ func TestSinceYouLeftDoesNotCountACommandHeldForPermission(t *testing.T) {
 	mark := e.at
 	input, _ := json.Marshal(map[string]string{"command": "echo hi"})
 	e.note(agentapi.Item{ID: "c1", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning, Input: string(input)}})
-	e.s.interactions = []*interaction{{Interaction: agentapi.Interaction{ID: "p1", Kind: agentapi.InteractionPermission, ToolCallID: "c1", State: agentapi.InteractionPending, Time: e.at}}}
+	e.s.asks.all = []*interaction{{Interaction: agentapi.Interaction{ID: "p1", Kind: agentapi.InteractionPermission, ToolCallID: "c1", State: agentapi.InteractionPending, Time: e.at}}}
 	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "asked for permission" {
 		t.Fatalf("held command = %+v", since)
 	}
-	e.s.interactions[0].State = agentapi.InteractionAnswered
+	e.s.asks.all[0].State = agentapi.InteractionAnswered
 	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "ran 1 command and asked for permission" {
 		t.Fatalf("allowed command = %+v", since)
 	}
 	// Allowed by yolo (Allow all): the owner was never asked.
-	e.s.interactions[0].yolo = true
+	e.s.asks.all[0].yolo = true
 	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "ran 1 command" {
 		t.Fatalf("command allowed by yolo = %+v", since)
 	}
@@ -622,14 +622,14 @@ func TestSinceYouLeftCountsPromptTurnsOnly(t *testing.T) {
 	e := newEvidenceTurn()
 	mark := e.at
 	e.reply("done")
-	e.s.turnTimings = []TurnTiming{
+	e.s.turn.timings = []TurnTiming{
 		{ID: "tt", UserItemID: "u1", StartedAt: mark, EndedAt: e.at, State: StateCompleted},
 		{ID: "tt2", StartedAt: e.at, EndedAt: e.at.Add(time.Second), State: StateCompleted},
 	}
 	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "the agent finished" {
 		t.Fatalf("one prompt = %+v", since)
 	}
-	e.s.turnTimings[1].UserItemID = "u2"
+	e.s.turn.timings[1].UserItemID = "u2"
 	if since := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); since == nil || since.Text != "the agent finished 2 turns" {
 		t.Fatalf("two prompts = %+v", since)
 	}
@@ -678,7 +678,7 @@ func TestBudgetDeniedCommandIsNotAFailure(t *testing.T) {
 	if f := e.facts(t); f.failed != 1 {
 		t.Fatalf("a real failure counts: failed %d", f.failed)
 	}
-	if got := projectItem(e.s.items[len(e.s.items)-1]); got.Tool.BudgetStopped {
+	if got := projectItem(e.s.items.all[len(e.s.items.all)-1]); got.Tool.BudgetStopped {
 		t.Fatal("a real failure projected as budget_stopped")
 	}
 }

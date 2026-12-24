@@ -72,7 +72,7 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	}
 	m.mu.Lock()
 	conv, state, workdir := s.conv, s.state(), s.workdir
-	stopped := reopens && s.ownerStop > stopMark
+	stopped := reopens && s.stop.ownerSeq > stopMark
 	m.mu.Unlock()
 	if stopped {
 		return Submission{}, errStoppedFirst
@@ -149,15 +149,15 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	// Reserve before either native invocation or local settings mutation.
 	reserved := Submission{RequestID: req.RequestID, Status: SubmissionUncertain, Error: "command outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
-	last := s.last
+	last := s.sends.last
 	m.mu.Unlock()
 	if err = m.saveCommandSubmission(s, reserved, false); err != nil {
 		// Nothing ran: a retry with the same request ID may run it.
 		m.mu.Lock()
 		before := m.summaryLocked(s)
-		s.ledgerLocked(req.RequestID, nil)
-		s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == req.RequestID })
-		s.last = last
+		s.sends.ledgerLocked(req.RequestID, nil)
+		s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == req.RequestID })
+		s.sends.last = last
 		m.persistLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -175,7 +175,7 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		startTurn := func() error {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			if s.ownerStop > stopMark {
+			if s.stop.ownerSeq > stopMark {
 				return errStoppedFirst
 			}
 			if !lifted {
@@ -246,7 +246,7 @@ func (m *Manager) commandBudget(s *webSession, offered *agentapi.Command) error 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.budget.Reached {
+	if s.budget.limit.Reached {
 		return errBudgetReached
 	}
 	return nil
@@ -320,10 +320,10 @@ func (m *Manager) saveCommandSubmission(s *webSession, sub Submission, publish b
 	}
 	m.mu.Lock()
 	before := m.summaryLocked(s)
-	s.ledgerLocked(sub.RequestID, &sub)
-	s.remember(sub)
+	s.sends.ledgerLocked(sub.RequestID, &sub)
+	s.sends.remember(sub)
 	last := sub
-	s.last = &last
+	s.sends.last = &last
 	if publish && (sub.Status == SubmissionUncertain || sub.Status == SubmissionRejected) {
 		m.pauseQueueLocked(s)
 	}
@@ -338,16 +338,16 @@ func (m *Manager) saveCommandSubmission(s *webSession, sub Submission, publish b
 // ledgerLocked keeps sub as reqID's saved outcome, or with a nil sub drops
 // it. The ledger holds the last retainedCommandRequests command and prompt
 // outcomes, so a retry after a restart is answered from it. The caller holds mu.
-func (s *webSession) ledgerLocked(reqID string, sub *Submission) {
-	s.commandSubmissions = slices.DeleteFunc(s.commandSubmissions, func(old Submission) bool { return old.RequestID == reqID })
+func (sends *threadSends) ledgerLocked(reqID string, sub *Submission) {
+	sends.ledger = slices.DeleteFunc(sends.ledger, func(old Submission) bool { return old.RequestID == reqID })
 	if sub != nil {
-		s.commandSubmissions = append(s.commandSubmissions, *sub)
+		sends.ledger = append(sends.ledger, *sub)
 	}
-	if len(s.commandSubmissions) > retainedCommandRequests {
-		s.commandSubmissions = s.commandSubmissions[len(s.commandSubmissions)-retainedCommandRequests:]
+	if len(sends.ledger) > retainedCommandRequests {
+		sends.ledger = sends.ledger[len(sends.ledger)-retainedCommandRequests:]
 	}
-	encoded, _ := json.Marshal(s.commandSubmissions)
-	s.commandLedger = string(encoded)
+	encoded, _ := json.Marshal(sends.ledger)
+	sends.savedLedger = string(encoded)
 }
 
 func cleanCommandResult(value agentapi.CommandResult) *agentapi.CommandResult {

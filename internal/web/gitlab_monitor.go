@@ -487,9 +487,9 @@ func (m *Manager) noteMergeRequest(id string, mrs []GitLabMergeRequest) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s := m.sessions[id]; s != nil && s.mergeRequest != shown {
+	if s := m.sessions[id]; s != nil && s.folder.mergeRequest != shown {
 		before := m.summaryLocked(s)
-		s.mergeRequest = shown
+		s.folder.mergeRequest = shown
 		m.changedLocked(s, before)
 	}
 }

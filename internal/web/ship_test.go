@@ -501,9 +501,9 @@ func (h *shipHost) pass() {
 		h.mu.Unlock()
 		h.m.mu.Lock()
 		s := h.m.sessions[h.id]
-		again := !refused && s != nil && s.shipErrs > 0
+		again := !refused && s != nil && s.ship.errs > 0
 		if again {
-			s.shipErrs, s.shipHoldUntil = 0, time.Time{}
+			s.ship.errs, s.ship.holdUntil = 0, time.Time{}
 		}
 		h.m.mu.Unlock()
 		if !again {
@@ -723,10 +723,10 @@ func TestShipWaitsForARewindAndTheStartsCheck(t *testing.T) {
 	}
 	set(func(s *webSession) { s.rewind = nil })
 	h.ship(true)
-	set(func(s *webSession) { s.unconfirmed = &sentPrompt{} })
+	set(func(s *webSession) { s.sends.unconfirmed = &sentPrompt{} })
 	h.later(shipOpenWait)
 	h.want(shipChecks, "")
-	set(func(s *webSession) { s.unconfirmed, s.rewind = nil, &store.WebRewind{State: rewindUncertain} })
+	set(func(s *webSession) { s.sends.unconfirmed, s.rewind = nil, &store.WebRewind{State: rewindUncertain} })
 	h.want(shipNeedsYou, "the last rewind must be reconciled first")
 	set(func(s *webSession) { s.rewind = nil })
 	h.want(shipChecks, "") // its first look at this head
@@ -913,10 +913,10 @@ func TestShipStopsUpdatingABusyBase(t *testing.T) {
 		moveOn()
 		h.want(shipChecks, "")
 		setSession(h.m, h.id, func(s *webSession) {
-			if s.ship.Updates != 1 {
-				t.Errorf("updates = %d", s.ship.Updates)
+			if s.ship.current.Updates != 1 {
+				t.Errorf("updates = %d", s.ship.current.Updates)
 			}
-			s.ship.Updates = maxShipUpdates - 1
+			s.ship.current.Updates = maxShipUpdates - 1
 		})
 		moveOn()
 		h.want(shipChecks, "")
@@ -1129,7 +1129,7 @@ func TestShipNeedsYou(t *testing.T) {
 		// A failed turn that uam is about to try again has not ended for a Ship.
 		retry := func(r *FailureRetry) {
 			h.m.mu.Lock()
-			h.m.sessions[h.id].retry = r
+			h.m.sessions[h.id].retry.pending = r
 			h.m.mu.Unlock()
 		}
 		retry(&FailureRetry{})
@@ -1179,7 +1179,7 @@ func TestShipHoldsAndStops(t *testing.T) {
 	h.turn(3, func() { h.push("work.txt", "fixed\n"); h.set(func(h *shipHost) { h.checks = "running" }) })
 	h.want(shipChecks, "")
 	h.m.mu.Lock()
-	h.m.sessions[h.id].budget = store.Budget{Credits: 1, Reached: true}
+	h.m.sessions[h.id].budget.limit = store.Budget{Credits: 1, Reached: true}
 	h.m.mu.Unlock()
 	if v := h.view(); v.Held != "budget" {
 		t.Fatalf("at the budget = %+v", v)
@@ -1191,7 +1191,7 @@ func TestShipHoldsAndStops(t *testing.T) {
 		t.Fatalf("after Stop shipping = %+v", v)
 	}
 	h.m.mu.Lock()
-	h.m.sessions[h.id].budget = store.Budget{}
+	h.m.sessions[h.id].budget.limit = store.Budget{}
 	h.m.mu.Unlock()
 
 	// Queued behind a running turn, and taken back.
@@ -1241,7 +1241,7 @@ func TestShipIsSavedBeforeItIsAnswered(t *testing.T) {
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]
 	s.setBase(StateCancelled, "why")
-	s.stopSeq, s.ownerStop, s.stopCode = 1, 1, stopOwner
+	s.stop.seq, s.stop.ownerSeq, s.stop.code = 1, 1, stopOwner
 	h.m.mu.Unlock()
 	was := summaryOf(t, h.m, h.id)
 	_, err := h.m.Ship(t.Context(), h.id, true)
@@ -1250,7 +1250,7 @@ func TestShipIsSavedBeforeItIsAnswered(t *testing.T) {
 		t.Fatalf("after a click that was not saved = %+v, want %+v", got, was)
 	}
 	h.m.mu.Lock()
-	held := s.ownerStop
+	held := s.stop.ownerSeq
 	h.m.mu.Unlock()
 	if held != 1 {
 		t.Fatalf("the Stop is %d", held)
@@ -1294,7 +1294,7 @@ func stoppedForShip(t *testing.T) (*shipHost, *webSession) {
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]
 	s.setBase(StateCancelled, "why")
-	s.stopSeq, s.ownerStop, s.stopCode = 1, 1, stopOwner
+	s.stop.seq, s.stop.ownerSeq, s.stop.code = 1, 1, stopOwner
 	h.m.mu.Unlock()
 	noErr(t, h.m.flush())
 	return h, s
@@ -1399,7 +1399,7 @@ func TestShipClickRefusedAfterItsSave(t *testing.T) {
 			_, err := m.restageLocked(s, StageSettled, "")
 			noErr(t, err)
 		}, "the thread is settled; reopen it first"},
-		"the budget is reached": {func(_ *Manager, s *webSession) { s.budget.Reached = true }, errBudgetReached.Error()},
+		"the budget is reached": {func(_ *Manager, s *webSession) { s.budget.limit.Reached = true }, errBudgetReached.Error()},
 	} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
@@ -1493,7 +1493,7 @@ func TestShipClickWhileItIsSaved(t *testing.T) {
 		waitUntil(t, "Stop shipping", func() bool {
 			h.m.mu.Lock()
 			defer h.m.mu.Unlock()
-			return s.shipClick == nil
+			return s.ship.click == nil
 		})
 		if err := done(); !errors.Is(err, errShipClickStopped) {
 			t.Fatalf("the click = %v", err)
@@ -1508,7 +1508,7 @@ func TestShipClickWhileItIsSaved(t *testing.T) {
 		h, s := stoppedForShip(t)
 		done := h.clickWhileSaving()
 		h.m.mu.Lock()
-		s.stopSeq++
+		s.stop.seq++
 		h.m.holdStopLocked(s)
 		h.m.mu.Unlock()
 		noErr(t, done())
@@ -1560,7 +1560,7 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 		h.conv = h.ts.prov.Last()
 		h.m.mu.Lock()
 		defer h.m.mu.Unlock()
-		return h.m.sessions[h.id].resuming == nil && h.conv != nil && len(sentTexts(h.conv)) == 1
+		return h.m.sessions[h.id].resume.interrupted == nil && h.conv != nil && len(sentTexts(h.conv)) == 1
 	})
 	h.set(func(h *shipHost) { h.checks = "running" })
 	if v := h.view(); v.State != shipOpening {
@@ -1643,8 +1643,8 @@ func TestShipQueueAfterARestart(t *testing.T) {
 		raw, err := json.Marshal(queue)
 		noErr(t, err)
 		s := sessionFromRecord(store.SessionRecord{ID: "a", Web: &store.WebState{Ship: tc.ship, Queue: raw}})
-		if len(s.queue) != len(tc.ids) || s.queuePaused != tc.paused {
-			t.Errorf("%s: %d queued, paused %v", tc.name, len(s.queue), s.queuePaused)
+		if len(s.queue.prompts) != len(tc.ids) || s.queue.paused != tc.paused {
+			t.Errorf("%s: %d queued, paused %v", tc.name, len(s.queue.prompts), s.queue.paused)
 		}
 	}
 }
@@ -1671,13 +1671,13 @@ func TestShipRefusals(t *testing.T) {
 	gitIn(t, h.repo, "remote", "set-url", "origin", h.bare)
 	refused("not a GitHub or GitLab address")
 	h.m.mu.Lock()
-	h.m.sessions[h.id].budget = store.Budget{Credits: 1, Reached: true}
+	h.m.sessions[h.id].budget.limit = store.Budget{Credits: 1, Reached: true}
 	h.m.mu.Unlock()
 	gitIn(t, h.repo, "remote", "set-url", "origin", "git@github.com:o/r.git")
 	gitIn(t, h.repo, "fetch", "-q", "origin")
 	refused("budget")
 	h.m.mu.Lock()
-	h.m.sessions[h.id].budget = store.Budget{}
+	h.m.sessions[h.id].budget.limit = store.Budget{}
 	h.m.mu.Unlock()
 	gitIn(t, h.wt, "switch", "-q", "-c", "elsewhere")
 	refused("is not on " + h.branch)
@@ -1853,7 +1853,7 @@ func TestShipMergedOnTheHostWhileHeld(t *testing.T) {
 	h.openRequest()
 	h.want(shipChecks, "")
 	h.m.mu.Lock()
-	h.m.sessions[h.id].ownerStop = 1
+	h.m.sessions[h.id].stop.ownerSeq = 1
 	h.m.mu.Unlock()
 	h.set(func(h *shipHost) { h.merge() })
 	h.pass()
@@ -1881,13 +1881,13 @@ func TestShipClickOnAHeldThread(t *testing.T) {
 	}
 	hold(func(s *webSession) {
 		s.setBase(StateCancelled, "")
-		s.ownerStop, s.budget = 1, store.Budget{Credits: 1, Reached: true}
-		s.review = &store.WebReviewLoop{MergeTried: h.head(), Seen: []string{"gh:x"}}
+		s.stop.ownerSeq, s.budget.limit = 1, store.Budget{Credits: 1, Reached: true}
+		s.loops.review = &store.WebReviewLoop{MergeTried: h.head(), Seen: []string{"gh:x"}}
 	})
 	if _, err := h.m.Ship(t.Context(), h.id, true); !errors.Is(err, errBudgetReached) {
 		t.Fatalf("at the budget = %v", err)
 	}
-	hold(func(s *webSession) { s.budget = store.Budget{} })
+	hold(func(s *webSession) { s.budget.limit = store.Budget{} })
 	h.ship(true)
 	h.want(shipChecks, "")
 	if v := h.view(); v.Held != "" || len(sentTexts(h.conv)) != 0 {

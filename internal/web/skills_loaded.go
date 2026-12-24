@@ -9,6 +9,15 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
+// threadSkills is the skills a Thread's agents may load, and those they did.
+type threadSkills struct {
+	choice *[]string // the Thread's pinned skill list; nil offers every skill
+	// loaded lists the skills the agents loaded, first loaded first; loads
+	// holds the loads counted, by agent and provider event ID.
+	loaded []LoadedSkill
+	loads  map[[2]string]struct{}
+}
+
 // LoadedSkill is a skill the Task's agents loaded. Skill loads stay out of
 // the transcript; the Tools panel lists them from here.
 type LoadedSkill struct {
@@ -38,28 +47,28 @@ func (m *Manager) noteSkillsLocked(s *webSession, loads []agentapi.SkillLoad) {
 	changed := false
 	for _, load := range loads {
 		key := [2]string{load.AgentID, load.ID}
-		if _, seen := s.skillLoads[key]; seen && load.ID != "" {
+		if _, seen := s.skills.loads[key]; seen && load.ID != "" {
 			continue
 		}
 		name := clipRunes(strings.TrimSpace(displaytext.Sanitize(load.Name)), maxNameRunes)
 		if name == "" {
 			continue
 		}
-		i := slices.IndexFunc(s.skills, func(k LoadedSkill) bool { return k.Name == name })
-		if i < 0 && len(s.skills) >= maxLoadedSkills {
+		i := slices.IndexFunc(s.skills.loaded, func(k LoadedSkill) bool { return k.Name == name })
+		if i < 0 && len(s.skills.loaded) >= maxLoadedSkills {
 			continue
 		}
-		if s.skillLoads == nil {
-			s.skillLoads = map[[2]string]struct{}{}
+		if s.skills.loads == nil {
+			s.skills.loads = map[[2]string]struct{}{}
 		}
-		s.skillLoads[key] = struct{}{}
+		s.skills.loads[key] = struct{}{}
 		changed = true
 		description := clampText(strings.TrimSpace(displaytext.Sanitize(load.Description)), maxSkillDescriptionBytes)
 		if i < 0 {
-			s.skills = append(s.skills, LoadedSkill{Name: name, Description: description, FirstAt: load.At, Count: 1})
+			s.skills.loaded = append(s.skills.loaded, LoadedSkill{Name: name, Description: description, FirstAt: load.At, Count: 1})
 			continue
 		}
-		k := &s.skills[i]
+		k := &s.skills.loaded[i]
 		k.Count++
 		if load.At.Before(k.FirstAt) {
 			k.FirstAt = load.At
@@ -72,8 +81,8 @@ func (m *Manager) noteSkillsLocked(s *webSession, loads []agentapi.SkillLoad) {
 		return
 	}
 	// First loaded first; a record read after live loads may hold earlier ones.
-	slices.SortStableFunc(s.skills, func(a, b LoadedSkill) int { return a.FirstAt.Compare(b.FirstAt) })
-	list := slices.Clone(s.skills)
+	slices.SortStableFunc(s.skills.loaded, func(a, b LoadedSkill) int { return a.FirstAt.Compare(b.FirstAt) })
+	list := slices.Clone(s.skills.loaded)
 	m.broadcastLocked("skills_loaded", s.id, func(seq uint64) any {
 		return skillsLoadedEvent{Seq: seq, SessionID: s.id, SkillsLoaded: list}
 	})

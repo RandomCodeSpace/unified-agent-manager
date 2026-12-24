@@ -143,15 +143,15 @@ func (m *Manager) ItemBody(id, agent, item string) (itemBody, error) {
 			m.mu.Unlock()
 			return itemBody{}, newError(404, msgSessionNotFound)
 		}
-		s.historyUsed = m.now()
+		s.history.usedAt = m.now()
 		it, _, read, err := m.itemBodyLocked(s, agent, item, fresh)
 		// After a restart a browser can still show a transcript the service
 		// has not read yet: the item is looked up again once it is read.
 		var loading <-chan struct{}
-		if err != nil && !waited && s.conv == nil && s.opening == nil && !s.historyRead {
+		if err != nil && !waited && s.conv == nil && s.opening == nil && !s.history.recordOnly {
 			m.viewHistoryLocked(s)
-			if s.history == HistoryLoading {
-				loading = s.historyDone
+			if s.history.state == HistoryLoading {
+				loading = s.history.done
 			}
 		}
 		body := itemBody{detailBarrier{m.seq, m.epoch, id}, agent, cloneBody(it)}
@@ -420,7 +420,7 @@ func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before
 			}{barrier, ref[0], ref[1]}, nil})
 			continue
 		}
-		if _, held := s.itemIdx[key]; held {
+		if _, held := s.items.index[key]; held {
 			bodies[key] = true
 		}
 		if whole {
@@ -429,7 +429,7 @@ func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before
 			continue
 		}
 		if covered, ok := known[ref]; ok && epoch == m.epoch && covered <= m.seq {
-			if changed, tracked := s.itemSeq[key]; tracked && changed <= covered {
+			if changed, tracked := s.items.seq[key]; tracked && changed <= covered {
 				frames = append(frames, initialDetailFrame{"body_current", struct {
 					detailBarrier
 					AgentID string `json:"agent_id"`
@@ -442,7 +442,7 @@ func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before
 	}
 	frames = append(frames, initialDetailFrame{"detail_ready", barrier, nil})
 	sub := &Subscriber{session: id, compact: true, detail: true, agent: agent, bodies: bodies, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
-	s.historyUsed = m.now()
+	s.history.usedAt = m.now()
 	m.addSubLocked(sub)
 	return sub, frames, nil
 }

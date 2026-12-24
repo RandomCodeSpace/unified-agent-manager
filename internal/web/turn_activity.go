@@ -42,12 +42,12 @@ var providerStops = map[string]struct{ code, detail string }{
 	"user_abort":             {stopMCP, "Stopped by an MCP server"},
 }
 
-// stopCause says why a turn was cancelled: uam's own stop first (the
+// cause says why a turn was cancelled: uam's own stop first (the
 // owner's Stop, a routine's time limit), whatever the provider reports,
 // then the provider's reason.
-func (s *webSession) stopCause(providerReason string) (code, detail string) {
-	if s.stopBy != "" {
-		return s.stopBy, s.stopReason
+func (stop *threadStop) cause(providerReason string) (code, detail string) {
+	if stop.by != "" {
+		return stop.by, stop.reason
 	}
 	p := providerStops[providerReason]
 	return p.code, p.detail
@@ -59,7 +59,7 @@ func (s *webSession) shownStopReason() string {
 	if s.base != StateCancelled {
 		return ""
 	}
-	return s.stopCode
+	return s.stop.code
 }
 
 // turnActivityTurnLocked starts the activity afresh when a turn starts and
@@ -68,17 +68,17 @@ func (s *webSession) shownStopReason() string {
 // turn takes it as found, untouched. It runs before observeTurnTimingLocked
 // opens the turn's timing.
 func (m *Manager) turnActivityTurnLocked(s *webSession, state agentapi.TurnState) {
-	todos := s.turnActivity.Todos
+	todos := s.turn.activity.Todos
 	if state == agentapi.TurnWorking {
-		s.stopCode = ""
-		if s.activeTiming >= 0 {
+		s.stop.code = ""
+		if s.turn.activeTiming >= 0 {
 			return
 		}
-		s.todoBase, todos.Touched = todos, false
-		s.turnIntent = ""
+		s.todos.base, todos.Touched = todos, false
+		s.turn.intent = ""
 	} else {
 		// The provider reports what outlives the turn after its end.
-		s.workPhase = nil
+		s.turn.phase = nil
 	}
 	m.setTurnActivityLocked(s, TurnActivity{Todos: todos})
 }
@@ -87,22 +87,22 @@ func (m *Manager) turnActivityTurnLocked(s *webSession, state agentapi.TurnState
 // between turns its phase. It is published, never persisted: an intent, a
 // retry or a phase writes nothing.
 func (m *Manager) applyActivityLocked(s *webSession, a agentapi.Activity) {
-	next := TurnActivity{Plan: a.Plan && s.activeTiming >= 0, Intent: clipRunes(strings.TrimSpace(displaytext.Sanitize(a.Intent)), maxIntentRunes), Todos: s.turnActivity.Todos}
+	next := TurnActivity{Plan: a.Plan && s.turn.activeTiming >= 0, Intent: clipRunes(strings.TrimSpace(displaytext.Sanitize(a.Intent)), maxIntentRunes), Todos: s.turn.activity.Todos}
 	if a.Retry != nil {
 		r := cleanRetry(*a.Retry)
 		next.Retry = &r
 	}
 	if next.Intent != "" {
-		s.turnIntent = next.Intent
+		s.turn.intent = next.Intent
 	}
-	s.workPhase = a.Phase
+	s.turn.phase = a.Phase
 	next.Phase = m.phaseLocked(s)
 	next.Fusion = a.Fusion
 	m.setTurnActivityLocked(s, next)
 }
 
 func (m *Manager) setTurnActivityLocked(s *webSession, a TurnActivity) {
-	cur := s.turnActivity
+	cur := s.turn.activity
 	sameRetry := a.Retry == cur.Retry || a.Retry != nil && cur.Retry != nil && *a.Retry == *cur.Retry
 	if a.Plan == cur.Plan && a.Intent == cur.Intent && sameRetry && a.Todos.equal(cur.Todos) && samePhase(a.Phase, cur.Phase) && reflect.DeepEqual(a.Fusion, cur.Fusion) {
 		return
@@ -110,7 +110,7 @@ func (m *Manager) setTurnActivityLocked(s *webSession, a TurnActivity) {
 	if !samePhase(a.Phase, cur.Phase) {
 		m.kickModelCallsLocked()
 	}
-	s.turnActivity = a
+	s.turn.activity = a
 	m.broadcastLocked("turn_activity", s.id, func(seq uint64) any {
 		return turnActivityEvent{Seq: seq, SessionID: s.id, TurnActivity: a}
 	})
@@ -130,20 +130,20 @@ func cleanRetry(r agentapi.Retry) agentapi.Retry {
 // is published, never persisted. Only a running turn touches it: changes
 // between turns (subagents that outlived the last) do not.
 func (m *Manager) applyTodosLocked(s *webSession, list agentapi.TodoList) {
-	next := s.turnActivity
+	next := s.turn.activity
 	touched := next.Todos.Touched
 	next.Todos = todoView(list)
-	next.Todos.Touched = touched || (s.activeTiming >= 0 && list.Known && todosTouched(s.todoBase, next.Todos))
+	next.Todos.Touched = touched || (s.turn.activeTiming >= 0 && list.Known && todosTouched(s.todos.base, next.Todos))
 	m.setTurnActivityLocked(s, next)
 }
 
 // forgetTodosLocked marks the list unknown while no conversation is open
 // to read it.
 func (m *Manager) forgetTodosLocked(s *webSession) {
-	if !s.turnActivity.Todos.Known {
+	if !s.turn.activity.Todos.Known {
 		return
 	}
-	next := s.turnActivity
+	next := s.turn.activity
 	next.Todos.Known = false
 	m.setTurnActivityLocked(s, next)
 }

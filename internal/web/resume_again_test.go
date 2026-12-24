@@ -238,8 +238,8 @@ func TestASavedContinuationForgetsAMessageTheOwnerTookBack(t *testing.T) {
 		{"taken back", nil, nil, "", false},
 		{"taken back, with work", nil, &store.WebWork{Commands: []store.WebWorkItem{{Name: "make"}}}, resumeBackground, false},
 	} {
-		s := &webSession{resumeTurn: StateWorking, queue: c.queue}
-		s.resuming = &interruptedTurn{s: s, state: StateWorking, work: c.work, sent: &sentPrompt{QueuedPrompt: b, back: true}}
+		s := &webSession{resume: threadResume{state: StateWorking}, queue: threadQueue{prompts: c.queue}}
+		s.resume.interrupted = &interruptedTurn{s: s, state: StateWorking, work: c.work, sent: &sentPrompt{QueuedPrompt: b, back: true}}
 		if got, kept := s.savedResumeTurn(), s.savedSentPrompt() != nil; got != c.want || kept != c.kept || len(s.savedQueue()) != 0 {
 			t.Errorf("%s: marker %q, message kept %t, queue %d; want %q, %t, 0", c.name, got, kept, len(s.savedQueue()), c.want, c.kept)
 		}

@@ -84,16 +84,16 @@ func (m *Manager) viewHint(ctx context.Context, s *webSession, use agentapi.Tool
 func (m *Manager) patchHint(s *webSession, use agentapi.ToolUse, failure string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.hintableLocked(s) || s.turnStart.IsZero() {
+	if !m.hintableLocked(s) || s.turn.start.IsZero() {
 		return ""
 	}
 	now := m.now()
 	for _, p := range trailPaths(use) {
-		if !strings.Contains(failure, p) || s.trailTurn.Equal(s.turnStart) && s.trailPaths[[2]string{use.AgentID, p}] {
+		if !strings.Contains(failure, p) || s.hints.trailTurn.Equal(s.turn.start) && s.hints.trailPaths[[2]string{use.AgentID, p}] {
 			continue
 		}
-		since := s.turnStart
-		for q, at := range s.edits {
+		since := s.turn.start
+		for q, at := range s.files.edits {
 			if editPath(s.workdir, q) == p && at.After(since) {
 				since = at
 			}

@@ -284,13 +284,13 @@ func (m *Manager) projectWorktrees(id string) []string {
 	m.mu.Lock()
 	dir := m.projects[id].Dir
 	for _, s := range m.sessions {
-		if s.removed || s.place == nil || s.place.Worktree == "" {
+		if s.removed || s.folder.place == nil || s.folder.place.Worktree == "" {
 			continue
 		}
 		if s.projectID == id {
-			own = append(own, s.place.Worktree)
+			own = append(own, s.folder.place.Worktree)
 		} else {
-			others = append(others, resolvedPath(s.place.Worktree))
+			others = append(others, resolvedPath(s.folder.place.Worktree))
 		}
 	}
 	m.mu.Unlock()

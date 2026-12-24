@@ -13,8 +13,8 @@ import (
 func TestTrailSiblingAndTurnScope(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turnStart: now}
-	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}
+	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turn: threadTurn{start: now}}
+	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, files: threadChangedFiles{edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}}
 	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{caller.id: caller, sibling.id: sibling}}
 	use := agentapi.ToolUse{Tool: "edit", Workdir: "/repo/sub", Args: map[string]any{"path": "../auth.go"}}
 	want := `uam trail: Thread "Fix login" (sibling) edited auth.go 1 min ago and is still running. Re-read it first.`
@@ -33,17 +33,17 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 	if got := m.preToolUse(t.Context(), caller, sub).Context; got != "" {
 		t.Fatalf("subagent repeat=%q", got)
 	}
-	caller.turnStart = now.Add(time.Second)
+	caller.turn.start = now.Add(time.Second)
 	if got := m.preToolUse(t.Context(), caller, use).Context; got != want {
 		t.Fatalf("next turn=%q", got)
 	}
 	sibling.name, sibling.title = "", "Generated title"
-	caller.trailPaths = nil
+	caller.hints.trailPaths = nil
 	if got := m.preToolUse(t.Context(), caller, use).Context; !strings.Contains(got, `Thread "Generated title"`) {
 		t.Fatalf("automatic title=%q", got)
 	}
 	sibling.name = "Fix login"
-	caller.mode, caller.trailPaths, sibling.projectID = store.ModeYolo, nil, "other"
+	caller.mode, caller.hints.trailPaths, sibling.projectID = store.ModeYolo, nil, "other"
 	if got := m.preToolUse(t.Context(), caller, use).Context; got != want {
 		t.Fatalf("cross-project overlap: %q", got)
 	}
@@ -56,18 +56,18 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 		change func()
 	}{
 		{"other project", func() { sibling.projectID = "other" }},
-		{"own task", func() { delete(m.sessions, sibling.id); caller.edits = sibling.edits }},
+		{"own task", func() { delete(m.sessions, sibling.id); caller.files.edits = sibling.files.edits }},
 		{"idle", func() { sibling.base = StateIdle }},
-		{"old edit", func() { sibling.edits["auth.go"] = now.Add(-31 * time.Minute) }},
+		{"old edit", func() { sibling.files.edits["auth.go"] = now.Add(-31 * time.Minute) }},
 		{"settled", func() { sibling.stage = StageSettled }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sibling.projectID = "project"
 			sibling.base = StateWorking
 			sibling.stage = StageActive
-			sibling.edits["auth.go"] = now.Add(-time.Minute)
+			sibling.files.edits["auth.go"] = now.Add(-time.Minute)
 			m.sessions[sibling.id] = sibling
-			caller.trailPaths = nil
+			caller.hints.trailPaths = nil
 			tc.change()
 			if got := m.preToolUse(t.Context(), caller, use).Context; got != "" {
 				t.Fatalf("unexpected trail=%q", got)
@@ -81,15 +81,15 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 func TestTrailNoteOnFirstRead(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turnStart: now, mode: store.ModeYolo}
-	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}
+	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turn: threadTurn{start: now}, mode: store.ModeYolo}
+	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, files: threadChangedFiles{edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}}
 	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{caller.id: caller, sibling.id: sibling}}
 	wantRead := `uam trail: Thread "Fix login" (sibling) edited auth.go 1 min ago and is still running.`
 	want := wantRead + " Re-read it first."
 	read := agentapi.ToolUse{Tool: "view", Workdir: "/repo", Args: map[string]any{"path": "/repo/auth.go"}}
 	edit := agentapi.ToolUse{Tool: "edit", Workdir: "/repo", Args: map[string]any{"path": "auth.go"}}
 	for _, mode := range []store.Mode{store.ModeYolo, store.ModeSafe} {
-		caller.mode, caller.trailPaths = mode, nil
+		caller.mode, caller.hints.trailPaths = mode, nil
 		if got := m.preToolUse(t.Context(), caller, read); got.Context != wantRead || got.Deny != "" || got.Ask {
 			t.Fatalf("%s read=%+v", mode, got)
 		}
@@ -107,7 +107,7 @@ func TestTrailNoteOnFirstRead(t *testing.T) {
 		}
 	}
 	// An edit with no read before it still carries the note.
-	caller.trailPaths = nil
+	caller.hints.trailPaths = nil
 	if got := m.preToolUse(t.Context(), caller, edit); got.Context != want || got.Deny != "" || got.Ask {
 		t.Fatalf("edit without a read=%+v", got)
 	}
@@ -124,7 +124,7 @@ func TestTrailPatchAndSiblingCap(t *testing.T) {
 	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo"}
 	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{"caller": caller}}
 	for _, id := range []string{"a", "b", "c", "d"} {
-		m.sessions[id] = &webSession{id: id, name: id, projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, edits: map[string]time.Time{"auth.go": now}}
+		m.sessions[id] = &webSession{id: id, name: id, projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, files: threadChangedFiles{edits: map[string]time.Time{"auth.go": now}}}
 	}
 	use := agentapi.ToolUse{Tool: "apply_patch", Workdir: "/repo", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: auth.go\n@@\n-a\n+b\n*** Add File: new.go\n+x\n*** Delete File: old.go\n*** End Patch"}}
 	paths := trailPaths(use)
@@ -150,6 +150,6 @@ func TestTrailFromRecordedNativePatch(t *testing.T) {
 	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: caller.id}, caller)
 	got := req.Hooks.Pre(t.Context(), agentapi.ToolUse{Tool: "apply_patch", Workdir: "/repo", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: fixture/trail.txt\n@@\n first-task-edit\n+second-task-edit\n*** End Patch\n"}})
 	if !strings.Contains(got.Context, `Thread "Source" (source) edited fixture/trail.txt`) {
-		t.Fatalf("context=%q, recorded edits=%v", got.Context, source.edits)
+		t.Fatalf("context=%q, recorded edits=%v", got.Context, source.files.edits)
 	}
 }

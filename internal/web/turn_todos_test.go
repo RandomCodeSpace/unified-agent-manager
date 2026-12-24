@@ -219,7 +219,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	noErr(t, m.flush())
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	revision := s.timingRevision
+	revision := s.turn.timingRevision
 	m.mu.Unlock()
 	written := func() os.FileInfo {
 		t.Helper()
@@ -241,7 +241,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 		t.Fatalf("turn_timing frame = %s", wire)
 	}
 	m.mu.Lock()
-	revised := s.timingRevision - revision
+	revised := s.turn.timingRevision - revision
 	m.mu.Unlock()
 	if published.State != StateCompleted || published.Todo != want || revised != 1 {
 		t.Fatalf("published %+v, revisions %d", published, revised)
@@ -265,7 +265,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	// Nothing is left for a second write.
 	m.mu.Lock()
 	_, dirty := m.dirty[sum.ID]
-	queued := len(s.turnTodos)
+	queued := len(s.todos.unsaved)
 	m.mu.Unlock()
 	noErr(t, m.flush())
 	if dirty || queued != 0 || !os.SameFile(once, written()) {

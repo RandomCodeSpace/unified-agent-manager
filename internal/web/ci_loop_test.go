@@ -108,7 +108,7 @@ func TestCIFixLoopGitLabOwnCommitOnly(t *testing.T) {
 	state.head = true
 	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate, state)
 	f.m.mu.Lock()
-	loop := f.m.sessions[f.source.ID].ciLoop
+	loop := f.m.sessions[f.source.ID].loops.ci
 	f.m.mu.Unlock()
 	if loop != nil && len(loop.Sent) > 0 {
 		t.Fatalf("a followed HEAD's pipeline was sent: %+v", loop)
@@ -310,9 +310,9 @@ func TestCIFixLoopGitHubStopAndQueue(t *testing.T) {
 	}
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	s.queue = append(s.queue, QueuedPrompt{RequestID: mustUUID(t), Text: "owner's", QueuedAt: m.now()})
+	s.queue.prompts = append(s.queue.prompts, QueuedPrompt{RequestID: mustUUID(t), Text: "owner's", QueuedAt: m.now()})
 	why := m.ciBlockedLocked(s)
-	s.queue = nil
+	s.queue.prompts = nil
 	m.mu.Unlock()
 	if why != "prompts queued" {
 		t.Fatalf("queued owner prompt: blocked = %q", why)

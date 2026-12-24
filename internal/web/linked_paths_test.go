@@ -68,7 +68,7 @@ func TestLinksAreNotTheirTargets(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
 	noErr(t, err)
-	setSession(m, sum.ID, func(s *webSession) { s.nativePaths = []string{"AGENTS.md"} })
+	setSession(m, sum.ID, func(s *webSession) { s.files.nativePaths = []string{"AGENTS.md"} })
 	if _, paths := scopePaths(t, m, sum.ID, ScopeTask); !slices.Equal(paths, []string{"AGENTS.md"}) {
 		t.Fatalf("task files = %q, want the tracked link alone", paths)
 	}

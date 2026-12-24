@@ -139,16 +139,16 @@ func TestSwitchWaitsForUnfinishedThreadsInTheFolder(t *testing.T) {
 			t.Fatalf("branches busy = %+v", list.Busy)
 		}
 	}
-	setSession(ts.m, other.ID, func(s *webSession) { s.base = StateCompleted; s.queue = []QueuedPrompt{{}} })
+	setSession(ts.m, other.ID, func(s *webSession) { s.base = StateCompleted; s.queue.prompts = []QueuedPrompt{{}} })
 	if code, _, no := createWithPlace(t, ts, project, `{"mode":"switch","branch":"feature"}`); code != http.StatusConflict || no.Code != codeBranchBusy {
 		t.Fatalf("queued = %d %+v", code, no)
 	}
-	setSession(ts.m, other.ID, func(s *webSession) { s.queue = nil; s.compacting = true })
+	setSession(ts.m, other.ID, func(s *webSession) { s.queue.prompts = nil; s.compaction.running = true })
 	if code, _, no := createWithPlace(t, ts, project, `{"mode":"switch","branch":"feature"}`); code != http.StatusConflict || no.Code != codeBranchBusy {
 		t.Fatalf("compacting = %d %+v", code, no)
 	}
 	// Settled or archived, it no longer counts (nor does the worktree Thread).
-	setSession(ts.m, other.ID, func(s *webSession) { s.compacting = false })
+	setSession(ts.m, other.ID, func(s *webSession) { s.compaction.running = false })
 	for _, stage := range []string{StageSettled, StageArchived} {
 		setSession(ts.m, other.ID, func(s *webSession) { s.base, s.stage = StateWorking, stage })
 		if list, _ := ts.m.ProjectBranches(t.Context(), project); list.Busy != nil {

@@ -131,10 +131,10 @@ func fillBranchLink(link, branch string) string {
 // branch; empty until checkBranchLink read the current branch.
 func (m *Manager) branchLinkLocked(s *webSession) (string, string) {
 	p := m.projects[s.projectID]
-	if p == nil || p.BranchLink == nil || *p.BranchLink == "" || s.branch == "" || s.linkFor != s.branch || s.linkOpens == "" {
+	if p == nil || p.BranchLink == nil || *p.BranchLink == "" || s.folder.branch == "" || s.folder.linkFor != s.folder.branch || s.folder.linkOpens == "" {
 		return "", ""
 	}
-	return fillBranchLink(*p.BranchLink, s.linkOpens), s.linkOpens
+	return fillBranchLink(*p.BranchLink, s.folder.linkOpens), s.folder.linkOpens
 }
 
 // checkBranchLink runs when a Thread is opened: it detects its Project's
@@ -153,7 +153,7 @@ func (m *Manager) checkBranchLink(ctx context.Context, id string) {
 	}
 	projectID, projectDir, detect := p.ID, p.Dir, p.BranchLink == nil && !p.linkTried
 	p.linkTried = true
-	workdir, branch := s.workdir, s.branch
+	workdir, branch := s.workdir, s.folder.branch
 	m.mu.Unlock()
 	if detect {
 		m.detectProjectBranchLink(ctx, projectID, projectDir)
@@ -176,7 +176,7 @@ func (m *Manager) checkBranchLink(ctx context.Context, id string) {
 		return
 	}
 	before := m.summaryLocked(s)
-	s.linkFor, s.linkOpens = branch, opens
+	s.folder.linkFor, s.folder.linkOpens = branch, opens
 	m.changedLocked(s, before)
 }
 

@@ -228,7 +228,7 @@ func (m *Manager) consumeGitApproval(ctx context.Context, s *webSession, use age
 		return denial
 	}
 	m.mu.Lock()
-	a := s.approval
+	a := s.asks.approval
 	if a == nil || !a.ready || a.git.command != use.Args["command"] {
 		m.mu.Unlock()
 		return denial
@@ -239,8 +239,8 @@ func (m *Manager) consumeGitApproval(ctx context.Context, s *webSession, use age
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	valid := m.checkApprovalLocked(ctx, s, a) == nil && err == nil && preview == a.git
-	if s.approval == a {
-		s.approval = nil
+	if s.asks.approval == a {
+		s.asks.approval = nil
 	}
 	if !valid {
 		return gitGuardLead + errApprovalChanged.Error()

@@ -522,7 +522,7 @@ func TestBudgetQuotaWithoutAStartKeepsTheOldRule(t *testing.T) {
 	sum, _ := createSession(t, m, prov)
 	s := budgetSession(t, m, sum.ID)
 	m.mu.Lock()
-	s.budget = store.Budget{QuotaPercent: 62}
+	s.budget.limit = store.Budget{QuotaPercent: 62}
 	m.mu.Unlock()
 	if toolWrapNote(t, m, sum.ID) {
 		t.Fatal("told to wrap up at 56%")
@@ -613,8 +613,8 @@ func TestAccountNoteIsSaidOncePerState(t *testing.T) {
 	}
 	prov.SetQuota([]agentapi.Quota{premium(600)}, nil)
 	m.refreshQuota()
-	if got := m.budgetTurnNote(s); got != "" || s.accountTold != "" {
-		t.Fatalf("recovered = %q, told %q", got, s.accountTold)
+	if got := m.budgetTurnNote(s); got != "" || s.budget.accountTold != "" {
+		t.Fatalf("recovered = %q, told %q", got, s.budget.accountTold)
 	}
 }
 
@@ -732,7 +732,7 @@ func TestBudgetRefusesModelCommands(t *testing.T) {
 		return &agentapi.CommandResult{Kind: "text", Text: "ok"}, nil
 	}
 	m.mu.Lock()
-	m.sessions[sum.ID].budget = store.Budget{Credits: 1, Reached: true}
+	m.sessions[sum.ID].budget.limit = store.Budget{Credits: 1, Reached: true}
 	m.mu.Unlock()
 	_, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "review"})
 	var coded *Error
@@ -828,7 +828,7 @@ func TestBudgetBackstopStopRetriesAfterARefusedStop(t *testing.T) {
 func budgetStopping(m *Manager, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sessions[id].budgetStopping
+	return m.sessions[id].budget.stopping
 }
 
 // A budget changed while the facts are read drops the handoff on its way.
@@ -1104,7 +1104,7 @@ func TestStopBetweenTurnsStopsRunningWork(t *testing.T) {
 	child, childConv := busySession(t, m, prov)
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
 	m.mu.Lock()
-	m.sessions[child.ID].spawnedBy = sum.ID
+	m.sessions[child.ID].origin.spawnedBy = sum.ID
 	m.backgroundTasksLocked(m.sessions[sum.ID], agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "shell", Status: "running"}}})
 	m.mu.Unlock()
 	var shells []string

@@ -40,6 +40,36 @@ const (
 	codeSharedFolder = "shared_folder"
 )
 
+// threadFolder is what is checked out in a Thread's folder (its workdir).
+type threadFolder struct {
+	// place is the branch or worktree the Thread started in, nil on the
+	// Project's current branch; branch is the branch checked out in workdir,
+	// as last read (refreshBranches), not persisted.
+	place  *store.WebPlace
+	branch string
+	// branchSeq counts this Thread's branch switches; a branch read taken
+	// before the latest one is not applied.
+	branchSeq uint64
+	// checkout is workdir's Git checkout once located (checkout.go).
+	checkout checkoutLocation
+	// setup is the setup command running in the Thread's new worktree
+	// (worktree_setup.go); the Thread is starting while it does.
+	setup *worktreeSetup
+	// linkOpens is the branch the Thread's branch link opens, as read for
+	// branch linkFor when the Thread was last opened (checkBranchLink).
+	linkFor, linkOpens string
+	// note is a pending uam place: note delivered before the next turn after
+	// this Thread's shared folder switched branch; not persisted.
+	note string
+	// noteFor is the branch note says the folder is on ("" for
+	// noBranchNote); toldBranch is the one the agent's instructions or last
+	// delivered note named. Neither is persisted.
+	noteFor, toldBranch string
+	// mergeRequest is the branch's merge request as last read
+	// (noteGitLabState); not persisted.
+	mergeRequest MergeRequestState
+}
+
 // PlaceRequest is where a new Thread runs (CreateRequest.Place): on the
 // Project's current branch, on a new branch made in the Project's folder,
 // on an existing branch the folder switches to, or on a new branch in a new
@@ -888,20 +918,20 @@ func copyRegular(src, dst *os.Root, name, target string, perm fs.FileMode, hash 
 // folder is on another branch; noBranchNote while it reads as on none.
 func (m *Manager) placeInstructionsLocked(s *webSession) string {
 	note := m.branchInstructionsLocked(s)
-	if note != "" && s.place.PortBase != 0 {
-		note += fmt.Sprintf(" Use ports %d-%d for servers you start.", s.place.PortBase, s.place.PortBase+portsPerWorktree-1)
+	if note != "" && s.folder.place.PortBase != 0 {
+		note += fmt.Sprintf(" Use ports %d-%d for servers you start.", s.folder.place.PortBase, s.folder.place.PortBase+portsPerWorktree-1)
 	}
 	return note
 }
 
 func (m *Manager) branchInstructionsLocked(s *webSession) string {
-	p := s.place
+	p := s.folder.place
 	if p == nil || p.Branch == "" || (p.Mode != placeWorktree && p.Mode != placeBranch) {
 		return ""
 	}
 	// A shared folder names the branch only while it is read to be on it.
-	if p.Mode == placeBranch && s.branch != p.Branch {
-		if s.branch == "" {
+	if p.Mode == placeBranch && s.folder.branch != p.Branch {
+		if s.folder.branch == "" {
 			return noBranchNote
 		}
 		return ""
@@ -961,29 +991,29 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 	}
 	// No branch name is a detached HEAD, a git error or a timeout, not a
 	// switch: the place and its note stay for when the folder is back.
-	if branch == "" || s.place != nil && s.place.Worktree != "" {
-		if s.branch == branch {
+	if branch == "" || s.folder.place != nil && s.folder.place.Worktree != "" {
+		if s.folder.branch == branch {
 			return
 		}
 		before := m.summaryLocked(s)
-		s.branch = branch
+		s.folder.branch = branch
 		m.changedLocked(s, before)
 		return
 	}
 	before := m.summaryLocked(s)
-	oldBranch, oldPlace := s.branch, s.place
+	oldBranch, oldPlace := s.folder.branch, s.folder.place
 	placeCleared := false
-	if s.place != nil && s.place.Mode == placeBranch && s.place.Branch != branch {
-		s.place = nil
+	if s.folder.place != nil && s.folder.place.Mode == placeBranch && s.folder.place.Branch != branch {
+		s.folder.place = nil
 		placeCleared = true
 	}
 	if s.stage != StageArchived {
 		if note := branchSwitchNote(oldBranch, branch, oldPlace); note != "" {
-			s.branchNote, s.branchNoteFor = note, branch
+			s.folder.note, s.folder.noteFor = note, branch
 		}
 	}
-	branchChanged := s.branch != branch
-	s.branch = branch
+	branchChanged := s.folder.branch != branch
+	s.folder.branch = branch
 	if branchChanged || placeCleared {
 		m.changedLocked(s, before)
 	}
@@ -995,15 +1025,15 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 // restart cut and any waiting child notes.
 func (m *Manager) takePromptNotes(s *webSession) string {
 	m.mu.Lock()
-	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.branchNote != "" || s.toldBranch != "" || s.place != nil && s.place.Mode == placeBranch)
-	workdir, seq := s.workdir, s.branchSeq
+	checkLive := !s.removed && (s.folder.place == nil || s.folder.place.Worktree == "") && (s.folder.branch != "" || s.folder.checkout.Root != "" || s.folder.note != "" || s.folder.toldBranch != "" || s.folder.place != nil && s.folder.place.Mode == placeBranch)
+	workdir, seq := s.workdir, s.folder.branchSeq
 	m.mu.Unlock()
 	live, branch := false, ""
 	if checkLive && workdir != "" {
 		read, noGit := readBranch(m.ctx, workdir)
 		m.mu.Lock()
 		// A switch while git ran is newer than this read, and its note stands.
-		if live = s.branchSeq == seq; live {
+		if live = s.folder.branchSeq == seq; live {
 			branch = read
 			if noGit == "" {
 				m.applyBranchLocked(s, branch)
@@ -1014,26 +1044,26 @@ func (m *Manager) takePromptNotes(s *webSession) string {
 	}
 	// A refresh can land between the live read and here: the note says
 	// where the live read found the folder, or is dropped when the agent was told that.
-	note, about := s.branchNote, s.branchNoteFor
+	note, about := s.folder.note, s.folder.noteFor
 	switch {
 	case !live || note != "" && about == branch:
 	case branch == "":
-		if note != "" || s.toldBranch != "" {
+		if note != "" || s.folder.toldBranch != "" {
 			note, about = noBranchNote, ""
 		}
-	case s.toldBranch == branch:
+	case s.folder.toldBranch == branch:
 		note = ""
-	case s.place != nil && s.place.Mode == placeBranch && s.place.Branch == branch:
+	case s.folder.place != nil && s.folder.place.Mode == placeBranch && s.folder.place.Branch == branch:
 		note, about = m.placeInstructionsLocked(s), branch
 	default:
-		note, about = branchSwitchNote(s.toldBranch, branch, nil), branch
+		note, about = branchSwitchNote(s.folder.toldBranch, branch, nil), branch
 	}
-	s.branchNote, s.branchNoteFor = "", ""
+	s.folder.note, s.folder.noteFor = "", ""
 	if note != "" {
-		s.toldBranch = about
+		s.folder.toldBranch = about
 	}
-	setup, restart := m.takeSetupNoteLocked(s), s.restartNote
-	s.restartNote = ""
+	setup, restart := m.takeSetupNoteLocked(s), s.resume.note
+	s.resume.note = ""
 	m.mu.Unlock()
 	child := m.takeChildNotes(s)
 	return strings.Join(slices.DeleteFunc([]string{restart, note, setup, child}, func(n string) bool { return n == "" }), "\n\n")
@@ -1059,10 +1089,10 @@ func (m *Manager) sharedFolderThreads(ctx context.Context, top string, isRepo bo
 			continue
 		}
 		wt := ""
-		if o.place != nil {
-			wt = o.place.Worktree
+		if o.folder.place != nil {
+			wt = o.folder.place.Worktree
 		}
-		cands = append(cands, candidate{s: o, workdir: o.workdir, root: o.checkout.Root, worktree: wt})
+		cands = append(cands, candidate{s: o, workdir: o.workdir, root: o.folder.checkout.Root, worktree: wt})
 	}
 	m.mu.Unlock()
 	topReal, ownReal := realPath(top), realPath(own)
@@ -1339,8 +1369,8 @@ func (m *Manager) busyThreads(top string) (ids, names []string) {
 // answer or a permission, prompts queued, subagents or background tasks
 // running.
 func (s *webSession) holdsFolderLocked() bool {
-	return s.stage == StageActive && (s.place == nil || s.place.Worktree == "") &&
-		(s.settleableLocked() != nil || s.compacting && s.conv != nil)
+	return s.stage == StageActive && (s.folder.place == nil || s.folder.place.Worktree == "") &&
+		(s.settleableLocked() != nil || s.compaction.running && s.conv != nil)
 }
 
 // SwitchBranch switches the branch of the folder the started Thread id runs
@@ -1360,7 +1390,7 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 	}
 	m.mu.Lock()
 	err = s.readOnlyLocked()
-	own := s.place != nil && s.place.Worktree != ""
+	own := s.folder.place != nil && s.folder.place.Worktree != ""
 	project := Project{ID: s.projectID, Dir: s.workdir}
 	hint := firstNonEmpty(s.name, s.title)
 	m.mu.Unlock()
@@ -1397,17 +1427,17 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 	}
 	m.mu.Lock()
 	before := m.summaryLocked(s)
-	oldBranch, oldPlace := s.branch, s.place
-	s.branchSeq++
+	oldBranch, oldPlace := s.folder.branch, s.folder.place
+	s.folder.branchSeq++
 	// A branch uam made for the Thread names it only while the Thread is on it.
-	if place != nil || s.place != nil && s.place.Mode == placeBranch {
-		s.place = place
+	if place != nil || s.folder.place != nil && s.folder.place.Mode == placeBranch {
+		s.folder.place = place
 	}
-	s.branch = newBranch
+	s.folder.branch = newBranch
 	if place != nil {
-		s.branchNote, s.branchNoteFor = m.placeInstructionsLocked(s), newBranch
+		s.folder.note, s.folder.noteFor = m.placeInstructionsLocked(s), newBranch
 	} else if note := branchSwitchNote(oldBranch, newBranch, oldPlace); note != "" {
-		s.branchNote, s.branchNoteFor = note, newBranch
+		s.folder.note, s.folder.noteFor = note, newBranch
 	}
 	m.changedLocked(s, before)
 	m.mu.Unlock()
@@ -1445,11 +1475,12 @@ func (m *Manager) loadedPlace(p *store.WebPlace) *store.WebPlace {
 	return nil
 }
 
-func (s *webSession) clonedPlace() *store.WebPlace {
-	if s.place == nil {
+// clonedPlace is a copy of place, nil for none.
+func (folder *threadFolder) clonedPlace() *store.WebPlace {
+	if folder.place == nil {
 		return nil
 	}
-	clone := *s.place
+	clone := *folder.place
 	return &clone
 }
 
