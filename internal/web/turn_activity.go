@@ -42,12 +42,12 @@ var providerStops = map[string]struct{ code, detail string }{
 	"user_abort":             {stopMCP, "Stopped by an MCP server"},
 }
 
-// stopCause says why a turn was cancelled: uam's own stop first (the
+// cause says why a turn was cancelled: uam's own stop first (the
 // owner's Stop, a routine's time limit), whatever the provider reports,
 // then the provider's reason.
-func (s *webSession) stopCause(providerReason string) (code, detail string) {
-	if s.stop.by != "" {
-		return s.stop.by, s.stop.reason
+func (stop *threadStop) cause(providerReason string) (code, detail string) {
+	if stop.by != "" {
+		return stop.by, stop.reason
 	}
 	p := providerStops[providerReason]
 	return p.code, p.detail

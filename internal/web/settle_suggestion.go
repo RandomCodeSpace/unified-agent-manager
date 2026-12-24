@@ -126,9 +126,9 @@ type SettleCheckResult struct {
 	At     time.Time `json:"at,omitzero"`
 }
 
-// settleCheckResult is s's last settle check, zero for none.
-func (s *webSession) settleCheckResult() SettleCheckResult {
-	if v := s.settle.verdict; v != nil {
+// checkResult is the last settle check, zero for none.
+func (settle *threadSettle) checkResult() SettleCheckResult {
+	if v := settle.verdict; v != nil {
 		return SettleCheckResult{Choice: v.Choice, At: v.At}
 	}
 	return SettleCheckResult{}

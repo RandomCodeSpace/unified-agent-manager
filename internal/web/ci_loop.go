@@ -296,7 +296,7 @@ var gitHubFirstPass = 5 * time.Second
 
 // githubLoop reads GitHub Actions every minute (gitHubCIPass), and every
 // other minute the review comments and merge state of both hosts' pull and
-// merge requests (reviewPass). A Ship is read when it is due (shipDue), also
+// merge requests (reviewPass). A Ship is read when it is due (ship.due), also
 // between these, and at once when its Thread's turn ends (shipPass).
 func (m *Manager) githubLoop() {
 	if m.review.every == 0 {

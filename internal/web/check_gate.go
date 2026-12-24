@@ -225,16 +225,16 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 	}()
 }
 
-// endCheckGateLocked cancels s's running check, as a turn starts or the
+// endGateLocked cancels the running check, as a turn starts or the
 // Thread ends. anew starts the gate's rounds again: the owner's message does,
 // and the Thread's end. The caller holds mu.
-func (m *Manager) endCheckGateLocked(s *webSession, anew bool) {
-	if s.loops.gate != nil {
-		s.loops.gate.cancel()
-		s.loops.gate = nil
+func (loops *threadLoops) endGateLocked(anew bool) {
+	if loops.gate != nil {
+		loops.gate.cancel()
+		loops.gate = nil
 	}
 	if anew {
-		s.loops.gateRounds = 0
+		loops.gateRounds = 0
 	}
 }
 

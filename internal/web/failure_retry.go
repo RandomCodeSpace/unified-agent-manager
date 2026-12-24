@@ -174,7 +174,7 @@ func (m *Manager) endRetriesLocked() {
 	for _, s := range m.sessions {
 		if s.retry.pending != nil {
 			before := m.summaryLocked(s)
-			m.cancelRetryLocked(s, false)
+			s.retry.cancelLocked(false)
 			m.changedLocked(s, before)
 		}
 	}
@@ -296,22 +296,22 @@ func (m *Manager) compactForRetry(s *webSession) error {
 // caller holds mu.
 func (m *Manager) giveUpRetryLocked(s *webSession) {
 	before := m.summaryLocked(s)
-	m.cancelRetryLocked(s, false)
+	s.retry.cancelLocked(false)
 	s.retry.gaveUp = true
 	m.changedLocked(s, before)
 	s.retry.gaveUp = false
 }
 
-// cancelRetryLocked drops s's pending continuation for the owner's action or
+// cancelLocked drops the pending continuation for the owner's action or
 // for the turn that takes its place; giveUpRetryLocked is for uam's own
 // decision. The owner's message starts the retries in a row again. The caller
 // holds mu.
-func (m *Manager) cancelRetryLocked(s *webSession, owner bool) {
-	if s.retry.timer != nil {
-		s.retry.timer.Stop()
+func (retry *threadRetry) cancelLocked(owner bool) {
+	if retry.timer != nil {
+		retry.timer.Stop()
 	}
-	s.retry.pending, s.retry.timer, s.retry.due = nil, nil, false
+	retry.pending, retry.timer, retry.due = nil, nil, false
 	if owner {
-		s.retry.count = 0
+		retry.count = 0
 	}
 }

@@ -465,20 +465,20 @@ func (m *Manager) unmarkResumeLocked(s *webSession) {
 	}
 }
 
-// waitingResume is the continuation that waits to start at the head of s's
+// waitingResume is the continuation that waits to start at the head of the
 // queue, nil for none. The caller holds mu.
-func (s *webSession) waitingResume() *interruptedTurn {
-	if len(s.queue.prompts) == 0 {
+func (queue *threadQueue) waitingResume() *interruptedTurn {
+	if len(queue.prompts) == 0 {
 		return nil
 	}
-	return s.queue.prompts[0].resume
+	return queue.prompts[0].resume
 }
 
 // dueResume is the continuation of s that is still to be sent: it waits to
 // start, for those before it (resumeInterrupted) or for the agent to open; nil
 // for none. The caller holds mu.
 func (s *webSession) dueResume() *interruptedTurn {
-	return cmp.Or(s.waitingResume(), s.resume.interrupted)
+	return cmp.Or(s.queue.waitingResume(), s.resume.interrupted)
 }
 
 // opensLater reports whether s's paused queue follows a continuation that is
@@ -492,7 +492,7 @@ func (s *webSession) opensLater() bool {
 // due: the owner went on with the Thread, or turned the setting off. The
 // caller holds mu.
 func (m *Manager) dropStaleResumeLocked(s *webSession) bool {
-	if r := s.waitingResume(); r == nil || s.sends.unconfirmed != nil || busy(s.state()) || m.resumableLocked(r) {
+	if r := s.queue.waitingResume(); r == nil || s.sends.unconfirmed != nil || busy(s.state()) || m.resumableLocked(r) {
 		return false
 	}
 	before := m.summaryLocked(s)
@@ -504,21 +504,21 @@ func (m *Manager) dropStaleResumeLocked(s *webSession) bool {
 // dropResumeLocked drops a continuation that waits in s's queue: something
 // took its place. The caller holds mu and publishes the change.
 func (m *Manager) dropResumeLocked(s *webSession) {
-	if s.takeResumeLocked() {
+	if s.queue.takeResumeLocked() {
 		m.unmarkResumeLocked(s)
 		m.persistLocked(s)
 	}
 }
 
-// takeResumeLocked takes a continuation that waits out of s's queue, and
+// takeResumeLocked takes a continuation that waits out of the queue, and
 // reports whether there was one. The caller holds mu and publishes the change.
-func (s *webSession) takeResumeLocked() bool {
-	n := len(s.queue.prompts)
-	if s.queue.prompts = slices.DeleteFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.resume != nil }); len(s.queue.prompts) == n {
+func (queue *threadQueue) takeResumeLocked() bool {
+	n := len(queue.prompts)
+	if queue.prompts = slices.DeleteFunc(queue.prompts, func(q QueuedPrompt) bool { return q.resume != nil }); len(queue.prompts) == n {
 		return false
 	}
-	s.queue.changed = true
-	s.queue.paused = s.queue.paused && len(s.queue.prompts) > 0
+	queue.changed = true
+	queue.paused = queue.paused && len(queue.prompts) > 0
 	return true
 }
 
@@ -526,6 +526,6 @@ func (s *webSession) takeResumeLocked() bool {
 // conversation's active objective of s runs.
 func threadWorking(s *webSession) bool {
 	e := s.execution.state
-	return s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 ||
+	return s.subagents.running() > 0 || s.runningBackgroundTasks() > 0 ||
 		s.conv != nil && e != nil && e.Known && e.Objective != nil && e.Objective.Status == "active"
 }

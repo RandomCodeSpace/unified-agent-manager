@@ -544,13 +544,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	// A wake send no turn started from leaves nothing armed for this one.
 	s.nextTurn.woke, s.family.wokeTook = in.woke, false
 	owner := in.fromOwner(reqID)
-	m.endCheckGateLocked(s, owner)
-	m.cancelRetryLocked(s, owner)
+	s.loops.endGateLocked(owner)
+	s.retry.cancelLocked(owner)
 	s.nextTurn.ci = in.ci
 	switch {
 	case in.resume != nil:
 		// A continuation after a restart keeps the interrupted turn's origin.
-		s.nextTurn.origin = lastTurnOrigin(s)
+		s.nextTurn.origin = s.turn.lastOrigin()
 	case s.ships(reqID):
 		s.nextTurn.origin = turnShip
 	case owner:
@@ -822,10 +822,11 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	return m.recordSubmission(s, reqID, SubmissionRejected, shortError(err), false), nil
 }
 
-func (s *webSession) findSubmission(reqID string) (Submission, bool) {
-	for i := len(s.sends.submissions) - 1; i >= 0; i-- {
-		if s.sends.submissions[i].RequestID == reqID {
-			return s.sends.submissions[i], true
+// find is the latest prompt outcome kept for reqID.
+func (sends *threadSends) find(reqID string) (Submission, bool) {
+	for i := len(sends.submissions) - 1; i >= 0; i-- {
+		if sends.submissions[i].RequestID == reqID {
+			return sends.submissions[i], true
 		}
 	}
 	return Submission{}, false
@@ -839,7 +840,7 @@ func (s *webSession) findRequest(reqID string) (Submission, bool) {
 			return s.sends.ledger[i], true
 		}
 	}
-	if sub, ok := s.findSubmission(reqID); ok {
+	if sub, ok := s.sends.find(reqID); ok {
 		return sub, true
 	}
 	for _, q := range s.queue.prompts {
@@ -856,10 +857,10 @@ func (s *webSession) hasSubmission(reqID string) bool {
 }
 
 // remember keeps sub for repeated request IDs, within maxSubmissions.
-func (s *webSession) remember(sub Submission) {
-	s.sends.submissions = append(s.sends.submissions, sub)
-	if len(s.sends.submissions) > maxSubmissions {
-		s.sends.submissions = append([]Submission(nil), s.sends.submissions[len(s.sends.submissions)-maxSubmissions:]...)
+func (sends *threadSends) remember(sub Submission) {
+	sends.submissions = append(sends.submissions, sub)
+	if len(sends.submissions) > maxSubmissions {
+		sends.submissions = append([]Submission(nil), sends.submissions[len(sends.submissions)-maxSubmissions:]...)
 	}
 }
 
@@ -903,11 +904,11 @@ func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pau
 // another Thread's message, as the owner's last one: the composer never shows
 // another Thread's. The caller holds mu.
 func (m *Manager) noteSubmissionLocked(s *webSession, sub Submission) {
-	s.remember(sub)
+	s.sends.remember(sub)
 	if isPeerRequest(sub.RequestID) {
 		return
 	}
-	s.ledgerLocked(sub.RequestID, &sub)
+	s.sends.ledgerLocked(sub.RequestID, &sub)
 	last := sub
 	s.sends.last = &last
 	m.broadcastSubmissionLocked(s, sub)
@@ -951,7 +952,7 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, s
 		m.mu.Unlock()
 		return errShuttingDown
 	}
-	s.ledgerLocked(reqID, &reserved)
+	s.sends.ledgerLocked(reqID, &reserved)
 	s.sends.message, s.sends.handed = nil, sent
 	if saved {
 		s.sends.message = sent
@@ -973,7 +974,7 @@ func (m *Manager) unreserve(s *webSession, reqID string) {
 		return
 	}
 	m.mu.Lock()
-	s.ledgerLocked(reqID, nil)
+	s.sends.ledgerLocked(reqID, nil)
 	s.sends.message = nil
 	m.persistLocked(s)
 	m.mu.Unlock()

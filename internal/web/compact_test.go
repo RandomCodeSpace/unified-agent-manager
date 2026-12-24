@@ -533,7 +533,7 @@ func TestCompactReconnectCoversLoadedAgentRangeAndTrims(t *testing.T) {
 	// If the old boundary disappeared, include every still-retained row and mark it.
 	m.mu.Lock()
 	s.items.all = s.items.all[20:]
-	s.rebuildIndex()
+	s.items.rebuildIndex()
 	m.mu.Unlock()
 	sub, initial, err = m.subscribeDetailRange(sum.ID, "helper", nil, before)
 	noErr(t, err)
@@ -725,7 +725,7 @@ func TestCompactSubagentsUseNewestRetainedOrArchivedItems(t *testing.T) {
 			{AgentID: "live", ID: "empty", Kind: agentapi.ItemAssistant},
 		}},
 	}
-	s.rebuildIndex()
+	s.items.rebuildIndex()
 	rows := s.compactSubagents()
 	for i, want := range []string{"answer", "busy", "saved"} {
 		if rows[i].Preview != want || rows[i].ResultSummary != s.compactSubagent(*s.subagents.all[i]).ResultSummary {
@@ -849,7 +849,7 @@ func TestCompactForwardHistoryWalkAndLimits(t *testing.T) {
 	}
 	m.mu.Lock()
 	s.items.all = s.items.all[10:]
-	s.rebuildIndex()
+	s.items.rebuildIndex()
 	m.mu.Unlock()
 	if _, err = m.CompactHistoryPage(sum.ID, "", "", head); statusOf(err) != 409 {
 		t.Fatal("trimmed forward boundary accepted")

@@ -73,11 +73,11 @@ type threadTurn struct {
 	provRunning        bool
 }
 
-// lastTurnOrigin is the origin of s's last turn, as its timing saved it.
-func lastTurnOrigin(s *webSession) int {
-	if n := len(s.turn.timings); n > 0 {
+// lastOrigin is the origin of the last turn, as its timing saved it.
+func (turn *threadTurn) lastOrigin() int {
+	if n := len(turn.timings); n > 0 {
 		for o, name := range turnOriginNames {
-			if s.turn.timings[n-1].Origin == name {
+			if turn.timings[n-1].Origin == name {
 				return o
 			}
 		}
@@ -141,13 +141,13 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 }
 
 // Pending manual requests pause the clock once, even when requests overlap.
-// Yolo claims do not wait for the user and are excluded by pendingKinds.
+// Yolo claims do not wait for the user and are excluded by asks.pendingKinds.
 func (m *Manager) updateTurnTimingPauseLocked(s *webSession) {
 	if s.turn.activeTiming < 0 {
 		return
 	}
 	timing := s.turn.timings[s.turn.activeTiming]
-	permissions, questions := s.pendingKinds()
+	permissions, questions := s.asks.pendingKinds()
 	paused := permissions+questions > 0
 	if paused == !timing.PausedAt.IsZero() {
 		return

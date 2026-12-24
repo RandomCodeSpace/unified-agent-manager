@@ -369,7 +369,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	rec := store.SessionRecord{
 		ID: id, Agent: prov.Name(), Name: name, Mode: mode, Workdir: workdir,
 		CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
+		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {

@@ -144,12 +144,12 @@ func cloneShipReview(r *store.WebShipReview) *store.WebShipReview {
 	return &c
 }
 
-// endShipReview stops the review that runs, if one does. The last verdict
+// endReview stops the review that runs, if one does. The last verdict
 // stays. The caller holds mu.
-func (s *webSession) endShipReview() {
-	if s.ship.reviewRun != nil {
-		s.ship.reviewRun.stop()
-		s.ship.reviewRun = nil
+func (ship *threadShip) endReview() {
+	if ship.reviewRun != nil {
+		ship.reviewRun.stop()
+		ship.reviewRun = nil
 	}
 }
 
@@ -157,7 +157,7 @@ func (s *webSession) endShipReview() {
 // setting off, and has the Ships go on. The caller holds mu.
 func (m *Manager) endShipReviewsLocked() {
 	for _, s := range m.sessions {
-		s.endShipReview()
+		s.ship.endReview()
 		m.askShipLocked(s)
 	}
 }
@@ -193,7 +193,7 @@ func (m *Manager) shipReviewStep(id string, ship *store.WebShip, at shipPlace, s
 		m.mu.Unlock()
 		return shipReview, false
 	}
-	s.endShipReview() // of an older commit
+	s.ship.endReview() // of an older commit
 	r := s.ship.review
 	if r == nil {
 		r = &store.WebShipReview{}

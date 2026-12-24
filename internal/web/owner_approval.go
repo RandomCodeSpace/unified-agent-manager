@@ -160,9 +160,9 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 }
 
 // Withdraw the question through askIf and invalidate any unused command.
-func (s *webSession) withdrawApprovalLocked() {
-	if a := s.asks.approval; a != nil {
-		s.asks.approval = nil
+func (asks *threadAsks) withdrawApprovalLocked() {
+	if a := asks.approval; a != nil {
+		asks.approval = nil
 		a.cancel()
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The task and turn scopes of Changes, and the Task's cached total
@@ -82,14 +83,23 @@ type threadChangedFiles struct {
 	idleToolEdits uint64
 }
 
+// nativePathsRecord is the native paths as stored; nil before a read. The
+// caller holds mu.
+func (files *threadChangedFiles) nativePathsRecord() *store.WebNativePaths {
+	if files.nativePaths == nil {
+		return nil
+	}
+	return &store.WebNativePaths{Paths: slices.Clone(files.nativePaths), At: files.nativePathsAt}
+}
+
 // invalidateNativeDiff marks what was read of the files before now as stale:
 // a native read no longer records native paths, and a list of the folder's
 // files answers no more questions. Even a failed tool can have committed
 // partial edits. The caller holds Manager.mu.
-func (s *webSession) invalidateNativeDiff() {
-	s.files.changedAt = time.Now()
-	if s.files.native {
-		s.files.nativeRevision++
+func (files *threadChangedFiles) invalidateNativeDiff() {
+	files.changedAt = time.Now()
+	if files.native {
+		files.nativeRevision++
 	}
 }
 
@@ -146,7 +156,7 @@ func (s *webSession) noteEdits(it agentapi.Item) bool {
 			}
 			a := st.running
 			a.at, a.ended = it.Time, it.EndedAt
-			s.noteActivity(key, a)
+			s.turn.noteEvidence(key, a)
 			return false
 		}
 	}
@@ -159,7 +169,7 @@ func (s *webSession) inheritedOnly() bool { return s.origin.fork != nil && len(s
 
 func (s *webSession) note(n itemNote) bool {
 	if n.key != "" {
-		s.noteActivity(n.key, n.activity)
+		s.turn.noteEvidence(n.key, n.activity)
 	}
 	if n.starts {
 		if n.at.After(s.turn.start) {

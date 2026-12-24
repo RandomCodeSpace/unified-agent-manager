@@ -243,7 +243,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	if s.opening == nil {
 		s.opening = make(chan struct{})
 	}
-	m.cancelHistoryLocked(s)
+	s.history.stopReadLocked()
 	s.gen++
 	gen := s.gen
 	// The owner's Stop ends the start of the agent (stopStartLocked).

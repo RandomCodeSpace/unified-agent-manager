@@ -2,7 +2,6 @@ package web
 
 import (
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -280,7 +279,7 @@ func (s *webSession) setBase(state, detail string) {
 	s.failKind = "" // it describes the detail just replaced
 	s.resume.interruptedAt = time.Time{}
 	s.turn.seq++
-	s.withdrawApprovalLocked()
+	s.asks.withdrawApprovalLocked()
 	s.asks.declined = nil
 }
 
@@ -293,20 +292,6 @@ func (s *webSession) openCompactAt() int {
 	return s.compaction.at
 }
 
-func (s *webSession) pendingKinds() (permissions, questions int) {
-	for _, ix := range s.asks.all {
-		if ix.State != agentapi.InteractionPending || ix.claimed() {
-			continue
-		}
-		if ix.Kind == agentapi.InteractionPermission {
-			permissions++
-		} else {
-			questions++
-		}
-	}
-	return permissions, questions
-}
-
 // state derives the reported state: opening or setting up the worktree wins,
 // then pending permission, then pending question, then the turn/lifecycle
 // state.
@@ -314,7 +299,7 @@ func (s *webSession) state() string {
 	if s.opening != nil || s.folder.setup != nil {
 		return StateStarting
 	}
-	permissions, questions := s.pendingKinds()
+	permissions, questions := s.asks.pendingKinds()
 	switch {
 	case permissions > 0:
 		return StateAwaitingPermission
@@ -341,7 +326,7 @@ func (s *webSession) atBudgetLocked() string {
 	case running && s.budget.handoff == nil:
 		return budgetWraps
 	// A turn after the handoff (only an uncertain send starts one) stops.
-	case running || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution.state != nil && s.execution.state.Mode == "autopilot":
+	case running || s.subagents.running() > 0 || s.runningBackgroundTasks() > 0 || s.execution.state != nil && s.execution.state.Mode == "autopilot":
 		return budgetStops
 	}
 	return budgetWaits
@@ -370,15 +355,6 @@ func (s *webSession) key() persistKey {
 		k.place = *s.folder.place
 	}
 	return k
-}
-
-// nativePathsRecord is s's native paths as stored; nil before a read. The
-// caller holds mu.
-func nativePathsRecord(s *webSession) *store.WebNativePaths {
-	if s.files.nativePaths == nil {
-		return nil
-	}
-	return &store.WebNativePaths{Paths: slices.Clone(s.files.nativePaths), At: s.files.nativePathsAt}
 }
 
 func busy(state string) bool {

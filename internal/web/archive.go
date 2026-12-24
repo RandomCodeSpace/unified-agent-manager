@@ -239,7 +239,7 @@ type transcriptView struct {
 // viewLocked returns agent's transcript view. fresh is a window just read,
 // which the cache may already have evicted.
 func (m *Manager) viewLocked(s *webSession, agent string, fresh *archiveWindow) transcriptView {
-	v := transcriptView{items: s.agentItems(agent)}
+	v := transcriptView{items: s.items.ofAgent(agent)}
 	// A subagent that is not held may have items that are not either.
 	if m.pagerLocked(s) == nil || !s.items.truncated && (agent == "" || !s.subagents.archived && s.subagents.index[agent] != nil) {
 		return v
@@ -673,7 +673,7 @@ func (m *Manager) OlderSubagents(id, before string) (compactSubagentPage, error)
 		if w != nil {
 			page := compactSubagentPage{Seq: m.seq, Epoch: m.epoch, Representation: compactRepresentation}
 			low := max(0, at-subagentPageRecords)
-			grouped := s.subagentItemsByID()
+			grouped := s.items.bySubagent()
 			for _, sa := range w.subagents[low:at] {
 				row := s.projectSubagent(m.recordedSubagentLocked(s, sa), grouped)
 				page.Subagents = append(page.Subagents, row)

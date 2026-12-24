@@ -29,7 +29,7 @@ import (
 // under-claiming: anything unclear reads "Not verified".
 //
 // Items are noted as they arrive live or from the provider's record
-// (noteActivity), so the evidence covers the whole turn however much of the
+// (turn.noteEvidence), so the evidence covers the whole turn however much of the
 // transcript is held. Checks are the main agent's and the subagents'; the
 // rest (the final message, commands, "Since you left") is the main agent's.
 // Edits, the main agent's and the subagents', are the Task's edits
@@ -117,21 +117,21 @@ func activityOf(it agentapi.Item) activity {
 	return a
 }
 
-// noteActivity records the evidence a of the item with key.
-func (s *webSession) noteActivity(key string, a activity) {
+// noteEvidence records the evidence a of the item with key.
+func (turn *threadTurn) noteEvidence(key string, a activity) {
 	// An item keeps the time it began, as the held transcript does.
-	if prev, ok := s.turn.evidence[key]; ok && !prev.at.IsZero() && prev.at.Before(a.at) {
+	if prev, ok := turn.evidence[key]; ok && !prev.at.IsZero() && prev.at.Before(a.at) {
 		a.at = prev.at
 	}
-	if s.turn.evidence == nil {
-		s.turn.evidence = map[string]activity{}
+	if turn.evidence == nil {
+		turn.evidence = map[string]activity{}
 	}
-	s.turn.evidence[key] = a
-	if len(s.turn.evidence) > maxActivity {
-		ids := slices.Collect(maps.Keys(s.turn.evidence))
-		slices.SortFunc(ids, func(x, y string) int { return s.turn.evidence[x].at.Compare(s.turn.evidence[y].at) })
+	turn.evidence[key] = a
+	if len(turn.evidence) > maxActivity {
+		ids := slices.Collect(maps.Keys(turn.evidence))
+		slices.SortFunc(ids, func(x, y string) int { return turn.evidence[x].at.Compare(turn.evidence[y].at) })
 		for _, id := range ids[:len(ids)-maxActivity*9/10] {
-			delete(s.turn.evidence, id)
+			delete(turn.evidence, id)
 		}
 	}
 }
@@ -678,16 +678,16 @@ type turnEdit struct {
 	at   time.Time
 }
 
-// sortedActivity lists the IDs of s's activity that keep, in time order.
-func (s *webSession) sortedActivity(keep func(activity) bool) []string {
+// sortedEvidence lists the IDs of the evidence that keep, in time order.
+func (turn *threadTurn) sortedEvidence(keep func(activity) bool) []string {
 	var ids []string
-	for id, a := range s.turn.evidence {
+	for id, a := range turn.evidence {
 		if keep(a) {
 			ids = append(ids, id)
 		}
 	}
 	slices.SortFunc(ids, func(x, y string) int {
-		return cmp.Or(s.turn.evidence[x].at.Compare(s.turn.evidence[y].at), strings.Compare(x, y))
+		return cmp.Or(turn.evidence[x].at.Compare(turn.evidence[y].at), strings.Compare(x, y))
 	})
 	return ids
 }
@@ -730,7 +730,7 @@ func (s *webSession) turnFacts() (f turnFacts, ok bool) {
 	f.start = s.turn.start
 	inTurn := func(a activity) bool { return !a.at.Before(s.turn.start) }
 	finalID := ""
-	for _, key := range s.sortedActivity(inTurn) {
+	for _, key := range s.turn.sortedEvidence(inTurn) {
 		a := s.turn.evidence[key]
 		main := a.agent == ""
 		if a.text && main {
@@ -1134,7 +1134,7 @@ func count(n int, word string) string {
 // main agent did nothing in between.
 func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 	after := func(t time.Time) bool { return t.After(mark) && !t.After(until) }
-	fresh := s.sortedActivity(func(a activity) bool { return a.agent == "" && after(a.at) })
+	fresh := s.turn.sortedEvidence(func(a activity) bool { return a.agent == "" && after(a.at) })
 	if len(fresh) == 0 {
 		return nil
 	}

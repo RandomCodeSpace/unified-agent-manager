@@ -30,7 +30,7 @@ func TestDeltaTextSnapshotsRemainImmutableAndAgentsSeparate(t *testing.T) {
 			appendText(m, s, agent, id, kind, " first")
 		}
 	}
-	beforeMain, beforeHelper := s.agentItems(""), s.agentItems("helper")
+	beforeMain, beforeHelper := s.items.ofAgent(""), s.items.ofAgent("helper")
 	for _, agent := range []string{"", "helper"} {
 		for _, kind := range []agentapi.ItemKind{agentapi.ItemAssistant, agentapi.ItemReasoning} {
 			appendText(m, s, agent, string(kind), kind, " within capacity")
@@ -61,11 +61,11 @@ func TestDeltaTextIsPartialUntilTheWholeItemArrives(t *testing.T) {
 	m, s := textSession()
 	appendText(m, s, "", "reply", agentapi.ItemAssistant, "> [!WARNING]")
 	appendText(m, s, "", "reply", agentapi.ItemAssistant, "\n> Careful.")
-	if it := s.agentItems("")[0]; !it.Partial {
+	if it := s.items.ofAgent("")[0]; !it.Partial {
 		t.Fatalf("delta-built item = %+v, want partial", it)
 	}
 	m.upsertItemLocked(s, agentapi.Item{ID: "reply", Kind: agentapi.ItemAssistant, Text: "> [!WARNING]\n> Careful.", Time: time.Now()}, false)
-	if it := s.agentItems("")[0]; it.Partial {
+	if it := s.items.ofAgent("")[0]; it.Partial {
 		t.Fatal("the whole reply stayed partial")
 	}
 }
@@ -77,13 +77,13 @@ func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
 		appendText(m, s, agent, "same", agentapi.ItemAssistant, "live")
 		appendText(m, s, agent, "same", agentapi.ItemAssistant, " suffix")
 	}
-	before := s.agentItems("")[0]
+	before := s.items.ofAgent("")[0]
 	m.upsertItemLocked(s, agentapi.Item{ID: "same", Kind: agentapi.ItemAssistant, Text: "authoritative", Time: time.Now()}, false)
 	if s.items.text["same"] != nil {
 		t.Fatal("replacement retained the previous accumulation buffer")
 	}
 	appendText(m, s, "", "same", agentapi.ItemAssistant, " next")
-	if got := s.agentItems("")[0].Text; got != "authoritative next" || before.Text != "live suffix" {
+	if got := s.items.ofAgent("")[0].Text; got != "authoritative next" || before.Text != "live suffix" {
 		t.Fatalf("replacement text=%q old snapshot=%q", got, before.Text)
 	}
 	m.applyHistoryLocked(s, agentapi.History{Items: []agentapi.Item{{ID: "same", Kind: agentapi.ItemAssistant, Text: "record"}}}, false)
@@ -92,10 +92,10 @@ func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
 	}
 	appendText(m, s, "", "same", agentapi.ItemAssistant, " after read")
 	appendText(m, s, "helper", "same", agentapi.ItemAssistant, " after read")
-	if got := s.agentItems("")[0].Text; got != "record after read" {
+	if got := s.items.ofAgent("")[0].Text; got != "record after read" {
 		t.Fatalf("record text=%q", got)
 	}
-	if got := s.agentItems("helper")[0].Text; got != "live suffix after read" {
+	if got := s.items.ofAgent("helper")[0].Text; got != "live suffix after read" {
 		t.Fatalf("omitted live text=%q", got)
 	}
 }

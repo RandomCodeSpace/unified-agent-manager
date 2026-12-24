@@ -16,7 +16,7 @@ import (
 type threadAsks struct {
 	all   []*interaction
 	index map[string]*interaction // by ID
-	// shown is the summary's Ask, kept while unchanged (pendingAsk), and
+	// shown is the summary's Ask, kept while unchanged (asks.summary), and
 	// shownCommand the command of the permission it stands for; its notice
 	// names the first words.
 	shown        *Ask
@@ -38,6 +38,22 @@ type threadAsks struct {
 	// startup leaves that question waiting (resume.go). It survives a
 	// restart.
 	reasked bool
+}
+
+// pendingKinds counts the permissions and the questions that wait for the
+// owner.
+func (asks *threadAsks) pendingKinds() (permissions, questions int) {
+	for _, ix := range asks.all {
+		if ix.State != agentapi.InteractionPending || ix.claimed() {
+			continue
+		}
+		if ix.Kind == agentapi.InteractionPermission {
+			permissions++
+		} else {
+			questions++
+		}
+	}
+	return permissions, questions
 }
 
 // Answer forwards the user's answer to a pending interaction. The first

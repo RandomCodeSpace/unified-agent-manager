@@ -720,12 +720,12 @@ func (s *webSession) routineBusyLocked(limited bool) bool {
 	// After the deadline, a failed provider list is no evidence of live
 	// shells. Keep waiting for work we can still observe.
 	if limited && s.subagents.backgroundTasks != nil && !s.subagents.backgroundTasks.Known {
-		return busy(s.state()) || s.runningSubagents() > 0 || s.asking ||
+		return busy(s.state()) || s.subagents.running() > 0 || s.asking ||
 			s.queue.sending != nil || len(s.queue.prompts) > 0 && !s.queue.paused ||
 			slices.ContainsFunc(s.asks.all, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) ||
 			s.execution.state != nil && s.execution.state.Objective != nil && s.execution.state.Objective.Status == "active"
 	}
-	if s.queue.paused && !busy(s.state()) && s.runningSubagents() == 0 && s.runningBackgroundTasks() == 0 {
+	if s.queue.paused && !busy(s.state()) && s.subagents.running() == 0 && s.runningBackgroundTasks() == 0 {
 		return false
 	}
 	return s.runsOrWaitsLocked()

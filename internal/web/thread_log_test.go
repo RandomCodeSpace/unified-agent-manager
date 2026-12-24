@@ -218,7 +218,7 @@ func TestLogOfANewThreadReadsItUnderTheLock(t *testing.T) {
 				m.mu.Lock()
 				if len(m.sessions) > before {
 					for _, s := range m.sessions {
-						s.folder.place = s.clonedPlace()
+						s.folder.place = s.folder.clonedPlace()
 					}
 					m.mu.Unlock()
 					return

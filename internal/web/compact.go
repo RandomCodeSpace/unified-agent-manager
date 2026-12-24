@@ -381,12 +381,14 @@ func itemPreview(it agentapi.Item) string {
 	return ""
 }
 
-// Group retained items once per list instead of scanning the entire
-// transcript for each row. Single live updates can still stop at the first match.
-func (s *webSession) subagentItemsByID() map[string][]*agentapi.Item {
+// bySubagent groups the retained items of the subagents by their agent ID, the
+// newest first; the main agent's are not in it. A list groups them once
+// instead of scanning the entire transcript for each row. Single live updates
+// can still stop at the first match.
+func (items *threadItems) bySubagent() map[string][]*agentapi.Item {
 	grouped := make(map[string][]*agentapi.Item)
-	for i := len(s.items.all) - 1; i >= 0; i-- {
-		if it := &s.items.all[i]; it.AgentID != "" {
+	for i := len(items.all) - 1; i >= 0; i-- {
+		if it := &items.all[i]; it.AgentID != "" {
 			grouped[it.AgentID] = append(grouped[it.AgentID], it)
 		}
 	}
@@ -398,7 +400,7 @@ func (s *webSession) compactSubagents() []compactSubagent {
 	if len(s.subagents.all) == 0 {
 		return out
 	}
-	grouped := s.subagentItemsByID()
+	grouped := s.items.bySubagent()
 	for _, sa := range s.subagents.all {
 		out = append(out, s.projectSubagent(*sa, grouped))
 	}

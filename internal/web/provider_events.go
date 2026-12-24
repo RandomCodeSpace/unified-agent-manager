@@ -55,7 +55,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		if ev.Item != nil && ev.Item.ID != "" {
 			it := clampItem(*ev.Item, m.now())
 			if startsTurn(it) || it.Tool != nil && (it.Tool.Status == agentapi.ToolCompleted || it.Tool.Status == agentapi.ToolFailed) {
-				s.invalidateNativeDiff()
+				s.files.invalidateNativeDiff()
 				if s.turn.activeTiming < 0 {
 					s.files.idleToolEdits++
 				}
@@ -68,7 +68,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 				m.arrivedLocked(s)
 			}
 			m.steerSeenLocked(s, it)
-			m.wrapItemLocked(s, it)
+			s.budget.wrapItemLocked(it)
 			if s.noteEdits(it) {
 				m.kickDiffLocked(s)
 			}
@@ -257,7 +257,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		s.queue.refused = false
 		defer m.startWaitingLocked()
 	}
-	s.invalidateNativeDiff()
+	s.files.invalidateNativeDiff()
 	if model := clipRunes(strings.TrimSpace(displaytext.Sanitize(turn.Model)), maxNameRunes); model != "" {
 		s.turn.model = model
 	}
@@ -294,7 +294,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 			break
 		}
 		s.setBase(StateWorking, "")
-		m.cancelRetryLocked(s, false) // this turn takes its place
+		s.retry.cancelLocked(false) // this turn takes its place
 		if s.shipping() && s.ship.current.State == shipNeedsYou {
 			// The turn may solve it: the read after it says what is left.
 			m.setShipLocked(s, shipFixing, "")
@@ -321,7 +321,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		}
 		s.retry.count = 0
 	case agentapi.TurnCancelled:
-		code, detail := s.stopCause(turn.Reason)
+		code, detail := s.stop.cause(turn.Reason)
 		if detail == "" && turn.Error != "" {
 			// Why the provider ended the turn itself, as after a stop it
 			// could not confirm.

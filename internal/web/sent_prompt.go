@@ -54,7 +54,7 @@ type threadSends struct {
 	submissions []Submission
 	last        *Submission
 	// ledger holds the outcomes that outlive a restart, of commands and of
-	// prompts (ledgerLocked), and savedLedger is its saved form.
+	// prompts (sends.ledgerLocked), and savedLedger is its saved form.
 	ledger      []Submission
 	savedLedger string
 }
@@ -95,7 +95,7 @@ func (m *Manager) sentPromptOf(s *webSession, in turnInput, uploads []*upload, r
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	after := ""
-	if i := s.lastMain(agentapi.ItemUser, len(s.items.all)); i >= 0 {
+	if i := s.items.lastMain(agentapi.ItemUser, len(s.items.all)); i >= 0 {
 		after = s.items.all[i].ID
 	}
 	now := m.now()
@@ -269,7 +269,7 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 // owner, and its request may be sent again. The caller holds mu and
 // publishes the change.
 func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
-	s.forgetRequestLocked(p.RequestID)
+	s.sends.forgetLocked(p.RequestID)
 	if s.sends.message != nil && s.sends.message.RequestID == p.RequestID {
 		s.sends.message = nil // else the next start puts it back again
 	}
@@ -293,13 +293,13 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	m.broadcastSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionQueued, Time: m.now()})
 }
 
-// forgetRequestLocked drops the outcome kept for reqID, whose message waits in
+// forgetLocked drops the outcome kept for reqID, whose message waits in
 // the queue again: its next send is no repeat. The caller holds mu.
-func (s *webSession) forgetRequestLocked(reqID string) {
-	s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == reqID })
-	s.ledgerLocked(reqID, nil)
-	if s.sends.last != nil && s.sends.last.RequestID == reqID {
-		s.sends.last = nil
+func (sends *threadSends) forgetLocked(reqID string) {
+	sends.submissions = slices.DeleteFunc(sends.submissions, func(sub Submission) bool { return sub.RequestID == reqID })
+	sends.ledgerLocked(reqID, nil)
+	if sends.last != nil && sends.last.RequestID == reqID {
+		sends.last = nil
 	}
 }
 

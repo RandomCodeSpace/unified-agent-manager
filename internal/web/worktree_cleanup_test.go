@@ -764,7 +764,7 @@ func TestRemoveWorktreeWhileRerunIsOpening(t *testing.T) {
 	s, err := ts.m.lookup(sum.ID)
 	noErr(t, err)
 	ts.m.mu.Lock()
-	place := s.clonedPlace()
+	place := s.folder.clonedPlace()
 	ts.m.mu.Unlock()
 	release, err := ts.m.keepWorktree(t.Context(), Project{ID: sum.ProjectID, Dir: repo}, sum.Workdir, place)
 	noErr(t, err)

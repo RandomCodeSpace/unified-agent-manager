@@ -197,7 +197,7 @@ func TestUnreserveSchedulesPersistence(t *testing.T) {
 	s := &webSession{id: "session"}
 	m.sessions[s.id] = s
 	id := mustUUID(t)
-	s.ledgerLocked(id, &Submission{RequestID: id, Status: SubmissionUncertain})
+	s.sends.ledgerLocked(id, &Submission{RequestID: id, Status: SubmissionUncertain})
 	m.unreserve(s, id)
 	if _, dirty := m.dirty[s.id]; !dirty || len(m.wake) == 0 || len(s.sends.ledger) != 0 {
 		t.Fatal("dropping the reservation did not schedule the updated ledger for saving")

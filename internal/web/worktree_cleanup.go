@@ -816,7 +816,7 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 	if m.closed || s.folder.place == nil || s.folder.place.Worktree == "" {
 		return
 	}
-	put := threadPutAway{place: *s.clonedPlace(), deleted: s.removed}
+	put := threadPutAway{place: *s.folder.clonedPlace(), deleted: s.removed}
 	if !put.deleted {
 		put.place.PortBase = 0 // the Thread has its ports, and can have others by then
 	}
@@ -1090,7 +1090,7 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	var path, branch, dir string
 	existing := false
-	place, project, workdir := s.clonedPlace(), s.projectID, s.workdir
+	place, project, workdir := s.folder.clonedPlace(), s.projectID, s.workdir
 	if place != nil && place.Worktree != "" {
 		path, branch, existing = place.Worktree, place.Branch, place.Existing
 		if p := m.projects[project]; p != nil {

@@ -101,7 +101,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	}
 	key, gen, stop, sequence := s.forkKey(), s.gen, s.stop.seq, s.turn.seq
 	convID, external := s.convID, s.conv == nil || s.origin.imported || s.origin.terminalID != ""
-	sourcePlace, hint := s.clonedPlace(), firstNonEmpty(s.name, s.title)
+	sourcePlace, hint := s.folder.clonedPlace(), firstNonEmpty(s.name, s.title)
 	// A No Project Thread's branch runs in its folder.
 	scratchDir := ""
 	if p := m.projects[s.projectID]; p != nil && p.Scratch {
@@ -371,7 +371,7 @@ func (m *Manager) registerFork(fork store.WebFork) (SessionSummary, error) {
 	}
 	m.mu.Unlock()
 	rec := store.SessionRecord{ID: s.id, Agent: s.provider, Workdir: s.workdir, Mode: s.mode, CreatedAt: s.createdAt, LastSeenAt: s.createdAt, Status: store.StatusActive, Surface: store.SurfaceWeb, ProviderSessionID: s.convID,
-		Web: &store.WebState{Turn: StateClosed, UpdatedAt: s.updatedAt, ProjectID: s.projectID, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skills.choice, Fork: s.origin.fork, Title: s.title, Place: s.clonedPlace()}}
+		Web: &store.WebState{Turn: StateClosed, UpdatedAt: s.updatedAt, ProjectID: s.projectID, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skills.choice, Fork: s.origin.fork, Title: s.title, Place: s.folder.clonedPlace()}}
 	check := func(cfg *store.Config) error {
 		if existing, exists := cfg.Sessions[store.Key(fork.Provider, fork.ID)]; exists {
 			if existing.ID == fork.ID && existing.ProviderSessionID == fork.ProviderSessionID && existing.Web != nil && existing.Web.Fork != nil && existing.Web.Fork.RequestID == fork.Lineage.RequestID {

@@ -221,7 +221,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		for _, q := range s.queue.prompts {
 			// It is still to be sent, whatever was saved of its request: one
 			// given to a turn that uam's end cut was accepted then (savedQueue).
-			s.forgetRequestLocked(q.RequestID)
+			s.sends.forgetLocked(q.RequestID)
 		}
 	}
 	if s.updatedAt.IsZero() {

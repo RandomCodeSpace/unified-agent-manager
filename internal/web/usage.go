@@ -34,6 +34,14 @@ type threadUsage struct {
 	models *[]agentapi.ModelUsage
 }
 
+// units are the AI units used, 0 while they are not known.
+func (usage *threadUsage) units() float64 {
+	if usage.total == nil {
+		return 0
+	}
+	return usage.total.AIUnits
+}
+
 // quotaCache is one usage provider's last good quotas and when they were
 // read; stale is set while its latest read failed.
 type quotaCache struct {

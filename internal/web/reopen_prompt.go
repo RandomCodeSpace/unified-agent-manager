@@ -82,7 +82,7 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	s.settle.reopening = nil
 	if was.reserved != "" {
 		// The provider did not get it, so a retry with its ID may send it.
-		s.ledgerLocked(was.reserved, nil)
+		s.sends.ledgerLocked(was.reserved, nil)
 		s.sends.message = nil
 	}
 	before := m.summaryLocked(s)

@@ -1475,11 +1475,12 @@ func (m *Manager) loadedPlace(p *store.WebPlace) *store.WebPlace {
 	return nil
 }
 
-func (s *webSession) clonedPlace() *store.WebPlace {
-	if s.folder.place == nil {
+// clonedPlace is a copy of place, nil for none.
+func (folder *threadFolder) clonedPlace() *store.WebPlace {
+	if folder.place == nil {
 		return nil
 	}
-	clone := *s.folder.place
+	clone := *folder.place
 	return &clone
 }
 

@@ -142,7 +142,7 @@ func (m *Manager) cachedReferences(s *webSession, reply string) ([]Reference, []
 	if cached && c.gen == s.items.gen {
 		return hit()
 	}
-	items := s.agentItems("")
+	items := s.items.ofAgent("")
 	end := slices.IndexFunc(items, func(it agentapi.Item) bool { return it.ID == reply && it.Kind == agentapi.ItemAssistant })
 	if end < 0 {
 		return nil, nil, referencesKey{}, 0, newError(http.StatusNotFound, "reply not found")

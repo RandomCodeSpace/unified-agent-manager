@@ -79,15 +79,8 @@ func handoffRecord(h store.WebHandoff) *store.WebHandoff {
 	return &h
 }
 
-func (s *webSession) usedUnits() float64 {
-	if s.usage.total == nil {
-		return 0
-	}
-	return s.usage.total.AIUnits
-}
-
 func (s *webSession) budgetSpent() float64 {
-	return max(0, s.usedUnits()-s.budget.limit.From)
+	return max(0, s.usage.units()-s.budget.limit.From)
 }
 
 // quotaUsedLocked is the highest share used of provider's limited quotas.
@@ -144,7 +137,7 @@ func (m *Manager) budgetQuotaFromLocked(s *webSession) {
 
 // budgetViewLocked is s's budget as its summary shows it. The pointer is
 // kept while the view is unchanged, so an unchanged summary still compares
-// equal and publishes nothing (as pendingAsk).
+// equal and publishes nothing (as asks.summary).
 func (m *Manager) budgetViewLocked(s *webSession) *BudgetView {
 	if s.budget.limit.Credits == 0 && s.budget.limit.QuotaPercent == 0 {
 		return nil
@@ -190,8 +183,8 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 		s.budget.limit.Reached = true
 	}
 	if s.budget.limit.Reached {
-		s.withdrawApprovalLocked()
-		m.cancelRetryLocked(s, false)
+		s.asks.withdrawApprovalLocked()
+		s.retry.cancelLocked(false)
 		m.dropAtBudgetLocked(s)
 	}
 	if m.closed || !s.budget.limit.Reached || s.budget.stopping || s.budget.wrap != nil || s.budget.limit.WrapUp || s.conv == nil {
@@ -372,12 +365,12 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 	}
 	before := m.summaryLocked(s)
 	if a := s.asks.approval; a != nil && a.Action == "increase_budget" {
-		s.withdrawApprovalLocked()
+		s.asks.withdrawApprovalLocked()
 	}
-	m.dropWrapLocked(s)
+	s.budget.dropWrapLocked()
 	s.budget.limit, s.budget.warned = store.Budget{}, false
 	if credits > 0 || quotaPercent > 0 {
-		s.budget.limit = store.Budget{Credits: credits, From: s.usedUnits(), QuotaPercent: quotaPercent, QuotaFromPending: quotaPercent > 0}
+		s.budget.limit = store.Budget{Credits: credits, From: s.usage.units(), QuotaPercent: quotaPercent, QuotaFromPending: quotaPercent > 0}
 		m.count("budget_set")
 		m.checkBudgetLocked(s)
 	}
@@ -600,7 +593,7 @@ func handoffCommits(ctx context.Context, repo *gitRepo, since time.Time) ([]stri
 
 // newWrap begins s's wrap-up.
 func newWrap(s *webSession, why string) *budgetWrap {
-	w := &budgetWrap{since: lastReplyID(s), why: why, turnStart: s.turn.start, before: map[string]bool{}}
+	w := &budgetWrap{since: s.items.lastReplyID(), why: why, turnStart: s.turn.start, before: map[string]bool{}}
 	for _, it := range s.items.all {
 		if it.Tool != nil {
 			w.before[it.ID] = true
@@ -609,36 +602,25 @@ func newWrap(s *webSession, why string) *budgetWrap {
 	return w
 }
 
-// dropWrapLocked ends s's wrap-up without a handoff.
-func (m *Manager) dropWrapLocked(s *webSession) {
-	if w := s.budget.wrap; w != nil && w.promptWait != nil {
+// dropWrapLocked ends the wrap-up without a handoff.
+func (budget *threadBudget) dropWrapLocked() {
+	if w := budget.wrap; w != nil && w.promptWait != nil {
 		w.promptWait.Stop()
 	}
-	s.budget.wrap = nil
+	budget.wrap = nil
 }
 
 // wrapItemLocked notes a tool call of the wrap-up: every call that started
 // after it began was denied, and a main agent's call says it got the
 // instruction. Subagents' denials do not tell the main agent anything.
-func (m *Manager) wrapItemLocked(s *webSession, it agentapi.Item) {
-	w := s.budget.wrap
+func (budget *threadBudget) wrapItemLocked(it agentapi.Item) {
+	w := budget.wrap
 	if w == nil || w.done || it.Tool == nil || w.before[it.ID] || it.AgentID != "" {
 		return
 	}
 	if it.Tool.Status == agentapi.ToolFailed || it.Tool.Status == agentapi.ToolCompleted {
 		w.told = true
 	}
-}
-
-// lastReplyID is the ID of the main agent's last reply with text; "" when
-// it has none.
-func lastReplyID(s *webSession) string {
-	for i := len(s.items.all) - 1; i >= 0; i-- {
-		if it := s.items.all[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
-			return it.ID
-		}
-	}
-	return ""
 }
 
 // wrapCallLocked counts a model call of the wrap-up, and stops the turn at
@@ -665,7 +647,7 @@ func (m *Manager) wrapTurnEndLocked(s *webSession, state agentapi.TurnState) {
 	if w == nil || w.done {
 		return
 	}
-	reply := lastReplyID(s)
+	reply := s.items.lastReplyID()
 	switch {
 	case w.stop:
 		m.finishWrapLocked(s, "", w.stopWhy)
@@ -796,7 +778,7 @@ func (m *Manager) finishWrapLocked(s *webSession, replyID, noReply string) {
 		s.budget.wrap, s.budget.limit.WrapUp = nil, false
 		s.budget.handoff = &store.WebHandoff{At: m.now(), ReplyID: replyID, NoReply: noReply, Facts: facts}
 		m.count("handoffs")
-		if s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 {
+		if s.subagents.running() > 0 || s.runningBackgroundTasks() > 0 {
 			m.checkBudgetLocked(s)
 		}
 		m.changedLocked(s, before)

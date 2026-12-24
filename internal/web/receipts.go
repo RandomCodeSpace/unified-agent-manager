@@ -585,7 +585,7 @@ func (m *Manager) Receipts(ctx context.Context, id string, replies []string) (ma
 		return nil, err
 	}
 	m.mu.Lock()
-	held, whole := s.agentItems(""), !s.items.truncated
+	held, whole := s.items.ofAgent(""), !s.items.truncated
 	m.mu.Unlock()
 	out := make(map[string]Receipts, len(replies))
 	for _, reply := range replies {

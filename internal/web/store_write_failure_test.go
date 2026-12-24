@@ -205,7 +205,7 @@ func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	}
 }
 
-// flushParts, ledgerLocked and a rewind drop the error of encoding these: no
+// flushParts, sends.ledgerLocked and a rewind drop the error of encoding these: no
 // value of them can fail. A field that could is found here.
 func TestSavedPartsAlwaysEncode(t *testing.T) {
 	t.Parallel()

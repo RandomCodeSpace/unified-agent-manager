@@ -5,7 +5,7 @@
 //   - queue.go: drain, sendNow and steerQueued take it from the queue
 //   - send.go: send gives it to the provider and keeps its outcome
 //   - sent_prompt.go: what a start does with one that was on its way
-//   - commands.go: ledgerLocked, which answers a request that comes again
+//   - commands.go: sends.ledgerLocked, which answers a request that comes again
 //
 // A worktree or branch was not deleted:
 //   - worktree_cleanup.go: removeThreadWorktree, as its Thread is put away
@@ -16,7 +16,7 @@
 //   - pre_tool_use.go: what is refused, or made to ask, before a request
 //   - items.go: upsertInteractionLocked takes the provider's request
 //   - mode.go: decideLocked, whether UAM answers it (ship.go for a Ship)
-//   - session.go: public and pendingKinds, what the page gets
+//   - session.go: public and asks.pendingKinds, what the page gets
 package web
 
 import (
@@ -867,7 +867,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	}
 	m.closed = true
 	for _, s := range m.sessions {
-		s.stopPreviews()
+		s.items.stopPreviews()
 		if s.asks.secretRun != nil {
 			s.asks.secretRun(errShuttingDown)
 		}
@@ -890,7 +890,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			m.logThread(s.id, "UAM stops while the thread works", "state", st, "resumes", m.resumesLocked(s))
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.resume.interruptedAt = m.now()
-			m.cancelRetryLocked(s, false)
+			s.retry.cancelLocked(false)
 			if failedOrInterrupted(before.State) {
 				// The end of its work is new. noteEndLocked marks the first
 				// end of a Thread only.

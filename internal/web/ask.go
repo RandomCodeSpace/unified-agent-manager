@@ -24,14 +24,14 @@ type Ask struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// pendingAsk is the Ask for the request the state reports: the first pending
+// summary is what the Thread waits on the owner for: the first pending
 // permission, else the first pending question. Requests yolo mode is
 // answering do not wait for the user and are skipped. The pointer is kept
 // while the Ask is unchanged, so an unchanged summary still compares equal
 // and publishes nothing.
-func (s *webSession) pendingAsk() *Ask {
+func (asks *threadAsks) summary() *Ask {
 	var first *interaction
-	for _, ix := range s.asks.all {
+	for _, ix := range asks.all {
 		if ix.State != agentapi.InteractionPending || ix.claimed() {
 			continue
 		}
@@ -44,15 +44,15 @@ func (s *webSession) pendingAsk() *Ask {
 		}
 	}
 	if first == nil {
-		s.asks.shown, s.asks.shownCommand = nil, ""
+		asks.shown, asks.shownCommand = nil, ""
 		return nil
 	}
-	s.asks.shownCommand = first.Command
+	asks.shownCommand = first.Command
 	next := askOf(first.Interaction)
-	if s.asks.shown == nil || *s.asks.shown != next {
-		s.asks.shown = &next
+	if asks.shown == nil || *asks.shown != next {
+		asks.shown = &next
 	}
-	return s.asks.shown
+	return asks.shown
 }
 
 func askOf(ix agentapi.Interaction) Ask {

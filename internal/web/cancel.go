@@ -45,9 +45,9 @@ type threadStop struct {
 // last_submission stays as it was.
 func (m *Manager) cancelledLocked(s *webSession, reqID string) {
 	sub := Submission{RequestID: reqID, Status: SubmissionCancelled, Time: m.now()}
-	s.remember(sub)
+	s.sends.remember(sub)
 	if validRequestID(reqID) {
-		s.ledgerLocked(reqID, &sub)
+		s.sends.ledgerLocked(reqID, &sub)
 	} else if strings.HasPrefix(reqID, wakeRequestPrefix) {
 		// Keep the notes for the owner's next turn, without recreating
 		// the wake the owner removed when the service starts again.
@@ -96,7 +96,7 @@ func (m *Manager) cancelBecause(id, by, reason string) (_ SessionSummary, err er
 		tree = m.ownerStopTreeLocked(root)
 		if root.retry.pending != nil {
 			before := m.summaryLocked(root)
-			m.cancelRetryLocked(root, false)
+			root.retry.cancelLocked(false)
 			m.endPeerTurnLocked(root, peerStopped, whyOwnerStopped)
 			m.changedLocked(root, before)
 			stoppedRetry = true
@@ -153,7 +153,7 @@ func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
 			branch.opening = true
 		}
 		if s == root || branch.opening || len(branch.children) > 0 || m.waitsLocked(s) || s.retry.pending != nil || s.stage == StageActive && s.onWay() || s.stage == StageActive && s.conv != nil &&
-			(turnRunning(s.state()) || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution.state != nil && s.execution.state.Mode == "autopilot") {
+			(turnRunning(s.state()) || s.subagents.running() > 0 || s.runningBackgroundTasks() > 0 || s.execution.state != nil && s.execution.state.Mode == "autopilot") {
 			return branch
 		}
 		return nil
@@ -273,7 +273,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.holdStopLocked(s)
 	}
 	before := m.summaryLocked(s)
-	m.cancelRetryLocked(s, false)
+	s.retry.cancelLocked(false)
 	s.stopStartLocked()
 	m.unmarkResumeLocked(s) // no continuation goes
 	if !foreground && (!busy(state) || opening && onWay) {

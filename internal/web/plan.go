@@ -286,7 +286,7 @@ func (m *Manager) notePlanPathLocked(s *webSession, path string) {
 	if path = filepath.Clean(path); path != s.plan.path {
 		// The provider filters the scratch file from its own diff, so a
 		// total read before this identity is stale.
-		s.invalidateNativeDiff()
+		s.files.invalidateNativeDiff()
 	}
 	s.plan.path = path
 	changed := false

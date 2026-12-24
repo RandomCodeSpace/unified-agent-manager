@@ -246,7 +246,7 @@ func (m *Manager) unattendedLocked(s *webSession) bool {
 	if s.removed || s.pinned || s.stage != StageActive || s.opening != nil {
 		return false
 	}
-	if s.runsOrWaitsLocked() || s.pendingAsk() != nil || s.rewindHoldLocked() != nil || failedOrInterrupted(s.state()) && s.unseenEnd {
+	if s.runsOrWaitsLocked() || s.asks.summary() != nil || s.rewindHoldLocked() != nil || failedOrInterrupted(s.state()) && s.unseenEnd {
 		return false
 	}
 	return !m.watchedLocked(s.id)

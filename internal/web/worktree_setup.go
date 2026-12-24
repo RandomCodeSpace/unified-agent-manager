@@ -447,7 +447,7 @@ func (m *Manager) joinSetupLocked(s *webSession) bool {
 func (m *Manager) worktreeWorkLocked(path string) (turns uint64, working bool) {
 	for _, s := range m.worktreeThreadsLocked()[path] {
 		turns += s.turn.provCount
-		working = working || turnRunning(s.base) || s.turn.provRunning || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0
+		working = working || turnRunning(s.base) || s.turn.provRunning || s.subagents.running() > 0 || s.runningBackgroundTasks() > 0
 	}
 	return turns, working
 }

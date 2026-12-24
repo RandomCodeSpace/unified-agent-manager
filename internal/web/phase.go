@@ -24,7 +24,7 @@ func (m *Manager) phaseLocked(s *webSession) *Phase {
 	if w != nil {
 		p.Calls, p.Subagents = max(w.Calls, 0), min(max(w.Subagents, 0), max(w.Calls, 0))
 	}
-	if ix := s.oldestWait(); ix != nil {
+	if ix := s.asks.oldestWait(); ix != nil {
 		p.Kind, p.Since, p.Detail = PhaseWaiting, ix.Time, s.waitDetail(ix)
 	} else if p.Calls > 0 {
 		p.Kind, p.Since, p.Model = PhaseModel, w.CallsSince, phaseText(w.Model, maxNameRunes)
@@ -57,9 +57,9 @@ func phaseText(s string, n int) string {
 
 // oldestWait is the oldest request waiting for the owner, nil when none
 // does; a claimed one does not wait.
-func (s *webSession) oldestWait() *interaction {
+func (asks *threadAsks) oldestWait() *interaction {
 	var oldest *interaction
-	for _, ix := range s.asks.all {
+	for _, ix := range asks.all {
 		if ix.State == agentapi.InteractionPending && !ix.claimed() && (oldest == nil || ix.Time.Before(oldest.Time)) {
 			oldest = ix
 		}

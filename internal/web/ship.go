@@ -186,7 +186,7 @@ func (s *webSession) shipQueued() bool {
 // setShipLocked moves s's Ship to state. The caller holds mu and saves it.
 func (m *Manager) setShipLocked(s *webSession, state, reason string) {
 	if state == shipMerged {
-		s.endShipReview()
+		s.ship.endReview()
 		s.ship.review = nil
 	}
 	if s.ship.current.State != state || s.ship.current.Reason != reason {
@@ -407,7 +407,7 @@ func (m *Manager) shipAccepting(ctx context.Context, id string, merge bool, acce
 // startShipLocked makes ship s's Ship. It starts anew: what an earlier round
 // gave up on is tried again. The caller holds mu and publishes the change.
 func (s *webSession) startShipLocked(ship *store.WebShip) {
-	s.endShipReview()
+	s.ship.endReview()
 	s.ship.current, s.loops.ci = ship, nil
 	s.ship.errs, s.ship.holdUntil, s.ship.dropped = 0, time.Time{}, ""
 	s.ship.readNext, s.ship.readForOwner, s.ship.watch = true, true, gitLabWatch{}
@@ -626,7 +626,7 @@ func (m *Manager) dropShipClickLocked(s *webSession) {
 // dropShipLocked forgets s's Ship, with the messages it still has queued or
 // on their way (ship.dropped). The caller holds mu and publishes the change.
 func (m *Manager) dropShipLocked(s *webSession) {
-	s.endShipReview()
+	s.ship.endReview()
 	if s.shipping() {
 		m.logThread(s.id, "ship stopped", "state", s.ship.current.State)
 		s.ship.dropped = s.ship.current.Prompt
@@ -683,24 +683,24 @@ func (m *Manager) askShipLocked(s *webSession) {
 // shipPass reads the requests that are due between two passes of githubLoop.
 func (m *Manager) shipPass(ctx context.Context) { m.reviewThreads(ctx, false) }
 
-// shipDue reports whether the request of s's running Ship is read now: when
-// ship.readNext says so and no failed read holds it, and as often as a Ship that
+// due reports whether the request of the running Ship is read now: when
+// readNext says so and no failed read holds it, and as often as a Ship that
 // waits for a person needs. One that moves is due at every pass, and one on
-// GitLab as ship.watch plans it. The caller holds mu.
-func (s *webSession) shipDue(now time.Time) bool {
+// GitLab as watch plans it. The caller holds mu.
+func (ship *threadShip) due(now time.Time) bool {
 	switch {
-	case now.Before(s.ship.holdUntil):
+	case now.Before(ship.holdUntil):
 		return false
-	case s.ship.readNext:
+	case ship.readNext:
 		return true
-	case !s.ship.watch.since.IsZero():
-		return s.ship.watch.due(now)
-	case !slices.Contains([]string{shipWaiting, shipReady, shipNeedsYou}, s.ship.current.State):
+	case !ship.watch.since.IsZero():
+		return ship.watch.due(now)
+	case !slices.Contains([]string{shipWaiting, shipReady, shipNeedsYou}, ship.current.State):
 		return true
-	case now.Sub(s.ship.current.StateAt) >= shipRested:
-		return now.Sub(s.ship.readAt) >= shipLongRest
+	case now.Sub(ship.current.StateAt) >= shipRested:
+		return now.Sub(ship.readAt) >= shipLongRest
 	}
-	return now.Sub(s.ship.readAt) >= shipRest
+	return now.Sub(ship.readAt) >= shipRest
 }
 
 // shipOf is a copy of the running Ship of the Thread id, or nil.

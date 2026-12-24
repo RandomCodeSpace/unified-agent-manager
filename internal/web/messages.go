@@ -616,7 +616,7 @@ func (m *Manager) peerStartedLocked(s *webSession) {
 // as subagents still run: the turn that follows them answers. The caller holds
 // mu.
 func (s *webSession) owesAnswer() bool {
-	return (s.peers.turn != nil && !s.peers.turn.Reply || len(s.peers.steered) > 0) && s.runningSubagents() > 0
+	return (s.peers.turn != nil && !s.peers.turn.Reply || len(s.peers.steered) > 0) && s.subagents.running() > 0
 }
 
 // heldForAnswer reports whether q, a prompt of s's queue, waits until s
@@ -636,7 +636,7 @@ func (s *webSession) triesAgain() bool { return s.retry.pending != nil && s.stat
 // Copilot starts with their results ends, or when they end without one
 // (changedLocked). Neither has a failed turn that goes on. The caller holds mu.
 func (m *Manager) peerTurnEndLocked(s *webSession, state agentapi.TurnState) {
-	if state == agentapi.TurnCompleted && s.runningSubagents() > 0 || state == agentapi.TurnFailed && s.triesAgain() {
+	if state == agentapi.TurnCompleted && s.subagents.running() > 0 || state == agentapi.TurnFailed && s.triesAgain() {
 		return
 	}
 	why := "its turn ended without an answer"

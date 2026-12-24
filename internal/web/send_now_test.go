@@ -551,7 +551,7 @@ func TestAQueuedMessageSavedAsAcceptedIsSent(t *testing.T) {
 		s.queue.paused = true
 		sub := Submission{RequestID: ids[0], Status: SubmissionAccepted, Time: m.now()}
 		s.sends.last = &sub
-		s.ledgerLocked(ids[0], &sub)
+		s.sends.ledgerLocked(ids[0], &sub)
 		m.persistLocked(s)
 	})
 	noErr(t, m.flush())

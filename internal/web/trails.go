@@ -69,7 +69,7 @@ func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string
 		n := 0
 		for _, edit := range m.siblingEditsLocked(s, path) {
 			sibling := edit.Session
-			if sibling.stage != StageActive || (!turnRunning(sibling.base) && sibling.runningSubagents() == 0) || now.Sub(edit.At) > 30*time.Minute || edit.At.After(now) {
+			if sibling.stage != StageActive || (!turnRunning(sibling.base) && sibling.subagents.running() == 0) || now.Sub(edit.At) > 30*time.Minute || edit.At.After(now) {
 				continue
 			}
 			display := path

@@ -177,8 +177,8 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		}
 		m.releaseClosedHistoryLocked(s)
 		m.kickWorktreeRemoveLocked(s)
-		m.endCheckGateLocked(s, true)
-		m.cancelRetryLocked(s, false)
+		s.loops.endGateLocked(true)
+		s.retry.cancelLocked(false)
 		m.forgetStartLocked(s)
 		m.endMessagesLocked(s, stageVerb(s.stage))
 	}
@@ -202,7 +202,7 @@ func (s *webSession) settleableLocked() error {
 		return newError(http.StatusConflict, "a permission request is still being answered; try again")
 	case s.queued() || s.queue.sending != nil || s.sends.unconfirmed != nil:
 		return newError(http.StatusConflict, "the thread has queued prompts; send or clear them first")
-	case s.runningSubagents() > 0:
+	case s.subagents.running() > 0:
 		return newError(http.StatusConflict, "subagents are still running; wait for them or stop them first")
 	case s.runningBackgroundTasks() > 0:
 		return newError(http.StatusConflict, "background tasks are still running; wait for them or stop them first")

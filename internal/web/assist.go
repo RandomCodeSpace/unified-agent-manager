@@ -87,22 +87,11 @@ func assistInput(text string) string {
 	return string(runes[:half]) + "\n…\n" + string(runes[len(runes)-half:])
 }
 
-// lastMain returns the index of the last main-agent item of kind, at or
-// before end, or -1.
-func (s *webSession) lastMain(kind agentapi.ItemKind, end int) int {
-	for i := min(end, len(s.items.all)-1); i >= 0; i-- {
-		if it := s.items.all[i]; it.AgentID == "" && it.Kind == kind {
-			return i
-		}
-	}
-	return -1
-}
-
 // lastMainItem returns the index of the main agent's last item other than a
 // thought or completion receipt, or -1. Both can follow the final answer.
-func (s *webSession) lastMainItem() int { return lastMainItemOf(s.items.all) }
+func (items *threadItems) lastMainItem() int { return lastMainItemOf(items.all) }
 
-// lastMainItemOf is lastMainItem for a list of items.
+// lastMainItemOf is items.lastMainItem for a list of items.
 func lastMainItemOf(items []agentapi.Item) int {
 	for i := len(items) - 1; i >= 0; i-- {
 		if items[i].AgentID == "" && items[i].Kind != agentapi.ItemReasoning && items[i].Completion == nil {
@@ -179,7 +168,7 @@ func (s *webSession) finishedItemLocked() string {
 	if s.stage != StageActive || s.state() != StateCompleted || len(s.queue.prompts) > 0 {
 		return ""
 	}
-	last := s.lastMainItem()
+	last := s.items.lastMainItem()
 	if last < 0 || s.items.all[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items.all[last].Text) == "" {
 		return ""
 	}
@@ -190,7 +179,7 @@ func (s *webSession) finishedItemLocked() string {
 // each bounded by assistInput.
 func (s *webSession) suggestionPrompt(last int) string {
 	user := ""
-	if i := s.lastMain(agentapi.ItemUser, last); i >= 0 {
+	if i := s.items.lastMain(agentapi.ItemUser, last); i >= 0 {
 		user = s.items.all[i].Text
 	}
 	return "<user_message>\n" + assistInput(user) + "\n</user_message>\n<agent_reply>\n" + assistInput(s.items.all[last].Text) + "\n</agent_reply>"
@@ -300,7 +289,7 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	case key == "" || m.closed:
 		m.mu.Unlock()
 		return none, nil
-	case !invitesReply(s.items.all[s.lastMainItem()].Text):
+	case !invitesReply(s.items.all[s.items.lastMainItem()].Text):
 		// Answered at once: none, for the browser to keep for this item.
 		m.mu.Unlock()
 		return Suggestions{ItemID: key, Replies: []string{}}, nil
@@ -333,7 +322,7 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	defer m.titles.Done()
 	run := &suggestionRun{itemID: key, done: make(chan struct{})}
 	s.assist.suggesting = run
-	prompt := s.suggestionPrompt(s.lastMainItem())
+	prompt := s.suggestionPrompt(s.items.lastMainItem())
 	call := UtilityCall{Purpose: purposeSuggestReplies, Provider: model.Provider, Model: model.Model, TaskID: s.id, ProjectID: s.projectID}
 	m.mu.Unlock()
 
@@ -485,7 +474,7 @@ func (m *Manager) outcomeTurnLocked(s *webSession, state agentapi.TurnState, com
 			}
 		}
 	}
-	last := s.lastMainItem()
+	last := s.items.lastMainItem()
 	if !ok || last < 0 || s.items.all[last].Kind != agentapi.ItemAssistant || strings.TrimSpace(s.items.all[last].Text) == "" {
 		return
 	}

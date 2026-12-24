@@ -319,7 +319,7 @@ func TestPermissionNoticeBody(t *testing.T) {
 		s := &webSession{name: "Thread", asks: threadAsks{all: []*interaction{{Interaction: agentapi.Interaction{
 			Kind: agentapi.InteractionPermission, State: agentapi.InteractionPending, Title: tc.title, Detail: tc.detail, Command: tc.command,
 		}}}}}
-		title, body := noticeText(s, noticePermission, s.pendingAsk())
+		title, body := noticeText(s, noticePermission, s.asks.summary())
 		if title != "Thread: Needs permission" || body != tc.want {
 			t.Errorf("%q: notice = %q / %q, want body %q", tc.command, title, body, tc.want)
 		}

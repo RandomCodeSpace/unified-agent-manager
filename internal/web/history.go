@@ -49,9 +49,9 @@ type threadHistory struct {
 	usedAt, failedAt time.Time
 }
 
-// historyState is s's reported transcript state. Nothing asked for it yet
+// reported is the state a page gets. Nothing asked for the transcript yet
 // means its conversation is opening, and the open reads the record.
-func (s *webSession) historyState() string { return cmp.Or(s.history.state, HistoryLoading) }
+func (history *threadHistory) reported() string { return cmp.Or(history.state, HistoryLoading) }
 
 // viewHistoryLocked records that a viewer asked for s's transcript and, when
 // the conversation is neither open nor opening and the transcript is not in
@@ -238,14 +238,14 @@ func (m *Manager) openedHistoryLocked(s *webSession, withHistory bool, err error
 func (m *Manager) publishHistoryLocked(s *webSession) {
 	m.boundHistoryLocked(s)
 	m.broadcastFilteredLocked("history", s.id, func(sub *Subscriber) bool { return legacySubscriber(sub) && !sub.recentHistory }, func(seq uint64) any {
-		return historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.history.reason,
-			Truncated: s.items.truncated, Items: s.agentItems(""), Subagents: s.subagentList()}
+		return historyEvent{Seq: seq, SessionID: s.id, History: s.history.reported(), HistoryReason: s.history.reason,
+			Truncated: s.items.truncated, Items: s.items.ofAgent(""), Subagents: s.subagents.list()}
 	})
 	m.broadcastFilteredLocked("history", s.id, func(sub *Subscriber) bool { return legacySubscriber(sub) && sub.recentHistory }, func(seq uint64) any {
-		items := s.agentItems("")
+		items := s.items.ofAgent("")
 		page := historyPage(items, len(items))
-		return historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.history.reason,
-			Truncated: s.items.truncated, Items: page.Items, Subagents: s.subagentList(), Before: &page.Before}
+		return historyEvent{Seq: seq, SessionID: s.id, History: s.history.reported(), HistoryReason: s.history.reason,
+			Truncated: s.items.truncated, Items: page.Items, Subagents: s.subagents.list(), Before: &page.Before}
 	})
 	m.broadcastFilteredLocked("history", s.id, compactMain, func(seq uint64) any {
 		v := m.viewLocked(s, "", nil)
@@ -258,7 +258,7 @@ func (m *Manager) publishHistoryLocked(s *webSession) {
 			Subagents       []compactSubagent `json:"subagents"`
 			SubagentsBefore string            `json:"subagents_before,omitempty"`
 			Outline         []outlineItem     `json:"outline,omitempty"`
-		}{historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.history.reason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items)}
+		}{historyEvent{Seq: seq, SessionID: s.id, History: s.history.reported(), HistoryReason: s.history.reason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items)}
 	})
 	m.broadcastFilteredLocked("detail_reset", s.id, func(sub *Subscriber) bool { return sub.detail }, func(seq uint64) any { return detailBarrier{seq, m.epoch, s.id} })
 }
@@ -331,23 +331,24 @@ func (m *Manager) boundHistoryLocked(s *webSession) {
 	for _, it := range s.items.all {
 		s.items.bytes += itemSize(it)
 	}
-	s.rebuildIndex()
+	s.items.rebuildIndex()
 	s.items.truncated = true
 }
 
-func (m *Manager) cancelHistoryLocked(s *webSession) {
-	if s.history.cancel != nil {
-		s.history.cancel()
-		s.history.cancel = nil
-		s.history.gen++
-		if s.history.state == HistoryLoading {
-			s.history.state = ""
+// stopReadLocked ends the read of the record that runs, if one does.
+func (history *threadHistory) stopReadLocked() {
+	if history.cancel != nil {
+		history.cancel()
+		history.cancel = nil
+		history.gen++
+		if history.state == HistoryLoading {
+			history.state = ""
 		}
 	}
 }
 
 func (m *Manager) dropHistoryLocked(s *webSession) {
-	s.stopPreviews()
+	s.items.stopPreviews()
 	s.items.gen++
 	s.items.seq = nil
 	s.items.text = nil
@@ -385,7 +386,7 @@ func (m *Manager) releaseClosedHistoryLocked(s *webSession) {
 			return // The provider has not recorded this local receipt yet.
 		}
 	}
-	m.cancelHistoryLocked(s)
+	s.history.stopReadLocked()
 	m.dropHistoryLocked(s)
 }
 

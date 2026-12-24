@@ -576,15 +576,15 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	if s.conv != nil {
 		conv = m.suspendLocked(s, false, "the conversation is rewound")
 	}
-	m.cancelRetryLocked(s, false)
-	m.cancelHistoryLocked(s)
+	s.retry.cancelLocked(false)
+	s.history.stopReadLocked()
 	m.dropHistoryLocked(s)
 	m.expireOwnLocked(s, "the conversation was rewound")
 	s.asks.all, s.asks.index, s.asks.shown = nil, map[string]*interaction{}, nil
 	s.assist.outcome, s.assist.outcomeVerb, s.assist.suggestions, s.settle.verdict, s.settle.checking = "", nil, nil, nil, 0
 	s.turn.activity, s.todos.base, s.todos.promptBase, s.turn.intent = TurnActivity{}, TodoView{}, nil, ""
 	s.files.edits, s.files.created, s.files.editsKnown, s.turn.start, s.turn.evidence, s.files.diff = nil, nil, false, time.Time{}, nil, nil
-	s.invalidateNativeDiff()
+	s.files.invalidateNativeDiff()
 	s.usage.context = nil
 	s.compaction.summary, s.titles.replies, s.titles.lastReply = "", 0, ""
 	m.publishHistoryLocked(s)

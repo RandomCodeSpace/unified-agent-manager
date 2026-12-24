@@ -40,8 +40,9 @@ type threadQueue struct {
 	heldFor string
 }
 
-func (s *webSession) queueSnapshot() []QueuedPrompt {
-	return append([]QueuedPrompt{}, s.queue.prompts...)
+// snapshot is a copy of the prompts for a page.
+func (queue *threadQueue) snapshot() []QueuedPrompt {
+	return append([]QueuedPrompt{}, queue.prompts...)
 }
 
 // savedQueue is the part of the queue that is saved with the Task: the
@@ -155,7 +156,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	}
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
-	m.cancelRetryLocked(s, in.fromOwner(reqID))
+	s.retry.cancelLocked(in.fromOwner(reqID))
 	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, SpecKit: in.specKit, stopMark: in.stopMark, Waits: waits, Launch: in.launch, Routine: in.routine}
 	at := len(s.queue.prompts)
 	if waits {
@@ -372,7 +373,7 @@ func (m *Manager) drain(s *webSession) {
 		// Sent once or dropped, as at a start without a limit.
 		s.limit.starting = true
 		s.limit.startAfter, s.limit.placed = nil, false
-		s.takeResumeLocked()
+		s.queue.takeResumeLocked()
 		s.resume.interrupted = r
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -876,7 +877,7 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 				continue
 			}
 			s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == q.RequestID })
-			s.ledgerLocked(q.RequestID, nil)
+			s.sends.ledgerLocked(q.RequestID, nil)
 			s.queue.prompts = slices.Insert(s.queue.prompts, min(i, len(s.queue.prompts)), q)
 			switch {
 			case q.resume != nil:

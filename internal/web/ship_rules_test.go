@@ -1529,7 +1529,7 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 				t.Fatal("the lock is held while the disk is read")
 			}
 			s := h.m.sessions[h.id]
-			permissions, _ := s.pendingKinds()
+			permissions, _ := s.asks.pendingKinds()
 			ix := s.asks.index["push"]
 			if !silent && (permissions != 0 || !ix.public().Auto || interactionOpen(ix) == nil) {
 				t.Errorf("the request waits for the owner while the disk is read: %+v", ix.public())

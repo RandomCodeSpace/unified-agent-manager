@@ -155,7 +155,7 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		// Nothing ran: a retry with the same request ID may run it.
 		m.mu.Lock()
 		before := m.summaryLocked(s)
-		s.ledgerLocked(req.RequestID, nil)
+		s.sends.ledgerLocked(req.RequestID, nil)
 		s.sends.submissions = slices.DeleteFunc(s.sends.submissions, func(sub Submission) bool { return sub.RequestID == req.RequestID })
 		s.sends.last = last
 		m.persistLocked(s)
@@ -320,8 +320,8 @@ func (m *Manager) saveCommandSubmission(s *webSession, sub Submission, publish b
 	}
 	m.mu.Lock()
 	before := m.summaryLocked(s)
-	s.ledgerLocked(sub.RequestID, &sub)
-	s.remember(sub)
+	s.sends.ledgerLocked(sub.RequestID, &sub)
+	s.sends.remember(sub)
 	last := sub
 	s.sends.last = &last
 	if publish && (sub.Status == SubmissionUncertain || sub.Status == SubmissionRejected) {
@@ -338,16 +338,16 @@ func (m *Manager) saveCommandSubmission(s *webSession, sub Submission, publish b
 // ledgerLocked keeps sub as reqID's saved outcome, or with a nil sub drops
 // it. The ledger holds the last retainedCommandRequests command and prompt
 // outcomes, so a retry after a restart is answered from it. The caller holds mu.
-func (s *webSession) ledgerLocked(reqID string, sub *Submission) {
-	s.sends.ledger = slices.DeleteFunc(s.sends.ledger, func(old Submission) bool { return old.RequestID == reqID })
+func (sends *threadSends) ledgerLocked(reqID string, sub *Submission) {
+	sends.ledger = slices.DeleteFunc(sends.ledger, func(old Submission) bool { return old.RequestID == reqID })
 	if sub != nil {
-		s.sends.ledger = append(s.sends.ledger, *sub)
+		sends.ledger = append(sends.ledger, *sub)
 	}
-	if len(s.sends.ledger) > retainedCommandRequests {
-		s.sends.ledger = s.sends.ledger[len(s.sends.ledger)-retainedCommandRequests:]
+	if len(sends.ledger) > retainedCommandRequests {
+		sends.ledger = sends.ledger[len(sends.ledger)-retainedCommandRequests:]
 	}
-	encoded, _ := json.Marshal(s.sends.ledger)
-	s.sends.savedLedger = string(encoded)
+	encoded, _ := json.Marshal(sends.ledger)
+	sends.savedLedger = string(encoded)
 }
 
 func cleanCommandResult(value agentapi.CommandResult) *agentapi.CommandResult {

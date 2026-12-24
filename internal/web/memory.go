@@ -143,7 +143,7 @@ func (m *Manager) kickMemoryNotesLocked(s *webSession) {
 	if s.memory.run != nil || m.closed {
 		return
 	}
-	items, through := memoryItems(s.agentItems(""), s.memory.through)
+	items, through := memoryItems(s.items.ofAgent(""), s.memory.through)
 	if len(items) == 0 {
 		return
 	}
@@ -319,10 +319,10 @@ func (m *Manager) kickMemoryPinLocked(s *webSession, summary string) {
 	}()
 }
 
-// takeMemoryPinLocked returns the pin and clears it. The caller holds mu.
-func (m *Manager) takeMemoryPinLocked(s *webSession) string {
-	pin := s.memory.pin
-	s.memory.pin = ""
+// takePinLocked returns the pin and clears it. The caller holds mu.
+func (memory *threadMemory) takePinLocked() string {
+	pin := memory.pin
+	memory.pin = ""
 	return pin
 }
 

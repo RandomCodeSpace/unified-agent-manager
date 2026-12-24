@@ -57,7 +57,7 @@ func (m *Manager) ExportMarkdown(ctx context.Context, id string) ([]byte, string
 	t := exportTask{
 		id: s.id, name: cleanTitle(s.name), provider: s.provider, model: s.model, mode: string(s.mode), stage: s.stage,
 		created: s.createdAt, spawnedBy: s.origin.spawnedBy, rerunOf: s.origin.rerunOf, routineID: s.origin.routineID,
-		items: s.agentItems(""), truncated: s.items.truncated,
+		items: s.items.ofAgent(""), truncated: s.items.truncated,
 		subagents: map[string]agentapi.Subagent{},
 		pager:     m.pagerLocked(s), read: agentapi.ReadRequest{ConversationID: s.convID, Workdir: s.workdir},
 	}

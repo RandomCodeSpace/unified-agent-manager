@@ -577,7 +577,7 @@ func (m *Manager) uamHistory(ctx context.Context, id, agentID string, raw json.R
 	// Starts reading a record not yet in memory, as opening the Thread does.
 	m.viewHistoryLocked(target)
 	var rows []uamRow
-	for i, it := range target.agentItems("") {
+	for i, it := range target.items.ofAgent("") {
 		if it.Kind == agentapi.ItemUser || it.Kind == agentapi.ItemAssistant {
 			// shortcut: position keys shift when older history is prepended mid-paging; restart without a cursor then.
 			rows = append(rows, uamRow{fmt.Sprintf("%08d", i), map[string]any{"kind": it.Kind, "text": clampText(it.Text, uamHistoryEntryBytes), "time": it.Time}})

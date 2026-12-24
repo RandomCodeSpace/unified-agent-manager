@@ -137,7 +137,7 @@ func (m *Manager) reviewThreads(ctx context.Context, settings bool) {
 			continue
 		}
 		dirs[s.workdir] = true
-		if s.shipping() && !s.shipDue(m.now()) {
+		if s.shipping() && !s.ship.due(m.now()) {
 			continue
 		}
 		// A turn that goes on by itself, after a restart or a failure, is not

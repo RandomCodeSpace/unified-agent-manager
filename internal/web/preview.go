@@ -82,17 +82,19 @@ func (m *Manager) sendSubagentPreviewLocked(s *webSession, state *subagentPrevie
 		}{detailBarrier{seq, m.epoch, s.id}, next}
 	})
 }
-func (s *webSession) stopPreviews() {
-	for _, state := range s.items.previews {
+
+// stopPreviews ends the previews and the outputs that a timer still publishes.
+func (items *threadItems) stopPreviews() {
+	for _, state := range items.previews {
 		if state.timer != nil {
 			state.timer.Stop()
 		}
 	}
-	s.items.previews = nil
-	for _, state := range s.items.outputs {
+	items.previews = nil
+	for _, state := range items.outputs {
 		if state.timer != nil {
 			state.timer.Stop()
 		}
 	}
-	s.items.outputs = nil
+	items.outputs = nil
 }
