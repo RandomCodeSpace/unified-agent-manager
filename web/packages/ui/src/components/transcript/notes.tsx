@@ -1,4 +1,4 @@
-// uam's notes to the agent in the conversation: about started Threads, edited files and drawings, a resume, and the check gate.
+// uam's notes to the agent in the conversation: about started Threads, stopped subagents, edited files and drawings, a resume, and the check gate.
 import { useContext, useState } from 'react';
 import type { Item, TurnWoke } from '../../api';
 import { cn } from '../../lib/cn';
@@ -32,10 +32,10 @@ const MEMORY_NOTE = /^uam memory: ([^.]*\.)\s*([\s\S]*)$/;
  * Thread's reply is quoted line by line, a name has no line break).
  */
 const NOTE_START =
-  /^(?:uam (?:thread|trail|budget|memory|place): |The user edited [^\s()]+ since your version \(v\d+ → v\d+\):|The user selected in [^\s()]+: )/;
+  /^(?:uam (?:thread|subagent|trail|budget|memory|place): |The user edited [^\s()]+ since your version \(v\d+ → v\d+\):|The user selected in [^\s()]+: )/;
 
 /** The start of a notice with a uam note UamNotes shows. */
-const UAM_NOTES = /^(?:uam (?:thread|trail|memory|place): |The user edited |The user selected in )/;
+const UAM_NOTES = /^(?:uam (?:thread|subagent|trail|memory|place): |The user edited |The user selected in )/;
 
 /** A notice's notes, one each. The output of a setup command in a `uam place:` note is fenced: no note starts in it. */
 export function noteParts(text: string): string[] {
@@ -105,14 +105,17 @@ export function wakeNews(woke: readonly TurnWoke[], beside: readonly Item[], lat
     isUamNotice(item)
       ? noteParts(item.text ?? '').map((text) => ({ item, text, news: threadArrival(text), taken: false }))
       : [];
+  // A subagent has no Thread, so its name tells it.
+  const about = (news: ThreadArrival | null, w: TurnWoke) =>
+    news?.id === w.thread && (!!w.thread || !w.name || news.name === w.name);
   const near = beside.flatMap(read);
   const lines = woke.flatMap((w) => {
-    const note = near.find((n) => !n.taken && n.news?.id === w.thread);
+    const note = near.find((n) => !n.taken && about(n.news, w));
     if (note) {
       note.taken = true;
       return note.news!;
     }
-    return later.some((e) => read(e.item).some((n) => n.news?.id === w.thread)) ? [] : wokeAs(w);
+    return later.some((e) => read(e.item).some((n) => about(n.news, w))) ? [] : wokeAs(w);
   });
   const left = new Map<string, Item | null>();
   for (const { item } of near.filter((n) => n.taken)) {

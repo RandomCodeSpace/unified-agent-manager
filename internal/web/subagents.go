@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // threadSubagents is what works beside a Thread's main agent.
@@ -140,6 +142,9 @@ func (m *Manager) cancelSubagent(s *webSession, agentID string, expected agentap
 		}
 		s.subagents.stopped[agentID] = true
 		m.expireSubagentLocked(s, agentID)
+		if expected == nil { // a stop of this one, not of the Thread
+			m.tellSubagentStoppedLocked(s, agentID, true)
+		}
 		m.changedLocked(s, before)
 		return *sa, nil
 	case errors.Is(err, agentapi.ErrUnsupported):
@@ -148,6 +153,45 @@ func (m *Manager) cancelSubagent(s *webSession, agentID string, expected agentap
 		return agentapi.Subagent{}, newError(http.StatusConflict, msgConversationClosed)
 	default:
 		return agentapi.Subagent{}, newError(http.StatusBadGateway, "could not stop subagent: %s", shortError(err))
+	}
+}
+
+// subagentNoteKey starts the key of a note about a stopped subagent.
+const subagentNoteKey = "subagent:"
+
+// tellSubagentStoppedLocked tells the main agent, with its next prompt or tool
+// call and once, that a subagent it waits for was stopped, by the owner or by
+// uam (a stall): the CLI says nothing of it. A stall wakes a main agent that
+// does not work, or whose turn ends without the note, as the CLI does at an
+// end; the owner's stop wakes nobody.
+// Only a background subagent of the main agent is one: any other's parent
+// hears it from its own call. One that finished before the stop has its
+// result. The caller holds mu.
+func (m *Manager) tellSubagentStoppedLocked(s *webSession, agentID string, byOwner bool) {
+	sa := s.subagents.index[agentID]
+	if sa == nil || s.removed || !sa.Background || sa.ParentAgentID != "" || sa.Status != agentapi.SubagentRunning && sa.Status != agentapi.SubagentCancelled {
+		return
+	}
+	// The owner's stop of the subagent counts before a stall, and a Thread that
+	// was closed meanwhile stays closed.
+	if !byOwner && (s.subagents.stopped[agentID] || m.closed || s.stage != StageActive || s.base == StateClosed) {
+		return
+	}
+	name := firstNonEmpty(sa.Name, sa.Type, "subagent")
+	who := fmt.Sprintf("your subagent %q (agent_id %s", name, agentID)
+	if sa.Description != "" {
+		who += fmt.Sprintf(", task %q", sa.Description)
+	}
+	// Without a "/" the key is no note of a started Thread (endChildNote).
+	n := store.WebChildNote{Key: subagentNoteKey + agentID,
+		Text: "uam subagent: the owner stopped " + who + "). No result of this work comes. Go on without it, and do not start it again unless the owner asks."}
+	if !byOwner {
+		n.Text = "uam subagent: uam stopped " + who + "), because the model did not answer it. No result of this work comes. Go on without it, or start it again at most once if you still need the work."
+		n.Name, n.End, n.Wake = name, endNoAnswer, true
+	}
+	m.addChildNoteLocked(s, n)
+	if !byOwner {
+		m.wakeCreatorLocked(s)
 	}
 }
 

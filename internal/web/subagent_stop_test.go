@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
@@ -257,4 +261,202 @@ func TestAStoppedSubagentTakesItsLaterTotals(t *testing.T) {
 	page, err := ts.m.Subagent(sum.ID, "target")
 	noErr(t, err)
 	want("the page", page.Subagent)
+}
+
+// The main agent hears once, with its next tool call or prompt, that the
+// owner stopped a subagent it waits for; nothing starts for it. A subagent's
+// call does not take the note, and it outlives a restart of uam.
+func TestTheMainAgentIsToldOfAStoppedSubagent(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	subs := map[string]agentapi.Subagent{}
+	start := func(sa agentapi.Subagent) {
+		sa.Status = agentapi.SubagentRunning
+		subs[sa.ID] = sa
+		conv.EmitSubagent(sa)
+	}
+	end := func(id string, status agentapi.SubagentStatus) {
+		sa := subs[id]
+		sa.Status = status
+		conv.EmitSubagent(sa)
+	}
+	stop := func(id string) {
+		t.Helper()
+		if _, err := m.CancelSubagent(sum.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conv.SetCancelSubagentHook(func(_ context.Context, id string) error {
+		if id == "done" {
+			end(id, agentapi.SubagentCompleted) // it finished before the stop
+		} else {
+			end(id, agentapi.SubagentCancelled)
+		}
+		return nil
+	})
+	saved := func() []store.WebChildNote {
+		t.Helper()
+		noErr(t, m.flush())
+		cfg, err := st.Load()
+		noErr(t, err)
+		return cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.ChildNotes
+	}
+	call := func(agent string) string {
+		return conv.Request().Hooks.Pre(t.Context(), agentapi.ToolUse{Tool: "view", AgentID: agent}).Context
+	}
+	start(agentapi.Subagent{ID: "a1", Name: "finder", Description: "Find the \"cause\"", Background: true})
+	start(agentapi.Subagent{ID: "done", Name: "quick", Background: true})
+	start(agentapi.Subagent{ID: "n1", Name: "nested", ParentAgentID: "a1", Background: true}) // its parent's own call says it
+	for _, id := range []string{"a1", "a1", "done", "n1"} {
+		stop(id)
+	}
+	const want = `uam subagent: the owner stopped your subagent "finder" (agent_id a1, task "Find the \"cause\""). No result of this work comes. Go on without it, and do not start it again unless the owner asks.`
+	if d := detail(t, m, sum.ID); d.State != StateCompleted || len(conv.Prompts()) != 0 {
+		t.Fatalf("a stop started work: %s, %d prompts", d.State, len(conv.Prompts()))
+	}
+	if got := call("other"); got != "" {
+		t.Fatalf("a subagent got the note: %q", got)
+	}
+	if notes := loadChildNotes(saved()); len(notes) != 1 || notes[0].Text != want || notes[0].Wake {
+		t.Fatalf("saved notes = %+v", notes)
+	}
+	if got := call(""); got != want {
+		t.Fatalf("the next call = %q\nwant %q", got, want)
+	}
+	if got := call("") + conv.Request().Hooks.Prompt(t.Context()); got != "" {
+		t.Fatalf("told again: %q", got)
+	}
+
+	// Stop of the whole Thread is the owner's own end of the work.
+	start(agentapi.Subagent{ID: "a3", Name: "last", Background: true})
+	if _, err := m.Cancel(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if notes := saved(); len(notes) != 0 {
+		t.Fatalf("notes after a stop of the Thread = %+v", notes)
+	}
+}
+
+// A subagent uam stopped because its model did not answer: the main agent that
+// ended its turn to wait for it gets one turn with the note, as for a Thread it
+// started. One that works gets the note alone, with its next tool call, or the
+// turn after when it makes none, and at its budget none starts until the owner
+// raises it.
+func TestAStalledSubagentWakesTheWaitingMainAgent(t *testing.T) {
+	t.Parallel()
+	const note = `uam subagent: uam stopped your subagent "slow" (agent_id a1), because the model did not answer it. No result of this work comes. Go on without it, or start it again at most once if you still need the work.`
+	stall := func(conv *agenttest.Conversation) {
+		sa := agentapi.Subagent{ID: "a1", Name: "slow", Background: true, Status: agentapi.SubagentRunning}
+		conv.EmitSubagent(sa)
+		sa.Status = agentapi.SubagentCancelled
+		conv.EmitSubagent(sa)
+		conv.Request().Hooks.SubagentStalled("a1")
+	}
+	none := func(t *testing.T, m *Manager, id string, conv *agenttest.Conversation, want int) {
+		t.Helper()
+		if d := detail(t, m, id); len(d.Queue) != 0 || len(conv.Sends()) != want {
+			t.Fatalf("a turn was started: queue %q, sends %q", queueTexts(d), conv.Sends())
+		}
+	}
+	t.Run("idle", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := createSession(t, m, prov)
+		given := make(chan string, 2)
+		conv.SetSendHook(func(ctx context.Context, _ string) error {
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			given <- conv.Request().Hooks.Prompt(ctx)
+			return nil
+		})
+		stall(conv)
+		if got := <-given; got != note {
+			t.Fatalf("the turn's note = %q", got)
+		}
+		if sends := waitSends(t, conv, 1); !slices.Equal(sends, []string{wakePrompt}) {
+			t.Fatalf("sends %q", sends)
+		}
+		tt := detail(t, m, sum.ID).TurnTimings
+		if got, want := tt[len(tt)-1].Woke, []store.TurnWoke{{Name: "slow", End: endNoAnswer}}; !slices.Equal(got, want) {
+			t.Fatalf("woke = %+v, want %+v", got, want)
+		}
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		none(t, m, sum.ID, conv, 1)
+	})
+	t.Run("working", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := busySession(t, m, prov)
+		stall(conv)
+		if got := conv.Request().Hooks.Pre(t.Context(), agentapi.ToolUse{Tool: "view"}).Context; got != note {
+			t.Fatalf("the next call = %q", got)
+		}
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		none(t, m, sum.ID, conv, 1)
+	})
+	t.Run("working, with no further call", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := busySession(t, m, prov)
+		stall(conv)
+		none(t, m, sum.ID, conv, 1)
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		waitSends(t, conv, 2)
+		if last := conv.Sends()[1]; last != wakePrompt {
+			t.Fatalf("the turn after = %q", last)
+		}
+	})
+	t.Run("after the owner's stop of it", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := createSession(t, m, prov)
+		conv.EmitSubagent(agentapi.Subagent{ID: "a1", Name: "slow", Background: true, Status: agentapi.SubagentRunning})
+		if _, err := m.CancelSubagent(sum.ID, "a1"); err != nil {
+			t.Fatal(err)
+		}
+		conv.Request().Hooks.SubagentStalled("a1")
+		none(t, m, sum.ID, conv, 0)
+		if got := conv.Request().Hooks.Prompt(t.Context()); !strings.HasPrefix(got, "uam subagent: the owner stopped ") {
+			t.Fatalf("the note = %q", got)
+		}
+	})
+	t.Run("in a closed Thread", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := createSession(t, m, prov)
+		conv.EmitSubagent(agentapi.Subagent{ID: "a1", Name: "slow", Background: true, Status: agentapi.SubagentRunning})
+		setSession(m, sum.ID, func(s *webSession) { s.base = StateClosed })
+		conv.Request().Hooks.SubagentStalled("a1")
+		none(t, m, sum.ID, conv, 0)
+		setSession(m, sum.ID, func(s *webSession) {
+			if len(s.family.childNotes) != 0 {
+				t.Errorf("notes = %+v", s.family.childNotes)
+			}
+		})
+	})
+	t.Run("before a rewind", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := busySession(t, m, prov)
+		stall(conv)
+		setSession(m, sum.ID, func(s *webSession) {
+			s.family.childNotes = append(s.family.childNotes, store.WebChildNote{Key: "child/end", Text: "uam thread: done"})
+			m.resetRewoundLocked(s)
+			if len(s.family.childNotes) != 1 || s.family.childNotes[0].Key != "child/end" {
+				t.Errorf("notes after the rewind = %+v", s.family.childNotes)
+			}
+		})
+	})
+	t.Run("at the budget", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _ := newTestManager(t)
+		sum, conv := createSession(t, m, prov)
+		setSession(m, sum.ID, func(s *webSession) { s.budget.limit = store.Budget{Credits: 1, Reached: true} })
+		stall(conv)
+		none(t, m, sum.ID, conv, 0)
+		_, err := m.SetBudget(sum.ID, 0, 0)
+		noErr(t, err)
+		waitSends(t, conv, 1)
+	})
 }

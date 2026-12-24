@@ -16,6 +16,8 @@ import {
 } from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { LiveNowContext, type LiveNow } from '../../src/components/transcript/liveLine';
+import { wakeNews } from '../../src/components/transcript/notes';
+import type { Entry } from '../../src/lib/transcript';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
 import { ToolDetails, ToolRow, Transcript, Turn, replyEnds } from '../../src/components/Transcript';
@@ -69,7 +71,7 @@ const threadsOf = (...ids: string[]) => ({
 
 describe('messages', () => {
   const notes =
-    'uam thread: Thread "Fix \\"login\\"" (child-1), which you started, ended its turn: completed. Files changed: 2. Its last reply:\nRaw child reply\n\nwith a second paragraph\n\nuam thread: Thread "Docs" (child-2), which you started, was settled.\nuam trail: Thread "Docs" (child-2) edited a.go 3 min ago and is still running. Re-read it first.\nuam budget: this Thread is close to the spending limit its owner set.';
+    'uam thread: Thread "Fix \\"login\\"" (child-1), which you started, ended its turn: completed. Files changed: 2. Its last reply:\nRaw child reply\n\nwith a second paragraph\n\nuam thread: Thread "Docs" (child-2), which you started, was settled.\n\nuam subagent: the owner stopped your subagent "finder" (agent_id a1).\nuam trail: Thread "Docs" (child-2) edited a.go 3 min ago and is still running. Re-read it first.\nuam budget: this Thread is close to the spending limit its owner set.';
   const drawing =
     'The user edited docs/b.drawio since your version (v1 → v2):\n~ node "API" renamed "Gateway"\nNow 3 nodes, 2 edges. Build on the user\'s version; uam_diagram_read for the full diagram.\n\nThe user selected in docs/b.drawio: "Gateway", edge "Gateway" → "DB" (id e1). Their message refers to these.';
   test('uam notes link the thread and leave drawing changes to the agent', () => {
@@ -103,6 +105,10 @@ describe('messages', () => {
       'Thread Docs edited a.go 3 min ago and is still running.',
     );
     expect(view.getByText(noteLine(/^uam budget: this Thread is close/)).querySelector('svg')).toBeTruthy();
+    // Its own line: not a part of the note before it, whose Thread was settled.
+    expect(
+      view.getByText(noteLine(/^uam subagent: the owner stopped your subagent "finder" \(agent_id a1\)\.$/)),
+    ).toBeTruthy();
     expect(view.getByText('You edited', { exact: false }).textContent).toBe('You edited docs/b.drawio (v1 → v2).');
     expect(view.getByText('You selected', { exact: false }).textContent).toBe(
       'You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio.',
@@ -1292,6 +1298,26 @@ describe('started threads', () => {
     const line = view.container.querySelector<HTMLElement>('[data-arrival]')!;
     expect(line.textContent).toMatch(/^New threadwas not created/);
     expect(within(line).queryByRole('button')).toBeNull();
+  });
+
+  test('a subagent that stalls while the turn works does not hide the line of the one that woke it', () => {
+    const late = { ...items[6], text: 'uam subagent: uam stopped your subagent "late" (agent_id a2), because …' };
+    const { lines } = wakeNews([{ thread: '', name: 'slow', end: 'no answer' }], [], [{ item: late } as Entry]);
+    expect(lines).toEqual([{ id: '', name: 'slow', did: 'did not answer' }]);
+  });
+
+  test('a subagent that did not answer wakes with one line, no link, with its note loaded or not', () => {
+    const woke = [{ thread: '', name: 'slow', end: 'no answer' as const }];
+    const turnTimings = [timings[0], { ...timings[1], woke }];
+    const text =
+      'uam subagent: uam stopped your subagent "slow" (agent_id a1), because the model did not answer it. No result of this work comes.';
+    for (const note of [[{ ...items[6], time: at('16:36:02'), text }], []]) {
+      const { view } = show({ items: [...items.slice(0, 4), ...note, items[5], items[7]], turnTimings });
+      expect(arrived(view)).toEqual([expect.stringMatching(/^slowdid not answer \d/)]);
+      expect(within(view.container.querySelector<HTMLElement>('[data-arrival]')!).queryByRole('button')).toBeNull();
+      expect(view.queryByText(/uam stopped your subagent/i)).toBeNull();
+      view.unmount();
+    }
   });
 
   test("a failed pipeline uam sent back is a process note, not the owner's message, and Show log reveals what was sent", () => {

@@ -279,13 +279,18 @@ func (c *conversation) subagentToolRunningLocked(agentID string) bool {
 	return false
 }
 
-// cancelStalledSubagent cancels the stalled subagent; its parent's task call
-// then ends and the main agent goes on.
+// cancelStalledSubagent cancels the stalled subagent. The parent of a nested
+// one hears it from its task call. The main agent's runs in the background,
+// and the CLI says nothing of its stop: the host tells the main agent.
 func (c *conversation) cancelStalledSubagent(ctx context.Context, agentID string) {
 	ctx, cancel := context.WithTimeout(ctx, webStopRPCWait)
 	defer cancel()
-	if err := c.cancelSubagent(ctx, agentID, fmt.Sprintf(stopCauseStall, seconds(longStallAfter()))); err != nil {
+	stopped, err := c.cancelSubagent(ctx, agentID, fmt.Sprintf(stopCauseStall, seconds(longStallAfter())))
+	if err != nil {
 		log.Warn("copilot stalled subagent not cancelled", "conversation", c.id, "agent", agentID, "error", errText(err))
+	}
+	if stopped && c.hooks.SubagentStalled != nil {
+		c.hooks.SubagentStalled(agentID)
 	}
 }
 

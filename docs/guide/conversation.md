@@ -362,7 +362,7 @@ If the model does not answer for three minutes and nothing else runs, UAM asks
 again once in the same turn. When the answer has begun, and after that second
 request, UAM waits 15 minutes: some models send nothing while they write a big file.
 After a second silence, it stops the turn. A subagent also gets 15 minutes. Then UAM
-stops it, and the main agent goes on.
+stops it and tells the main agent. If the main agent waits, UAM starts a new turn for this.
 
 ## Suggested reply
 

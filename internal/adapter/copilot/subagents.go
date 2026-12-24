@@ -454,20 +454,22 @@ func subagentName(display, name string) string {
 }
 
 func (c *conversation) CancelSubagent(ctx context.Context, agentID string) error {
-	return c.cancelSubagent(ctx, agentID, stopCauseUser)
+	_, err := c.cancelSubagent(ctx, agentID, stopCauseUser)
+	return err
 }
 
 // cancelSubagent stops agentID and records cause as its error: the end
-// event can arrive before the stop returns.
-func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string) error {
+// event can arrive before the stop returns. It reports whether this stop
+// ended the subagent: one that ended or was stopped before is no error.
+func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string) (stopped bool, err error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return agentapi.ErrClosed
+		return false, agentapi.ErrClosed
 	}
 	if sa := c.subs.byID[agentID]; c.stoppedSubagents[agentID] || sa != nil && sa.Status.Terminal() {
 		c.mu.Unlock()
-		return nil
+		return false, nil
 	}
 	c.subs.cause[agentID] = cause
 	c.mu.Unlock()
@@ -479,13 +481,13 @@ func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string
 	}
 	if err != nil {
 		c.p.poke()
-		return fmt.Errorf("copilot cancel subagent: %s", errText(err))
+		return false, fmt.Errorf("copilot cancel subagent: %s", errText(err))
 	}
 	if !cancelled {
 		if sa := c.subs.byID[agentID]; sa != nil && sa.Status.Terminal() {
-			return nil
+			return false, nil
 		}
-		return errors.New("copilot did not cancel the subagent")
+		return false, errors.New("copilot did not cancel the subagent")
 	}
 	if c.stoppedSubagents == nil {
 		c.stoppedSubagents = map[string]bool{}
@@ -506,7 +508,7 @@ func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &v})
 	}
 	c.checkTasksLocked()
-	return nil
+	return true, nil
 }
 
 // resumeSubagentLocked records a follow-up the main agent started. A later

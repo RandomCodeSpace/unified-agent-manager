@@ -142,6 +142,11 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		return strings.TrimSpace(m.budgetTurnNote(s) + "\n\n" + m.allowAllDecideNote(s))
 	}
 	req.Hooks.SubagentModel = m.subagentModel
+	req.Hooks.SubagentStalled = func(agentID string) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.tellSubagentStoppedLocked(s, agentID, false)
+	}
 	req.SkillDirectories = m.skillDirs
 	req.AssistedInstructions = m.assistedRules
 	req.Instructions = m.placeInstructionsLocked(s)

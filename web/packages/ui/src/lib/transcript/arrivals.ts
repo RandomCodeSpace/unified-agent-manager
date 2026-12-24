@@ -1,9 +1,9 @@
 import type { Item, Subagent } from '../../api.ts';
 import { agentIdOf } from './timeline.ts';
 
-/** What a `uam thread:` note says arrived from another Thread. */
+/** What a `uam thread:` note says arrived from another Thread, or a `uam subagent:` note of a stalled subagent. */
 export interface ThreadArrival {
-  /** '' when no Thread has it (one that was not created). */
+  /** '' when no Thread has it (one that was not created, a subagent). */
   id: string;
   name: string;
   did: string;
@@ -32,6 +32,9 @@ const NO_ANSWER =
   /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\) (did not answer your message|answered your message) [^:\s,]+(?:, but its answer did not arrive)?: ([\s\S]*?)\. Go on without the answer/;
 const NOT_CREATED = /^uam thread: the thread \S+ you started was not created: ([\s\S]*?)\.?$/;
 
+/** A subagent uam stopped because its model did not answer (subagents.go). */
+const STALLED = /^uam subagent: uam stopped your subagent "((?:[^"\\]|\\.)*)" \(/;
+
 const ENDS: Record<string, string> = { completed: 'finished', failed: 'failed', stopped: 'was stopped' };
 
 /** The last reply in a note of an end: its quoted lines without the marks; an earlier uam did not quote it. */
@@ -55,7 +58,7 @@ function replyIn(note: string): string | undefined {
     .trim();
 }
 
-/** The Thread's end, its missing answer, or that it was not created, as a note tells it; null for any other note. */
+/** The Thread's end, its missing answer, that it was not created, or a stalled subagent, as a note tells it; null for any other note. */
 export function threadArrival(note: string): ThreadArrival | null {
   const end = END.exec(note);
   if (end) {
@@ -71,6 +74,8 @@ export function threadArrival(note: string): ThreadArrival | null {
   }
   const gone = NOT_CREATED.exec(note);
   if (gone) return { id: '', name: '', did: `was not created: ${gone[1]}`, failed: true };
+  const stalled = STALLED.exec(note);
+  if (stalled) return { id: '', name: unquote(stalled[1]), did: 'did not answer' };
   const none = NO_ANSWER.exec(note);
   return (
     none && {

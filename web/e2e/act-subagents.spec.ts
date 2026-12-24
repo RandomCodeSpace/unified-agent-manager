@@ -182,7 +182,7 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
-test('stopping a subagent ends its running tool call, and the Thread is finished: nothing wakes the agent', async ({
+test('stopping a subagent ends its running tool call, and the Thread is finished: nothing wakes the agent, which is told with the next message', async ({
   page,
   project,
   model,
@@ -240,6 +240,15 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run napper', 'stopped')).toBeVisible();
+
+  // The next message tells the main agent, once, and the conversation shows it.
+  const told = 'uam subagent: the owner stopped your subagent';
+  script(model, { userMessage: 'and now' }, ['Without the napper.'], {}, 'told');
+  await send(page, 'and now');
+  await expect(conv.getByText('Without the napper.')).toBeVisible();
+  const asked = model.served().findLast((r) => r.fixture.startsWith('told'))!.request;
+  expect(asked.messages.filter((m) => JSON.stringify(m.content).includes(told))).toHaveLength(1);
+  await expect(conv.getByText(told)).toHaveCount(1);
 });
 
 test('a subagent named in a reply wraps with the words around it and opens the subagent', async ({
