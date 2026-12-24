@@ -38,6 +38,13 @@ func createTask(t *testing.T, m *Manager, prov *agenttest.Provider, mode string)
 	if err != nil {
 		t.Fatalf("Create(mode %q): %v", mode, err)
 	}
+	// Not simply the last one: a routine or another Thread can open one at the
+	// same time.
+	for _, conv := range prov.Conversations() {
+		if conv.ID() == sum.ConversationID {
+			return sum, conv
+		}
+	}
 	return sum, prov.Last()
 }
 
