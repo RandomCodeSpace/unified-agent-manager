@@ -120,8 +120,9 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 					found = true
 				}
 			}
+			real := resolvedPath(a.Target)
 			m.mu.Lock()
-			busy := m.worktreeReservedLocked(a.Target) || len(m.worktreeThreadsLocked()[a.Target]) > 0
+			busy := m.worktreeReservedLocked(a.Target, real) || len(m.worktreeThreadsLocked()[a.Target]) > 0
 			m.mu.Unlock()
 			if !found || busy || len(m.tasksIn(a.Target, func(*webSession) bool { return true })) > 0 {
 				return p, errors.New("keep active, locked, detached or UAM-managed worktrees. Use the Thread lifecycle for a managed worktree")

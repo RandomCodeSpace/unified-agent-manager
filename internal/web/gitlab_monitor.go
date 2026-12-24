@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -77,6 +78,9 @@ type GitLabPipelineState struct {
 	// link to GitLab.
 	Origin    *GitLabOrigin `json:"origin,omitempty"`
 	projectID int64
+	// remote is the address of the Thread's origin: two GitLabs on one host
+	// differ in their ports only (gitLabStateCacheKey).
+	remote string
 	// head is set when Commit is the branch's HEAD, not a UAM commit.
 	head  bool
 	began time.Time // when it was asked for (keepGitLabState)
@@ -173,7 +177,7 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 		out.Message = "This thread has no GitLab origin."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
-	out.Supported = true
+	out.Supported, out.remote = true, gate.remote
 	branch, err := glabGit(ctx, t.workdir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch = strings.TrimSpace(branch)
 	if err != nil || branch == "" {
@@ -280,9 +284,10 @@ func gitLabHead(ctx context.Context, dir string) (string, time.Time, bool) {
 	return sha, when.UTC(), true
 }
 
-// gitLabStateCacheKey keys a selection's cached state by commit, branch
+// gitLabStateCacheKey keys a selection's cached state by origin, commit, branch
 // and, for an investigation, its pipeline.
 func gitLabStateCacheKey(key string, state GitLabPipelineState) string {
+	key += "\n" + state.remote
 	if state.Commit != nil {
 		key += "\n" + state.Commit.Branch
 	}
@@ -292,12 +297,28 @@ func gitLabStateCacheKey(key string, state GitLabPipelineState) string {
 	return key
 }
 
+// gitLabCacheAge is how long a state that nobody read again stays cached. Then
+// its Thread is read anew when it is opened.
+const gitLabCacheAge = 7 * 24 * time.Hour
+
+// cacheLocked keeps state under key and drops what is too old, so the cache
+// holds the commits of a week and not all of them. g.mu is held.
+func (g *gitLabMonitor) cacheLocked(key string, state GitLabPipelineState, now time.Time) {
+	if g.cache == nil {
+		g.cache = make(map[string]GitLabPipelineState)
+	}
+	maps.DeleteFunc(g.cache, func(_ string, old GitLabPipelineState) bool {
+		return old.CheckedAt != nil && now.Sub(*old.CheckedAt) > gitLabCacheAge
+	})
+	g.cache[key] = state
+}
+
 func (m *Manager) cachedGitLabState(key string, selected GitLabPipelineState) (GitLabPipelineState, bool) {
 	m.gitlab.mu.Lock()
 	defer m.gitlab.mu.Unlock()
 	cached, found := m.gitlab.cache[gitLabStateCacheKey(key, selected)]
 	if !found && selected.pipelineID > 0 {
-		cached, found = m.gitlab.cache[gitLabStateCacheKey(key, GitLabPipelineState{Commit: selected.Commit})]
+		cached, found = m.gitlab.cache[gitLabStateCacheKey(key, GitLabPipelineState{Commit: selected.Commit, remote: selected.remote})]
 		found = found && cached.Pipeline != nil && cached.Pipeline.ID == selected.pipelineID && cached.projectID == selected.projectID
 	}
 	if found {
@@ -401,6 +422,7 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 				if m.gitlab.retryAt == nil {
 					m.gitlab.retryAt = make(map[string]time.Time)
 				}
+				maps.DeleteFunc(m.gitlab.retryAt, func(_ string, at time.Time) bool { return !at.After(m.now()) })
 				m.gitlab.retryAt[key] = again
 			}
 			m.followGitLab(ctx, id, key, gate, out, func(f *gitLabFollow) { f.want, f.next = true, again })
@@ -695,10 +717,7 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 			state.CheckedAt = &checkedAt
 		}
 		m.gitlab.mu.Lock()
-		if m.gitlab.cache == nil {
-			m.gitlab.cache = make(map[string]GitLabPipelineState)
-		}
-		m.gitlab.cache[gitLabStateCacheKey(key, state)] = state
+		m.gitlab.cacheLocked(gitLabStateCacheKey(key, state), state, m.now())
 		m.gitlab.mu.Unlock()
 	}
 	return id, err

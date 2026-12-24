@@ -438,7 +438,7 @@ func TestTerminalBehindALinkCountsAsInTheWorktree(t *testing.T) {
 	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand, "cwd": resolved})
 	live.pids(t)
 	ts.m.mu.Lock()
-	reserved := ts.m.worktreeReservedLocked(sum.Worktree.Path)
+	reserved := ts.m.worktreeReservedLocked(sum.Worktree.Path, resolvedPath(sum.Worktree.Path))
 	ts.m.mu.Unlock()
 	live.drop()
 	if !reserved {
