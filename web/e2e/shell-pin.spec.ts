@@ -35,7 +35,7 @@ test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin 
   // The older Thread now sits in the Pinned section, above the newer one.
   await expect(row(pinned, project, 'Pinned note')).toBeVisible();
   await expect(row(unsettled, project, 'Pinned note')).toHaveCount(0);
-  await expect(page.getByText('Pinned 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Pinned', { exact: true })).toBeVisible();
   const top = async (list: Locator) => (await list.boundingBox())?.y ?? Number.NaN;
   expect(await top(pinned)).toBeLessThan(await top(row(unsettled, project, 'Other note')));
 

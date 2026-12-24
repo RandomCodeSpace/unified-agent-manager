@@ -18,9 +18,12 @@ import {
   SettingsButton,
   type WorkspaceActions,
 } from './controls';
-import { TaskRowContent, threadRowClass } from './row';
+import { TaskRowContent, threadRowClass } from './rowContent';
 import { SidebarToggle } from './toggle';
 import { ThreadLists } from './tree';
+
+/** This list keeps the settled Threads as rows, and a settled child stands alone. */
+const NO_SETTLED: ReadonlyMap<string, number> = new Map();
 
 type RailSelection = Readonly<{ selectedId: string | null; activity: ThreadActivity }>;
 
@@ -74,7 +77,8 @@ function RailThreads({ selectedId, activity }: RailSelection) {
           onChange={(e) => setQuery(e.target.value)}
           className="shrink-0"
         />
-        <div className="min-h-0 overflow-y-auto overscroll-contain">
+        {/* As wide as the popover, so the edge of a card shows. */}
+        <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
           <ThreadLists
             sections={sections}
             label="All threads"
@@ -86,14 +90,15 @@ function RailThreads({ selectedId, activity }: RailSelection) {
                     closed: (id) => !!closed[id],
                     toggle: (id) => setClosed((old) => ({ ...old, [id]: !old[id] })),
                     roving: false,
+                    settled: NO_SETTLED,
                   }
             }
-            render={(s, count) => (
+            render={(s, line) => (
               <button
                 type="button"
                 aria-current={s.id === selectedId || undefined}
                 className={cn(
-                  threadRowClass,
+                  threadRowClass(line),
                   'text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none',
                 )}
                 onClick={() => {
@@ -108,7 +113,7 @@ function RailThreads({ selectedId, activity }: RailSelection) {
                   selected={s.id === selectedId}
                   unread={!!s.unread}
                   named={unclear.has(s.project_id)}
-                  childCount={count}
+                  line={line}
                 />
               </button>
             )}

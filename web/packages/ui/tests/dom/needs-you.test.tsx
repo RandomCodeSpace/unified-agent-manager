@@ -42,8 +42,10 @@ describe('the Task list', () => {
         .querySelector('[data-task-row="t4"]'),
     ).not.toBeNull();
     expect(list.querySelectorAll('[data-task-row]')).toHaveLength(20);
-    // Working and needs-owner rows show no time (the tip has it); the times shown still run newest first.
-    const times = Array.from(list.querySelectorAll('time'), (time) => time.dateTime);
+    // Newest first; a card stands where its newest Thread does.
+    const times = Array.from(list.querySelectorAll(':scope > li:not([data-branch]) time'), (time) =>
+      time.getAttribute('datetime'),
+    );
     expect(times.length).toBeGreaterThan(2);
     expect(times).toEqual([...times].sort().reverse());
     expect(you.getByRole('button', { name: /^Bump GitHub Actions pins.*Error/ })).toBeTruthy();
@@ -70,7 +72,7 @@ describe('the Task list', () => {
     const fold = () => side.getByRole('button', { name: /child threads of Doctor/ });
     await user.click(fold());
     expect(fold().getAttribute('aria-expanded')).toBe('false');
-    expect(side.getByText('1 needs you')).toBeTruthy();
+    expect(side.getByText(/1 needs you$/)).toBeTruthy();
     expect(side.queryByRole('button', { name: /Bump GitHub Actions pins/ })).toBeNull();
     const { box, dialog } = await openSearch(user);
     await user.type(box, 'Bump GitHub');
@@ -86,6 +88,85 @@ describe('the Task list', () => {
     expect(fold().getAttribute('aria-expanded')).toBe('false');
     await user.keyboard('{ArrowRight}');
     expect(fold().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  test('a card says how far the children of a thread are, open and closed, and its bar has one part for each', async () => {
+    const state = data.seed();
+    const child = (id: string, change: Partial<(typeof state.tasks)[number]> = {}) =>
+      Object.assign(
+        state.tasks.find((t) => t.id === id)!,
+        { spawned_by: 't3', unread: false },
+        change,
+      );
+    child('t4');
+    child('t6'); // Of the Project dotfiles; it needs a permission.
+    child('t21');
+    child('t17', { stage: 'settled', settled_at: state.tasks[0].updated_at });
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = renderApp();
+    const side = await sidebar();
+    const card = document.querySelector<HTMLElement>('[data-branch="t3"]')!;
+    const head = card.querySelector<HTMLElement>('[data-nav="t3"]')!;
+    // The settled child left the list and counts as done.
+    expect(within(head).getByText(/2 of 4 done$/)).toBeTruthy();
+    expect(within(head).getByText(/1 needs you$/)).toBeTruthy();
+    expect(head.querySelector<HTMLElement>('[data-bar]')!.dataset.bar).toBe('ddye');
+    expect(
+      side.getByRole('button', {
+        name: /^Doctor: add terminal line ?, unified-agent-manager ?, child threads: 2 of 4 done ?, 1 needs you ?, 1 failed ?, Finished ?, \S+$/,
+      }),
+    ).toBe(head);
+    // A child has one line without a badge; only one of another Project names it.
+    const line = (id: string) => card.querySelector<HTMLElement>(`[data-nav="${id}"]`)!;
+    for (const id of ['t4', 't6', 't21']) expect(line(id).querySelector('[data-project-icon]')).toBeNull();
+    expect(line('t6').querySelector('[data-project-name]')?.textContent).toBe('dotfiles');
+    expect(line('t4').querySelector('[data-project-name]')).toBeNull();
+    expect(within(line('t6')).getByText('Permission')).toBeTruthy();
+    // Closed, the head alone still says it.
+    await user.click(side.getByRole('button', { name: 'Collapse child threads of Doctor: add terminal line' }));
+    expect(card.querySelectorAll('[data-task-row]')).toHaveLength(1);
+    expect(within(head).getByText(/1 needs you$/)).toBeTruthy();
+  });
+
+  test('a closed card turns its ring while a child works; open, the child does', async () => {
+    const state = data.seed();
+    state.tasks.find((t) => t.id === 't1')!.spawned_by = 't3';
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = renderApp();
+    const side = await sidebar();
+    // A ring under an [aria-hidden] stands still (index.css).
+    const rings = (id: string) =>
+      Array.from(document.querySelectorAll(`[data-task-row="${id}"] [data-row-mark]`), (ring) =>
+        ring.closest('[aria-hidden="true"]') ? 'still' : 'turns',
+      );
+    expect([rings('t3'), rings('t1')]).toEqual([[], ['turns']]);
+    await user.click(side.getByRole('button', { name: 'Collapse child threads of Doctor: add terminal line' }));
+    expect(rings('t3')).toEqual(['turns']);
+    expect(side.getByRole('button', { name: /^Doctor: add terminal line.*0 of 2 done ?, 1 working/ })).toBeTruthy();
+  });
+
+  test('with a Project filter a card counts the children it lists, settled ones too; a child with nothing sent has no check mark', async () => {
+    const state = data.seed();
+    const child = (id: string, change: Partial<(typeof state.tasks)[number]>) =>
+      Object.assign(
+        state.tasks.find((t) => t.id === id)!,
+        { spawned_by: 't3', unread: false },
+        change,
+      );
+    const settled = { stage: 'settled', settled_at: state.tasks[0].updated_at } as const;
+    child('t4', { state: 'closed', not_started: true });
+    child('t16', settled);
+    child('t6', settled); // Of the Project dotfiles.
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = renderApp();
+    const side = await sidebar();
+    const done = () => document.querySelector('[data-nav="t3"] [data-line]')!.textContent;
+    expect(done()).toContain('2 of 3 done');
+    expect(document.querySelector('[data-task-row="t4"] [data-glyph] .text-success')).toBeNull();
+    await user.click(side.getByRole('button', { name: 'Search threads' }));
+    await user.type(await screen.findByRole('searchbox', { name: 'Search threads' }), 'unified');
+    await user.keyboard('{Enter}{Escape}');
+    await waitFor(() => expect(done()).toContain('1 of 2 done'));
   });
 
   test('both sidebar widths list pins once and ignore previously folded projects', async () => {
@@ -192,35 +273,35 @@ describe('the Task list', () => {
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
   });
 
-  test('a thread row is one line: the badge, the title and one state at the right; the Project is in its name and its tip', async () => {
+  test('a thread has two lines: its title and its time, then its Project and its state in words', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    const rows = side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll<HTMLElement>('[data-task-row]');
+    const rows = side
+      .getByRole('list', { name: 'Unsettled threads' })
+      .querySelectorAll<HTMLElement>(':scope > li:not([data-branch]) [data-task-row]');
     expect(rows.length).toBeGreaterThan(2);
     for (const el of rows) {
       const button = el.querySelector<HTMLButtonElement>('button[data-nav]')!;
-      expect(button.className).toMatch(/(^| )h-\[31px\]( |$)/);
-      expect(button.className).toContain('pointer-coarse:h-11');
-      expect(button.className).not.toContain('flex-col');
+      expect(button.className).toMatch(/(^| )h-\[52px\]( |$)/);
       expect(button.firstElementChild!.hasAttribute('data-project-icon')).toBe(true);
-      // One slot, last on the line, holding one state label.
+      // One slot, on the second line, holding one state label; the time is on the first line, whatever the state.
       const slots = button.querySelectorAll<HTMLElement>('[data-slot]');
       expect(slots).toHaveLength(1);
-      expect(button.lastElementChild).toBe(slots[0]);
+      expect(slots[0].closest('[data-line]')).not.toBeNull();
       expect(button.querySelectorAll('[data-rung]')).toHaveLength(1);
-      // The state stays in full words for screen readers, whatever the row shows.
+      const time = button.querySelectorAll('time');
+      expect(time).toHaveLength(1);
+      expect(time[0].closest('[data-line]')).toBeNull();
       const label = slots[0].querySelector<HTMLElement>('[data-rung]')!;
-      const said = (label.querySelector('.sr-only') ?? label).textContent!;
-      expect(said).toMatch(
+      expect(label.textContent).toMatch(
         /^(Needs answer|Needs permission|Starting|Working|Finished|Can settle|Error|Interrupted|Stopped|Idle)$/,
       );
-      const shown = Array.from(slots[0].querySelectorAll('[aria-hidden="true"]'), (n) => n.textContent).join('');
-      const time = slots[0].querySelector('time');
-      if (/^Needs/.test(said)) expect(shown).toBe(said === 'Needs answer' ? 'Answer' : 'Permission');
-      // Working is its ring and no word; a rested Thread is its time and no word.
-      else expect(label.classList.contains('sr-only') || !!label.querySelector('.sr-only') || !time).toBe(true);
-      expect(!!time).toBe(/^(Finished|Can settle|Idle)$/.test(said));
-      expect(slots[0].querySelectorAll('[data-row-mark]')).toHaveLength(/^(Working|Starting)$/.test(said) ? 1 : 0);
+      // A rested Thread says its Project and its time alone.
+      const rested = /^(Finished|Can settle|Idle)$/.test(label.textContent!);
+      expect(label.classList.contains('sr-only')).toBe(rested);
+      expect(slots[0].querySelectorAll('[data-row-mark]')).toHaveLength(
+        /^(Working|Starting)$/.test(label.textContent!) ? 1 : 0,
+      );
       // No fill behind any state.
       expect(slots[0].innerHTML).not.toMatch(/\bbg-attention/);
       // The title is one line with an ellipsis; the full text is in the tip.
@@ -295,12 +376,10 @@ describe('the Task list', () => {
       const classes = label(id).className.split(' ');
       expect(classes).toContain('text-attention');
       expect(label(id).className).not.toMatch(/\bbg-/);
-      expect(label(id).querySelector('svg')).not.toBeNull();
       expect(title(id)).toContain('font-semibold');
     }
-    // An error waits on nobody: its icon and its word in the error tone.
+    // An error waits on nobody: its word in the error tone.
     expect(label('t4').textContent).toBe('Error');
-    expect(label('t4').querySelector('svg')).not.toBeNull();
     expect(label('t4').className).toContain('text-error');
     // Unread Finished: the title alone says it, no glyph and no green.
     expect(title('t21')).toContain('font-semibold');
@@ -312,15 +391,19 @@ describe('the Task list', () => {
     await waitFor(() => expect(title('t3')).toContain('text-muted'));
     expect(title('t3')).not.toContain('font-semibold');
     for (const id of ['t3', 't21']) {
-      const slot = document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-slot]`)!;
-      expect(slot.querySelector('svg')).toBeNull();
-      expect(slot.querySelector('time')!.className).toContain('text-muted');
-      expect(slot.innerHTML).not.toContain('text-success');
+      const line = document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-line]`)!;
+      expect(line.querySelector('svg')).toBeNull();
+      expect(line.innerHTML).not.toContain('text-success');
     }
+    // The dot of an unread Thread goes once it was opened.
+    const dot = (id: string) => document.querySelector(`[data-task-row="${id}"] [data-unread-dot]`);
+    expect(dot('t21')).not.toBeNull();
+    expect(dot('t3')).toBeNull();
   });
 
-  test('a badge that does not tell its Project apart brings the Project name to the row', async () => {
+  test('a pinned row, which has one line, brings the Project name when the badge does not tell the Project apart', async () => {
     const state = data.seed();
+    for (const t of state.tasks) t.pinned = ['t6', 't17', 't21'].includes(t.id);
     const badge = (id: string, b: Partial<Badge>) => Object.assign(state.projects.find((p) => p.id === id)!.badge, b);
     badge('p1', { icon: 'book', color: 'blue' });
     badge('p2', { icon: 'terminal', color: 'blue' });
@@ -328,8 +411,8 @@ describe('the Task list', () => {
     vi.spyOn(data, 'seed').mockImplementation(() => structuredClone(state));
     const first = renderApp();
     await sidebar();
-    const names = () =>
-      new Set(Array.from(document.querySelectorAll('[data-task-row] [data-project-name]'), (n) => n.textContent));
+    const pins = () => document.querySelector('ul[aria-label="Pinned threads"]')!;
+    const names = () => new Set(Array.from(pins().querySelectorAll('[data-project-name]'), (n) => n.textContent));
     // Icon and colour tell each apart.
     expect(names()).toEqual(new Set());
     first.unmount();
@@ -347,9 +430,7 @@ describe('the Task list', () => {
     const third = renderApp();
     await sidebar();
     const drawn = () =>
-      [...document.querySelectorAll('[data-task-row] [data-project-icon]')].map((n) =>
-        n.getAttribute('data-project-icon'),
-      );
+      [...pins().querySelectorAll('[data-project-icon]')].map((n) => n.getAttribute('data-project-icon'));
     expect(new Set(drawn())).toEqual(new Set(['book', 'git-branch', 'project']));
     expect(names()).toEqual(new Set());
     third.unmount();
@@ -359,7 +440,7 @@ describe('the Task list', () => {
     await sidebar();
     expect(names()).toEqual(new Set(['unified-agent-manager', 'dotfiles']));
     // A screen reader hears the Project once, from the name every row has.
-    expect(document.querySelector('[data-project-name]')!.getAttribute('aria-hidden')).toBe('true');
+    expect(pins().querySelector('[data-project-name]')!.getAttribute('aria-hidden')).toBe('true');
   });
 
   test('the logo carries the working count only on the collapsed rail: open, each row says it', async () => {

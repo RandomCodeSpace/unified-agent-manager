@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
+  childParts,
   filteredProject,
   groupTasks,
   mostRecentProject,
   endedUnread,
   reportedAbove,
+  settledChildren,
   showsFinish,
   shownState,
   tasksOf,
@@ -644,11 +646,51 @@ test("only a thread in its own worktree has its folder's work stop Settle", asyn
   assert.equal(putAwayWork(s('a', 'p1', '1', { worktree: { path: '/wt', branch: 'uam/x' } })), null);
 });
 
+test("a card's bar has a letter for each child, done first, and settled ones count as done", () => {
+  const child = (state, extra = {}) =>
+    s(state, 'p1', '2026-09-23T10:00:00Z', {
+      stage: 'active',
+      state,
+      interactions: [],
+      subagents_running: 0,
+      ...extra,
+    });
+  assert.equal(
+    childParts(
+      [
+        child('cancelled'),
+        child('failed'),
+        child('awaiting_answer'),
+        child('working'),
+        child('completed'),
+        child('closed'),
+        child('closed', { not_started: true }),
+        child('interrupted'),
+        // Finished turns with work that waits for the owner.
+        child('completed', { queue_paused: true }),
+        child('closed', { queue_paused: true }),
+        child('completed', { budget: { reached: true } }),
+      ],
+      2,
+    ),
+    'ddddwyerrrrrr',
+  );
+  assert.equal(childParts([]), '');
+  const settled = (spawned_by = undefined, stage = 'settled') => child('completed', { spawned_by, stage });
+  assert.deepEqual(
+    [...settledChildren([settled('a'), settled('a'), settled('b'), settled(), settled('a', 'archived')])],
+    [
+      ['a', 2],
+      ['b', 1],
+    ],
+  );
+});
+
 test('"Input" is no Thread state label: waiting states read Needs answer or Needs permission', () => {
   // "Needs you" is only the aggregate count, never one Thread's state.
   for (const file of [
     'components/common/status.tsx',
-    'components/sidebar/row.tsx',
+    'components/sidebar/rowContent.tsx',
     'components/StatusLine.tsx',
     'components/SubagentView.tsx',
     'lib/tasks.ts',
@@ -658,8 +700,8 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
     assert.doesNotMatch(src, /'Input'/, file);
     assert.doesNotMatch(src, /\bInput: \{/, file);
     // The inbox buttons show the aggregate. Only individual rows must use the specific state.
-    const rows = file === 'components/sidebar/row.tsx' ? src.slice(src.indexOf('function RowState(')) : src;
-    if (file === 'components/sidebar/row.tsx') assert.match(rows, /<StateLabel/);
+    const rows = file === 'components/sidebar/rowContent.tsx' ? src.slice(src.indexOf('function StateWord(')) : src;
+    if (file === 'components/sidebar/rowContent.tsx') assert.match(rows, /<StateLabel/);
     assert.doesNotMatch(rows, /'Needs you'/, file);
   }
 });

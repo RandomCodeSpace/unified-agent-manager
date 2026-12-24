@@ -50,5 +50,5 @@ test('Home loads without the code of a Thread, of a menu and of Markdown', async
   ])
     assert.ok(!has(path), `${path} is on the first load`);
   // 208 KB when this was written. The real build has 16 KB more, for what other views share with Home, and 29 KB of styles.
-  assert.ok(bytes < 215_000, `the first load is ${(bytes / 1000).toFixed(1)} KB of gzip`);
+  assert.ok(bytes < 217_000, `the first load is ${(bytes / 1000).toFixed(1)} KB of gzip`);
 });

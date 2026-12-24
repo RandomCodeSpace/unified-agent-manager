@@ -49,7 +49,12 @@ test('a started Thread is one live card in its parent: its question with Answer,
     .getByRole('list')
     .getByRole('button', { name: rowName({ title: 'Port helper', state: 'Needs answer' }) });
   await expect(childRow).toBeVisible();
-  expect((await childRow.boundingBox())!.x).toBeGreaterThan((await parentRow.boundingBox())!.x);
+  // The two are one card: raised from the list, with the parent on top and how far its child is.
+  expect((await childRow.boundingBox())!.y).toBeGreaterThan((await parentRow.boundingBox())!.y + 52);
+  await expect(branch).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(branch).not.toHaveCSS('box-shadow', 'none');
+  await expect(parentRow).toContainText('0 of 1 done');
+  await expect(parentRow).toContainText('1 needs you');
   await branch.getByRole('button', { name: /^Collapse child threads/ }).click();
   await expect(page.getByRole('navigation', { name: 'Threads', exact: true }).getByText('1 needs you')).toBeVisible();
   await expect(childRow).toHaveCount(0);

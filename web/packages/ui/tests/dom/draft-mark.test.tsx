@@ -54,7 +54,7 @@ test('the mark stands beside a state that waits for the owner, also from another
   await openTask('t8');
   const mark = (await screen.findByText(', Draft')).closest<HTMLElement>('[data-nav]')!;
   expect(mark.dataset.nav).toBe(waiting);
-  expect(within(mark).getByText('Permission')).toBeTruthy();
+  expect(within(mark).getByText('Needs permission')).toBeTruthy();
   localStorage.removeItem(draftKey(waiting));
   window.dispatchEvent(new StorageEvent('storage', { key: draftKey(waiting) }));
   await waitFor(() => expect(document.querySelector('[data-draft-mark]')).toBeNull());

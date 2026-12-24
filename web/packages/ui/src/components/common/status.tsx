@@ -150,6 +150,12 @@ const STATUS_MARKS = {
 } as const;
 export type StatusWord = keyof typeof STATUS_MARKS;
 
+/** A state's glyph alone, in its colour. */
+export function StateGlyph({ status }: Readonly<{ status: StatusWord }>) {
+  const { icon: Icon, tone } = STATUS_MARKS[status];
+  return <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', tone)} />;
+}
+
 /** The state label of a Thread row and of the Thread header. An unread Finished keeps the word and takes its own glyph and `ink`. */
 export function StateLabel({
   status,
@@ -168,7 +174,7 @@ export function StateLabel({
   /** Coloured text without the tag's fill (the Thread row). */ plain?: boolean;
   /** A shorter word to show; `text` is what a screen reader says. */ short?: string;
   /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
-  /** The glyph in place of the state's. */ icon?: ReactNode;
+  /** The glyph in place of the state's; false for none. */ icon?: ReactNode;
   title?: string;
   className?: string;
 }>) {
@@ -205,9 +211,11 @@ export function StateLabel({
         className,
       )}
     >
-      <span key={shown} className={cn('flex shrink-0', swapped && 'animate-glyph-in')}>
-        {glyph}
-      </span>
+      {glyph && (
+        <span key={shown} className={cn('flex shrink-0', swapped && 'animate-glyph-in')}>
+          {glyph}
+        </span>
+      )}
       {short && !bare && <span aria-hidden="true">{short}</span>}
       {bare || short ? <span className="sr-only">{text}</span> : text}
     </span>
