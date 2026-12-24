@@ -34,10 +34,8 @@ linters:
       # remove its line. Add no line: split the new code.
       - { path: 'internal/web/create\.go$', linters: [funlen], text: "'createChecked'" }
       - { path: 'internal/web/create_task\.go$', linters: [funlen], text: "'startSpawn'" }
-      - { path: 'internal/web/daemon\.go$', linters: [funlen], text: "'runDaemon'" }
       - { path: 'internal/web/fork\.go$', linters: [funlen], text: "'Fork'" }
       - { path: 'internal/web/import\.go$', linters: [funlen], text: "'Import'" }
-      - { path: 'internal/web/manager\.go$', linters: [funlen], text: "'Start'" }
       - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
       - { path: 'internal/agentapi/agentapi\.go$', linters: [revive] }
       - { path: 'internal/store/store\.go$', linters: [revive] }

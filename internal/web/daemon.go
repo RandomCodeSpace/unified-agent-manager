@@ -531,13 +531,9 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	if err != nil {
 		return err
 	}
-	origins := make([]string, 0, len(cfg.PublicOrigins))
-	for _, o := range cfg.PublicOrigins {
-		normalized, err := NormalizePublicOrigin(o)
-		if err != nil {
-			return err
-		}
-		origins = append(origins, normalized)
+	origins, err := publicOrigins(cfg.PublicOrigins)
+	if err != nil {
+		return err
 	}
 	dir := daemonruntime.DefaultDir()
 	if err := daemonruntime.EnsureDir(dir); err != nil {
@@ -567,28 +563,13 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	if err != nil {
 		return err
 	}
-	copilotHome, err := (&Manager{}).copilotHomeDir()
-	if err != nil {
-		log.Warn("a restore leaves the Copilot sessions out", "error", err)
-		copilotHome = ""
-	}
-	if err := applyStagedRestore(store.DefaultPath(), copilotHome); err != nil {
-		return err
-	}
-	st, err := store.Open(store.DefaultPath())
+	st, err := openRestoredStore()
 	if err != nil {
 		return err
 	}
-	mgr := NewManager(st, cfg.Providers)
-	mgr.bootService = cfg.BootService
-	// Before Start: a Thread it opens must know this service's address.
-	mgr.setOwnAPI(ln.Addr().String(), origins)
-	mgr.usageHome, err = os.UserHomeDir()
+	mgr, err := daemonManager(st, cfg, ln.Addr().String(), origins)
 	if err != nil {
-		return fmt.Errorf("locate harness usage: %w", err)
-	}
-	if cfg.Executable != "" || cfg.executableErr != nil {
-		mgr.binary = newBinaryWatch(cfg.Executable, cfg.Version, cfg.executableErr)
+		return err
 	}
 	if err := mgr.Start(context.Background()); err != nil {
 		return err
@@ -609,19 +590,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	}
 	defer func() { _ = os.Remove(statePath(dir)) }()
 
-	httpSrv := &http.Server{
-		Handler:           log.Requests(srv, &mgr.mu),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          stdlog.New(httpErrors{}, "", 0),
-	}
-	closeUnasked(httpSrv)
-	// Event streams never go idle on their own; end them so Shutdown can
-	// finish. Browsers reconnect to the next service. A Terminal command lives
-	// as long as its request, and a test of the alerts waits for its address.
-	httpSrv.RegisterOnShutdown(mgr.DropSubscribers)
-	httpSrv.RegisterOnShutdown(mgr.features.stop)
+	httpSrv := daemonServer(srv, mgr)
 	// Notify (not Ignore) keeps default dispositions for anything this
 	// process starts: providers must not inherit an ignored SIGHUP.
 	signals := make(chan os.Signal, 1)
@@ -636,41 +605,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	}
 	log.Info("uam web started", "pid", state.PID, "listen", state.Listen)
 
-	var runErr error
-	restart := false
-wait:
-	for {
-		select {
-		case <-mgr.restartRequests():
-			// Decided under the manager's lock: no Task starts in between.
-			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			stopped, err := mgr.shutdownForRestart(ctx, mgr.binary.forced())
-			cancel()
-			if !stopped {
-				mgr.binary.postpone()
-				continue
-			}
-			if err != nil {
-				log.Warn("uam web manager shutdown", "error", err)
-			}
-			log.Info("uam web stopping to restart")
-			restart = true
-			break wait
-		case sig := <-signals:
-			if sig == syscall.SIGHUP {
-				log.Info("uam web ignoring SIGHUP")
-				continue
-			}
-			log.Info("uam web stopping", "signal", sig.String())
-			break wait
-		case err := <-serveErr:
-			if !errors.Is(err, http.ErrServerClosed) {
-				runErr = fmt.Errorf("serve: %w", err)
-				log.Error("uam web server failed", "error", err)
-			}
-			break wait
-		}
-	}
+	runErr := serveUntilStopped(mgr, signals, serveErr)
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	srv.Close()
@@ -681,8 +616,113 @@ wait:
 		log.Warn("uam web manager shutdown", "error", err)
 	}
 	log.Info("uam web stopped", "pid", state.PID)
-	if restart && runErr == nil {
-		return errRestart
-	}
 	return runErr
+}
+
+// publicOrigins returns origins in the form that a browser sends them, or the
+// error of the first one that is none.
+func publicOrigins(origins []string) ([]string, error) {
+	out := make([]string, 0, len(origins))
+	for _, o := range origins {
+		normalized, err := NormalizePublicOrigin(o)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, normalized)
+	}
+	return out, nil
+}
+
+// openRestoredStore puts in place the backup whose restore waits for a start,
+// if any, and opens the saved data.
+func openRestoredStore() (*store.Store, error) {
+	copilotHome, err := (&Manager{}).copilotHomeDir()
+	if err != nil {
+		log.Warn("a restore leaves the Copilot sessions out", "error", err)
+		copilotHome = ""
+	}
+	if err := applyStagedRestore(store.DefaultPath(), copilotHome); err != nil {
+		return nil, err
+	}
+	return store.Open(store.DefaultPath())
+}
+
+// daemonManager is the Manager of the service that listens on addr, not started.
+func daemonManager(st *store.Store, cfg DaemonConfig, addr string, origins []string) (*Manager, error) {
+	mgr := NewManager(st, cfg.Providers)
+	mgr.bootService = cfg.BootService
+	// Before Start: a Thread it opens must know this service's address.
+	mgr.setOwnAPI(addr, origins)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("locate harness usage: %w", err)
+	}
+	mgr.usageHome = home
+	if cfg.Executable != "" || cfg.executableErr != nil {
+		mgr.binary = newBinaryWatch(cfg.Executable, cfg.Version, cfg.executableErr)
+	}
+	return mgr, nil
+}
+
+// daemonServer is the HTTP server that serves srv, not started.
+func daemonServer(srv *Server, mgr *Manager) *http.Server {
+	httpSrv := &http.Server{
+		Handler:           log.Requests(srv, &mgr.mu),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          stdlog.New(httpErrors{}, "", 0),
+	}
+	closeUnasked(httpSrv)
+	// Event streams never go idle on their own; end them so Shutdown can
+	// finish. Browsers reconnect to the next service. A Terminal command lives
+	// as long as its request, and a test of the alerts waits for its address.
+	httpSrv.RegisterOnShutdown(mgr.DropSubscribers)
+	httpSrv.RegisterOnShutdown(mgr.features.stop)
+	return httpSrv
+}
+
+// serveUntilStopped waits for what ends the service: a signal, a restart that
+// Settings asked for, or a server that failed. It returns errRestart for the
+// second and the server's error for the third.
+func serveUntilStopped(mgr *Manager, signals <-chan os.Signal, serveErr <-chan error) error {
+	for {
+		select {
+		case <-mgr.restartRequests():
+			if stopForRestart(mgr) {
+				return errRestart
+			}
+		case sig := <-signals:
+			if sig == syscall.SIGHUP {
+				log.Info("uam web ignoring SIGHUP")
+				continue
+			}
+			log.Info("uam web stopping", "signal", sig.String())
+			return nil
+		case err := <-serveErr:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			log.Error("uam web server failed", "error", err)
+			return fmt.Errorf("serve: %w", err)
+		}
+	}
+}
+
+// stopForRestart stops mgr for the restart that was asked for, and reports
+// whether it did: one that has to wait is asked for again later.
+func stopForRestart(mgr *Manager) bool {
+	// Decided under the manager's lock: no Task starts in between.
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	stopped, err := mgr.shutdownForRestart(ctx, mgr.binary.forced())
+	cancel()
+	if !stopped {
+		mgr.binary.postpone()
+		return false
+	}
+	if err != nil {
+		log.Warn("uam web manager shutdown", "error", err)
+	}
+	log.Info("uam web stopping to restart")
+	return true
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -551,6 +552,46 @@ func TestServiceRoutesWithoutABinaryWatch(t *testing.T) {
 
 // A restart stops the service like uam web stop (state removed, lock
 // released, providers shut down) and ends runDaemon with errRestart.
+// What ends the service: not a SIGHUP, nor a restart that has to wait, but a
+// signal to stop, a restart that can go, and a server that failed.
+func TestServeUntilStopped(t *testing.T) {
+	path, w, _ := fakeBinary(t, "v1.0.0")
+	m, prov, _, _ := restartManager(t, w)
+	sum, conv := createSession(t, m, prov)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	installBinary(t, path, "echo v1.1.0")
+	signals, served, ended := make(chan os.Signal), make(chan error, 1), make(chan error, 1)
+	serve := func() { go func() { ended <- serveUntilStopped(m, signals, served) }() }
+
+	serve()
+	w.requests <- struct{}{}
+	waitUntil(t, "the restart to wait for the thread", w.wanted.Load)
+	signals <- syscall.SIGHUP
+	signals <- syscall.SIGTERM
+	if err := <-ended; err != nil || m.isClosed() {
+		t.Fatalf("stopped by a signal = %v, closed %t", err, m.isClosed())
+	}
+
+	for _, tc := range []struct{ failed, want error }{{http.ErrServerClosed, nil}, {net.ErrClosed, net.ErrClosed}} {
+		served <- tc.failed
+		serve()
+		if err := <-ended; !errors.Is(err, tc.want) {
+			t.Fatalf("server ended with %v = %v, want %v", tc.failed, err, tc.want)
+		}
+	}
+
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the thread to end its turn", func() bool { return !busy(mustSummary(t, m, sum.ID).State) })
+	serve()
+	select {
+	case w.requests <- struct{}{}:
+	default: // the end of the turn asked for it already
+	}
+	if err := <-ended; !errors.Is(err, errRestart) || !m.isClosed() {
+		t.Fatalf("restart = %v, closed %t", err, m.isClosed())
+	}
+}
+
 func TestDaemonStopsForARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "uam")
 	installBinary(t, path, "echo v1.0.0")
