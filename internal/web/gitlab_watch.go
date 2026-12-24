@@ -476,14 +476,11 @@ func (m *Manager) readGitLabProjectThreads(ctx context.Context, threads []gitLab
 func (m *Manager) keepGitLabState(key string, state GitLabPipelineState) bool {
 	m.gitlab.mu.Lock()
 	defer m.gitlab.mu.Unlock()
-	if m.gitlab.cache == nil {
-		m.gitlab.cache = make(map[string]GitLabPipelineState)
-	}
 	key = gitLabStateCacheKey(key, state)
 	if m.gitlab.cache[key].began.After(state.began) {
 		return false
 	}
-	m.gitlab.cache[key] = state
+	m.gitlab.cacheLocked(key, state, m.now())
 	return true
 }
 

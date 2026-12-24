@@ -340,8 +340,9 @@ func (m *Manager) takeWorktree(path, branch string, own *store.WebPlace) (remove
 	if own != nil {
 		base = own.PortBase
 	}
+	real := resolvedPath(path)
 	m.mu.Lock()
-	inUse := m.worktreeInUseLocked(path)
+	inUse := m.worktreeInUseLocked(path, real)
 	prepared := m.preparedAtLocked(path, own)
 	size := m.worktrees.sizes[path]
 	if users := m.worktreeThreadsLocked()[path]; len(users) > 0 {
@@ -349,7 +350,6 @@ func (m *Manager) takeWorktree(path, branch string, own *store.WebPlace) (remove
 		removed.ProjectID, removed.TaskID, removed.Thread = s.projectID, s.id, clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)
 	}
 	m.mu.Unlock()
-	real := resolvedPath(path)
 	if inUse || slices.ContainsFunc(m.homeDirs(), func(dir string) bool { return withinDir(real, dir) }) {
 		// Reopened meanwhile, or another Thread runs there.
 		log.Info("worktree kept", "session", removed.TaskID, "branch", branch, "why", "a thread, a command or a project uses it")

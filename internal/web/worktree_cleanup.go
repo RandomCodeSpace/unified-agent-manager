@@ -139,8 +139,8 @@ type worktreeState struct {
 	// keep counts the Threads being made in each worktree (Run again);
 	// removal on settling leaves those.
 	keep map[string]int
-	// held counts the Terminal's commands by the folder they run in, which
-	// can be below a worktree (HoldFolder).
+	// held counts the Terminal's commands by the folder they run in, its path
+	// without links. It can be below a worktree (HoldFolder).
 	held map[string]int
 	// ports holds the first port of every range a worktree has
 	// (freePortsLocked).
@@ -274,10 +274,10 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 		}
 	}
 	m.mu.Unlock()
-	held := make([]bool, len(out.Worktrees))
+	held, real := make([]bool, len(out.Worktrees)), make([]string, len(out.Worktrees))
 	for i := range out.Worktrees {
 		path := out.Worktrees[i].Path
-		wg.Go(func() { held[i] = worktreeHeld(ctx, path, branches[i]) })
+		wg.Go(func() { held[i], real[i] = worktreeHeld(ctx, path, branches[i]), resolvedPath(path) })
 	}
 	var stays map[string]stay
 	wg.Go(func() { stays, out.Branches = m.branchStays(ctx, removableFolders(dirs)) })
@@ -293,7 +293,7 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 			e.TaskID, e.ProjectID, e.Stage = s.id, s.projectID, stageName(s.stage)
 			e.Thread = clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)
 		}
-		if held[i] || m.worktreeReservedLocked(e.Path) || slices.ContainsFunc(users, func(s *webSession) bool { return s.settleableLocked() != nil }) {
+		if held[i] || m.worktreeReservedLocked(e.Path, real[i]) || slices.ContainsFunc(users, func(s *webSession) bool { return s.settleableLocked() != nil }) {
 			e.Unavailable = []string{optionRemove}
 		}
 		e.finishedStay(stays[e.Path])
@@ -441,18 +441,22 @@ func (m *Manager) worktreeThreadsLocked() map[string][]*webSession {
 }
 
 // worktreeInUseLocked says whether a Thread is active, or being made, in
-// the worktree at path, or a Terminal command runs in it.
-func (m *Manager) worktreeInUseLocked(path string) bool {
+// the worktree at path, or a Terminal command runs in it. real is path without
+// links (worktreeReservedLocked).
+func (m *Manager) worktreeInUseLocked(path, real string) bool {
 	users := m.worktreeThreadsLocked()[path]
-	return len(users) > 0 && users[0].stage == StageActive || m.worktreeReservedLocked(path)
+	return len(users) > 0 && users[0].stage == StageActive || m.worktreeReservedLocked(path, real)
 }
 
-func (m *Manager) worktreeReservedLocked(path string) bool {
+// worktreeReservedLocked says whether a Thread is being made in the worktree
+// at path or a Terminal command runs in it. real is resolvedPath(path), which
+// the caller reads before it takes mu: a slow disk would stop every Thread.
+func (m *Manager) worktreeReservedLocked(path, real string) bool {
 	if m.worktrees.keep[path] > 0 {
 		return true
 	}
 	for dir := range m.worktrees.held {
-		if withinDir(resolvedPath(path), resolvedPath(dir)) {
+		if withinDir(real, dir) {
 			return true
 		}
 	}
@@ -471,6 +475,7 @@ func (c core) HoldFolder(claim func() (string, error)) (release func(), err erro
 	if err != nil {
 		return nil, err
 	}
+	dir = resolvedPath(dir)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.worktrees.held == nil {
@@ -1263,6 +1268,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	if !slices.Contains(m.allWorktreeDirs(ctx), path) {
 		return newError(http.StatusNotFound, "worktree not found")
 	}
+	real := resolvedPath(path)
 	m.mu.Lock()
 	users := slices.Clone(m.worktreeThreadsLocked()[path])
 	var branch string
@@ -1281,7 +1287,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	m.mu.Lock()
 	// A rerun may have joined while we waited for the original users.
 	current := m.worktreeThreadsLocked()[path]
-	if m.worktreeReservedLocked(path) || slices.ContainsFunc(current, func(s *webSession) bool { return !slices.Contains(users, s) }) {
+	if m.worktreeReservedLocked(path, real) || slices.ContainsFunc(current, func(s *webSession) bool { return !slices.Contains(users, s) }) {
 		m.mu.Unlock()
 		return newError(http.StatusConflict, "the worktree is in use. Try again when it is free.")
 	}

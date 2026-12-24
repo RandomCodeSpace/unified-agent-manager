@@ -266,17 +266,18 @@ func (c *conversation) withdrawLocked(why string, gone func(*interaction) bool) 
 
 // answerNobodyLocked tells the CLI that nobody answers the permission
 // requests perms: an agent that is still there would wait on them for good.
+// The detach waits for it (begin): a resumed session would wait on them too.
 func (c *conversation) answerNobodyLocked(perms []string) {
-	if len(perms) == 0 || c.sess == nil {
+	if len(perms) == 0 || c.sess == nil || c.closed {
 		return
 	}
 	sess := c.sess
-	go func() {
+	c.acting.Go(func() {
 		defer log.Recover("copilot permission withdrawal", &c.mu, &c.p.mu)
 		ctx, cancel := context.WithTimeout(context.Background(), webStopTimeout)
 		defer cancel()
 		answerNobody(ctx, sess, perms)
-	}()
+	})
 }
 
 func answerNobody(ctx context.Context, sess sdkSession, perms []string) {

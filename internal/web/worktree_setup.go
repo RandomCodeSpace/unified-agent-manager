@@ -400,7 +400,7 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, checkGateTimeout)
 	turns, working := m.worktreeWorkLocked(place.Worktree)
-	run := &worktreeSetup{cancel: cancel, started: m.now(), command: command, by: s, turns: turns, shared: working || m.worktreeReservedLocked(place.Worktree)}
+	run := &worktreeSetup{cancel: cancel, started: m.now(), command: command, by: s, turns: turns, shared: working || m.worktreeReservedLocked(place.Worktree, s.realWorktree())}
 	s.setup = run
 	m.count("worktree_setups")
 	dir, top, prepared := s.workdir, place.Worktree, preparedSet(place)
@@ -570,11 +570,28 @@ func (m *Manager) setupBeforeCommand(s *webSession, offered *agentapi.Command) e
 	return nil
 }
 
+// realWorktree is the path of s's worktree without links. It takes it from
+// what is known of the Thread's folder and reads no disk: mu is held.
+func (s *webSession) realWorktree() string {
+	top := s.place.Worktree
+	rel, err := filepath.Rel(top, s.workdir)
+	if s.realWorkdir == "" || err != nil || !filepath.IsLocal(rel) {
+		return top
+	}
+	if rel == "." {
+		return s.realWorkdir
+	}
+	if real, ok := strings.CutSuffix(s.realWorkdir, string(filepath.Separator)+rel); ok {
+		return real
+	}
+	return top
+}
+
 // sharedSetupLocked marks the setup running in the worktree a Terminal command
-// starts in.
+// starts in: dir, a path without links.
 func (m *Manager) sharedSetupLocked(dir string) {
 	for _, s := range m.sessions {
-		if s.setup != nil && s.place != nil && withinDir(resolvedPath(s.place.Worktree), resolvedPath(dir)) {
+		if s.setup != nil && s.place != nil && withinDir(s.realWorktree(), dir) {
 			s.setup.shared = true
 		}
 	}

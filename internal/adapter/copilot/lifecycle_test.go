@@ -172,6 +172,35 @@ func TestWebAbortKeepsTheRequestsOfBackgroundSubagents(t *testing.T) {
 	waitFor(t, "the answer after the stop", func() bool { return h.fs.answer("last") != nil })
 }
 
+// A conversation that closes right after a subagent stopped is detached only
+// when the CLI has heard that nobody answers the subagent's request.
+func TestWebCloseWaitsForTheWithdrawalOfARequest(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	startTurn(t, h)
+	startAgent(h, "agent", "", true)
+	asked, answered := make(chan struct{}), make(chan struct{})
+	h.fs.mu.Lock()
+	h.fs.respondHook = func(context.Context, string, rpc.PermissionDecision) (bool, error) {
+		close(asked)
+		<-answered
+		return true, nil
+	}
+	h.fs.mu.Unlock()
+	h.fs.onEvent(agentEv("p-agent", "agent", shellRequest("p")))
+	h.fs.onEvent(agentEv("stopped", "agent", &rpc.SubagentCompletedData{ToolCallID: "call-agent", Cancelled: option(true)}))
+	<-asked
+	closed := make(chan error, 1)
+	go func() { closed <- h.conv.Close(context.Background()) }()
+	select {
+	case err := <-closed:
+		t.Fatalf("closed before the withdrawal ended: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(answered)
+	mustOK(t, <-closed)
+}
+
 // A request that ends while an answer to it is on its way, and fails, does
 // not stay as a card, and gets no second answer when the conversation closes.
 func TestWebRequestThatEndedDuringAFailedAnswerIsGone(t *testing.T) {

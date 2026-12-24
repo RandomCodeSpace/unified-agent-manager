@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -815,4 +816,31 @@ func TestGitLabAutoInvestigationIsNotOwnerStarted(t *testing.T) {
 			t.Error("investigation gained owner authority after restart")
 		}
 	})
+}
+
+// The cache keeps the states of a week, and tells two GitLabs on one host apart
+// by the port in the origin's address.
+func TestGitLabCacheOfPortsAndAge(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	m := &Manager{}
+	m.now = func() time.Time { return now }
+	key := gitLabCommitKey("gitlab.example", "team/app", strings.Repeat("a", 40))
+	state := func(port, status string, checked time.Time) GitLabPipelineState {
+		return GitLabPipelineState{remote: "https://gitlab.example:" + port + "/team/app.git", Commit: &GitLabCommit{Branch: "main"}, Pipeline: &GitLabPipeline{Status: status}, CheckedAt: &checked, began: checked}
+	}
+	first, second := state("8443", "failed", now), state("9443", "success", now)
+	if !m.keepGitLabState(key, first) || !m.keepGitLabState(key, second) {
+		t.Fatal("a state was not kept")
+	}
+	for _, want := range []GitLabPipelineState{first, second} {
+		got, found := m.cachedGitLabState(key, GitLabPipelineState{remote: want.remote, Commit: want.Commit})
+		if !found || got.Pipeline.Status != want.Pipeline.Status {
+			t.Fatalf("the state of %s = %+v, %v", want.remote, got.Pipeline, found)
+		}
+	}
+	now = now.Add(gitLabCacheAge + time.Hour)
+	if m.keepGitLabState(key, state("9443", "running", now)); len(m.gitlab.cache) != 1 {
+		t.Fatalf("%d states are cached after a week, want the new one", len(m.gitlab.cache))
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func worktreeGone(path string) bool {
@@ -354,7 +355,7 @@ func TestRunAgainRunsInTheWorktree(t *testing.T) {
 		t.Fatalf("run again sent %q", sends)
 	}
 	ts.m.mu.Lock()
-	inUse := ts.m.worktreeInUseLocked(path)
+	inUse := ts.m.worktreeInUseLocked(path, resolvedPath(path))
 	ts.m.mu.Unlock()
 	if !inUse {
 		t.Fatal("the new Thread's worktree would be removed with the settled one")
@@ -418,7 +419,7 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.m.mu.Lock()
-	inUse := ts.m.worktreeInUseLocked(path)
+	inUse := ts.m.worktreeInUseLocked(path, resolvedPath(path))
 	ts.m.mu.Unlock()
 	if !inUse {
 		t.Fatal("a worktree with a Terminal command running would be removed")
@@ -427,7 +428,7 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	waitUntil(t, "the worktree to be free after its Terminal closed", func() bool {
 		ts.m.mu.Lock()
 		defer ts.m.mu.Unlock()
-		return !ts.m.worktreeInUseLocked(path)
+		return !ts.m.worktreeInUseLocked(path, resolvedPath(path))
 	})
 	if held := len(ts.m.worktrees.held); held != 0 {
 		t.Fatalf("%d folders are held without a command", held)
@@ -443,7 +444,7 @@ func TestHoldFolder(t *testing.T) {
 	reserved := func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.worktreeReservedLocked(dir)
+		return m.worktreeReservedLocked(dir, resolvedPath(dir))
 	}
 	hold := func(fail error) (func(), error) {
 		return core{m}.HoldFolder(func() (string, error) {
@@ -469,6 +470,57 @@ func TestHoldFolder(t *testing.T) {
 	second()
 	if reserved() || len(m.worktrees.held) != 0 {
 		t.Fatal("the folder is held after the last command")
+	}
+}
+
+// A worktree that is named through a link stays while a command runs in it,
+// with a Thread in it or none, and also for a Thread that came later.
+func TestHoldFolderThroughALink(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	real := filepath.Join(resolvedPath(t.TempDir()), "tree")
+	noErr(t, os.MkdirAll(filepath.Join(real, "sub"), 0o700))
+	link := filepath.Join(t.TempDir(), "link")
+	noErr(t, os.Symlink(real, link))
+	for _, dir := range []string{link, filepath.Join(link, "sub"), filepath.Join(real, "sub")} {
+		release, err := core{m}.HoldFolder(func() (string, error) { return dir, nil })
+		noErr(t, err)
+		later := newSession("later", "copilot", "", filepath.Join(link, "sub"), "", time.Now())
+		later.place = &store.WebPlace{Worktree: link}
+		check := func(want bool) {
+			t.Helper()
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			for _, path := range []string{link, real} {
+				if got := m.worktreeInUseLocked(path, resolvedPath(path)); got != want {
+					t.Errorf("a command in %s: %s is in use = %v", dir, path, got)
+				}
+			}
+			if got := m.worktreeReservedLocked(link, later.realWorktree()); got != want {
+				t.Errorf("a command in %s: the later Thread's worktree is in use = %v", dir, got)
+			}
+		}
+		check(true)
+		release()
+		check(false)
+	}
+}
+
+// The worktree of a Thread without links comes from its folder, in the
+// repository's top folder or below it.
+func TestRealWorktree(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ workdir, real, want string }{
+		{"/link/tree", "", "/link/tree"},
+		{"/link/tree", "/real/tree", "/real/tree"},
+		{"/link/tree/sub/dir", "/real/tree/sub/dir", "/real/tree"},
+		{"/link/tree/sub", "/elsewhere", "/link/tree"}, // sub is a link itself
+		{"/other", "/real/other", "/link/tree"},
+	} {
+		s := &webSession{workdir: c.workdir, realWorkdir: c.real, place: &store.WebPlace{Worktree: "/link/tree"}}
+		if got := s.realWorktree(); got != c.want {
+			t.Errorf("a Thread in %s (%s): %s, want %s", c.workdir, c.real, got, c.want)
+		}
 	}
 }
 

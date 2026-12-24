@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -92,6 +93,17 @@ func loadedName(name, dir string) string {
 	return clipRunes(displaytext.Sanitize(dir), maxNameRunes)
 }
 
+// loadSaved reads the saved part of s's record named key into v. The Thread
+// loads without a part that this version cannot read; the log names it.
+func (s *webSession) loadSaved(key string, saved json.RawMessage, v any) {
+	if len(saved) == 0 {
+		return
+	}
+	if err := json.Unmarshal(saved, v); err != nil {
+		log.Warn("saved part of a web session not read", "session", s.id, "part", key, "error", err)
+	}
+}
+
 func sessionFromRecord(rec store.SessionRecord) *webSession {
 	s := newSession(rec.ID, rec.Agent, rec.Name, rec.Workdir, rec.ProviderSessionID, rec.CreatedAt)
 	s.updatedAt = rec.LastSeenAt
@@ -108,7 +120,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 				s.turnTimings[i].State = "unknown"
 			}
 		}
-		_ = json.Unmarshal(web.CommandSubmissions, &s.commandSubmissions)
+		s.loadSaved("command_submissions", web.CommandSubmissions, &s.commandSubmissions)
 		s.commandLedger = string(web.CommandSubmissions)
 		if knownStates[web.Turn] {
 			s.base = web.Turn
@@ -201,7 +213,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		if web.RequestID != "" {
 			sub := Submission{RequestID: web.RequestID, Status: web.RequestStatus, Error: web.RequestError, Time: web.UpdatedAt}
 			if len(web.CommandResult) > 0 {
-				_ = json.Unmarshal(web.CommandResult, &sub.CommandResult)
+				s.loadSaved("command_result", web.CommandResult, &sub.CommandResult)
 			}
 			s.submissions = []Submission{sub}
 			s.last = &sub
