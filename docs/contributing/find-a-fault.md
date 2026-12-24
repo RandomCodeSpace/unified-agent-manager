@@ -236,7 +236,7 @@ you hold a lower one.
 | `projectMu` in [Manager](../../internal/web/manager.go#Manager) | Changes of Projects, and the moment a new Thread is saved and listed |
 | `op` in [webSession](../../internal/web/session.go#webSession), one for each Thread | One operation with the agent at a time: open, send, close. It can be held for minutes. More than one: in the order of their IDs |
 | `worktrees.ops` in [worktreeState](../../internal/web/worktree_cleanup.go#worktreeState) | Remove a worktree and make it again. What UAM knows of their sizes is under `m.mu` |
-| `settingsMu`, `branchMu`, `pendingMu`, `registerMu`, `artifactMu`, `imageMu`, and `mu` of the routines and of each feature | The order of one kind of work. Their comments say what. `settingsMu` comes before the lock of the terminal, `projectMu` before `registerMu` |
+| `settingsMu`, `branchMu`, `pendingMu`, `registerMu`, `artifactMu`, `imageMu`, and `mu` of each feature | The order of one kind of work. Their comments say what. `settingsMu` comes before the lock of the terminal, `projectMu` before `registerMu`, and `projectMu` and `op` before the lock of the routines |
 | `persistMu` | The order of the writes of `sessions.json` |
 | `mu` of the adapter's [conversation](../../internal/adapter/copilot/conversation.go#conversation) | The state of one Copilot session. It is held while an event goes to UAM |
 | `m.mu`, the `mu` of [Manager](../../internal/web/manager.go#Manager) | All that a page can see: Threads, queues, items, settings |
@@ -251,7 +251,6 @@ comment of the function names it. Without a word it is `m.mu`, and in the adapte
   [setModelLocked](../../internal/web/model.go#setModelLocked) and
   [startAutopilotLocked](../../internal/web/autopilot_start.go#startAutopilotLocked) need `op` of
   the Thread, and call the agent.
-- [fireLocked](../../internal/web/routine_runs.go#fireLocked) needs `mu` of the routines.
 
 Every event of every Thread waits for `m.mu`. So never do this while you hold it:
 
@@ -295,8 +294,8 @@ cuts the turns that run. The text goes to the terminal, or with the boot service
 | Rules for commands | `git_guard`, `git_rules`, `own_api`, `path_resolve`, `spawn_path`, and the folder `shell`, which reads a command. Which files hold credentials: `credentials` in the folder `feature` |
 | Hints that the agent gets | `failure_hints`, `repeat_hints`, `check_digest`, `sibling_edits` |
 | Git: folders, branches, changes | `place_*`, `worktree*`, `shared_folder`, `branch_*`, `remote_notice`, `checkout`, `changes`, `task_changes`, `trails`, `revert`, `rewind`, `fork*`, `git_actions`, `git_approval`, `git_pending`, `git_remote_delete` |
-| GitLab, GitHub and Ship | `gitlab_*`, `glab*`, `gh`, `open_issues`, `assigned_issues`, `ci_loop`, `review_*`, `ship*`, and the folder `ship` (the commands a Ship allows, how its branch stands to the request, the diff for its review, its messages) |
-| Threads that work together, or by themselves | `create_task`, `child_*`, `host_calls`, `messages`, `handoff`, `routine*`, `next_runs`, `check_gate`, `uam_ops*`, `uam_routines`, `settle_suggestion`, `auto_settle`, `spec_kit` |
+| GitLab, GitHub and Ship | `gitlab_*`, `glab*`, `gh`, `repo_events`, `open_issues`, `assigned_issues`, `ci_loop`, `review_*`, `ship*`, and the folder `ship` (the commands a Ship allows, how its branch stands to the request, the diff for its review, its messages) |
+| Threads that work together, or by themselves | `create_task`, `child_*`, `host_calls`, `messages`, `handoff`, `routine_core`, `next_runs`, `check_gate`, `uam_ops*`, `uam_routines`, `settle_suggestion`, `auto_settle`, `spec_kit` |
 | Small jobs of a cheap model | `utility`, `utility_jobs`, `titles`, `retitle`, `assist`, `decision` |
 | Budget, usage and statistics | `budget`, `usage*`, `token_*`, `harness_*`, `session_stats`, `uam_counts`, and the folder `stats` |
 | What an agent says and what it did | `turn_evidence`, `turn_checks`, `turn_claims`, `since_you_left`, `receipts` |
@@ -304,7 +303,7 @@ cuts the turns that run. The text goes to the terminal, or with the boot service
 | Settings, account and models | `settings`, `value_settings`, `account`, `providers`, `provider_settings`, `cli_update`, `model_*`, `custom_decision` |
 | Notifications | `notify`, and the folder `alerts` |
 | Backups | `backups*` |
-| Features with their own package | the folders `charts`, `search`, `speckit`, `terminal` ([[adr/0008-feature-packages]]) |
+| Features with their own package | the folders `charts`, `routines`, `search`, `speckit`, `terminal` ([[adr/0008-feature-packages]]) |
 
 The adapter for Copilot is [internal/adapter/copilot](../../internal/adapter/copilot),
 the contract between the two is [agentapi.go](../../internal/agentapi/agentapi.go), and the

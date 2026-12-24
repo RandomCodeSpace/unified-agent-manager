@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // staleClone is a Project whose origin has a commit on main (pushed.txt) that
@@ -127,7 +129,7 @@ func TestChildWorktreeHasItsCreatorsCommits(t *testing.T) {
 // A routine saved with a new worktree and no base keeps its start, the
 // folder's branch, unless Copilot's worktreeBaseRef says the default branch.
 func TestRoutineWorktreeKeepsItsStart(t *testing.T) {
-	m, _, _, project, repo, _ := worktreeRoutineManager(t)
+	m, _, _, _, project, repo, _ := worktreeRoutineManager(t)
 	origin := filepath.Join(t.TempDir(), "origin.git")
 	gitIn(t, repo, "clone", "-q", "--bare", repo, origin)
 	gitIn(t, repo, "remote", "add", "origin", origin)
@@ -135,7 +137,7 @@ func TestRoutineWorktreeKeepsItsStart(t *testing.T) {
 	gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	gitIn(t, repo, "switch", "-q", "feature")
 	in := hourly("Night check")
-	in.Place = &PlaceRequest{Mode: placeWorktree}
+	in.Place = &routines.Place{Mode: placeWorktree}
 	r := mustRoutine(t, m, project, in)
 	if sum := mustSummary(t, m, runNow(t, m, project, r.ID).TaskID); sum.Worktree.Base != "feature" || !has(sum, "feature-only.go") {
 		t.Fatalf("run = %+v", sum.Worktree)

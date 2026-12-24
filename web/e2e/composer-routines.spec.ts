@@ -1,4 +1,4 @@
-// Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
+// Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines).
 import type { Locator, Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';

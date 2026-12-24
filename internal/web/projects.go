@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 func (m *Manager) projectsLocked() []Project {
@@ -362,30 +363,26 @@ func (m *Manager) removeProject(id string) error {
 			shown += ", …"
 		}
 		return newError(http.StatusConflict, "%d %s of this project %s still on disk (%s). Remove %s under Settings → Projects & worktrees first.",
-			len(left), plural(len(left), "worktree", "worktrees"), plural(len(left), "is", "are"), shown, plural(len(left), "it", "them"))
+			len(left), feature.Plural(len(left), "worktree", "worktrees"), feature.Plural(len(left), "is", "are"), shown, feature.Plural(len(left), "it", "them"))
 	}
 	// The Project's routines go with it, in the same write.
-	m.routines.mu.Lock()
-	err = m.store.Update(func(cfg *store.Config) error {
-		delete(cfg.WebProjects, id)
-		for key, rec := range cfg.Sessions {
-			if rec.Surface == store.SurfaceWeb && rec.Web != nil && rec.Web.ProjectID == id {
-				delete(cfg.Sessions, key)
+	if err := m.features.routines.RemoveProject(id, func() error {
+		return m.store.Update(func(cfg *store.Config) error {
+			delete(cfg.WebProjects, id)
+			for key, rec := range cfg.Sessions {
+				if rec.Surface == store.SurfaceWeb && rec.Web != nil && rec.Web.ProjectID == id {
+					delete(cfg.Sessions, key)
+				}
 			}
-		}
-		for key, r := range cfg.WebRoutines {
-			if r.ProjectID == id {
-				delete(cfg.WebRoutines, key)
+			for key, r := range cfg.WebRoutines {
+				if r.ProjectID == id {
+					delete(cfg.WebRoutines, key)
+				}
 			}
-		}
-		pruneGitLabCommits(cfg)
-		return nil
-	})
-	if err == nil {
-		m.forgetRoutinesLocked(id)
-	}
-	m.routines.mu.Unlock()
-	if err != nil {
+			pruneGitLabCommits(cfg)
+			return nil
+		})
+	}); err != nil {
 		return fmt.Errorf("remove web project: %w", err)
 	}
 	m.mu.Lock()

@@ -15,6 +15,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 const (
@@ -693,10 +694,10 @@ func (m *Manager) uamRoutines(ctx context.Context, id string, raw json.RawMessag
 	if project == "" {
 		return uamPage(nil, args.Cursor, map[string]string{"reason": "this thread has no project"})
 	}
-	// routines.mu is never taken while holding m.mu.
+	// The routines are never called with mu held.
 	var rows []uamRow
-	for _, r := range m.listRoutines(project) {
-		// Keys keep listRoutines' oldest-first order.
+	for _, r := range m.features.routines.List(project) {
+		// Keys keep List's oldest-first order.
 		rows = append(rows, uamRow{r.CreatedAt.UTC().Format("20060102T150405.000000000") + r.ID, uamRoutineRow(r, scratch)})
 	}
 	return uamPage(rows, args.Cursor, nil)
@@ -704,7 +705,7 @@ func (m *Manager) uamRoutines(ctx context.Context, id string, raw json.RawMessag
 
 // uamRoutineRow is what an agent reads of a routine, with its newest runs;
 // its prompt stays out.
-func uamRoutineRow(r Routine, scratch bool) map[string]any {
+func uamRoutineRow(r routines.Routine, scratch bool) map[string]any {
 	runs := []map[string]any{}
 	for _, run := range r.Runs[:min(len(r.Runs), uamRoutineRuns)] {
 		row := map[string]any{"at": run.At, "outcome": uamText(run.Outcome)}

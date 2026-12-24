@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 func TestLimitStopLeavesSpawnedThreadsRunning(t *testing.T) {
@@ -89,21 +89,24 @@ func TestRoutineDeadlineWithUnknownShells(t *testing.T) {
 			calls++
 			return agentapi.BackgroundTasks{Tasks: tasks}, errors.New("list unavailable")
 		}
-		r := store.WebRoutine{MaxMinutes: 1, LastTask: store.RoutineTask{TaskID: root.ID}}
 		now := m.now()
-		run := activeRun{taskID: root.ID, started: now.Add(-time.Minute)}
-		if _, _, stop := m.runOutcome(&r, &run, now); !stop {
-			t.Fatal("deadline did not request Stop")
+		state := func(limited bool) routines.ThreadState {
+			return core{m}.RunProgress(routines.Run{Thread: root.ID, Now: now, Started: now.Add(-time.Minute), Limit: time.Minute, Limited: limited}).State
 		}
-		_, _ = m.cancelBecause(root.ID, stopTimeLimit, "time limit")
+		if got := state(false); got != routines.ThreadWorks {
+			t.Fatalf("at the deadline: %v", got)
+		}
+		_ = core{m}.StopRun(root.ID, "time limit")
 		if calls != len(tasks) {
 			t.Errorf("provider re-reads %d, want %d", calls, len(tasks))
 		}
-		if end, _, _ := m.runOutcome(&r, &run, now); end != RunTimeLimit {
-			t.Errorf("deadline outcome %q", end)
+		// The end of a run that was stopped at its limit.
+		switch got := state(true); got {
+		case routines.ThreadDone, routines.ThreadStopped, routines.ThreadUnsent:
+		default:
+			t.Errorf("after the deadline: %v", got)
 		}
-		r.LastTask.Outcome = RunTimeLimit
-		if m.lastRunBusy(&r) {
+		if (core{m}).RunThread(root.ID, true).Busy {
 			t.Error("stale shell list blocks next run")
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/alerts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/search"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/terminal"
 )
@@ -26,10 +27,12 @@ type features struct {
 	charts   *charts.Feature
 	alerts   *alerts.Feature
 	terminal *terminal.Feature
+	routines *routines.Feature
 }
 
 func newFeatures(c core) features {
-	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c)}
+	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c),
+		routines: routines.New(c.m.ctx, c.m.routineWake, c)}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -47,6 +50,7 @@ func (f features) routes(mux *http.ServeMux) {
 	f.charts.Routes(mux)
 	f.alerts.Routes(mux)
 	f.terminal.Routes(mux)
+	f.routines.Routes(mux)
 }
 
 // chartCall runs a uam_chart call of the Task taskID.

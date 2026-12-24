@@ -12,6 +12,7 @@ covers:
   - internal/web/search/
   - internal/web/alerts/
   - internal/web/terminal/
+  - internal/web/routines/
   - internal/web/shell/
   - internal/web/ship/
 ---
@@ -75,6 +76,9 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages; the core sets the number | Cards |
 | Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
 | Loop | `Run()` in the Manager's loops | Alerts |
+| Wake | `New` takes a channel that the core also has. The core sends to it under `m.mu`, and `Run` looks at once at what is due | Routines |
+| Background work | `Core.Go(what string, run func()) bool`: the stop waits for `run`, and it does not start when the service stops | Routines |
+| Change | `Core.BeginChange()` and `Core.AwaitChange()`: no backup starts until the work is done | Routines |
 | Saved state | `Core.ChangeAlerts(change func(*store.WebAlerts) error) error`: one part of the file | Alerts |
 
 Agent cards were removed on 2026-12-24, and with them the browser event (`Frame`): only they used it.
@@ -84,7 +88,7 @@ Agent cards were removed on 2026-12-24, and with them the browser event (`Frame`
 1. The core holds `m.mu`. Each method of `core` takes it, copies and releases it.
 2. A feature has its own lock for its own state. It can hold that lock while it calls the core.
 3. The core never calls a feature while it holds `m.mu`. The lock order is always feature, then core.
-   `routineState` already has this rule (`routines.go:70`). `Notify` is the one exception, because the notices
+   `Notify` is the one exception, because the notices
    must keep their order: it only puts the notice in a bounded queue, under a lock that the feature never holds
    while it calls the core.
 4. A feature tells the core what the core must know. The core does not ask. A worktree removal knows the folders
@@ -114,7 +118,7 @@ of `webSession` fields that it uses.
 | Spec set-up, extensions, issue | 2,092 | 21 | 8 | 13 | Leaves. 8 of the 13 are HTTP handlers |
 | Session statistics, the calculation | 1,544 | 0 | 0 | 4 | Leaves as a library. See "Statistics" |
 | Agent cards | 1,568 | 7 | 2 | 16 | Leaves. `fork.go` reads its file, so that needs one method |
-| Routines | 1,478 | 32 | 15 | 21 | Stays. It already has its own lock, so a move gives little |
+| Routines | 1,478 | 32 | 15 | 21 | Leaves. The table said "stays" first. See "Routines" |
 | Spec steps and auto-run | 2,051 | 37 | 43 | 49 | Stays. It is part of the turn: 20 files call it |
 | Specs repo | 936 | 18 | 6 | 24 | Stays. It decides which folders a Thread can use |
 | Ship, what it knows without a Thread | 750 | 0 | 0 | 31 | Leaves as a library. See "Ship" |
@@ -233,6 +237,7 @@ released. "Lines" is code plus tests.
 | 11 | Spec set-up (stopped, see "Step 11") | `specsetup/` | 1,380 + 1,603 | spec set-up, extension, issue and suggestion tests | 6, a Utility call |
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 | 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
+| 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go`, `repo_events.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -294,7 +299,7 @@ own rules for a kept answer, an error and a wait. They also read 41 or more fiel
 
 "Start from an issue" in "Step 11" waited for this library, so it stays too.
 
-Look at this decision again when the readers in `ship.go`, `review_loop.go`, `routine_events.go` and `gitlab_watch.go`
+Look at this decision again when the readers in `ship.go`, `review_loop.go`, `repo_events.go` and `gitlab_watch.go`
 ask for a result (a pipeline, a merge request, an issue) and not for an address in the API of GitLab. Make that change in the
 core first. It is a change of the code, not a move.
 
@@ -317,6 +322,41 @@ The last three parts are about 970 lines. They need a `Core` of about 12 methods
 `Settings`, `Project`, `Projects`, `Threads`, `SpecsRepo`, `State`, `OfferSetup`, `ChangeSuggest`,
 `RemoteHost` and `AskUtility`. Eleven of them copy a value or do one whole action. `AskUtility` is a new part of
 the boundary, and other users of the Utility model can use it too. Decide on it first.
+
+## Routines
+
+Routines leave the core. The first table said that they stay, because they had their own lock already. That was a reason to
+move them: the lock order was correct, and only comments kept it. Now the compiler refuses a routine that takes `m.mu`,
+and the tests of the schedule, the limits, the runs and the events need no Manager.
+
+Measured on 2026-12-24 (commit `ab25e1be`), type-checked, without the tests: the five files were 1,786 lines. The core used
+49 of their objects, and they used 133 of the core. Now the core uses 11 methods of `Feature`, `New`, `EventPoll`, and the
+types that these and `Core` name.
+
+| Part | Where |
+|---|---|
+| The list, its checks and its routes, the timer, the limits, the runs, the events seen, the next runs | `routines/` |
+| The Threads of the runs: start, stop, how one is now, its worktrees. The checks of a model and a place | `routine_core.go`, which has the methods of `core` |
+| What a repository has: issues, requests, pipelines, and who caused an event | `repo_events.go`. It goes to a package for the hosts |
+| The tool with which an agent changes a routine | `uam_routines.go`. It needs the Thread, its mode and a card for the owner |
+
+`routines.Core` has 17 methods. This is more than the Terminal needs (5) and more than the 15 for which Backups stayed. The
+number alone does not decide. Backups shares one state with the core: the gate, which 15 files ask under `m.mu`. The routines share
+none. Each method is a whole action or one question:
+
+- `StartRun` makes the Thread: the request, its checks, the quota, the worktree, the first message.
+- `RunProgress` says how the Thread of a run is. In the same step, under one lock, it fails a Thread whose turn was interrupted,
+  and ends a wait for another try that the limit does not allow. Two calls could cut a retry that was sent in between.
+- `RunThread` is one value for all other questions about an earlier run.
+
+Three rules came with this feature:
+
+- **A project goes.** `Feature.RemoveProject` runs the write of the core with the lock of the routines held, and forgets them
+  after it. So no routine is made or fires for a Project while it goes, and all stay when the write fails.
+- **A last check.** The agent's tool gives a `Check` to each change. It runs with the lock of the routines held, takes `m.mu`,
+  and must not call the package.
+- **Locks before it.** The core calls the feature with `projectMu` or the `op` of a Thread held. So no method that the feature
+  calls with its own lock may take these. The comment of `routines.Core` names the four that can.
 
 ## Statistics
 

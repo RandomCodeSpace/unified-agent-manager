@@ -16,6 +16,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // userProjects leaves No Project, which every Manager has, out of ps.
@@ -135,8 +136,8 @@ func TestNoProjectCannotBeRemovedRenamedOrAddedAgain(t *testing.T) {
 		}
 	}
 	in := hourly("In a worktree")
-	in.Place = &PlaceRequest{Mode: placeWorktree}
-	if _, err := m.CreateRoutine(p.ID, in); statusOf(err) != http.StatusBadRequest {
+	in.Place = &routines.Place{Mode: placeWorktree}
+	if _, err := m.features.routines.Create(p.ID, in, nil); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("worktree routine = %v, want 400", err)
 	}
 	if got := scratchOf(t, m); got.Name != scratchName {
@@ -310,7 +311,7 @@ func TestNoProjectRoutineRunsGetFreshFolders(t *testing.T) {
 	}
 	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "the first run to finish", func() bool {
-		return routine(t, m, p.ID, r.ID).Runs[0].Outcome == RunFinished
+		return routine(t, m, p.ID, r.ID).Runs[0].Outcome == "finished"
 	})
 	second := runNow(t, m, p.ID, r.ID)
 	a, err := m.Summary(first.TaskID)

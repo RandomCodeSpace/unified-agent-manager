@@ -510,31 +510,25 @@ func TestWaitingRetryDoesNotWakeTheCreator(t *testing.T) {
 	}
 }
 
-// startedLongAgo puts the start of r's run before its time limit. The routine
-// loop reads the clock, so a running manager keeps its own.
-func startedLongAgo(m *Manager, r Routine) {
-	m.routines.mu.Lock()
-	defer m.routines.mu.Unlock()
-	run := m.routines.active[r.ID]
-	run.started, run.began = m.now().Add(-time.Duration(r.MaxMinutes+1)*time.Minute), true
-}
-
 // A routine's run goes on while uam continues its failed turn, and ends at
 // its time limit when the wait takes longer.
 func TestWaitingRetryKeepsARoutineRunGoing(t *testing.T) {
 	t.Parallel()
-	m, prov, _, project := newRoutineManager(t)
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels(routineModels, nil)
+	m, later := startLater(t, openTestStore(t), prov)
+	project := addProject(t, m, t.TempDir())
 	r := mustRoutine(t, m, project, hourly("Deps check"))
 	run := runNow(t, m, project, r.ID)
 	failTurn(taskConv(t, prov, run.TaskID), agentapi.ErrorRateLimit)
 	waitUntil(t, "the retry", func() bool { return mustSummary(t, m, run.TaskID).Retry != nil })
-	m.checkRoutines()
-	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunRunning {
+	checkRoutines(m)
+	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != "running" {
 		t.Fatalf("while waiting the run is %+v", got)
 	}
-	startedLongAgo(m, r)
-	m.checkRoutines()
-	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunTimeLimit || mustSummary(t, m, run.TaskID).Retry != nil {
+	later(time.Duration(r.MaxMinutes+1) * time.Minute)
+	checkRoutines(m)
+	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != "time_limit" || mustSummary(t, m, run.TaskID).Retry != nil {
 		t.Fatalf("past its limit the run is %+v, retry %+v", got, mustSummary(t, m, run.TaskID).Retry)
 	}
 }
@@ -703,7 +697,10 @@ func TestNoRetryPastARoutinesTimeLimit(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
 			t.Parallel()
-			m, prov, st, project := newRoutineManager(t)
+			prov, st := agenttest.NewProvider("fake", allCaps), openTestStore(t)
+			prov.SetModels(routineModels, nil)
+			m, later := startLater(t, st, prov)
+			project := addProject(t, m, t.TempDir())
 			r := mustRoutine(t, m, project, hourly("Deps check"))
 			run := runNow(t, m, project, r.ID)
 			conv := taskConv(t, prov, run.TaskID)
@@ -712,13 +709,13 @@ func TestNoRetryPastARoutinesTimeLimit(t *testing.T) {
 			if restart {
 				m, prov = restartWaiting(t, m, st, conv.ID(), time.Now().Add(time.Duration(r.MaxMinutes+1)*time.Minute))
 			} else {
-				startedLongAgo(m, r)
+				later(time.Duration(r.MaxMinutes+1) * time.Minute)
 			}
 			if w := pendingRetry(m, run.TaskID); w != nil {
 				m.sendRetry(mustLookup(t, m, run.TaskID), w)
 			}
-			m.checkRoutines()
-			if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunTimeLimit || mustSummary(t, m, run.TaskID).Retry != nil {
+			checkRoutines(m)
+			if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != "time_limit" || mustSummary(t, m, run.TaskID).Retry != nil {
 				t.Fatalf("past its limit the run is %+v", got)
 			}
 			if c := prov.Last(); c != nil && slices.Contains(c.Sends(), rateContinuation) {

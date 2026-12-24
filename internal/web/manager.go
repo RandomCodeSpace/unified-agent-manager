@@ -16,6 +16,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // Provider call bounds. Each derives from the service context, never from an
@@ -32,8 +33,8 @@ const (
 
 const (
 	maxPromptBytes  = MaxPromptBytes
-	maxNameRunes    = 120
-	maxDetailRunes  = 300
+	maxNameRunes    = feature.MaxNameRunes
+	maxDetailRunes  = feature.MaxDetailRunes
 	maxSubmissions  = 64
 	maxQueue        = 20
 	recentWorkdirsN = 10
@@ -275,7 +276,7 @@ type Manager struct {
 	diskLow *DiskLow
 	disk    diskWatch
 	// nextRuns are the routines' coming runs (next_runs.go).
-	nextRuns []NextRun
+	nextRuns []routines.NextRun
 	// quotaKick asks the usage loop for a read; quotaTick is how often the
 	// loop checks for a due one (tests set it before Start).
 	quotaKick chan struct{}
@@ -345,8 +346,8 @@ type Manager struct {
 	ownAddress    *regexp.Regexp
 	assistedRules string
 	address       DaemonState // guarded by mu; where a browser opens this service
-	// routines is the routine scheduler (routines.go).
-	routines routineState
+	// routineWake makes the routines check at once (kickRoutines).
+	routineWake chan struct{}
 	// backups is the backup or restore under way and the passphrase tries
 	// left (backups.go); under mu.
 	backups backupState
@@ -399,6 +400,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		quota:          map[string]*quotaCache{},
 		quotaKick:      make(chan struct{}, 1),
 		cliKick:        make(chan struct{}, 1),
+		routineWake:    make(chan struct{}, 1),
 		quotaTick:      quotaCheck,
 		spawnWait:      viewWait,
 		shipRuleWait:   10 * time.Second,

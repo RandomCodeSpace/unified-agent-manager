@@ -200,7 +200,7 @@ func (m *Manager) uamStats() []SessionStat {
 	l.mu.Unlock()
 	counts["utility_days_kept"] = len(days)
 	m.health.stats(m.now(), counts)
-	routines := m.AllRoutines()
+	routines := m.features.routines.List("")
 	counts["routines"] = len(routines)
 	for _, r := range routines {
 		for _, run := range r.Runs {

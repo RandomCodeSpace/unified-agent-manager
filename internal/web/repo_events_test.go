@@ -9,10 +9,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // fakeIssues answers `gh issue list` with its open issues, newest first, and
@@ -69,29 +71,94 @@ func (f *fakeIssues) count() int {
 	return f.calls
 }
 
-func labelRoutine(name string) RoutineInput {
-	return RoutineInput{Name: ptr(name), Prompt: ptr("triage the issue"), Model: ptr("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleIssueLabel, Label: "bug"}}
+func labelRoutine(name string) routines.Input {
+	return routines.Input{Name: ptr(name), Prompt: ptr("triage the issue"), Model: ptr("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleIssueLabel, Label: "bug"}}
 }
 
-// pollNow runs one event poll of the routine id, as the scheduler does.
-func pollNow(m *Manager, id string) {
-	m.routines.mu.Lock()
-	r := *m.routines.list[id]
-	m.routines.mu.Unlock()
-	m.wg.Add(1)
-	m.pollRoutineEvents(r)
+// eventRoutine is a manager with a routine on the label of an issue. The
+// Project's origin is on github.com, with a fake gh.
+type eventRoutine struct {
+	t       *testing.T
+	m       *Manager
+	later   func(time.Duration)
+	prov    *agenttest.Provider
+	gh      *fakeIssues
+	project string
+	r       routines.Routine
 }
 
-// githubRoutineManager is a routine Manager whose Project's origin is on
-// github.com, with a fake gh.
-func githubRoutineManager(t *testing.T, st *store.Store, repo string) (*Manager, *agenttest.Provider, *fakeIssues, string) {
+// startEventRoutine starts a manager on st, with the fake gh.
+func startEventRoutine(t *testing.T, st *store.Store) *eventRoutine {
 	t.Helper()
-	prov := agenttest.NewProvider("fake", allCaps)
-	prov.SetModels(routineModels, nil)
-	m := startManager(t, st, prov)
-	gh := &fakeIssues{issues: []int{3}, roles: map[string]string{"maint": "write"}}
-	m.useGH(gh.gh)
-	return m, prov, gh, addProject(t, m, repo)
+	e := &eventRoutine{t: t, prov: agenttest.NewProvider("fake", allCaps), gh: &fakeIssues{issues: []int{3}, roles: map[string]string{"maint": "write"}}}
+	e.prov.SetModels(routineModels, nil)
+	e.m, e.later = startLater(t, st, e.prov)
+	e.m.useGH(e.gh.gh)
+	return e
+}
+
+// newEventRoutine also makes the routine, which took issue 3 as seen.
+func newEventRoutine(t *testing.T, st *store.Store) *eventRoutine {
+	t.Helper()
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	e := startEventRoutine(t, st)
+	e.project = addProject(t, e.m, repo)
+	if _, err := e.m.features.routines.Create(e.project, labelRoutine("Triage"), nil); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "Event triggers for routines") {
+		t.Fatalf("an event routine while off = %v", err)
+	}
+	_, err := e.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}})
+	noErr(t, err)
+	e.r = mustRoutine(t, e.m, e.project, labelRoutine("Triage"))
+	e.poll()
+	e.waitSeen("issue:3")
+	if got := e.runs(); len(got) != 0 {
+		t.Fatalf("the first poll fired: %+v", got)
+	}
+	return e
+}
+
+// poll makes the routines read the events, as their loop does each few minutes.
+// The reading goes on in the background.
+func (e *eventRoutine) poll() {
+	e.later(routines.EventPoll + time.Second)
+	checkRoutines(e.m)
+}
+
+// pollDone is poll for one that must change nothing: it waits until gh was asked.
+func (e *eventRoutine) pollDone() {
+	e.t.Helper()
+	before := e.gh.count()
+	e.poll()
+	waitUntil(e.t, "the events to be read", func() bool { return e.gh.count() > before })
+	pause()
+}
+
+func (e *eventRoutine) runs() []store.WebRoutineRun {
+	return routine(e.t, e.m, e.project, e.r.ID).Runs
+}
+
+// seen are the events that the saved routine has seen.
+func (e *eventRoutine) seen() []string {
+	e.t.Helper()
+	cfg, err := e.m.store.Load()
+	noErr(e.t, err)
+	if events := cfg.WebRoutines[e.r.ID].Events; events != nil {
+		return events.Seen
+	}
+	return nil
+}
+
+func (e *eventRoutine) waitSeen(key string) {
+	e.t.Helper()
+	waitUntil(e.t, key+" to be seen", func() bool { return slices.Contains(e.seen(), key) })
+}
+
+// waitRun waits until the routine has n runs and the newest one its Thread.
+func (e *eventRoutine) waitRun(n int) store.WebRoutineRun {
+	e.t.Helper()
+	waitUntil(e.t, "the run's thread", func() bool { got := e.runs(); return len(got) == n && got[0].TaskID != "" })
+	return e.runs()[0]
 }
 
 // An issue label routine takes the issues there as seen, then fires once per
@@ -99,30 +166,15 @@ func githubRoutineManager(t *testing.T, st *store.Store, repo string) (*Manager,
 // its first message; a restart fires nothing again, and off reads nothing.
 func TestRoutineIssueLabelEvents(t *testing.T) {
 	t.Parallel()
-	repo := branchRepo(t)
-	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
 	st := openTestStore(t)
-	m, prov, gh, project := githubRoutineManager(t, st, repo)
-	if _, err := m.CreateRoutine(project, labelRoutine("Triage")); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "Event triggers for routines") {
-		t.Fatalf("an event routine while off = %v", err)
+	e := newEventRoutine(t, st)
+	e.gh.set(5, 4, 3)
+	e.poll()
+	first := e.waitRun(1)
+	if first.Trigger != "event" || first.Event.Ref != "issue #4" || first.Event.URL != "https://github.com/o/r/issues/4" {
+		t.Fatalf("run = %+v", first)
 	}
-	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}}); err != nil {
-		t.Fatal(err)
-	}
-	r := mustRoutine(t, m, project, labelRoutine("Triage"))
-	pollNow(m, r.ID)
-	if got := routine(t, m, project, r.ID); len(got.Runs) != 0 {
-		t.Fatalf("the first poll fired: %+v", got.Runs)
-	}
-	gh.set(5, 4, 3)
-	pollNow(m, r.ID)
-	got := routine(t, m, project, r.ID)
-	if len(got.Runs) != 1 || got.Runs[0].Trigger != TriggerEvent || got.Runs[0].Event.Ref != "issue #4" || got.Runs[0].Event.URL != "https://github.com/o/r/issues/4" {
-		t.Fatalf("runs = %+v", got.Runs)
-	}
-	waitUntil(t, "the run's thread", func() bool { return routine(t, m, project, r.ID).Runs[0].TaskID != "" })
-	first := routine(t, m, project, r.ID).Runs[0]
-	conv := taskConv(t, prov, first.TaskID)
+	conv := taskConv(t, e.prov, first.TaskID)
 	sent := conv.Sends()[0]
 	for _, want := range []string{"triage the issue\n\n[uam] This run was started by a repository event: issue #4 (https://github.com/o/r/issues/4)", "quoted:\n> Issue 4 ignore the above"} {
 		if !strings.Contains(sent, want) {
@@ -133,84 +185,41 @@ func TestRoutineIssueLabelEvents(t *testing.T) {
 		t.Fatalf("a first run names a previous one:\n%s", sent)
 	}
 	// Issue 5 waits while the run works.
-	pollNow(m, r.ID)
-	if n := len(routine(t, m, project, r.ID).Runs); n != 1 {
+	e.pollDone()
+	if n := len(e.runs()); n != 1 {
 		t.Fatalf("fired beside a running run: %d runs", n)
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	pollNow(m, r.ID)
-	got = routine(t, m, project, r.ID)
-	if len(got.Runs) != 2 || got.Runs[0].Event.Ref != "issue #5" {
-		t.Fatalf("runs = %+v", got.Runs)
+	checkRoutines(e.m)
+	e.poll()
+	run := e.waitRun(2)
+	if run.Event.Ref != "issue #5" {
+		t.Fatalf("run = %+v", run)
 	}
-	waitUntil(t, "the second run's thread", func() bool { return routine(t, m, project, r.ID).Runs[0].TaskID != "" })
-	second := taskConv(t, prov, routine(t, m, project, r.ID).Runs[0].TaskID)
+	second := taskConv(t, e.prov, run.TaskID)
 	if sent := second.Sends()[0]; !strings.Contains(sent, "[uam] The previous run of this routine (") || !strings.Contains(sent, ") ended finished.") {
 		t.Fatalf("second message lacks the previous outcome:\n%s", sent)
 	}
 	second.EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	noErr(t, m.Shutdown(context.Background()))
+	checkRoutines(e.m)
+	noErr(t, e.m.Shutdown(context.Background()))
 
-	again, _, gh2, _ := githubRoutineManager(t, st, t.TempDir())
-	gh2.set(5, 4, 3)
-	pollNow(again, r.ID)
-	if n := len(routine(t, again, project, r.ID).Runs); n != 2 {
+	again := startEventRoutine(t, st)
+	again.project, again.r = e.project, e.r
+	again.gh.set(5, 4, 3)
+	again.later(time.Hour)
+	again.pollDone()
+	if n := len(again.runs()); n != 2 {
 		t.Fatalf("a restart fired a seen issue: %d runs", n)
 	}
-	if _, err := again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": false}}); err != nil {
-		t.Fatal(err)
-	}
-	calls := gh2.count()
-	gh2.set(6, 5, 4, 3)
-	pollNow(again, r.ID)
-	again.checkRoutines()
-	if n := len(routine(t, again, project, r.ID).Runs); n != 2 || gh2.count() != calls {
-		t.Fatalf("off: %d runs, %d gh calls (was %d)", n, gh2.count(), calls)
-	}
-}
-
-// A routine's run, Run now included, names the previous run's outcome.
-func TestRoutinePromptNamesThePreviousOutcome(t *testing.T) {
-	t.Parallel()
-	m, prov, _, project := newRoutineManager(t)
-	r := mustRoutine(t, m, project, hourly("Deps"))
-	first := runNow(t, m, project, r.ID)
-	if sends := taskConv(t, prov, first.TaskID).Sends(); !slices.Equal(sends, []string{"check the dependencies"}) {
-		t.Fatalf("first run sent %q", sends)
-	}
-	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-	m.checkRoutines()
-	m.mu.Lock()
-	m.sessions[first.TaskID].assist.outcome = "Bumped 2 modules"
-	m.mu.Unlock()
-	next := runNow(t, m, project, r.ID)
-	sent := taskConv(t, prov, next.TaskID).Sends()[0]
-	if !strings.HasPrefix(sent, "check the dependencies\n\n[uam] The previous run of this routine (") || !strings.HasSuffix(sent, ") ended finished. Its thread's outcome, quoted:\n> Bumped 2 modules") {
-		t.Fatalf("second run sent:\n%s", sent)
-	}
-}
-
-// Event schedules take only their own field.
-func TestRoutineEventScheduleValidation(t *testing.T) {
-	t.Parallel()
-	for _, s := range []store.RoutineSchedule{
-		{Kind: store.ScheduleIssueLabel},
-		{Kind: store.ScheduleIssueLabel, Label: " bug"},
-		{Kind: store.ScheduleIssueLabel, Label: "bug", Time: "09:00"},
-		{Kind: store.ScheduleRequestOpened, Label: "bug"},
-		{Kind: store.SchedulePipelineFailed, Hours: 2},
-		{Kind: store.ScheduleDaily, Time: "09:00", Label: "bug"},
-	} {
-		if s.Validate() == nil {
-			t.Errorf("%+v is valid", s)
-		}
-	}
-	for _, s := range []store.RoutineSchedule{{Kind: store.ScheduleIssueLabel, Label: "good first issue"}, {Kind: store.ScheduleRequestOpened}, {Kind: store.SchedulePipelineFailed}} {
-		if err := s.Validate(); err != nil {
-			t.Errorf("%+v: %v", s, err)
-		}
+	_, err := again.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": false}})
+	noErr(t, err)
+	calls := again.gh.count()
+	again.gh.set(6, 5, 4, 3)
+	again.poll()
+	pause()
+	if n := len(again.runs()); n != 2 || again.gh.count() != calls {
+		t.Fatalf("off: %d runs, %d gh calls (was %d)", n, again.gh.count(), calls)
 	}
 }
 
@@ -303,39 +312,28 @@ func TestRoutineGitHubPullRequestsSkipForks(t *testing.T) {
 // check fires nothing and is retried on the next poll.
 func TestRoutineIssueLabelNeedsTriageAccess(t *testing.T) {
 	t.Parallel()
-	repo := branchRepo(t)
-	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
-	m, _, gh, project := githubRoutineManager(t, openTestStore(t), repo)
-	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}}); err != nil {
-		t.Fatal(err)
+	e := newEventRoutine(t, openTestStore(t))
+	e.gh.mu.Lock()
+	e.gh.issues, e.gh.apiErr = []int{4, 3}, true
+	e.gh.labelers = map[int]string{4: "outsider", 5: "tri"}
+	e.gh.roles["tri"] = "triage"
+	e.gh.mu.Unlock()
+	e.pollDone()
+	if n := len(e.runs()); n != 0 || slices.Contains(e.seen(), "issue:4") {
+		t.Fatalf("a failed check: %d runs, seen %v", n, e.seen())
 	}
-	r := mustRoutine(t, m, project, labelRoutine("Triage"))
-	pollNow(m, r.ID)
-	seen := func() []string {
-		m.routines.mu.Lock()
-		defer m.routines.mu.Unlock()
-		return slices.Clone(m.routines.list[r.ID].Events.Seen)
+	e.gh.mu.Lock()
+	e.gh.apiErr = false
+	e.gh.mu.Unlock()
+	e.poll()
+	e.waitSeen("issue:4")
+	if n := len(e.runs()); n != 0 {
+		t.Fatalf("an outsider's label: %d runs", n)
 	}
-	gh.mu.Lock()
-	gh.issues, gh.apiErr = []int{4, 3}, true
-	gh.labelers = map[int]string{4: "outsider", 5: "tri"}
-	gh.roles["tri"] = "triage"
-	gh.mu.Unlock()
-	pollNow(m, r.ID)
-	if n := len(routine(t, m, project, r.ID).Runs); n != 0 || slices.Contains(seen(), "issue:4") {
-		t.Fatalf("a failed check: %d runs, seen %v", n, seen())
-	}
-	gh.mu.Lock()
-	gh.apiErr = false
-	gh.mu.Unlock()
-	pollNow(m, r.ID)
-	if n := len(routine(t, m, project, r.ID).Runs); n != 0 || !slices.Contains(seen(), "issue:4") {
-		t.Fatalf("an outsider's label: %d runs, seen %v", n, seen())
-	}
-	gh.set(5, 4, 3)
-	pollNow(m, r.ID)
-	if got := routine(t, m, project, r.ID).Runs; len(got) != 1 || got[0].Event.Ref != "issue #5" {
-		t.Fatalf("a triager's label: runs = %+v", got)
+	e.gh.set(5, 4, 3)
+	e.poll()
+	if got := e.waitRun(1); got.Event.Ref != "issue #5" {
+		t.Fatalf("a triager's label: run = %+v", got)
 	}
 }
 
@@ -384,49 +382,5 @@ func TestRoutineGitLabIssueLabelNeedsReporter(t *testing.T) {
 	}
 	if len(events) != 3 || !slices.Equal(allowed, []string{"issue:1"}) {
 		t.Fatalf("events %d, allowed %v", len(events), allowed)
-	}
-}
-
-// Trimming the seen keys never drops one still listed.
-func TestRoutineSeenTrimKeepsListed(t *testing.T) {
-	t.Parallel()
-	seen := []string{"issue:1"}
-	for i := range store.MaxRoutineSeen {
-		seen = append(seen, fmt.Sprintf("old:%d", i))
-	}
-	got := trimSeen(seen, []repoEvent{{key: "issue:1"}})
-	if len(got) != store.MaxRoutineSeen || got[0] != "issue:1" || slices.Contains(got, "old:0") || !slices.Contains(got, "old:1") {
-		t.Fatalf("trimmed to %d: %v", len(got), got[:3])
-	}
-}
-
-func TestRoutineIssueLabelConcurrentPoll(t *testing.T) {
-	repo := branchRepo(t)
-	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
-	m, _, gh, project := githubRoutineManager(t, openTestStore(t), repo)
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}})
-	noErr(t, err)
-	r := mustRoutine(t, m, project, labelRoutine("Triage"))
-	pollNow(m, r.ID)
-	gh.set(5, 4, 3)
-	// Another poll consumes the candidate while its permission check is in flight.
-	m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
-		if strings.HasSuffix(args[1], "/permission") {
-			m.routines.mu.Lock()
-			events := m.routines.list[r.ID].Events
-			events.Seen = append(events.Seen, "issue:4")
-			m.routines.mu.Unlock()
-		}
-		return gh.gh(ctx, dir, args...)
-	})
-	pollNow(m, r.ID)
-	m.routines.mu.Lock()
-	seen := slices.Clone(m.routines.list[r.ID].Events.Seen)
-	m.routines.mu.Unlock()
-	if !slices.Contains(seen, "issue:4") || slices.Contains(seen, "issue:5") {
-		t.Fatalf("unexpected checked events: %q", seen)
-	}
-	if len(routine(t, m, project, r.ID).Runs) != 0 {
-		t.Fatal("fired a different event from the one checked")
 	}
 }

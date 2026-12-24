@@ -265,45 +265,38 @@ func TestRoutineTimeCountsFromItsFirstTurn(t *testing.T) {
 	}))
 	p := agenttest.NewProvider("fake", allCaps)
 	p.SetModels(routineModels, nil)
-	next := startManager(t, st, p)
+	next, later := startLater(t, st, p)
 	waitWorks(t, next, sum)
-	next.routines.mu.Lock()
-	run := next.routines.active[r.ID]
-	next.routines.mu.Unlock()
-	if run == nil {
-		t.Fatalf("the run ended: %+v", mustSummary(t, next, sum.ID).StateDetail)
-	}
-	over := func(at time.Time) bool {
-		t.Helper()
-		next.routines.mu.Lock()
-		defer next.routines.mu.Unlock()
-		run.limited, run.cancelAt = false, time.Time{}
-		_, _, cancel := next.runOutcome(next.routines.list[r.ID], run, at)
-		return cancel
-	}
-	if over(next.now()) {
-		t.Fatal("a run that waited over a restart is stopped as it starts")
-	}
 	conv := convOf(t, p, sum)
-	conv.EmitTurn(agentapi.TurnWorking, "")
-	began := detail(t, next, sum.ID).TurnTimings[0].StartedAt
-	if over(began.Add(4*time.Minute)) || !over(began.Add(6*time.Minute)) {
-		t.Fatal("the time does not count from the first turn")
+	goesOn := func(what string) {
+		t.Helper()
+		checkRoutines(next)
+		if got := routine(t, next, project, r.ID).Runs[0]; got.Outcome != "running" || conv.Cancels() != 0 {
+			t.Fatalf("%s: %+v, %d cancels", what, got, conv.Cancels())
+		}
 	}
+	goesOn("a run that waited over a restart")
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	later(4 * time.Minute)
+	goesOn("4 minutes after its first turn began")
 	// Its queued prompt waits for a place later in the run.
 	mustSubmit(t, next, sum.ID, "more", mustUUID(t), ModeQueue, SubmissionQueued)
 	other := launchNamed(t, next, project, "other", nil)
 	next.mu.Lock()
-	next.sessions[other.ID].queue.prompts[0].QueuedAt = began.Add(-time.Hour)
+	next.sessions[other.ID].queue.prompts[0].QueuedAt = next.now().Add(-time.Hour)
 	next.mu.Unlock()
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitWorks(t, next, other)
 	// Its own drain finds that no place is left, a moment after the turn ended.
 	waitUntil(t, "the rest of the run to wait", func() bool { return mustSummary(t, next, sum.ID).Waiting.Reason != "" })
 	wantWaiting(t, next, "limit", sum)
-	if over(began.Add(4*time.Minute)) || !over(began.Add(6*time.Minute)) {
-		t.Fatal("a later wait set the time again")
-	}
+	goesOn("a later wait")
+	// That wait does not set the time again.
+	later(2 * time.Minute)
+	waitUntil(t, "the time limit", func() bool {
+		checkRoutines(next)
+		return routine(t, next, project, r.ID).Runs[0].Outcome == "time_limit"
+	})
 }
 
 // A Thread restored from the archive as finished lets the other one start.

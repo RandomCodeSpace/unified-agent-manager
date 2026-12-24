@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // Subscriber bounds. A browser that cannot keep up is disconnected and
@@ -78,7 +79,7 @@ type snapshotEvent struct {
 	// DiskLow is the disk that is nearly full, until there is space.
 	DiskLow *DiskLow `json:"disk_low,omitempty"`
 	// NextRuns are the routines' coming runs, soonest first.
-	NextRuns []NextRun `json:"next_runs,omitempty"`
+	NextRuns []routines.NextRun `json:"next_runs,omitempty"`
 	// Stream names this stream for POST /api/events/watch; absent unless
 	// the stream was opened with watch=1.
 	Stream string `json:"stream,omitempty"`

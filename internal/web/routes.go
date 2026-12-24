@@ -25,7 +25,6 @@ func (s *Server) routes() {
 	s.m.features.routes(mux)
 	s.registerGitLabRoutes(mux)
 	s.artifactRoutes(mux)
-	s.routineRoutes(mux)
 	s.assistRoutes(mux)
 	s.directoryRoutes(mux)
 	s.sessionGrantRoutes(mux)
