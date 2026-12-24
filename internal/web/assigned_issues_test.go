@@ -167,12 +167,17 @@ func TestAssignedIssuesOnGitHub(t *testing.T) {
 // The page gets whether the issue is the account's, or why there is none.
 func TestFindIssueRoute(t *testing.T) {
 	t.Parallel()
-	ts, project, _ := assignedFixture(t, map[string]codehosttest.Answer{
+	ts, project, gate := assignedFixture(t, map[string]codehosttest.Answer{
 		warehouse57:                           {Body: codehosttest.Issue("shop/warehouse", 5, 57, "Packing", map[string]any{"assignees": []any{}})},
 		"projects/shop%2Fwarehouse/issues/58": {Body: codehosttest.Issue("shop/warehouse", 5, 58, "Old", map[string]any{"state": "closed"})},
 	})
+	assigned(t, ts, project, http.StatusOK) // the page is open
+	before := gitLabCalls(gate)
 	if got, body := findIssue(t, ts, project, "shop/warehouse#57", http.StatusOK); got.Issue.Title != "Packing" || !got.NotMine || !strings.Contains(body, `"not_mine":true`) {
 		t.Fatal(body)
+	}
+	if after := strings.TrimPrefix(gitLabCalls(gate), before); after != warehouse57+"\n" {
+		t.Fatalf("GitLab was asked %q", after)
 	}
 	if _, body := findIssue(t, ts, project, "shop/warehouse#58", http.StatusConflict); !strings.Contains(body, "shop/warehouse#58 is closed.") {
 		t.Fatal(body)

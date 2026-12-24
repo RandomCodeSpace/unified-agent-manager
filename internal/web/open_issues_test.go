@@ -107,9 +107,12 @@ func TestOpenIssuesGitHub(t *testing.T) {
 	}
 
 	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/projects/missing/issues", "", withCookie(ts))
-	plain := addProject(t, ts.m, t.TempDir())
-	if got, body := openIssues(t, ts, plain, http.StatusOK); got.Host != "" || body != "{\"issues\":[]}\n" {
-		t.Fatalf("no remote: %s", body)
+	odd := branchRepo(t)
+	gitIn(t, odd, "remote", "add", "origin", "https://github.com/ghe.example/o/r")
+	for name, dir := range map[string]string{"no remote": t.TempDir(), "a remote that no command can name": odd} {
+		if got, body := openIssues(t, ts, addProject(t, ts.m, dir), http.StatusOK); got.Host != "" || body != "{\"issues\":[]}\n" || len(gh.ran()) != 2 {
+			t.Fatalf("%s: %s, gh ran %q", name, body, gh.ran())
+		}
 	}
 	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"open_issues":null}`, withCookie(ts))
 	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"open_issues":false}`, withCookie(ts))

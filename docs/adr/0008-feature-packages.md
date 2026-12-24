@@ -332,11 +332,11 @@ stays for two questions that are no reader's: is the origin a fork, and is `gh` 
 
 **Issues.** `Client.IssueRepo` gives the repository of a folder when it can have issues, and a `Repo` then lists them, finds the one
 that a link names, and reads one to work on it. The last one is an `IssueText`: it gives the name of the Thread, what the Thread keeps, and the words
-for the agent. So the core knows nothing of a project that is not the one of the folder. The errors are complete sentences for
+for the agent. So the core knows little of a project that is not the one of the folder: only Ship puts the saved name of such an issue into its message. The errors are complete sentences for
 the page. The core keeps the setting, the folder of the Project, the list that it keeps for a minute, the owner's instruction, and the claim of an issue by a Thread.
 
-**Events.** `Client.Events` answers with the key, the name, the title and the address of each event, and with a question that says who
-caused it. It takes a kind and a label, because the words of a schedule are of the routines. It takes a folder and not a `Repo`: the
+**Events.** `Client.Events` answers with the key, the name, the title and the address of each event, and with `Allowed`: a question
+if the person who caused it may do that. It takes a kind and a label, because the words of a schedule are of the routines. It takes a folder and not a `Repo`: the
 reason why an origin was not read goes to the log.
 
 `Client.mu` guards all that the client remembers. It is held for no request and no program. The only functions of

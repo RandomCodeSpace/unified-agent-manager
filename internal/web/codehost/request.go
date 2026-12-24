@@ -39,8 +39,8 @@ type Ask struct {
 }
 
 // Get reads endpoint of GitLab's API v4, or with a "/" before it an address beside
-// the API, into into. It is only for the readers that are still in internal/web,
-// and goes from the face of the package with the last of them.
+// the API, into into. The readers of this package use it; internal/web calls it only in
+// the tests of the limit.
 func (r Repo) Get(ctx context.Context, endpoint string, into any, how Ask) error {
 	if r.c == nil {
 		return ErrNoHost
