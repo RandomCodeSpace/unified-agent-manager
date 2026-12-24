@@ -164,7 +164,8 @@ func (p *sentPrompt) recordedIn(h agentapi.History) (found, known bool) {
 
 // resend sends the message r.sent, which leads s's paused queue because the
 // stop surely kept it from the agent, as the owner sent it. What cannot be
-// sent goes back there. The caller holds s.op.
+// sent goes back there, but the message of a Ship the owner stopped. The caller
+// holds s.op.
 func (m *Manager) resend(r interruptedTurn) {
 	s, p := r.s, r.sent
 	m.mu.Lock()
@@ -194,11 +195,18 @@ func (m *Manager) resend(r interruptedTurn) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before = m.summaryLocked(s)
 	s.queue.sending = nil
 	if err == nil && sub.Status != SubmissionRejected || s.sends.message != nil || s.removed {
 		return // s.sends.message: another stop cut it, and the next start decides
 	}
-	before = m.summaryLocked(s)
+	if s.shipStopped(p.RequestID) {
+		// It is gone with its Ship, and what waited behind it goes.
+		m.backInQueueLocked(s, p)
+		m.changedLocked(s, before)
+		m.kickDrainLocked(s)
+		return
+	}
 	m.backInQueueLocked(s, p)
 	m.changedLocked(s, before)
 	log.Warn("could not send a message a stop kept from the agent", "thread", s.id, "request", p.RequestID, "status", sub.Status, "reason", feature.Reason(err), "error", err)
@@ -266,14 +274,19 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 
 // backInQueueLocked puts p, which the agent does not have as far as uam
 // knows, at the front of s's queue. It waits there for resumeTurn or the
-// owner, and its request may be sent again. The caller holds mu and
-// publishes the change.
+// owner, and its request may be sent again. A stopped Ship's does not come
+// back, as if the owner had removed it there. The caller holds mu and publishes
+// the change.
 func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	s.sends.forgetLocked(p.RequestID)
 	if s.sends.message != nil && s.sends.message.RequestID == p.RequestID {
 		s.sends.message = nil // else the next start puts it back again
 	}
 	p.back = true
+	if s.shipStopped(p.RequestID) {
+		m.logDroppedLocked(s, p.RequestID, "the owner stopped its Ship")
+		return
+	}
 	// The continuation of what the restart stopped goes before it.
 	at := 0
 	if len(s.queue.prompts) > 0 && s.queue.prompts[0].resume != nil {

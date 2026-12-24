@@ -96,6 +96,8 @@ const (
 	shipRest     = 2 * time.Minute
 	shipLongRest = 10 * time.Minute
 	shipRested   = time.Hour
+	// maxShipDropped bounds how many messages of earlier stopped Ships are known.
+	maxShipDropped = 8
 	// maxShipFiles bounds the changed files a message names.
 	maxShipFiles = 30
 )
@@ -107,9 +109,9 @@ type threadShip struct {
 	// asks is the Ship whose message is on its way to the queue; nil for
 	// none. Nothing acts on it before the agent has that (idleBlockedLocked).
 	asks *store.WebShip
-	// dropped is the request ID of a stopped Ship's message that was on its
-	// way: it is not sent (send).
-	dropped string
+	// dropped are the request IDs of the last messages that stopped Ships had
+	// queued or on their way: none of them is sent any more (shipStopped).
+	dropped []string
 	// readAt is when its request was last read, errs counts the reads that
 	// failed in a row, and holdUntil is when the next one may go after a
 	// failure.
@@ -173,6 +175,12 @@ func (s *webSession) shipping() bool {
 // or a round. The caller holds mu.
 func (s *webSession) ships(reqID string) bool {
 	return s.shipping() && (reqID == s.ship.current.Prompt || strings.HasPrefix(reqID, ciRequestPrefix))
+}
+
+// shipStopped reports whether reqID is a message of a Ship that the owner
+// stopped: it does not go to the agent. The caller holds mu.
+func (s *webSession) shipStopped(reqID string) bool {
+	return slices.Contains(s.ship.dropped, reqID)
 }
 
 // shipQueued reports whether s's queue holds nothing but its running Ship's.
@@ -302,9 +310,12 @@ func (m *Manager) dropShipLocked(s *webSession) {
 	s.ship.endReview()
 	if s.shipping() {
 		m.logThread(s.id, "ship stopped", "state", s.ship.current.State)
-		s.ship.dropped = s.ship.current.Prompt
+		s.ship.dropped = s.ship.dropped[max(0, len(s.ship.dropped)-maxShipDropped):]
+		if s.ship.current.Prompt != "" { // none for a request that was open already
+			s.ship.dropped = append(s.ship.dropped, s.ship.current.Prompt)
+		}
 		if q := s.queue.sending; q != nil && s.ships(q.RequestID) {
-			s.ship.dropped = q.RequestID
+			s.ship.dropped = append(s.ship.dropped, q.RequestID)
 		}
 		n, leads := len(s.queue.prompts), len(s.queue.prompts) > 0 && s.ships(s.queue.prompts[0].RequestID)
 		s.queue.prompts = slices.DeleteFunc(s.queue.prompts, func(q QueuedPrompt) bool { return s.ships(q.RequestID) })

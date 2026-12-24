@@ -334,10 +334,6 @@ func (m *Manager) prepareOpen(o *openAttempt) {
 		s.folder.note, s.folder.noteFor = "", "" // the new instructions already say it, or say where the folder is better
 	}
 	o.withHistory, o.unused = m.infos[s.provider].Capabilities.History, s.unusedLocked()
-	// The same conversation reopens with the context its last report gave.
-	if s.convID == "" {
-		s.usage.context = nil
-	}
 	if o.req.Effort != "" || o.req.ContextSize != "default" {
 		o.settingsErr = m.validateSelectionLocked(s.provider, o.req.Model, o.req.Effort, o.req.ContextSize)
 	}

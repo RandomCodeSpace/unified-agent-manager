@@ -206,9 +206,15 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	return m.recordSubmission(s, reqID, SubmissionAccepted, "", false), nil
 }
 
-// notSent ends the send of a prompt that never reached giveToAgent, for err.
+// notSent ends the send of a prompt that never reached giveToAgent, for err. A
+// stopped Ship's is gone, whatever held it.
 func (m *Manager) notSent(t *turnSend, err error) (Submission, error) {
+	m.mu.Lock()
+	stopped := t.s.shipStopped(t.reqID)
+	m.mu.Unlock()
 	switch {
+	case stopped:
+		return Submission{}, errShipStopped
 	case t.refused == nil:
 		return Submission{}, err
 	case !t.in.reopen:
@@ -498,7 +504,7 @@ func (m *Manager) lastCheck(t *turnSend) error {
 		return errStoppedFirst
 	case blocked != "":
 		return peerBlockedError(blocked)
-	case t.reqID == s.ship.dropped:
+	case s.shipStopped(t.reqID):
 		return errShipStopped
 	case in.reopen && s.settle.reopening == nil:
 		return errShuttingDown // which settled the Thread again
@@ -633,7 +639,7 @@ func (m *Manager) notTaken(t *turnSend, err error, settled bool) (Submission, er
 	s, reqID := t.s, t.reqID
 	var blocked peerBlockedError
 	switch {
-	case errors.Is(err, errStoppedFirst), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errShipStopped), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case t.unsaved != nil:
@@ -684,6 +690,13 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	sent, saved := m.sentPromptOf(s, in, uploads, reqID, true)
 	if err := m.reservePrompt(s, reqID, sent, saved, false); err != nil {
 		return Submission{}, errNotReserved(err)
+	}
+	m.mu.Lock()
+	stopped := s.shipStopped(reqID) // while the request was saved
+	m.mu.Unlock()
+	if stopped {
+		m.unreserve(s, reqID)
+		return Submission{}, errShipStopped
 	}
 	prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()}
 	if in.queued && saved {
