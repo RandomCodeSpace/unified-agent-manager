@@ -7,6 +7,7 @@ topics: [adr, architecture, web, features, settings]
 covers:
   - internal/web/features.go
   - internal/web/charts/
+  - internal/web/codehost/
   - internal/web/feature/
   - internal/web/stats/
   - internal/web/search/
@@ -113,7 +114,7 @@ of `webSession` fields that it uses.
 | Terminal | 496 | 6 | 2 | 9 | Leaves. Smallest one with a stop and a setting |
 | Reading of shell commands | 653 | 0 | 0 | 6 | Leaves as a library. See "Shell commands" |
 | Backups | 1,944 | 40 | 1 | 14 | Stays. See "Step 5" |
-| GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Stays. It has no Thread state, but the core uses most of it. See "Step 6" |
+| GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Leaves as a library since 2026-12-24. See "Step 6" |
 | Charts | 1,240 | 15 | 2 | 16 | Leaves. No test uses its internals |
 | Spec set-up, extensions, issue | 2,092 | 21 | 8 | 13 | Leaves. 8 of the 13 are HTTP handlers |
 | Session statistics, the calculation | 1,544 | 0 | 0 | 4 | Leaves as a library. See "Statistics" |
@@ -229,7 +230,7 @@ released. "Lines" is code plus tests.
 | 3 | Rules for value settings | `settings.go`, `server.go` | 600 | settings, SDD, custom model and GitLab host tests | 2 |
 | 4 | Terminal (done) | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
 | 5 | Backups (stays, see "Step 5") | - | - | - | - |
-| 6 | GitLab and `gh` clients (stays, see "Step 6") | - | - | - | - |
+| 6 | GitLab and `gh` clients (stayed first, done as step 15) | - | - | - | - |
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
 | 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
 | 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
@@ -238,6 +239,7 @@ released. "Lines" is code plus tests.
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 | 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
 | 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go`, `repo_events.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
+| 15 | GitLab and `gh` clients (done, see "Step 6") | `codehost/`, `gitlab_hosts.go` | 2,470 + 2,500 | client, credential, budget and address tests | - |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -271,37 +273,49 @@ part of this state, and the core reads it under the same lock.
 Look at this decision again when one of these is true:
 
 - The specs repos and the scratch folder are packages. Then their three methods are calls of a library.
-- The GitLab client of step 6 is a package and gives the address of a remote.
+- The list of methods is clearly shorter. `RemoteURL` is no longer in it since 2026-12-24: `codehost` reads the address of a remote.
 - A second feature needs the gate. Then the gate gets its own type in the core, and `HoldTurns` has two users.
 
 ## Step 6
 
-The GitLab clients stay in the core. No code moved. A library needs a small face, about 12 functions for the core,
-so that a reader can open the library or leave it closed. Measured on 2026-12-24 (commit `d91d1ca2`), type-checked, without the
-tests. The count is without the parts that need the Manager or the settings, because these would stay:
+All that asks GitLab or GitHub is the library `codehost/` since 2026-12-24. It has no `Core`, no route and no saved state, and it
+never takes `m.mu`. The Manager has one `Client`. `Client.Repo` gives the `Repo` that the origin of a folder names, on
+either host, and a `Repo` answers the questions.
 
-| Cut | Functions and methods that the core uses | Types | Files that use them |
-|---|---|---|---|
-| The HTTP client: `gitlab_client`, `gitlab_auth`, `gitlab_budget` | 42 | 11 | 22 |
-| Also `gitlab_address`, `glab`, `glab_status`, `gh` | 59 | 17 | 25 |
-| Also the reading parts of `gitlab_failure` and `gitlab_requests` | 67 | 18 | 27 |
+**Why the decision changed.** Before, this document said that the clients stay: each reader made its own request to an
+address in the API of GitLab, so a move of the files gave a face as large as the code. That is still true for the
+readers. So the base moves first, and then the readers move into the package one after another. Each one then asks for a
+result, such as the requests of a branch, and the names that only addresses need go from the face.
 
-The number gets larger with each file that moves. The monitor, the watch, Ship, the loops, the routines and the issues
-do not ask one question, such as "the pipeline of this commit". Each one makes its own request to GitLab and has its
-own rules for a kept answer, an error and a wait. They also read 41 or more fields, of which many are private.
-
-| Part | What it needs of the core | Proposal |
+| Measured without tests | Names that the core uses, fields included | Names of the core that it uses |
 |---|---|---|
-| Requests, kept answers, budget | The clock, the saved hosts, a count for Session stats | Stays with its users |
-| Origin of a folder | `runGit`, with its limits and its messages | Stays |
-| `gh` | One function, which the Manager replaces in tests | Stays: 75 lines, and 8 files call it |
-| Status and hosts in Settings | The settings, the Projects | Stays |
+| The files before the change | 142 | 53 |
+| The library | 109 | 0 |
 
-"Start from an issue" in "Step 11" waited for this library, so it stays too.
+| What the library needs | How it gets it |
+|---|---|
+| The saved hosts, a count for Session stats | Functions in `Options` |
+| Git, with the limits and the messages of the core | `Options.Git`: the reading git of the core (`gitText` in `changes.go`) |
+| The clock, `gh`, `glab`, the credential helpers, the network | The machine's own. Tests give them in `Options`, so they need no Manager |
 
-Look at this decision again when the readers in `ship.go`, `review_loop.go`, `repo_events.go` and `gitlab_watch.go`
-ask for a result (a pipeline, a merge request, an issue) and not for an address in the API of GitLab. Make that change in the
-core first. It is a change of the code, not a move.
+| What stays in the core | Why |
+|---|---|
+| When to ask, for which Thread, and what is saved: the monitor, the watch, the loops, Ship, the routines | They read and change Threads |
+| The class of a failed job that no pattern knows (`gitlab_failure.go`) | It asks a model and saves the answer |
+| The hosts in Settings (`gitlab_hosts.go`) and the status of the sign-in (`glab_status.go`) | They read the settings and the Projects |
+| The readers of requests, reviews, issues and events | They move next |
+
+Only for these readers the face has `Repo.Get` with `Ask` and `Endpoint`, `SafeURL`, `Since`, `Shown`, `Forget`, `Other`, `Below`,
+`DefaultBranch`, `IssueURL`, `Client.GH`, `Client.RetryRefused`, `Timeout`, `ErrPage`, `ErrNoCLI` and `Error`. They go from it with the
+last reader.
+
+`Client.mu` guards all that the client remembers. It is held for no request and no program, and the only function of
+the core that is called under it is `Count`. The core can hold `m.mu` for nothing that asks: see "The lock".
+
+Patterns that also read the output of a local command are in `feature`: the counts of a test run (`CountTests`) and the
+kind of a failure (`FailureOf`). `codehost/codehosttest` is a GitLab for the tests of the library and of its users.
+
+"Start from an issue" in "Step 11" waited for this library.
 
 ## Step 11
 
@@ -313,7 +327,7 @@ guards use it, so it stays.
 | Part | What it needs of the core | Proposal |
 |---|---|---|
 | Check of a Thread | The conversation, its operation lock and its generation; it can close the conversation | Stays: it changes a Thread, not a Project |
-| Start from an issue | Private parts of the GitLab client: origin, program, token, limits | Leaves after step 6, as a user of that library |
+| Start from an issue | Origin, program, token and limits of the GitLab client: `codehost` has them now | Moves into that library with the other readers |
 | Suggestions | One Utility call: daily limit, log, job slot, and the count that a stop waits for | Leaves when the core has one method for such a call |
 | Extensions | The specs repo, and the record of the suggestions | Leaves together with the suggestions |
 | Set-up | The specs repo, and the answer of `ProjectSpec` | Leaves together with the extensions: they share one lock |

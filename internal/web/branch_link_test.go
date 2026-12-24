@@ -327,7 +327,7 @@ func TestDetectBranchLinkReadsGitLab(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	api := glabStatusClient(t, map[string]string{"api/v4/projects/group%2Fproject": `{"id":3,"web_url":"https://gitlab.example.com:8443/gitlab/group/project"}`})
 	api.hosts = func() []store.WebGitLabHost { return []store.WebGitLabHost{{Host: "ssh.example.com"}} }
-	ts.m.glab.useClient(api)
+	ts.m.useGitLab(api)
 	p, err := ts.m.AddProject(dir, "")
 	if want := "https://gitlab.example.com:8443/gitlab/group/project/-/tree/{branch}"; err != nil || p.BranchLink == nil || *p.BranchLink != want {
 		t.Fatalf("AddProject = %+v, %v", p, err)

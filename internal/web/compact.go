@@ -14,6 +14,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/toolargs"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const compactRepresentation = "compact-v1"
@@ -189,9 +190,9 @@ func projectItem(it agentapi.Item) compactItem {
 		if commandTools[strings.ToLower(tool.Name)] {
 			var checks []checkRun
 			checks, projected.TestTool = readCommand(toolCommand(&tool))
-			if (tool.Status == agentapi.ToolCompleted || tool.Status == agentapi.ToolFailed) && !it.Clipped && !strings.Contains(tool.Output, truncatedMarker) && len(checks) > 0 {
-				if counts := countsOf(tool.Output); counts != nil {
-					projected.Tests = &compactTestCounts{Passed: counts.passed, Failed: counts.failed}
+			if (tool.Status == agentapi.ToolCompleted || tool.Status == agentapi.ToolFailed) && !it.Clipped && !strings.Contains(tool.Output, feature.Truncated) && len(checks) > 0 {
+				if counts := feature.CountTests(tool.Output); counts != nil {
+					projected.Tests = &compactTestCounts{Passed: counts.Passed, Failed: counts.Failed}
 				}
 			}
 		}

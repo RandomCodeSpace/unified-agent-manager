@@ -1,92 +1,24 @@
-package web
+package codehost
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
-func glabTestGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	c := exec.Command("git", args...)
-	c.Dir = dir
-	b, err := c.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %s: %v", args, b, err)
-	}
-	return strings.TrimSpace(string(b))
-}
-
-func glabTestRepo(t *testing.T, remote string) string {
-	t.Helper()
-	dir := t.TempDir()
-	glabTestGit(t, dir, "init", "-b", "main")
-	glabTestGit(t, dir, "config", "user.email", "fixture@example.com")
-	glabTestGit(t, dir, "config", "user.name", "Fixture")
-	glabTestGit(t, dir, "remote", "add", "origin", remote)
-	return dir
-}
-
-// A branch whose latest pipeline failed: uam shows the failed status and
-// which job, in which stage, failed and why; the job that passed stays passed.
-func TestGlabFailedPipeline(t *testing.T) {
+func TestWebURLOf(t *testing.T) {
 	t.Parallel()
-	branch := "feat/failing"
-	pipeline := gitLabFixturePipeline(gitLabFixtureSHA, branch)
-	responses := gitLabClientResponses(branch)
-	responses["projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"] = gitLabFixtureResponse{body: gitLabFixtureJSON([]any{
-		map[string]any{"id": 1, "name": "compile", "stage": "build", "status": "success", "pipeline": pipeline},
-		map[string]any{"id": 2, "name": "unit", "stage": "test", "status": "failed", "failure_reason": "script_failure", "pipeline": pipeline},
-	})}
-	got, err := readGitLabPipeline(t.Context(), gitLabClientFake(t, responses), gitLabFixtureSHA, branch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Pipeline == nil || got.Pipeline.ID != 91 || got.Pipeline.Status != "failed" {
-		t.Fatalf("pipeline = %+v", got.Pipeline)
-	}
-	var failed []GitLabJob
-	for _, job := range got.Jobs {
-		if job.Status == "failed" {
-			failed = append(failed, job)
-		}
-	}
-	if len(got.Jobs) != 2 || len(failed) != 1 || failed[0].Name != "unit" || failed[0].Stage != "test" || failed[0].FailureReason != "script_failure" {
-		t.Fatalf("jobs = %+v", got.Jobs)
-	}
-}
-
-// glabGit runs git with the package's read-only flags: a repository's own
-// fsmonitor command never runs, and a failing command is an error.
-func TestGlabGitUsesTheReadOnlyGitFlags(t *testing.T) {
-	repo := gitRepoFixture(t)
-	marker := filepath.Join(t.TempDir(), "ran")
-	script := filepath.Join(t.TempDir(), "monitor.sh")
-	writeProgram(t, script, "#!/bin/sh\ntouch "+marker+"\n")
-	gitIn(t, repo, "config", "core.fsmonitor", script)
-	out, err := glabGit(t.Context(), repo, "diff", "--name-only", "-z", "--")
-	if err != nil || out != "tracked.txt\x00" {
-		t.Fatalf("diff = %q, %v", out, err)
-	}
-	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("repository fsmonitor ran: %v", err)
-	}
-	if _, err := glabGit(t.Context(), repo, "show-ref", "--verify", "--quiet", "refs/remotes/origin/none"); err == nil {
-		t.Fatal("failing git command reported success")
-	}
-}
-
-func TestGlabWebURL(t *testing.T) {
-	t.Parallel()
-	gate := glabGate{Host: "ssh.example.com", Path: "group/sub/repo"}
+	gate := Repo{Host: "ssh.example.com", Path: "group/sub/repo"}
 	for _, tc := range []struct{ name, raw, want string }{
 		{"ssh host differs", "https://gitlab.example.com/group/sub/repo", "https://gitlab.example.com/group/sub/repo"},
 		{"port", "https://gitlab.example.com:8443/group/sub/repo", "https://gitlab.example.com:8443/group/sub/repo"},
@@ -103,24 +35,24 @@ func TestGlabWebURL(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := glabWebURL(gate, tc.raw); got != tc.want {
-				t.Fatalf("glabWebURL = %q, want %q", got, tc.want)
+			if got := webURLOf(gate, tc.raw); got != tc.want {
+				t.Fatalf("webURLOf = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-// withWeb reads the web address once per origin remote URL, again when the
+// Find reads the web address once per origin remote URL, again when the
 // remote changes, and falls back to the remote's address when GitLab
 // refuses or the read fails.
-func TestGlabWithWeb(t *testing.T) {
+func TestFindReadsTheWebAddressOnce(t *testing.T) {
 	t.Parallel()
 	var reads atomic.Int32
 	var web, token atomic.Value
 	web.Store("")
 	token.Store("")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("PRIVATE-TOKEN") != gitLabFakeToken {
+		if r.Header.Get("PRIVATE-TOKEN") != codehosttest.Token {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -147,39 +79,136 @@ func TestGlabWithWeb(t *testing.T) {
 		web.Store(url)
 	}
 	dir := glabTestRepo(t, "git@ssh.example.com:group/repo.git")
-	clock := &testClock{at: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
-	api.now = clock.now
-	g := glabGovernor{api: api}
-	read := func() glabGate {
+	clock := newClock()
+	api.now = clock.Now
+	read := func() Repo {
 		t.Helper()
-		gate, ok := g.origin(t.Context(), dir)
-		if !ok {
-			t.Fatal("no gate")
-		}
-		gate, _ = g.withWeb(t.Context(), gate)
+		gate, err := api.Repo(t.Context(), dir)
+		noErr(t, err)
+		gate, _ = gate.Find(t.Context())
 		return gate
 	}
 	set("", "")
-	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 0 {
-		t.Fatalf("signed out = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
+	if gate := read(); gate.Web != "" || gate.URL() != "https://ssh.example.com/group/repo" || reads.Load() != 0 {
+		t.Fatalf("signed out = %q %q, %d reads", gate.Web, gate.URL(), reads.Load())
 	}
-	set(gitLabFakeToken, "https://gitlab.example.com:8443/gitlab/group/repo")
+	set(codehosttest.Token, "https://gitlab.example.com:8443/gitlab/group/repo")
 	if gate := read(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || reads.Load() != 1 {
 		t.Fatalf("signed in = %q, %d reads", gate.Web, reads.Load())
 	}
-	set(gitLabFakeToken, "https://changed.example.com/group/repo")
+	set(codehosttest.Token, "https://changed.example.com/group/repo")
 	if gate := read(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || reads.Load() != 1 {
 		t.Fatalf("cached = %q, %d reads", gate.Web, reads.Load())
 	}
 	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/repo.git")
-	clock.later(gitLabKnownNow)
+	clock.Later(keepClick)
 	if gate := read(); gate.Web != "https://changed.example.com/group/repo" || reads.Load() != 2 {
 		t.Fatalf("after the remote changed = %q, %d reads", gate.Web, reads.Load())
 	}
 	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/repo")
-	clock.later(gitLabKnownNow)
-	set(gitLabFakeToken, "https://other.example.com/group/elsewhere")
-	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 3 {
-		t.Fatalf("bad web_url = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
+	clock.Later(keepClick)
+	set(codehosttest.Token, "https://other.example.com/group/elsewhere")
+	if gate := read(); gate.Web != "" || gate.URL() != "https://ssh.example.com/group/repo" || reads.Load() != 3 {
+		t.Fatalf("bad web_url = %q %q, %d reads", gate.Web, gate.URL(), reads.Load())
+	}
+}
+
+// A repository on github.com has gh, and each other one glab with the token of the
+// service's environment only where that is for its host.
+func TestRepoOfEachHost(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	c := New(Options{
+		Git: runGit, Getenv: func(string) string { return "" }, LookPath: notInstalled,
+		GH: func(_ context.Context, dir string, args ...string) (string, error) {
+			ran = append(ran, "gh "+strings.Join(args, " "))
+			return dir, nil
+		},
+		Glab: func(_ context.Context, dir string, env []string, args ...string) (string, error) {
+			ran = append(ran, fmt.Sprintf("glab %s %d", strings.Join(args, " "), len(env)))
+			return dir, nil
+		},
+	})
+	for _, tc := range []struct{ remote, arg, url, issue, key string }{
+		{"git@github.com:o/r.git", "github.com/o/r", "https://github.com/o/r", "https://github.com/o/r/issues/12", "github.com\n\no/r"},
+		{"ssh://git@git.example:2222/team/app", "https://git.example/team/app", "https://git.example/team/app", "https://git.example/team/app/-/issues/12", "git.example\nhttps://git.example\nteam/app"},
+		{"https://[2001:db8::1]:8443/team/app", "https://[2001:db8::1]:8443/team/app", "https://[2001:db8::1]:8443/team/app", "https://[2001:db8::1]:8443/team/app/-/issues/12", "[2001:db8::1]:8443\nhttps://[2001:db8::1]:8443\nteam/app"},
+	} {
+		dir := glabTestRepo(t, tc.remote)
+		r, err := c.Repo(t.Context(), dir)
+		if err != nil || r.Arg() != tc.arg || r.URL() != tc.url || r.IssueURL(12) != tc.issue || r.Key() != tc.key || r.GitHub() != strings.HasPrefix(tc.arg, "github.com") {
+			t.Errorf("%s = %+v, %v: %s, %s, %s, %q", tc.remote, r, err, r.Arg(), r.URL(), r.IssueURL(12), r.Key())
+		}
+		if out, err := r.CLI(t.Context(), "issue", "list"); err != nil || out != dir {
+			t.Errorf("%s ran in %q, %v", tc.remote, out, err)
+		}
+		if r.GitHub() {
+			found, err := r.Find(t.Context())
+			signedIn, signInErr := r.FindSignedIn(t.Context())
+			if err != nil || signInErr != nil || found != r || signedIn != r {
+				t.Errorf("GitLab was asked for %+v", r)
+			}
+		}
+	}
+	if want := []string{"gh issue list", "glab issue list 4", "glab issue list 4"}; !slices.Equal(ran, want) {
+		t.Errorf("ran %q, want %q", ran, want)
+	}
+	if out, err := c.GH(t.Context(), "/", "--version"); err != nil || out != "/" {
+		t.Errorf("gh = %q, %v", out, err)
+	}
+	for _, dir := range []string{t.TempDir(), glabTestRepo(t, "/srv/git/app.git")} {
+		if r, err := c.Repo(t.Context(), dir); !errors.Is(err, ErrNoHost) || r != (Repo{}) {
+			t.Errorf("a repository without a host = %+v, %v", r, err)
+		}
+	}
+}
+
+// Another project of the same GitLab, and the addresses that are on it.
+func TestOtherProjectsOfAGitLab(t *testing.T) {
+	t.Parallel()
+	r := Repo{Host: "git.example", Path: "team/app", Web: "https://web.example/tools/team/app", ID: 4, ForkOf: 7, base: "https://git.example:8443/tools"}
+	for _, tc := range []struct {
+		path string
+		id   int64
+		ok   bool
+	}{{"Team/App", 0, false}, {"team/renamed", 4, false}, {"shop/list", 5, true}, {"shop/list", 0, true}} {
+		other, ok := r.Other(tc.path, tc.id)
+		if ok != tc.ok || !ok && other != r || ok && (other.Path != tc.path || other.Web != "" || other.ID != 0 || other.ForkOf != 0 || other.base != r.base) {
+			t.Errorf("%s = %+v, %v", tc.path, other, ok)
+		}
+	}
+	for raw, want := range map[string]string{
+		"https://web.example/tools/shop/list/-/issues/5":       "/shop/list/-/issues/5",
+		"https://web.example:443/Tools/shop/list":              "/shop/list",
+		"https://git.example:8443/tools/shop/list":             "/shop/list",
+		"https://git.example/tools/shop/list":                  "",
+		"https://web.example/shop/list":                        "",
+		"https://elsewhere.example/tools/shop/list/-/issues/5": "",
+	} {
+		u, err := url.Parse(raw)
+		noErr(t, err)
+		path, here, ok := r.Below(u)
+		if path != want || ok != (want != "") || here != "web.example/tools" {
+			t.Errorf("%s = %q, %q, %v", raw, path, here, ok)
+		}
+	}
+}
+
+// Without a project the GitLab to look at is the first that uam is told of.
+func TestDefaultHost(t *testing.T) {
+	t.Parallel()
+	c := New(Options{Getenv: func(string) string { return "" }, LookPath: notInstalled})
+	if got := c.DefaultHost(t.Context()); got != "" || c.GlabInstalled() {
+		t.Fatalf("default host = %q", got)
+	}
+	c.getenv = func(name string) string { return map[string]string{"GITLAB_HOST": "https://Git.example:8443/"}[name] }
+	at := c.DefaultHost(t.Context())
+	if r := c.At(t.Context(), at); at != "git.example:8443" || r.Host != "git.example" || r.SignIn() != at || r.api() != "https://"+at {
+		t.Fatalf("%q = %+v", at, r)
+	}
+	tools(map[string]string{"glab config get host": "glab.example\n"})(c)
+	c.getenv = func(string) string { return "" }
+	if got := c.DefaultHost(t.Context()); got != "glab.example" || !c.GlabInstalled() {
+		t.Fatalf("glab's default host = %q", got)
 	}
 }

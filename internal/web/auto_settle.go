@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // Who settled a Task when the owner did not: the quiet-Task sweep, the
@@ -110,7 +111,7 @@ func (m *Manager) fetchMerged(now bool) {
 		return
 	}
 	// Each repository's are together.
-	ctx := byItself(m.ctx)
+	ctx := codehost.ByItself(m.ctx)
 	var changed []hostAsk
 	for len(asks) > 0 {
 		n := len(asks)

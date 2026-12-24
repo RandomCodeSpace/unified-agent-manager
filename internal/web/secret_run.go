@@ -224,7 +224,7 @@ func runSecretCommand(ctx context.Context, dir string, a secretArgs, value strin
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
-	out := &tailBuffer{limit: maxSecretOutput}
+	out := &feature.Tail{Limit: maxSecretOutput}
 	c.Stdout, c.Stderr = out, out
 	if err := c.Start(); err != nil {
 		return agentapi.HostToolResult{}, fmt.Errorf("the shell did not start: %w", err)
@@ -234,9 +234,9 @@ func runSecretCommand(ctx context.Context, dir string, a secretArgs, value strin
 	code := feature.ExitCode(c.ProcessState)
 	log.Info("command with a secret ended", "code", code, "stopped", runCtx.Err() != nil)
 
-	cut := len(out.buf) == maxSecretOutput
+	cut := out.Full()
 	// Broken bytes go first: without them, two halves of the value would meet.
-	text, hidden := hideSecret(strings.ToValidUTF8(string(out.buf), ""), value, cut)
+	text, hidden := hideSecret(out.String(), value, cut)
 	res := agentapi.HostToolResult{Failed: code != 0 || runCtx.Err() != nil}
 	switch {
 	case ctx.Err() != nil:

@@ -33,6 +33,7 @@ var goNames = map[string]string{
 
 	"Alerts":            "alerts.View",
 	"AlertsChange":      "alerts.Change",
+	"Ask":               "web.Ask",
 	"AsideAnswer":       "web.AsideReply",
 	"BackupItem":        "backup.Item",
 	"BackupRestore":     "web.RestoreRequest",
@@ -126,7 +127,7 @@ var goWords = map[string]string{
 	"FormField.format":               "agentapi.FormatEmail",
 	"FormField.type":                 "agentapi.FieldString",
 	"FromProject":                    "web.worktreeRemoved",
-	"GitLabStatus.auth_source":       "web.gitLabAuthPAT",
+	"GitLabStatus.auth_source":       "codehost.sourcePAT",
 	"HealthCheck.state":              "web.healthOK",
 	"Item.steer_status":              "agentapi.SteerAccepted",
 	"PermissionMode":                 "store.ModeYolo",

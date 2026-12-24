@@ -11,6 +11,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // maxBranchLink bounds a Project's branch link.
@@ -57,7 +58,7 @@ func loadedBranchLink(link *string) *string {
 // branchLinkFromRemote suggests a branch link for a git remote URL: GitHub's
 // layout on github.com, GitLab's on every other host.
 func branchLinkFromRemote(remote string) (string, bool) {
-	host, path, ok := parseRemote(remote)
+	host, _, ok := codehost.ParseRemote(remote)
 	if !ok {
 		return "", false
 	}
@@ -65,7 +66,7 @@ func branchLinkFromRemote(remote string) (string, bool) {
 	if host == "github.com" {
 		tree = "/tree/"
 	}
-	link, err := cleanBranchLink(glabGate{Host: host, base: gitLabAPIBase(remote)}.address("/"+path) + tree + branchPlaceholder)
+	link, err := cleanBranchLink(codehost.WebURL(remote) + tree + branchPlaceholder)
 	return link, err == nil
 }
 
@@ -73,17 +74,17 @@ func branchLinkFromRemote(remote string) (string, bool) {
 // GitLab it is built from the project's web address when GitLab gives one
 // (fromGitLab), else from the remote.
 func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string, fromGitLab, ok bool) {
-	remote, ok := originRemoteURL(ctx, dir)
-	if !ok {
+	repo, err := m.host.Repo(ctx, dir)
+	if err != nil {
 		return "", false, false
 	}
-	if gate, gitLab := m.glab.originOf(ctx, dir, remote); gitLab {
-		gate, _ = m.glab.withWeb(ctx, gate)
-		if clean, err := cleanBranchLink(gate.webURL() + "/-/tree/" + branchPlaceholder); err == nil {
+	if !repo.GitHub() {
+		gate, _ := repo.Find(ctx)
+		if clean, err := cleanBranchLink(gate.URL() + "/-/tree/" + branchPlaceholder); err == nil {
 			return clean, gate.Web != "", true
 		}
 	}
-	link, ok = branchLinkFromRemote(remote)
+	link, ok = branchLinkFromRemote(repo.Remote)
 	return link, false, ok
 }
 

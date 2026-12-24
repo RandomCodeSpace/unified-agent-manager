@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
@@ -36,7 +37,7 @@ func (m *Manager) shipAccepting(ctx context.Context, id string, merge bool, acce
 	if err := m.readShipRepository(ctx, w); err != nil {
 		return SessionSummary{}, err
 	}
-	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Repo: m.shipRepo(ctx, w.dir, w.remote, w.path), Branch: w.branch, Base: w.base, State: shipOpening, StateAt: m.now()}
+	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Repo: shipRepo(ctx, w.origin), Branch: w.branch, Base: w.base, State: shipOpening, StateAt: m.now()}
 	if merge {
 		ship.AcceptedReview = accept
 	}
@@ -47,7 +48,7 @@ func (m *Manager) shipAccepting(ctx context.Context, id string, merge bool, acce
 		if ship.Prompt, err = newUUID(); err != nil {
 			return SessionSummary{}, err
 		}
-		err = m.shipByMessage(s, ship, w.host == "github.com")
+		err = m.shipByMessage(s, ship, w.origin.GitHub())
 	} else {
 		err = m.shipByClick(s, ship)
 	}
@@ -71,8 +72,8 @@ type shipWork struct {
 	working, unsure bool
 	repo            *gitRepo
 	git             *ship.Git
-	// remote is the address of origin, host and path its parts.
-	remote, host, path string
+	// origin is the repository to ship to.
+	origin codehost.Repo
 }
 
 // shipWorkOf reads what a Ship of s takes on, and refuses a Thread that cannot
@@ -108,12 +109,10 @@ func (m *Manager) readShipRepository(ctx context.Context, w *shipWork) error {
 	if head := w.git.Branch(); w.git.Err() == nil && head != w.branch {
 		return newError(http.StatusConflict, "this folder is not on %s any more; try again", w.branch)
 	}
-	w.remote, _ = glabGit(ctx, w.dir, "remote", "get-url", "origin")
-	var ok bool
-	if w.host, w.path, ok = parseRemote(w.remote); !ok {
-		return newError(http.StatusConflict, "%s", errNoHost)
+	if w.origin, err = m.host.Repo(ctx, w.dir); err != nil {
+		return newError(http.StatusConflict, "%s", err)
 	}
-	if err := ship.CheckNames(w.host + "/" + w.path); err != nil {
+	if err := ship.CheckNames(w.origin.Host + "/" + w.origin.Path); err != nil {
 		return err
 	}
 	if !w.git.HasBase(w.base) && w.git.Err() == nil {
@@ -136,7 +135,7 @@ func (m *Manager) findShipRequest(ctx context.Context, w *shipWork, ship *store.
 	}
 	req, err := m.findRequest(ctx, w.dir, w.branch, w.base, false)
 	if err != nil {
-		return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", w.host, shortError(err)))
+		return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", w.origin.Host, shortError(err)))
 	}
 	if saved && req == nil {
 		// Merged on the host a moment ago, before the sweep settles the Thread.
@@ -316,15 +315,15 @@ func (m *Manager) makeShipClick(s *webSession, c *shipClick, err error) error {
 	return nil
 }
 
-// shipRepo names origin's repository for --repo, which has path on its host.
+// shipRepo names origin's repository for --repo.
 // Without it gh, and glab too, open a fork's request in the repository it was
 // forked from.
-func (m *Manager) shipRepo(ctx context.Context, dir, remote, path string) string {
-	if gate, ok := m.glab.originOf(ctx, dir, remote); ok {
-		gate, _ = m.glab.withWeb(ctx, gate)
-		return gate.repoArg()
+func shipRepo(ctx context.Context, origin codehost.Repo) string {
+	if origin.GitHub() {
+		return origin.Path
 	}
-	return path
+	origin, _ = origin.Find(ctx)
+	return origin.Arg()
 }
 
 // shipStartLocked reports why ship may not start in s now, after the slow

@@ -1,9 +1,7 @@
 package web
 
 import (
-	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -186,63 +184,10 @@ func (w *checkWalker) call(call *syntax.CallExpr, attr attribution) {
 	}
 }
 
-// testCounts is what a test output says it counted.
-type testCounts struct {
-	passed, failed int
-	// label is "2 packages ok", "14 passed, 1 failed".
-	label string
-	// whole is set when one summary line counts the whole run, failures
-	// included (pytest's final line), so a pipe that keeps that line still
-	// reports the run. Go, cargo, Jest, Vitest and TAP split their counts
-	// over lines a tail or grep can drop.
-	whole bool
-	// uncounted is set when the output only says that some test failed.
-	uncounted bool
-}
-
 var (
-	cargoResultRE = regexp.MustCompile(`test result: (?:ok|FAILED)\.`)
-	cargoPassedRE = regexp.MustCompile(`test result: \w+\. (\d+) passed`)
-	cargoFailedRE = regexp.MustCompile(`test result: \w+\. \d+ passed; (\d+) failed`)
-	jsTestsRE     = regexp.MustCompile(`(?m)^[ \t]*Tests:?[ \t]+(.*)$`)
-	countedRE     = regexp.MustCompile(`\d+ (?:passed|failed)`)
-	passedRE      = regexp.MustCompile(`(\d+) passed`)
-	failedRE      = regexp.MustCompile(`(\d+) failed`)
-	pytestRE      = regexp.MustCompile(`(?m)^(?:=+ )?((?:\d+ [a-z]+, )*\d+ [a-z]+) in [\d.]+s(?: \(\d+:\d{2}:\d{2}\))?(?: =+)?$`)
-	pytestErrorRE = regexp.MustCompile(`(\d+) errors?\b`)
-	tapPassRE     = regexp.MustCompile(`(?m)^# pass (\d+)`)
-	tapFailRE     = regexp.MustCompile(`(?m)^# fail (\d+)`)
-	goOKRE        = regexp.MustCompile(`(?m)^ok[ \t]+\S+`)
-	goFailPkgRE   = regexp.MustCompile(`(?m)^FAIL[ \t]+\S+[ \t]`)
-	goFailTestRE  = regexp.MustCompile(`(?m)^[ \t]*--- FAIL:`)
 	// saidFailedRE is a test output of no known form that reports a failure.
 	saidFailedRE = regexp.MustCompile(`(?m)\b[1-9]\d* failed\b|^(?:FAIL|--- FAIL|FAILED)\b`)
 )
-
-func sumOf(re *regexp.Regexp, s string) int {
-	n := 0
-	for _, m := range re.FindAllStringSubmatch(s, -1) {
-		v, _ := strconv.Atoi(m[1])
-		n += v
-	}
-	return n
-}
-
-func firstOf(re *regexp.Regexp, s string) int {
-	if m := re.FindStringSubmatch(s); m != nil {
-		v, _ := strconv.Atoi(m[1])
-		return v
-	}
-	return 0
-}
-
-func passFail(passed, failed int) *testCounts {
-	label := fmt.Sprintf("%d passed", passed)
-	if failed > 0 {
-		label += fmt.Sprintf(", %d failed", failed)
-	}
-	return &testCounts{passed: passed, failed: failed, label: label}
-}
 
 // testRuns counts the test checks a command line runs.
 func testRuns(runs []checkRun) int {
@@ -253,56 +198,6 @@ func testRuns(runs []checkRun) int {
 		}
 	}
 	return n
-}
-
-// countsOf reads the counts of Go, Jest, Vitest, pytest, cargo and TAP
-// (node --test) outputs; nil when nothing is recognisable.
-func countsOf(output string) *testCounts {
-	if output == "" {
-		return nil
-	}
-	if cargoResultRE.MatchString(output) {
-		return passFail(sumOf(cargoPassedRE, output), sumOf(cargoFailedRE, output))
-	}
-	if m := jsTestsRE.FindStringSubmatch(output); m != nil && countedRE.MatchString(m[1]) {
-		return passFail(firstOf(passedRE, m[1]), firstOf(failedRE, m[1]))
-	}
-	// Every pytest summary in the output counts, so a failing run is never
-	// hidden behind an earlier passing one.
-	passed, failed, found := 0, 0, false
-	for _, m := range pytestRE.FindAllStringSubmatch(output, -1) {
-		if !countedRE.MatchString(m[1]) && !pytestErrorRE.MatchString(m[1]) {
-			continue
-		}
-		found = true
-		// Collection errors fail the run like failed tests.
-		passed += firstOf(passedRE, m[1])
-		failed += firstOf(failedRE, m[1]) + firstOf(pytestErrorRE, m[1])
-	}
-	if found {
-		c := passFail(passed, failed)
-		c.whole = true
-		return c
-	}
-	if tapPassRE.MatchString(output) {
-		return passFail(sumOf(tapPassRE, output), sumOf(tapFailRE, output))
-	}
-	ok, failedPkgs := len(goOKRE.FindAllString(output, -1)), len(goFailPkgRE.FindAllString(output, -1))
-	if ok == 0 && failedPkgs == 0 {
-		return nil
-	}
-	failedTests := len(goFailTestRE.FindAllString(output, -1))
-	var parts []string
-	if ok > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s ok", ok, feature.Plural(ok, "package", "packages")))
-	}
-	if failedPkgs > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s failed", failedPkgs, feature.Plural(failedPkgs, "package", "packages")))
-	}
-	if failedTests > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s failed", failedTests, feature.Plural(failedTests, "test", "tests")))
-	}
-	return &testCounts{passed: ok, failed: failedPkgs + failedTests, label: strings.Join(parts, ", ")}
 }
 
 // spillNoteRE matches the note Copilot gives in place of an output over its
@@ -320,7 +215,7 @@ var spillCache sync.Map
 type (
 	spillKey  struct{ call, path string }
 	spillRead struct {
-		counts *testCounts
+		counts *feature.TestCounts
 		whole  bool
 	}
 )
@@ -351,7 +246,7 @@ func readSpill(it agentapi.Item) {
 		return
 	}
 	if text, whole, err := agentapi.ReadSavedOutput(tc.SavedOutput, maxSpillRead); err == nil {
-		spillCache.Store(key, spillRead{countsOf(text), whole})
+		spillCache.Store(key, spillRead{feature.CountTests(text), whole})
 	}
 }
 
@@ -359,7 +254,7 @@ func readSpill(it agentapi.Item) {
 // the preview its note holds, as readSpill read them; ok is false for any other
 // output. whole is false when the file was not read, and the counts say they
 // are unavailable, or is longer than maxSpillRead, and the counts are partial.
-func spilledCounts(call string, tc *agentapi.ToolCall) (counts *testCounts, whole, ok bool) {
+func spilledCounts(call string, tc *agentapi.ToolCall) (counts *feature.TestCounts, whole, ok bool) {
 	m := spillNoteRE.FindStringSubmatch(tc.Output)
 	if m == nil {
 		return nil, false, false
@@ -368,7 +263,7 @@ func spilledCounts(call string, tc *agentapi.ToolCall) (counts *testCounts, whol
 		read := r.(spillRead)
 		return read.counts, read.whole, true
 	}
-	return &testCounts{label: "counts unavailable, output truncated"}, false, true
+	return &feature.TestCounts{Label: "counts unavailable, output truncated"}, false, true
 }
 
 // Check outcomes.
@@ -405,7 +300,7 @@ func (a activity) result(run checkRun) (outcome, note string) {
 		return outcomeRunning, "still running"
 	}
 	// Counts are test summaries; they say nothing of a build or a linter.
-	var counts *testCounts
+	var counts *feature.TestCounts
 	if run.kind == checkTest {
 		counts = a.counts
 	}
@@ -426,24 +321,24 @@ func (a activity) result(run checkRun) (outcome, note string) {
 			return outcomeUnclear, "no exit status recorded"
 		case !failed:
 			return outcomePass, ""
-		case counts != nil && counts.failed > 0:
+		case counts != nil && counts.Failed > 0:
 			return outcomeFail, ""
 		}
 		return outcomeUnclear, "a later command may have failed"
 	case statusPiped:
 		switch {
-		case counts != nil && counts.failed > 0:
+		case counts != nil && counts.Failed > 0:
 			return outcomeFail, ""
 		// One test run on the line: a second one's summary could have been cut by the pipe.
-		case counts != nil && counts.whole && counts.passed > 0 && !a.partial && testRuns(a.checks) == 1:
+		case counts != nil && counts.Whole && counts.Passed > 0 && !a.partial && testRuns(a.checks) == 1:
 			return outcomePass, notePiped
 		}
 		return outcomeUnclear, notePiped
 	}
 	switch {
-	case counts != nil && counts.failed > 0:
+	case counts != nil && counts.Failed > 0:
 		return outcomeFail, ""
-	case counts != nil && counts.passed > 0 && !a.partial:
+	case counts != nil && counts.Passed > 0 && !a.partial:
 		return outcomePass, "passed by its output"
 	}
 	return outcomeUnclear, "the exit status is a later command’s"

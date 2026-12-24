@@ -296,7 +296,7 @@ type Settings struct {
 	// (cleanBranchPrefix); nil is store.DefaultBranchPrefix, "" no prefix.
 	BranchPrefix *string `json:"branch_prefix,omitempty"`
 	// GitLabHosts are the GitLab hosts with their own credential settings
-	// (gitlab_auth.go); omitted when there are none.
+	// (codehost/auth.go); omitted when there are none.
 	GitLabHosts []GitLabHostSetting `json:"gitlab_hosts,omitempty"`
 	// TrustedDomains are host names, wildcard subdomains or IPv4 addresses
 	// (with optional port) added to the CSP of agent-made pages; omitted when

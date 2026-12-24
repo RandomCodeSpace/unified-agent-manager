@@ -10,6 +10,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // openPage is a browser tab whose stream has Thread id open.
@@ -200,7 +201,7 @@ func TestSummaryCarriesTheMergeRequest(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	page := openPage(t, m, "page", "")
-	m.noteGitLabState(sum.ID, GitLabPipelineState{MergeRequests: []GitLabMergeRequest{
+	m.noteGitLabState(sum.ID, GitLabPipelineState{MergeRequests: []codehost.MergeRequest{
 		{IID: 9, State: "closed"}, {IID: 4, State: "opened", Draft: true}, {IID: 7, State: "opened"}, {IID: 5, State: "opened"},
 	}})
 	if got := nextSession(t, page); got.MergeRequest != (MergeRequestState{IID: 7, State: "opened"}) || !got.UpdatedAt.Equal(sum.UpdatedAt) {

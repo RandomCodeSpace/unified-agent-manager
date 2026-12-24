@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
@@ -175,10 +176,9 @@ type Manager struct {
 	cli cliUpdates
 	// cliKick wakes a pending CLI restart when a Task changes.
 	cliKick chan struct{}
-	// glab owns background origin/auth refreshes outside the Manager lock.
-	glab   glabGovernor
+	// host asks GitLab and GitHub. It has a lock of its own and never uses the Manager's.
+	host   *codehost.Client
 	gitlab gitLabMonitor
-	gh     ghCLI
 	ci     ciState
 	review reviewState
 	// specKitDirs holds a chan struct{} for each folder Spec Kit was prepared in
@@ -411,8 +411,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 	}
 	m.queueSaved = sync.NewCond(&m.mu)
 	m.counts.load(st)
-	m.glab.api = newGitLabClient(m.gitLabHostSettings)
-	m.glab.api.count = m.count
+	m.host = codehost.New(codehost.Options{Hosts: m.gitLabHostSettings, Count: m.count, Git: gitText})
 	m.gitlab.wake = make(chan struct{}, 1)
 	for _, p := range providers {
 		if p == nil {

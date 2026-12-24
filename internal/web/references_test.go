@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 func refMsg(kind agentapi.ItemKind, text string) agentapi.Item {
@@ -158,7 +159,7 @@ func TestResolveReferences(t *testing.T) {
 		{
 			name: "a truncated tool output drops its partial line",
 			items: []agentapi.Item{
-				refTool("gh issue list", "4\tOPEN\tLogin\n5\tOPEN\tCra"+truncatedMarker),
+				refTool("gh issue list", "4\tOPEN\tLogin\n5\tOPEN\tCra"+feature.Truncated),
 				refMsg(reply, "Issues 4 and 5."),
 			},
 			want: []string{"issue 4|resolved|Login|open|@i0", "issue 5|unresolved|||"},

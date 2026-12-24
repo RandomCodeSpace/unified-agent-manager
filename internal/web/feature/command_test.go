@@ -52,3 +52,15 @@ func TestKeepTail(t *testing.T) {
 		}
 	}
 }
+
+func TestTailSaysWhetherItIsFull(t *testing.T) {
+	tail := &Tail{Limit: 4}
+	_, _ = tail.Write([]byte("abc"))
+	if tail.Full() || tail.String() != "abc" {
+		t.Fatalf("tail = %q, full %v", tail, tail.Full())
+	}
+	_, _ = tail.Write([]byte("dé"))
+	if !tail.Full() || tail.String() != "cdé" {
+		t.Fatalf("tail = %q, full %v", tail, tail.Full())
+	}
+}

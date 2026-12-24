@@ -1,4 +1,4 @@
-package web
+package codehost
 
 import (
 	"context"
@@ -12,15 +12,12 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A project that is not found is looked for by uam itself after one minute, five
 // and thirty, and then no more; where no GitLab is, once. A GitLab that works no
-// more is asked as its host is (gitLabRest), and never before the time it gave. A
+// more is asked as its host is (maxRest), and never before the time it gave. A
 // click, or changed settings, look again at once.
 func TestProjectIsLookedForLessOften(t *testing.T) {
 	t.Parallel()
@@ -44,19 +41,19 @@ func TestProjectIsLookedForLessOften(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			clock := &testClock{at: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
-			start := clock.now()
-			c := newGitLabClient(func() []store.WebGitLabHost {
-				return []store.WebGitLabHost{{Host: "own.example", AuthSource: gitLabAuthPAT, Token: "glpat-own"}, {Host: "known.example", AuthSource: gitLabAuthPAT, Token: "glpat-known"}}
-			})
-			c.now, c.retryDelay = clock.now, time.Nanosecond
-			c.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
-			c.run = func(context.Context, string, string, []string, string, ...string) (string, error) {
+			clock := newClock()
+			start := clock.Now()
+			c := New(Options{Hosts: func() []store.WebGitLabHost {
+				return []store.WebGitLabHost{{Host: "own.example", AuthSource: sourcePAT, Token: "glpat-own"}, {Host: "known.example", AuthSource: sourcePAT, Token: "glpat-known"}}
+			}})
+			c.now, c.retryDelay = clock.Now, time.Nanosecond
+			c.lookPath = notInstalled
+			c.helper = func(context.Context, string, string, []string, string, ...string) (string, error) {
 				return "", errors.New("not installed")
 			}
 			c.getenv = func(string) string { return "" }
 			var asked []string
-			c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			c.http.Transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 				host, _, _ := strings.Cut(r.URL.Host, ".")
 				status, _ := strconv.Atoi(map[string]string{"own": tc.own, "known": tc.known}[host])
 				header := gitLab.Clone()
@@ -69,23 +66,22 @@ func TestProjectIsLookedForLessOften(t *testing.T) {
 				if header.Set("Retry-After", "600"); status != http.StatusTooManyRequests {
 					header.Del("Retry-After")
 				}
-				if at := host + " " + clock.now().Sub(start).String(); !slices.Contains(asked, at) { // a broken one is tried again at once
+				if at := host + " " + clock.Now().Sub(start).String(); !slices.Contains(asked, at) { // a broken one is tried again at once
 					asked = append(asked, at)
 				}
 				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
 			})
-			g := glabGovernor{api: c}
-			gate, ok := glabOriginFromRemote(t.TempDir(), tc.remote)
-			if gate.api = c; !ok {
+			gate, ok := c.repoAt(t.TempDir(), tc.remote)
+			if !ok {
 				t.Fatal("no origin")
 			}
 			hour := func() []string {
-				asked, start = nil, clock.now()
+				asked, start = nil, clock.Now()
 				for range 60 * 60 / 5 {
-					if _, err := g.withWeb(byItself(t.Context()), gate); err == nil {
+					if _, err := gate.Find(ByItself(t.Context())); err == nil {
 						t.Fatal("found")
 					}
-					clock.later(5 * time.Second)
+					clock.Later(5 * time.Second)
 				}
 				return asked
 			}
@@ -112,12 +108,12 @@ func TestProjectIsLookedForLessOften(t *testing.T) {
 			}
 			asked = nil
 			for range 5 {
-				_, _ = g.withWeb(t.Context(), gate)
+				_, _ = gate.Find(t.Context())
 			}
 			if len(asked) == 0 || asked[0] != "own 1h0m0s" {
 				t.Errorf("a click: asked %q", asked)
 			}
-			g.forget()
+			c.Forget()
 			if got := hour(); !slices.Equal(got, tc.want) {
 				t.Errorf("after changed settings: asked %q, want %q", got, tc.want)
 			}
@@ -125,32 +121,45 @@ func TestProjectIsLookedForLessOften(t *testing.T) {
 	}
 }
 
+// near reports whether got are the times want, each at most a tenth and 10 seconds
+// for each before it later.
+func near(got []time.Duration, want ...time.Duration) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i, w := range want {
+		if got[i] < w || got[i] > w+w/10+time.Duration(i+1)*10*time.Second {
+			return false
+		}
+	}
+	return true
+}
+
 // The search for the GitLab of an origin asks several hosts, each with its own
 // token only, and glab gets the environment's token only for the host it is for.
 func TestHostSearchKeepsEachTokenAtItsHost(t *testing.T) {
 	t.Parallel()
-	c := newGitLabClient(func() []store.WebGitLabHost {
-		return []store.WebGitLabHost{{Host: "third.example", AuthSource: gitLabAuthPAT, Token: "glpat-third"}}
-	})
+	c := New(Options{Hosts: func() []store.WebGitLabHost {
+		return []store.WebGitLabHost{{Host: "third.example", AuthSource: sourcePAT, Token: "glpat-third"}}
+	}})
 	c.getenv = func(name string) string {
 		return map[string]string{"GITLAB_TOKEN": "glpat-env", "GITLAB_HOST": "own.example"}[name]
 	}
 	sent := map[string][]string{}
-	c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+	c.http.Transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 		sent[r.URL.Host] = append(sent[r.URL.Host], r.Header.Get("PRIVATE-TOKEN")+strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 	})
 	c.lookPath = func(name string) (string, error) { return "/bin/" + name, nil }
 	runs := map[string][]string{} // glab's arguments to its environment
-	c.run = func(_ context.Context, _, _ string, env []string, name string, args ...string) (string, error) {
+	c.helper = func(_ context.Context, _, _ string, env []string, name string, args ...string) (string, error) {
 		if name == "/bin/glab" {
 			runs[strings.Join(args, " ")] = env
 		}
 		return "", nil
 	}
-	gate, ok := glabOriginFromRemote(t.TempDir(), "git@git.other.example:team/app.git")
-	gate.api = c
-	if found, lost := findGitLabProject(t.Context(), gate, true); !ok || found.host != "" || lost.err == nil || lost.passes {
+	gate, ok := c.repoAt(t.TempDir(), "git@git.other.example:team/app.git")
+	if found, lost := findProject(t.Context(), gate, true); !ok || found.Host != "" || lost.err == nil || lost.passes {
 		t.Fatalf("found = %+v, lost = %+v", found, lost)
 	}
 	for host, tokens := range sent {
@@ -169,7 +178,7 @@ func TestHostSearchKeepsEachTokenAtItsHost(t *testing.T) {
 		}
 	}
 	for args, env := range runs {
-		for _, name := range gitLabTokenVars {
+		for _, name := range tokenVars {
 			own := strings.Contains(args, "own.example") && strings.Contains(args, "token")
 			if slices.Contains(env, name+"=") == own {
 				t.Errorf("glab %s: %s taken away is %v, want %v", args, name, !own, own)
@@ -178,5 +187,26 @@ func TestHostSearchKeepsEachTokenAtItsHost(t *testing.T) {
 		if !slices.Contains(env, "GLAB_SEND_TELEMETRY=false") || !slices.Contains(env, "GLAB_CHECK_UPDATE=false") {
 			t.Errorf("glab %s also reports the run: %q", args, env)
 		}
+	}
+}
+
+// The subfolder that glab is told is the first name of the project's address,
+// whatever its capitals.
+func TestSubfolderIsFoundWithoutRegardToCase(t *testing.T) {
+	t.Parallel()
+	c := New(Options{})
+	tools(map[string]string{"glab config get subfolder --host git.corp.example": "gitlab\n"})(c)
+	gate, _ := c.repoAt(t.TempDir(), "https://git.corp.example/GitLab/group/project.git")
+	if gate = gate.placed(t.Context()); gate.base != "https://git.corp.example/gitlab" || gate.Path != "group/project" {
+		t.Fatalf("placed = %+v", gate)
+	}
+}
+
+// The places to look for a project are not tried while uam waits: nothing was
+// asked, so nothing says that the project is not there.
+func TestProjectIsNotLookedForWhileUAMWaits(t *testing.T) {
+	t.Parallel()
+	if notThere(&WaitError{Until: time.Now()}) || !notThere(ErrNoCredentials) {
+		t.Fatal("a question that was not asked counts as an answer")
 	}
 }

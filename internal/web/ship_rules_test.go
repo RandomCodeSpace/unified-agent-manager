@@ -1300,7 +1300,7 @@ func TestShipChecksAgainAfterTheReads(t *testing.T) {
 			// The request is open, so no message would find out.
 			h.push("work.txt", "work\n")
 			h.set(func(h *shipHost) { h.state = "opened" })
-			gh := h.m.gh.run
+			gh := h.m.testClient().gh
 			var once sync.Once
 			h.m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
 				once.Do(func() { noErr(t, tc.during(h)) })
@@ -1826,12 +1826,7 @@ func TestShipRefresh(t *testing.T) {
 		t.Fatalf("Refresh waits for an error of before: %+v", h.view())
 	}
 	gate, _ := h.m.gitLabOrigin(t.Context(), h.id)
-	gate.client().mu.Lock()
-	use := gate.client().useLocked(gate.client().gitLabBase(gate))
-	for range gitLabHourly {
-		use.own = append(use.own, h.clock())
-	}
-	gate.client().mu.Unlock()
+	spendBudget(t, gate)
 	if n := h.minutes(10); n != 0 || click() == 0 {
 		t.Fatalf("%d reads past the limit, and Refresh waits for it", n)
 	}

@@ -2,114 +2,28 @@ package web
 
 import (
 	"context"
-	"fmt"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
-// A failed job's chip names what failed ("Tests failed · 2 tests"), read
-// from GitLab's failure reason or the end of its job log. Only the kind and
-// a count leave this file: job logs can carry runner tokens.
-
-// gitLabFailureKinds are tried in order after failed tests; the first match
-// names the failure.
-var gitLabFailureKinds = []struct {
-	kind string
-	re   *regexp.Regexp
-}{
-	{"infra", regexp.MustCompile(`(?i)exit code 137|no space left on device|pull access denied|job failed \(system failure\)`)},
-	{"auth", regexp.MustCompile(`(?i)\b401 unauthorized|\b403 forbidden|authentication (?:failed|required)|HTTP Basic: Access denied|permission denied \(publickey\)|could not read username`)},
-	{"timeout", regexp.MustCompile(`(?i)execution took longer than|job timed out|panic: test timed out`)},
-	{"lint", regexp.MustCompile(`(?i)\b(?:golangci-lint|eslint|stylelint|ruff|flake8|pylint|rubocop|shellcheck|hadolint|markdownlint)\b`)},
-	{"typecheck", regexp.MustCompile(`\berror TS\d+:`)},
-	{"build", regexp.MustCompile(`(?i)build failed|compilation failed|could not compile|BUILD FAILURE|\berror\[E\d+\]|cannot find symbol|\.go:\d+:\d+: |npm ERR!|make: \*\*\* .*Error \d+`)},
-}
-
-var gitLabFailureLabels = map[string]string{
-	"tests": "Tests failed", "build": "Build failed", "lint": "Lint failed", "typecheck": "Type check failed",
-	"timeout": "Timed out", "infra": "Runner failure", "auth": "Auth failed",
-}
-
-// goTopFailRE counts failed Go tests, not their failed subtests.
-var goTopFailRE = regexp.MustCompile(`(?m)^--- FAIL: `)
-
-// gitLabFailedTests counts failed tests: Go's top-level --- FAIL lines, else
-// the failed count of Jest, Vitest, pytest, cargo or TAP output. A Go
-// package that failed to build or timed out counts none. It reads each line
-// as the job printed it, without a runner's stamps.
-func gitLabFailedTests(tail string) int {
-	tail = gitLabRunnerStampRE.ReplaceAllString(tail, "")
-	if n := len(goTopFailRE.FindAllString(tail, -1)); n > 0 || goFailPkgRE.MatchString(tail) {
-		return n
-	}
-	if c := countsOf(tail); c != nil {
-		return c.failed
-	}
-	return 0
-}
-
-// gitLabRunnerStampRE is the timestamp and stream mark a runner may put
-// before each log line ("2026-12-15T04:37:35.635651Z 01O ").
-var gitLabRunnerStampRE = regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z [0-9a-f]{2}[OE][+ ]?`)
-
-// gitLabFailureOf names what a failed job's log tail failed on; an empty
-// Kind when nothing is recognised.
-func gitLabFailureOf(tail string) store.WebGitLabFailure {
-	// The line patterns read each line as the job printed it.
-	tail = gitLabRunnerStampRE.ReplaceAllString(tail, "")
-	if n := gitLabFailedTests(tail); n > 0 {
-		return store.WebGitLabFailure{Kind: "tests", Detail: fmt.Sprintf("%d %s", n, feature.Plural(n, "test", "tests"))}
-	}
-	for _, k := range gitLabFailureKinds {
-		if k.re.MatchString(tail) {
-			return store.WebGitLabFailure{Kind: k.kind}
-		}
-	}
-	return store.WebGitLabFailure{}
-}
-
-// readGitLabJobFailure trusts GitLab's own runner failure reasons and reads
-// the job log only for the rest; tail is the log's end when it was read.
-func readGitLabJobFailure(ctx context.Context, gate glabGate, projectID int64, job GitLabJob) (failure store.WebGitLabFailure, tail string, err error) {
-	if job.FailureReason == "stuck_or_timeout_failure" {
-		return store.WebGitLabFailure{Kind: "timeout"}, "", nil
-	}
-	if slices.Contains(gitLabInfraReasons, job.FailureReason) {
-		return store.WebGitLabFailure{Kind: "infra"}, "", nil
-	}
-	trace, err := readGitLabJobTrace(ctx, gate, projectID, job.ID)
-	if err != nil {
-		return store.WebGitLabFailure{}, "", err
-	}
-	return gitLabFailureOf(trace.Text), trace.Text, nil
-}
+// A failed job's chip names what failed ("Tests failed · 2 tests"), as
+// codehost.Repo.JobFailure or, for a log that it does not know, the decision model
+// says. Each job is read once.
 
 // gitLabFailureJobs bounds the failed job logs one refresh reads.
 const gitLabFailureJobs = 5
 
-func gitLabFailureKey(gate glabGate, jobID int64) string {
+func gitLabFailureKey(gate codehost.Repo, jobID int64) string {
 	return gate.Host + "\n" + gate.Path + "\n" + strconv.FormatInt(jobID, 10)
-}
-
-// labelGitLabJob names what job failed on from f.
-func labelGitLabJob(job *GitLabJob, f store.WebGitLabFailure) {
-	job.FailureKind, job.FailureDetail = gitLabFailureLabels[f.Kind], ""
-	if f.Kind == "infra" {
-		job.FailureDetail = "not your change"
-	} else if job.FailureKind != "" {
-		job.FailureDetail = f.Detail
-	}
 }
 
 // labelGitLabJobs labels the failed jobs already classified, without
 // reading GitLab, and reports whether every failed job has been.
-func (m *Manager) labelGitLabJobs(gate glabGate, jobs []GitLabJob) bool {
+func (m *Manager) labelGitLabJobs(gate codehost.Repo, jobs []codehost.Job) bool {
 	m.gitlab.mu.Lock()
 	defer m.gitlab.mu.Unlock()
 	all := true
@@ -119,7 +33,7 @@ func (m *Manager) labelGitLabJobs(gate glabGate, jobs []GitLabJob) bool {
 		}
 		f, found := m.gitlab.failures[gitLabFailureKey(gate, jobs[i].ID)]
 		if found {
-			labelGitLabJob(&jobs[i], f)
+			jobs[i].Label(f)
 		}
 		all = all && found
 	}
@@ -130,7 +44,7 @@ func (m *Manager) labelGitLabJobs(gate glabGate, jobs []GitLabJob) bool {
 // on, at most gitLabFailureJobs a call, and labels them. Each job is read
 // once: from the commit's receipt when UAM tracks it, else its job log. The
 // caller holds gitlab.work.
-func (m *Manager) classifyGitLabJobs(ctx context.Context, gate glabGate, projectID int64, commitKey string, jobs []GitLabJob) {
+func (m *Manager) classifyGitLabJobs(ctx context.Context, gate codehost.Repo, projectID int64, commitKey string, jobs []codehost.Job) {
 	if m.labelGitLabJobs(gate, jobs) {
 		return
 	}
@@ -169,7 +83,7 @@ func (m *Manager) rememberGitLabFailure(key string, f store.WebGitLabFailure) {
 // readGitLabJobFailureOnce answers from the receipt of the job's commit, or
 // reads the job and saves what it found there. A log the patterns miss goes
 // to the decision model, in the background. nil while GitLab rate limits.
-func (m *Manager) readGitLabJobFailureOnce(ctx context.Context, gate glabGate, projectID int64, failureKey, commitKey string, job GitLabJob) *store.WebGitLabFailure {
+func (m *Manager) readGitLabJobFailureOnce(ctx context.Context, gate codehost.Repo, projectID int64, failureKey, commitKey string, job codehost.Job) *store.WebGitLabFailure {
 	cfg, err := m.store.Load()
 	if err != nil {
 		return nil
@@ -179,8 +93,8 @@ func (m *Manager) readGitLabJobFailureOnce(ctx context.Context, gate glabGate, p
 		m.rememberGitLabFailure(failureKey, f)
 		return &f
 	}
-	f, tail, err := readGitLabJobFailure(ctx, gate, projectID, job)
-	if gitLabHeld(err) || ctx.Err() != nil {
+	f, tail, err := gate.JobFailure(ctx, projectID, job)
+	if codehost.Held(err) || ctx.Err() != nil {
 		return nil
 	}
 	m.rememberGitLabFailure(failureKey, f)
@@ -210,7 +124,7 @@ var gitLabFailureOptions = []DecisionOption{
 // startGitLabFailureDecision asks the decision model what a job failed on,
 // from its name, stage and the last 8 KB of its log, without holding up
 // GitLab reads. Shutdown waits for it.
-func (m *Manager) startGitLabFailureDecision(failureKey, commitKey string, tracked bool, job GitLabJob, tail string) {
+func (m *Manager) startGitLabFailureDecision(failureKey, commitKey string, tracked bool, job codehost.Job, tail string) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()

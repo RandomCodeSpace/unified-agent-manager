@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // sentTexts are the prompts a conversation was sent.
@@ -37,7 +37,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
 	conv := f.prov.Last()
-	if _, err := f.m.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
+	if _, err := f.m.gitLabState(codehost.ByItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := sentTexts(conv); len(got) != 0 {
@@ -46,7 +46,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.m.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
+	if _, err := f.m.gitLabState(codehost.ByItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the failed pipeline is sent back", func() bool { return len(sentTexts(conv)) == 1 })
@@ -64,7 +64,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 		t.Fatalf("turn timing = %+v", timing.CI)
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if _, err := f.m.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
+	if _, err := f.m.gitLabState(codehost.ByItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := sentTexts(conv); len(got) != 1 {
@@ -79,8 +79,8 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	prov := agenttest.NewProvider("fake", utilityCaps)
 	prov.SetModels(selectionModels(), nil)
 	again := startManager(t, f.st, prov)
-	again.glab.useClient(f.gate.api)
-	if _, err := again.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
+	again.useGitLab(f.gate.api)
+	if _, err := again.gitLabState(codehost.ByItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range prov.Conversations() {
@@ -106,7 +106,7 @@ func TestCIFixLoopGitLabOwnCommitOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.head = true
-	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate, state)
+	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate.Repo, state)
 	f.m.mu.Lock()
 	loop := f.m.sessions[f.source.ID].loops.ci
 	f.m.mu.Unlock()
@@ -114,7 +114,7 @@ func TestCIFixLoopGitLabOwnCommitOnly(t *testing.T) {
 		t.Fatalf("a followed HEAD's pipeline was sent: %+v", loop)
 	}
 	state.head = false
-	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate, state)
+	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate.Repo, state)
 	waitUntil(t, "UAM's own commit's pipeline is sent back", func() bool { return len(sentTexts(conv)) == 1 })
 }
 
@@ -365,19 +365,5 @@ func TestCIFixLoopSetting(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().CIFixLoop {
 		t.Fatal("lost across a restart")
-	}
-}
-
-// Where no session bus runs, gh is told not to start one.
-func TestKeyringEnv(t *testing.T) {
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/x")
-	if got := keyringEnv(); got != nil {
-		t.Fatalf("with a bus address: %q", got)
-	}
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	_, bus := os.Stat(fmt.Sprintf("/run/user/%d/bus", os.Getuid()))
-	_, session := os.Stat(fmt.Sprintf("/run/user/%d/dbus-session", os.Getuid()))
-	if got := keyringEnv(); (bus != nil && session != nil) != slices.Equal(got, []string{"DBUS_SESSION_BUS_ADDRESS=disabled:"}) {
-		t.Fatalf("keyringEnv() = %q with bus %v, session %v", got, bus, session)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 func uamReadCall(t *testing.T, conv *agenttest.Conversation, args string) agentapi.HostToolResult {
@@ -392,7 +393,7 @@ func TestUAMReadLongInvalidArgumentsStayBounded(t *testing.T) {
 		{fmt.Sprintf(`{"op":"tasks","args":{"project":%q}}`, long), uamShapes["tasks"]},
 	} {
 		result := uamReadCall(t, conv, tc.args)
-		if !result.Failed || len(result.Text) > uamMaxBytes || !utf8.ValidString(result.Text) || !strings.Contains(result.Text, truncatedMarker) {
+		if !result.Failed || len(result.Text) > uamMaxBytes || !utf8.ValidString(result.Text) || !strings.Contains(result.Text, feature.Truncated) {
 			t.Fatalf("invalid argument result: failed=%v, bytes=%d, valid UTF-8=%v", result.Failed, len(result.Text), utf8.ValidString(result.Text))
 		}
 		if tc.shape != "" && !strings.HasSuffix(result.Text, "; args: "+tc.shape) {
@@ -498,7 +499,7 @@ func TestUAMReadHistory(t *testing.T) {
 	}
 	long := page.Rows[1]["text"].(string)
 	if page.Rows[0]["kind"] != "user" || page.Rows[0]["text"] != "Fix the redraw" || page.Rows[0]["time"] != at.Format(time.RFC3339Nano) ||
-		page.Rows[1]["kind"] != "assistant" || len(long) > uamHistoryEntryBytes+len(truncatedMarker) || !strings.HasSuffix(long, truncatedMarker) {
+		page.Rows[1]["kind"] != "assistant" || len(long) > uamHistoryEntryBytes+len(feature.Truncated) || !strings.HasSuffix(long, feature.Truncated) {
 		t.Fatalf("entries: %+v", page.Rows[:2])
 	}
 	next := page.Next

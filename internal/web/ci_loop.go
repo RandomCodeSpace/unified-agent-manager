@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -255,17 +256,17 @@ func ciTail(text string) string {
 }
 
 // ciPipelineKey is what a Thread remembers a sent pipeline by.
-func ciPipelineKey(gate glabGate, pipeline int64) string {
+func ciPipelineKey(gate codehost.Repo, pipeline int64) string {
 	return fmt.Sprintf("gitlab:%s/%s:%d", gate.Host, gate.Path, pipeline)
 }
 
 // sendGitLabFailure sends a failed GitLab pipeline of the Thread id back to
 // it, and reports whether it did. The caller holds gitlab.work and read state
 // just now.
-func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGate, state GitLabPipelineState) bool {
+func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate codehost.Repo, state GitLabPipelineState) bool {
 	// head: the monitor follows a branch HEAD UAM did not commit, which may be
 	// someone else's work; like auto-investigate, only UAM's own commits.
-	if state.head || state.pipelineID > 0 || state.Pipeline == nil || state.Pipeline.Status != "failed" || state.Commit == nil || gitLabInfraOnly(state.Jobs) {
+	if state.head || state.pipelineID > 0 || state.Pipeline == nil || state.Pipeline.Status != "failed" || state.Commit == nil || codehost.InfraOnly(state.Jobs) {
 		return false
 	}
 	key := ciPipelineKey(gate, state.Pipeline.ID)
@@ -281,7 +282,7 @@ func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGat
 		if len(f.logs) == maxCIJobs {
 			continue
 		}
-		trace, err := readGitLabJobTrace(ctx, gate, state.projectID, job.ID)
+		trace, err := gate.JobLog(ctx, state.projectID, job.ID)
 		if err != nil {
 			f.logs = append(f.logs, ciJobLog{name: job.Name, tail: "Log unavailable: " + err.Error()})
 			continue
@@ -393,12 +394,12 @@ type gitHubRun struct {
 var gitHubFailed = []string{"failure", "timed_out", "startup_failure"}
 
 func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
-	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
-	host, repo, ok := parseRemote(remote)
+	remote, err := gitText(ctx, dir, "remote", "get-url", "origin")
+	host, repo, ok := codehost.ParseRemote(remote)
 	if err != nil || !ok || host != "github.com" {
 		return
 	}
-	branch, err := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	branch, err := gitText(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch = strings.TrimSpace(branch)
 	if err != nil || branch == "" {
 		return
@@ -410,9 +411,9 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	}
 	// The pushed commit is the upstream's: a branch never pushed has none.
 	// HEAD must be it, so the Thread pushed what failed.
-	sha, err := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", "@{upstream}")
+	sha, err := gitText(ctx, dir, "rev-parse", "--verify", "--quiet", "@{upstream}")
 	sha = strings.TrimSpace(sha)
-	head, _ := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
+	head, _ := gitText(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err != nil || !validGitLabSHA(sha) || strings.TrimSpace(head) != sha {
 		return
 	}
@@ -432,7 +433,7 @@ var errRunsGoing = errors.New("the runs have not finished")
 // did.
 func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, sha string) (bool, error) {
 	done := ciCommit(dir, sha)
-	out, err := m.runGH(ctx, dir, "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
+	out, err := m.host.GH(ctx, dir, "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
 	var runs []gitHubRun
 	if err != nil {
 		return false, err
@@ -470,7 +471,7 @@ func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, s
 			continue
 		}
 		run := strconv.FormatInt(r.ID, 10)
-		text, err := m.runGH(ctx, dir, "run", "view", run, "--repo", repo, "--log-failed")
+		text, err := m.host.GH(ctx, dir, "run", "view", run, "--repo", repo, "--log-failed")
 		if err != nil {
 			f.logs = append(f.logs, ciJobLog{name: clipRunes(displaytext.Sanitize(r.Workflow), 80), tail: "Log unavailable: " + shortError(err)})
 			continue
@@ -487,14 +488,14 @@ func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, s
 // originDefaultBranch is origin's default branch as the local refs record
 // it, main when they do not.
 func originDefaultBranch(ctx context.Context, dir string) string {
-	def, _ := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+	def, _ := gitText(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 	return cmp.Or(strings.TrimPrefix(strings.TrimSpace(def), "origin/"), "main")
 }
 
 // gitHubFailedJobs names a run's failed jobs, or the workflow when they
 // cannot be read.
 func (m *Manager) gitHubFailedJobs(ctx context.Context, dir, repo string, r gitHubRun) []string {
-	out, err := m.runGH(ctx, dir, "run", "view", strconv.FormatInt(r.ID, 10), "--repo", repo, "--json", "jobs")
+	out, err := m.host.GH(ctx, dir, "run", "view", strconv.FormatInt(r.ID, 10), "--repo", repo, "--json", "jobs")
 	var view struct {
 		Jobs []struct {
 			Name       string `json:"name"`

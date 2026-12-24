@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -358,8 +359,8 @@ func (r *hostRound) ask(ctx context.Context, host string, limit time.Duration, d
 // originHost is the host of origin in the repository of dir, "" when its
 // address names none.
 func originHost(ctx context.Context, dir string) string {
-	remote, _ := glabGit(ctx, dir, "remote", "get-url", "origin")
-	host, _, _ := parseRemote(remote)
+	remote, _ := gitText(ctx, dir, "remote", "get-url", "origin")
+	host, _, _ := codehost.ParseRemote(remote)
 	return host
 }
 
@@ -437,7 +438,7 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	}
 	for i, a := range asks {
 		answer := hostAnswer{tip: a.tip, at: m.now(), failed: answers[i].err != nil}
-		if err := answers[i].err; errors.Is(err, errNoAccess) || errors.Is(err, errNoHost) {
+		if err := answers[i].err; errors.Is(err, errNoAccess) || errors.Is(err, codehost.ErrNoHost) {
 			answer.mute = err.Error()
 		}
 		if !answer.failed {

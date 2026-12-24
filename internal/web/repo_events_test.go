@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
@@ -227,10 +228,10 @@ func TestRoutineIssueLabelEvents(t *testing.T) {
 // the GitLab client, oldest first; a merge request from a fork is not an event.
 func TestRoutineGitLabEvents(t *testing.T) {
 	t.Parallel()
-	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
-		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&order_by=created_at&sort=desc&per_page=50"] = gitLabFixtureResponse{body: `[{"iid":9,"title":"Fork","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/9","source_project_id":77,"target_project_id":42},{"iid":8,"title":"Second","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/8","source_project_id":42,"target_project_id":42},{"iid":7,"title":"First","web_url":"https://evil.example/x","source_project_id":42,"target_project_id":42}]`}
-		r["projects/group%2Fsub%2Frepo"] = gitLabFixtureResponse{body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
-		r["projects/group%2Fsub%2Frepo/pipelines?status=failed&order_by=id&sort=desc&ref=main&per_page=50"] = gitLabFixtureResponse{body: `[{"id":4182,"web_url":"https://gitlab.example.com/group/sub/repo/-/pipelines/4182"}]`}
+	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
+		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&order_by=created_at&sort=desc&per_page=50"] = codehosttest.Answer{Body: `[{"iid":9,"title":"Fork","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/9","source_project_id":77,"target_project_id":42},{"iid":8,"title":"Second","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/8","source_project_id":42,"target_project_id":42},{"iid":7,"title":"First","web_url":"https://evil.example/x","source_project_id":42,"target_project_id":42}]`}
+		r["projects/group%2Fsub%2Frepo"] = codehosttest.Answer{Body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
+		r["projects/group%2Fsub%2Frepo/pipelines?status=failed&order_by=id&sort=desc&ref=main&per_page=50"] = codehosttest.Answer{Body: `[{"id":4182,"web_url":"https://gitlab.example.com/group/sub/repo/-/pipelines/4182"}]`}
 	})
 	mrs, err := f.m.readRoutineEvents(t.Context(), f.repo, store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
 	noErr(t, err)
@@ -247,8 +248,8 @@ func TestRoutineGitLabEvents(t *testing.T) {
 // What GitLab refuses is an error, and not a project without events.
 func TestRoutineGitLabEventsNotRead(t *testing.T) {
 	t.Parallel()
-	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
-		r["projects/group%2Fsub%2Frepo"] = gitLabFixtureResponse{body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
+	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
+		r["projects/group%2Fsub%2Frepo"] = codehosttest.Answer{Body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
 	})
 	for _, s := range []store.RoutineSchedule{{Kind: store.ScheduleRequestOpened}, {Kind: store.SchedulePipelineFailed}, {Kind: store.ScheduleIssueLabel, Label: "bug"}} {
 		if events, err := f.m.readRoutineEvents(t.Context(), f.repo, s); err == nil {
@@ -362,13 +363,13 @@ func TestRoutineGitHubPipelinesSkipPullRequestRuns(t *testing.T) {
 func TestRoutineGitLabIssueLabelNeedsReporter(t *testing.T) {
 	t.Parallel()
 	const p = "projects/group%2Fsub%2Frepo"
-	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
-		r[p+"/issues?state=opened&order_by=created_at&sort=desc&labels=bug&per_page=50"] = gitLabFixtureResponse{body: `[{"iid":3,"title":"c"},{"iid":2,"title":"b"},{"iid":1,"title":"a"}]`}
+	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
+		r[p+"/issues?state=opened&order_by=created_at&sort=desc&labels=bug&per_page=50"] = codehosttest.Answer{Body: `[{"iid":3,"title":"c"},{"iid":2,"title":"b"},{"iid":1,"title":"a"}]`}
 		for iid, user := range map[int]int{1: 11, 2: 12, 3: 13} {
-			r[fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=1", p, iid)] = gitLabFixtureResponse{body: fmt.Sprintf(`[{"action":"add","label":{"name":"bug"},"user":{"id":%d}},{"action":"add","label":{"name":"other"},"user":{"id":99}}]`, user)}
+			r[fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=1", p, iid)] = codehosttest.Answer{Body: fmt.Sprintf(`[{"action":"add","label":{"name":"bug"},"user":{"id":%d}},{"action":"add","label":{"name":"other"},"user":{"id":99}}]`, user)}
 		}
-		r[p+"/members/all/11"] = gitLabFixtureResponse{body: `{"access_level":20}`}
-		r[p+"/members/all/12"] = gitLabFixtureResponse{body: `{"access_level":10}`}
+		r[p+"/members/all/11"] = codehosttest.Answer{Body: `{"access_level":20}`}
+		r[p+"/members/all/12"] = codehosttest.Answer{Body: `{"access_level":10}`}
 	})
 	events, err := f.m.readRoutineEvents(t.Context(), f.repo, store.RoutineSchedule{Kind: store.ScheduleIssueLabel, Label: "bug"})
 	noErr(t, err)

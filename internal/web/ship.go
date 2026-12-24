@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // Ship (docs/guide/git-and-gitlab.md "Ship") takes one Thread's work to a
@@ -464,9 +465,9 @@ func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err err
 	m.mu.Lock()
 	s := m.sessions[id]
 	failed := 0
-	var waits *gitLabWaits
+	var waits *codehost.WaitError
 	if s != nil && errors.As(err, &waits) {
-		s.ship.holdUntil = waits.until // not asked, so nothing failed
+		s.ship.holdUntil = waits.Until // not asked, so nothing failed
 		m.mu.Unlock()
 		return
 	}
@@ -477,13 +478,13 @@ func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err err
 			s.ship.errs, s.ship.holdUntil = 0, time.Time{}
 		} else {
 			hold := min(time.Minute<<min(s.ship.errs, 8), shipHoldMax)
-			var refused *gitLabAPIError
+			var refused *codehost.Error
 			if errors.As(err, &refused) && refused.RetryAfter > 0 {
 				hold = refused.RetryAfter
 			}
 			s.ship.errs++
-			if s.ship.errs >= shipReadTries && refused != nil && !passingError(err) {
-				hold = gitLabRefusedFor
+			if s.ship.errs >= shipReadTries && refused != nil && !codehost.Temporary(err) {
+				hold = time.Hour
 			}
 			s.ship.holdUntil = at.Add(hold)
 		}

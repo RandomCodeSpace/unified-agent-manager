@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // On GitLab the new thread page also has the open issues that are assigned to
@@ -58,7 +58,7 @@ func (i gitLabIssue) home(r issueRepo) (issueRepo, bool) {
 
 // row is i in a list, in repo.
 func (i gitLabIssue) row(repo issueRepo) OpenIssue {
-	row := OpenIssue{Number: i.IID, Title: eventTitle(i.Title), URL: repo.issueURL(i.IID), UpdatedAt: i.UpdatedAt, Project: repo.Path, Other: repo.own != ""}
+	row := OpenIssue{Number: i.IID, Title: eventTitle(i.Title), URL: repo.IssueURL(i.IID), UpdatedAt: i.UpdatedAt, Project: repo.Path, Other: repo.own != ""}
 	for _, label := range i.Labels {
 		row.addLabel(label)
 	}
@@ -71,14 +71,13 @@ func gitLabProjectPath(path string) bool {
 }
 
 // of is r for the issues of the project at path, whose ID is id, 0 when that is
-// not known. The Project's own project stays r: GitLab can have a new name for
-// it, and does not tell capitals from small letters.
+// not known. The Project's own project stays r.
 func (r issueRepo) of(path string, id int64) issueRepo {
-	if r.id != 0 && r.id == id || strings.EqualFold(path, r.Path) {
+	other, ok := r.Other(path, id)
+	if !ok {
 		return r
 	}
-	r.own, r.Path, r.Web, r.id, r.forkOf = r.Path, path, "", 0, 0
-	return r
+	return issueRepo{Repo: other, own: r.Path}
 }
 
 // ref names an issue in the Project: with its own project when that is another
@@ -108,7 +107,7 @@ func (r issueRepo) threadName(number int64, title string) string {
 func assignedIssues(ctx context.Context, repo issueRepo) ([]OpenIssue, error) {
 	var rows []gitLabIssue
 	endpoint := "issues?scope=assigned_to_me&state=opened&order_by=updated_at&sort=desc&per_page=" + strconv.Itoa(maxOpenIssues)
-	if err := gitLabGetKept(ctx, repo.glabGate, endpoint, openIssuesTTL, &rows); err != nil {
+	if err := repo.Get(ctx, endpoint, &rows, codehost.Ask{Keep: openIssuesTTL}); err != nil {
 		return nil, gitLabIssueError("", err)
 	}
 	issues := []OpenIssue{}
@@ -122,11 +121,11 @@ func assignedIssues(ctx context.Context, repo issueRepo) ([]OpenIssue, error) {
 
 // readGitLabIssue reads issue number of the project at path on the GitLab of own,
 // the Project's repository, and gives own for that project (of), as GitLab names
-// it. An answer that is younger than keep counts.
+// it. An answer that is younger than keep counts, and none when that is negative.
 func readGitLabIssue(ctx context.Context, own issueRepo, path string, number int64, keep time.Duration) (gitLabIssue, issueRepo, error) {
 	var issue gitLabIssue
 	repo := own.of(path, 0)
-	if err := gitLabGetKept(ctx, repo.glabGate, gitLabProject(repo.glabGate)+"/issues/"+strconv.FormatInt(number, 10), keep, &issue); err != nil {
+	if err := repo.Get(ctx, repo.Endpoint()+"/issues/"+strconv.FormatInt(number, 10), &issue, codehost.Ask{Keep: keep}); err != nil {
 		return issue, repo, gitLabIssueError(repo.ref(number), err)
 	}
 	if issue.IID != number {
@@ -141,9 +140,9 @@ func readGitLabIssue(ctx context.Context, own issueRepo, path string, number int
 // gitLabIssueError words a failed read of the issue ref, or of the list when
 // ref is "".
 func gitLabIssueError(ref string, err error) error {
-	var refused *gitLabAPIError
+	var refused *codehost.Error
 	switch {
-	case errors.Is(err, errGitLabNoCredentials):
+	case errors.Is(err, codehost.ErrNoCredentials):
 		return newError(http.StatusConflict, "There are %s.", err)
 	case ref != "" && errors.As(err, &refused) && refused.StatusCode == http.StatusForbidden:
 		return newError(http.StatusConflict, "The GitLab account has no right to read %s.", ref)
@@ -165,7 +164,7 @@ func (m *Manager) FindIssue(ctx context.Context, id, ref string) (FoundIssue, er
 	if err != nil {
 		return FoundIssue{}, err
 	}
-	if !ok || repo.github {
+	if !ok || repo.GitHub() {
 		return FoundIssue{}, errNoIssues
 	}
 	path, number, err := repo.named(ref)
@@ -179,19 +178,19 @@ func (m *Manager) FindIssue(ctx context.Context, id, ref string) (FoundIssue, er
 	if issue.State != "opened" {
 		return FoundIssue{}, newError(http.StatusConflict, "%s is closed.", repo.ref(number))
 	}
-	return FoundIssue{Issue: issue.row(repo), NotMine: issue.notMine(ctx, repo.glabGate)}, nil
+	return FoundIssue{Issue: issue.row(repo), NotMine: issue.notMine(ctx, repo.Repo)}, nil
 }
 
 // notMine reports whether i is not assigned to the account of gate; false when
 // GitLab does not say whose account it is.
-func (i gitLabIssue) notMine(ctx context.Context, gate glabGate) bool {
+func (i gitLabIssue) notMine(ctx context.Context, gate codehost.Repo) bool {
 	if len(i.Assignees) == 0 {
 		return true
 	}
 	var me struct {
 		ID int64 `json:"id"`
 	}
-	if err := gitLabGetKnown(ctx, gate, "user", &me); err != nil || me.ID <= 0 {
+	if err := gate.Get(ctx, "user", &me, codehost.Ask{Rarely: true}); err != nil || me.ID <= 0 {
 		return false
 	}
 	for _, a := range i.Assignees {
@@ -224,9 +223,9 @@ func (r issueRepo) named(ref string) (path string, number int64, err error) {
 	if m := issueRefText.FindStringSubmatch(ref); m != nil && !strings.Contains(m[1], "://") {
 		path, digits = cmp.Or(m[1], r.Path), m[2]
 	} else if u, err := url.Parse(ref); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
-		below, err := r.below(u)
-		if err != nil {
-			return "", 0, err
+		below, here, ok := r.Below(u)
+		if !ok {
+			return "", 0, newError(http.StatusBadRequest, "The link is to %s, but this Project is on %s.", displaytext.Sanitize(u.Host), here)
 		}
 		path, digits = issueOfPage(below, u.Query().Get("show"))
 	}
@@ -256,30 +255,4 @@ func issueOfPage(path, show string) (project, number string) {
 		return m[1], m[2]
 	}
 	return "", ""
-}
-
-// below is the path that u has below the address of r's GitLab, which can be on
-// a port and in a subfolder. A link to another place is refused.
-func (r issueRepo) below(u *url.URL) (string, error) {
-	place := func(u *url.URL) string {
-		port := u.Port()
-		if port == "443" || port == "80" {
-			port = ""
-		}
-		return strings.ToLower(u.Hostname()) + ":" + port
-	}
-	var here string
-	// What GitLab says of itself counts before the address of its API.
-	for _, site := range slices.Compact([]string{strings.TrimSuffix(r.Web, "/"+r.Path), r.base}) {
-		at, err := url.Parse(site)
-		if err != nil || at.Host == "" {
-			continue
-		}
-		here = cmp.Or(here, at.Host+at.Path)
-		folder := at.Path + "/"
-		if place(at) == place(u) && len(u.Path) > len(folder) && strings.EqualFold(u.Path[:len(folder)], folder) {
-			return u.Path[len(at.Path):], nil
-		}
-	}
-	return "", newError(http.StatusBadRequest, "The link is to %s, but this Project is on %s.", displaytext.Sanitize(u.Host), here)
 }

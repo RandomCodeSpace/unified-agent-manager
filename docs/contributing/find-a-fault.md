@@ -240,7 +240,7 @@ you hold a lower one.
 | `persistMu` | The order of the writes of `sessions.json` |
 | `mu` of the adapter's [conversation](../../internal/adapter/copilot/conversation.go#conversation) | The state of one Copilot session. It is held while an event goes to UAM |
 | `m.mu`, the `mu` of [Manager](../../internal/web/manager.go#Manager) | All that a page can see: Threads, queues, items, settings |
-| `madeMu`, and `mu` of [threadLog](../../internal/web/thread_log.go#threadLog), of the updates of the CLI (`cli.mu`) and of [tempGrants](../../internal/web/temp_grants.go#tempGrants) | A small list each. `m.mu` can be held as one of them is taken, never the other way |
+| `madeMu`, and `mu` of the [Client](../../internal/web/codehost/codehost.go#Client) that asks GitLab, of [threadLog](../../internal/web/thread_log.go#threadLog), of the updates of the CLI (`cli.mu`) and of [tempGrants](../../internal/web/temp_grants.go#tempGrants) | A small list each. `m.mu` can be held as one of them is taken, never the other way |
 
 A function with a name that ends in `Locked` needs a lock that its caller holds. The
 comment of the function names it. Without a word it is `m.mu`, and in the adapter the
@@ -294,7 +294,7 @@ cuts the turns that run. The text goes to the terminal, or with the boot service
 | Rules for commands | `git_guard`, `git_rules`, `own_api`, `path_resolve`, `spawn_path`, and the folder `shell`, which reads a command. Which files hold credentials: `credentials` in the folder `feature` |
 | Hints that the agent gets | `failure_hints`, `repeat_hints`, `check_digest`, `sibling_edits` |
 | Git: folders, branches, changes | `place_*`, `worktree*`, `shared_folder`, `branch_*`, `remote_notice`, `checkout`, `changes`, `task_changes`, `trails`, `revert`, `rewind`, `fork*`, `git_actions`, `git_approval`, `git_pending`, `git_remote_delete` |
-| GitLab, GitHub and Ship | `gitlab_*`, `glab*`, `gh`, `repo_events`, `open_issues`, `assigned_issues`, `ci_loop`, `review_*`, `ship*`, and the folder `ship` (the commands a Ship allows, how its branch stands to the request, the diff for its review, its messages) |
+| GitLab, GitHub and Ship | `gitlab_*`, `glab_status`, `repo_events`, `open_issues`, `assigned_issues`, `ci_loop`, `review_*`, `ship*`, the folder `codehost`, which asks the hosts (addresses, sign-in, limits, kept answers, pipelines), and the folder `ship` (the commands a Ship allows, how its branch stands to the request, the diff for its review, its messages) |
 | Threads that work together, or by themselves | `create_task`, `child_*`, `host_calls`, `messages`, `handoff`, `routine_core`, `next_runs`, `check_gate`, `uam_ops*`, `uam_routines`, `settle_suggestion`, `auto_settle`, `spec_kit` |
 | Small jobs of a cheap model | `utility`, `utility_jobs`, `titles`, `retitle`, `assist`, `decision` |
 | Budget, usage and statistics | `budget`, `usage*`, `token_*`, `harness_*`, `session_stats`, `uam_counts`, and the folder `stats` |

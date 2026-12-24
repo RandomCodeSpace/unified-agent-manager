@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
@@ -185,7 +186,7 @@ func TestCompletionSummaryKeepsItsLinesAndMarksACut(t *testing.T) {
 		t.Fatalf("summary=%q", got.Completion.Summary)
 	}
 	got = checkItem(agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, Summary: strings.Repeat("界", maxItemText/3+1)}}, time.Unix(1, 0))
-	if s := got.Completion.Summary; len(s) > maxItemText+len(truncatedMarker) || !strings.HasSuffix(s, truncatedMarker) || !utf8.ValidString(s) {
+	if s := got.Completion.Summary; len(s) > maxItemText+len(feature.Truncated) || !strings.HasSuffix(s, feature.Truncated) || !utf8.ValidString(s) {
 		t.Fatalf("cut summary: %d bytes, tail %q", len(s), s[len(s)-32:])
 	}
 }

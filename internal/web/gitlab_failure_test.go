@@ -8,19 +8,20 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 // gitLabFailureJobs serves failed jobs of the fixture pipeline: id, name and
 // GitLab failure reason each.
-func gitLabFailureJobsFixture(jobs ...[3]string) func(map[string]gitLabFixtureResponse) {
-	return func(responses map[string]gitLabFixtureResponse) {
+func gitLabFailureJobsFixture(jobs ...[3]string) func(map[string]codehosttest.Answer) {
+	return func(responses map[string]codehosttest.Answer) {
 		list := make([]any, 0, len(jobs))
 		for _, j := range jobs {
 			id, _ := strconv.Atoi(j[0])
 			list = append(list, map[string]any{"id": id, "name": j[1], "stage": "verify", "status": "failed", "failure_reason": j[2],
-				"web_url": "https://gitlab.example.com/group/sub/repo/-/jobs/" + j[0], "pipeline": gitLabFixturePipeline(gitLabFixtureSHA, "main")})
+				"web_url": "https://gitlab.example.com/group/sub/repo/-/jobs/" + j[0], "pipeline": codehosttest.Failed(codehosttest.SHA, "main")})
 		}
-		responses["projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"] = gitLabFixtureResponse{body: gitLabFixtureJSON(list)}
+		responses["projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"] = codehosttest.Answer{Body: codehosttest.JSON(list)}
 	}
 }
 
@@ -50,9 +51,9 @@ func gitLabTraceReads(f gitLabWorkflowFixture) int {
 func TestGitLabFailureTheRegexesMissIsDecidedOnce(t *testing.T) {
 	t.Parallel()
 	f := newGitLabWorkflowFixture(t, gitLabFailureJobsFixture([3]string{"1", "odd", "script_failure"}, [3]string{"5", "vague", "script_failure"}, [3]string{"3", "build", "runner_system_failure"}),
-		func(responses map[string]gitLabFixtureResponse) {
-			responses["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "EARLY-MARKER\n" + strings.Repeat("noise line\n", 2000) + "mypy: 3 problems in src/app.py\n"}
-			responses["projects/42/jobs/5/trace"] = gitLabFixtureResponse{body: "something odd happened\n"}
+		func(responses map[string]codehosttest.Answer) {
+			responses["projects/42/jobs/1/trace"] = codehosttest.Answer{Body: "EARLY-MARKER\n" + strings.Repeat("noise line\n", 2000) + "mypy: 3 problems in src/app.py\n"}
+			responses["projects/42/jobs/5/trace"] = codehosttest.Answer{Body: "something odd happened\n"}
 		})
 	f.record(t)
 	f.prov.SetDecisionHook(func(_ context.Context, req agentapi.DecisionRequest) (agentapi.DecisionAnswer, error) {
@@ -101,41 +102,12 @@ func TestGitLabFailureTheRegexesMissIsDecidedOnce(t *testing.T) {
 	}
 }
 
-func TestGitLabFailureOfTraceTails(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, tail, kind, detail string }{
-		{"go tests", "=== RUN   TestA\n--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/sub (0.00s)\n--- FAIL: TestB (0.01s)\nFAIL\nFAIL\texample.com/pkg\t0.2s\n", "tests", "2 tests"},
-		{"vitest", " Test Files  1 failed (1)\n      Tests  1 failed | 12 passed (13)\n", "tests", "1 test"},
-		{"pytest", "==== 1 failed, 4 passed in 0.31s ====\n", "tests", "1 test"},
-		{"go build", "# example.com/pkg\npkg/a.go:12:3: undefined: foo\nFAIL\texample.com/pkg [build failed]\n", "build", ""},
-		{"go timeout", "panic: test timed out after 10m0s\nrunning tests:\n\tTestSlow (10m0s)\nFAIL\texample.com/pkg\t600.1s\n", "timeout", ""},
-		{"runner timeout", "ERROR: Job failed: execution took longer than 1h0m0s seconds\n", "timeout", ""},
-		{"oom", "Killed\nERROR: Job failed: exit code 137\n", "infra", ""},
-		{"disk", "write /builds/x: no space left on device\n", "infra", ""},
-		{"image", "Error response from daemon: pull access denied for private/image\n", "infra", ""},
-		{"evicted", `ERROR: Job failed (system failure): pod "runner-7k2-build" was evicted`, "infra", ""},
-		{"auth", "remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://gitlab.example.com/x.git/'\n", "auth", ""},
-		{"lint", "$ golangci-lint run ./...\npkg/a.go:3:1: exported func Foo should have comment (revive)\n", "lint", ""},
-		{"typecheck", "src/a.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\n", "typecheck", ""},
-		{"unknown", "something odd happened\nERROR: Job failed: exit code 1\n", "", ""},
-		// Runners that stamp each line put a timestamp and a stream mark before it.
-		{"stamped go tests", "2026-12-15T05:13:32.905536Z 01O --- FAIL: TestGreet (0.00s)\n2026-12-15T05:13:32.905537Z 01O --- FAIL: TestFarewell (0.00s)\n2026-12-15T05:13:32.905538Z 01O FAIL\n2026-12-15T05:13:33.333453Z 00O ERROR: Job failed: exit code 1\n", "tests", "2 tests"},
-		{"stamped pytest", "2026-12-15T05:13:32.905536Z 01E+==== 1 failed, 4 passed in 0.31s ====\n", "tests", "1 test"},
-		{"a date is not a runner stamp", "2026-12-15 --- FAIL: TestA (0.00s)\n", "", ""},
-	} {
-		got := gitLabFailureOf(tc.tail)
-		if got.Kind != tc.kind || got.Detail != tc.detail {
-			t.Errorf("%s: %+v, want %q %q", tc.name, got, tc.kind, tc.detail)
-		}
-	}
-}
-
 func TestGitLabFailedJobIsLabelledOnceAndKeptInTheReceipt(t *testing.T) {
 	t.Parallel()
 	f := newGitLabWorkflowFixture(t, gitLabFailureJobsFixture([3]string{"1", "test", "script_failure"}, [3]string{"3", "build", "runner_system_failure"}),
-		func(responses map[string]gitLabFixtureResponse) {
+		func(responses map[string]codehosttest.Answer) {
 			// The secret stands in for a runner token a log can carry: it must never reach the label.
-			responses["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "token glrt-secret\n--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\texample.com/pkg\t0.1s\n"}
+			responses["projects/42/jobs/1/trace"] = codehosttest.Answer{Body: "token glrt-secret\n--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\texample.com/pkg\t0.1s\n"}
 		})
 	f.record(t)
 	check := func(got map[int64]string) {

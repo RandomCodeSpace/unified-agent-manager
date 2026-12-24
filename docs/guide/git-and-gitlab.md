@@ -23,6 +23,7 @@ covers:
   - internal/web/ship_step.go
   - internal/web/ship/
   - internal/web/gitlab_*.go
+  - internal/web/codehost/
   - internal/web/open_issues.go
   - internal/web/assigned_issues.go
   - web/e2e/workspace-worktrees.spec.ts

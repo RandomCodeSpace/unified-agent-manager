@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 // ownGitLab is a company's own GitLab: one server that answers git and the API
@@ -124,21 +125,20 @@ func newOwnGitLab(t *testing.T, g *ownGitLab, remote string, setup func(c *gitLa
 	t.Cleanup(srv.Close)
 	at := srv.Listener.Addr().String()
 	api := gitLabTestClient(srv)
-	api.baseURL = "" // the address is what is tested
 	// Every name is this server.
-	api.http.Transport = &http.Transport{
+	api.transport = &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "tcp", at)
 		},
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- the test's own server
 	}
 	api.getenv = func(name string) string {
-		return map[string]string{"GITLAB_TOKEN": gitLabFakeToken, "GITLAB_HOST": at}[name]
+		return map[string]string{"GITLAB_TOKEN": codehosttest.Token, "GITLAB_HOST": at}[name]
 	}
 	if setup != nil {
 		setup(api)
 	}
-	h.m.glab.useClient(api)
+	h.m.useGitLab(api)
 	gitIn(t, h.repo, "remote", "set-url", "origin", strings.Replace(remote, "HOST", at, 1))
 	return h
 }
@@ -148,7 +148,7 @@ func known(host string) func(c *gitLabClient) {
 	return func(c *gitLabClient) {
 		c.getenv = func(string) string { return "" }
 		c.hosts = func() []store.WebGitLabHost {
-			return []store.WebGitLabHost{{Host: "gitlab.com", Token: "glpat-public"}, {Host: host, Token: gitLabFakeToken}}
+			return []store.WebGitLabHost{{Host: "gitlab.com", Token: "glpat-public"}, {Host: host, Token: codehosttest.Token}}
 		}
 	}
 }
@@ -180,8 +180,11 @@ func TestOneNameForAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := map[string]string{}
-	for _, remote := range []string{g.ssh, "https://" + at + "/group/sub/project.git"} {
-		names["Ship of "+remote] = h.m.shipRepo(t.Context(), h.wt, remote, g.path)
+	for _, remote := range []string{"https://" + at + "/group/sub/project.git", g.ssh} {
+		gitIn(t, h.repo, "remote", "set-url", "origin", remote)
+		origin, err := h.m.host.Repo(t.Context(), h.wt)
+		noErr(t, err)
+		names["Ship of "+remote] = shipRepo(t.Context(), origin)
 	}
 	req, err := h.m.findRequest(t.Context(), h.wt, h.branch, "main", false)
 	if err != nil || req == nil {
@@ -195,10 +198,10 @@ func TestOneNameForAProject(t *testing.T) {
 	if !ok || err != nil {
 		t.Fatalf("issues = %+v, %v", issues, err)
 	}
-	names["issues"] = issues.arg()
+	names["issues"] = issues.Arg()
 	_, _, gate, _, err := h.m.gitLabSelection(t.Context(), h.id)
 	noErr(t, err)
-	names["pipelines"] = gate.repoArg()
+	names["pipelines"] = gate.Arg()
 	for of, name := range names {
 		if name != "https://"+at+"/group/sub/project" {
 			t.Errorf("%s: %s", of, name)
@@ -416,41 +419,5 @@ func TestPushRefused(t *testing.T) {
 		if got := pushRefused(out); got != want {
 			t.Errorf("%q = %q, want %q", out, got, want)
 		}
-	}
-}
-
-// Git's credential helpers know a server on a port of its own by that port.
-func TestCredentialHelperHearsThePort(t *testing.T) {
-	t.Parallel()
-	for remote, want := range map[string]string{
-		"https://git.example.com:8443/group/project.git":   "https\nhost=git.example.com:8443",
-		"https://git.example.com/group/project.git":        "https\nhost=git.example.com",
-		"ssh://git@git.example.com:2222/group/project.git": "https\nhost=git.example.com",
-		"http://localhost:8080/group/project.git":          "http\nhost=localhost:8080",
-	} {
-		c := newGitLabClient(nil)
-		c.getenv = func(string) string { return "" }
-		c.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
-		var asked string
-		c.run = func(_ context.Context, _, stdin string, _ []string, _ string, args ...string) (string, error) {
-			asked = stdin
-			return "username=me\npassword=glpat-x\n", nil
-		}
-		gate, ok := glabOriginFromRemote("", remote)
-		if tok, err := c.token(t.Context(), gate, nil); !ok || err != nil || tok.token != "glpat-x" || asked != "protocol="+want+"\n\n" {
-			t.Errorf("%s asked for %q: %+v, %v", remote, asked, tok, err)
-		}
-	}
-}
-
-// The subfolder that glab is told is the first name of the project's address,
-// whatever its capitals.
-func TestSubfolderIsFoundWithoutRegardToCase(t *testing.T) {
-	t.Parallel()
-	gate, _ := glabOriginFromRemote(t.TempDir(), "https://git.corp.example/GitLab/group/project.git")
-	gate.api = newGitLabClient(nil)
-	tools(map[string]string{"glab config get subfolder --host git.corp.example": "gitlab\n"})(gate.api)
-	if gate = gate.placed(t.Context()); gate.base != "https://git.corp.example/gitlab" || gate.Path != "group/project" {
-		t.Fatalf("placed = %+v", gate)
 	}
 }

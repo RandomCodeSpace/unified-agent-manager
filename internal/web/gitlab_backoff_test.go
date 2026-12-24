@@ -15,13 +15,15 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 type gitLabBackoffFixture struct {
 	ts        *testServer
 	m         *Manager
 	prov      *agenttest.Provider
-	creds     *fakeCredentials
+	creds     *codehosttest.Credentials
 	api       *gitLabClient
 	repo      string
 	projectID string
@@ -39,17 +41,17 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/sub/repo.git")
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
 
-	responses := make(map[string]gitLabFixtureResponse)
-	for endpoint, resp := range gitLabClientResponses("main") {
-		resp.body = strings.ReplaceAll(resp.body, gitLabFixtureSHA, sha)
-		responses[strings.ReplaceAll(endpoint, gitLabFixtureSHA, sha)] = resp
+	responses := make(map[string]codehosttest.Answer)
+	for endpoint, resp := range codehosttest.Answers("main") {
+		resp.Body = strings.ReplaceAll(resp.Body, codehosttest.SHA, sha)
+		responses[strings.ReplaceAll(endpoint, codehosttest.SHA, sha)] = resp
 	}
-	responses["user"] = gitLabFixtureResponse{body: `{"id":7,"username":"alex","name":"Alex Morgan"}`}
+	responses["user"] = codehosttest.Answer{Body: `{"id":7,"username":"alex","name":"Alex Morgan"}`}
 
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		ok := r.Header.Get("PRIVATE-TOKEN") == gitLabFakeToken || r.Header.Get("Authorization") == "Bearer "+gitLabFakeToken
+		ok := r.Header.Get("PRIVATE-TOKEN") == codehosttest.Token || r.Header.Get("Authorization") == "Bearer "+codehosttest.Token
 		if accept != nil {
 			ok = accept(r)
 		}
@@ -73,15 +75,15 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if resp.status != 0 {
-			w.WriteHeader(resp.status)
+		if resp.Status != 0 {
+			w.WriteHeader(resp.Status)
 		}
-		_, _ = io.WriteString(w, resp.body)
+		_, _ = io.WriteString(w, resp.Body)
 	}))
 	t.Cleanup(srv.Close)
 
 	f := &gitLabBackoffFixture{
-		creds:     &fakeCredentials{helper: "manager\n"},
+		creds:     &codehosttest.Credentials{Helper: "manager\n"},
 		requests:  &requests,
 		now:       time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC),
 		hostFills: make(map[string]int),
@@ -112,9 +114,9 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 				}
 			}
 		}
-		return f.creds.run(ctx, dir, stdin, env, name, args...)
+		return f.creds.Run(ctx, dir, stdin, env, name, args...)
 	}
-	m.glab.useClient(api)
+	m.useGitLab(api)
 	noErr(t, m.Start(context.Background()))
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 
@@ -172,10 +174,7 @@ func (f *gitLabBackoffFixture) fillsForHost(host string) int {
 }
 
 func (f *gitLabBackoffFixture) setTokens(tokens ...string) {
-	f.creds.mu.Lock()
-	f.creds.tokens = tokens
-	f.creds.n = 0
-	f.creds.mu.Unlock()
+	f.creds.Give(tokens...)
 }
 
 func (f *gitLabBackoffFixture) addRepoSession(t *testing.T, remote, name string) SessionSummary {
@@ -201,7 +200,7 @@ func TestGitLabMonitorNoAuthBackoffAndPerHostSharing(t *testing.T) {
 	beforeExample := f.fillsForHost("gitlab.example.com")
 	beforeOther := f.fillsForHost("gitlab.other.com")
 
-	// First monitor pass hits errGitLabNoCredentials once per host, skipping the
+	// First monitor pass hits codehost.ErrNoCredentials once per host, skipping the
 	// second repo on gitlab.example.com within the very same pass.
 	f.m.gitLabMonitorPass(t.Context())
 	if got := f.fillsForHost("gitlab.example.com") - beforeExample; got != 1 {
@@ -210,7 +209,7 @@ func TestGitLabMonitorNoAuthBackoffAndPerHostSharing(t *testing.T) {
 	if got := f.fillsForHost("gitlab.other.com") - beforeOther; got != 1 {
 		t.Fatalf("gitlab.other.com fills on pass 1 = %d, want 1", got)
 	}
-	if !f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+	if !f.m.host.LacksSignIn("gitlab.example.com") {
 		t.Fatal("expected unauthenticated backoff to be active for gitlab.example.com")
 	}
 
@@ -228,19 +227,19 @@ func TestGitLabMonitorNoAuthBackoffAndPerHostSharing(t *testing.T) {
 func TestGitLabMonitorNoAuthBackoffExpires(t *testing.T) {
 	t.Parallel()
 	f := newGitLabBackoffFixture(t, nil)
-	before, _ := f.creds.counts()
+	before, _ := f.creds.Counts()
 
 	f.m.gitLabMonitorPass(t.Context())
-	fills, _ := f.creds.counts()
+	fills, _ := f.creds.Counts()
 	if fills != before+1 {
 		t.Fatalf("pass 1 fills = %d, want %d", fills, before+1)
 	}
 
 	// Credentials appear before backoff expires; monitor stays backed off until expiry.
-	f.setTokens(gitLabFakeToken)
-	f.advance(gitLabNoAuthBackoff - time.Second)
+	f.setTokens(codehosttest.Token)
+	f.advance(10*time.Minute - time.Second)
 	f.m.gitLabMonitorPass(t.Context())
-	if fills, _ = f.creds.counts(); fills != before+1 {
+	if fills, _ = f.creds.Counts(); fills != before+1 {
 		t.Fatalf("pass before expiry invoked credential helper: fills=%d, want %d", fills, before+1)
 	}
 	if state, err := f.m.gitLabState(t.Context(), f.source.ID, false); err != nil || state.Pipeline != nil {
@@ -250,14 +249,14 @@ func TestGitLabMonitorNoAuthBackoffExpires(t *testing.T) {
 	// Once gitLabNoAuthBackoff has elapsed, monitor retries and loads the pipeline.
 	f.advance(time.Second)
 	f.m.gitLabMonitorPass(t.Context())
-	if fills, _ = f.creds.counts(); fills != before+2 {
+	if fills, _ = f.creds.Counts(); fills != before+2 {
 		t.Fatalf("pass after expiry did not retry credentials: fills=%d, want %d", fills, before+2)
 	}
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, false)
 	if err != nil || state.Pipeline == nil || state.Pipeline.ID != 91 || state.Error != "" {
 		t.Fatalf("pipeline after backoff expiry = %+v, %v", state, err)
 	}
-	if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+	if f.m.host.LacksSignIn("gitlab.example.com") {
 		t.Fatal("backoff stayed active after successful poll")
 	}
 }
@@ -267,20 +266,20 @@ func TestGitLabMonitorNoAuthBackoffClearedBySettings(t *testing.T) {
 	t.Run("saving-pat", func(t *testing.T) {
 		t.Parallel()
 		f := newGitLabBackoffFixture(t, nil)
-		before, _ := f.creds.counts()
+		before, _ := f.creds.Counts()
 
 		f.m.gitLabMonitorPass(t.Context())
 		f.m.gitLabMonitorPass(t.Context())
-		if fills, _ := f.creds.counts(); fills != before+1 {
+		if fills, _ := f.creds.Counts(); fills != before+1 {
 			t.Fatalf("expected backoff after pass 1: fills=%d, want %d", fills, before+1)
 		}
 
-		// PATCH /api/settings triggers m.glab.forget() and clears backoff immediately.
-		body := `{"gitlab_hosts":[{"host":"gitlab.example.com","auth_source":"pat","token":"` + gitLabFakeToken + `"}]}`
+		// PATCH /api/settings triggers m.host.Forget() and clears backoff immediately.
+		body := `{"gitlab_hosts":[{"host":"gitlab.example.com","auth_source":"pat","token":"` + codehosttest.Token + `"}]}`
 		if w := f.ts.do(http.MethodPatch, "/api/settings", body, withCookie(f.ts)); w.Code != http.StatusOK {
 			t.Fatalf("PATCH /api/settings = %d %s", w.Code, w.Body)
 		}
-		if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+		if f.m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatal("PATCH /api/settings did not clear unauthenticated backoff")
 		}
 
@@ -295,24 +294,24 @@ func TestGitLabMonitorNoAuthBackoffClearedBySettings(t *testing.T) {
 	t.Run("saving-unchanged-hosts", func(t *testing.T) {
 		t.Parallel()
 		f := newGitLabBackoffFixture(t, nil)
-		before, _ := f.creds.counts()
+		before, _ := f.creds.Counts()
 
 		f.m.gitLabMonitorPass(t.Context())
-		if !f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+		if !f.m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatal("expected backoff after pass 1")
 		}
 
 		// User signed in externally and clicked Save in GitLab settings (unchanged list).
-		f.setTokens(gitLabFakeToken)
+		f.setTokens(codehosttest.Token)
 		if w := f.ts.do(http.MethodPatch, "/api/settings", `{"gitlab_hosts":[]}`, withCookie(f.ts)); w.Code != http.StatusOK {
 			t.Fatalf("PATCH /api/settings = %d %s", w.Code, w.Body)
 		}
-		if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+		if f.m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatal("unchanged gitlab_hosts save did not clear backoff")
 		}
 
 		f.m.gitLabMonitorPass(t.Context())
-		if fills, _ := f.creds.counts(); fills != before+2 {
+		if fills, _ := f.creds.Counts(); fills != before+2 {
 			t.Fatalf("fills after settings clear = %d, want %d", fills, before+2)
 		}
 		state, err := f.m.gitLabState(t.Context(), f.source.ID, false)
@@ -325,10 +324,10 @@ func TestGitLabMonitorNoAuthBackoffClearedBySettings(t *testing.T) {
 func TestGitLabMonitorNoAuthBackoffClearedByManualRefresh(t *testing.T) {
 	t.Parallel()
 	f := newGitLabBackoffFixture(t, nil)
-	before, _ := f.creds.counts()
+	before, _ := f.creds.Counts()
 
 	f.m.gitLabMonitorPass(t.Context())
-	if !f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+	if !f.m.host.LacksSignIn("gitlab.example.com") {
 		t.Fatal("expected backoff after pass 1")
 	}
 
@@ -342,10 +341,10 @@ func TestGitLabMonitorNoAuthBackoffClearedByManualRefresh(t *testing.T) {
 	if !strings.Contains(first.Error, "no GitLab credentials") {
 		t.Fatalf("manual refresh error = %q", first.Error)
 	}
-	if fills, _ := f.creds.counts(); fills != before+2 {
+	if fills, _ := f.creds.Counts(); fills != before+2 {
 		t.Fatalf("manual refresh skipped credential helper: fills=%d, want %d", fills, before+2)
 	}
-	if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+	if f.m.host.LacksSignIn("gitlab.example.com") {
 		t.Fatal("manual refresh should not leave background backoff active")
 	}
 
@@ -353,11 +352,11 @@ func TestGitLabMonitorNoAuthBackoffClearedByManualRefresh(t *testing.T) {
 	// verify explicit refresh bypasses and clears backoff immediately.
 	f.m.gitLabMonitorPass(t.Context())
 	f.m.gitLabMonitorPass(t.Context())
-	if fills, _ := f.creds.counts(); fills != before+3 {
+	if fills, _ := f.creds.Counts(); fills != before+3 {
 		t.Fatalf("re-armed backoff fills = %d, want %d", fills, before+3)
 	}
 
-	f.setTokens(gitLabFakeToken)
+	f.setTokens(codehosttest.Token)
 	w = f.ts.do(http.MethodPost, "/api/sessions/"+f.source.ID+"/gitlab/refresh", "", withCookie(f.ts))
 	if w.Code != http.StatusOK {
 		t.Fatalf("manual refresh with credentials = %d %s", w.Code, w.Body)
@@ -375,7 +374,7 @@ func TestGitLabMonitorNoAuthBackoffClearedByManualRefresh(t *testing.T) {
 	if loaded.Origin == nil || refreshed.Origin == nil || *refreshed.Origin != *loaded.Origin {
 		t.Fatalf("GitLab origin after refresh = %+v, after page load = %+v", refreshed.Origin, loaded.Origin)
 	}
-	if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+	if f.m.host.LacksSignIn("gitlab.example.com") {
 		t.Fatal("manual refresh did not clear unauthenticated backoff")
 	}
 }
@@ -383,26 +382,26 @@ func TestGitLabMonitorNoAuthBackoffClearedByManualRefresh(t *testing.T) {
 func TestGitLabMonitorNoAuthBackoffClearedByCheckAccess(t *testing.T) {
 	t.Parallel()
 	f := newGitLabBackoffFixture(t, nil)
-	before, _ := f.creds.counts()
+	before, _ := f.creds.Counts()
 
 	f.m.gitLabMonitorPass(t.Context())
 	f.m.gitLabMonitorPass(t.Context())
-	if fills, _ := f.creds.counts(); fills != before+1 {
+	if fills, _ := f.creds.Counts(); fills != before+1 {
 		t.Fatalf("expected backoff after pass 1: fills=%d, want %d", fills, before+1)
 	}
 
 	// Credentials appear externally; GET /api/glab must never skip and must clear backoff.
-	f.setTokens(gitLabFakeToken)
+	f.setTokens(codehosttest.Token)
 	w := f.ts.do(http.MethodGet, "/api/glab?project_id="+f.projectID, "", withCookie(f.ts))
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /api/glab = %d %s", w.Code, w.Body)
 	}
 	var status glabStatus
 	noErr(t, json.Unmarshal(w.Body.Bytes(), &status))
-	if !status.Authenticated || status.AuthSource != gitLabAuthGCM || status.Username != "alex" {
+	if !status.Authenticated || status.AuthSource != "gcm" || status.Username != "alex" {
 		t.Fatalf("check access status = %+v", status)
 	}
-	if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+	if f.m.host.LacksSignIn("gitlab.example.com") {
 		t.Fatal("GET /api/glab did not clear unauthenticated backoff")
 	}
 
@@ -428,7 +427,7 @@ func TestGitLabMonitorAuthErrorDoesNotBackoffAndPreservesGCMRefresh(t *testing.T
 		if reqsAfterPass1 <= reqsBefore {
 			t.Fatalf("pass 1 did not reach GitLab API: %d -> %d", reqsBefore, reqsAfterPass1)
 		}
-		if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+		if f.m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatal("401 Unauthorized must not trigger unauthenticated monitor backoff")
 		}
 		state, err := f.m.gitLabState(t.Context(), f.source.ID, false)
@@ -437,12 +436,12 @@ func TestGitLabMonitorAuthErrorDoesNotBackoffAndPreservesGCMRefresh(t *testing.T
 		}
 
 		// A later pass is NOT suppressed by unauthenticated backoff.
-		f.advance(gitLabSpread(time.Hour) + time.Hour/10)
+		f.advance(codehost.Spread(time.Hour) + time.Hour/10)
 		f.m.gitLabMonitorPass(t.Context())
 		if f.requests.Load() <= reqsAfterPass1 {
 			t.Fatalf("pass 2 was unexpectedly backed off after 401: requests=%d", f.requests.Load())
 		}
-		if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+		if f.m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatal("401 Unauthorized on pass 2 must not trigger unauthenticated monitor backoff")
 		}
 	})
@@ -454,19 +453,21 @@ func TestGitLabMonitorAuthErrorDoesNotBackoffAndPreservesGCMRefresh(t *testing.T
 			return r.Header.Get("Authorization") == "Bearer "+freshOAuth
 		})
 		f.setTokens("stale-oauth", freshOAuth)
-		fillsBefore, rejectsBefore := f.creds.counts()
+		fillsBefore, rejectsBefore := f.creds.Counts()
 
 		// Prime the cached stale GCM token, then run a background monitor pass.
-		if _, err := f.api.token(t.Context(), glabGate{Host: "gitlab.example.com", Dir: f.repo}, nil); err != nil {
-			t.Fatal(err)
+		gate, err := f.api.Repo(t.Context(), f.repo)
+		noErr(t, err)
+		if source := gate.Source(t.Context()); source != "gcm" {
+			t.Fatalf("source = %s", source)
 		}
 		f.m.gitLabMonitorPass(t.Context())
 
-		fills, rejects := f.creds.counts()
-		if fills-fillsBefore != 2 || rejects-rejectsBefore != 1 {
-			t.Fatalf("GCM refresh delta fills=%d rejects=%d, want 2 and 1", fills-fillsBefore, rejects-rejectsBefore)
+		fills, rejects := f.creds.Counts()
+		if fills-fillsBefore != 2 || len(rejects)-len(rejectsBefore) != 1 {
+			t.Fatalf("GCM refresh delta fills=%d rejects=%d, want 2 and 1", fills-fillsBefore, len(rejects)-len(rejectsBefore))
 		}
-		if f.m.glab.noAuthActive("gitlab.example.com", f.currentTime()) {
+		if f.m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatal("GCM 401 refresh must not arm unauthenticated backoff")
 		}
 		state, err := f.m.gitLabState(t.Context(), f.source.ID, false)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // The monitor follows a Thread's branch: its latest UAM commit there, from
@@ -60,18 +61,18 @@ type GitLabCommit struct {
 }
 
 type GitLabPipelineState struct {
-	Supported           bool                 `json:"supported"`
-	Message             string               `json:"message,omitempty"`
-	AutoInvestigate     bool                 `json:"auto_investigate"`
-	Commit              *GitLabCommit        `json:"commit,omitempty"`
-	Pipeline            *GitLabPipeline      `json:"pipeline,omitempty"`
-	MergeRequests       []GitLabMergeRequest `json:"merge_requests,omitempty"`
-	Jobs                []GitLabJob          `json:"jobs,omitempty"`
-	InvestigationTaskID string               `json:"investigation_task_id,omitempty"`
-	CanInvestigate      bool                 `json:"can_investigate"`
-	Reason              string               `json:"reason,omitempty"`
-	CheckedAt           *time.Time           `json:"checked_at,omitempty"`
-	Error               string               `json:"error,omitempty"`
+	Supported           bool                    `json:"supported"`
+	Message             string                  `json:"message,omitempty"`
+	AutoInvestigate     bool                    `json:"auto_investigate"`
+	Commit              *GitLabCommit           `json:"commit,omitempty"`
+	Pipeline            *codehost.Pipeline      `json:"pipeline,omitempty"`
+	MergeRequests       []codehost.MergeRequest `json:"merge_requests,omitempty"`
+	Jobs                []codehost.Job          `json:"jobs,omitempty"`
+	InvestigationTaskID string                  `json:"investigation_task_id,omitempty"`
+	CanInvestigate      bool                    `json:"can_investigate"`
+	Reason              string                  `json:"reason,omitempty"`
+	CheckedAt           *time.Time              `json:"checked_at,omitempty"`
+	Error               string                  `json:"error,omitempty"`
 	// WaitsUntil is when UAM asks this GitLab by itself again.
 	WaitsUntil *time.Time `json:"waits_until,omitempty"`
 	// Origin is the Thread's GitLab project; its items in the conversation
@@ -121,15 +122,13 @@ func (m *Manager) recordGitLabCommit(ctx context.Context, taskID, sha, branch st
 	if err != nil {
 		return err
 	}
-	gate, ok := glabOrigin(ctx, t.workdir)
+	if len(expectedOrigin) > 0 && expectedOrigin[0] != gitLabOriginFingerprint(ctx, t.workdir) {
+		return nil
+	}
+	gate, ok := m.gitLabRepo(ctx, t.workdir)
 	if !ok {
 		return nil
 	}
-	if len(expectedOrigin) > 0 && expectedOrigin[0] != gitLabOriginFingerprint(gate) {
-		return nil
-	}
-	gate.api = m.glab.client()
-	gate = gate.placed(ctx)
 	key := gitLabCommitKey(gate.Host, gate.Path, sha)
 	// Replaying old reflog receipts must preserve both ordering and ownership.
 	cfg, err := m.store.Load()
@@ -166,19 +165,19 @@ func (m *Manager) recordGitLabCommit(ctx context.Context, taskID, sha, branch st
 
 // gitLabSelection rechecks local scope on every request, including cached reads.
 // Changing branch or origin immediately makes the old selection inaccessible.
-func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store.WebGitLabCommit, glabGate, GitLabPipelineState, error) {
+func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store.WebGitLabCommit, codehost.Repo, GitLabPipelineState, error) {
 	out := GitLabPipelineState{AutoInvestigate: m.Settings().GitLabAutoInvestigate}
 	t, err := m.gitTarget(id)
 	if err != nil {
-		return "", store.WebGitLabCommit{}, glabGate{}, out, err
+		return "", store.WebGitLabCommit{}, codehost.Repo{}, out, err
 	}
-	gate, ok := m.glab.origin(ctx, t.workdir)
+	gate, ok := m.gitLabRepo(ctx, t.workdir)
 	if !ok {
 		out.Message = "This thread has no GitLab origin."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
-	out.Supported, out.remote = true, gate.remote
-	branch, err := glabGit(ctx, t.workdir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	out.Supported, out.remote = true, gate.Remote
+	branch, err := gitText(ctx, t.workdir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch = strings.TrimSpace(branch)
 	if err != nil || branch == "" {
 		// GitLabStrip.tsx PIPELINE_NOTES matches this text exactly.
@@ -228,14 +227,14 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 			selected = store.WebGitLabCommit{TaskID: id, ProjectID: t.projectID, Host: gate.Host, Path: gate.Path, SHA: sha, Branch: branch, CreatedAt: at}
 			out.head = true
 			out.Commit = &GitLabCommit{SHA: sha, Branch: branch, TaskID: id, TaskName: name, CreatedAt: at, Source: "head"}
-			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, m.glab.known(gate), out, nil
+			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, gate.Known(), out, nil
 		}
 	}
 	if key == "" {
 		out.Message = "Pipelines appear after this branch has a commit."
 		return key, selected, gate, out, nil
 	}
-	if _, err := glabGit(ctx, t.workdir, "merge-base", "--is-ancestor", selected.SHA, "HEAD"); err != nil {
+	if _, err := gitText(ctx, t.workdir, "merge-base", "--is-ancestor", selected.SHA, "HEAD"); err != nil {
 		// GitLabStrip.tsx PIPELINE_NOTES matches this text exactly.
 		out.Message = "The tracked commit is no longer on the current branch."
 		return "", store.WebGitLabCommit{}, gate, out, nil
@@ -255,27 +254,19 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
 	out.Commit = &GitLabCommit{SHA: selected.SHA, Branch: branch, TaskID: selected.TaskID, TaskName: name, CreatedAt: selected.CreatedAt}
-	return key, selected, m.glab.known(gate), out, nil
+	return key, selected, gate.Known(), out, nil
 }
 
-// gitLabAt is gate as GitLab itself names the project (withWeb), which every read
-// and command goes by. A host without a sign-in is left alone while the back-off
-// of the background lasts.
-func (m *Manager) gitLabAt(ctx context.Context, gate glabGate) (glabGate, error) {
-	host, now := gate.glabHost(), m.now()
-	if m.glab.noAuthActive(host, now) {
-		return gate, noGitLabCredentials{host}
-	}
-	gate, err := m.glab.withWeb(ctx, gate)
-	if isByItself(ctx) && errors.Is(err, errGitLabNoCredentials) {
-		m.glab.rememberNoAuth(host, now)
-	}
-	return gate, err
+// gitLabRepo is the repository on a GitLab that the origin of dir names; ok is false
+// when it names none.
+func (m *Manager) gitLabRepo(ctx context.Context, dir string) (codehost.Repo, bool) {
+	repo, err := m.host.Repo(ctx, dir)
+	return repo, err == nil && !repo.GitHub()
 }
 
 // gitLabHead is the checked-out commit and its commit time.
 func gitLabHead(ctx context.Context, dir string) (string, time.Time, bool) {
-	out, err := glabGit(ctx, dir, "log", "-1", "--format=%H%x00%cI", "HEAD")
+	out, err := gitText(ctx, dir, "log", "-1", "--format=%H%x00%cI", "HEAD")
 	sha, at, _ := strings.Cut(strings.TrimSpace(out), "\x00")
 	when, timeErr := time.Parse(time.RFC3339, at)
 	if err != nil || !validGitLabSHA(sha) || timeErr != nil {
@@ -333,20 +324,20 @@ func (m *Manager) cachedGitLabState(key string, selected GitLabPipelineState) (G
 	return cached, found
 }
 
-func readGitLabSelection(ctx context.Context, gate glabGate, rec store.WebGitLabCommit, state GitLabPipelineState) (gitLabSnapshot, error) {
+func readGitLabSelection(ctx context.Context, gate codehost.Repo, rec store.WebGitLabCommit, state GitLabPipelineState) (codehost.Snapshot, error) {
 	if state.pipelineID > 0 {
-		return readGitLabPipelineAt(ctx, gate, rec.SHA, rec.Branch, state.projectID, state.pipelineID)
+		return gate.PipelineAt(ctx, rec.SHA, rec.Branch, state.projectID, state.pipelineID)
 	}
-	return readGitLabPipeline(ctx, gate, rec.SHA, rec.Branch)
+	return gate.Pipeline(ctx, rec.SHA, rec.Branch)
 }
 
 // gitLabState is the pipeline of the Thread id, as last read, or with refresh
 // read now: for the owner, or for uam itself (byItself). Without refresh it asks
 // no server.
 func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out GitLabPipelineState, err error) {
-	own := isByItself(ctx)
+	own := codehost.IsByItself(ctx)
 	if refresh && !own {
-		m.glab.clearNoAuth("")
+		m.host.RetrySignIn("")
 	}
 	key, rec, gate, out, err := m.gitLabSelection(ctx, id)
 	if err != nil || key == "" {
@@ -354,19 +345,19 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 	}
 	defer func() {
 		out.WaitsUntil = nil
-		if until := gate.client().waits(gate); !until.IsZero() {
+		if until := gate.Waits(); !until.IsZero() {
 			out.WaitsUntil = &until
 		}
 	}()
 	latest := true
 	if refresh {
 		out.began = m.now()
-		var snapshot gitLabSnapshot
+		var snapshot codehost.Snapshot
 		var readErr error
-		if gate, readErr = m.gitLabAt(ctx, gate); readErr == nil {
+		if gate, readErr = gate.FindSignedIn(ctx); readErr == nil {
 			snapshot, readErr = readGitLabSelection(ctx, gate, rec, out)
 		}
-		if gitLabHeld(readErr) {
+		if codehost.Held(readErr) {
 			// It was not asked: what the last read found stays.
 			m.planGitLab(ctx, id, key, gate, out, true, readErr)
 			if cached, found := m.cachedGitLabState(key, out); found {
@@ -379,12 +370,12 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 		out.CheckedAt = &checkedAt
 		if readErr != nil {
 			out.Error = readErr.Error()
-			gate.client().forgetProject(gate)
+			gate.Forget()
 		} else {
-			m.glab.clearNoAuth(gate.glabHost())
+			m.host.RetrySignIn(gate.SignIn())
 			// Refresh replaces the header's entire state. Use the project already
 			// validated by this read, without a second trip to GitLab.
-			out.Origin = &snapshot.Origin
+			out.Origin = &GitLabOrigin{Host: gate.Host, Path: gate.Path, WebURL: snapshot.WebURL}
 			out.projectID, out.Pipeline, out.Jobs, out.MergeRequests = snapshot.ProjectID, snapshot.Pipeline, snapshot.Jobs, snapshot.MergeRequests
 			m.classifyGitLabJobs(ctx, gate, snapshot.ProjectID, key, out.Jobs)
 		}
@@ -404,7 +395,7 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 	// Only UAM's own commits are investigated by themselves.
 	out.AutoInvestigate = m.Settings().GitLabAutoInvestigate && !out.head
 	m.gitLabEligibility(rec, &out)
-	if out.AutoInvestigate && gitLabInfraOnly(out.Jobs) {
+	if out.AutoInvestigate && codehost.InfraOnly(out.Jobs) {
 		// Nothing starts by itself for a runner-only failure, so the view offers the manual Investigate.
 		out.AutoInvestigate = false
 		if refresh && out.CanInvestigate {
@@ -480,7 +471,7 @@ func (m *Manager) noteGitLabState(id string, out GitLabPipelineState) {
 
 // noteMergeRequest keeps the state of the merge request the Thread's header
 // names, an open one first, then the newest, for the Thread list.
-func (m *Manager) noteMergeRequest(id string, mrs []GitLabMergeRequest) {
+func (m *Manager) noteMergeRequest(id string, mrs []codehost.MergeRequest) {
 	var shown MergeRequestState
 	for _, mr := range mrs {
 		open, was := mr.State == "opened", shown.State == "opened"
@@ -495,26 +486,6 @@ func (m *Manager) noteMergeRequest(id string, mrs []GitLabMergeRequest) {
 		s.folder.mergeRequest = shown
 		m.changedLocked(s, before)
 	}
-}
-
-// gitLabInfraReasons are GitLab failure reasons that blame the runner or
-// GitLab itself, not the commit.
-var gitLabInfraReasons = []string{"runner_system_failure", "stuck_or_timeout_failure", "api_failure", "scheduler_failure", "data_integrity_failure"}
-
-// gitLabInfraOnly reports whether every failed job that fails the pipeline
-// failed on infrastructure, so there is nothing in the commit to investigate.
-func gitLabInfraOnly(jobs []GitLabJob) bool {
-	infra := false
-	for _, job := range jobs {
-		if job.Status != "failed" || job.AllowFailure {
-			continue
-		}
-		if !slices.Contains(gitLabInfraReasons, job.FailureReason) {
-			return false
-		}
-		infra = true
-	}
-	return infra
 }
 
 func gitLabEventKey(projectID, pipelineID int64) string {
@@ -572,8 +543,8 @@ func (m *Manager) investigateGitLab(ctx context.Context, id, sha string, pipelin
 	if key == "" || sha != rec.SHA || pipelineID <= 0 || (out.pipelineID > 0 && pipelineID != out.pipelineID) {
 		return "", newError(http.StatusConflict, "the selected commit changed; refresh the pipeline")
 	}
-	var snapshot gitLabSnapshot
-	if gate, err = m.glab.withWeb(ctx, gate); err == nil {
+	var snapshot codehost.Snapshot
+	if gate, err = gate.Find(ctx); err == nil {
 		snapshot, err = readGitLabSelection(ctx, gate, rec, out)
 	}
 	if err != nil {
@@ -597,7 +568,7 @@ func (m *Manager) investigateGitLab(ctx context.Context, id, sha string, pipelin
 // Called with gitlab.work held. Reserve the ID before opening a provider; bind
 // it to the session in the same store transaction as registration. Reopening
 // never resends an uncertain first prompt, including after a process crash.
-func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec store.WebGitLabCommit, gate glabGate, state GitLabPipelineState) (string, error) {
+func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec store.WebGitLabCommit, gate codehost.Repo, state GitLabPipelineState) (string, error) {
 	done, err := m.beginChange()
 	if err != nil {
 		return "", err
@@ -653,10 +624,10 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 	// The host fetches the bounded evidence mechanically. The Utility model's
 	// first turn organizes it; it does not need broad GitLab API access.
 	metadata, err := json.Marshal(struct {
-		Commit        *GitLabCommit        `json:"commit"`
-		Pipeline      *GitLabPipeline      `json:"pipeline"`
-		Jobs          []GitLabJob          `json:"jobs"`
-		MergeRequests []GitLabMergeRequest `json:"merge_requests"`
+		Commit        *GitLabCommit           `json:"commit"`
+		Pipeline      *codehost.Pipeline      `json:"pipeline"`
+		Jobs          []codehost.Job          `json:"jobs"`
+		MergeRequests []codehost.MergeRequest `json:"merge_requests"`
 	}{state.Commit, state.Pipeline, state.Jobs, state.MergeRequests})
 	if err != nil {
 		return "", err
@@ -665,7 +636,7 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 	evidence.WriteString(clampText(string(metadata), 32<<10))
 	// Required failed jobs' logs go first; an allowed-to-fail job's log only
 	// fills a place left under the cap.
-	var failed []GitLabJob
+	var failed []codehost.Job
 	for _, allowed := range []bool{false, true} {
 		for _, job := range state.Jobs {
 			if job.Status == "failed" && job.AllowFailure == allowed {
@@ -680,7 +651,7 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 			break
 		}
 		logs++
-		trace, err := readGitLabJobTrace(ctx, gate, state.projectID, job.ID)
+		trace, err := gate.JobLog(ctx, state.projectID, job.ID)
 		if err != nil {
 			fmt.Fprintf(&evidence, "\nJob %d log unavailable: %s\n", job.ID, err)
 			continue
@@ -842,7 +813,7 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 			return
 		}
 		if gate, ok := s.m.gitLabOrigin(r.Context(), r.PathValue("id")); ok {
-			out.Origin = &GitLabOrigin{Host: gate.Host, Path: gate.Path, WebURL: gate.webURL()}
+			out.Origin = &GitLabOrigin{Host: gate.Host, Path: gate.Path, WebURL: gate.URL()}
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
@@ -870,16 +841,16 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 
 // gitLabOrigin names the Thread's GitLab project, so the conversation can
 // link its items.
-func (m *Manager) gitLabOrigin(ctx context.Context, id string) (glabGate, bool) {
+func (m *Manager) gitLabOrigin(ctx context.Context, id string) (codehost.Repo, bool) {
 	t, err := m.gitTarget(id)
 	if err != nil {
-		return glabGate{}, false
+		return codehost.Repo{}, false
 	}
-	gate, ok := m.glab.origin(ctx, t.workdir)
+	gate, ok := m.gitLabRepo(ctx, t.workdir)
 	if !ok {
 		return gate, false
 	}
-	return m.glab.known(gate), true
+	return gate.Known(), true
 }
 
 func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
@@ -900,8 +871,8 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "the selected commit changed")
 		return
 	}
-	var snapshot gitLabSnapshot
-	if gate, err = s.m.glab.withWeb(r.Context(), gate); err == nil {
+	var snapshot codehost.Snapshot
+	if gate, err = gate.Find(r.Context()); err == nil {
 		snapshot, err = readGitLabSelection(r.Context(), gate, rec, state)
 	}
 	if err != nil {
@@ -916,7 +887,7 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 		if job.ID != jobID {
 			continue
 		}
-		trace, err := readGitLabJobTrace(r.Context(), gate, snapshot.ProjectID, jobID)
+		trace, err := gate.JobLog(r.Context(), snapshot.ProjectID, jobID)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err.Error())
 			return
@@ -941,8 +912,8 @@ func (m *Manager) gitLabRegistrationScope(ctx context.Context, cfg *store.Config
 		_, valid = cfg.Sessions[store.Key(source.provider, rec.TaskID)]
 	}
 	m.mu.Unlock()
-	gate, ok := m.glab.origin(ctx, dir)
-	branch, err := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	gate, ok := m.gitLabRepo(ctx, dir)
+	branch, err := gitText(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if !valid || !ok || err != nil || gate.Host != rec.Host || gate.Path != rec.Path || strings.TrimSpace(branch) != rec.Branch {
 		return newError(http.StatusConflict, "the GitLab investigation scope changed while opening the thread; refresh first")
 	}
@@ -951,7 +922,7 @@ func (m *Manager) gitLabRegistrationScope(ctx context.Context, cfg *store.Config
 			return newError(http.StatusConflict, "a newer UAM commit was recorded while opening the thread; refresh first")
 		}
 	}
-	if _, err := glabGit(ctx, dir, "merge-base", "--is-ancestor", rec.SHA, "HEAD"); err != nil {
+	if _, err := gitText(ctx, dir, "merge-base", "--is-ancestor", rec.SHA, "HEAD"); err != nil {
 		return newError(http.StatusConflict, "the commit is no longer on the current branch")
 	}
 	return nil

@@ -110,7 +110,7 @@ func (m *Manager) shipWithoutRequest(ctx context.Context, id string, ship *store
 	number := ship.Number
 	if number == "" {
 		// Opened and merged before uam read it once.
-		head, err := glabGit(ctx, at.dir, "rev-parse", "HEAD")
+		head, err := gitText(ctx, at.dir, "rev-parse", "HEAD")
 		if err != nil {
 			return err
 		}
@@ -170,9 +170,9 @@ func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.
 	}
 	var err error
 	if at.github {
-		_, err = m.runGH(ctx, at.dir, "api", "--method", "PUT", "repos/"+at.repo+"/pulls/"+req.number+"/update-branch", "-f", "expected_head_sha="+ship.Head)
+		_, err = m.host.GH(ctx, at.dir, "api", "--method", "PUT", "repos/"+at.repo+"/pulls/"+req.number+"/update-branch", "-f", "expected_head_sha="+ship.Head)
 	} else {
-		_, err = m.runGlab(ctx, at.dir, req.glabEnv, "mr", "rebase", req.number, "--repo", req.repo)
+		_, err = req.on.CLI(ctx, "mr", "rebase", req.number, "--repo", req.repo)
 	}
 	m.logThread(id, "ship: branch updated from its base", "merge_request", req.ref, "error", err)
 	if err == nil {
@@ -305,14 +305,14 @@ func (m *Manager) shipFix(ctx context.Context, id string, ship *store.WebShip, a
 // may be a merge request pipeline the monitor does not follow, and names its
 // failed jobs in v. It reports whether nothing more is to be done now.
 func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *store.WebShip, at shipPlace, v *shipState) (bool, error) {
-	gate, err := m.gitLabGate(ctx, at.dir)
+	gate, err := m.gitLabFound(ctx, at.dir)
 	if err != nil {
 		return false, err
 	}
 	m.gitlab.work.Lock()
 	defer m.gitlab.work.Unlock()
 	p := v.pipeline
-	snapshot, err := readGitLabPipelineAt(ctx, gate, p.SHA, p.Ref, p.ProjectID, p.ID)
+	snapshot, err := gate.PipelineAt(ctx, p.SHA, p.Ref, p.ProjectID, p.ID)
 	if err != nil {
 		return false, err
 	}

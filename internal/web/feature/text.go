@@ -5,7 +5,23 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
+
+// Truncated marks where Clamp cut a text.
+const Truncated = "\n[truncated by uam]"
+
+// Clamp cuts s to at most limit bytes on a rune boundary and marks the cut.
+func Clamp(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + Truncated
+}
 
 // Plural is one for a count of 1, and many for each other count.
 func Plural(n int, one, many string) string {

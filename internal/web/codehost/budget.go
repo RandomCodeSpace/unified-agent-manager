@@ -1,4 +1,4 @@
-package web
+package codehost
 
 import (
 	"context"
@@ -14,35 +14,38 @@ import (
 )
 
 // What uam asks a GitLab by itself has one limit for each GitLab, whatever asks:
-// at most gitLabHourly requests in an hour and one at a time. More of them wait,
+// at most hourly requests in an hour and one at a time. More of them wait,
 // as do all while GitLab says so (Retry-After, RateLimit-Reset) or does not work
-// (gitLabRest). The owner's own clicks only wait for a Retry-After.
+// (maxRest). The owner's own clicks only wait for a Retry-After.
 const (
-	gitLabHourly = 120
-	// gitLabRest is the longest wait after errors in a row: 1, 2, 4 and so on
+	hourly = 120
+	// maxRest is the longest wait after errors in a row: 1, 2, 4 and so on
 	// minutes.
-	gitLabRest = 30 * time.Minute
+	maxRest = 30 * time.Minute
+	// clockRoom is what GitLab may need to write a change down.
+	clockRoom = time.Minute
 )
 
-type gitLabByItself struct{}
+type ownWork struct{}
 
-// byItself marks what ctx is for as uam's own work, which nobody clicked for.
-func byItself(ctx context.Context) context.Context {
-	return context.WithValue(ctx, gitLabByItself{}, true)
+// ByItself marks what ctx is for as uam's own work, which nobody clicked for.
+func ByItself(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownWork{}, true)
 }
 
-func isByItself(ctx context.Context) bool { return ctx.Value(gitLabByItself{}) != nil }
+// IsByItself reports whether ctx is for uam's own work.
+func IsByItself(ctx context.Context) bool { return ctx.Value(ownWork{}) != nil }
 
-// gitLabWaits is a request that was not made: uam asks this GitLab nothing by
-// itself before until.
-type gitLabWaits struct{ until time.Time }
+// WaitError is a request that was not made: uam asks this GitLab nothing by
+// itself before Until.
+type WaitError struct{ Until time.Time }
 
-func (e *gitLabWaits) Error() string {
-	return "UAM waits until " + e.until.Local().Format("15:04") + " before it asks GitLab again"
+func (e *WaitError) Error() string {
+	return "UAM waits until " + e.Until.Local().Format("15:04") + " before it asks GitLab again"
 }
 
-// gitLabUse is what uam asked one GitLab. Guarded by the client's mu.
-type gitLabUse struct {
+// use is what uam asked one GitLab. Guarded by the client's mu.
+type use struct {
 	turn chan struct{} // holds the one request of uam's own
 	// asked are the requests of the last hour, and own those of uam's own.
 	asked, own []time.Time
@@ -58,11 +61,11 @@ type gitLabUse struct {
 }
 
 // until is when uam's own requests go on, zero for now.
-func (u *gitLabUse) until(now time.Time) time.Time {
+func (u *use) until(now time.Time) time.Time {
 	u.own = lastHour(u.own, now)
 	var at time.Time
-	if len(u.own) >= gitLabHourly {
-		at = u.own[len(u.own)-gitLabHourly].Add(time.Hour)
+	if len(u.own) >= hourly {
+		at = u.own[len(u.own)-hourly].Add(time.Hour)
 	}
 	for _, t := range []time.Time{u.rest, u.reset, u.stop} {
 		if t.After(at) {
@@ -79,50 +82,53 @@ func lastHour(times []time.Time, now time.Time) []time.Time {
 	return slices.DeleteFunc(times, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
 }
 
-// gitLabSpread adds up to a tenth to d, so that the uams of a company do not all ask
+// Spread adds up to a tenth to d, so that the uams of a company do not all ask
 // their GitLab in the same second.
-func gitLabSpread(d time.Duration) time.Duration {
+func Spread(d time.Duration) time.Duration {
 	return d + time.Duration(rand.Int64N(int64(d/10)+1)) // #nosec G404 -- no secret
 }
 
 // useLocked is what was asked the GitLab whose API is at address. The caller
 // holds mu.
-func (c *gitLabClient) useLocked(address string) *gitLabUse {
+func (c *Client) useLocked(address string) *use {
 	host := address
 	if u, err := url.Parse(address); err == nil {
 		host = u.Host
 	}
 	if c.uses == nil {
-		c.uses = make(map[string]*gitLabUse)
+		c.uses = make(map[string]*use)
 	}
 	if c.uses[host] == nil {
-		c.uses[host] = &gitLabUse{turn: make(chan struct{}, 1)}
+		c.uses[host] = &use{turn: make(chan struct{}, 1)}
 	}
 	return c.uses[host]
 }
 
-// waits is when uam's own requests to gate's GitLab go on, zero for now.
-func (c *gitLabClient) waits(gate glabGate) time.Time {
+// Waits is when uam's own requests to r's GitLab go on, zero for now.
+func (r Repo) Waits() time.Time {
+	c := r.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.useLocked(c.gitLabBase(gate)).until(c.now())
+	return c.useLocked(r.api()).until(c.now())
 }
 
-// clock is what the clock of gate's GitLab says at at.
-func (c *gitLabClient) clock(gate glabGate, at time.Time) time.Time {
+// Since is at on the clock of r's GitLab, with some room for what GitLab writes a
+// moment later: what changed after at has no earlier date than this.
+func (r Repo) Since(at time.Time) time.Time {
+	c := r.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return at.Add(c.useLocked(c.gitLabBase(gate)).clock)
+	return at.Add(c.useLocked(r.api()).clock - clockRoom)
 }
 
 // enter has a request to the GitLab at address counted, or refused while it has
 // to wait. The caller calls leave when it is over.
-func (c *gitLabClient) enter(ctx context.Context, address string) (leave func(), err error) {
+func (c *Client) enter(ctx context.Context, address string) (leave func(), err error) {
 	c.mu.Lock()
 	use := c.useLocked(address)
 	c.mu.Unlock()
 	leave = func() {}
-	own := isByItself(ctx)
+	own := IsByItself(ctx)
 	if own {
 		select {
 		case use.turn <- struct{}{}:
@@ -136,11 +142,11 @@ func (c *gitLabClient) enter(ctx context.Context, address string) (leave func(),
 	now := c.now()
 	if until := use.until(now); own && !until.IsZero() {
 		leave()
-		c.counts("gitlab_requests_waited")
-		return nil, &gitLabWaits{until}
+		c.count("gitlab_requests_waited")
+		return nil, &WaitError{Until: until}
 	}
 	if use.stop.After(now) {
-		return nil, &gitLabAPIError{StatusCode: http.StatusTooManyRequests, RetryAfter: use.stop.Sub(now)}
+		return nil, &Error{StatusCode: http.StatusTooManyRequests, RetryAfter: use.stop.Sub(now)}
 	}
 	use.asked = append(lastHour(use.asked, now), now)
 	if own {
@@ -150,18 +156,12 @@ func (c *gitLabClient) enter(ctx context.Context, address string) (leave func(),
 		use.day, use.today = day, 0
 	}
 	use.today++
-	c.counts("gitlab_requests")
+	c.count("gitlab_requests")
 	return leave, nil
 }
 
-func (c *gitLabClient) counts(name string) {
-	if c.count != nil {
-		c.count(name)
-	}
-}
-
 // ask makes one GET of the API at address, in its turn.
-func (c *gitLabClient) ask(ctx context.Context, address, path, token string, private bool) (*http.Response, error) {
+func (c *Client) ask(ctx context.Context, address, path, token string, private bool) (*http.Response, error) {
 	leave, err := c.enter(ctx, address)
 	if err != nil {
 		return nil, err
@@ -173,7 +173,7 @@ func (c *gitLabClient) ask(ctx context.Context, address, path, token string, pri
 }
 
 // heard notes the answer of the GitLab at address, resp, or err without one.
-func (c *gitLabClient) heard(address string, resp *http.Response, err error) {
+func (c *Client) heard(address string, resp *http.Response, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	use, now := c.useLocked(address), c.now()
@@ -186,18 +186,18 @@ func (c *gitLabClient) heard(address string, resp *http.Response, err error) {
 	case errors.Is(err, context.Canceled):
 		return // the caller went away
 	case status == http.StatusTooManyRequests:
-		failed := gitLabResponseError(status, resp.Header)
-		use.stop = now.Add(gitLabSpread(max(time.Minute, failed.RetryAfter)))
+		failed := responseError(status, resp.Header)
+		use.stop = now.Add(Spread(max(time.Minute, failed.RetryAfter)))
 		use.last, use.lastAt = failed.Error(), now
 	case status == 0 || status >= http.StatusInternalServerError:
 		if use.rest.After(now) {
 			return // the owner's clicks do not make the wait longer
 		}
-		use.rest = now.Add(gitLabSpread(min(time.Minute<<min(use.fails, 8), gitLabRest)))
+		use.rest = now.Add(Spread(min(time.Minute<<min(use.fails, 8), maxRest)))
 		use.fails++
-		use.last, use.lastAt = (&gitLabAPIError{StatusCode: status}).Error(), now
+		use.last, use.lastAt = (&Error{StatusCode: status}).Error(), now
 		if errors.Is(err, context.DeadlineExceeded) {
-			use.last = errGitLabSlow.Error()
+			use.last = ErrSlow.Error()
 		}
 	default:
 		use.fails, use.rest = 0, time.Time{}
@@ -206,7 +206,7 @@ func (c *gitLabClient) heard(address string, resp *http.Response, err error) {
 
 // limits has uam's own requests wait for the next period of GitLab's limit once
 // only a tenth is left of it: the rest is for the owner and their other tools.
-func (u *gitLabUse) limits(h http.Header, now time.Time) {
+func (u *use) limits(h http.Header, now time.Time) {
 	limit, _ := strconv.Atoi(h.Get("RateLimit-Limit"))
 	left, err := strconv.Atoi(h.Get("RateLimit-Remaining"))
 	reset, _ := strconv.ParseInt(h.Get("RateLimit-Reset"), 10, 64)
@@ -217,38 +217,45 @@ func (u *gitLabUse) limits(h http.Header, now time.Time) {
 		return
 	}
 	if in := time.Unix(reset, 0).Sub(now.Add(u.clock)); in > 0 {
-		u.reset = now.Add(gitLabSpread(min(in, time.Hour)))
+		u.reset = now.Add(Spread(min(in, time.Hour)))
 	}
 }
 
-// gitLabAsked is what Health says of one GitLab.
-type gitLabAsked struct {
-	hour, today int
-	last        string
-	lastAt      time.Time
-	until       time.Time
-}
-
-func (c *gitLabClient) askedOf(gate glabGate) gitLabAsked {
+// Usage says for Health how often uam asked r's GitLab, and what went wrong last.
+func (r Repo) Usage() string {
+	c := r.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	use, now := c.useLocked(c.gitLabBase(gate)), c.now()
+	use, now := c.useLocked(r.api()), c.now()
 	use.asked = lastHour(use.asked, now)
-	out := gitLabAsked{hour: len(use.asked), last: use.last, lastAt: use.lastAt, until: use.until(now)}
+	today := 0
 	if use.day == now.Local().Format(time.DateOnly) {
-		out.today = use.today
+		today = use.today
+	}
+	out := fmt.Sprintf("UAM asked it %d times in the last hour and %d times today.", len(use.asked), today)
+	if use.last != "" && now.Sub(use.lastAt) < 24*time.Hour {
+		out += fmt.Sprintf(" Last error, at %s: %s.", use.lastAt.Local().Format("15:04"), strings.TrimSuffix(use.last, "."))
+	}
+	if until := use.until(now); !until.IsZero() {
+		out += " UAM asks nothing by itself until " + until.Local().Format("15:04") + "."
 	}
 	return out
 }
 
-// words says it at now for Health.
-func (a gitLabAsked) words(now time.Time) string {
-	out := fmt.Sprintf("UAM asked it %d times in the last hour and %d times today.", a.hour, a.today)
-	if a.last != "" && now.Sub(a.lastAt) < gitLabWatchDay {
-		out += fmt.Sprintf(" Last error, at %s: %s.", a.lastAt.Local().Format("15:04"), strings.TrimSuffix(a.last, "."))
+// Held reports whether err is of a request that GitLab or uam's own limit holds
+// back.
+func Held(err error) bool {
+	var waits *WaitError
+	var refused *Error
+	return errors.As(err, &waits) || errors.As(err, &refused) && refused.StatusCode == http.StatusTooManyRequests
+}
+
+// Temporary reports whether err, of a question to GitLab, can be over at the next
+// question.
+func Temporary(err error) bool {
+	var refused *Error
+	if err == nil || errors.Is(err, ErrNoCredentials) {
+		return false
 	}
-	if !a.until.IsZero() {
-		out += " UAM asks nothing by itself until " + a.until.Local().Format("15:04") + "."
-	}
-	return out
+	return !errors.As(err, &refused) || refused.StatusCode == 0 || refused.StatusCode == http.StatusRequestTimeout || refused.StatusCode == http.StatusTooManyRequests || refused.StatusCode >= http.StatusInternalServerError
 }

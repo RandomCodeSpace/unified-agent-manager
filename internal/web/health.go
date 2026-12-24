@@ -25,6 +25,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // Health (Settings → Server → Health) runs a fixed list of checks when the
@@ -340,13 +341,13 @@ func (m *Manager) checkGH(ctx context.Context) HealthCheck {
 		}
 		return HealthCheck{State: healthLook, Text: text + " Pipelines and reviews on GitHub need it.", Fix: fix}
 	}
-	out, err := m.runGH(ctx, "/", "--version")
+	out, err := m.host.GH(ctx, "/", "--version")
 	version := toolVersionRE.FindString(out)
 	if err != nil || version == "" {
 		return lacks("Not installed.", "On the server, install the GitHub CLI and run gh auth login.")
 	}
 	// The token this prints is dropped; an old gh does not know the command.
-	switch _, err = m.runGH(ctx, "/", "auth", "token"); {
+	switch _, err = m.host.GH(ctx, "/", "auth", "token"); {
 	case err == nil:
 		return HealthCheck{State: healthOK, Text: version + " is installed and signed in."}
 	case strings.Contains(err.Error(), "unknown command"):
@@ -369,8 +370,8 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 	slices.Sort(dirs)
 	var hosts, first []string
 	for _, dir := range dirs {
-		if gate, ok := m.glab.origin(ctx, dir); ok && !slices.Contains(hosts, gate.glabHost()) {
-			hosts, first = append(hosts, gate.glabHost()), append(first, dir)
+		if gate, ok := m.gitLabRepo(ctx, dir); ok && !slices.Contains(hosts, gate.SignIn()) {
+			hosts, first = append(hosts, gate.SignIn()), append(first, dir)
 		}
 	}
 	checks := make([]HealthCheck, len(hosts))
@@ -382,7 +383,7 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 			switch {
 			case st.Authenticated:
 				c.Detail += ", " + st.Username
-			case st.AuthSource == gitLabAuthNone:
+			case st.AuthSource == codehost.SourceNone:
 				c.State, c.Text, c.Page = healthLook, "No sign-in was found.", "gitlab"
 			default:
 				c.State, c.Text, c.Page = healthBroken, "The host did not accept the sign-in or did not answer.", "gitlab"
@@ -392,8 +393,8 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 			} else {
 				c.Text += " glab is not installed. UAM does not need it."
 			}
-			gate, _ := m.glab.origin(ctx, first[i])
-			c.Text += " " + gate.client().askedOf(m.glab.known(gate)).words(m.now())
+			gate, _ := m.gitLabRepo(ctx, first[i])
+			c.Text += " " + gate.Known().Usage()
 			checks[i] = c
 		})
 	}

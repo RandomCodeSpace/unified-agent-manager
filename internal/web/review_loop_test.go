@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 // waitIdle waits until uam may start a turn of its own in the Thread id.
@@ -380,18 +380,18 @@ func TestReviewRoundRemembersOnlySent(t *testing.T) {
 
 // gitLabReview is the GitLab fixture with merge request !5 on main, whose
 // one discussion is resolved or not, and a fake glab.
-func gitLabReview(t *testing.T, resolved bool, change ...func(map[string]gitLabFixtureResponse)) (gitLabWorkflowFixture, func() [][]string) {
+func gitLabReview(t *testing.T, resolved bool, change ...func(map[string]codehosttest.Answer)) (gitLabWorkflowFixture, func() [][]string) {
 	t.Helper()
-	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
+	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
 		// A fork's request with the same branch name comes first, and GitLab's
 		// list still names the head before the last push.
-		r["projects/group%2Fsub%2Frepo/merge_requests?changed"] = gitLabFixtureResponse{body: `[{"iid":6,"state":"opened","source_branch":"main","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/6","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":9,"target_project_id":1,"target_branch":"main"},` +
+		r["projects/group%2Fsub%2Frepo/merge_requests?changed"] = codehosttest.Answer{Body: `[{"iid":6,"state":"opened","source_branch":"main","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/6","sha":"` + codehosttest.SHA + `","draft":false,"source_project_id":9,"target_project_id":1,"target_branch":"main"},` +
 			`{"iid":5,"state":"opened","source_branch":"main","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/5","sha":"c0ed4435dee67886c476dcf2e5bec4459a471724","draft":false,"source_project_id":1,"target_project_id":1,"target_branch":"main"}]`}
-		r["projects/group%2Fsub%2Frepo/members/all/7"] = gitLabFixtureResponse{body: `{"access_level":30}`}
-		r["projects/group%2Fsub%2Frepo/members/all/8"] = gitLabFixtureResponse{body: `{"access_level":20}`}
-		r["user"] = gitLabFixtureResponse{body: `{"username":"me"}`}
-		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"iid":5,"state":"opened","target_branch":"main","user_notes_count":4,"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":{"status":"success","sha":"` + gitLabFixtureSHA + `"}}`}
-		r["projects/group%2Fsub%2Frepo/merge_requests/5/discussions?per_page=100"] = gitLabFixtureResponse{body: fmt.Sprintf(`[{"notes":[{"id":31,"body":"Use the helper.","author":{"id":7,"username":"bob"},"resolvable":true,"resolved":%t,"position":{"new_path":"a.go","new_line":3}},{"id":32,"body":"Mine.","author":{"id":1,"username":"me"},"resolvable":true,"resolved":%t},`+
+		r["projects/group%2Fsub%2Frepo/members/all/7"] = codehosttest.Answer{Body: `{"access_level":30}`}
+		r["projects/group%2Fsub%2Frepo/members/all/8"] = codehosttest.Answer{Body: `{"access_level":20}`}
+		r["user"] = codehosttest.Answer{Body: `{"username":"me"}`}
+		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = codehosttest.Answer{Body: `{"iid":5,"state":"opened","target_branch":"main","user_notes_count":4,"detailed_merge_status":"mergeable","sha":"` + codehosttest.SHA + `","head_pipeline":{"status":"success","sha":"` + codehosttest.SHA + `"}}`}
+		r["projects/group%2Fsub%2Frepo/merge_requests/5/discussions?per_page=100"] = codehosttest.Answer{Body: fmt.Sprintf(`[{"notes":[{"id":31,"body":"Use the helper.","author":{"id":7,"username":"bob"},"resolvable":true,"resolved":%t,"position":{"new_path":"a.go","new_line":3}},{"id":32,"body":"Mine.","author":{"id":1,"username":"me"},"resolvable":true,"resolved":%t},`+
 			`{"id":33,"body":"Reporter.","author":{"id":8,"username":"rita"},"resolvable":true,"resolved":%t},{"id":34,"body":"Outsider.","author":{"id":9,"username":"eve"},"resolvable":true,"resolved":%t}]}]`, resolved, resolved, resolved, resolved)}
 		for _, c := range change {
 			c(r)
@@ -450,61 +450,20 @@ func TestMergeWhenGreenOnGitLabNeedsThePipelineOfTheHead(t *testing.T) {
 		`{"status":"success","sha":"` + of + `","ref":"refs/merge-requests/5/merge"}`:              1,
 		`{"status":"success","sha":"` + before + `","ref":"refs/merge-requests/5/merge"}`:          0,
 		`{"status":"success","sha":"` + gone + `","ref":"refs/merge-requests/5/merge"}`:            0,
-		`{"status":"success","sha":"` + gitLabFixtureSHA + `","ref":"refs/merge-requests/5/head"}`: 1,
-		`{"status":"running","sha":"` + gitLabFixtureSHA + `","ref":"main"}`:                       0,
+		`{"status":"success","sha":"` + codehosttest.SHA + `","ref":"refs/merge-requests/5/head"}`: 1,
+		`{"status":"running","sha":"` + codehosttest.SHA + `","ref":"main"}`:                       0,
 		`null`: 0,
 	} {
-		f, glab := gitLabReview(t, true, func(r map[string]gitLabFixtureResponse) {
-			r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"iid":5,"state":"opened","target_branch":"main","user_notes_count":4,"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":` + pipeline + `}`}
+		f, glab := gitLabReview(t, true, func(r map[string]codehosttest.Answer) {
+			r["projects/group%2Fsub%2Frepo/merge_requests/5"] = codehosttest.Answer{Body: `{"iid":5,"state":"opened","target_branch":"main","user_notes_count":4,"detailed_merge_status":"mergeable","sha":"` + codehosttest.SHA + `","head_pipeline":` + pipeline + `}`}
 			// The target's commit comes first, as GitLab makes it.
-			r["projects/group%2Fsub%2Frepo/repository/commits/"+of] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + gitLabFixtureSHA + `"]}`}
-			r["projects/group%2Fsub%2Frepo/repository/commits/"+before] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + of + `"]}`}
+			r["projects/group%2Fsub%2Frepo/repository/commits/"+of] = codehosttest.Answer{Body: `{"parent_ids":["` + gone + `","` + codehosttest.SHA + `"]}`}
+			r["projects/group%2Fsub%2Frepo/repository/commits/"+before] = codehosttest.Answer{Body: `{"parent_ids":["` + gone + `","` + of + `"]}`}
 		})
 		f.m.reviewRound(t.Context(), f.source.ID, f.repo)
 		if got := glab(); len(got) != want {
 			t.Errorf("pipeline %s: glab = %q, want %d merges", pipeline, got, want)
 		}
-	}
-}
-
-// glab runs from where the sign-in is read with it: the service's PATH, which
-// can be a folder of one user.
-func TestRunGlabFromThePath(t *testing.T) {
-	t.Parallel()
-	m := &Manager{}
-	api := newGitLabClient(nil)
-	m.glab.useClient(api)
-	api.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
-	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "merge"); !errors.Is(err, errGlabMissing) {
-		t.Fatalf("without glab: %v", err)
-	}
-	bin := filepath.Join(t.TempDir(), "glab")
-	writeProgram(t, bin, "#!/bin/sh\n[ \"$2\" = rebase ] && { echo no rights >&2; exit 1; }\necho \"$GLAB_CHECK_UPDATE $GITLAB_TOKEN $*\"\n")
-	api.lookPath = func(string) (string, error) { return bin, nil }
-	if out, err := m.runGlab(t.Context(), t.TempDir(), []string{"GITLAB_TOKEN=x"}, "mr", "merge", "5"); err != nil || out != "false x mr merge 5\n" {
-		t.Fatalf("glab = %q, %v", out, err)
-	}
-	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "rebase", "5"); err == nil || !strings.Contains(err.Error(), "no rights") {
-		t.Fatalf("a refused rebase: %v", err)
-	}
-}
-
-// An answer that is cut is no answer, and what glab says of a failure can name
-// the credential it used.
-func TestRunGlabLongAnswerAndCredentials(t *testing.T) {
-	t.Parallel()
-	m := &Manager{}
-	api := newGitLabClient(nil)
-	m.glab.useClient(api)
-	bin := filepath.Join(t.TempDir(), "glab")
-	writeProgram(t, bin, "#!/bin/sh\n[ \"$1\" = mr ] && { echo 'Get https://oauth2:fake-word@git.corp.example/api/v4: PRIVATE-TOKEN: "+gitLabFakeToken+" is refused' >&2; exit 1; }\nhead -c 1048577 /dev/zero\n")
-	api.lookPath = func(string) (string, error) { return bin, nil }
-	if out, err := m.runGlab(t.Context(), t.TempDir(), nil, "issue", "list"); out != "" || !errors.Is(err, errGlabLong) {
-		t.Errorf("a long answer = %d bytes, %v", len(out), err)
-	}
-	_, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "merge")
-	if err == nil || !strings.Contains(err.Error(), "is refused") || strings.Contains(err.Error(), gitLabFakeToken) || strings.Contains(err.Error(), "fake-word") {
-		t.Errorf("a refusal = %v", err)
 	}
 }
 
@@ -524,17 +483,15 @@ func TestReviewMergeGitLabKeepsTheEnvironmentTokenToItsHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, _ := gitLabReview(t, true)
 			if tc.otherHost {
-				api := newGitLabClient(nil)
-				api.http, api.baseURL, api.retryDelay = f.gate.api.http, f.gate.api.baseURL, f.gate.api.retryDelay
-				api.getenv = func(string) string { return "" }
-				api.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
+				api := newGitLabClient()
+				api.transport = f.gate.api.transport
 				api.run = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
 					if strings.Join(args, " ") != "credential fill" {
 						return "", errors.New("no credential helper")
 					}
-					return "protocol=https\nhost=gitlab.example.com\nusername=oauth2\npassword=" + gitLabFakeToken + "\n", nil
+					return "protocol=https\nhost=gitlab.example.com\nusername=oauth2\npassword=" + codehosttest.Token + "\n", nil
 				}
-				f.m.glab.useClient(api)
+				f.m.useGitLab(api)
 			}
 			var mu sync.Mutex
 			var envs [][]string
@@ -638,20 +595,20 @@ func TestReviewGitHubLaterPages(t *testing.T) {
 
 func TestReviewGitLabLaterPages(t *testing.T) {
 	const path = "discussions?per_page=100"
-	full := gitLabFixtureResponse{body: "[" + strings.Repeat(`{"notes":[]},`, 99) + `{"notes":[]}]`}
-	gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{path: full, path + "&page=2": {body: `[{"notes":[{"resolvable":true}]}]`}})
-	all, err := gitLabDiscussions(t.Context(), gate, path)
+	full := codehosttest.Answer{Body: "[" + strings.Repeat(`{"notes":[]},`, 99) + `{"notes":[]}]`}
+	gate := gitLabClientFake(t, map[string]codehosttest.Answer{path: full, path + "&page=2": {Body: `[{"notes":[{"resolvable":true}]}]`}})
+	all, err := gitLabDiscussions(t.Context(), gate.Repo, path)
 	noErr(t, err)
 	if len(all) != 101 || !all[100].Notes[0].Resolvable {
 		t.Fatal("missing later discussion")
 	}
-	gate = gitLabClientFake(t, map[string]gitLabFixtureResponse{path: full})
-	if _, err := gitLabDiscussions(t.Context(), gate, path); err == nil {
+	gate = gitLabClientFake(t, map[string]codehosttest.Answer{path: full})
+	if _, err := gitLabDiscussions(t.Context(), gate.Repo, path); err == nil {
 		t.Fatal("accepted incomplete discussions")
 	}
 	for _, body := range []string{"null", `[{"notes":null}]`} {
-		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{path: {body: body}})
-		if _, err := gitLabDiscussions(t.Context(), gate, path); err == nil {
+		gate := gitLabClientFake(t, map[string]codehosttest.Answer{path: {Body: body}})
+		if _, err := gitLabDiscussions(t.Context(), gate.Repo, path); err == nil {
 			t.Errorf("accepted incomplete discussions: %s", body)
 		}
 	}

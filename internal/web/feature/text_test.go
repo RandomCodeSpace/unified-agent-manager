@@ -15,6 +15,19 @@ func TestQuoteLines(t *testing.T) {
 	}
 }
 
+func TestClamp(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in    string
+		limit int
+		want  string
+	}{{"héllo", 6, "héllo"}, {"héllo", 2, "h" + Truncated}, {"héllo", 3, "hé" + Truncated}} {
+		if got := Clamp(tc.in, tc.limit); got != tc.want {
+			t.Errorf("Clamp(%q, %d) = %q, want %q", tc.in, tc.limit, got, tc.want)
+		}
+	}
+}
+
 func TestLimitsOfALaunch(t *testing.T) {
 	t.Parallel()
 	for prompt, ok := range map[string]bool{

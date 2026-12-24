@@ -302,10 +302,10 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 	cmd.Stdin = stdin
 	cmd.Env = slices.Concat(os.Environ(), []string{"GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true",
 		"LC_ALL=C", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1"}, networkEnv(ctx, git, dir), gitCeiling(dir), env)
-	tail := &tailBuffer{limit: maxGitOutput}
+	tail := &feature.Tail{Limit: maxGitOutput}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	cmd.WaitDelay = time.Second
-	err = ended(cmd.Run())
+	err = feature.Ended(cmd.Run())
 	out := strings.TrimSpace(displaytext.SanitizeText(tail.String()))
 	if ctx.Err() != nil {
 		return out, newError(http.StatusGatewayTimeout, "git did not finish in time")
@@ -326,7 +326,7 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 // helpers and the ssh agent answer as always. The ssh command is only set
 // where the owner chose none.
 func networkEnv(ctx context.Context, git, dir string) []string {
-	env := slices.Concat(gitCredentialEnv, []string{"SSH_ASKPASS_REQUIRE=never"})
+	env := slices.Concat(feature.GitCredentialEnv, []string{"SSH_ASKPASS_REQUIRE=never"})
 	if os.Getenv("GIT_SSH_COMMAND") != "" || os.Getenv("GIT_SSH") != "" {
 		return env
 	}
@@ -334,18 +334,6 @@ func networkEnv(ctx context.Context, git, dir string) []string {
 		return env // git has one, or could not tell
 	}
 	return append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
-}
-
-// ended is the outcome of a command with a WaitDelay. A command that did its
-// work is no failure because something it started in the background, such as
-// a helper of a commit hook, still holds its output open. That output can miss
-// its end, so git's answers that decide what is kept go by runGit, which does
-// not use this.
-func ended(err error) error {
-	if errors.Is(err, exec.ErrWaitDelay) {
-		return nil // only after a successful exit
-	}
-	return err
 }
 
 // gitNotInstalled says what a host without git needs.
@@ -368,18 +356,3 @@ func (s *Server) handleGitInit(w http.ResponseWriter, r *http.Request) {
 	}
 	writeNoContent(w, s.m.GitInit(r.Context(), r.PathValue("id")))
 }
-
-// tailBuffer keeps the last limit bytes written to it.
-type tailBuffer struct {
-	buf   []byte
-	limit int
-}
-
-func (t *tailBuffer) Write(p []byte) (int, error) {
-	t.buf = feature.KeepTail(t.buf, p, t.limit)
-	return len(p), nil
-}
-
-// String is the tail as valid UTF-8: a character cut at the front, and any
-// other invalid byte, is dropped.
-func (t *tailBuffer) String() string { return strings.ToValidUTF8(string(t.buf), "") }

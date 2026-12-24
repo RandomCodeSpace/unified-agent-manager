@@ -814,6 +814,28 @@ func runGitEnv(ctx context.Context, git, dir string, env []string, stdin io.Read
 	return stdout.buf.Bytes(), 0, stderr.buf.String(), nil
 }
 
+// maxGitText is the longest output that gitText gives.
+const maxGitText = 1 << 20
+
+// gitText is the output of a git command in dir that only reads, run as runGit
+// runs it. A non-zero exit is an error.
+func gitText(ctx context.Context, dir string, args ...string) (string, error) {
+	git, err := execpath.Resolve("git")
+	if err != nil {
+		return "", err
+	}
+	out, code, stderr, err := runGit(ctx, git, dir, maxGitText+1, args...)
+	switch {
+	case err != nil:
+		return "", err
+	case len(out) > maxGitText:
+		return "", errors.New("git output limit exceeded")
+	case code != 0:
+		return string(out), fmt.Errorf("git %s exited %d: %s", args[0], code, gitMessage(stderr))
+	}
+	return string(out), nil
+}
+
 // cappedBuffer keeps the first limit bytes and discards the rest while still
 // draining the writer, so a huge output cannot exhaust memory.
 type cappedBuffer struct {

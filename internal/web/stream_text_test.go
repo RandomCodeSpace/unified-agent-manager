@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 func textSession() (*Manager, *webSession) {
@@ -103,7 +104,7 @@ func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
 func TestDeltaTextLimitKeepsUTF8AndDropsSpareCapacity(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, add, suffix string }{
-		{"rune crossing", "界tail", truncatedMarker},
+		{"rune crossing", "界tail", feature.Truncated},
 		{"exact limit", "x", "x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

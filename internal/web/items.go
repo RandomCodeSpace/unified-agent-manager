@@ -34,8 +34,6 @@ var (
 	maxSessionBytes  = 64 << 20
 )
 
-const truncatedMarker = "\n[truncated by uam]"
-
 // threadItems is the part of a Thread's transcript that uam holds.
 type threadItems struct {
 	all   []agentapi.Item // oldest first
@@ -78,19 +76,6 @@ func (items *threadItems) lastReplyID() string {
 		}
 	}
 	return ""
-}
-
-// clampText cuts s to at most limit bytes on a rune boundary and marks the
-// cut.
-func clampText(s string, limit int) string {
-	if len(s) <= limit {
-		return s
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + truncatedMarker
 }
 
 // clampItem bounds an item's texts, marking it Clipped when it cuts one, and

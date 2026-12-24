@@ -21,6 +21,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -58,7 +59,7 @@ func healthServer(t *testing.T, p agentapi.Provider) *testServer {
 	t.Helper()
 	m := startManager(t, openTestStore(t), p)
 	m.useGH(func(context.Context, string, ...string) (string, error) { return "gh version 2.63.1", nil })
-	m.glab.useClient(glabStatusClient(t, glabStatusFixture))
+	m.useGitLab(glabStatusClient(t, glabStatusFixture))
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "v1.2.3"})
 	noErr(t, err)
 	t.Cleanup(srv.Close)
@@ -247,7 +248,7 @@ func TestHealthOfEachGitLabHost(t *testing.T) {
 			return map[string]string{"GITLAB_HOST": "gitlab.example.test", "GITLAB_TOKEN": tc.token}[env]
 		}
 		api.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
-		ts.m.glab.useClient(api)
+		ts.m.useGitLab(api)
 		ts.m.checkGitLab(t.Context())[0].is(t, name, tc.state, tc.text, "glab is installed", "gitlab")
 	}
 }
@@ -257,16 +258,15 @@ func TestHealthOfEachGitLabHost(t *testing.T) {
 func TestHealthCountsTheQuestionsBehindAnSSHHost(t *testing.T) {
 	t.Parallel()
 	ts, _ := newHealthServer(t)
-	c := newGitLabClient(func() []store.WebGitLabHost {
-		return []store.WebGitLabHost{{Host: "web.example", AuthSource: gitLabAuthPAT, Token: "glpat-web"}}
-	})
-	c.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
-	c.getenv = func(string) string { return "" }
-	c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+	c := newGitLabClient()
+	c.hosts = func() []store.WebGitLabHost {
+		return []store.WebGitLabHost{{Host: "web.example", AuthSource: "pat", Token: "glpat-web"}}
+	}
+	c.transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 		body := `{"id":7,"username":"alex","web_url":"https://web.example/a/project","ssh_url_to_repo":"git@ssh.example:a/project.git"}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})
-	ts.m.glab.useClient(c)
+	ts.m.useGitLab(c)
 	addProject(t, ts.m, glabTestRepo(t, "git@ssh.example:a/project.git"))
 	got := ts.m.checkGitLab(t.Context())
 	if len(got) != 1 || !strings.Contains(got[0].Text, "UAM asked it") || strings.Contains(got[0].Text, "asked it 0 times") {
@@ -553,7 +553,7 @@ func TestHealthChangesNothing(t *testing.T) {
 			p := &watchedProvider{healthProvider: newHealthProvider()}
 			ts := healthServer(t, p)
 			addProject(t, ts.m, glabTestRepo(t, "git@gitlab.example.test:group/repo.git"))
-			ts.m.glab.rememberNoAuth("gitlab.example.test", time.Now())
+			ts.m.host.NoteNoSignIn("gitlab.example.test")
 			set(p.healthProvider)
 			known := func() ProviderInfo { ts.m.mu.Lock(); defer ts.m.mu.Unlock(); return ts.m.infos["fake"] }
 			before := known()
@@ -569,7 +569,7 @@ func TestHealthChangesNothing(t *testing.T) {
 			if after := known(); !reflect.DeepEqual(after, before) {
 				t.Errorf("the known sign-in changed from %+v to %+v", before, after)
 			}
-			if !ts.m.glab.noAuthActive("gitlab.example.test", time.Now()) {
+			if !ts.m.host.LacksSignIn("gitlab.example.test") {
 				t.Error("the GitLab backoff was lifted")
 			}
 			if after, _ := os.ReadFile(ts.m.store.Path()); !bytes.Equal(after, saved) {

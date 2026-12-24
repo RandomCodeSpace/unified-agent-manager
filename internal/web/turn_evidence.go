@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Turn evidence: what a Task's turns did, read from its items by fixed
@@ -58,7 +59,7 @@ type activity struct {
 	command string
 	checks  []checkRun
 	exit    *int
-	counts  *testCounts
+	counts  *feature.TestCounts
 	// partial is set when the output was cut, so its counts are partial.
 	partial bool
 	output  bool
@@ -101,10 +102,10 @@ func activityOf(it agentapi.Item) activity {
 			if counts, whole, ok := spilledCounts(it.ID, tc); ok {
 				a.counts, a.partial = counts, !whole
 			} else {
-				a.counts = countsOf(tc.Output)
-				a.partial = it.Clipped || strings.Contains(tc.Output, truncatedMarker)
+				a.counts = feature.CountTests(tc.Output)
+				a.partial = it.Clipped || strings.Contains(tc.Output, feature.Truncated)
 				if a.counts == nil && testRuns(a.checks) > 0 && saidFailedRE.MatchString(tc.Output) {
-					a.counts = &testCounts{failed: 1, label: "reported failures", uncounted: true}
+					a.counts = &feature.TestCounts{Failed: 1, Label: "reported failures", Uncounted: true}
 				}
 			}
 		}
@@ -261,7 +262,7 @@ func (s *webSession) evidenceCheck(key string, a activity) EvidenceCheck {
 		c.AgentName = sa.Name
 	}
 	if a.counts != nil && slices.ContainsFunc(a.checks, func(r checkRun) bool { return r.kind == checkTest }) {
-		c.Counts = a.counts.label
+		c.Counts = a.counts.Label
 	}
 	if !a.ended.IsZero() && !a.ended.Before(a.at) {
 		ms := a.ended.Sub(a.at).Milliseconds()

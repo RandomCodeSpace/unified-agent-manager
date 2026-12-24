@@ -402,7 +402,7 @@ func (m *Manager) askGitLabAgain(c *settingsChange) {
 	if c.patch.GitLabHosts != nil {
 		m.gitLabForget()
 	} else if _, investigate := c.patch.Switches["gitlab_auto_investigate"]; investigate {
-		m.glab.clearNoAuth("")
+		m.host.RetrySignIn("")
 	}
 }
 

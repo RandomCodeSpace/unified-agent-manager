@@ -13,6 +13,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
@@ -25,31 +26,37 @@ const (
 
 type gitLabCommitReceipt struct{ taskID, sha, branch, origin string }
 
-func gitLabOriginFingerprint(gate glabGate) string {
-	origin := sha256.Sum256([]byte(gate.Host + "\n" + gate.Path))
+// gitLabOriginFingerprint names the project on a GitLab that the origin of dir names,
+// without credentials; "" when it names none.
+func gitLabOriginFingerprint(ctx context.Context, dir string) string {
+	remote, err := gitText(ctx, dir, "remote", "get-url", "origin")
+	host, path, ok := codehost.ParseRemote(remote)
+	if err != nil || !ok || host == "github.com" {
+		return ""
+	}
+	origin := sha256.Sum256([]byte(host + "\n" + path))
 	return hex.EncodeToString(origin[:])
 }
 
 // gitLabCommitAction is safe as an unquoted shell assignment: the Task UUID
 // and hex-encoded branch contain no shell syntax. It changes only the reflog,
 // never the commit object or the repository's hooks/configuration.
-func gitLabCommitAction(taskID, branch string, gate glabGate) string {
-	if !validRequestID(taskID) || branch == "" || len(branch) > 1024 || gate.Host == "" || gate.Path == "" {
+func gitLabCommitAction(taskID, branch, origin string) string {
+	if !validRequestID(taskID) || branch == "" || len(branch) > 1024 || origin == "" {
 		return ""
 	}
-	// glabOrigin has already removed credentials and normalized the remote.
-	// Binding that identity prevents replay after origin points elsewhere.
-	return feature.CommitMark + taskID + ":" + hex.EncodeToString([]byte(branch)) + ":" + gitLabOriginFingerprint(gate)
+	// Binding the identity of the origin prevents replay after origin points elsewhere.
+	return feature.CommitMark + taskID + ":" + hex.EncodeToString([]byte(branch)) + ":" + origin
 }
 
 func gitLabProvenanceAction(ctx context.Context, dir, taskID string) string {
 	ctx, cancel := context.WithTimeout(ctx, gitLabReceiptTime)
 	defer cancel()
-	gate, ok := glabOrigin(ctx, dir)
-	if !ok {
+	origin := gitLabOriginFingerprint(ctx, dir)
+	if origin == "" {
 		return ""
 	}
-	return gitLabCommitAction(taskID, gitLabReceiptBranch(ctx, dir), gate)
+	return gitLabCommitAction(taskID, gitLabReceiptBranch(ctx, dir), origin)
 }
 
 // markGitLabCommits marks direct, literal git commit calls, including their
@@ -156,8 +163,8 @@ func gitLabReceiptBranch(ctx context.Context, dir string) string {
 func readGitLabCommitReceipts(ctx context.Context, dir string) []gitLabCommitReceipt {
 	ctx, cancel := context.WithTimeout(ctx, gitLabReceiptTime)
 	defer cancel()
-	gate, ok := glabOrigin(ctx, dir)
-	if !ok {
+	origin := gitLabOriginFingerprint(ctx, dir)
+	if origin == "" {
 		return nil
 	}
 	branch := gitLabReceiptBranch(ctx, dir)
@@ -172,10 +179,10 @@ func readGitLabCommitReceipts(ctx context.Context, dir string) []gitLabCommitRec
 	if err != nil || code != 0 {
 		return nil
 	}
-	return parseGitLabCommitReceipts(string(out), branch, gate)
+	return parseGitLabCommitReceipts(string(out), branch, origin)
 }
 
-func parseGitLabCommitReceipts(output, branch string, gate glabGate) []gitLabCommitReceipt {
+func parseGitLabCommitReceipts(output, branch, origin string) []gitLabCommitReceipt {
 	var found []gitLabCommitReceipt
 	for _, line := range strings.Split(output, "\n") {
 		sha, subject, ok := strings.Cut(line, "\x00")
@@ -187,10 +194,10 @@ func parseGitLabCommitReceipts(output, branch string, gate glabGate) []gitLabCom
 			continue
 		}
 		taskID, _, ok := strings.Cut(strings.TrimPrefix(action, feature.CommitMark), ":")
-		if !ok || action != gitLabCommitAction(taskID, branch, gate) {
+		if !ok || action != gitLabCommitAction(taskID, branch, origin) {
 			continue
 		}
-		found = append(found, gitLabCommitReceipt{taskID: taskID, sha: sha, branch: branch, origin: gitLabOriginFingerprint(gate)})
+		found = append(found, gitLabCommitReceipt{taskID: taskID, sha: sha, branch: branch, origin: origin})
 		if len(found) == gitLabReceiptLimit {
 			break
 		}
