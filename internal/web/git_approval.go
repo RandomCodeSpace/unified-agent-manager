@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
 
 // Preview only operations UAM can construct itself. The provider still
@@ -202,7 +203,7 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 // index, so it names the executable and the root and refuses overrides.
 func pinnedGit(repo *gitRepo) (string, error) {
 	var overrides string
-	for _, key := range gitScopeEnv {
+	for _, key := range shell.GitScopeEnv {
 		if _, set := os.LookupEnv(key); set {
 			return "", errGitPreview
 		}

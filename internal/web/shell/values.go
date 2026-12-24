@@ -1,4 +1,8 @@
-package web
+// Package shell reads the commands of a shell script as text: which programs
+// run, with which words, in which folder. It runs nothing, reads no file and
+// keeps no state. The rules about what a command may do are those of its
+// callers, such as the git guard.
+package shell
 
 import (
 	"regexp"
@@ -110,9 +114,9 @@ func wordTexts(parts []syntax.WordPart, left *int) []string {
 		alts := []string{computed}
 		switch p := part.(type) {
 		case *syntax.Lit:
-			alts = []string{shellUnescape(p.Value, "")}
+			alts = []string{unescape(p.Value, "")}
 		case *syntax.SglQuoted:
-			alts = []string{sglQuoted(p)}
+			alts = []string{quoted(p)}
 		case *syntax.DblQuoted:
 			alts = wordTexts(p.Parts, left)
 		case *syntax.ParamExp:

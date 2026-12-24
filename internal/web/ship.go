@@ -23,6 +23,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
 
 // Ship (docs/guide/git-and-gitlab.md "Ship") takes one Thread's work to a
@@ -1770,34 +1771,6 @@ func (l shipLimits) inRepository() bool {
 	return true
 }
 
-// literalWord is w's text and whether it is plain text the shell does not
-// change: quoting is read, but an expansion, a glob or a brace is not.
-func literalWord(w *syntax.Word) (string, bool) {
-	var b strings.Builder
-	for _, part := range w.Parts {
-		switch p := part.(type) {
-		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, "*?[{") {
-				return "", false
-			}
-			b.WriteString(shellUnescape(p.Value, ""))
-		case *syntax.SglQuoted:
-			b.WriteString(sglQuoted(p))
-		case *syntax.DblQuoted:
-			for _, q := range p.Parts {
-				lit, ok := q.(*syntax.Lit)
-				if !ok {
-					return "", false
-				}
-				b.WriteString(shellUnescape(lit.Value, "$`\"\\"))
-			}
-		default:
-			return "", false
-		}
-	}
-	return b.String(), true
-}
-
 func (l shipLimits) statement(st *syntax.Stmt) bool {
 	if st == nil || st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
 		return false
@@ -1808,7 +1781,7 @@ func (l shipLimits) statement(st *syntax.Stmt) bool {
 	case *syntax.CallExpr:
 		words := make([]string, len(c.Args))
 		for i, w := range c.Args {
-			word, ok := literalWord(w)
+			word, ok := shell.Plain(w)
 			if !ok {
 				return false
 			}
@@ -1827,7 +1800,7 @@ func markedCommit(assigns []*syntax.Assign, words []string) bool {
 	if len(assigns) != 1 || words[0] != "git" || words[1] != "commit" || a.Name == nil || a.Name.Value != "GIT_REFLOG_ACTION" || a.Append || a.Index != nil || a.Value == nil {
 		return false
 	}
-	mark, ok := literalWord(a.Value)
+	mark, ok := shell.Plain(a.Value)
 	return ok && strings.HasPrefix(mark, gitLabReceiptPrefix)
 }
 
