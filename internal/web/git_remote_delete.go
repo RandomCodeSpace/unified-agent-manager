@@ -237,8 +237,13 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 	if code == 0 {
 		unknown = r.def + " has its last commit, but "
 	}
-	if origin, code := r.git("remote", "get-url", "origin"); code != 0 || !sameRepository(origin, r.url) {
-		return unknown + "UAM only asks the Git host of origin about requests", remoteRefused
+	isOrigin := func() bool {
+		origin, code := r.git("remote", "get-url", "origin")
+		return code == 0 && sameRepository(origin, r.url)
+	}
+	const notAsked = "UAM only asks the Git host of origin about requests"
+	if !isOrigin() {
+		return unknown + notAsked, remoteRefused
 	}
 	at, err := m.host.Repo(ctx, dir)
 	var reqs, onTop []*codehost.Request
@@ -255,6 +260,8 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 		}
 	}
 	switch {
+	case !isOrigin(): // it changed during the questions: the answers are of another repository
+		return unknown + notAsked, remoteRefused
 	case errors.Is(err, codehost.ErrNoAccess), errors.Is(err, codehost.ErrNoHost):
 		return unknown + err.Error(), remoteRefused
 	case err != nil:

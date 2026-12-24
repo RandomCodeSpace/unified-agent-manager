@@ -118,6 +118,24 @@ func TestRemoteBranchThatMovesAfterTheCheckStays(t *testing.T) {
 	}
 }
 
+// The answers about requests are of the repository that origin named before them. When
+// it names another one after them, they say nothing of the branch that goes.
+func TestRemoteBranchStaysWhenOriginChanges(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	h.set(func(h *shipHost) {
+		h.heard = func(line string) {
+			if strings.HasPrefix(line, "pr list") {
+				gitIn(t, h.repo, "remote", "set-url", "origin", "git@github.com:o/another.git")
+			}
+		}
+	})
+	if run, deny := h.yolo().delete(t, "git push origin --delete "+h.branch); run != "" || !strings.Contains(deny, "UAM only asks the Git host of origin") {
+		t.Fatalf("ran %q, refusal = %q", run, deny)
+	}
+}
+
 // What keeps a branch, and that the refusal names the reason and the next
 // step. ask is set when the owner can approve it.
 func TestAgentKeepsBranchesOnTheRemote(t *testing.T) {

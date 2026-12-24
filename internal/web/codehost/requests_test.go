@@ -128,6 +128,14 @@ func TestRequestsOnGitLab(t *testing.T) {
 			t.Errorf("%s of %s: %s, want %s", tc.state, tc.branch, numbers(reqs), tc.want)
 		}
 	}
+	above, err := gate.Requests(t.Context(), Any, "work", false)
+	noErr(t, err)
+	if err := above[0].Merge(t.Context()); !errors.Is(err, ErrNoHost) {
+		t.Errorf("a merge into the project above: %v", err)
+	}
+	if err := above[0].Update(t.Context(), "abc"); !errors.Is(err, ErrNoHost) {
+		t.Errorf("an update of a request into the project above: %v", err)
+	}
 	// The list can have an older head than the request.
 	req, err := gate.Request(t.Context(), "work", "main", false)
 	if err != nil || req.Number != "5" || req.Head != "newer" || req.Ref != "merge request !5" {
@@ -162,8 +170,8 @@ func TestRequestsOnGitLab(t *testing.T) {
 	}
 }
 
-// gh and glab merge and update the request as it was read. One that uam found for
-// another project, or did not read, changes nothing.
+// gh and glab merge and update the request as it was read. One that uam did not read
+// changes nothing; TestRequestsOnGitLab has one for another project.
 func TestMergeAndUpdate(t *testing.T) {
 	t.Parallel()
 	var calls []string

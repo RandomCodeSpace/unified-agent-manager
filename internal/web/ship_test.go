@@ -64,6 +64,8 @@ type shipHost struct {
 	of     string // the head that this result was made of, when it is an older one
 	slow   bool   // a merge the host took is not finished
 	down   bool   // git cannot reach the host: a read is meant to fail
+	// heard runs at each question of gh.
+	heard func(line string)
 	// changed is when set changed something last.
 	changed time.Time
 	reads   int    // how often GitLab was asked for requests, or for this one
@@ -258,6 +260,9 @@ func (h *shipHost) gh(args []string) (string, error) {
 	defer h.mu.Unlock()
 	line := strings.Join(args, " ")
 	h.calls = append(h.calls, line)
+	if h.heard != nil {
+		h.heard(line)
+	}
 	for name, err := range h.fail {
 		if err != nil && strings.HasPrefix(line, name) {
 			return "", err

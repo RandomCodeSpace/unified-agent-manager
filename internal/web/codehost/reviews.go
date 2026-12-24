@@ -79,9 +79,10 @@ func (r Repo) ReviewAt(ctx context.Context, number string) (*Request, State, err
 	return req, mr.state(), nil
 }
 
-// Green reports whether q, which Review or ReviewAt read, can be merged: every required
-// check passed and no change is requested. GitHub is asked for it, but not when q has an
-// open thread or is a draft.
+// Green reports whether the host would merge q, which Review or ReviewAt read, now: every
+// required check passed and no change is requested. GitHub is asked for it, but not when
+// q has an open thread or is a draft. GitLab merges with open threads unless the project
+// forbids it, so a caller that does not want that looks at Unresolved.
 func (q *Request) Green(ctx context.Context) bool {
 	if !q.repo.GitHub() {
 		return q.green
