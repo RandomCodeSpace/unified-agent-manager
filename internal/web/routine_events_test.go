@@ -14,7 +14,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
@@ -224,40 +223,6 @@ func TestRoutineIssueLabelEvents(t *testing.T) {
 	}
 }
 
-// GitLab merge requests and failed default-branch pipelines are read through
-// the GitLab client, oldest first; a merge request from a fork is not an event.
-func TestRoutineGitLabEvents(t *testing.T) {
-	t.Parallel()
-	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
-		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&order_by=created_at&sort=desc&per_page=50"] = codehosttest.Answer{Body: `[{"iid":9,"title":"Fork","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/9","source_project_id":77,"target_project_id":42},{"iid":8,"title":"Second","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/8","source_project_id":42,"target_project_id":42},{"iid":7,"title":"First","web_url":"https://evil.example/x","source_project_id":42,"target_project_id":42}]`}
-		r["projects/group%2Fsub%2Frepo"] = codehosttest.Answer{Body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
-		r["projects/group%2Fsub%2Frepo/pipelines?status=failed&order_by=id&sort=desc&ref=main&per_page=50"] = codehosttest.Answer{Body: `[{"id":4182,"web_url":"https://gitlab.example.com/group/sub/repo/-/pipelines/4182"}]`}
-	})
-	mrs, err := f.m.readRoutineEvents(t.Context(), f.repo, store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
-	noErr(t, err)
-	if len(mrs) != 2 || mrs[0].key != "mr:7" || mrs[0].ev.Ref != "merge request !7" || mrs[0].ev.URL != "" || mrs[1].ev.URL == "" {
-		t.Fatalf("merge requests = %+v", mrs)
-	}
-	pipes, err := f.m.readRoutineEvents(t.Context(), f.repo, store.RoutineSchedule{Kind: store.SchedulePipelineFailed})
-	noErr(t, err)
-	if len(pipes) != 1 || pipes[0].key != "pipeline:4182" || pipes[0].ev.Ref != "pipeline #4182" || pipes[0].ev.Title != "failed on main" {
-		t.Fatalf("pipelines = %+v", pipes)
-	}
-}
-
-// What GitLab refuses is an error, and not a project without events.
-func TestRoutineGitLabEventsNotRead(t *testing.T) {
-	t.Parallel()
-	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
-		r["projects/group%2Fsub%2Frepo"] = codehosttest.Answer{Body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
-	})
-	for _, s := range []store.RoutineSchedule{{Kind: store.ScheduleRequestOpened}, {Kind: store.SchedulePipelineFailed}, {Kind: store.ScheduleIssueLabel, Label: "bug"}} {
-		if events, err := f.m.readRoutineEvents(t.Context(), f.repo, s); err == nil {
-			t.Errorf("%s: events = %+v without an error", s.Kind, events)
-		}
-	}
-}
-
 // The switch is off until Settings turns it on; only on is stored and
 // returned, and it is kept across a restart.
 func TestRoutineEventsSetting(t *testing.T) {
@@ -294,20 +259,6 @@ func TestRoutineEventsSetting(t *testing.T) {
 	}
 }
 
-// A pull request from a fork, which anyone can open, is not an event.
-func TestRoutineGitHubPullRequestsSkipForks(t *testing.T) {
-	t.Parallel()
-	m, _, _, _ := newRoutineManager(t)
-	m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
-		return `[{"number":9,"title":"From a fork","url":"https://github.com/o/r/pull/9","isCrossRepository":true},{"number":8,"title":"Here","url":"https://github.com/o/r/pull/8","isCrossRepository":false}]`, nil
-	})
-	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), "o/r", store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
-	noErr(t, err)
-	if len(got) != 1 || got[0].key != "pr:8" || got[0].ev.Ref != "pull request #8" {
-		t.Fatalf("events = %+v", got)
-	}
-}
-
 // A labeled issue fires only when whoever last applied the label has triage
 // access or more; one labeled by an outsider is taken as seen, and a failed
 // check fires nothing and is retried on the next poll.
@@ -338,50 +289,28 @@ func TestRoutineIssueLabelNeedsTriageAccess(t *testing.T) {
 	}
 }
 
-// Only failed runs a push, a schedule or a manual start began are events: a
-// fork's pull request from its own default branch matches --branch too.
-func TestRoutineGitHubPipelinesSkipPullRequestRuns(t *testing.T) {
+// Each kind of schedule reads its own kind of event.
+func TestRoutineEventKinds(t *testing.T) {
 	t.Parallel()
 	m, _, _, _ := newRoutineManager(t)
 	m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
-		if args[0] == "repo" {
+		switch args[0] {
+		case "repo":
 			return `{"defaultBranchRef":{"name":"main"}}`, nil
+		case "run":
+			return `[{"databaseId":1,"attempt":2,"displayTitle":"merge","workflowName":"CI","url":"https://github.com/o/r/actions/runs/1","event":"push"}]`, nil
 		}
-		return `[{"databaseId":3,"attempt":1,"displayTitle":"fork","workflowName":"CI","url":"https://github.com/o/r/actions/runs/3","event":"pull_request"},` +
-			`{"databaseId":2,"attempt":1,"displayTitle":"comment","workflowName":"Bot","url":"https://github.com/o/r/actions/runs/2","event":"issue_comment"},` +
-			`{"databaseId":1,"attempt":2,"displayTitle":"merge","workflowName":"CI","url":"https://github.com/o/r/actions/runs/1","event":"push"}]`, nil
+		return `[{"number":8,"title":"Here","url":"https://github.com/o/r/pull/8"}]`, nil
 	})
-	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), "o/r", store.RoutineSchedule{Kind: store.SchedulePipelineFailed})
-	noErr(t, err)
-	if len(got) != 1 || got[0].key != "run:1.2" || got[0].ev.Ref != "pipeline #1" {
-		t.Fatalf("events = %+v", got)
-	}
-}
-
-// On GitLab a label counts when a Reporter or more added it last; a Guest's
-// or a non-member's does not.
-func TestRoutineGitLabIssueLabelNeedsReporter(t *testing.T) {
-	t.Parallel()
-	const p = "projects/group%2Fsub%2Frepo"
-	f := newGitLabWorkflowFixture(t, func(r map[string]codehosttest.Answer) {
-		r[p+"/issues?state=opened&order_by=created_at&sort=desc&labels=bug&per_page=50"] = codehosttest.Answer{Body: `[{"iid":3,"title":"c"},{"iid":2,"title":"b"},{"iid":1,"title":"a"}]`}
-		for iid, user := range map[int]int{1: 11, 2: 12, 3: 13} {
-			r[fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=1", p, iid)] = codehosttest.Answer{Body: fmt.Sprintf(`[{"action":"add","label":{"name":"bug"},"user":{"id":%d}},{"action":"add","label":{"name":"other"},"user":{"id":99}}]`, user)}
+	dir := glabTestRepo(t, "https://github.com/o/r.git")
+	for kind, want := range map[string]routines.Event{
+		store.ScheduleIssueLabel:     {Key: "issue:8", Event: store.RoutineEvent{Ref: "issue #8", Title: "Here", URL: "https://github.com/o/r/pull/8"}},
+		store.ScheduleRequestOpened:  {Key: "pr:8", Event: store.RoutineEvent{Ref: "pull request #8", Title: "Here", URL: "https://github.com/o/r/pull/8"}},
+		store.SchedulePipelineFailed: {Key: "run:1.2", Event: store.RoutineEvent{Ref: "pipeline #1", Title: "CI: merge (on main)", URL: "https://github.com/o/r/actions/runs/1"}},
+	} {
+		got, err := (core{m}).RepoEvents(dir, store.RoutineSchedule{Kind: kind, Label: "bug"})
+		if err != nil || len(got) != 1 || got[0].Key != want.Key || got[0].Event != want.Event || (got[0].Allowed != nil) != (kind == store.ScheduleIssueLabel) {
+			t.Errorf("%s = %+v, %v", kind, got, err)
 		}
-		r[p+"/members/all/11"] = codehosttest.Answer{Body: `{"access_level":20}`}
-		r[p+"/members/all/12"] = codehosttest.Answer{Body: `{"access_level":10}`}
-	})
-	events, err := f.m.readRoutineEvents(t.Context(), f.repo, store.RoutineSchedule{Kind: store.ScheduleIssueLabel, Label: "bug"})
-	noErr(t, err)
-	var allowed []string
-	for _, e := range events {
-		ok, err := e.allowed(t.Context())
-		noErr(t, err)
-		if ok {
-			allowed = append(allowed, e.key)
-		}
-	}
-	if len(events) != 3 || !slices.Equal(allowed, []string{"issue:1"}) {
-		t.Fatalf("events %d, allowed %v", len(events), allowed)
 	}
 }

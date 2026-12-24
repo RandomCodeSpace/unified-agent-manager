@@ -158,7 +158,7 @@ func (r Repo) snapshot(ctx context.Context, sha, branch string, projectID, pipel
 	if pipeline.ID != pipelineID || !matchingPipeline(pipeline, project.ID, sha, branch) {
 		return result, errPipelineScope
 	}
-	pipeline.WebURL = r.SafeURL(pipeline.WebURL)
+	pipeline.WebURL = r.safeURL(pipeline.WebURL)
 	result.Pipeline = &pipeline
 	jobs, err := r.jobs(ctx, base, pipeline)
 	if err != nil {
@@ -185,7 +185,7 @@ type ownProject struct {
 
 func (r Repo) project(ctx context.Context) (ownProject, error) {
 	var project ownProject
-	if err := r.Get(ctx, r.Endpoint(), &project, Ask{Rarely: true, Refused: true}); err != nil {
+	if err := r.Get(ctx, r.endpoint(), &project, Ask{Rarely: true, Refused: true}); err != nil {
 		return project, err
 	}
 	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, r.Path) {
@@ -194,8 +194,8 @@ func (r Repo) project(ctx context.Context) (ownProject, error) {
 	return project, nil
 }
 
-// DefaultBranch is the default branch of r's project on GitLab.
-func (r Repo) DefaultBranch(ctx context.Context) (string, error) {
+// defaultBranch is the default branch of r's project on GitLab.
+func (r Repo) defaultBranch(ctx context.Context) (string, error) {
 	project, err := r.project(ctx)
 	if err == nil && project.DefaultBranch == "" {
 		err = errOther
@@ -256,7 +256,7 @@ func (m Moves) Newest(r Repo, sha, branch string) *Pipeline {
 		}
 	}
 	if newest != nil {
-		newest.WebURL = r.SafeURL(newest.WebURL)
+		newest.WebURL = r.safeURL(newest.WebURL)
 	}
 	return newest
 }
@@ -274,7 +274,7 @@ func (m Moves) NewestAlone(ctx context.Context, r Repo, sha, branch string) (*Pi
 	}
 	p, err := r.newest(ctx, project, sha, branch)
 	if p != nil {
-		p.WebURL = r.SafeURL(p.WebURL)
+		p.WebURL = r.safeURL(p.WebURL)
 	}
 	return p, err
 }
@@ -313,7 +313,7 @@ func (r Repo) jobs(ctx context.Context, base string, pipeline Pipeline) ([]Job, 
 			job.Stage = displaytext.Sanitize(job.Stage)
 			job.FailureReason = displaytext.Sanitize(job.FailureReason)
 			job.FailureKind, job.FailureDetail = "", ""
-			job.WebURL = r.SafeURL(job.WebURL)
+			job.WebURL = r.safeURL(job.WebURL)
 			jobs = append(jobs, job.Job)
 		}
 		if len(batch) < pageSize {
@@ -350,7 +350,7 @@ func (r Repo) mergeRequests(ctx context.Context, base, sha, branch string, proje
 				continue
 			}
 			mr.Title = displaytext.Sanitize(mr.Title)
-			mr.WebURL = r.SafeURL(mr.WebURL)
+			mr.WebURL = r.safeURL(mr.WebURL)
 			mrs = append(mrs, mr.MergeRequest)
 		}
 		if len(batch) < pageSize {

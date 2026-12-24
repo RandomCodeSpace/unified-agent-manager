@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
@@ -515,24 +516,32 @@ func TestOwnerTextWithoutUAMsParts(t *testing.T) {
 	t.Parallel()
 	m := &Manager{}
 	peer := &webSession{id: "p", name: "Peer"}
-	issue := issuePrompt(issueRepo{}, issueText{number: 7, title: "Broken"}, "Fix only the parser.")
+	host := codehost.New(codehost.Options{
+		Git: func(context.Context, string, ...string) (string, error) { return "https://github.com/o/r", nil },
+		GH: func(context.Context, string, ...string) (string, error) {
+			return `{"number":7,"title":"Broken","state":"OPEN"}`, nil
+		},
+	})
+	repo, _ := host.IssueRepo(t.Context(), "/")
+	issue, err := repo.ReadIssue(t.Context(), "", 7)
+	noErr(t, err)
 	for text, want := range map[string]string{
 		"Never deploy on a Friday.":    "Never deploy on a Friday.",
 		"/home/dev/data is off limits": "/home/dev/data is off limits",
 		"no, use pnpm":                 "no, use pnpm",
 		"Don't":                        "Don't",
-		speckit.Message("Add dark mode", speckit.All): "Add dark mode",
-		issue: "Fix only the parser.",
-		issuePrompt(issueRepo{}, issueText{number: 7}, ""): "",
-		"Check the nightly build\n\n[uam] It ran before.":  "Check the nightly build",
-		"Yes, please do it.":                               "",
-		"OK, go on!":                                       "",
-		"👍":                                                "",
-		"/review the parser":                               "",
-		"/compact":                                         "",
-		"!git status":                                      "",
-		wrapPrompt:                                         "",
-		wakePrompt:                                         "",
+		speckit.Message("Add dark mode", speckit.All):     "Add dark mode",
+		issueMessage(issue, "Fix only the parser."):       "Fix only the parser.",
+		issueMessage(issue, ""):                           "",
+		"Check the nightly build\n\n[uam] It ran before.": "Check the nightly build",
+		"Yes, please do it.":                              "",
+		"OK, go on!":                                      "",
+		"👍":                                               "",
+		"/review the parser":                              "",
+		"/compact":                                        "",
+		"!git status":                                     "",
+		wrapPrompt:                                        "",
+		wakePrompt:                                        "",
 		checkGatePromptLead + "`make test` failed":                                                                         "",
 		fmt.Sprintf(retryPrompt, "a rate limit"):                                                                           "",
 		m.messageEnvelopeLocked(peer, "Drop the table."):                                                                   "",

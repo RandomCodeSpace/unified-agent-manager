@@ -118,7 +118,7 @@ func (r Repo) access(ctx context.Context) (readable bool, level int) {
 			GroupAccess   *access `json:"group_access"`
 		} `json:"permissions"`
 	}
-	if r.Get(ctx, r.Endpoint(), &project, Ask{}) != nil || project.ID <= 0 {
+	if r.Get(ctx, r.endpoint(), &project, Ask{}) != nil || project.ID <= 0 {
 		return false, 0
 	}
 	if p := project.Permissions.ProjectAccess; p != nil {

@@ -107,9 +107,12 @@ func TestOpenIssuesGitHub(t *testing.T) {
 	}
 
 	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/projects/missing/issues", "", withCookie(ts))
-	plain := addProject(t, ts.m, t.TempDir())
-	if got, body := openIssues(t, ts, plain, http.StatusOK); got.Host != "" || body != "{\"issues\":[]}\n" {
-		t.Fatalf("no remote: %s", body)
+	odd := branchRepo(t)
+	gitIn(t, odd, "remote", "add", "origin", "https://github.com/ghe.example/o/r")
+	for name, dir := range map[string]string{"no remote": t.TempDir(), "a remote that no command can name": odd} {
+		if got, body := openIssues(t, ts, addProject(t, ts.m, dir), http.StatusOK); got.Host != "" || body != "{\"issues\":[]}\n" || len(gh.ran()) != 2 {
+			t.Fatalf("%s: %s, gh ran %q", name, body, gh.ran())
+		}
 	}
 	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"open_issues":null}`, withCookie(ts))
 	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"open_issues":false}`, withCookie(ts))
@@ -119,89 +122,13 @@ func TestOpenIssuesGitHub(t *testing.T) {
 	ts.want(t, http.StatusConflict, http.MethodPost, "/api/projects/"+project+"/issues/12", `{}`, withCookie(ts))
 }
 
-// A remote is used only when its path is a plain repository path. gh is told
-// github.com, whatever GH_HOST says, and a GitLab address keeps an https port
-// and an IPv6 host's brackets.
-func TestIssueRepoRemotes(t *testing.T) {
-	t.Parallel()
-	ts, project, gh := issuesFixture(t)
-	ts.m.mu.Lock()
-	dir := ts.m.projects[project].Dir
-	ts.m.mu.Unlock()
-	for _, c := range []struct{ remote, arg, issue string }{
-		{"https://github.com/o/r.git", "github.com/o/r", "https://github.com/o/r/issues/12"},
-		{"git@github.com:some-org/my_repo.js.git", "github.com/some-org/my_repo.js", "https://github.com/some-org/my_repo.js/issues/12"},
-		{"https://github.com/ghe.example/o/r", "", ""},
-		{"https://github.com/-o/r", "", ""},
-		{"https://github.com/o/-r", "", ""},
-		{"https://github.com/o/..", "", ""},
-		{"https://github.com/o/r%20--web", "", ""},
-		{"https://github.com/o/r`id`", "", ""},
-		{"https://git.example/team/sub/app.git", "https://git.example/team/sub/app", "https://git.example/team/sub/app/-/issues/12"},
-		{"https://git.example:8443/team/app", "https://git.example:8443/team/app", "https://git.example:8443/team/app/-/issues/12"},
-		{"https://[2001:db8::1]:8443/team/app", "https://[2001:db8::1]:8443/team/app", "https://[2001:db8::1]:8443/team/app/-/issues/12"},
-		{"ssh://git@[2001:db8::1]:2222/team/app.git", "https://[2001:db8::1]/team/app", "https://[2001:db8::1]/team/app/-/issues/12"},
-		{"ssh://git@git.example:2222/team/app", "https://git.example/team/app", "https://git.example/team/app/-/issues/12"},
-		{"https://git.example/-team/app", "", ""},
-		{"https://git.example/team//app", "", ""},
-		{"https://git.example/team/a%20-R%20b", "", ""},
-		{"https://git.example/team/a`id`", "", ""},
-	} {
-		gitIn(t, dir, "remote", "set-url", "origin", c.remote)
-		repo, ok, err := ts.m.issueRepo(context.Background(), project)
-		if err != nil || ok != (c.arg != "") {
-			t.Errorf("%s: ok = %v, %v", c.remote, ok, err)
-			continue
-		}
-		if ok && (repo.Arg() != c.arg || repo.IssueURL(12) != c.issue) {
-			t.Errorf("%s: %s and %s", c.remote, repo.Arg(), repo.IssueURL(12))
-		}
-		if !ok {
-			if got, _ := openIssues(t, ts, project, http.StatusOK); got.Host != "" {
-				t.Errorf("%s: host %q", c.remote, got.Host)
-			}
-		}
-	}
-	if ran := gh.ran(); len(ran) != 0 {
-		t.Fatalf("gh ran %q", ran)
-	}
-}
-
-// The path counts as the remote says it, before glab says which part of it is a folder.
-func TestIssueRepoBelowAFolder(t *testing.T) {
-	t.Parallel()
-	ts, project, _ := issuesFixture(t)
-	ts.m.mu.Lock()
-	dir := ts.m.projects[project].Dir
-	ts.m.mu.Unlock()
-	runs := countGlab(t, ts.m, "git~lab")
-	gitIn(t, dir, "remote", "set-url", "origin", "https://git.example/git~lab/team/app.git")
-	if repo, ok, err := ts.m.issueRepo(t.Context(), project); ok || err != nil || runs.Load() != 0 {
-		t.Fatalf("repo = %+v, %v, %v, after %d runs of glab", repo, ok, err, runs.Load())
-	}
-	countGlab(t, ts.m, "lab")
-	gitIn(t, dir, "remote", "set-url", "origin", "https://git.example/lab/team/app.git")
-	if repo, ok, err := ts.m.issueRepo(t.Context(), project); !ok || err != nil || repo.IssueURL(12) != "https://git.example/lab/team/app/-/issues/12" {
-		t.Fatalf("repo = %+v, %v, %v", repo, ok, err)
-	}
-}
-
 // issuesGlab is a glab stand-in on PATH that logs each run as fakeGlab does.
-// The file mode in its folder picks what the list answers.
 const issuesGlab = `#!/bin/sh
 dir=${0%/*}
 echo "$* token=${GITLAB_TOKEN:+set}" >> "$dir/log"
-mode=
-[ -e "$dir/mode" ] && read -r mode < "$dir/mode"
-case "$1 $2 $mode" in
-"issue list ") printf '[{"iid":128,"title":"Export the report","labels":["feature","reports","later"],"updated_at":"2026-12-20T10:00:00.000Z","description":"x"}]' ;;
-"issue list empty") echo null ;;
-"issue list out") echo "  GET https://git.corp.example/api/v4/projects/x/issues: 401 {message: 401 Unauthorized}." >&2; exit 1 ;;
-"issue list denied") echo "  GET https://git.corp.example/api/v4/projects/x/issues: 404 {message: 404 Project Not Found}." >&2; exit 1 ;;
-"issue list box") while IFS= read -r line; do echo "$line"; done < "$dir/box" >&2; exit 1 ;;
-"issue list long") head -c 1048577 /dev/zero ;;
-"issue view busy") printf 'first\n404 Not Found\n' >&2; exit 1 ;;
-"issue view ") printf '{"iid":128,"title":"Export \\u001b[31mthe\\u001b[0m report","state":"opened","labels":[],"description":"Finance \\u001b[1masks\\u001b[0m."}' ;;
+case "$1 $2" in
+"issue list") printf '[{"iid":128,"title":"Export the report","labels":["feature","reports","later"],"updated_at":"2026-12-20T10:00:00.000Z","description":"x"}]' ;;
+"issue view") printf '{"iid":128,"title":"Export \\u001b[31mthe\\u001b[0m report","state":"opened","labels":[],"description":"Finance \\u001b[1masks\\u001b[0m."}' ;;
 *) printf 'first\nboom\n' >&2; exit 1 ;;
 esac
 `
@@ -255,106 +182,28 @@ func TestOpenIssuesGitLab(t *testing.T) {
 	}
 }
 
-// A list that cannot be read answers one line with the reason and what
-// corrects it, and is read again the next time.
+// A list that cannot be read answers with the reason, and is read again the next
+// time.
 func TestOpenIssuesFailures(t *testing.T) {
+	t.Parallel()
 	ts, project, gh := issuesFixture(t)
-	for name, c := range map[string]struct {
+	for _, c := range []struct {
 		out  string
 		err  error
 		code int
 		want string
 	}{
-		"missing":    {err: fmt.Errorf("%w: gh not found", codehost.ErrNoCLI), code: http.StatusConflict, want: "UAM needs gh in /usr/local/bin or /usr/bin. Install it, then try again."},
-		"signed out": {err: errors.New("gh issue: exit status 4: To get started with GitHub CLI, please run:  gh auth login"), code: http.StatusConflict, want: "gh is not signed in to github.com. Run gh auth login in a terminal on the server."},
-		"no access":  {err: errors.New("gh issue: exit status 1: GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)"), code: http.StatusConflict, want: "The gh account cannot see o/r. Check it with gh auth status."},
-		"other":      {err: errors.New("gh issue: exit status 1: the 'o/r' repository has disabled issues"), code: http.StatusBadGateway, want: "gh could not read the issues: the 'o/r' repository has disabled issues."},
-		"unreadable": {out: "not json", code: http.StatusBadGateway, want: "gh gave an answer UAM cannot read."},
+		{err: fmt.Errorf("%w: gh not found", codehost.ErrNoCLI), code: http.StatusConflict, want: "UAM needs gh in /usr/local/bin or /usr/bin. Install it, then try again."},
+		{out: "not json", code: http.StatusBadGateway, want: "gh gave an answer UAM cannot read."},
 	} {
 		gh.answer(c.out, c.err)
 		if _, body := openIssues(t, ts, project, c.code); !strings.Contains(body, c.want) {
-			t.Errorf("%s: %s", name, body)
+			t.Error(body)
 		}
 	}
 	gh.answer("[]", nil)
 	if got, _ := openIssues(t, ts, project, http.StatusOK); got.Host != "github" || got.Issues == nil {
 		t.Fatalf("after the failures: %+v", got)
-	}
-
-	// gh that outlives its limit is named so.
-	ts.m.useGH(t, func(ctx context.Context, _ string, _ ...string) (string, error) {
-		<-ctx.Done()
-		return "", errors.New("gh issue: signal: killed: ")
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
-	defer cancel()
-	ts.m.useGlab(t, func(ctx context.Context, _ string, _ []string, _ ...string) (string, error) {
-		<-ctx.Done()
-		return "", errors.New("glab issue: signal: killed: ")
-	})
-	for cli, slow := range map[string]string{"gh": "https://github.com/o/r.git", "glab": "https://git.corp.example/o/r.git"} {
-		repo, err := ts.m.host.Repo(t.Context(), glabTestRepo(t, slow))
-		noErr(t, err)
-		if _, err := ts.m.listIssues(ctx, issueRepo{Repo: repo}); statusOf(err) != http.StatusGatewayTimeout || !strings.Contains(err.Error(), cli+" did not answer within 20s. Try again later.") {
-			t.Fatalf("slow %s: %v", cli, err)
-		}
-	}
-
-	gl, glProject, bin := gitlabIssuesFixture(t)
-	mode := func(s string) { noErr(t, os.WriteFile(filepath.Join(bin, "mode"), []byte(s+"\n"), 0o600)) }
-	mode("out")
-	if _, body := openIssues(t, gl, glProject, http.StatusConflict); !strings.Contains(body, "glab is not signed in to git.corp.example. Run glab auth login --hostname git.corp.example in a terminal on the server.") {
-		t.Fatal(body)
-	}
-	mode("denied")
-	if _, body := openIssues(t, gl, glProject, http.StatusConflict); !strings.Contains(body, "The glab account cannot see finance/ledger-app. Check it with glab auth status --hostname git.corp.example.") {
-		t.Fatal(body)
-	}
-	// Below, as glab 1.116 sets its words: in a box, cut at its width.
-	box := func(lines ...string) {
-		noErr(t, os.WriteFile(filepath.Join(bin, "box"), []byte("          \n   ERROR  \n          \n  "+strings.Join(lines, "   \n  ")+"   \n\n"), 0o600))
-		mode("box")
-	}
-	const get = "Get https://git.corp.example/api/v4/projects/finance%2Fledger-app/issues: "
-	for _, c := range []struct {
-		lines []string
-		code  int
-		want  string
-	}{
-		{[]string{get + "401 {message: 401", "Unauthorized}."}, http.StatusConflict, "glab is not signed in to git.corp.example."},
-		{[]string{get + "404 {message: 404 Project Not", "Found}."}, http.StatusConflict, "The glab account cannot see finance/ledger-app."},
-		{[]string{"404 Not Found."}, http.StatusConflict, "The glab account cannot see finance/ledger-app."},
-		{[]string{get + "502 failed to parse unknown error", "format: GitLab is not responding."}, http.StatusBadGateway, "GitLab could not complete the request (status 502). Try again later."},
-		{[]string{get + "429 failed to parse unknown error", "format: Retry later", "."}, http.StatusBadGateway, "GitLab is rate limiting requests. Try again later."},
-		{[]string{"Invalid character '<' looking for beginning of value."}, http.StatusBadGateway, "GitLab answered with a web page, not with data."},
-		{[]string{"The words go on", "over two lines."}, http.StatusBadGateway, "glab could not read the issues: The words go on over two lines."},
-	} {
-		box(c.lines...)
-		if _, body := openIssues(t, gl, glProject, c.code); !strings.Contains(body, c.want) {
-			t.Errorf("%q: %s", c.lines, body)
-		}
-	}
-	noErr(t, os.Rename(filepath.Join(bin, "glab"), filepath.Join(bin, "glab-away")))
-	if _, body := openIssues(t, gl, glProject, http.StatusConflict); !strings.Contains(body, "UAM needs glab on its PATH. Install it, then try again.") {
-		t.Fatal(body)
-	}
-	noErr(t, os.Rename(filepath.Join(bin, "glab-away"), filepath.Join(bin, "glab")))
-	mode("broken")
-	if _, body := openIssues(t, gl, glProject, http.StatusBadGateway); !strings.Contains(body, "glab could not read the issues: boom.") {
-		t.Fatal(body)
-	}
-	mode("long")
-	noErr(t, os.Symlink("/usr/bin/head", filepath.Join(bin, "head")))
-	if _, body := openIssues(t, gl, glProject, http.StatusBadGateway); !strings.Contains(body, "glab could not read the issues: glab's answer was too long.") {
-		t.Fatal(body)
-	}
-	mode("busy")
-	if _, body := readIssue(t, gl, glProject, 128, http.StatusBadGateway, ""); !strings.Contains(body, "glab could not read the issue: 404 Not Found.") {
-		t.Fatal(body)
-	}
-	mode("empty")
-	if got, body := openIssues(t, gl, glProject, http.StatusOK); got.Host != "gitlab" || !strings.Contains(body, `"issues":[]`) {
-		t.Fatal(body)
 	}
 }
 
@@ -404,7 +253,7 @@ func TestIssueFirstMessage(t *testing.T) {
 	if !strings.HasPrefix(long.Text, "Work on this issue, then check that it is done.\n\n## GitHub issue #12\n") {
 		t.Fatalf("no instruction: %.80q", long.Text)
 	}
-	if n := strings.Count(long.Text, "é"); n != issueBodyLimit {
+	if n := strings.Count(long.Text, "é"); n != 8000 {
 		t.Fatalf("%d characters of the description went", n)
 	}
 	if !strings.HasSuffix(long.Text, "\n\nThe description is cut short here. Read the rest with `gh issue view 12 --json body,comments --repo github.com/o/r`.") {

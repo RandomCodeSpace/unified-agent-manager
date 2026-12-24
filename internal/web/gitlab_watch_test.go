@@ -577,7 +577,7 @@ func TestGitLabReadsOfAProjectThatIsGone(t *testing.T) {
 	p.git.answers(http.StatusNotFound, nil)
 	routine := func() (failed int) {
 		for _, kind := range []string{store.ScheduleRequestOpened, store.SchedulePipelineFailed} {
-			if _, err := p.m.readRoutineEvents(codehost.ByItself(t.Context()), p.repo, store.RoutineSchedule{Kind: kind}); err != nil {
+			if _, err := (core{p.m}).RepoEvents(p.repo, store.RoutineSchedule{Kind: kind}); err != nil {
 				failed++
 			}
 		}

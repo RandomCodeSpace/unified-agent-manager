@@ -80,12 +80,12 @@ func TestCommandsKeepTheirSignIn(t *testing.T) {
 		},
 	})
 	r := Repo{Host: "git.corp.example", Path: "team/app", c: c}
-	run := r.Commands()
+	run := r.commands()
 	hosts = []store.WebGitLabHost{{Host: r.Host}}
 	if _, err := run(t.Context(), "mr", "merge", "5"); err != nil || !slices.Equal(env, noTokens()) {
 		t.Fatalf("the waiting command got %q, %v", env, err)
 	}
-	if _, err := r.CLI(t.Context(), "mr", "merge", "5"); err != nil || len(env) != 0 {
+	if _, err := r.cli(t.Context(), "mr", "merge", "5"); err != nil || len(env) != 0 {
 		t.Fatalf("a new command got %q, %v", env, err)
 	}
 }

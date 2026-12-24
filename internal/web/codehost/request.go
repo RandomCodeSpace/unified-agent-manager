@@ -39,8 +39,8 @@ type Ask struct {
 }
 
 // Get reads endpoint of GitLab's API v4, or with a "/" before it an address beside
-// the API, into into. It is only for the readers that are still in internal/web,
-// and goes from the face of the package with the last of them.
+// the API, into into. The readers of this package use it; internal/web calls it only in
+// the tests of the limit.
 func (r Repo) Get(ctx context.Context, endpoint string, into any, how Ask) error {
 	if r.c == nil {
 		return ErrNoHost
@@ -62,8 +62,8 @@ func (r Repo) Get(ctx context.Context, endpoint string, into any, how Ask) error
 	return r.fetchKept(ctx, endpoint, keep, into)
 }
 
-// Endpoint is the address of r's project in GitLab's API, for Get.
-func (r Repo) Endpoint() string { return "projects/" + url.PathEscape(r.Path) }
+// endpoint is the address of r's project in GitLab's API, for Get.
+func (r Repo) endpoint() string { return "projects/" + url.PathEscape(r.Path) }
 
 // keepOwn is how long an answer that hardly changes is kept for uam's own
 // requests, and keepClick for the owner's click.
@@ -101,7 +101,7 @@ func (r Repo) shown() {
 	}
 	r.c.mu.Lock()
 	defer r.c.mu.Unlock()
-	delete(r.c.refused, r.knownKey(r.Endpoint()))
+	delete(r.c.refused, r.knownKey(r.endpoint()))
 }
 
 // fetch makes the request of a Get, its answer bounded.
@@ -119,7 +119,7 @@ func (r Repo) fetch(caller context.Context, endpoint string, into any) (http.Hea
 	defer func() { _ = resp.Body.Close() }()
 	if json.NewDecoder(io.LimitReader(resp.Body, responseLimit)).Decode(into) != nil {
 		if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
-			return nil, ErrPage
+			return nil, errPage
 		}
 		return nil, slow(caller, ctx, errors.New("GitLab returned an invalid or oversized response"))
 	}
@@ -214,7 +214,7 @@ func (r Repo) Forget() {
 	}
 	r.c.mu.Lock()
 	defer r.c.mu.Unlock()
-	delete(r.c.known, r.knownKey(r.Endpoint()))
+	delete(r.c.known, r.knownKey(r.endpoint()))
 }
 
 // get reads path (under the host's web address, such as api/v4/user) with
@@ -322,15 +322,15 @@ func (e *Error) Error() string {
 		return "GitLab could not be reached. Check its address and the network."
 	}
 	if e.StatusCode >= 300 && e.StatusCode < 400 {
-		return ErrPage.Error()
+		return errPage.Error()
 	}
 	return fmt.Sprintf("GitLab could not complete the request (status %d). Try again later.", e.StatusCode)
 }
 
 var (
-	// ErrPage is a web page in place of data, such as the sign-in page of
+	// errPage is a web page in place of data, such as the sign-in page of
 	// a proxy in front of GitLab.
-	ErrPage = errors.New("GitLab answered with a web page, not with data. A sign-in page or a proxy can be in front of it")
+	errPage = errors.New("GitLab answered with a web page, not with data. A sign-in page or a proxy can be in front of it")
 	// ErrSlow is a GitLab that did not answer in time, and the cause of a context whose
 	// Timeout ended it (Repo.Status).
 	ErrSlow = fmt.Errorf("GitLab did not answer within %d seconds. Try again later", Timeout/time.Second)

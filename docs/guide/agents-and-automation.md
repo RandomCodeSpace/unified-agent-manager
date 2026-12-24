@@ -21,7 +21,7 @@ covers:
   - internal/web/ci_loop.go
   - internal/web/codehost/actions.go
   - internal/web/review_loop.go
-  - internal/web/repo_events.go
+  - internal/web/codehost/events.go
   - web/e2e/act-subagents.spec.ts
   - web/e2e/act-thread-*.spec.ts
   - web/e2e/composer-routines.spec.ts

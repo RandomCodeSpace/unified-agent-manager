@@ -73,7 +73,7 @@ func (r Repo) State(ctx context.Context, number string) (State, error) {
 }
 
 func (r Repo) gitHubState(ctx context.Context, number string) (State, error) {
-	out, err := r.CLI(ctx, "pr", "view", number, "--repo", r.Path, "--json", "state,headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,statusCheckRollup")
+	out, err := r.cli(ctx, "pr", "view", number, "--repo", r.Path, "--json", "state,headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,statusCheckRollup")
 	if err != nil {
 		return State{}, err
 	}
@@ -221,7 +221,7 @@ func (r Repo) AsksChanges(ctx context.Context, number string) (bool, error) {
 	var reviewers []struct {
 		State string `json:"state"`
 	}
-	err = r.Get(ctx, r.Endpoint()+"/merge_requests/"+number+"/reviewers?per_page=100", &reviewers, Ask{})
+	err = r.Get(ctx, r.endpoint()+"/merge_requests/"+number+"/reviewers?per_page=100", &reviewers, Ask{})
 	var refused *Error
 	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
 		return false, nil

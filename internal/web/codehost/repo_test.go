@@ -137,10 +137,10 @@ func TestRepoOfEachHost(t *testing.T) {
 		dir := glabTestRepo(t, tc.remote)
 		r, err := c.Repo(t.Context(), dir)
 		r = r.Placed(t.Context())
-		if err != nil || r.Arg() != tc.arg || r.URL() != tc.url || r.IssueURL(12) != tc.issue || r.Key() != tc.key || r.GitHub() != strings.HasPrefix(tc.arg, "github.com") {
-			t.Errorf("%s = %+v, %v: %s, %s, %s, %q", tc.remote, r, err, r.Arg(), r.URL(), r.IssueURL(12), r.Key())
+		if err != nil || r.Arg() != tc.arg || r.URL() != tc.url || r.issueURL(12) != tc.issue || r.Key() != tc.key || r.GitHub() != strings.HasPrefix(tc.arg, "github.com") {
+			t.Errorf("%s = %+v, %v: %s, %s, %s, %q", tc.remote, r, err, r.Arg(), r.URL(), r.issueURL(12), r.Key())
 		}
-		if out, err := r.CLI(t.Context(), "issue", "list"); err != nil || out != dir {
+		if out, err := r.cli(t.Context(), "issue", "list"); err != nil || out != dir {
 			t.Errorf("%s ran in %q, %v", tc.remote, out, err)
 		}
 		if r.GitHub() {
@@ -173,9 +173,9 @@ func TestOtherProjectsOfAGitLab(t *testing.T) {
 		id   int64
 		ok   bool
 	}{{"Team/App", 0, false}, {"team/renamed", 4, false}, {"shop/list", 5, true}, {"shop/list", 0, true}} {
-		other, ok := r.Other(tc.path, tc.id)
-		if ok != tc.ok || !ok && other != r || ok && (other.Path != tc.path || other.Web != "" || other.ID != 0 || other.ForkOf != 0 || other.base != r.base) {
-			t.Errorf("%s = %+v, %v", tc.path, other, ok)
+		other := r.other(tc.path, tc.id)
+		if !tc.ok && other != r || tc.ok && (other.Path != tc.path || other.own != r.Path || other.Web != "" || other.ID != 0 || other.ForkOf != 0 || other.base != r.base) {
+			t.Errorf("%s = %+v", tc.path, other)
 		}
 	}
 	for raw, want := range map[string]string{
@@ -188,7 +188,7 @@ func TestOtherProjectsOfAGitLab(t *testing.T) {
 	} {
 		u, err := url.Parse(raw)
 		noErr(t, err)
-		path, here, ok := r.Below(u)
+		path, here, ok := r.below(u)
 		if path != want || ok != (want != "") || here != "web.example/tools" {
 			t.Errorf("%s = %q, %q, %v", raw, path, here, ok)
 		}

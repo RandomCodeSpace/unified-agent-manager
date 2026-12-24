@@ -109,7 +109,7 @@ func (r Repo) Request(ctx context.Context, branch, base string, merged bool) (*R
 		var view struct {
 			SHA string `json:"sha"`
 		}
-		err = found.Get(ctx, found.Endpoint()+"/merge_requests/"+req.Number, &view, Ask{})
+		err = found.Get(ctx, found.endpoint()+"/merge_requests/"+req.Number, &view, Ask{})
 		req.Head = view.SHA
 	}
 	return req, err
@@ -156,7 +156,7 @@ func (r Repo) gitHubRequests(ctx context.Context, state, branch string, into boo
 		side = "--base"
 	}
 	// --repo everywhere: gh would otherwise pick another remote, such as upstream.
-	out, err := r.CLI(ctx, "pr", "list", "--repo", r.Path, side, branch, "--state", state, "--limit", "20", "--json", "number,url,state,headRefOid,isDraft,isCrossRepository,baseRefName,mergeCommit")
+	out, err := r.cli(ctx, "pr", "list", "--repo", r.Path, side, branch, "--state", state, "--limit", "20", "--json", "number,url,state,headRefOid,isDraft,isCrossRepository,baseRefName,mergeCommit")
 	var prs []struct {
 		Number int    `json:"number"`
 		URL    string `json:"url"`
@@ -177,7 +177,7 @@ func (r Repo) gitHubRequests(ctx context.Context, state, branch string, into boo
 		if pr.Fork && !into {
 			continue
 		}
-		req := &Request{Number: strconv.Itoa(pr.Number), Ref: fmt.Sprintf("pull request #%d", pr.Number), Head: pr.Head, Landed: pr.Merge.OID, Draft: pr.Draft, Base: pr.Base, State: strings.ToLower(pr.State), repo: r, run: r.Commands()}
+		req := &Request{Number: strconv.Itoa(pr.Number), Ref: fmt.Sprintf("pull request #%d", pr.Number), Head: pr.Head, Landed: pr.Merge.OID, Draft: pr.Draft, Base: pr.Base, State: strings.ToLower(pr.State), repo: r, run: r.commands()}
 		if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == gitHub && u.User == nil {
 			req.URL = u.String()
 		}
@@ -217,13 +217,13 @@ func (mr gitLabRequest) request(r Repo) *Request {
 	if is != Merged && is != Closed {
 		is = Open
 	}
-	return &Request{Number: strconv.FormatInt(mr.IID, 10), Ref: fmt.Sprintf("merge request !%d", mr.IID), URL: r.SafeURL(mr.WebURL), Head: mr.SHA, Landed: cmp.Or(mr.Merge, mr.Squash), Draft: mr.Draft, Base: mr.TargetBranch, State: is, repo: r, run: r.Commands()}
+	return &Request{Number: strconv.FormatInt(mr.IID, 10), Ref: fmt.Sprintf("merge request !%d", mr.IID), URL: r.safeURL(mr.WebURL), Head: mr.SHA, Landed: cmp.Or(mr.Merge, mr.Squash), Draft: mr.Draft, Base: mr.TargetBranch, State: is, repo: r, run: r.commands()}
 }
 
 // readGitLabRequest reads the request number of r, a project that GitLab named.
 func (r Repo) readGitLabRequest(ctx context.Context, number string) (gitLabRequest, error) {
 	var mr gitLabRequest
-	err := r.Get(ctx, r.Endpoint()+"/merge_requests/"+number, &mr, Ask{})
+	err := r.Get(ctx, r.endpoint()+"/merge_requests/"+number, &mr, Ask{})
 	if err == nil {
 		r.shown()
 	}
@@ -242,7 +242,7 @@ func (r Repo) pipelineOf(ctx context.Context, p *Pipeline, head string) (bool, e
 	var commit struct {
 		Parents []string `json:"parent_ids"`
 	}
-	err := r.Get(ctx, r.Endpoint()+"/repository/commits/"+url.PathEscape(p.SHA), &commit, Ask{Keep: 24 * time.Hour})
+	err := r.Get(ctx, r.endpoint()+"/repository/commits/"+url.PathEscape(p.SHA), &commit, Ask{Keep: 24 * time.Hour})
 	var refused *Error
 	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
 		return false, nil // GitLab has it no more: a newer one took its place
@@ -290,7 +290,7 @@ func (r Repo) gitLabRequests(ctx context.Context, state, branch string, into boo
 		side = "target_branch"
 	}
 	list := func(state string) (mrs []gitLabRequest, all bool, err error) {
-		err = r.Get(ctx, r.Endpoint()+"/merge_requests?state="+state+"&per_page="+strconv.Itoa(pageSize)+"&"+side+"="+url.QueryEscape(branch), &mrs, Ask{})
+		err = r.Get(ctx, r.endpoint()+"/merge_requests?state="+state+"&per_page="+strconv.Itoa(pageSize)+"&"+side+"="+url.QueryEscape(branch), &mrs, Ask{})
 		all = len(mrs) < pageSize
 		mrs = slices.DeleteFunc(mrs, func(mr gitLabRequest) bool { return mr.Source != mr.Target && !into })
 		return mrs, all, err
@@ -332,7 +332,7 @@ type OpenRequests struct {
 // (Find). An answer that is younger than keep counts: one is for all who ask.
 func (r Repo) OpenRequests(ctx context.Context, keep time.Duration) (OpenRequests, error) {
 	o := OpenRequests{repo: r}
-	err := r.Get(ctx, r.Endpoint()+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(pageSize), &o.rows, Ask{Keep: keep, Refused: true})
+	err := r.Get(ctx, r.endpoint()+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(pageSize), &o.rows, Ask{Keep: keep, Refused: true})
 	if o.All = len(o.rows) < pageSize; !o.All {
 		o.Oldest = o.rows[len(o.rows)-1].UpdatedAt
 	}
@@ -367,7 +367,7 @@ const changedPages = 3
 // changedPages of them, those that changed before from are left out; else from is zero.
 func (r Repo) ChangedRequests(ctx context.Context, since time.Time) (changed map[string]time.Time, from time.Time, err error) {
 	changed = make(map[string]time.Time)
-	query := r.Endpoint() + "/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=" + strconv.Itoa(pageSize) + "&updated_after=" + url.QueryEscape(r.Since(since).UTC().Format(time.RFC3339)) + "&page="
+	query := r.endpoint() + "/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=" + strconv.Itoa(pageSize) + "&updated_after=" + url.QueryEscape(r.Since(since).UTC().Format(time.RFC3339)) + "&page="
 	for page := 1; page <= changedPages; page++ {
 		var mrs []gitLabRequest
 		if err := r.Get(ctx, query+strconv.Itoa(page), &mrs, Ask{}); err != nil {
