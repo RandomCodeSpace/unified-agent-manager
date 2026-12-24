@@ -29,8 +29,8 @@ const (
 )
 
 // Look is what a Ship knows when it takes its next step: its request is open and goes
-// into the right base, the branch here is at the request's head, and no round of
-// comments or of the review goes first.
+// into the right base, the branch here has nothing that the request lacks, and no round
+// of comments or of the review goes first.
 type Look struct {
 	Now     time.Time
 	Ship    store.WebShip     // the saved record, with State.Head as its Head
@@ -53,7 +53,7 @@ const (
 	Update     Do = "update"      // the host brings the branch up to date with the base
 	FixChecks  Do = "fix checks"  // the agent gets the failed checks
 	Ready      Do = "ready"       // the owner merges
-	Merge      Do = "merge"       // nothing holds it: see MergeNow
+	Merge      Do = "merge"       // nothing that Next sees holds it: shipStep asks the last questions
 )
 
 // Step is the next step of a Ship, with what it needs.

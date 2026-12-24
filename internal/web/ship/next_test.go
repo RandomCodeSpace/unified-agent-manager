@@ -133,10 +133,11 @@ func TestNext(t *testing.T) {
 		{"a hold before ready", all(draft, openOnly), Step{Do: WaitHold, Hold: codehost.HoldDraft}},
 
 		{"open comments", unresolved, discussions},
-		{"a reviewer asks for changes", changes, discussions},
+		{"a reviewer asks for changes", all(gitHub, changes), discussions},
+		{"changes that a reviewer asks for before the review", all(gitHub, changes, reviewing), discussions},
 		{"open comments before the review", all(unresolved, reviewing), discussions},
 		{"open comments before ready", all(unresolved, openOnly), discussions},
-		{"changes that a reviewer asks for before ready", all(changes, openOnly), discussions},
+		{"changes that a reviewer asks for before ready", all(gitHub, changes, openOnly), discussions},
 
 		{"the review", reviewing, checks},
 		{"the review before ready", all(reviewing, openOnly), checks},
@@ -171,6 +172,7 @@ func TestMergeNow(t *testing.T) {
 		{"the first merge", 0, 1000 * time.Hour, false, Merge},
 		{"a new head just after a merge of the one before", 0, 0, false, Merge},
 		{"accepted", 1, 30*time.Minute - 1, true, Wait},
+		{"a new head while the host has the merge of the one before", 0, 30*time.Minute - 1, true, Wait},
 		{"accepted, and nothing came of it", 1, 30 * time.Minute, true, Merge},
 		{"accepted before too many", 2, 30*time.Minute - 1, true, Wait},
 		{"accepted twice, and nothing came of it", 2, 30 * time.Minute, true, NeedsYou},
