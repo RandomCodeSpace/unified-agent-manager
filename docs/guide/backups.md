@@ -7,6 +7,10 @@ topics: [backups, export, import, restore, settings]
 covers:
   - internal/backup/
   - internal/web/backups.go
+  - internal/web/backups_passphrase.go
+  - internal/web/backups_make.go
+  - internal/web/backups_job.go
+  - internal/web/backups_gate.go
   - internal/web/backups_restore.go
   - internal/adapter/copilot/workdir.go
 ---

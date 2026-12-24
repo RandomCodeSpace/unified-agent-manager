@@ -47,7 +47,6 @@ linters:
       - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
       - { path: 'internal/agentapi/agentapi\.go$', linters: [revive] }
       - { path: 'internal/store/store\.go$', linters: [revive] }
-      - { path: 'internal/web/backups\.go$', linters: [revive] }
       - { path: 'internal/web/create_task\.go$', linters: [revive] }
       - { path: 'internal/web/gitlab_monitor\.go$', linters: [revive] }
       - { path: 'internal/web/items\.go$', linters: [revive] }
