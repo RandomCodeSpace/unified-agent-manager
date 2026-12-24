@@ -334,6 +334,11 @@ func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
 
 	// Reading Changes lists the saved session paths and leaves the closed
 	// Thread as it was: no open, no state change, no notice.
+	kinds := []string{noticeQuestion, noticePermission, noticeFailed, noticeFinished}
+	fired := map[string]int{} // before the restart too
+	for _, kind := range kinds {
+		fired[kind] = countOf(m, "notices_"+kind)
+	}
 	before := mustSummary(t, m, sum.ID).State
 	out, err := m.Changes(t.Context(), sum.ID, ScopeSession)
 	if err != nil || out.Label != closedSessionLabel || len(out.Files) != 1 || out.Files[0].Path != "shell.txt" || !out.Files[0].SessionTracked {
@@ -348,8 +353,8 @@ func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
 	if _, err := m.Changes(t.Context(), idle.ID, ScopeSession); err != nil || len(prov.Opens()) != 0 || mustSummary(t, m, idle.ID).State != StateIdle {
 		t.Fatalf("idle Thread after reading Changes: %v, opens %d, state %s", err, len(prov.Opens()), mustSummary(t, m, idle.ID).State)
 	}
-	for _, kind := range []string{noticeQuestion, noticePermission, noticeFailed, noticeFinished} {
-		if n := countOf(m, "notices_"+kind); n != 0 {
+	for _, kind := range kinds {
+		if n := countOf(m, "notices_"+kind) - fired[kind]; n != 0 {
 			t.Fatalf("reading Changes fired %d %s notices", n, kind)
 		}
 	}

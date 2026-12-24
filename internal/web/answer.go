@@ -10,7 +10,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // threadAsks is what a Thread asks its owner, and what the owner allowed.
@@ -234,7 +233,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 			m.publishInteractionLocked(s, ix)
 		}
 		m.changedLocked(s, before)
-		log.Warn("web interaction answer failed", "thread", s.id, "error", err)
+		m.warnThread(s.id, "web interaction answer failed", "error", err)
 		return agentapi.Interaction{}, newError(http.StatusBadGateway, "answer failed: %s", shortError(err))
 	}
 }

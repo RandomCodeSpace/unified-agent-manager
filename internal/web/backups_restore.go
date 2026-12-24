@@ -453,15 +453,25 @@ func errCLIUpdating() error {
 // disarmRestore drops a restore armed for a restart that was cancelled
 // before it began; the job then shows why. The caller holds the arm lock.
 func (m *Manager) disarmRestore() {
+	armed := func() bool {
+		r := m.backups.running
+		return r != nil && r.Kind == kindRestore && r.Phase == backupRestart
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	r := m.backups.running
-	if r == nil || r.Kind != kindRestore || r.Phase != backupRestart {
+	was := armed()
+	m.mu.Unlock()
+	if !was {
 		return
 	}
 	if err := backup.Disarm(m.configDir()); err != nil {
 		log.Warn("disarm the staged restore failed", "error", err)
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !armed() {
+		return
+	}
+	r := m.backups.running
 	r.Phase, r.Note = backupFailed, "The restart was cancelled, so the backup was not restored."
 	m.releaseTurnsLocked()
 	m.noteBackupLocked(true, nil)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -118,10 +119,10 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		if err != nil {
 			reason := historyFailure(err, convID)
 			if reason == s.history.logged {
-				log.Debug("read web task transcript failed", "thread", s.id, "error", err)
+				m.threadLog.add(slog.LevelDebug, s.id, "read web task transcript failed", []any{"error", err})
 			} else {
 				s.history.logged = reason
-				log.Warn("read web task transcript failed", "thread", s.id, "error", err)
+				m.warnThread(s.id, "read web task transcript failed", "error", err)
 			}
 			m.historyUnavailableLocked(s, reason)
 			return

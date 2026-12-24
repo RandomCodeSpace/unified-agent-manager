@@ -54,6 +54,8 @@ func (c *fakeCore) ChangeAlerts(change func(*store.WebAlerts) error) error {
 
 func (c *fakeCore) Address() string { return "https://uam.example.com/" }
 
+func (c *fakeCore) Warn(msg string, fields ...any) { uamlog.Warn(msg, fields...) }
+
 // secret is in each test address; nothing but the request may have it.
 const secret = "synthetic-topic-0001"
 

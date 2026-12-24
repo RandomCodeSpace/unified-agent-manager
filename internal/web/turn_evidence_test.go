@@ -114,6 +114,7 @@ func (e *evidenceTurn) note(it agentapi.Item) {
 	}
 	e.s.items.all = append(e.s.items.all, it)
 	e.s.items.index[itemKey(it.AgentID, it.ID)] = len(e.s.items.all) - 1
+	readSpill(it) // as Emit does
 	e.s.noteEdits(it)
 }
 

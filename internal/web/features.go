@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -142,6 +143,10 @@ func (c core) Alerts() (store.WebAlerts, error) {
 	cfg, err := c.m.store.Load()
 	return cfg.WebSettings.Alerts, err
 }
+
+// Warn writes a line to the log without a wait for the disk. It takes no mu, as
+// alert calls the alerts with it held.
+func (c core) Warn(msg string, fields ...any) { c.m.logLater(slog.LevelWarn, msg, fields...) }
 
 // ChangeAlerts saves what change makes of the settings of the alerts.
 func (c core) ChangeAlerts(change func(*store.WebAlerts) error) error {

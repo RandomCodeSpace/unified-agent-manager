@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -481,6 +483,77 @@ func TestThreadLogWithADiskThatHangs(t *testing.T) {
 	}
 }
 
+// A log file that does not answer, as another process holds its lock file, stops
+// no Thread: neither the one that a line is about, nor another one. Each line is
+// there later, in the order of what happened, with all that it says.
+func TestALogFileThatDoesNotAnswerStopsNoThread(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("UAM_CACHE_DIR", dir)
+	previous := uamlog.SetLogger(nil)
+	file, err := uamlog.Init()
+	noErr(t, err)
+	t.Cleanup(func() { uamlog.SetLogger(previous); _ = file.Close() })
+	m, prov, _ := newTestManager(t)
+	one, conv := createSession(t, m, prov)
+	other, _ := createSession(t, m, prov)
+	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error { return errors.New("no answer") })
+	conv.EmitInteraction(onceRequest("p1", ""))
+	written(t, m)
+
+	lock, err := os.OpenFile(filepath.Join(dir, "uam.log.lock"), os.O_RDWR, 0)
+	noErr(t, err)
+	release := sync.OnceFunc(func() { _ = lock.Close() })
+	defer release()
+	noErr(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
+	done, request := make(chan error, 1), mustUUID(t)
+	go func() {
+		_, err := m.Answer(one.ID, "p1", agentapi.Answer{Decision: "once"})
+		if statusOf(err) != http.StatusBadGateway {
+			done <- fmt.Errorf("the answer: %w", err)
+			return
+		}
+		m.mu.Lock()
+		m.logLater(slog.LevelWarn, "about no thread", "reason", "")
+		m.mu.Unlock()
+		_, err = m.Submit(other.ID, PromptRequest{RequestID: request, Text: "hi"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		noErr(t, err)
+	case <-time.After(20 * time.Second):
+		t.Error("a Thread waits for the log file")
+	}
+	release()
+	written(t, m)
+	text, err := os.ReadFile(filepath.Join(dir, "uam.log"))
+	noErr(t, err)
+	at := 0
+	for _, line := range []string{
+		`"level":"WARN","msg":"web interaction answer failed","thread":"` + one.ID + `","error":"no answer"}`,
+		`"level":"WARN","msg":"about no thread","reason":""}`,
+		`"msg":"message sent","thread":"` + other.ID + `"`,
+	} {
+		i := strings.Index(string(text[at:]), line)
+		if i < 0 {
+			t.Fatalf("no line %s in its place in:\n%s", line, text)
+		}
+		at += i
+	}
+}
+
+// A line below the level of the log is not written.
+func TestLogLeavesOutALineBelowItsLevel(t *testing.T) {
+	logs := catchLog(t) // from Info up
+	m, _, _ := newTestManager(t)
+	m.logLater(slog.LevelDebug, "a detail")
+	m.logLater(slog.LevelInfo, "a line")
+	written(t, m)
+	if text := logs.String(); strings.Contains(text, "a detail") || !strings.Contains(text, "a line") {
+		t.Fatalf("the log has %q", text)
+	}
+}
+
 // Work that repeats says once that it fails and once that it works again.
 func TestRepeatedFailuresAreLoggedOnce(t *testing.T) {
 	logs := catchLog(t)
@@ -508,6 +581,7 @@ func TestRepeatedFailuresAreLoggedOnce(t *testing.T) {
 		readModels()
 		m.tidyGitLabCommits(t.Context())
 	}
+	written(t, m)
 	for _, msg := range []string{
 		"refresh web provider models failed", "web provider models are read again",
 		"GitLab monitor could not load the store", "GitLab monitor loads the store again",

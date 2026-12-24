@@ -1,12 +1,12 @@
 package web
 
 import (
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -110,7 +110,7 @@ func (m *Manager) reloadCustomCatalogs() {
 		models, err := loadModels(m.ctx, p)
 		m.mu.Lock()
 		if err != nil {
-			log.Warn("reload web provider models failed", "provider", name, "error", err)
+			m.logLater(slog.LevelWarn, "reload web provider models failed", "provider", name, "error", err)
 			m.modelsAt[name] = time.Time{}
 		} else {
 			info := m.infos[name]

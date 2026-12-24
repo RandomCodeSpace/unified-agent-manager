@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -424,7 +423,7 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	s := r.s
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("resume: generate request id", "thread", s.id, "error", err)
+		m.warnThread(s.id, "resume: generate request id", "error", err)
 		s.resume.interrupted = nil
 		return
 	}

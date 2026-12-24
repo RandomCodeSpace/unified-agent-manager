@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -190,12 +191,12 @@ func (m *Manager) RefreshModels() <-chan struct{} {
 			m.modelsAt[p.Name()] = m.now()
 			if err != nil {
 				if m.causes.changed("models of "+p.Name(), err.Error()) {
-					log.Warn("refresh web provider models failed", "provider", p.Name(), "error", err)
+					m.logLater(slog.LevelWarn, "refresh web provider models failed", "provider", p.Name(), "error", err)
 				}
 				return
 			}
 			if m.causes.changed("models of "+p.Name(), "") {
-				log.Info("web provider models are read again", "provider", p.Name())
+				m.logLater(slog.LevelInfo, "web provider models are read again", "provider", p.Name())
 			}
 			info := m.infos[p.Name()]
 			info.Models = models

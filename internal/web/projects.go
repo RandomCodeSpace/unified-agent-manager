@@ -290,10 +290,13 @@ func (m *Manager) projectWorktrees(id string) []string {
 		if s.projectID == id {
 			own = append(own, s.folder.place.Worktree)
 		} else {
-			others = append(others, resolvedPath(s.folder.place.Worktree))
+			others = append(others, s.folder.place.Worktree)
 		}
 	}
 	m.mu.Unlock()
+	for i, path := range others {
+		others[i] = resolvedPath(path)
+	}
 	for _, path := range m.uamWorktrees(m.ctx, dir) {
 		if !slices.Contains(others, resolvedPath(path)) {
 			own = append(own, path)

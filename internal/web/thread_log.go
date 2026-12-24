@@ -51,14 +51,32 @@ func (m *Manager) warnThread(id, msg string, fields ...any) {
 	m.threadLog.add(slog.LevelWarn, id, msg, fields)
 }
 
+// logLater is logThread for a line that is about no Thread. It leaves no field
+// out.
+func (m *Manager) logLater(level slog.Level, msg string, fields ...any) {
+	m.threadLog.put(level, msg, fields)
+}
+
 func (l *threadLog) add(level slog.Level, id, msg string, fields []any) {
-	write, line := log.L().Handler().Handle, slog.NewRecord(time.Now(), level, msg, 0)
 	fields = append([]any{"thread", id}, fields...)
+	kept := make([]any, 0, len(fields))
 	for i := 0; i+1 < len(fields); i += 2 {
 		if fields[i+1] != "" {
-			line.Add(fields[i], fields[i+1])
+			kept = append(kept, fields[i], fields[i+1])
 		}
 	}
+	l.put(level, msg, kept)
+}
+
+// put has a line written with the lines of the Threads, in the order of the
+// calls.
+func (l *threadLog) put(level slog.Level, msg string, fields []any) {
+	to, line := log.L().Handler(), slog.NewRecord(time.Now(), level, msg, 0)
+	if !to.Enabled(context.Background(), level) {
+		return
+	}
+	line.Add(fields...)
+	write := to.Handle
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.lines) >= maxLogLines {

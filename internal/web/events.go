@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
@@ -551,7 +551,7 @@ func (m *Manager) broadcastFilteredLocked(event, sessionID string, accepts func(
 	}
 	frame, err := encodeFrame(event, build(m.seq))
 	if err != nil {
-		log.Warn("encode web event failed", "event", event, "error", err)
+		m.logLater(slog.LevelWarn, "encode web event failed", "event", event, "error", err)
 		return
 	}
 	for sub := range subs {

@@ -139,6 +139,7 @@ func noteOf(it agentapi.Item) itemNote {
 func notesOf(items []agentapi.Item) []itemNote {
 	notes := make([]itemNote, len(items))
 	for i, it := range items {
+		readSpill(it)
 		notes[i] = noteOf(it)
 	}
 	return notes

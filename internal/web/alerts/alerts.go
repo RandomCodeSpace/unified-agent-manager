@@ -63,6 +63,8 @@ type Core interface {
 	ChangeAlerts(change func(*store.WebAlerts) error) error
 	// Address is where a browser opens uam.
 	Address() string
+	// Warn writes a line to the log without a wait for the disk.
+	Warn(msg string, fields ...any)
 }
 
 // Feature sends the notices it is given to the saved address.
@@ -400,21 +402,29 @@ func (f *Feature) handleTest(w http.ResponseWriter, r *http.Request) {
 // call the service makes while it holds its lock: thus alerts go in the order
 // of their notices.
 func (f *Feature) Notify(n feature.Notice) {
+	if !f.take(n) {
+		f.core.Warn("alert not sent", "reason", leftOutReason)
+	}
+}
+
+// take puts n in the queue when the owner wants its kind there, and reports
+// false when the queue is full.
+func (f *Feature) take(n feature.Notice) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
 	case !f.on || slices.Contains(f.skip, n.Kind):
-		return
+		return true
 	case len(f.waiting) == maxWaiting:
-		log.Warn("alert not sent", "reason", leftOutReason)
 		f.last = Result{At: time.Now(), Failure: leftOutReason}
-		return
+		return false
 	}
 	f.waiting = append(f.waiting, n)
 	select {
 	case f.wake <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // Run sends the waiting alerts one after the other until the service stops.

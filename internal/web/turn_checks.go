@@ -313,8 +313,7 @@ const maxSpillRead = 4 << 20
 
 // spillCache keeps what spilledCounts read of each call's saved output, by
 // the call's ID and the file. Copilot never rewrites a saved output, and a
-// replay of the item, which no longer names the file, must not read it again
-// while it holds Manager.mu.
+// replay of the item no longer names the file.
 var spillCache sync.Map
 
 type (
@@ -328,37 +327,47 @@ type (
 // primeSpill reads a finished command's saved output, if any, before the
 // event that carries it takes Manager.mu.
 func primeSpill(ev agentapi.Event) {
-	if ev.Kind != agentapi.EventItem || ev.Item == nil || ev.Item.Tool == nil {
-		return
-	}
-	if tc := ev.Item.Tool; tc.Status == agentapi.ToolCompleted || tc.Status == agentapi.ToolFailed {
-		spilledCounts(ev.Item.ID, tc)
+	if ev.Kind == agentapi.EventItem && ev.Item != nil {
+		readSpill(*ev.Item)
 	}
 }
 
-// spilledCounts reads the counts of an output Copilot saved to a file
-// instead of the preview its note holds; ok is false for any other output.
-// whole is false when the file cannot be read, and the counts say they are
-// unavailable, or is longer than maxSpillRead, and the counts are partial.
-// Only the file the provider named with the call is opened (SavedOutput): the
-// text is the command's, and can name any other.
+// readSpill reads the output that Copilot saved to a file for the finished
+// command it, for spilledCounts. Only the file the provider named with the call
+// is opened (SavedOutput): the text is the command's, and can name any other.
+// The caller does not hold Manager.mu.
+func readSpill(it agentapi.Item) {
+	tc := it.Tool
+	if tc == nil || tc.Status != agentapi.ToolCompleted && tc.Status != agentapi.ToolFailed {
+		return
+	}
+	m := spillNoteRE.FindStringSubmatch(tc.Output)
+	if m == nil {
+		return
+	}
+	key := spillKey{it.ID, m[1]}
+	if _, hit := spillCache.Load(key); hit {
+		return
+	}
+	if text, whole, err := agentapi.ReadSavedOutput(tc.SavedOutput, maxSpillRead); err == nil {
+		spillCache.Store(key, spillRead{countsOf(text), whole})
+	}
+}
+
+// spilledCounts is the counts of an output Copilot saved to a file instead of
+// the preview its note holds, as readSpill read them; ok is false for any other
+// output. whole is false when the file was not read, and the counts say they
+// are unavailable, or is longer than maxSpillRead, and the counts are partial.
 func spilledCounts(call string, tc *agentapi.ToolCall) (counts *testCounts, whole, ok bool) {
 	m := spillNoteRE.FindStringSubmatch(tc.Output)
 	if m == nil {
 		return nil, false, false
 	}
-	key := spillKey{call, m[1]}
-	if r, hit := spillCache.Load(key); hit {
+	if r, hit := spillCache.Load(spillKey{call, m[1]}); hit {
 		read := r.(spillRead)
 		return read.counts, read.whole, true
 	}
-	text, whole, err := agentapi.ReadSavedOutput(tc.SavedOutput, maxSpillRead)
-	if err != nil {
-		return &testCounts{label: "counts unavailable, output truncated"}, false, true
-	}
-	read := spillRead{countsOf(text), whole}
-	spillCache.Store(key, read)
-	return read.counts, read.whole, true
+	return &testCounts{label: "counts unavailable, output truncated"}, false, true
 }
 
 // Check outcomes.

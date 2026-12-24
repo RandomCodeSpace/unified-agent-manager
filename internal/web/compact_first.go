@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // "Compact first" (docs/guide/usage-and-budgets.md "Compact first"): once a
@@ -80,7 +79,7 @@ func (m *Manager) compactFirst(s *webSession, head QueuedPrompt) {
 		s.queue.changed = true
 	}
 	if err != nil {
-		log.Warn("web compact first failed", "thread", s.id, "error", err)
+		m.warnThread(s.id, "web compact first failed", "error", err)
 		// The failed command paused the queue (saveCommandSubmission); only
 		// the owner's Stop since keeps it paused.
 		s.queue.paused = len(s.queue.prompts) > 0 && (!compactFirstSendsAnyway || s.stop.ownerSeq > head.stopMark)

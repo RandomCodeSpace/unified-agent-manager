@@ -209,7 +209,7 @@ func (m *Manager) resend(r interruptedTurn) {
 	}
 	m.backInQueueLocked(s, p)
 	m.changedLocked(s, before)
-	log.Warn("could not send a message a stop kept from the agent", "thread", s.id, "request", p.RequestID, "status", sub.Status, "reason", feature.Reason(err), "error", err)
+	m.warnThread(s.id, "could not send a message a stop kept from the agent", "request", p.RequestID, "status", sub.Status, "reason", feature.Reason(err), "error", err)
 }
 
 // checkSent decides, once and soon after the start, what became of s's

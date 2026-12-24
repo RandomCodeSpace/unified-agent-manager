@@ -244,7 +244,7 @@ func (loops *threadLoops) endGateLocked(anew bool) {
 func (m *Manager) checkGateEndLocked(s *webSession, command string, res checkResult, ended time.Time) {
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("check gate: generate id", "thread", s.id, "error", err)
+		m.warnThread(s.id, "check gate: generate id", "error", err)
 		return
 	}
 	before := m.summaryLocked(s)

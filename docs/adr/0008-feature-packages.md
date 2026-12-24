@@ -353,7 +353,7 @@ but for their own question, so they stay too.
 
 - The steps move about 7,400 of 76,000 lines and 63 of 1,088 methods. The Manager stays large, but new
   features do not make it larger.
-- The compiler does not check rule 3 of the lock. A call to a feature under `m.mu` can stop the service. No
-  function with a name that ends in `Locked` may use `m.features`, or call a function that does.
+- The compiler does not check rule 3 of the lock. A call to a feature under `m.mu` can stop the service. Nothing
+  that runs with `m.mu` held may use `m.features`, over any number of calls.
   `TestLockedFunctionsCallNoFeature` checks this. `alert` is the one exception.
 - `core` can become a second Manager. A method stays in it only while a feature's `Core` names it.
