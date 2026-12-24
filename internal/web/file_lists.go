@@ -185,3 +185,27 @@ func (l *fileList) named(names []string) map[string][]string {
 	}
 	return found
 }
+
+// children are the names of the files and folders directly in the folder dir of
+// the list, "." for its top, less private files and the folders that have no
+// other. The end of ctx gives none.
+func (l *fileList) children(ctx context.Context, dir string) []string {
+	prefix := strings.TrimPrefix(dir+"/", "./")
+	seen := map[string]bool{}
+	var names []string
+	for p := range strings.SplitSeq(l.paths, "\x00") {
+		rest, ok := strings.CutPrefix(p, prefix)
+		name, _, _ := strings.Cut(rest, "/")
+		if !ok || name == "" || seen[name] {
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !privatePath(p) {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
+}

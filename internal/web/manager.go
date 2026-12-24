@@ -115,6 +115,8 @@ type Manager struct {
 	fileListReads chan struct{}
 	// fileListAge is how long such a list answers new questions.
 	fileListAge time.Duration
+	// hintTime bounds the search for a path that an agent did not find.
+	hintTime time.Duration
 
 	// timeSplits caches each journal's model/local time split.
 	timeSplits timeSplitCache
@@ -380,6 +382,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		referenceScans: make(chan struct{}, referenceScanLimit),
 		fileListReads:  make(chan struct{}, maxFileListReads),
 		fileListAge:    fileListAge,
+		hintTime:       viewHintTime,
 		infos:          map[string]ProviderInfo{},
 		modelsAt:       map[string]time.Time{},
 		fetching:       map[string]bool{},
