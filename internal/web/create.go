@@ -512,3 +512,11 @@ func canonicalWorkdir(field, p string) (string, error) {
 	}
 	return filepath.Clean(resolved), nil
 }
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var req CreateRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	respond(w, http.StatusCreated)(s.m.Create(req))
+}

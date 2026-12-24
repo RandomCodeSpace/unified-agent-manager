@@ -149,3 +149,18 @@ func (m *Manager) endpointKey(req DiscoverRequest) (string, error) {
 	}
 	return key, nil
 }
+
+func (s *Server) handleDiscoverModels(w http.ResponseWriter, r *http.Request) {
+	var req DiscoverRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	result, err := s.m.DiscoverModels(r.Context(), req)
+	if err == nil && len(result.Models) > 0 {
+		s.probeMu.Lock()
+		copy(s.probeTargets[1:], s.probeTargets[:])
+		s.probeTargets[0] = probeTarget{req.Name, req.BaseURL, req.WireAPI, req.APIKeyEnv, time.Now().Add(10 * time.Minute)}
+		s.probeMu.Unlock()
+	}
+	respond(w, http.StatusOK)(result, err)
+}

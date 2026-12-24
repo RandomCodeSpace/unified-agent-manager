@@ -950,3 +950,11 @@ func (m *Manager) unreserve(s *webSession, reqID string) {
 func errNotReserved(err error) error {
 	return newError(http.StatusServiceUnavailable, "the prompt was not sent: uam could not save its request: %s", shortError(err))
 }
+
+func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
+	var body PromptRequest
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	respond(w, http.StatusAccepted)(s.m.Submit(r.PathValue("id"), body))
+}

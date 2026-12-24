@@ -1,6 +1,6 @@
 // After `vite build`: a brotli (.br) and a gzip (.gz) copy beside each text file of the built
 // app, at the highest levels, which the service sends as they are to browsers that accept
-// them (Server.precompressed in internal/web/server.go). Static files only: API responses and
+// them (Server.precompressed in internal/web/static.go). Static files only: API responses and
 // event streams keep the service's own response compression.
 //
 // Both encoders are deterministic, so a copy is kept under node_modules/.cache by the hash of

@@ -246,3 +246,29 @@ func (s *webSession) shownExecution() *agentapi.ExecutionState {
 	state.Known, state.Mode = false, s.executionMode
 	return &state
 }
+
+func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.m.List())
+}
+
+func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.m.View(r.Context(), id); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	s.m.checkBranchLink(r.Context(), id)
+	if r.URL.Query().Get("view") == compactRepresentation {
+		respond(w, http.StatusOK)(s.m.CompactDetail(id))
+		return
+	}
+	detail, err := s.m.Detail(id)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if r.URL.Query().Get("history") == "recent" {
+		detail = recentDetail(detail)
+	}
+	writeJSON(w, http.StatusOK, detail)
+}

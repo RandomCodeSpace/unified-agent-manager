@@ -5,6 +5,7 @@ summary: Where to find the HTTP implementation and how to reason about retries, 
 status: current
 topics: [http, api, authentication, events, history, retries]
 covers:
+  - internal/web/routes.go
   - internal/web/server.go
   - internal/web/settings.go
   - internal/web/value_settings.go
@@ -27,7 +28,7 @@ covers:
 
 ## HTTP contract
 
-Start with `Server.routes` in `internal/web/server.go` for routes and
+Start with `Server.routes` in `internal/web/routes.go` for routes and
 their handlers. The browser client in `web/packages/ui/src/api.ts`
 imports the corresponding request helpers and types. A Thread in
 the UI is a session on the wire.

@@ -129,3 +129,20 @@ func (m *Manager) commandOffered(conv agentapi.Conversation, name string) error 
 	}
 	return nil
 }
+
+func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
+	var body CommandRequest
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	respond(w, http.StatusAccepted)(s.m.Command(r.PathValue("id"), body))
+}
+
+func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
+	commands, err := s.m.Commands(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]agentapi.Command{"commands": commands})
+}

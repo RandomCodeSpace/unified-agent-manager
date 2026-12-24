@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -825,4 +828,67 @@ func viewType(f *os.File, rel string) (*ServedFile, error) {
 		mime = "application/octet-stream"
 	}
 	return &ServedFile{File: f, Info: info, MIME: mime, Path: rel}, nil
+}
+
+// handleFileList serves the @ picker's listing of a Task's or a Project's
+// directory; list is Files or ProjectFiles.
+func (s *Server) handleFileList(list func(*Manager, context.Context, string, string, int) (FileList, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit := defaultFileLimit
+		if v := q.Get("limit"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > maxFileLimit {
+				writeError(w, http.StatusBadRequest, fmt.Sprintf("limit must be between 1 and %d", maxFileLimit))
+				return
+			}
+			limit = n
+		}
+		respond(w, http.StatusOK)(list(s.m, r.Context(), r.PathValue("id"), q.Get("q"), limit))
+	}
+}
+
+// handleProjectFiles is handleFileList for a new Thread of a Project; the
+// base query parameter lists a branch or commit for a new worktree from it.
+func (s *Server) handleProjectFiles(w http.ResponseWriter, r *http.Request) {
+	base := r.URL.Query().Get("base")
+	s.handleFileList(func(m *Manager, ctx context.Context, id, q string, limit int) (FileList, error) {
+		return m.ProjectFiles(ctx, id, base, q, limit)
+	})(w, r)
+}
+
+// handleTree lists one folder of the Task's directory, named by the dir
+// query parameter relative to it, for the Files panel.
+func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.m.Tree(r.Context(), r.PathValue("id"), r.URL.Query().Get("dir")))
+}
+
+// handleRawImage serves an image file of the Task's directory, named by the
+// path query parameter, for the images a reply's markdown refers to by path,
+// and the audio and video of a uam_surface card (Range requests included).
+// An image's type is what the bytes sniffed as, media's its extension's;
+// never HTML. Unlike the other API
+// routes it may be revalidated: the browser sends If-Modified-Since or
+// If-None-Match and gets a 304 while the file is unchanged.
+func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
+	img, err := s.m.RawImage(r.PathValue("id"), r.URL.Query().Get("path"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	defer func() { _ = img.File.Close() }()
+	h := w.Header()
+	if img.FromProject != "" {
+		h.Set(headerFromProject, img.FromProject)
+	}
+	h.Set(headerContentType, img.MIME)
+	h.Set(headerContentTypeOptions, "nosniff")
+	h.Set(headerCacheControl, "private, no-cache")
+	h.Set("ETag", fmt.Sprintf(`"%x-%x"`, img.Info.Size(), img.Info.ModTime().UnixNano()))
+	if value := mime.FormatMediaType("inline", map[string]string{"filename": img.Info.Name()}); value != "" {
+		h.Set(headerContentDisposition, value)
+	} else {
+		h.Set(headerContentDisposition, "inline")
+	}
+	http.ServeContent(w, r, "", img.Info.ModTime(), img.File)
 }

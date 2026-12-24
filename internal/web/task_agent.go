@@ -158,3 +158,14 @@ func (m *Manager) SetAgent(id, agent string) (SessionSummary, error) {
 	m.mu.Unlock()
 	return m.Summary(id)
 }
+
+// handleTaskAgents lists the custom agents a Task of the Project can select
+// with the provider named by the provider query parameter.
+func (s *Server) handleTaskAgents(w http.ResponseWriter, r *http.Request) {
+	agents, err := s.m.TaskAgents(r.PathValue("id"), r.URL.Query().Get("provider"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]agentapi.ConfigurationDefinition{"agents": agents})
+}

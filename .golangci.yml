@@ -55,7 +55,6 @@ linters:
       - { path: 'internal/web/queue\.go$', linters: [funlen], text: "'drain'" }
       - { path: 'internal/web/rewind\.go$', linters: [funlen], text: "'Rewind'" }
       - { path: 'internal/web/send\.go$', linters: [funlen], text: "'(send|submit)'" }
-      - { path: 'internal/web/server\.go$', linters: [funlen], text: "'routes'" }
       - { path: 'internal/web/session_stats\.go$', linters: [funlen], text: "'(add|stats)'" }
       - { path: 'internal/web/settings\.go$', linters: [funlen], text: "'UpdateSettings'" }
       - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
@@ -68,7 +67,6 @@ linters:
       - { path: 'internal/web/items\.go$', linters: [revive] }
       - { path: 'internal/web/queue\.go$', linters: [revive] }
       - { path: 'internal/web/routines\.go$', linters: [revive] }
-      - { path: 'internal/web/server\.go$', linters: [revive] }
       - { path: 'internal/web/session_stats\.go$', linters: [revive] }
       - { path: 'internal/web/ship\.go$', linters: [revive] }
       - { path: 'internal/web/turn_evidence\.go$', linters: [revive] }

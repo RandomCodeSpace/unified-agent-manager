@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -341,4 +342,23 @@ func loadedSettings(w store.WebSettings) Settings {
 		v.load(&w, &s)
 	}
 	return s
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.m.Settings())
+}
+
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var body map[string]json.RawMessage
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	var patch SettingsPatch
+	for key, raw := range body {
+		if err := patch.decode(key, raw); err != nil {
+			writeFailure(w, err)
+			return
+		}
+	}
+	respond(w, http.StatusOK)(s.m.UpdateSettings(patch))
 }

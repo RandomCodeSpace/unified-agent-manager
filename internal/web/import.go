@@ -385,3 +385,13 @@ func isHistoryBusy(err error) bool {
 	code, _ := errorStatus(err)
 	return code == http.StatusServiceUnavailable
 }
+
+func (s *Server) handlePrevious(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.m.Previous(r.PathValue("id")))
+}
+
+// handleImport imports a previous conversation as a Task. The body, if any,
+// is ignored.
+func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusCreated)(s.m.Import(r.Context(), r.PathValue("id"), r.PathValue("conversation_id")))
+}

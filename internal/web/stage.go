@@ -231,3 +231,42 @@ func stageVerb(stage string) string {
 	}
 	return "reopened"
 }
+
+// handleStage serves a Task stage change, answering with the summary.
+func (s *Server) handleStage(move func(*Manager, string) (SessionSummary, error)) http.HandlerFunc {
+	return s.stageHandler(move, false)
+}
+
+// handlePutAway serves Settle and Archive: unless the body says
+// {"force": true}, a Task with unsaved git work of its own (putAwayWork) is
+// refused with 409 unsaved_work, its counts and first changed files.
+func (s *Server) handlePutAway(move func(*Manager, string) (SessionSummary, error)) http.HandlerFunc {
+	return s.stageHandler(move, true)
+}
+
+// handleArchiveCheck is Archive's dry run: the 409 unsaved_work refusal an
+// unforced Archive would meet now, or 204. Nothing moves. It is a GET so an
+// older instance answers 405 instead of archiving.
+func (s *Server) handleArchiveCheck(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.checkUnsaved(r.Context(), r.PathValue("id")))
+}
+
+func (s *Server) stageHandler(move func(*Manager, string) (SessionSummary, error), guarded bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if guarded {
+			var body struct {
+				Force bool `json:"force"`
+			}
+			if !decodeOptionalBody(w, r, &body) {
+				return
+			}
+			if !body.Force {
+				if err := s.m.checkUnsaved(r.Context(), r.PathValue("id")); err != nil {
+					writeFailure(w, err)
+					return
+				}
+			}
+		}
+		respond(w, http.StatusOK)(move(s.m, r.PathValue("id")))
+	}
+}

@@ -901,3 +901,12 @@ func (r repoPaths) names(paths ...string) []string {
 	}
 	return names
 }
+
+func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.m.Changes(r.Context(), r.PathValue("id"), r.URL.Query().Get("scope")))
+}
+
+func (s *Server) handleFileChange(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	respond(w, http.StatusOK)(s.m.FileChange(r.Context(), r.PathValue("id"), q.Get("scope"), q.Get("path")))
+}

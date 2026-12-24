@@ -383,3 +383,7 @@ func (m *Manager) stopForeground(conv agentapi.Conversation) error {
 	}
 	return nil
 }
+
+func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusAccepted)(s.m.Cancel(r.PathValue("id")))
+}

@@ -1073,3 +1073,29 @@ func (m *Manager) resumeQueueLocked(s *webSession) {
 		m.changedLocked(s, before)
 	}
 }
+
+func (s *Server) handleQueueResume(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.ResumeQueue(r.PathValue("id")))
+}
+
+func (s *Server) handleQueueClear(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.ClearQueue(r.PathValue("id")))
+}
+
+func (s *Server) handleQueueCancel(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.CancelQueued(r.PathValue("id"), r.PathValue("request_id")))
+}
+
+func (s *Server) handleQueueEdit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	writeNoContent(w, s.m.EditQueued(r.PathValue("id"), r.PathValue("request_id"), req.Text))
+}
+
+func (s *Server) handleQueueSteer(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.SteerQueued(r.PathValue("id"), r.PathValue("request_id")))
+}
