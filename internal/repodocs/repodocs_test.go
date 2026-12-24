@@ -2,6 +2,7 @@ package repodocs
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -564,5 +565,73 @@ func TestIndexIgnoresBodyEdits(t *testing.T) {
 	}
 	if before.GenerateIndex() != after.GenerateIndex() {
 		t.Fatal("a body edit changed the index")
+	}
+}
+
+func TestQueryLimitsAndEmptyQuery(t *testing.T) {
+	root := seedTestRepo(t)
+	writeTestFile(t, root, "docs/guide/plain.md", "---\nid: guide/plain\nkind: guide\nsummary: A page without sections.\nstatus: current\ntopics: [plain]\n---\n\nOnly zebras here.\n")
+	repo, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Query(QueryOptions{Query: " /!? "}); err == nil || !strings.Contains(err.Error(), "at least one searchable word") {
+		t.Fatalf("a query without a word: %v", err)
+	}
+	hits, err := repo.Query(QueryOptions{Query: "zebras"})
+	if err != nil || len(hits) != 1 || hits[0].DocID != "guide/plain" || hits[0].Section != "" {
+		t.Fatalf("a page without sections: %+v, %v", hits, err)
+	}
+	if hits, err = repo.Query(QueryOptions{Query: "worktrees", Limit: 1}); err != nil || len(hits) != 1 {
+		t.Fatalf("limit 1: %+v, %v", hits, err)
+	}
+}
+
+// A failure of the search index names its step, and the doc if there is one.
+func TestIndexErrorsNameTheirStep(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(createEntries); err != nil {
+		t.Fatal(err)
+	}
+	stmt, err := db.Prepare(insertEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stmt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	section := []Section{{Heading: "One", StartLine: 1, EndLine: 1}}
+	for want, doc := range map[string]*Doc{
+		"index doc a.md: ":         {Path: "a.md"},
+		"index intro a.md: ":       {Path: "a.md", Sections: section, Frontmatter: Frontmatter{Summary: "s"}},
+		"index section a.md#One: ": {Path: "a.md", Sections: section},
+	} {
+		if err := indexDoc(stmt, doc); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("indexDoc = %v, want %q", err, want)
+		}
+	}
+	index := &Repo{Docs: []*Doc{{Path: "a.md"}}}
+	for want, table := range map[string]string{
+		"prepare insert: ": "CREATE TABLE entries (doc_id)",
+		"index doc a.md: ": "CREATE TABLE entries (doc_id, path CHECK (path = ''), kind, status, title, topics, covers, section, summary, body, start_line, end_line)",
+	} {
+		if _, err := db.Exec("DROP TABLE entries;" + table); err != nil {
+			t.Fatal(err)
+		}
+		if err := index.indexDocs(db); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("indexDocs = %v, want %q", err, want)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Repo{}).indexDocs(db); err == nil || !strings.HasPrefix(err.Error(), "begin tx: ") {
+		t.Errorf("indexDocs = %v", err)
+	}
+	if _, err := searchEntries(db, "a*", QueryOptions{}); err == nil || !strings.HasPrefix(err.Error(), "run fts5 query: ") {
+		t.Errorf("searchEntries = %v", err)
 	}
 }

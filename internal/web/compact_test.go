@@ -987,6 +987,37 @@ func TestCompactDetailWindowSkipsEvictedGap(t *testing.T) {
 	}
 }
 
+// A refused window adds no subscriber.
+func TestCompactDetailWindowRefusals(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	m.mu.Lock()
+	m.upsertSubagentLocked(m.sessions[sum.ID], agentapi.Subagent{ID: "helper", Status: agentapi.SubagentRunning}, false)
+	m.mu.Unlock()
+	row := base64.RawURLEncoding.EncodeToString([]byte("row"))
+	for _, tc := range []struct {
+		name, id, agent, before, until string
+		want                           int
+	}{
+		{"no such thread", "gone", "", "", "", 404},
+		{"no such subagent", sum.ID, "gone", "", "", 404},
+		{"a boundary without a subagent", sum.ID, "", row, "", 400},
+		{"an end without a subagent", sum.ID, "", "", row, 400},
+		{"a malformed end", sum.ID, "helper", row, "%", 400},
+		{"a malformed start", sum.ID, "helper", "%", "", 400},
+	} {
+		if _, _, err := m.subscribeDetailWindow(tc.id, tc.agent, nil, tc.before, tc.until, "", nil); statusOf(err) != tc.want {
+			t.Fatalf("%s: %v, want %d", tc.name, err, tc.want)
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.subs) != 0 {
+		t.Fatalf("%d subscribers after refusals", len(m.subs))
+	}
+}
+
 func TestCompactDetailWindowByteAccounting(t *testing.T) {
 	t.Parallel()
 	items := historyPageFixture(2, maxDetailWindowBytes/4)

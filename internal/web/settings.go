@@ -93,236 +93,372 @@ type SettingsPatch struct {
 	TrustedDomains *[]string `json:"trusted_domains"`
 }
 
+// settingsChange is one run of UpdateSettings: what is asked for, in its kept
+// form, and the settings before and after it.
+type settingsChange struct {
+	patch SettingsPatch
+	// hidden and titles are the hidden models and the Utility model of each
+	// provider that the change names.
+	hidden   map[string][]string
+	titles   map[string]string
+	defaults TaskDefaults
+	// gitLabHosts are the hosts to save, with the saved tokens they keep.
+	gitLabHosts []store.WebGitLabHost
+	// The keys are not in Settings, so a change of one shows only here.
+	customKeysChanged, gitLabHostsChanged bool
+	current, next                         Settings
+}
+
 // UpdateSettings applies p. An invalid value is refused with 400 and changes
 // nothing. A change is stored and sent as a settings frame; no change writes
 // nothing. Hidden models are a display preference: nothing else checks them.
 // A Utility model must be one the provider lists now, and the provider must
 // have the titles capability; neither is needed to unset it or opt out.
 func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
+	c := settingsChange{patch: p}
+	if err := m.cleanSettings(&c); err != nil {
+		return Settings{}, err
+	}
+	m.settingsMu.Lock()
+	defer m.settingsMu.Unlock()
+	if err := m.keepSavedCustomKeys(&c); err != nil {
+		return Settings{}, err
+	}
+	if err := m.keepSavedGitLabTokens(&c); err != nil {
+		return Settings{}, err
+	}
+	m.mu.Lock()
+	err := m.startSettingsChangeLocked(&c)
+	m.mu.Unlock()
+	if err != nil {
+		return Settings{}, err
+	}
+	if err := c.apply(); err != nil {
+		return Settings{}, err
+	}
+	if c.changesNothing() {
+		m.askGitLabAgain(&c)
+		return c.current, nil
+	}
+	saved, err := m.saveSettings(&c)
+	if err != nil {
+		return Settings{}, err
+	}
+	m.configureProviders(saved)
+	if c.customModelsChanged() {
+		m.reloadCustomCatalogs()
+	}
+	m.askGitLabAgain(&c)
+	// Last, once mu is free again; settingsMu keeps the changes in their order.
+	defer func() { m.features.terminal.SettingsChanged(c.next.Terminal) }()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.useSettingsLocked(&c)
+	return c.next, nil
+}
+
+// cleanSettings checks what needs no saved settings, and brings it to its kept
+// form.
+func (m *Manager) cleanSettings(c *settingsChange) error {
+	p := &c.patch
 	for _, v := range valueSettings {
-		if err := v.clean(m, &p); err != nil {
-			return Settings{}, err
+		if err := v.clean(m, p); err != nil {
+			return err
 		}
 	}
-	hidden := make(map[string][]string, len(p.HiddenModels))
-	for provider, ids := range p.HiddenModels {
-		if m.providers[provider] == nil {
-			return Settings{}, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
-		}
-		if slices.ContainsFunc(ids, func(id string) bool { return !store.ValidHiddenModel(id) }) {
-			return Settings{}, newError(http.StatusBadRequest, "a hidden model ID must be 1 to %d bytes without control characters", store.MaxHiddenModelBytes)
-		}
-		ids = slices.Clone(ids)
-		slices.Sort(ids)
-		if ids = slices.Compact(ids); len(ids) > store.MaxHiddenModels {
-			return Settings{}, newError(http.StatusBadRequest, "at most %d models of a provider can be hidden", store.MaxHiddenModels)
-		}
-		hidden[provider] = ids
+	var err error
+	if c.hidden, err = m.cleanHiddenModels(p.HiddenModels); err != nil {
+		return err
 	}
 	for provider := range p.TitleModel {
 		if m.providers[provider] == nil {
-			return Settings{}, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
+			return newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
 		}
 	}
 	if p.GitLabHosts != nil {
 		if err := checkGitLabHosts(*p.GitLabHosts); err != nil {
-			return Settings{}, err
+			return err
 		}
 	}
-	var defaults TaskDefaults
 	if p.TaskDefaults != nil {
-		var err error
-		if defaults, err = m.taskDefaults(*p.TaskDefaults); err != nil {
-			return Settings{}, err
-		}
+		c.defaults, err = m.taskDefaults(*p.TaskDefaults)
 	}
-	m.settingsMu.Lock()
-	defer m.settingsMu.Unlock()
-	customKeysChanged := false
-	if p.CustomModels != nil {
-		cfg, err := m.store.Load()
-		if err != nil {
-			return Settings{}, fmt.Errorf("load custom model settings: %w", err)
+	return err
+}
+
+// cleanHiddenModels returns the hidden models of each provider sorted, each
+// once.
+func (m *Manager) cleanHiddenModels(asked map[string][]string) (map[string][]string, error) {
+	hidden := make(map[string][]string, len(asked))
+	for provider, ids := range asked {
+		if m.providers[provider] == nil {
+			return nil, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
 		}
-		list := slices.Clone(*p.CustomModels)
-		for i := range list {
-			list[i].Efforts = slices.Clone(list[i].Efforts)
-			c := &list[i]
-			if c.APIKeyEnv != "" || c.APIKey != "" {
-				continue
+		if slices.ContainsFunc(ids, func(id string) bool { return !store.ValidHiddenModel(id) }) {
+			return nil, newError(http.StatusBadRequest, "a hidden model ID must be 1 to %d bytes without control characters", store.MaxHiddenModelBytes)
+		}
+		ids = slices.Clone(ids)
+		slices.Sort(ids)
+		if ids = slices.Compact(ids); len(ids) > store.MaxHiddenModels {
+			return nil, newError(http.StatusBadRequest, "at most %d models of a provider can be hidden", store.MaxHiddenModels)
+		}
+		hidden[provider] = ids
+	}
+	return hidden, nil
+}
+
+// keepSavedCustomKeys gives each custom model that comes without a key the one
+// that is saved for the same connection.
+func (m *Manager) keepSavedCustomKeys(c *settingsChange) error {
+	if c.patch.CustomModels == nil {
+		return nil
+	}
+	cfg, err := m.store.Load()
+	if err != nil {
+		return fmt.Errorf("load custom model settings: %w", err)
+	}
+	list := slices.Clone(*c.patch.CustomModels)
+	for i := range list {
+		list[i].Efforts = slices.Clone(list[i].Efforts)
+		model := &list[i]
+		if model.APIKeyEnv != "" || model.APIKey != "" {
+			continue
+		}
+		// Keep unreadable keys sealed until the key file is restored.
+		for _, saved := range cfg.WebSettings.CustomModels {
+			if saved.Name == model.Name && saved.BaseURL == model.BaseURL && saved.WireAPI == model.WireAPI && saved.APIKeyEnv == "" {
+				model.APIKey, model.SealedKey, model.KeyError = saved.APIKey, saved.SealedKey, saved.KeyError
+				break
 			}
-			// Keep unreadable keys sealed until the key file is restored.
-			for _, saved := range cfg.WebSettings.CustomModels {
-				if saved.Name == c.Name && saved.BaseURL == c.BaseURL && saved.WireAPI == c.WireAPI && saved.APIKeyEnv == "" {
-					c.APIKey, c.SealedKey, c.KeyError = saved.APIKey, saved.SealedKey, saved.KeyError
-					break
-				}
-			}
-		}
-		if err := store.ValidCustomModels(list); err != nil {
-			return Settings{}, newError(http.StatusBadRequest, "%s", err.Error())
-		}
-		customKeysChanged = !reflect.DeepEqual(list, cfg.WebSettings.CustomModels)
-		p.CustomModels = &list
-	}
-	var gitLabHosts []store.WebGitLabHost
-	gitLabHostsChanged := false
-	if p.GitLabHosts != nil {
-		cfg, err := m.store.Load()
-		if err != nil {
-			return Settings{}, fmt.Errorf("load GitLab settings: %w", err)
-		}
-		gitLabHosts = mergeGitLabHosts(*p.GitLabHosts, cfg.WebSettings.GitLabHosts)
-		gitLabHostsChanged = !slices.Equal(gitLabHosts, cfg.WebSettings.GitLabHosts)
-	}
-	m.mu.Lock()
-	current := m.settings
-	decision := current.DecisionModel
-	models := current.CustomModels
-	if p.CustomModels != nil {
-		models = customModelsView(*p.CustomModels)
-	}
-	if p.DecisionModel != nil {
-		decision = *p.DecisionModel
-		if !m.validDecisionModelLocked(decision, models) {
-			m.mu.Unlock()
-			return Settings{}, newError(http.StatusBadRequest, "choose a listed decision model")
-		}
-	} else if p.CustomModels != nil && strings.HasPrefix(decision, "custom:") {
-		old, _ := customDecisionModel(current.CustomModels, decision)
-		updated, ok := customDecisionModel(models, decision)
-		if !ok || old.BaseURL != updated.BaseURL || old.SystemOne != updated.SystemOne || (!old.SystemOne && old.WireAPI != updated.WireAPI) {
-			decision = ""
 		}
 	}
+	if err := store.ValidCustomModels(list); err != nil {
+		return newError(http.StatusBadRequest, "%s", err.Error())
+	}
+	c.customKeysChanged = !reflect.DeepEqual(list, cfg.WebSettings.CustomModels)
+	c.patch.CustomModels = &list
+	return nil
+}
+
+// keepSavedGitLabTokens gives each GitLab host that comes without a token the
+// one that is saved for it.
+func (m *Manager) keepSavedGitLabTokens(c *settingsChange) error {
+	if c.patch.GitLabHosts == nil {
+		return nil
+	}
+	cfg, err := m.store.Load()
+	if err != nil {
+		return fmt.Errorf("load GitLab settings: %w", err)
+	}
+	c.gitLabHosts = mergeGitLabHosts(*c.patch.GitLabHosts, cfg.WebSettings.GitLabHosts)
+	c.gitLabHostsChanged = !slices.Equal(c.gitLabHosts, cfg.WebSettings.GitLabHosts)
+	return nil
+}
+
+// startSettingsChangeLocked starts c.next from the settings now, and checks
+// the models of the change against those the providers list now.
+func (m *Manager) startSettingsChangeLocked(c *settingsChange) error {
+	c.current = m.settings
+	c.next = c.current
+	if c.patch.CustomModels != nil {
+		c.next.CustomModels = customModelsView(*c.patch.CustomModels)
+	}
+	if err := m.setDecisionModelLocked(c); err != nil {
+		return err
+	}
+	if err := m.checkOneModelVisibleLocked(c.hidden); err != nil {
+		return err
+	}
+	return m.checkTitleModelsLocked(c.patch.TitleModel)
+}
+
+// setDecisionModelLocked takes the decision model that is asked for. Without
+// one it clears a custom one that the change removes or gives another
+// connection.
+func (m *Manager) setDecisionModelLocked(c *settingsChange) error {
+	models := c.next.CustomModels
+	if c.patch.DecisionModel != nil {
+		c.next.DecisionModel = *c.patch.DecisionModel
+		if !m.validDecisionModelLocked(c.next.DecisionModel, models) {
+			return newError(http.StatusBadRequest, "choose a listed decision model")
+		}
+		return nil
+	}
+	decision := c.current.DecisionModel
+	if c.patch.CustomModels == nil || !strings.HasPrefix(decision, "custom:") {
+		return nil
+	}
+	old, _ := customDecisionModel(c.current.CustomModels, decision)
+	updated, ok := customDecisionModel(models, decision)
+	if !ok || old.BaseURL != updated.BaseURL || old.SystemOne != updated.SystemOne || (!old.SystemOne && old.WireAPI != updated.WireAPI) {
+		c.next.DecisionModel = ""
+	}
+	return nil
+}
+
+// checkOneModelVisibleLocked refuses to hide every model that a provider lists.
+func (m *Manager) checkOneModelVisibleLocked(hidden map[string][]string) error {
 	for provider, ids := range hidden {
 		info := m.infos[provider]
 		if listed := info.Models; len(listed) > 0 && !slices.ContainsFunc(listed, func(mo agentapi.Model) bool { _, found := slices.BinarySearch(ids, mo.ID); return !found }) {
-			m.mu.Unlock()
-			return Settings{}, newError(http.StatusBadRequest, "at least one %s model must stay visible", info.DisplayName)
+			return newError(http.StatusBadRequest, "at least one %s model must stay visible", info.DisplayName)
 		}
 	}
-	for provider, model := range p.TitleModel {
+	return nil
+}
+
+// checkTitleModelsLocked refuses a Utility model that its provider does not
+// list or cannot use for titles.
+func (m *Manager) checkTitleModelsLocked(titles map[string]string) error {
+	for provider, model := range titles {
 		info := m.infos[provider]
 		switch {
 		case model == "", model == store.WebTitleModelNone:
 		case m.titlerLocked(provider) == nil:
-			m.mu.Unlock()
-			return Settings{}, newError(http.StatusBadRequest, "%s cannot title threads with a model", m.providers[provider].DisplayName())
+			return newError(http.StatusBadRequest, "%s cannot title threads with a model", m.providers[provider].DisplayName())
 		case !slices.ContainsFunc(info.Models, func(mo agentapi.Model) bool { return mo.ID == model }):
-			m.mu.Unlock()
-			return Settings{}, newError(http.StatusBadRequest, "%s does not offer model %q", info.DisplayName, clipRunes(displaytext.Sanitize(model), maxDetailRunes))
+			return newError(http.StatusBadRequest, "%s does not offer model %q", info.DisplayName, clipRunes(displaytext.Sanitize(model), maxDetailRunes))
 		}
 	}
-	m.mu.Unlock()
-	titles := p.TitleModel
+	return nil
+}
+
+// apply puts the values of the change in c.next.
+func (c *settingsChange) apply() error {
+	p, next := &c.patch, &c.next
+	c.titles = p.TitleModel
 	if p.CustomModels != nil {
-		titles = withoutRemovedCustom(current, *p.CustomModels, hidden, titles)
+		c.titles = withoutRemovedCustom(c.current, *p.CustomModels, c.hidden, c.titles)
 	}
-	next := current
-	next.DecisionModel = decision
-	_, investigate := p.Switches["gitlab_auto_investigate"]
 	for key, on := range p.Switches {
 		if !next.Set(key, on) {
-			return Settings{}, newError(http.StatusBadRequest, "unknown setting %q", key)
+			return newError(http.StatusBadRequest, "unknown setting %q", key)
 		}
 	}
 	for _, v := range valueSettings {
-		v.apply(&p, &next)
+		v.apply(p, next)
 	}
+	if err := p.applyOutputStyle(next); err != nil {
+		return err
+	}
+	if p.AllowAllLaunch != nil {
+		next.AllowAllLaunch = *p.AllowAllLaunch
+	}
+	if len(c.hidden) > 0 {
+		next.HiddenModels = withProviders(c.current.HiddenModels, c.hidden)
+	}
+	if len(c.titles) > 0 {
+		next.TitleModel = withProviders(c.current.TitleModel, c.titles)
+	}
+	if p.GitLabHosts != nil {
+		next.GitLabHosts = gitLabHostsView(c.gitLabHosts)
+	}
+	if p.TaskDefaults != nil {
+		next.TaskDefaults = c.defaults
+	}
+	return nil
+}
+
+// applyOutputStyle sets the default output style, which must be in the
+// library. A default that the change takes out of the library is cleared.
+func (p *SettingsPatch) applyOutputStyle(next *Settings) error {
 	if p.OutputStyles != nil && !hasOutputStyle(next.OutputStyles, next.OutputStyle) {
 		next.OutputStyle = ""
 	}
 	if p.OutputStyle != nil {
 		name := strings.TrimSpace(*p.OutputStyle)
 		if name != "" && !hasOutputStyle(next.OutputStyles, name) {
-			return Settings{}, newError(http.StatusBadRequest, msgUnknownOutputName, name)
+			return newError(http.StatusBadRequest, msgUnknownOutputName, name)
 		}
 		next.OutputStyle = name
 	}
-	if p.AllowAllLaunch != nil {
-		next.AllowAllLaunch = *p.AllowAllLaunch
-	}
-	if len(hidden) > 0 {
-		next.HiddenModels = withProviders(current.HiddenModels, hidden)
-	}
-	if len(titles) > 0 {
-		next.TitleModel = withProviders(current.TitleModel, titles)
-	}
-	if p.CustomModels != nil {
-		next.CustomModels = models
-	}
-	if p.GitLabHosts != nil {
-		next.GitLabHosts = gitLabHostsView(gitLabHosts)
-	}
-	if p.TaskDefaults != nil {
-		next.TaskDefaults = defaults
-	}
-	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
-	sameValues := !slices.ContainsFunc(valueSettings, func(v valueSetting) bool { return !v.same(&next, &current) })
-	if sameValues && p.TokenPrices == nil && next.WebSwitches == current.WebSwitches && decision == current.DecisionModel && next.AllowAllLaunch == current.AllowAllLaunch && next.OutputStyle == current.OutputStyle && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !gitLabHostsChanged {
-		if p.GitLabHosts != nil {
-			m.gitLabForget()
-		} else if investigate {
-			m.glab.clearNoAuth("")
-		}
-		return current, nil
-	}
-	var saved store.WebSettings
-	if err := m.store.Update(func(cfg *store.Config) error {
-		for _, v := range valueSettings {
-			v.save(&next, &cfg.WebSettings)
-		}
-		cfg.WebSettings.WebSwitches = next.WebSwitches
-		cfg.WebSettings.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
-		cfg.WebSettings.OutputStyle = next.OutputStyle
-		cfg.WebSettings.TaskDefaults = store.WebTaskDefaults(next.TaskDefaults)
-		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
-		cfg.WebSettings.DecisionModel = decision
-		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
-		if p.CustomModels != nil {
-			cfg.WebSettings.CustomModels = slices.Clone(*p.CustomModels)
-		}
-		if p.GitLabHosts != nil {
-			cfg.WebSettings.GitLabHosts = gitLabHosts
-		}
-		saved = cfg.WebSettings
-		return nil
-	}); err != nil {
-		return Settings{}, fmt.Errorf("save web settings: %w", err)
-	}
-	m.configureProviders(saved)
-	if customChanged {
-		m.reloadCustomCatalogs()
-	}
-	if gitLabHostsChanged || p.GitLabHosts != nil {
+	return nil
+}
+
+func (c *settingsChange) customModelsChanged() bool {
+	return c.customKeysChanged || !reflect.DeepEqual(c.next.CustomModels, c.current.CustomModels)
+}
+
+// changesNothing reports whether there is nothing to save. Token prices that
+// are given are always saved.
+func (c *settingsChange) changesNothing() bool {
+	next, current := &c.next, &c.current
+	sameValues := !slices.ContainsFunc(valueSettings, func(v valueSetting) bool { return !v.same(next, current) })
+	return sameValues && c.patch.TokenPrices == nil &&
+		next.WebSwitches == current.WebSwitches &&
+		next.DecisionModel == current.DecisionModel &&
+		next.AllowAllLaunch == current.AllowAllLaunch &&
+		next.OutputStyle == current.OutputStyle &&
+		maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) &&
+		maps.Equal(next.TitleModel, current.TitleModel) &&
+		!c.customModelsChanged() &&
+		next.TaskDefaults == current.TaskDefaults &&
+		!c.gitLabHostsChanged
+}
+
+// askGitLabAgain ends the waits after a refused sign-in: all of them for new
+// credentials, those of the background reads for the investigation switch.
+func (m *Manager) askGitLabAgain(c *settingsChange) {
+	if c.patch.GitLabHosts != nil {
 		m.gitLabForget()
-	} else if investigate {
+	} else if _, investigate := c.patch.Switches["gitlab_auto_investigate"]; investigate {
 		m.glab.clearNoAuth("")
 	}
-	// Last, once mu is free again; settingsMu keeps the changes in their order.
-	defer func() { m.features.terminal.SettingsChanged(next.Terminal) }()
-	m.mu.Lock()
-	defer m.mu.Unlock()
+}
+
+// saveSettings writes c.next and returns the settings as saved, keys included.
+func (m *Manager) saveSettings(c *settingsChange) (store.WebSettings, error) {
+	next := &c.next
+	var saved store.WebSettings
+	err := m.store.Update(func(cfg *store.Config) error {
+		w := &cfg.WebSettings
+		for _, v := range valueSettings {
+			v.save(next, w)
+		}
+		w.WebSwitches = next.WebSwitches
+		w.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
+		w.OutputStyle = next.OutputStyle
+		w.TaskDefaults = store.WebTaskDefaults(next.TaskDefaults)
+		w.HiddenModels = withProviders(w.HiddenModels, c.hidden)
+		w.DecisionModel = next.DecisionModel
+		w.TitleModel = withProviders(w.TitleModel, c.titles)
+		if c.patch.CustomModels != nil {
+			w.CustomModels = slices.Clone(*c.patch.CustomModels)
+		}
+		if c.patch.GitLabHosts != nil {
+			w.GitLabHosts = c.gitLabHosts
+		}
+		saved = *w
+		return nil
+	})
+	if err != nil {
+		return store.WebSettings{}, fmt.Errorf("save web settings: %w", err)
+	}
+	return saved, nil
+}
+
+// useSettingsLocked makes c.next the settings, tells every page, and does what
+// a switch that changed asks for.
+func (m *Manager) useSettingsLocked(c *settingsChange) {
+	next, old := &c.next, m.settings
 	// The settle suggestion and the branch to ship into in each summary follow
 	// their switches: Threads that show or hide one are published again.
 	var before map[*webSession]SessionSummary
-	if old := m.settings; next.suggestSettle() != old.suggestSettle() || next.Ship != old.Ship {
+	if next.suggestSettle() != old.suggestSettle() || next.Ship != old.Ship {
 		before = make(map[*webSession]SessionSummary, len(m.sessions))
 		for _, s := range m.sessions {
 			before[s] = m.summaryLocked(s)
 		}
 	}
-	reviewed := m.settings.ShipReview
-	next.RemoteNotice = m.settings.RemoteNotice && !next.KeepRemoteBranches
-	m.settings = next
+	next.RemoteNotice = old.RemoteNotice && !next.KeepRemoteBranches
+	m.settings = *next
 	if !next.Ship {
 		m.endShipsLocked()
 	}
-	if reviewed && !next.ShipReview {
+	if old.ShipReview && !next.ShipReview {
 		m.endShipReviewsLocked()
 	}
-	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
+	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: *next} })
 	for s, sum := range before {
 		m.changedLocked(s, sum)
 	}
@@ -331,7 +467,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	// A higher limit, or none, has room for Threads that wait.
 	m.startWaitingLocked()
-	return next, nil
 }
 
 // loadedSettings are the settings the state file holds.

@@ -271,7 +271,15 @@ func (m *Manager) viewLocked(s *webSession, agent string, fresh *archiveWindow) 
 
 // truncated reports whether older items than v's exist but cannot be read.
 func (v transcriptView) truncated(s *webSession) bool {
-	return s.items.truncated && (!v.archive || v.missing)
+	return s.items.truncated && v.lost()
+}
+
+// lost reports whether items older than v's cannot be read.
+func (v transcriptView) lost() bool { return !v.archive || v.missing }
+
+// indexOf is the place of the item id in v, -1 when it is not there.
+func (v transcriptView) indexOf(id string) int {
+	return slices.IndexFunc(v.items, func(it agentapi.Item) bool { return it.ID == id })
 }
 
 func (v transcriptView) cursor(id string) string {
