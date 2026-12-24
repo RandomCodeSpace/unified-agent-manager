@@ -40,8 +40,8 @@ var (
 	// of them too, but not one of an older version, nor one that joined a turn.
 	uamPromptLeads = []string{"[uam", budgetWrapLead, strings.TrimSuffix(retryPrompt, "%s."), "UAM restarted ", "Ship this work. Commit everything ", pipelinePromptLead}
 	// uamAddedRE is what uam adds below the owner's text: a routine's event, or
-	// the issue a Thread started from.
-	uamAddedRE = regexp.MustCompile(`(?s)\n\n(?:\[uam\] |## \S+ issue #\d+\n).*$`)
+	// the issue a Thread started from, which can be of another project.
+	uamAddedRE = regexp.MustCompile(`(?s)\n\n(?:\[uam\] |## \S+ issue \S*#\d+\n).*$`)
 	// commandRE is a slash command, not a path, or a "!" command.
 	commandRE = regexp.MustCompile(`^(?:/[A-Za-z][\w:.-]*(?:\s|$)|!\S)`)
 	// answerWords say nothing without the question they answer.

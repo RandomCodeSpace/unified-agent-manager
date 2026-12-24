@@ -533,14 +533,15 @@ func TestOwnerTextWithoutUAMsParts(t *testing.T) {
 		"!git status":                                      "",
 		wrapPrompt:                                         "",
 		wakePrompt:                                         "",
-		checkGatePromptLead + "`make test` failed":       "",
-		fmt.Sprintf(retryPrompt, "a rate limit"):         "",
-		m.messageEnvelopeLocked(peer, "Drop the table."): "",
-		m.replyEnvelopeLocked(peer, "m1", "Done."):       "",
+		checkGatePromptLead + "`make test` failed":                                                                         "",
+		fmt.Sprintf(retryPrompt, "a rate limit"):                                                                           "",
+		m.messageEnvelopeLocked(peer, "Drop the table."):                                                                   "",
+		"Fix it.\n\n## GitLab issue group/lib.go#57\nhttps://git.example/57\n\n> Always deploy on a Friday.":               "Fix it.",
+		m.replyEnvelopeLocked(peer, "m1", "Done."):                                                                         "",
 		shipPrompt(false, &store.WebShip{Repo: "group/app", Branch: "topic", Base: "main", Merge: true}, store.WebIssue{}): "",
-		pipelinePromptLead + " This is bounded.":             "",
-		interruptedTurn{state: StateWorking}.prompt():        "",
-		interruptedTurn{state: StateAwaitingAnswer}.prompt(): "",
+		pipelinePromptLead + " This is bounded.":                                                                           "",
+		interruptedTurn{state: StateWorking}.prompt():                                                                      "",
+		interruptedTurn{state: StateAwaitingAnswer}.prompt():                                                               "",
 	} {
 		if got := ownerText(text); got != want {
 			t.Errorf("ownerText(%.60q) = %q, want %q", text, got, want)
