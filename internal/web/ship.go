@@ -152,9 +152,11 @@ type ShipView struct {
 	// Theirs counts the commits on the request that are not the Thread's,
 	// while the Ship waits for the owner to accept them with a new click.
 	Theirs int `json:"theirs,omitempty"`
-	// AcceptReview is the commit whose faults the Ship needs the owner for: a
-	// new click that names it accepts them.
+	// AcceptReview names the commit whose faults the Ship needs the owner for: a
+	// new click with it accepts them. With Unreviewed it needs the owner because
+	// the review was not done, and the click merges without one.
 	AcceptReview string `json:"accept_review,omitempty"`
+	Unreviewed   bool   `json:"unreviewed,omitempty"`
 }
 
 func cloneShip(s *store.WebShip) *store.WebShip {
@@ -194,6 +196,7 @@ func (m *Manager) setShipLocked(s *webSession, state, reason string) {
 		s.ship.endReview()
 		s.ship.review = nil
 	}
+	endUnreviewed(s.ship.current)
 	if s.ship.current.State != state || s.ship.current.Reason != reason {
 		s.ship.current.State, s.ship.current.Reason, s.ship.current.StateAt = state, reason, m.now()
 		m.logShipLocked(s)
@@ -217,6 +220,7 @@ func (s *webSession) shipViewLocked() ShipView {
 	}
 	if v.State == shipNeedsYou {
 		v.Theirs, v.AcceptReview = w.Theirs, s.faultsToAccept()
+		v.Unreviewed = strings.HasPrefix(v.AcceptReview, unreviewedMark)
 	}
 	switch {
 	case !s.shipping():
@@ -421,7 +425,10 @@ func (m *Manager) updateShip(id string, was *store.WebShip, change func(*store.W
 }
 
 func (m *Manager) shipTo(id string, ship *store.WebShip, state, reason string) {
-	m.updateShip(id, ship, func(w *store.WebShip) { w.State, w.Reason = state, reason })
+	m.updateShip(id, ship, func(w *store.WebShip) {
+		w.State, w.Reason = state, reason
+		endUnreviewed(w)
+	})
 }
 
 func (m *Manager) shipNeedsYou(id string, ship *store.WebShip, reason string) {

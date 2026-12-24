@@ -95,6 +95,9 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 				return err
 			}
 		}
+		if m.shipAsksUnreviewed(id, ship) {
+			return nil
+		}
 		return m.shipMerge(ctx, id, ship, at, req)
 	}
 	return nil

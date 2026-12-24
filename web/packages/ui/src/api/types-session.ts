@@ -73,6 +73,8 @@ export interface Ship {
   theirs?: number;
   /** The commit whose faults, found by a second model, the Ship needs you for: a new Ship that names it accepts them. */
   accept_review?: string;
+  /** With `accept_review`: no fault is known, the review was not done, and a new Ship that names it merges without one. */
+  unreviewed?: boolean;
 }
 
 export interface SessionSummary {

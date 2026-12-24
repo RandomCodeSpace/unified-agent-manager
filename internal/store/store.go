@@ -465,7 +465,8 @@ type WebShip struct {
 	Accepted  string `json:"accepted,omitempty"`
 	// Reviews counts the reviews by a second model this Ship started.
 	// FaultyHead is the commit whose faults the owner was told, and
-	// AcceptedReview the one whose faults the click took.
+	// AcceptedReview the one whose faults the click took; "unreviewed:" before
+	// it stands for its missing review.
 	Reviews        int    `json:"reviews,omitempty"`
 	FaultyHead     string `json:"faulty_head,omitempty"`
 	AcceptedReview string `json:"accepted_review,omitempty"`

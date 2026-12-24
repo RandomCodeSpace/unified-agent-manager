@@ -116,6 +116,19 @@ describe('a Ship that needs you for the faults of a review', () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, true, 'a1'));
   });
 
+  test('a review that was not done is said so, and the click merges without one', async () => {
+    seed({ ship_base: 'main', ship: { ...ship, unreviewed: true } });
+    const send = vi.spyOn(api, 'ship');
+    const { user } = await openTask(TASK);
+    const question = await ask(user);
+    expect(question.textContent).toContain(
+      'The review by a second model was not done for the newest commit. Ship merges it without one.',
+    );
+    expect(question.textContent).not.toContain('found faults');
+    await user.click(within(question).getByRole('button', { name: 'Ship' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, true, 'a1'));
+  });
+
   test('to open the request only accepts nothing', async () => {
     seed({ ship_base: 'main', ship });
     const send = vi.spyOn(api, 'ship');

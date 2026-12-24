@@ -45,9 +45,10 @@ export function ShipDialog({
     : '';
   // A review counts for the branch it was made for.
   const faulty = session.ship?.base === session.ship_base ? session.ship?.accept_review : undefined;
-  const faults = faulty
-    ? 'The review by a second model found faults in the newest commit; they are in the thread. Ship accepts them. '
-    : '';
+  const found = session.ship?.unreviewed
+    ? 'The review by a second model was not done for the newest commit. Ship merges it without one. '
+    : 'The review by a second model found faults in the newest commit; they are in the thread. Ship accepts them. ';
+  const faults = faulty ? found : '';
   const go = (merge: boolean) => {
     onOpenChange(false);
     onShip(session.id, merge, merge ? faulty : undefined);
