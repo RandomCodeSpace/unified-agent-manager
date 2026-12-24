@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // fileRoots are the folders the file links of a Thread are read from: its
@@ -49,7 +51,7 @@ func (r fileRoots) standing() fileRoots {
 		return r
 	}
 	way := []string{r.worktree}
-	if parent := filepath.Dir(r.worktree); filepath.Base(parent) == worktreesFolder {
+	if parent := filepath.Dir(r.worktree); filepath.Base(parent) == feature.WorktreesFolder {
 		way = append(way, parent)
 	}
 	for dir := filepath.Clean(r.own); dir != r.worktree && withinDir(r.worktree, dir); dir = filepath.Dir(dir) {
@@ -91,8 +93,8 @@ func (r fileRoots) whyProject() string {
 // them under each spelling.
 func privatePath(rel string) bool {
 	rel = filepath.ToSlash(rel)
-	return credentialName(rel) || slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
-		return strings.EqualFold(part, ".git") || strings.EqualFold(part, worktreesFolder)
+	return feature.CredentialName(rel) || slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
+		return strings.EqualFold(part, ".git") || strings.EqualFold(part, feature.WorktreesFolder)
 	})
 }
 

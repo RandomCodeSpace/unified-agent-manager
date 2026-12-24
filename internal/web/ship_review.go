@@ -426,7 +426,7 @@ func (m *Manager) reviewShip(ctx context.Context, s *webSession, git *shipGit, b
 	} {
 		if part.text != "" {
 			// Quoted, so no text can end the block.
-			prompt += "\n<" + part.name + ">\n" + quoteLines(part.text) + "\n</" + part.name + ">"
+			prompt += "\n<" + part.name + ">\n" + feature.QuoteLines(part.text) + "\n</" + part.name + ">"
 		}
 	}
 	req := agentapi.UtilityRequest{Model: model.Model, Purpose: purposeShipReview, System: shipReviewSystem, Prompt: prompt, Effort: shipReviewEffort, Timeout: shipReviewTimeout, ResponseSchema: shipReviewSchema}
@@ -539,7 +539,7 @@ func parseShipFaults(reply string, files []string) ([]shipFault, error) {
 	var answer struct {
 		Faults *[]shipFault `json:"faults"`
 	}
-	if parseAnswerObject(reply, &answer, maxReviewAnswer, true) != nil || answer.Faults == nil {
+	if feature.DecodeAnswer(reply, &answer, maxReviewAnswer, true) != nil || answer.Faults == nil {
 		return nil, errInvalidShipReview
 	}
 	var faults []shipFault
@@ -637,7 +637,7 @@ func shipDiff(git *shipGit, base, head string) (diff string, files, left []strin
 		}
 		added, errA := strconv.Atoi(f[0])
 		deleted, errD := strconv.Atoi(f[1])
-		if errA != nil || errD != nil || credentialName(f[2]) {
+		if errA != nil || errD != nil || feature.CredentialName(f[2]) {
 			left = append(left, f[2])
 			continue
 		}

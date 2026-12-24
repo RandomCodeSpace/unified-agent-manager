@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const codeSharedFolder = "shared_folder"
@@ -54,7 +55,7 @@ func (m *Manager) sharedFolderThreads(ctx context.Context, top string, isRepo bo
 		case isRepo && c.root != "":
 			// A cached root inside top's tree may predate a subfolder
 			// becoming its own repository: read it again, failing closed.
-			if dirReal == "" || !inDir(topReal, dirReal) {
+			if dirReal == "" || !feature.InDir(topReal, dirReal) {
 				break
 			}
 			repo, reason, err := openRepo(ctx, c.workdir)
@@ -69,7 +70,7 @@ func (m *Manager) sharedFolderThreads(ctx context.Context, top string, isRepo bo
 		case isRepo && c.worktree != "":
 			same = realPath(c.worktree) == topReal
 		case dirReal != "":
-			same = inDir(topReal, dirReal) || inDir(dirReal, topReal)
+			same = feature.InDir(topReal, dirReal) || feature.InDir(dirReal, topReal)
 		}
 		if same {
 			shared = append(shared, c.s)

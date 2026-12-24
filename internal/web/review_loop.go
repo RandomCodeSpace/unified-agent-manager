@@ -303,7 +303,7 @@ func reviewEntry(c reviewNote) string {
 	if where != "" {
 		where = " on " + where
 	}
-	return fmt.Sprintf("\nComment by %s%s:\n%s\n", c.author, where, quoteLines(clampText(c.body, reviewComment)))
+	return fmt.Sprintf("\nComment by %s%s:\n%s\n", c.author, where, feature.QuoteLines(clampText(c.body, reviewComment)))
 }
 
 // mergeWhenGreen squash-merges req once per head commit, while the Thread

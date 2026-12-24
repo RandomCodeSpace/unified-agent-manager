@@ -21,6 +21,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // healthProvider is a provider whose CLI setup and runtime the tests set.
@@ -324,7 +325,7 @@ func TestHealthOfDisks(t *testing.T) {
 	if got := ts.m.checkDisks(); len(got) != 1 || got[0].Name != "Disk (settings and worktrees)" {
 		t.Errorf("one disk = %+v", got)
 	}
-	if dirs := ts.m.worktreeFolders(); len(dirs) != 1 || filepath.Base(dirs[0]) != worktreesFolder {
+	if dirs := ts.m.worktreeFolders(); len(dirs) != 1 || filepath.Base(dirs[0]) != feature.WorktreesFolder {
 		t.Errorf("worktree folders = %q", dirs)
 	}
 	if sameDisk(t.TempDir(), "/dev/null/none") || !sameDisk(filepath.Join(t.TempDir(), "not", "there"), t.TempDir()) {

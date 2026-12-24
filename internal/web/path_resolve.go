@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // gitTargetDir expands a home-relative value left unresolved by gitTargets.
@@ -39,12 +41,12 @@ func withinDir(dir, path string) bool {
 }
 
 // withinOwnDir reports whether path is in dir as a Thread's own folder:
-// within it, its worktrees folder left out (inWorktreesFolder). It is the
+// within it, its worktrees folder left out (feature.InWorktreesFolder). It is the
 // check for what a Thread may treat as its own, never for what it must not
 // touch.
 func withinOwnDir(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
-	return err == nil && withinDir(dir, path) && !inWorktreesFolder(rel)
+	return err == nil && withinDir(dir, path) && !feature.InWorktreesFolder(rel)
 }
 
 // rawJoin is path read from dir, its ".." left for resolvedPath: cleaned

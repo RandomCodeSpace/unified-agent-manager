@@ -13,6 +13,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
 
@@ -122,7 +123,7 @@ func (l shipLimits) allow(command string) bool {
 func (l shipLimits) inRepository() bool {
 	dir, err := filepath.EvalSymlinks(l.cwd)
 	folder := realPath(l.folder)
-	if err != nil || !filepath.IsAbs(dir) || !inDir(folder, dir) {
+	if err != nil || !filepath.IsAbs(dir) || !feature.InDir(folder, dir) {
 		return false
 	}
 	for ; dir != folder; dir = filepath.Dir(dir) {
@@ -166,7 +167,7 @@ func markedCommit(assigns []*syntax.Assign, words []string) bool {
 		return false
 	}
 	mark, ok := shell.Plain(a.Value)
-	return ok && strings.HasPrefix(mark, gitLabReceiptPrefix)
+	return ok && strings.HasPrefix(mark, feature.CommitMark)
 }
 
 func (l shipLimits) call(words []string) bool {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // defaultWorktreesDir is ~/.uam/worktrees, or worktreeRoot when set.
@@ -110,7 +111,7 @@ func worktreePath(template, top, branch string, made bool) (string, error) {
 		branchSlug = worktreeFolderPrefix + strings.ReplaceAll(strings.TrimPrefix(branch, legacyBranchPrefix), "/", "-")
 	}
 	if template == "" {
-		return filepath.Join(top, worktreesFolder, branchSlug), nil
+		return filepath.Join(top, feature.WorktreesFolder, branchSlug), nil
 	}
 	path := template
 	if rest, ok := strings.CutPrefix(path, "~"); ok && (rest == "" || rest[0] == '/') {

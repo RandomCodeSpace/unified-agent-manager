@@ -232,13 +232,13 @@ func ciPrompt(f ciFailure) string {
 	// Quoted, so no line can pass for the END line.
 	var logs strings.Builder
 	if len(f.note.Jobs) > 0 {
-		fmt.Fprintf(&logs, "\nFailed jobs:\n%s\n", quoteLines(strings.Join(f.note.Jobs, "\n")))
+		fmt.Fprintf(&logs, "\nFailed jobs:\n%s\n", feature.QuoteLines(strings.Join(f.note.Jobs, "\n")))
 	}
 	if f.note.URL != "" {
-		fmt.Fprintf(&logs, "\nPipeline:\n%s\n", quoteLines(f.note.URL))
+		fmt.Fprintf(&logs, "\nPipeline:\n%s\n", feature.QuoteLines(f.note.URL))
 	}
 	for _, j := range f.logs {
-		fmt.Fprintf(&logs, "\nLog tail:\n%s\n", quoteLines("Job "+j.name+":\n"+j.tail))
+		fmt.Fprintf(&logs, "\nLog tail:\n%s\n", feature.QuoteLines("Job "+j.name+":\n"+j.tail))
 	}
 	if len(f.logs) == 0 {
 		logs.WriteString("\nLog tail:\n> No job log could be read.\n")

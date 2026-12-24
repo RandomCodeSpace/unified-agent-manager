@@ -9,17 +9,18 @@ import (
 	"strings"
 	"time"
 
+	"mvdan.cc/sh/v3/syntax"
+
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 const (
-	gitLabReceiptPrefix = "uam-commit:"
-	gitLabReceiptLimit  = 128
-	gitLabReceiptBytes  = 256 << 10
-	gitLabReceiptTime   = 3 * time.Second
+	gitLabReceiptLimit = 128
+	gitLabReceiptBytes = 256 << 10
+	gitLabReceiptTime  = 3 * time.Second
 )
 
 type gitLabCommitReceipt struct{ taskID, sha, branch, origin string }
@@ -38,7 +39,7 @@ func gitLabCommitAction(taskID, branch string, gate glabGate) string {
 	}
 	// glabOrigin has already removed credentials and normalized the remote.
 	// Binding that identity prevents replay after origin points elsewhere.
-	return gitLabReceiptPrefix + taskID + ":" + hex.EncodeToString([]byte(branch)) + ":" + gitLabOriginFingerprint(gate)
+	return feature.CommitMark + taskID + ":" + hex.EncodeToString([]byte(branch)) + ":" + gitLabOriginFingerprint(gate)
 }
 
 func gitLabProvenanceAction(ctx context.Context, dir, taskID string) string {
@@ -178,14 +179,14 @@ func parseGitLabCommitReceipts(output, branch string, gate glabGate) []gitLabCom
 	var found []gitLabCommitReceipt
 	for _, line := range strings.Split(output, "\n") {
 		sha, subject, ok := strings.Cut(line, "\x00")
-		if !ok || !gitLabReceiptSHA(sha) || !strings.HasPrefix(subject, gitLabReceiptPrefix) {
+		if !ok || !gitLabReceiptSHA(sha) || !strings.HasPrefix(subject, feature.CommitMark) {
 			continue
 		}
 		action, _, ok := strings.Cut(subject, ": ")
 		if !ok {
 			continue
 		}
-		taskID, _, ok := strings.Cut(strings.TrimPrefix(action, gitLabReceiptPrefix), ":")
+		taskID, _, ok := strings.Cut(strings.TrimPrefix(action, feature.CommitMark), ":")
 		if !ok || action != gitLabCommitAction(taskID, branch, gate) {
 			continue
 		}

@@ -118,7 +118,7 @@ func (m *Manager) tasksIn(top string, pick func(*webSession) bool) []*webSession
 	top = realPath(top)
 	var in []*webSession
 	for _, t := range picked {
-		if inDir(top, realPath(t.dir)) {
+		if feature.InDir(top, realPath(t.dir)) {
 			in = append(in, t.s)
 		}
 	}
@@ -160,26 +160,11 @@ func realPath(path string) string {
 	return path
 }
 
-// inDir reports whether dir is top or inside it, top's worktrees folder
-// left out.
-func inDir(top, dir string) bool {
-	rel, err := filepath.Rel(top, dir)
-	return err == nil && filepath.IsLocal(rel) && !inWorktreesFolder(rel)
-}
-
-// inWorktreesFolder reports whether rel, a path relative to a folder, is in
-// that folder's worktrees folder: the worktrees uam makes inside a
-// repository are other Threads' folders, not part of the repository's own.
-func inWorktreesFolder(rel string) bool {
-	first, _, _ := strings.Cut(rel, string(filepath.Separator))
-	return first == worktreesFolder
-}
-
 // gitWriteLocked is the end of the git write action running in the
 // repository that holds the real path dir, nil when none runs there.
 func (m *Manager) gitWriteLocked(dir string) chan struct{} {
 	for top, done := range m.gitWrites {
-		if inDir(top, dir) {
+		if feature.InDir(top, dir) {
 			return done
 		}
 	}
@@ -194,7 +179,7 @@ func (m *Manager) beginWrite(top string) (func(), error) {
 	top = realPath(top)
 	m.mu.Lock()
 	for other := range m.gitWrites {
-		if inDir(other, top) || inDir(top, other) {
+		if feature.InDir(other, top) || feature.InDir(top, other) {
 			m.mu.Unlock()
 			return nil, &Error{Status: http.StatusConflict, Code: codeGitBusy, Message: "Another git action is running in this repository. Try again when it finishes."}
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Memory across compactions. A compaction replaces the conversation with a
@@ -278,7 +279,7 @@ func parseMemoryNotes(reply string, items []memoryItem) ([]store.WebMemoryNote, 
 	var answer struct {
 		Notes []json.RawMessage `json:"notes"`
 	}
-	if !utf8.ValidString(reply) || parseAnswerObject(reply, &answer, maxMemoryAnswer, true) != nil {
+	if !utf8.ValidString(reply) || feature.DecodeAnswer(reply, &answer, maxMemoryAnswer, true) != nil {
 		return nil, errInvalidMemory
 	}
 	var out []store.WebMemoryNote

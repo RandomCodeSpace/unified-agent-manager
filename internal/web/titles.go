@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
@@ -623,7 +624,6 @@ func (r *rejectedTitle) feedback() string {
 }
 
 var (
-	thinkRE       = regexp.MustCompile(`(?is)<think>.*?</think>`)
 	titleTagRE    = regexp.MustCompile(`(?is)<(title|session-title)>(.*?)</(?:title|session-title)>`)
 	titlePrefixRE = regexp.MustCompile(`(?i)^title\s*:\s*`)
 	spacesRE      = regexp.MustCompile(`\s+`)
@@ -685,7 +685,7 @@ func generatedTitle(reply string, retry bool) (string, error) {
 
 // titleLine is a model's reply as a title, uncut: see cleanGeneratedTitle.
 func titleLine(reply string) string {
-	reply = thinkRE.ReplaceAllString(reply, "")
+	reply = feature.WithoutThinking(reply)
 	if m := titleTagRE.FindStringSubmatch(reply); m != nil {
 		reply = m[2]
 	}

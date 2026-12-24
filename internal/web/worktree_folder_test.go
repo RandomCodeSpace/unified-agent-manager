@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // New worktrees go inside the repository, as
@@ -142,8 +144,8 @@ func TestWorktreesFolderIsNotAThreadsOwn(t *testing.T) {
 		if got := withinOwnDir(tc.dir, tc.path); got != tc.own {
 			t.Errorf("withinOwnDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
 		}
-		if got := inDir(tc.dir, tc.path); got != tc.own {
-			t.Errorf("inDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
+		if got := feature.InDir(tc.dir, tc.path); got != tc.own {
+			t.Errorf("feature.InDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
 		}
 		if got := withinDir(tc.dir, tc.path); got != tc.within {
 			t.Errorf("withinDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.within)

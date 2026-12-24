@@ -9,6 +9,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
@@ -161,7 +162,7 @@ func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, c
 	}
 	if reply != "" {
 		// A settled Thread's transcript may already be out of memory.
-		text += " Its last reply:\n" + quoteLines(reply)
+		text += " Its last reply:\n" + feature.QuoteLines(reply)
 	}
 	if m.settings.HandoffEvidence {
 		m.queueChildHandoffLocked(s, parent, after, text, wake, code)

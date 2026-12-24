@@ -1,4 +1,4 @@
-package web
+package feature
 
 import (
 	"path"
@@ -13,10 +13,10 @@ var (
 	credentialFiles   = []string{".env", ".env.*", ".netrc", ".git-credentials", ".pypirc", ".npmrc", ".pgpass", ".token", "credentials.json", "id_rsa*", "id_ed25519*", "id_ecdsa*", "*.pem", "*.key", "*.p12", "*.pfx", "*.token"}
 )
 
-// credentialName reports a path, "/" between its names, whose file or a folder
+// CredentialName reports a path, "/" between its names, whose file or a folder
 // on the way to it holds credentials, whatever the case of the names. An
 // example such as .env.example holds none.
-func credentialName(name string) bool {
+func CredentialName(name string) bool {
 	parts := strings.Split(strings.ToLower(name), "/")
 	if slices.ContainsFunc(parts, func(p string) bool { return slices.Contains(credentialFolders, p) }) {
 		return true
