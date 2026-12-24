@@ -14,6 +14,8 @@
 //   - Adapters never replay a prompt, never pick "the latest" conversation,
 //     and never answer a pending interaction on the user's behalf. Only the
 //     web service may, for permission requests of a Task in yolo mode.
+//
+// To find a fault, start with docs/contributing/find-a-fault.md.
 package agentapi
 
 import (

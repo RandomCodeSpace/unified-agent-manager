@@ -375,6 +375,77 @@ See [missing](no-such-file.md) and [bad anchor](worktrees.md#no-such-anchor).
 	}
 }
 
+// A link to a source file can name what is declared there: the check fails when
+// the file or the name is gone.
+func TestCheckFindsNamesInLinkedSource(t *testing.T) {
+	root := seedTestRepo(t)
+	writeTestFile(t, root, "internal/web/map.go", `package web
+
+type Line struct{ head string }
+
+func (l *Line) drain() {
+	gone()
+}
+
+func gonePart() {}
+
+const (
+	first = iota
+	second
+)
+
+var (
+	left, right int
+)
+
+type (
+	Point struct {
+		x int
+	}
+)
+`)
+	writeTestFile(t, root, "web/packages/ui/src/map.tsx", "export default function Row() {}\nexport const rows = [];\nlet open = 0;\nexport enum State { On }\nexport const enum Size { Big }\nexport declare const held: number;\n")
+	writeTestFile(t, root, "docs/guide/map.md", `---
+id: guide/map
+kind: guide
+summary: Names code.
+status: current
+topics: [map]
+---
+
+# Map
+
+[drain](../../internal/web/map.go#drain), [Line](../../internal/web/map.go#Line),
+[Row](../../web/packages/ui/src/map.tsx#Row), [rows](../../web/packages/ui/src/map.tsx#rows),
+[file](../../internal/web/map.go), [first](../../internal/web/map.go#first),
+[second](../../internal/web/map.go#second), [left](../../internal/web/map.go#left),
+[Point](../../internal/web/map.go#Point), [open](../../web/packages/ui/src/map.tsx#open),
+[State](../../web/packages/ui/src/map.tsx#State), [Size](../../web/packages/ui/src/map.tsx#Size),
+[held](../../web/packages/ui/src/map.tsx#held).
+
+[a call is no declaration](../../internal/web/map.go#gone),
+[no component](../../web/packages/ui/src/map.tsx#Cell), [no file](../../internal/web/lost.go#drain).
+`)
+	repo, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	var got []string
+	for _, e := range repo.Check() {
+		if strings.HasPrefix(e, "docs/guide/map.md") {
+			got = append(got, e)
+		}
+	}
+	want := []string{
+		`docs/guide/map.md:19: internal/web/map.go declares no "gone"`,
+		`docs/guide/map.md:20: broken link "../../internal/web/lost.go" (resolved to internal/web/lost.go)`,
+		`docs/guide/map.md:20: web/packages/ui/src/map.tsx declares no "Cell"`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("check errors:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestCLIRunSubcommands(t *testing.T) {
 	root := seedTestRepo(t)
 

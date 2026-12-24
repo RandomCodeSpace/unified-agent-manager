@@ -22,7 +22,8 @@ import (
 // The fields have the same names in all lines: thread, project, request, turn,
 // reason, by and error. A reason is a text or a code of the source, so a search
 // for it finds the place that decided. No line has the words of a message, a
-// title, a command or a reply.
+// title, a command or a reply. docs/contributing/find-a-fault.md says what to
+// look for.
 
 // maxLogLines is how many lines of the Threads wait for a slow disk. The log
 // loses what comes after them, and says how many lines that was.

@@ -1,3 +1,7 @@
+// Package copilot is the agentapi provider for GitHub Copilot: it drives the
+// Copilot CLI through its SDK and makes UAM's events of the CLI's events.
+//
+// To find a fault, start with docs/contributing/find-a-fault.md.
 package copilot
 
 import (

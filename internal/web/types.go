@@ -4,6 +4,9 @@
 //
 // Provider conversations and turns belong to the Manager, never to an HTTP
 // request or an event-stream connection. Browsers only observe and submit.
+//
+// To find a fault, start with docs/contributing/find-a-fault.md: the log of one
+// Thread, the way of a message, the locks and the groups of files here.
 package web
 
 import (

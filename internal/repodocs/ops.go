@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -253,7 +254,7 @@ func cleanList(in []string) []string {
 }
 
 // Check validates repository documentation structure, frontmatter, size caps,
-// internal links, code-comment citations, and docs/INDEX.md freshness.
+// internal links and the names they give in source files, code-comment citations, and docs/INDEX.md freshness.
 func (r *Repo) Check() []string {
 	var errs []string
 
@@ -336,6 +337,8 @@ func (r *Repo) Check() []string {
 					if _, sec := r.FindSection(targetDoc, link.Anchor, true); sec == nil {
 						errs = append(errs, fmt.Sprintf("%s:%d: broken anchor #%s in %s", d.Path, link.Line, link.Anchor, targetPath))
 					}
+				} else if !declares(osRoot, targetPath, link.Anchor) {
+					errs = append(errs, fmt.Sprintf("%s:%d: %s declares no %q", d.Path, link.Line, targetPath, link.Anchor))
 				}
 			}
 		}
@@ -371,6 +374,30 @@ func (r *Repo) Check() []string {
 
 	sort.Strings(errs)
 	return errs
+}
+
+// goBlock is a group of Go constants, variables or types in brackets.
+var goBlock = regexp.MustCompile(`(?ms)^(?:const|var|type) \($.*?^\)$`)
+
+// declares reports whether the Go or TypeScript file at rel declares name: a
+// function, a method, a type, a variable or a constant. A file of another kind
+// has no names to check.
+func declares(osRoot *os.Root, rel, name string) bool {
+	switch path.Ext(rel) {
+	case ".go", ".ts", ".tsx", ".mjs":
+	default:
+		return true
+	}
+	raw, err := osRoot.ReadFile(rel)
+	if err != nil {
+		return false
+	}
+	name = regexp.QuoteMeta(name) + `\b`
+	if regexp.MustCompile(`(?m)^(export )?(default )?(declare )?(async )?(func( \([^)]*\))?|type|var|let|(const )?enum|const|function|class|interface) ` + name).Match(raw) {
+		return true
+	}
+	grouped := regexp.MustCompile(`(?m)^\t` + name)
+	return slices.ContainsFunc(goBlock.FindAll(raw, -1), grouped.Match)
 }
 
 func (r *Repo) checkCodeCitations(osRoot *os.Root) []string {

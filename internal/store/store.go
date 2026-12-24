@@ -1,3 +1,7 @@
+// Package store reads and writes sessions.json, the saved state of UAM: the
+// settings, the Projects and the Threads.
+//
+// To find a fault, start with docs/contributing/find-a-fault.md.
 package store
 
 import (
