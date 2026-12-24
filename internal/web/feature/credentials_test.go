@@ -1,4 +1,4 @@
-package web
+package feature
 
 import "testing"
 
@@ -38,8 +38,8 @@ func TestCredentialName(t *testing.T) {
 		"a.keystore.md":              false,
 		"":                           false,
 	} {
-		if got := credentialName(path); got != want {
-			t.Errorf("credentialName(%q) = %v, want %v", path, got, want)
+		if got := CredentialName(path); got != want {
+			t.Errorf("CredentialName(%q) = %v, want %v", path, got, want)
 		}
 	}
 }

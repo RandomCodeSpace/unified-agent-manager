@@ -9,13 +9,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 // responseSchemas are the schemas that UAM gives a Utility model for its
 // answer, by the name of the variable.
 var responseSchemas = map[string]map[string]any{
 	"memorySchema":         memorySchema,
-	"shipReviewSchema":     shipReviewSchema,
+	"ship.ReviewSchema":    ship.ReviewSchema,
 	"suggestRepliesSchema": suggestRepliesSchema,
 }
 

@@ -981,9 +981,6 @@ func TestShipRefusesNamesAShellCouldRead(t *testing.T) {
 	if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "o/r;id” has characters") {
 		t.Errorf("repository: Ship = %v", err)
 	}
-	if !shipName.MatchString("user@host/feat.x_1+2-3#4") {
-		t.Error("a plain name is refused")
-	}
 }
 
 // A list of changed files too long to read holds the merge: the files past its

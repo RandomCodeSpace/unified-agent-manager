@@ -34,9 +34,12 @@ import (
 //   - ship_start.go: the click, and why one is refused
 //   - ship_step.go: what comes next, by the state of the request
 //   - ship_request.go: that state, as GitHub or GitLab has it
-//   - ship_git.go: the branch here against the request's
-//   - ship_rules.go: the commands that the click allows
+//   - ship_git.go: the branch here goes to the request's
+//   - ship_rules.go: the permission requests that the click answers
 //   - ship_review.go: the review by a second model
+//
+// What needs no Thread is in the folder ship: the commands that the click allows,
+// how the branch stands to the request, the diff and the messages.
 
 // The states of a Ship.
 const (
@@ -98,8 +101,6 @@ const (
 	shipRested   = time.Hour
 	// maxShipDropped bounds how many messages of earlier stopped Ships are known.
 	maxShipDropped = 8
-	// maxShipFiles bounds the changed files a message names.
-	maxShipFiles = 30
 )
 
 // threadShip is the owner's Ship of a Thread's work.

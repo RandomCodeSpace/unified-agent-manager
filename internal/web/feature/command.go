@@ -12,6 +12,10 @@ import (
 // ShellNames are the shells uam knows to read a script as sh does.
 var ShellNames = []string{"sh", "bash", "rbash", "dash", "zsh", "ksh"}
 
+// CommitMark starts the GIT_REFLOG_ACTION that uam puts before an agent's git
+// commit in a repository on GitLab: so the reflog names the Thread of the commit.
+const CommitMark = "uam-commit:"
+
 // Shell is the shell that runs the owner's commands: $SHELL when it is an
 // absolute path to an executable, else FallbackShell.
 func Shell() (string, error) {

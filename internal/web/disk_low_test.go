@@ -19,6 +19,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
@@ -353,7 +354,7 @@ func TestSecondFullDiskHasItsOwnNotice(t *testing.T) {
 	h := newDiskHost(t, 200*testGB)
 	h.disks.mu.Lock()
 	h.disks.on = func(dir string) uint64 {
-		if filepath.Base(dir) == worktreesFolder {
+		if filepath.Base(dir) == feature.WorktreesFolder {
 			return 2
 		}
 		return 1

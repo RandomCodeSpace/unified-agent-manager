@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // RevertChange puts back one change (hunk), or the whole of path, in a file
@@ -155,7 +156,7 @@ func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string
 	m.mu.Unlock()
 	topReal := realPath(top)
 	for _, w := range wants {
-		if dir := realPath(w.workdir); w.workdir == "" || !inDir(topReal, dir) && !inDir(dir, topReal) {
+		if dir := realPath(w.workdir); w.workdir == "" || !feature.InDir(topReal, dir) && !feature.InDir(dir, topReal) {
 			continue
 		}
 		if w.reader == nil || w.convID == "" {

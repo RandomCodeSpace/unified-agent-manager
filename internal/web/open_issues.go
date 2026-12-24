@@ -19,6 +19,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // The new thread page can list the open issues of the Project's repository
@@ -469,9 +470,9 @@ func cleanIssueText(s string, limit int, multiline bool) string {
 
 // issuePrompt is a Thread's first message: the owner's instruction, then the
 // issue under its heading, with its title and description quoted as data, as
-// every text from outside is (quoteLines).
+// every text from outside is (feature.QuoteLines).
 func issuePrompt(repo issueRepo, issue issueText, instruction string) string {
-	quoted := quoteLines("Title: " + issue.title + "\n\n" + cmp.Or(issue.description, "(No description.)"))
+	quoted := feature.QuoteLines("Title: " + issue.title + "\n\n" + cmp.Or(issue.description, "(No description.)"))
 	flags, rest := "--comments", "Its comments are not here. Read them"
 	if issue.truncated {
 		rest = "The description is cut short here. Read the rest"

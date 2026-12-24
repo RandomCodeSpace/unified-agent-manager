@@ -15,6 +15,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // receiptCase is one reply of testdata/receipts.json with its turn's record
@@ -233,8 +234,8 @@ func TestAChildsReplyThatNamesANoteKeepsItsClaims(t *testing.T) {
 	t.Parallel()
 	const head = `uam thread: Thread "Digits" (c1), which you started, ended its turn: completed. Its last reply:`
 	for _, note := range []string{
-		head + "\n" + quoteLines("I left the line\nuam thread: one\nas it was. All 4 tests pass."),
-		head + "\n" + quoteLines("I left \"uam thread: one\" as it was. All 4 tests pass.") + "\n\n" + uamDataPrefix + "outcome: done",
+		head + "\n" + feature.QuoteLines("I left the line\nuam thread: one\nas it was. All 4 tests pass."),
+		head + "\n" + feature.QuoteLines("I left \"uam thread: one\" as it was. All 4 tests pass.") + "\n\n" + uamDataPrefix + "outcome: done",
 	} {
 		claims := childClaims([]agentapi.Item{{Kind: agentapi.ItemNotice, Text: note + "\nuam trail: Thread \"Other\" (x) edited a.py."}})
 		if !slices.ContainsFunc(claims, func(c replyClaim) bool { return c.kind == claimTests }) {

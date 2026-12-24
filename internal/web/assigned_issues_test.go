@@ -16,6 +16,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 const (
@@ -419,11 +420,12 @@ func TestClaimOfAnIssueOfAnotherProject(t *testing.T) {
 // Thread's own project it says nothing, as before.
 func TestShipNamesTheIssueInFull(t *testing.T) {
 	t.Parallel()
-	plain := shipPrompt(false, "https://gitlab.example.com/web/notes-site", "uam/x", "main", true, store.WebIssue{IID: 57})
+	w := &store.WebShip{Repo: "https://gitlab.example.com/web/notes-site", Branch: "uam/x", Base: "main", Merge: true}
+	plain := shipPrompt(false, w, store.WebIssue{IID: 57})
 	if strings.Contains(plain, "issue") {
 		t.Fatal(plain)
 	}
-	text := shipPrompt(false, "https://gitlab.example.com/web/notes-site", "uam/x", "main", true, store.WebIssue{IID: 57, Project: "shop/warehouse"})
+	text := shipPrompt(false, w, store.WebIssue{IID: 57, Project: "shop/warehouse"})
 	if !strings.Contains(text, "This work is for the issue `shop/warehouse#57` of another project: write it so, never as `#57`.") {
 		t.Fatal(text)
 	}
@@ -446,17 +448,17 @@ func TestAgentReadsTheIssueOfAnotherProject(t *testing.T) {
 		}
 	}
 	dir := glabTestRepo(t, "https://gitlab.example.com/web/notes-site.git")
-	limits := shipLimits{repo: "https://gitlab.example.com/web/notes-site", branch: "uam/x", base: "main", folder: dir, cwd: dir}
+	limits := ship.Limits{Repo: "https://gitlab.example.com/web/notes-site", Branch: "uam/x", Base: "main", Folder: dir, Cwd: dir}
 	for _, command := range []string{
 		"glab issue note 57 -m done --repo https://gitlab.example.com/shop/warehouse",
 		"glab issue close 57 --repo https://gitlab.example.com/shop/warehouse",
 		"glab mr create --repo https://gitlab.example.com/shop/warehouse --target-branch main --source-branch uam/x --title x --description x --yes",
 	} {
-		if limits.allow(command) {
+		if limits.Allow(command) {
 			t.Errorf("allowed: %s", command)
 		}
 	}
-	if !limits.allow("glab mr create --repo https://gitlab.example.com/web/notes-site --target-branch main --source-branch uam/x --title x --description 'For shop/warehouse#57' --yes") {
+	if !limits.Allow("glab mr create --repo https://gitlab.example.com/web/notes-site --target-branch main --source-branch uam/x --title x --description 'For shop/warehouse#57' --yes") {
 		t.Error("the merge request here is not allowed")
 	}
 }

@@ -21,6 +21,7 @@ covers:
   - internal/web/ship_rules.go
   - internal/web/ship_start.go
   - internal/web/ship_step.go
+  - internal/web/ship/
   - internal/web/gitlab_*.go
   - internal/web/open_issues.go
   - internal/web/assigned_issues.go

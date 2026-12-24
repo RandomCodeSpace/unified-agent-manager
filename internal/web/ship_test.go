@@ -22,6 +22,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 // shipHost is a pull or merge request on a host with a real repository: gh,
@@ -161,7 +162,7 @@ func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 }
 
 // git is uam's git, but for the one command that is broken.
-func (h *shipHost) git(ctx context.Context, repo *gitRepo, args ...string) ([]byte, int, string, error) {
+func (h *shipHost) git(ctx context.Context, repo *gitRepo, limit int, args ...string) ([]byte, int, string, error) {
 	h.mu.Lock()
 	hit := h.broken != "" && strings.HasPrefix(strings.Join(args, " "), h.broken)
 	if hit && h.skip > 0 {
@@ -175,7 +176,7 @@ func (h *shipHost) git(ctx context.Context, repo *gitRepo, args ...string) ([]by
 	if hit {
 		return nil, -1, "", nil // killed
 	}
-	return runGit(ctx, repo.git, repo.top, 1<<20, args...)
+	return readGit(ctx, repo, limit, args...)
 }
 
 func (h *shipHost) set(change func(h *shipHost)) {
@@ -1722,69 +1723,15 @@ func TestShipRoutes(t *testing.T) {
 	h.ts.want(t, http.StatusOK, http.MethodPost, path+"/stop", "", withCookie(h.ts))
 }
 
-// In Safe the click allows the commit, the push of this branch and the
-// request into the base, and nothing else; without a Ship it allows nothing.
+// In Safe the click allows what the Ship needs, and nothing else; without a Ship it
+// allows nothing.
 func TestShipAllowsInSafe(t *testing.T) {
 	t.Parallel()
+	// As uam marks the agent's commit in a repository on GitLab.
 	here := t.TempDir()
-	writeRepoFile(t, here, "notes.md", "It is.\n")
-	for command, want := range map[string]bool{
-		"git add work.txt && git commit -m 'feat: work' && git push -u origin b": true,
-		"git commit -am \"fix: a\"\ngit push origin HEAD:b":                      true,
-		// As uam marks the agent's commit in a repository on GitLab.
-		markGitLabCommits("git add a && git commit -m 'feat: a' && git push -u origin b", gitLabCommitAction("11111111-2222-4333-8444-555555555555", "b", glabGate{Host: "gitlab.example.com", Path: "o/r"})): true,
-		"GIT_REFLOG_ACTION=other git commit -m x":                                                        false,
-		"GIT_REFLOG_ACTION=uam-commit:$(id) git commit -m x":                                             false,
-		"GIT_REFLOG_ACTION=uam-commit:1 GIT_DIR=x git commit -m x":                                       false,
-		"GIT_REFLOG_ACTION=uam-commit:1 git push origin main":                                            false,
-		"GIT_REFLOG_ACTION=uam-commit:1 git push origin b":                                               false,
-		"git push --set-upstream origin HEAD:refs/heads/b":                                               true,
-		"gh pr create --repo o/r --base main --head b --title 'T' --body 'It is.'":                       true,
-		"gh pr create -R o/r -B main -H b -t T -b 'It is.'":                                              true,
-		"glab mr create --repo https://gitlab.example.com/o/r --target-branch=main -s b -t T -d D --yes": true,
-		"gh pr create --base main --head b --title 'T' --body 'It is.'":                                  false,
-		"gh pr create --repo parent/r --base main --head b --title 'T' --body B":                         false,
-		"glab mr create --target-branch=main -s b -t T -d D --yes":                                       false,
-		"glab mr create --repo o/r --target-branch=main -s b -t T -d D --yes":                            false,
-		"glab mr create --repo https://gitlab.example.com/parent/r --target-branch=main -s b -t T --yes": false,
-		"git push":                                                          false,
-		"git push -u origin HEAD":                                           false,
-		"git push origin main":                                              false,
-		"git push origin b:main":                                            false,
-		"git push --force origin b":                                         false,
-		"git push --force-with-lease origin b":                              false,
-		"git push origin +b":                                                false,
-		"git push --receive-pack=./x origin b":                              false,
-		"git -c core.hooksPath=x push origin b":                             false,
-		"git commit -F notes.md":                                            false,
-		"git commit --amend -m x":                                           false,
-		"git commit -m":                                                     false,
-		"gh pr create --repo o/r --head b --base release":                   false,
-		"gh pr create --repo o/r --head b --base main --repo other/r":       false,
-		"gh pr create --repo o/r --head b --base main --body-file notes.md": false,
-		"gh pr create --repo o/r --head b --base main -F notes.md":          false,
-		"gh pr merge 12":                                                    false,
-		"gh pr create --repo o/r --head b --base main extra":                false,
-		"glab mr merge 5":                                                   false,
-		"git push origin b; rm -rf x":                                       false,
-		"git push origin b || true":                                         false,
-		"git push origin b &":                                               false,
-		"git push origin b > out":                                           false,
-		"GIT_SSH_COMMAND=x git push origin b":                               false,
-		"git commit -m \"$(cat notes.md)\"":                                 false,
-		"(git push origin b)":                                               false,
-		"git":                                                               false,
-		"":                                                                  false,
-		"git push origin 'b":                                                false,
-		"go test ./...":                                                     false,
-	} {
-		repo := "o/r"
-		if strings.HasPrefix(command, "glab") {
-			repo = "https://gitlab.example.com/o/r"
-		}
-		if got := (shipLimits{repo: repo, branch: "b", base: "main", folder: here, cwd: here}).allow(command); got != want {
-			t.Errorf("allow(%q) = %v", command, got)
-		}
+	marked := markGitLabCommits("git add a && git commit -m 'feat: a' && git push -u origin b", gitLabCommitAction("11111111-2222-4333-8444-555555555555", "b", glabGate{Host: "gitlab.example.com", Path: "o/r"}))
+	if !strings.Contains(marked, "GIT_REFLOG_ACTION=") || !(ship.Limits{Repo: "o/r", Branch: "b", Base: "main", Folder: here, Cwd: here}).Allow(marked) {
+		t.Errorf("not allowed: %s", marked)
 	}
 
 	// Without a Ship nothing is allowed; with one, the owner still answers for

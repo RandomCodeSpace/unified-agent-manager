@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 // Ship starts a Ship of the Thread id: merge is false to open the request
@@ -70,7 +70,7 @@ type shipWork struct {
 	// last message is not known: a message to the agent settles that.
 	working, unsure bool
 	repo            *gitRepo
-	git             *shipGit
+	git             *ship.Git
 	// remote is the address of origin, host and path its parts.
 	remote, host, path string
 }
@@ -91,7 +91,7 @@ func (m *Manager) shipWorkOf(s *webSession) (*shipWork, error) {
 	if w.base == "" {
 		return nil, newError(http.StatusConflict, "this thread has no branch of its own to ship")
 	}
-	return w, shipNames(w.branch, w.base)
+	return w, ship.CheckNames(w.branch, w.base)
 }
 
 // readShipRepository opens the repository of w's folder. It refuses one that is on
@@ -105,7 +105,7 @@ func (m *Manager) readShipRepository(ctx context.Context, w *shipWork) error {
 		return newError(http.StatusConflict, "%s", reason)
 	}
 	w.repo, w.git = repo, m.shipGit(ctx, repo)
-	if head, _ := w.git.maybe("symbolic-ref", "--quiet", "--short", "HEAD"); w.git.err == nil && head != w.branch {
+	if head := w.git.Branch(); w.git.Err() == nil && head != w.branch {
 		return newError(http.StatusConflict, "this folder is not on %s any more; try again", w.branch)
 	}
 	w.remote, _ = glabGit(ctx, w.dir, "remote", "get-url", "origin")
@@ -113,10 +113,10 @@ func (m *Manager) readShipRepository(ctx context.Context, w *shipWork) error {
 	if w.host, w.path, ok = parseRemote(w.remote); !ok {
 		return newError(http.StatusConflict, "%s", errNoHost)
 	}
-	if err := shipNames(w.host + "/" + w.path); err != nil {
+	if err := ship.CheckNames(w.host + "/" + w.path); err != nil {
 		return err
 	}
-	if !w.git.has("refs/remotes/origin/"+w.base) && w.git.err == nil {
+	if !w.git.HasBase(w.base) && w.git.Err() == nil {
 		return newError(http.StatusConflict, "origin has no branch %s to merge into; push it first", w.base)
 	}
 	return nil
@@ -131,7 +131,7 @@ func (m *Manager) findShipRequest(ctx context.Context, w *shipWork, ship *store.
 		return err
 	}
 	git, saved := w.git, !truncated && len(entries) == 0 && !w.working
-	if saved && git.out("rev-list", "--count", "refs/remotes/origin/"+w.base+"..HEAD") == "0" {
+	if saved && !git.HasWork(w.base) {
 		return newError(http.StatusConflict, "this thread has no work to ship yet")
 	}
 	req, err := m.findRequest(ctx, w.dir, w.branch, w.base, false)
@@ -140,15 +140,15 @@ func (m *Manager) findShipRequest(ctx context.Context, w *shipWork, ship *store.
 	}
 	if saved && req == nil {
 		// Merged on the host a moment ago, before the sweep settles the Thread.
-		if done, err := m.findRequest(ctx, w.dir, w.branch, w.base, true); err == nil && done != nil && done.base == w.base && done.head == git.out("rev-parse", "HEAD") {
+		if done, err := m.findRequest(ctx, w.dir, w.branch, w.base, true); err == nil && done != nil && done.base == w.base && done.head == git.Head() {
 			return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "%s has this work, and it is merged", done.ref))
 		}
 	}
-	if saved && !w.unsure && req != nil && req.base == w.base && git.has(req.head) && git.ask("merge-base", "--is-ancestor", "HEAD", req.head) {
+	if saved && !w.unsure && req != nil && req.base == w.base && git.InCommit(req.head) {
 		ship.State = shipChecks
 	}
-	if git.err != nil {
-		return m.whyNotShipped(w.s, ship, newError(http.StatusBadGateway, "nothing was started: %s", shortError(git.err)))
+	if err := git.Err(); err != nil {
+		return m.whyNotShipped(w.s, ship, newError(http.StatusBadGateway, "nothing was started: %s", shortError(err)))
 	}
 	return nil
 }
@@ -207,7 +207,7 @@ func (m *Manager) shipByMessage(s *webSession, ship *store.WebShip, github bool)
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.mu.Unlock()
-	sub, err := m.Submit(s.id, PromptRequest{Text: shipPrompt(github, ship.Repo, ship.Branch, ship.Base, ship.Merge, issue), RequestID: ship.Prompt, Mode: ModeQueue})
+	sub, err := m.Submit(s.id, PromptRequest{Text: shipPrompt(github, ship, issue), RequestID: ship.Prompt, Mode: ModeQueue})
 	if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 		err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 	}
@@ -316,21 +316,6 @@ func (m *Manager) makeShipClick(s *webSession, c *shipClick, err error) error {
 	return nil
 }
 
-// shipName is a name that a shell reads as it is written, wherever it stands
-// in a command.
-var shipName = regexp.MustCompile(`^[A-Za-z0-9._/@+][A-Za-z0-9._/@+#-]*$`)
-
-// shipNames refuses the first of names, a branch or a repository, that the
-// message to the agent could not name in a command.
-func shipNames(names ...string) error {
-	for _, name := range names {
-		if !shipName.MatchString(name) {
-			return newError(http.StatusConflict, "“%s” has characters uam does not put into a command; only letters, digits and . _ / @ + # - can be shipped", clipRunes(displaytext.Sanitize(name), maxNameRunes))
-		}
-	}
-	return nil
-}
-
 // shipRepo names origin's repository for --repo, which has path on its host.
 // Without it gh, and glab too, open a fork's request in the repository it was
 // forked from.
@@ -379,31 +364,15 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 	return nil
 }
 
-// shipPrompt asks the agent to open the request. The Thread's place note
-// (placeInstructionsLocked) and git rules say how. The number of an issue of
-// another project would name one of this repository, so the agent gets the whole
-// name again.
-func shipPrompt(github bool, repo, branch, base string, merge bool, issue store.WebIssue) string {
-	// The repository and both branches by name, as shipLimits wants them.
-	request, text, create := "merge request", "--description", "glab mr create --repo "+repo+" --target-branch "+base+" --source-branch "+branch+" --yes"
-	if github {
-		request, text, create = "pull request", "--body", "gh pr create --repo "+repo+" --base "+base+" --head "+branch
-	}
-	then := "uam watches its checks and merges it once they pass, so do not merge it yourself"
-	if !merge {
-		then = "uam watches its checks; do not merge it"
-	}
-	about := ""
+// shipPrompt asks the agent to open the request of w. issue is the one that the
+// Thread started from; the message names it only when it is of another project.
+func shipPrompt(github bool, w *store.WebShip, issue store.WebIssue) string {
+	other := ""
 	if issue.Project != "" {
-		about = fmt.Sprintf(" This work is for the issue `%s#%d` of another project: write it so, never as `#%[2]d`.", issue.Project, issue.IID)
+		other = fmt.Sprintf("%s#%d", issue.Project, issue.IID)
 	}
-	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s with `%s`, `--title` and `%s`, unless one is open.%s Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
-		shipPush(branch), request, base, create, text, about, then)
+	return shipLimits(w).OpenPrompt(github, w.Merge, other)
 }
-
-// shipPush is the push a Ship asks for: it names the branch, as shipLimits
-// wants.
-func shipPush(branch string) string { return "git push -u origin " + branch }
 
 // errShipClickStopped refuses a click on Ship that Stop shipping overtook.
 var errShipClickStopped = newError(http.StatusConflict, "you stopped shipping before it was started")

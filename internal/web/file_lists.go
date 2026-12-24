@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
@@ -144,7 +145,7 @@ func walkFiles(ctx context.Context, dir string, entries, bytes int) (paths strin
 			return errStop
 		}
 		if d.IsDir() {
-			if p != dir && (d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == worktreesFolder) {
+			if p != dir && (d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == feature.WorktreesFolder) {
 				return filepath.SkipDir
 			}
 			return nil
