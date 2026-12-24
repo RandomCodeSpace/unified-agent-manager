@@ -1,0 +1,126 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+)
+
+// taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
+// the owner's setting is on, uam_run_with_secret (secret_run.go) unless
+// spawned (that tool or a routine's run created the Task), uam_chart
+// (charts), uam_publish (artifacts.go) and the uam read tool.
+// CallTool dispatches by tool name. The caller holds mu.
+func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
+	var tools []agentapi.HostTool
+	if !spawned {
+		tools = append(tools, createTaskTool, addProjectTool, approvalTool)
+		if m.settings.SecretInput {
+			tools = append(tools, secretTool)
+		}
+	}
+	if m.settings.ThreadMessages {
+		tools = append(tools, sendTool)
+	}
+	tools = append(tools, charts.Tool, publishTool, uamTool)
+	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
+		switch {
+		case call.Name == uamToolName:
+			return m.uamCall(ctx, taskID, call)
+		case call.Name == charts.ToolName:
+			return m.chartCall(ctx, taskID, call)
+		case call.Name == publishToolName:
+			return m.publishCall(ctx, taskID, call)
+		case call.Name == approvalTool.Name && !spawned:
+			return m.approvalCall(ctx, taskID, call)
+		case call.Name == secretTool.Name && !spawned:
+			return m.runWithSecret(ctx, taskID, call)
+		case call.Name == addProjectToolName && !spawned:
+			return m.addProjectCall(ctx, taskID, call)
+		case call.Name == createTaskToolName && !spawned:
+			return m.createTask(ctx, taskID, call)
+		case call.Name == sendToolName:
+			return m.sendCall(ctx, taskID, call)
+		}
+		return agentapi.HostToolResult{Text: fmt.Sprintf("there is no uam tool %q", call.Name), Failed: true}
+	}
+}
+
+// errTaskEnded ends a host tool call whose Task was settled or archived
+// while it ran.
+var errTaskEnded = errors.New("the thread was settled or archived, so this call was discarded")
+
+func decodeToolArgs(raw json.RawMessage, v any) error { return feature.DecodeToolArgs(raw, v) }
+
+func toolSchema(required []string, props map[string]any) map[string]any {
+	return feature.ToolSchema(required, props)
+}
+
+func stringProp(desc string) map[string]any { return feature.StringProp(desc) }
+
+func enumProp(desc string, values ...string) map[string]any {
+	return feature.EnumProp(desc, values...)
+}
+
+// taskCall is one host tool call of a Task in progress: cancel ends it, and
+// done is closed once it has returned.
+type taskCall struct {
+	cancel context.CancelCauseFunc
+	done   chan struct{}
+}
+
+// startCall ties a host tool call of the Task id to the Task. It refuses
+// unless the Task is active, checked under mu, where Settle and Archive
+// change the stage; the returned context ends with errTaskEnded once the
+// Task leaves the active stage. end must run when the call returns.
+func (m *Manager) startCall(ctx context.Context, id string) (context.Context, func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch s := m.sessions[id]; {
+	case s == nil:
+		return nil, nil, newError(http.StatusNotFound, msgSessionNotFound)
+	case s.stage != StageActive:
+		return nil, nil, newError(http.StatusConflict, "the thread is %s, so it can no longer use uam tools", stageName(s.stage))
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	call := &taskCall{cancel: cancel, done: make(chan struct{})}
+	if m.calls == nil {
+		m.calls = map[string]map[*taskCall]struct{}{}
+	}
+	if m.calls[id] == nil {
+		m.calls[id] = map[*taskCall]struct{}{}
+	}
+	m.calls[id][call] = struct{}{}
+	return ctx, func() {
+		m.mu.Lock()
+		delete(m.calls[id], call)
+		if len(m.calls[id]) == 0 {
+			delete(m.calls, id)
+		}
+		m.mu.Unlock()
+		cancel(nil)
+		close(call.done)
+	}, nil
+}
+
+// endCalls cancels the host tool calls of the Task id in progress and
+// returns once they have all returned. The caller has moved the Task out of
+// the active stage, so no new call starts.
+func (m *Manager) endCalls(id string) {
+	m.mu.Lock()
+	calls := m.calls[id]
+	delete(m.calls, id)
+	m.mu.Unlock()
+	for call := range calls {
+		call.cancel(errTaskEnded)
+	}
+	for call := range calls {
+		<-call.done
+	}
+}

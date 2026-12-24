@@ -5,7 +5,10 @@ summary: Agent tools in UAM: spawned Threads, inter-thread messages, subagents, 
 status: current
 topics: [agents, subagents, messages, charts, forms, publish, routines, pipelines]
 covers:
+  - internal/web/child_card.go
+  - internal/web/child_notes.go
   - internal/web/create_task.go
+  - internal/web/host_calls.go
   - internal/web/handoff.go
   - internal/web/messages.go
   - internal/web/charts/

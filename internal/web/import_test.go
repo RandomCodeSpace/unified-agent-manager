@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -375,6 +376,39 @@ func TestImportCancellationAndBusyReaderQueueCreateNoTasks(t *testing.T) {
 	cancel()
 	if first, second := <-results, <-results; first == nil || second == nil || len(m.List()) != 0 {
 		t.Fatalf("cancelled imports = %v, %v; Tasks %d", first, second, len(m.List()))
+	}
+}
+
+// A conversation that cannot be read makes no Thread, and the answer says why.
+func TestImportSaysWhyTheConversationWasNotRead(t *testing.T) {
+	t.Parallel()
+	m, prov, _, p := importManager(t)
+	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
+	for _, tc := range []struct {
+		err    error
+		status int
+		want   string
+	}{
+		{agentapi.ErrConversationNotFound, http.StatusNotFound, "provider conversation " + prevA + " no longer exists"},
+		{errors.New("boom"), http.StatusBadGateway, "could not read the conversation: boom"},
+	} {
+		prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+			return agentapi.History{}, tc.err
+		})
+		if _, err := m.Import(context.Background(), p.ID, prevA); statusOf(err) != tc.status || err.Error() != tc.want {
+			t.Fatalf("import = %v, want %d %q", err, tc.status, tc.want)
+		}
+	}
+	prov.SetPrevious(nil, errors.New("boom"))
+	if _, err := m.Import(context.Background(), p.ID, prevA); statusOf(err) != http.StatusBadGateway {
+		t.Fatalf("import without a list = %v", err)
+	}
+	noErr(t, os.RemoveAll(p.Dir))
+	if _, err := m.Import(context.Background(), p.ID, prevA); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "no longer exists") {
+		t.Fatalf("import without the folder = %v", err)
+	}
+	if len(m.List()) != 0 {
+		t.Fatalf("refused imports made %d threads", len(m.List()))
 	}
 }
 

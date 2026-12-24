@@ -470,7 +470,7 @@ var (
 	// uamNoteRE matches where a note of uam's starts in a notice: at a line's
 	// start, where no quoted text stands.
 	uamNoteRE = regexp.MustCompile(`(?m)^uam (?:thread|trail|budget|memory|place): `)
-	// childNoteRE matches a started Thread's note (create_task.go).
+	// childNoteRE matches a started Thread's note (child_notes.go).
 	childNoteRE = regexp.MustCompile(`^uam thread: Thread "(?:[^"\\]|\\.)*" \([^)]+\), which you started, `)
 )
 
