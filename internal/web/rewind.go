@@ -477,7 +477,9 @@ func (m *Manager) reserveRewind(s *webSession, req RewindRequest, p agentapi.Rew
 		s.rewind = previous
 		m.dirty[s.id] = struct{}{}
 		m.mu.Unlock()
-		_ = m.flush()
+		if err := m.flush(); err != nil {
+			log.Warn("release stale rewind receipt failed", "thread", s.id, "error", err)
+		}
 		return nil, errRewindStale
 	}
 	m.mu.Unlock()

@@ -310,6 +310,7 @@ func recordOf(items []agentapi.Item) *turnRecord {
 		}
 		switch name := strings.ToLower(tc.Name); {
 		case commandTools[name]:
+			readSpill(it)
 			command := strings.Join(strings.Fields(toolCommand(tc)), " ")
 			if command == "" {
 				break
@@ -618,7 +619,9 @@ func (m *Manager) recordOfTurn(s *webSession, items []agentapi.Item) *turnRecord
 		}
 		at := slices.IndexFunc(items, func(it agentapi.Item) bool { return it.ID == run.item && it.AgentID == run.agent })
 		if items[at].Clipped {
-			r.runs[i].activity = activityOf(m.wholeItem(s, items[at]))
+			whole := m.wholeItem(s, items[at])
+			readSpill(whole)
+			r.runs[i].activity = activityOf(whole)
 		}
 		break
 	}

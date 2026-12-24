@@ -48,7 +48,9 @@ func (m *Manager) countN(name string, n int) {
 	c := &m.counts
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.loadLocked(m.store)
+	if c.n == nil {
+		c.n = map[string]int{}
+	}
 	c.n[name] += n
 	if c.timer == nil && !c.closed && c.path != "" {
 		c.timer = time.AfterFunc(countsDelay, c.save)
@@ -60,16 +62,13 @@ func (m *Manager) counted(name string) int {
 	c := &m.counts
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.loadLocked(m.store)
 	return c.n[name]
 }
 
-// loadLocked reads the counts file beside st once; a missing or unreadable
-// one starts from zero. Without a store the counts stay in memory.
-func (c *uamCounts) loadLocked(st *store.Store) {
-	if c.n != nil {
-		return
-	}
+// load reads the counts file beside st, before anything counts: what counts
+// can hold the Manager's lock. A missing or unreadable file starts from zero.
+// Without a store the counts stay in memory.
+func (c *uamCounts) load(st *store.Store) {
 	c.n = map[string]int{}
 	if st == nil {
 		return
@@ -183,7 +182,6 @@ func (m *Manager) countAnswer(ix agentapi.Interaction, a agentapi.Answer) {
 func (m *Manager) uamStats() []SessionStat {
 	c := &m.counts
 	c.mu.Lock()
-	c.loadLocked(m.store)
 	counts := maps.Clone(c.n)
 	c.mu.Unlock()
 	l := &m.utility

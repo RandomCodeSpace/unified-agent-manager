@@ -405,6 +405,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		reads:      make(chan struct{}, maxHistoryReads),
 	}
 	m.queueSaved = sync.NewCond(&m.mu)
+	m.counts.load(st)
 	m.glab.api = newGitLabClient(m.gitLabHostSettings)
 	m.glab.api.count = m.count
 	m.gitlab.wake = make(chan struct{}, 1)

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -94,9 +95,9 @@ func (m *Manager) endBackupJob(id string, err error) {
 		m.backups.running = nil
 	case errors.Is(err, context.Canceled):
 		m.backups.running = nil
-		log.Info("backup cancelled", "backup", id)
+		m.logLater(slog.LevelInfo, "backup cancelled", "backup", id)
 	default:
-		log.Warn("backup failed", "backup", id, "error", err)
+		m.logLater(slog.LevelWarn, "backup failed", "backup", id, "error", err)
 		r.Phase, r.Note = backupFailed, err.Error()
 	}
 	if err != nil || r.Kind != kindRestore {

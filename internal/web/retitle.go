@@ -242,7 +242,7 @@ func (m *Manager) keepTitle(s *webSession) {
 		before := m.summaryLocked(s)
 		s.titles.running, s.titles.kept = false, true
 		m.changedLocked(s, before)
-		log.Info("the thread keeps its title", "thread", s.id)
+		m.logThread(s.id, "the thread keeps its title")
 	}
 	m.mu.Unlock()
 	m.titles.Done()

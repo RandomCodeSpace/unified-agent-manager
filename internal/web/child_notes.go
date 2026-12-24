@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -489,7 +488,7 @@ func (m *Manager) wakeCreatorLocked(s *webSession) {
 	}
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("wake creator: generate request id", "thread", s.id, "error", err)
+		m.warnThread(s.id, "wake creator: generate request id", "error", err)
 		return
 	}
 	before := m.summaryLocked(s)

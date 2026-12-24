@@ -260,8 +260,14 @@ Every event of every Thread waits for `m.mu`. So never do this while you hold it
   waits for `m.mu`: the two would wait for each other.
 - Take one of the locks that stand higher in the list.
 - Write to the log with `log.Info`. Use
-  [logThread](../../internal/web/thread_log.go#logThread): it does not wait for the disk.
+  [logThread](../../internal/web/thread_log.go#logThread), or
+  [logLater](../../internal/web/thread_log.go#logLater) for a line that is about no
+  Thread: they do not wait for the disk.
 - Call a feature package ([[adr/0008-feature-packages]]).
+
+[features_lock_test.go](../../internal/web/features_lock_test.go) finds files, programs,
+the network, the log and the feature packages: it follows the calls from each place that
+takes `m.mu`. It does not follow a call through an interface, so it does not see the agent.
 
 Copy what you need, release `m.mu`, do the slow work, take `m.mu` again, and check that
 the Thread is still as it was (`s.gen`, `s.conv`, `s.removed`, `m.closed`).

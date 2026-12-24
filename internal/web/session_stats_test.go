@@ -141,7 +141,7 @@ func TestUAMCountsRoundTrip(t *testing.T) {
 	m.counts.save()
 
 	var back uamCounts
-	back.loadLocked(m.store)
+	back.load(m.store)
 	if len(back.n) != 2 || back.n["forks"] != 2 || back.n["trail_notes"] != 3 {
 		t.Fatalf("counts read back = %v", back.n)
 	}

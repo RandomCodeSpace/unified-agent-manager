@@ -77,17 +77,24 @@ type worktreeSetup struct {
 // had an earlier worktree at that path have this one now.
 func (m *Manager) prepareWorktree(ctx context.Context, project Project, workdir string, place *store.WebPlace) {
 	files, note := copyIncluded(ctx, project.Dir, workdir, place.Worktree)
+	// Its earlier range, unless another worktree got that when a removal under
+	// way freed it.
+	m.mu.Lock()
+	ports := place.PortBase
+	if m.worktrees.ports[ports] && !slices.ContainsFunc(m.worktreeThreadsLocked()[place.Worktree], func(s *webSession) bool { return s.folder.place.PortBase == ports }) {
+		ports = 0
+	}
+	m.holdPortsLocked(ports)
+	m.mu.Unlock()
+	if ports == 0 {
+		ports = m.freePorts()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.forgetWorktreeLocked(place.Worktree, 0)
-	place.Prepared, place.CopyNote, place.SetupNote = nil, note, ""
+	place.PortBase, place.Prepared, place.CopyNote, place.SetupNote = ports, nil, note, ""
 	if len(files) > 0 {
 		place.Prepared = &files
-	}
-	// Its earlier range, unless another worktree got that when a removal under
-	// way freed it.
-	if place.PortBase == 0 || m.worktrees.ports[place.PortBase] {
-		place.PortBase = m.freePortsLocked()
 	}
 	p := m.projects[project.ID]
 	place.SetupDue = p != nil && p.SetupCommand != ""
@@ -328,21 +335,55 @@ func namedFiles(files []string) string {
 	return text
 }
 
-// freePortsLocked gives out the first port of a range no worktree holds and
-// nothing listens in now; 0 when there is none. The search starts anywhere, so
-// services of several users on one host seldom meet.
-func (m *Manager) freePortsLocked() int {
+// freePorts gives out the first port of a range no worktree holds and nothing
+// listens in now; 0 when there is none. The search starts anywhere, so services
+// of several users on one host seldom meet. It holds a range while it tries it,
+// so no other search takes the same one.
+func (m *Manager) freePorts() int {
 	const ranges = (endPort - firstPort) / portsPerWorktree
 	start := m.pick(ranges)
 	for i := range ranges {
 		base := firstPort + (start+i)%ranges*portsPerWorktree
-		if !m.worktrees.ports[base] && portsFree(base) {
-			m.holdPortsLocked(base)
+		m.mu.Lock()
+		held := m.worktrees.ports[base]
+		m.holdPortsLocked(base)
+		m.mu.Unlock()
+		if held {
+			continue
+		}
+		if portsFree(base) {
 			return base
 		}
+		m.mu.Lock()
+		delete(m.worktrees.ports, base)
+		m.mu.Unlock()
 	}
 	log.Warn("no free ports for a worktree")
 	return 0
+}
+
+// givePorts gives s's worktree ports when it has none: a removal of the
+// worktree that was under way took them back.
+func (m *Manager) givePorts(s *webSession) {
+	lacks := func() bool {
+		p := s.folder.place
+		return p != nil && p.Worktree != "" && p.PortBase == 0
+	}
+	m.mu.Lock()
+	needed := lacks()
+	m.mu.Unlock()
+	if !needed {
+		return
+	}
+	base := m.freePorts()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !lacks() { // another Thread there got them meanwhile
+		delete(m.worktrees.ports, base)
+		return
+	}
+	s.folder.place.PortBase = base
+	m.shareWorktreeLocked(s.folder.place)
 }
 
 // holdPortsLocked keeps the range that starts at base from being given out
@@ -549,7 +590,7 @@ func (m *Manager) takeSetupNoteLocked(s *webSession) string {
 func (m *Manager) worktreeNoticeLocked(s *webSession, text string) {
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("worktree notice: generate id", "thread", s.id, "error", err)
+		m.warnThread(s.id, "worktree notice: generate id", "error", err)
 		return
 	}
 	m.upsertItemLocked(s, agentapi.Item{ID: "worktree-" + id, Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)

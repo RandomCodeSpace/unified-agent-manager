@@ -319,15 +319,12 @@ func (m *Manager) beginOpen(s *webSession, explicit bool) (*openAttempt, error) 
 // Thread with its settings.
 func (m *Manager) prepareOpen(o *openAttempt) {
 	s := o.s
+	if o.active && o.worktreeErr == nil {
+		m.givePorts(s) // The instructions below name them.
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	before := m.summaryLocked(s)
-	// Read only now: a removal of the worktree that was under way took the
-	// ports back, and the instructions below name the ones it has.
-	if p := s.folder.place; o.active && o.worktreeErr == nil && p != nil && p.Worktree != "" && p.PortBase == 0 {
-		p.PortBase = m.freePortsLocked()
-		m.shareWorktreeLocked(p)
-	}
 	o.req = m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: o.gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.execution.leaveAutopilot, ApplyMCPSettings: s.mcp.applySaved}, s)
 	o.req.Model, o.req.Effort, o.req.ContextSize = s.model, s.effort, cmp.Or(s.contextSize, "default")
 	if s.folder.note == o.req.Instructions || o.req.Instructions == noBranchNote {

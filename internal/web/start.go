@@ -55,13 +55,14 @@ func (m *Manager) Start(ctx context.Context) error {
 	// Read files before taking the manager lock. Subsequent title checks
 	// refresh only the Project that owns the Thread.
 	images := projectImages(cfg.WebProjects)
+	projects, threads := loadedProjects(cfg.WebProjects, images), loadedThreads(cfg.Sessions)
 
 	m.mu.Lock()
 	m.skillDirs = skillDirs
 	accounts := m.loadProvidersLocked(infos)
-	m.loadProjectsLocked(cfg.WebProjects, images)
+	maps.Copy(m.projects, projects)
 	m.loadSettingsLocked(&cfg)
-	cut := m.loadThreadsLocked(cfg.Sessions)
+	cut := m.loadThreadsLocked(threads)
 	resume := m.lineUpResumesLocked(cut.resume)
 	m.safeLoadedChildrenLocked()
 	for _, f := range cfg.WebForks {
@@ -195,16 +196,17 @@ func (m *Manager) loadProvidersLocked(infos map[string]ProviderInfo) []string {
 	return accounts
 }
 
-// loadProjectsLocked lists the saved projects, each with its image. The caller
-// holds mu.
-func (m *Manager) loadProjectsLocked(projects map[string]store.WebProject, images map[string]*projectImage) {
+// loadedProjects are the saved projects, each with its image.
+func loadedProjects(projects map[string]store.WebProject, images map[string]*projectImage) map[string]*Project {
+	out := make(map[string]*Project, len(projects))
 	for id, p := range projects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch}
-		m.projects[id].image = images[id]
+		out[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch}
+		out[id].image = images[id]
 		if p.Scratch {
-			m.projects[id].Unavailable = scratchUnavailable
+			out[id].Unavailable = scratchUnavailable
 		}
 	}
+	return out
 }
 
 // loadSettingsLocked takes the settings of cfg, and what is saved beside them:
@@ -230,22 +232,37 @@ type cutWork struct {
 	resume []interruptedTurn
 }
 
-// loadThreadsLocked lists the Threads of the saved records and returns the
-// work that was cut in them. The caller holds mu.
-func (m *Manager) loadThreadsLocked(records map[string]store.SessionRecord) cutWork {
-	var cut cutWork
+// loadedThread is a Thread and the saved record it was made from.
+type loadedThread struct {
+	*webSession
+	rec store.SessionRecord
+}
+
+// loadedThreads makes the Threads of the saved records. It reads their folders:
+// the caller does not hold mu.
+func loadedThreads(records map[string]store.SessionRecord) []loadedThread {
+	var out []loadedThread
 	for _, rec := range records {
 		if rec.Surface == store.SurfaceWeb && rec.ID != "" {
-			m.loadThreadLocked(rec, &cut)
+			out = append(out, loadedThread{sessionFromRecord(rec), rec})
 		}
+	}
+	return out
+}
+
+// loadThreadsLocked lists threads and returns the work that was cut in them.
+// The caller holds mu.
+func (m *Manager) loadThreadsLocked(threads []loadedThread) cutWork {
+	var cut cutWork
+	for _, t := range threads {
+		m.loadThreadLocked(t.webSession, t.rec, &cut)
 	}
 	return cut
 }
 
-// loadThreadLocked lists the Thread of rec, and adds to cut what the end of the
-// last service cut in it. The caller holds mu.
-func (m *Manager) loadThreadLocked(rec store.SessionRecord, cut *cutWork) {
-	s := sessionFromRecord(rec)
+// loadThreadLocked lists s, the Thread of rec, and adds to cut what the end of
+// the last service cut in it. The caller holds mu.
+func (m *Manager) loadThreadLocked(s *webSession, rec store.SessionRecord, cut *cutWork) {
 	if rec.Web != nil {
 		s.folder.place = m.loadedPlace(rec.Web.Place)
 	}

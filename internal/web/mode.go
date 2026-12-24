@@ -450,7 +450,7 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 	case !uncertain, errors.Is(readErr, agentapi.ErrClosed):
 		// Unchanged, or the next open applies the recorded mode.
 	case readErr != nil:
-		log.Warn("web permission mode read-back failed", "thread", s.id, "error", readErr)
+		m.warnThread(s.id, "web permission mode read-back failed", "error", readErr)
 		s.modeChange.unknown = true
 	default:
 		// The runtime's mode is known again; when it is the one asked for,

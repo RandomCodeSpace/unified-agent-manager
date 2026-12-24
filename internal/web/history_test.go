@@ -239,6 +239,7 @@ func TestGoneConversationIsWarnedAboutOnce(t *testing.T) {
 	count := func(level string) int {
 		return strings.Count(logs.String(), "level="+level+` msg="read web task transcript failed"`)
 	}
+	written(t, m)
 	if warned, debug := count("WARN"), count("DEBUG"); warned != 1 || debug != 2 {
 		t.Fatalf("three failed reads logged %d at warn and %d at debug, want 1 and 2", warned, debug)
 	}

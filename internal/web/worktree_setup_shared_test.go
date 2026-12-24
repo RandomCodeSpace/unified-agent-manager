@@ -360,10 +360,8 @@ func TestPortsAreHeldAsLongAsTheWorktree(t *testing.T) {
 	if got := placeOf(again, kept).PortBase; got != held {
 		t.Fatalf("the archived Thread has %d after the restart, want %d", got, held)
 	}
-	again.mu.Lock()
-	defer again.mu.Unlock()
 	again.pick = func(int) int { return (held - firstPort) / portsPerWorktree }
-	if got := again.freePortsLocked(); got == held {
+	if got := again.freePorts(); got == held {
 		t.Fatalf("an archived Thread's ports %d were given out again", held)
 	}
 }

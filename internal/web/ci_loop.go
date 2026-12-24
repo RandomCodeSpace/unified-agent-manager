@@ -163,7 +163,7 @@ func (m *Manager) queueCIRound(id string, f ciFailure) bool {
 func (m *Manager) queueRoundLocked(s *webSession, key, counter string, compose func(round int) (text string, note store.TurnCI, state, reason string)) bool {
 	reqID, err := newUUID()
 	if err != nil {
-		log.Warn("generate a round's request id", "thread", s.id, "error", err)
+		m.warnThread(s.id, "generate a round's request id", "error", err)
 		return false
 	}
 	before := m.summaryLocked(s)

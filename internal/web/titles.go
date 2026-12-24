@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -78,7 +79,7 @@ func (m *Manager) utilityModelLocked(provider string) string {
 		}
 		m.utilityWhy[provider] = why
 		if why != "" {
-			log.Info("background AI model", "provider", provider, "model", model, "reason", why)
+			m.logLater(slog.LevelInfo, "background AI model", "provider", provider, "model", model, "reason", why)
 		}
 	}
 	return model
@@ -364,7 +365,7 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 	}
 	req := agentapi.TitleRequest{Workdir: m.titleWorkdirLocked(s), Text: clip(plan.text), Reply: clip(reply)}
 	if req.Text == "" && req.Reply == "" && !slices.ContainsFunc(plan.models, func(c titleCandidate) bool { return c.images }) {
-		log.Info("task title not generated; the first message and reply had no text", "thread", s.id)
+		m.logThread(s.id, "task title not generated; the first message and reply had no text")
 		return
 	}
 	call := UtilityCall{Purpose: purposeTitle, Provider: s.provider, TaskID: s.id, ProjectID: s.projectID}
@@ -500,12 +501,12 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 	s.titles.running = false
 	switch {
 	case title == "":
-		log.Info("the thread keeps its title", "thread", s.id)
+		m.logThread(s.id, "the thread keeps its title")
 	case s.titles.renames != renames:
-		log.Info("task renamed while its title was generated; the name stays", "thread", s.id)
+		m.logThread(s.id, "task renamed while its title was generated; the name stays")
 		title = ""
 	case stillOK != nil && !stillOK():
-		log.Info("the thread changed while its title was generated; the title stays", "thread", s.id)
+		m.logThread(s.id, "the thread changed while its title was generated; the title stays")
 		title = ""
 	default:
 		// A first message is titled only without a name, and Rename counts

@@ -238,9 +238,11 @@ func TestSpecKitTwoThreadsInOneFolder(t *testing.T) {
 		sums, first = append(sums, sum), append(first, convOf(t, ts.prov, sum))
 		specKitSend(t, ts.m, sum.ID, "Build "+name, "all")
 	}
+	for i := range sums { // both, before a turn of one of them ends
+		opensWithTheSkills(t, ts, sums[i], first[i])
+	}
 	constitutions := 0
 	for i, name := range []string{"001-a", "002-b"} {
-		opensWithTheSkills(t, ts, sums[i], first[i])
 		if sentIn(ts.prov, sums[i])[0] == speckit.Constitution {
 			constitutions++
 		}

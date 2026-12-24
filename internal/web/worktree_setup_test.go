@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -683,9 +684,7 @@ func TestFreePortsSkipsHeldAndListeningRanges(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)
 	m.pick = func(int) int { return 7 }
-	m.mu.Lock()
-	first := m.freePortsLocked()
-	m.mu.Unlock()
+	first := m.freePorts()
 	// Others may listen in the range the test picks: only later ones count.
 	if first == 0 {
 		t.Fatal("no ports")
@@ -694,17 +693,40 @@ func TestFreePortsSkipsHeldAndListeningRanges(t *testing.T) {
 	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(next+3)))
 	noErr(t, err)
 	defer func() { _ = l.Close() }()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if got := m.freePortsLocked(); got <= next {
+	if got := m.freePorts(); got <= next {
 		t.Fatalf("after %d, with %d listening, got %d", first, next+3, got)
+	}
+	if m.worktrees.ports[next] {
+		t.Fatalf("the range of %d, which was only tried, is still held", next)
 	}
 	// With every range given out there are none, and no Thread fails for it.
 	for base := firstPort; base < endPort; base += portsPerWorktree {
 		m.worktrees.ports[base] = true
 	}
-	if got := m.freePortsLocked(); got != 0 {
+	if got := m.freePorts(); got != 0 {
 		t.Fatalf("got %d from no free range", got)
+	}
+}
+
+// Another Thread in the worktree gets ports while this one searches: they stay,
+// and the range that the search found is free again.
+func TestPortsThatCameMeanwhileStay(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	setSession(m, sum.ID, func(s *webSession) { s.folder.place = &store.WebPlace{Worktree: t.TempDir()} })
+	m.pick = func(int) int { // the search begins
+		setSession(m, sum.ID, func(s *webSession) {
+			s.folder.place.PortBase = firstPort
+			m.holdPortsLocked(firstPort)
+		})
+		return 7
+	}
+	for range 2 { // the second time there is nothing to do
+		m.givePorts(m.sessions[sum.ID])
+	}
+	if got := placeOf(m, sum.ID).PortBase; got != firstPort || !maps.Equal(m.worktrees.ports, map[int]bool{firstPort: true}) {
+		t.Fatalf("the worktree has %d, and %v are held", got, m.worktrees.ports)
 	}
 }
 

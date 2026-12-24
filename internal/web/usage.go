@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"regexp"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 const (
@@ -266,13 +266,13 @@ func (m *Manager) readQuotas(only string) {
 		}
 		if r.err != nil {
 			if m.causes.changed("quota of "+name, r.err.Error()) {
-				log.Warn("read web provider quota failed", "provider", name, "error", r.err)
+				m.logLater(slog.LevelWarn, "read web provider quota failed", "provider", name, "error", r.err)
 			}
 			c.stale = true
 			continue
 		}
 		if m.causes.changed("quota of "+name, "") {
-			log.Info("web provider quota is read again", "provider", name)
+			m.logLater(slog.LevelInfo, "web provider quota is read again", "provider", name)
 		}
 		*c = quotaCache{quotas: r.quotas, at: m.now(), from: started}
 	}
