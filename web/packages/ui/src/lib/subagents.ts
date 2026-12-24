@@ -1,4 +1,5 @@
 import type { BackgroundTasks, Fusion, Item, OutlineItem, Subagent, SubagentStatus, TurnTiming } from '../api';
+import { plural } from './plural.ts';
 import { duration, toolKind } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
 
@@ -233,6 +234,34 @@ export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) =>
 /** The background commands among the provider's shells, leaving out the ones an agent waits on; none while unknown. */
 export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] =>
   tasks?.known ? tasks.tasks.filter((c) => !c.sync) : [];
+
+/** What the Agents head counts: the subagents and background commands that run, or all of them when none does. */
+export interface AgentCounts {
+  running: boolean;
+  subagents: number;
+  commands: number;
+}
+
+export function agentCounts(
+  subagents: readonly Pick<Subagent, 'status'>[],
+  commands: readonly Pick<BackgroundCommand, 'status'>[],
+): AgentCounts {
+  const at = subagents.filter((s) => s.status === 'running').length;
+  const on = commands.filter(commandRunning).length;
+  return at + on > 0
+    ? { running: true, subagents: at, commands: on }
+    : { running: false, subagents: subagents.length, commands: commands.length };
+}
+
+/**
+ * "2 running · 1 command", "2", "1 command running": the number is of the subagents, and commands are named. A
+ * subagent runs commands of its own, so without the word they would read as more agents. "" with nothing to count.
+ */
+export function agentCountText({ running, subagents, commands }: AgentCounts): string {
+  const shells = commands > 0 ? plural(commands, 'command') : '';
+  if (!subagents) return shells && running ? `${shells} running` : shells;
+  return [running ? `${subagents} running` : `${subagents}`, shells].filter(Boolean).join(' · ');
+}
 
 /** An ISO time as milliseconds, whatever its zone or fraction; NaN when absent or unreadable. */
 export const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);

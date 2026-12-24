@@ -371,7 +371,8 @@ export const SettledTurn = memo(
       (!timing || timing.state === 'completed') &&
       visualCaption(entries, lastReply);
     const body = renderCompact(caption ? entries.slice(0, -1) : entries, ctx, product, ownsProduct, final);
-    const noReply = !agentId && !open && !lastReply;
+    // A turn that left subagents at work is not done: the agent goes on when they end.
+    const noReply = !agentId && !open && !lastReply && !spawned.some((s) => s.status === 'running');
     return (
       <TurnShell
         replyKey={replyKey}

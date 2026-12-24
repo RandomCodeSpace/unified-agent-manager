@@ -10,6 +10,7 @@ import {
   type SessionDetail,
   type SessionSummary,
   type SnapshotData,
+  type Subagent,
   type Todo,
   type TurnTiming,
   type TurnTodos,
@@ -2099,6 +2100,41 @@ describe('activity', () => {
     expect(view.container.textContent).not.toContain('Took');
     const empty = view.getByText('No reply').closest('[data-turn-end]')!;
     expect(empty.textContent).toBe('3s·No reply');
+  });
+
+  test('a turn that ended without a reply says so only when none of its subagents works any more', () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 6, 14, 9, 0, n)).toISOString();
+    const items: Item[] = [
+      { id: 'u1', kind: 'user', time: at(0), text: 'Look at both folders' },
+      {
+        id: 'c1',
+        kind: 'tool',
+        time: at(2),
+        tool: { name: 'task', status: 'completed', input: JSON.stringify({ description: 'Look' }) },
+      },
+    ];
+    const turnTimings = [
+      { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(10), state: 'completed' as const },
+    ];
+    const draw = (status: Subagent['status']) => (
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={turnTimings}
+        interactions={[]}
+        subagents={[{ id: 'a', name: 'Look', parent_tool_call_id: 'c1', status, background: true } as Subagent]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
+    const view = render(draw('running'));
+    expect(view.container.querySelector('[data-turn-end]')!.textContent).toMatch(/^10s/);
+    expect(view.container.textContent).not.toContain('No reply');
+    view.rerender(draw('completed'));
+    expect(view.container.querySelector('[data-turn-end]')!.textContent).toContain('No reply');
   });
 
   test('a tool row that runs no command offers its input to copy, decoded', async () => {

@@ -73,14 +73,14 @@ test('the counts are plain text buttons, each only for what the column holds, an
   const onOpen = vi.fn();
   const counts: WorkCounts = {
     todos: { done: 3, total: 6 },
-    agents: { running: 3, total: 4 },
+    agents: { running: true, subagents: 3, commands: 1 },
     changes: { files: 4, additions: 96, deletions: 12, known: true },
     links: true,
   };
   const view = render(draw(task(), { counts, onOpen }));
   expect(names()).toEqual([
     'Todos, 3 of 6 done. Show them',
-    'Agents, 3 running. Show them',
+    'Agents, 3 running · 1 command. Show them',
     'Changes, +96 −12, 4 files. Show them',
     'Links. Show the checks and links',
   ]);
@@ -92,11 +92,18 @@ test('the counts are plain text buttons, each only for what the column holds, an
   // Only what exists: no running agent counts them all, a side with no lines is left out.
   view.rerender(
     draw(task(), {
-      counts: { agents: { running: 0, total: 2 }, changes: { files: 1, additions: 34, deletions: 0, known: true } },
+      counts: {
+        agents: { running: false, subagents: 2, commands: 0 },
+        changes: { files: 1, additions: 34, deletions: 0, known: true },
+      },
     }),
   );
   expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 2');
   expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toBe('Changes +34');
+  // Commands alone are named: no agent runs.
+  view.rerender(draw(task(), { counts: { agents: { running: true, subagents: 0, commands: 1 } } }));
+  expect(names()).toEqual(['Agents, 1 command running. Show them']);
+  expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 1 command');
   // While the column is open it holds the counts: the line repeats none of them.
   view.rerender(draw(task(), { counts, showCounts: false }));
   expect(names()).toEqual([]);

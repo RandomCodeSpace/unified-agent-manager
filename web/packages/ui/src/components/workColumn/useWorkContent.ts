@@ -2,7 +2,7 @@
 // the transcript nor the other sections; and the counts of it that the line over the composer says.
 
 import type { Changes, GitLabPipelineState, Project, SessionDetail } from '../../api';
-import { backgroundCommands, commandRunning } from '../../lib/subagents';
+import { agentCounts, backgroundCommands } from '../../lib/subagents';
 import { changedTurns } from '../../lib/todos';
 import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
 import { hasGitLab } from '../GitLabStrip';
@@ -32,9 +32,6 @@ export function useWorkContent({
   const todoTurns = changedTurns(todos.timings);
   const todoCounts = todos.view?.counts ?? todoTurns.at(-1)?.todo;
   const agentsShown = hasAgents(session);
-  const commands = backgroundCommands(session.background_tasks);
-  const running =
-    session.subagents.filter((a) => a.status === 'running').length + commands.filter(commandRunning).length;
   const totals = noGit ? null : changeTotals(changes);
   const spec = useSpecFeature(session, live, changes);
   // Without git no Changes section leads to the evidence: its row stands for claims, files and a failed read too.
@@ -49,7 +46,7 @@ export function useWorkContent({
   const linksShown = hasLinks(links, hasGitLab(gitlabState));
   const counts: WorkCounts = {
     todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
-    agents: agentsShown ? { running, total: session.subagents.length + commands.length } : undefined,
+    agents: agentsShown ? agentCounts(session.subagents, backgroundCommands(session.background_tasks)) : undefined,
     spec: spec ?? undefined,
     changes: totals ?? undefined,
     links: linksShown,
