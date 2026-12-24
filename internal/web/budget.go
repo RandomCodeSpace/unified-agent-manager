@@ -454,8 +454,11 @@ const (
 
 	handoffShape = "Write it in Markdown with these sections: ## Done, ## In progress (what is half-done and the state it is in), ## Next steps, ## How to resume (files and commands). uam adds the open todos, the commits, the uncommitted files and the AI credits spent."
 	wrapDeny     = budgetDenyLead + " Do not start new work and do not call tools. Reply now with a handoff for whoever continues this work. " + handoffShape
-	wrapPrompt   = "uam: this Thread reached the spending limit its owner set. Stop here: do not call tools or start new work. Reply with a handoff for whoever continues this work. " + handoffShape
+	wrapPrompt   = budgetWrapLead + " Stop here: do not call tools or start new work. Reply with a handoff for whoever continues this work. " + handoffShape
 )
+
+// budgetWrapLead starts the wrap-up prompt.
+const budgetWrapLead = "uam: this Thread reached the spending limit its owner set."
 
 // budgetDenyLead opens every tool call the budget denies; the CLI records
 // the denial as the call's error ("Denied by preToolUse hook: ...").

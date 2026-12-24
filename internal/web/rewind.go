@@ -634,6 +634,7 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	s.files.invalidateNativeDiff()
 	s.usage.context = nil
 	s.compaction.summary, s.titles.replies, s.titles.lastReply = "", 0, ""
+	s.memory.rewind()
 	m.publishHistoryLocked(s)
 	return conv
 }
@@ -651,9 +652,11 @@ func (m *Manager) rereadRewound(s *webSession, conv agentapi.Conversation) {
 	m.mu.Unlock()
 }
 
-// rereadRewindLocked clears an applied hold once the provider's record of
-// the conversation was read again after the rewind.
+// rereadRewindLocked drops the notes of what a rewind removed, and clears an
+// applied hold, once the provider's record of the conversation was read again
+// after the rewind.
 func (m *Manager) rereadRewindLocked(s *webSession) {
+	m.dropRewoundNotesLocked(s)
 	if s.rewind == nil || s.rewind.State != rewindApplied {
 		return
 	}
