@@ -68,7 +68,9 @@ send without it, open **More send options**, the arrow beside Send, and choose
 ## Memory across compactions
 
 While [[#Background AI]] is on, UAM saves rules, decisions and facts from the
-conversation and gives some of them back to the agent after a compaction. The
+conversation and gives some of them back to the agent after a compaction. When it
+is off, or when that call fails, UAM gives back your own newest messages instead,
+word for word but shortened. It leaves out what the summary already has. The
 memory note in the conversation shows which ones. Do not rely on it for a rule
 that matters: say the rule again.
 

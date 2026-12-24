@@ -255,6 +255,9 @@ func (m *Manager) applyCompactionLocked(s *webSession, ev agentapi.Event) {
 		}
 		m.kickMemoryPinLocked(s, ev.CompactionSummary)
 	}
+	if !s.compaction.running && !s.compaction.background {
+		s.memory.started = time.Time{} // it ended, also when it failed or was stopped
+	}
 	if !s.compaction.running && !busy(s.state()) {
 		// The drain waited for it (drain).
 		m.kickDrainLocked(s)

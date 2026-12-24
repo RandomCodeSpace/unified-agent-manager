@@ -310,7 +310,7 @@ func (m *Manager) beginOpen(s *webSession, explicit bool) (*openAttempt, error) 
 	o := &openAttempt{s: s, prov: prov, explicit: explicit, gen: s.gen, active: s.stage == StageActive}
 	o.ctx, o.cancel = context.WithCancelCause(m.ctx)
 	s.stop.cancelOpen = o.cancel
-	s.compaction.running, s.compaction.background = false, false
+	s.compaction.running, s.compaction.background, s.memory.started = false, false, time.Time{}
 	m.changedLocked(s, before)
 	return o, nil
 }

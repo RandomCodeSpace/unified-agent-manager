@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +27,8 @@ import (
 //     and uam's own records (the handoff's facts: open todos, commits,
 //     files) are pinned to the main agent's next tool call, a uam memory:
 //     note;
+//   - what no note job has read, because the job failed, came too late or had
+//     no model, is pinned as the owner's own messages (memory_owner.go);
 //   - uam search with the Thread's id finds earlier turns word for word.
 //
 // The pin is not saved: after a restart between a compaction and the next
@@ -44,19 +47,27 @@ const (
 	// Each quoted rune can take 12 bytes as a JSON surrogate pair.
 	maxMemoryAnswer   = maxMemoryJobNotes*maxQuoteRunes*12 + 2048
 	maxMemoryPinBytes = 6000
-	memoryJobTimeout  = 90 * time.Second
-	// memoryJobWait is how long a pin waits for a note job in flight.
-	memoryJobWait = 2 * time.Minute
 	// memoryKeptShare of a note's distinctive words found in a summary
 	// counts as the summary carrying it.
 	memoryKeptShare = 0.6
 )
 
+// memoryJobTimeout bounds a note job, and memoryJobWait how long a pin waits
+// for one in flight. Tests shorten them.
+var (
+	memoryJobTimeout = 90 * time.Second
+	memoryJobWait    = 2 * time.Minute
+)
+
 // The kinds of memory note, least worth keeping first.
 var memoryKinds = []string{"fact", "decision", "constraint"}
 
-// errInvalidMemory means the Utility model's answer was not the JSON asked for.
-var errInvalidMemory = errors.New("invalid memory notes answer")
+// errInvalidMemory means the Utility model's answer was not the JSON asked for,
+// and errMemoryQuotes that none of its notes quotes the conversation.
+var (
+	errInvalidMemory = errors.New("invalid memory notes answer")
+	errMemoryQuotes  = fmt.Errorf("%w: no note quotes the conversation", errInvalidMemory)
+)
 
 const memorySystem = `You keep a coding agent's memory. Its conversation is about to be summarised, and the summary may drop details the work still needs.
 From the numbered conversation items, pick what must not be forgotten:
@@ -89,10 +100,17 @@ type threadMemory struct {
 	notes []store.WebMemoryNote
 	// through is the newest item the last note job read, run the job in
 	// flight (closed when it ends) and pin what the main agent's next tool
-	// call carries.
+	// call carries. started is when the compaction that runs started; zero
+	// without one.
 	through time.Time
 	run     chan struct{}
 	pin     string
+	started time.Time
+	// pins counts the pins that were begun: only the newest may be set.
+	pins uint64
+	// rewound is set after a rewind until the record was read again: notes may
+	// then quote what the owner took back.
+	rewound bool
 }
 
 // memoryItem is a conversation item a note job reads, numbered from 1.
@@ -142,6 +160,7 @@ func memoryItems(items []agentapi.Item, since time.Time) (out []memoryItem, thro
 // kickMemoryNotesLocked starts a note job on the conversation since the
 // last one, unless one runs or no Utility model is set. The caller holds mu.
 func (m *Manager) kickMemoryNotesLocked(s *webSession) {
+	s.memory.started = m.now()
 	if s.memory.run != nil || m.closed {
 		return
 	}
@@ -151,7 +170,8 @@ func (m *Manager) kickMemoryNotesLocked(s *webSession) {
 	}
 	runner, model, err := m.startUtilityLocked(s)
 	if err != nil {
-		return // Without a Utility model the pin holds uam's own records alone.
+		m.memoryNotesFailed(s.id, "no_model")
+		return
 	}
 	run := make(chan struct{})
 	s.memory.run = run
@@ -159,28 +179,57 @@ func (m *Manager) kickMemoryNotesLocked(s *webSession) {
 	go func() {
 		defer m.titles.Done()
 		var notes []store.WebMemoryNote
-		ok := false
+		failed := "internal_error"
 		defer func() {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			close(run)
-			if s.memory.run == run {
+			current := s.memory.run == run // no rewind came meanwhile
+			if current {
 				s.memory.run = nil
 			}
-			if ok && !s.removed && m.sessions[s.id] == s {
+			if failed != "" {
+				m.memoryNotesFailed(s.id, failed)
+			} else if current && !s.removed && m.sessions[s.id] == s {
 				s.memory.through = through
 				s.memory.notes = mergeMemoryNotes(s.memory.notes, notes)
 				m.persistLocked(s)
 			}
 		}()
 		defer log.Recover("memory notes", &m.mu)
-		notes, ok = m.runMemoryJob(runner, model, call, items)
+		notes, failed = m.runMemoryJob(runner, model, call, items)
 	}()
 }
 
-// runMemoryJob asks the Utility model for notes on items; ok is false when
-// the call failed or its answer was not the JSON asked for.
-func (m *Manager) runMemoryJob(runner agentapi.UtilityRunner, model UtilityModel, call UtilityCall, items []memoryItem) ([]store.WebMemoryNote, bool) {
+// memoryNotesFailed logs and counts, for Session stats, that there are no notes
+// before the compaction of Thread id, and why.
+func (m *Manager) memoryNotesFailed(id, why string) {
+	m.logThread(id, "no memory notes before the compaction", "reason", why)
+	m.count("memory_notes_failed_" + why)
+}
+
+// memoryFailure names why a note job failed with err: a word without the
+// provider's text.
+func memoryFailure(err error) string {
+	if skipped, ok := errors.AsType[skipReason](err); ok {
+		return string(skipped)
+	}
+	switch {
+	case errors.Is(err, errMemoryQuotes):
+		return "quotes_not_found"
+	case errors.Is(err, errInvalidMemory):
+		return "invalid_answer"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "stopped"
+	}
+	return "provider_error"
+}
+
+// runMemoryJob asks the Utility model for notes on items; failed says why it
+// has none, "" when the call worked.
+func (m *Manager) runMemoryJob(runner agentapi.UtilityRunner, model UtilityModel, call UtilityCall, items []memoryItem) (notes []store.WebMemoryNote, failed string) {
 	ctx, stop := m.bound(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, memoryJobTimeout)
@@ -189,16 +238,18 @@ func (m *Manager) runMemoryJob(runner agentapi.UtilityRunner, model UtilityModel
 	case m.titleSlots <- struct{}{}:
 		defer func() { <-m.titleSlots }()
 	case <-ctx.Done():
-		return nil, false
+		if m.ctx.Err() != nil {
+			return nil, "stopped"
+		}
+		return nil, "no_free_slot"
 	}
 	prompt, err := json.Marshal(struct {
 		Items []memoryItem `json:"items"`
 	}{items})
 	if err != nil {
-		return nil, false
+		return nil, "internal_error"
 	}
 	req := agentapi.UtilityRequest{Model: model.Model, Purpose: memoryPurpose, System: memorySystem, Prompt: string(prompt), Timeout: memoryJobTimeout, ResponseSchema: memorySchema}
-	var notes []store.WebMemoryNote
 	_, err = m.runUtilityChecked(ctx, call, req.System+req.Prompt, func(ctx context.Context, usage func(agentapi.UtilityUsage)) (string, error) {
 		req.OnUsage = usage
 		reply, err := runner.RunUtility(ctx, req)
@@ -208,41 +259,70 @@ func (m *Manager) runMemoryJob(runner agentapi.UtilityRunner, model UtilityModel
 		return reply, err
 	}, func(call *UtilityCall, _ string, err error) {
 		if errors.Is(err, errInvalidMemory) {
-			call.Valid, call.Reason = new(false), "invalid_answer"
+			call.Valid, call.Reason = new(false), memoryFailure(err)
 		} else if err == nil {
 			call.Valid, call.Answer = new(true), fmt.Sprintf("%d notes", len(notes))
 		}
 	})
-	return notes, err == nil
+	if err != nil {
+		return nil, memoryFailure(err)
+	}
+	return notes, ""
 }
 
 // parseMemoryNotes reads a note job's answer. A note is kept only when its
 // kind is known and its quote, spaces aside, is in the item it names: the
-// model may pick, never write.
+// model may pick, never write. A note that is malformed, or says more than was
+// asked, as a model without the schema can write it, does not cost the others.
 func parseMemoryNotes(reply string, items []memoryItem) ([]store.WebMemoryNote, error) {
 	var answer struct {
-		Notes []struct {
-			Kind  string `json:"kind"`
-			Item  int    `json:"item"`
-			Quote string `json:"quote"`
-		} `json:"notes"`
+		Notes []json.RawMessage `json:"notes"`
 	}
 	if !utf8.ValidString(reply) || parseAnswerObject(reply, &answer, maxMemoryAnswer, true) != nil {
 		return nil, errInvalidMemory
 	}
 	var out []store.WebMemoryNote
-	for _, n := range answer.Notes {
-		quote := strings.Join(strings.Fields(n.Quote), " ")
-		runes := utf8.RuneCountInString(quote)
-		if len(out) == maxMemoryJobNotes || n.Item < 1 || n.Item > len(items) || !validMemoryKind(n.Kind) || runes < minQuoteRunes || runes > maxQuoteRunes {
+	for _, raw := range answer.Notes {
+		var n struct {
+			Kind  string `json:"kind"`
+			Item  int    `json:"item"`
+			Quote string `json:"quote"`
+		}
+		if json.Unmarshal(raw, &n) != nil {
+			continue
+		}
+		// Claude 5.5 and earlier can write an enum value in other capitals.
+		kind, quote := strings.ToLower(n.Kind), strings.Join(strings.Fields(n.Quote), " ")
+		if len(out) == maxMemoryJobNotes || n.Item < 1 || n.Item > len(items) || !validMemoryKind(kind) || utf8.RuneCountInString(quote) < minQuoteRunes {
 			continue
 		}
 		it := items[n.Item-1]
 		if strings.Contains(strings.Join(strings.Fields(it.Text), " "), quote) {
-			out = append(out, store.WebMemoryNote{Kind: n.Kind, Quote: quote, ItemID: it.id, At: it.at})
+			out = append(out, store.WebMemoryNote{Kind: kind, Quote: cutQuote(quote), ItemID: it.id, At: it.at})
 		}
 	}
+	if len(out) == 0 && len(answer.Notes) > 0 {
+		return nil, errMemoryQuotes
+	}
 	return out, nil
+}
+
+// cutQuote is quote with at most maxQuoteRunes, cut at a word and without a
+// mark, so that it stays word for word.
+func cutQuote(quote string) string {
+	runes := []rune(quote)
+	if len(runes) <= maxQuoteRunes {
+		return quote
+	}
+	cut := string(runes[:maxQuoteRunes])
+	if runes[maxQuoteRunes] == ' ' {
+		return cut
+	}
+	// One very long word leaves too little before it.
+	if words := cut[:max(strings.LastIndexByte(cut, ' '), 0)]; utf8.RuneCountInString(words) >= minQuoteRunes {
+		return words
+	}
+	return cut
 }
 
 func validMemoryKind(kind string) bool {
@@ -293,8 +373,17 @@ func loadMemoryNotes(stored []store.WebMemoryNote) []store.WebMemoryNote {
 
 // kickMemoryPinLocked builds, after a compaction that succeeded, the pin
 // for the main agent's next tool call: once a note job in flight ended, the
-// notes summary does not carry and uam's own records. The caller holds mu.
+// notes summary does not carry, the owner's messages no job has read and uam's
+// own records. The caller holds mu.
 func (m *Manager) kickMemoryPinLocked(s *webSession, summary string) {
+	before := s.memory.started
+	if before.IsZero() {
+		before = m.now()
+	}
+	words := m.ownerWordsLocked(s, before, summary)
+	s.memory.pin = "" // of an earlier compaction, not taken yet: this one has what it had
+	s.memory.pins++
+	number := s.memory.pins
 	in := handoffNotes{workdir: s.workdir, edits: maps.Clone(s.files.edits), turnStart: s.turn.start, started: s.createdAt, intent: s.turn.intent, todos: s.turn.activity.Todos}
 	run := s.memory.run
 	m.wg.Add(1)
@@ -314,11 +403,46 @@ func (m *Manager) kickMemoryPinLocked(s *webSession, summary string) {
 		cancel()
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.removed || m.sessions[s.id] != s {
+		if s.removed || m.sessions[s.id] != s || s.memory.pins != number {
 			return
 		}
-		s.memory.pin = memoryPin(s.id, droppedNotes(s.memory.notes, summary), strings.TrimSpace(facts))
+		notes := s.memory.notes
+		if s.memory.rewound {
+			notes = nil
+		}
+		pin, pinned := memoryPin(s.id, droppedNotes(notes, summary), s.memory.unread(words), strings.TrimSpace(facts))
+		s.memory.pin = pin
+		if pinned > 0 {
+			m.logThread(s.id, "the owner's messages pinned after the compaction", "messages", pinned)
+		}
 	}()
+}
+
+// rewind forgets the pin, and the job and the pin on their way, which are of the
+// conversation before the rewind. The caller holds mu.
+func (memory *threadMemory) rewind() {
+	memory.pin, memory.run, memory.started = "", nil, time.Time{}
+	memory.pins++
+	memory.rewound = true
+}
+
+// dropRewoundNotesLocked drops the notes of what the owner took back, once the
+// record was read again after a rewind: a note stays when its item is held, or
+// is older than all that is held of a cut record. The caller holds mu.
+func (m *Manager) dropRewoundNotesLocked(s *webSession) {
+	if !s.memory.rewound {
+		return
+	}
+	s.memory.rewound = false
+	var oldest time.Time
+	if s.items.truncated && len(s.items.all) > 0 {
+		oldest = s.items.all[0].Time
+	}
+	s.memory.notes = slices.DeleteFunc(s.memory.notes, func(n store.WebMemoryNote) bool {
+		_, held := s.items.index[itemKey("", n.ItemID)]
+		return !held && !n.At.Before(oldest)
+	})
+	m.persistLocked(s)
 }
 
 // takePinLocked returns the pin and clears it. The caller holds mu.
@@ -328,11 +452,12 @@ func (memory *threadMemory) takePinLocked() string {
 	return pin
 }
 
-// memoryPin is the uam memory: note of notes and facts; "" with neither.
-// Its first sentence is what the transcript shows.
-func memoryPin(id string, notes []store.WebMemoryNote, facts string) string {
-	if len(notes) == 0 && facts == "" {
-		return ""
+// memoryPin is the uam memory: note of notes, the owner's words and facts, ""
+// with none of them, and how many of words it holds. Its first sentence is what
+// the transcript shows.
+func memoryPin(id string, notes []store.WebMemoryNote, words []string, facts string) (pin string, pinned int) {
+	if len(notes) == 0 && len(words) == 0 && facts == "" {
+		return "", 0
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "uam memory: your conversation was compacted, and uam pinned what its summary may have dropped. Earlier turns stay searchable word for word: the uam tool's search op with args {\"query\": \"...\", \"id\": %q}.\n", id)
@@ -342,10 +467,11 @@ func memoryPin(id string, notes []store.WebMemoryNote, facts string) string {
 			fmt.Fprintf(&b, "- %s: %q\n", n.Kind, n.Quote)
 		}
 	}
+	pinned = writeOwnerWords(&b, words, facts)
 	if facts != "" {
-		b.WriteString("\nuam's records:\n" + facts + "\n")
+		b.WriteString(recordsHead + facts + "\n")
 	}
-	return clampText(strings.TrimSpace(b.String()), maxMemoryPinBytes)
+	return clampText(strings.TrimSpace(b.String()), maxMemoryPinBytes), pinned
 }
 
 // droppedNotes are the notes summary does not carry: all of them without a
@@ -366,8 +492,8 @@ func droppedNotes(notes []store.WebMemoryNote, summary string) []store.WebMemory
 
 // summaryCarries reports whether lowered, a summary in lower case, holds
 // at least memoryKeptShare of quote's distinctive words: those of four or
-// more letters, digits or path characters. A quote without any counts as
-// carried.
+// more letters, digits or path characters. Of a quote without any it is not
+// known, so it counts as not carried.
 func summaryCarries(lowered, quote string) bool {
 	words := map[string]bool{}
 	for _, w := range strings.FieldsFunc(strings.ToLower(quote), func(r rune) bool {
@@ -378,7 +504,7 @@ func summaryCarries(lowered, quote string) bool {
 		}
 	}
 	if len(words) == 0 {
-		return true
+		return false
 	}
 	found := 0
 	for w := range words {

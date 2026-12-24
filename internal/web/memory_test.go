@@ -161,7 +161,7 @@ func TestSummaryCarries(t *testing.T) {
 	for quote, want := range map[string]bool{
 		"the tests live in internal/web/memory_test.go":     true,
 		"Never touch the vendored folder":                   false,
-		"ok, go":                                            true, // nothing distinctive to look for
+		"ok, go":                                            false, // nothing distinctive to look for
 		"deploy only after the security review is approved": false,
 	} {
 		if got := summaryCarries(summary, quote); got != want {
