@@ -260,7 +260,7 @@ export interface TurnChanges {
   files: { path: string; kind: string; additions?: number; deletions?: number }[];
 }
 
-/** A Thread a wake turn delivered the end note of: `thread` is "" for a note an older uam wrote, and for a Thread that was not created. */
+/** A Thread a wake turn delivered the end note of: `thread` is "" for a note an older uam wrote, for a Thread that was not created, and for a subagent that did not answer. */
 export interface TurnWoke {
   thread: string;
   name?: string;

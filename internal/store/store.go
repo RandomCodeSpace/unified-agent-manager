@@ -495,9 +495,10 @@ type WebShipReview struct {
 // MaxShipUpdated bounds the updated heads a Ship remembers.
 const MaxShipUpdated = 50
 
-// TurnWoke names a started Thread whose end note a uam wake turn delivered.
+// TurnWoke names a started Thread whose end note a uam wake turn delivered,
+// or a subagent that uam stopped because it did not answer (no Thread).
 type TurnWoke struct {
-	Thread string `json:"thread"` // "" for a note written by an older uam
+	Thread string `json:"thread"` // "" for a subagent, and for a note written by an older uam
 	Name   string `json:"name,omitempty"`
 	End    string `json:"end"` // finished | settled | archived | not created (Thread is "") | no answer
 	// Why is why a message to the Thread got no answer.

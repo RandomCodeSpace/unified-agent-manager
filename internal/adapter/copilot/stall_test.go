@@ -395,6 +395,8 @@ func TestWebStalledSubagentIsCancelledOnce(t *testing.T) {
 func TestWebStalledSubagentSaysWhyItStopped(t *testing.T) {
 	shortStall(t)
 	h := openWeb(t)
+	told := make(chan string, 2)
+	h.conv.(*conversation).hooks.SubagentStalled = func(id string) { told <- id }
 	subagentWaiting(t, h)
 	waitFor(t, "the accepted cancel", func() bool {
 		c := h.conv.(*conversation)
@@ -407,6 +409,15 @@ func TestWebStalledSubagentSaysWhyItStopped(t *testing.T) {
 	want := fmt.Sprintf(stopCauseStall, seconds(longStallAfter()))
 	if sa := h.sink.subagent("agent-1"); sa == nil || sa.Status != agentapi.SubagentCancelled || sa.Error != want {
 		t.Fatalf("subagent = %+v, want error %q", sa, want)
+	}
+	// The host hears of this stop, and of no stop the owner asked for.
+	if id := <-told; id != "agent-1" {
+		t.Fatalf("told of %q", id)
+	}
+	h.fs.onEvent(agentEv("start-2", "agent-2", &rpc.SubagentStartedData{ToolCallID: "task-2"}))
+	mustOK(t, h.conv.CancelSubagent(context.Background(), "agent-2"))
+	if len(told) != 0 {
+		t.Fatalf("told of the owner's stop of %q", <-told)
 	}
 }
 

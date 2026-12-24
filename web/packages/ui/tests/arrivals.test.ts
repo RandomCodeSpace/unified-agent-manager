@@ -56,6 +56,11 @@ test('a missing answer tells why; every other note is no arrival', () => {
     did: 'was not created: the folder is gone',
     failed: true,
   });
+  // Nor has a subagent uam stopped a thread to open; one the owner stopped is no news to them.
+  const stopped = (by: string) =>
+    threadArrival(`uam subagent: ${by} stopped your subagent "Fix \\"a\\"" (agent_id s1), because`);
+  assert.deepEqual(stopped('uam'), { id: '', name: 'Fix "a"', did: 'did not answer' });
+  assert.equal(stopped('the owner'), null);
   assert.equal(threadArrival('uam thread: Thread "Audit" (a) was reopened.'), null);
   assert.equal(threadArrival('uam note: the disk is full'), null);
   // A name that is no JSON string stays as it is written.

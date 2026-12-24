@@ -632,6 +632,8 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	s.turn.activity, s.todos.base, s.todos.promptBase, s.turn.intent = TurnActivity{}, TodoView{}, nil, ""
 	s.files.edits, s.files.created, s.files.editsKnown, s.turn.start, s.turn.evidence, s.files.diff = nil, nil, false, time.Time{}, nil, nil
 	s.files.invalidateNativeDiff()
+	// The agent that waited for the subagent is gone. A started Thread stays.
+	s.family.childNotes = slices.DeleteFunc(s.family.childNotes, func(n store.WebChildNote) bool { return strings.HasPrefix(n.Key, subagentNoteKey) })
 	s.usage.context = nil
 	s.compaction.summary, s.titles.replies, s.titles.lastReply = "", 0, ""
 	s.memory.rewind()

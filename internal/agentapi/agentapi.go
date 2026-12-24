@@ -778,6 +778,9 @@ type ToolHooks struct {
 	// start on, to another of usable: the models it may start on. Any other
 	// answer keeps picked.
 	SubagentModel func(picked string, usable []string) string
+	// SubagentStalled is told of a subagent the adapter stopped because its
+	// model did not answer, after the event of its end.
+	SubagentStalled func(agentID string)
 }
 
 // SessionApprovalsResetter clears every "allow for this session" grant

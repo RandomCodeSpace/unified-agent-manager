@@ -79,7 +79,7 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 		}
 		verdict := c.hooks.Pre(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, AgentID: in.AgentID, ToolCallID: in.ToolCallID})
 		if verdict.Context != "" || verdict.Deny != "" || verdict.Args != nil || verdict.Ask {
-			if strings.HasPrefix(verdict.Context, "uam trail:") || strings.HasPrefix(verdict.Context, "uam thread:") || strings.HasPrefix(verdict.Context, "uam memory:") {
+			if strings.HasPrefix(verdict.Context, "uam trail:") || strings.HasPrefix(verdict.Context, "uam thread:") || strings.HasPrefix(verdict.Context, "uam subagent:") || strings.HasPrefix(verdict.Context, "uam memory:") {
 				c.logNotice(verdict.Context)
 			}
 			out := &copilot.PreToolUseHookOutput{AdditionalContext: verdict.Context}

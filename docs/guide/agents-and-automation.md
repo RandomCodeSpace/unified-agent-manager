@@ -187,7 +187,8 @@ talk to the main agent while they work.
 
 - Open **Agents** in the work column to see each one: its task, its steps, its
   permissions and its result.
-- **Stop** on a subagent ends only that one.
+- **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
+  your next message, or with its next step if it works. The conversation shows this note.
 - To change its task, tell the main agent. What the main agent writes to the subagent
   shows in the subagent's view at once. It has the note **waits for its next step** until
   the subagent reads it.
