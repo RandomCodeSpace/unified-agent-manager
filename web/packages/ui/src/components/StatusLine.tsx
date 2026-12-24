@@ -158,7 +158,8 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
   // A Fusion phase reviewing the draft calls no tool and writes nothing in the conversation.
   const review = session.turn_activity?.fusion?.phases.find((p) => p.status === 'running' && reviews(p));
   if (review) return { mark: 'dot', phase: `${fusionStep(review.kind)} reviewing`, since: review.started_at };
-  const running = session.subagents.filter((s) => s.status === 'running').length;
+  const agents = session.subagents.filter((s) => s.status === 'running');
+  const running = agents.length;
   const commands = backgroundCommands(session.background_tasks).filter(commandRunning).length;
   // The turn ended: what still runs was left in the background, and nothing waits on it.
   if (!LIVE.includes(session.state) && (running || commands))
@@ -170,6 +171,12 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
       ]
         .filter(Boolean)
         .join(' · ')}`,
+      // The clock counts from the start of the subagent that runs longest.
+      since: agents
+        .map((a) => a.started_at ?? '')
+        .filter((at) => Date.parse(at))
+        .sort((a, b) => Date.parse(a) - Date.parse(b))
+        .at(0),
     };
   const waiting = `Waiting on ${plural(running, 'subagent')}${commands ? ` · ${plural(commands, 'command')} running` : ''}`;
   if (running && phase && (phase.by === 'subagent' || (!!phase.calls && phase.calls === phase.subagents)))

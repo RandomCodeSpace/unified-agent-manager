@@ -50,6 +50,25 @@ test('a compaction between two turns has its own live line at the end, and the t
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
+test('subagents that outlive the turn have a live line of their own at the end', async () => {
+  const state = data.seed();
+  const thread = state.tasks.find((t) => t.id === 't20')!;
+  const agent = { id: 'a1', name: 'scout', status: 'running', background: true, started_at: thread.updated_at };
+  thread.subagents = [agent, { ...agent, id: 'a2' }] as typeof thread.subagents;
+  thread.subagents_running = 2;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  await openTask('t20');
+  const conversation = await screen.findByRole('region', { name: 'Conversation' });
+  const line = (await within(conversation).findByText('In the background: 2 subagents')).closest('[data-live-line]')!;
+  expect(line.querySelector('[data-step-mark]')).not.toBeNull();
+  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
+  const end = within(conversation)
+    .getAllByRole('button', { name: /Show this turn's details$/ })
+    .at(-1)!;
+  expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 test('automatic compaction beside the turn is a quiet note on the count line, not a Compacting state', () => {
   const session = {
     id: 't',
