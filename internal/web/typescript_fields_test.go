@@ -49,7 +49,7 @@ var goNames = map[string]string{
 	"DetailSnapshot":    "web.detailSnapshot+web.detailPage",
 	"FileGrant":         "web.fileGrant",
 	"FormField":         "agentapi.Field",
-	"GitLabStatus":      "web.glabStatus",
+	"GitLabStatus":      "codehost.Status",
 	"Handoff":           "store.WebHandoff",
 	"HandoffReport":     "store.WebHandoffReport",
 	"HistoryPage":       "web.compactHistoryPage",

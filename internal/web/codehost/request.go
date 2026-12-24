@@ -331,7 +331,8 @@ var (
 	// ErrPage is a web page in place of data, such as the sign-in page of
 	// a proxy in front of GitLab.
 	ErrPage = errors.New("GitLab answered with a web page, not with data. A sign-in page or a proxy can be in front of it")
-	// ErrSlow is a GitLab that did not answer in time.
+	// ErrSlow is a GitLab that did not answer in time, and the cause of a context whose
+	// Timeout ended it (Repo.Status).
 	ErrSlow = fmt.Errorf("GitLab did not answer within %d seconds. Try again later", Timeout/time.Second)
 )
 

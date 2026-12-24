@@ -97,7 +97,7 @@ func TestGitLabAuthChainOrderAndPinnedSource(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := authClient(srv, tc.creds, tc.env, tc.hosts...)
-			if got := (Repo{Host: "gitlab.example.com", c: c}).Source(t.Context()); got != tc.want {
+			if got := (Repo{Host: "gitlab.example.com", c: c}).source(t.Context()); got != tc.want {
 				t.Fatalf("source = %q, want %q", got, tc.want)
 			}
 			tok, err := c.token(t.Context(), Repo{Host: "gitlab.example.com"}, nil)
@@ -406,7 +406,7 @@ func TestGitLabAuthGlabGetsTheEnvironmentTokenOnlyForItsHost(t *testing.T) {
 			if got, err := os.ReadFile(calls); err != nil || string(got) != tc.calls {
 				t.Fatalf("glab calls:\n%s\nwant:\n%s(%v)", got, tc.calls, err)
 			}
-			if got := (Repo{Host: tc.host, c: c}).Source(t.Context()); got != tc.source {
+			if got := (Repo{Host: tc.host, c: c}).source(t.Context()); got != tc.source {
 				t.Fatalf("source = %q, want %q", got, tc.source)
 			}
 		})

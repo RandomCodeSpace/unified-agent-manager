@@ -19,6 +19,7 @@ import (
 type shipPlace struct {
 	dir, repo string
 	github    bool
+	origin    codehost.Repo
 	// read is the request when it was read just now (readShippedRequest).
 	read *shipState
 }

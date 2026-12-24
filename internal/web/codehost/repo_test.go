@@ -211,9 +211,9 @@ func TestDefaultHost(t *testing.T) {
 	if r := c.At(t.Context(), "github.com:8443"); r.GitHub() || r.SignIn() != "github.com:8443" {
 		t.Fatalf("a GitLab on github.com = %+v", r)
 	}
-	tools(map[string]string{"glab config get host": "glab.example\n"})(c)
+	tools(map[string]string{"glab config get host": "glab.example:8443\n"})(c)
 	c.getenv = func(string) string { return "" }
-	if got := c.DefaultHost(t.Context()); got != "glab.example" || !c.GlabInstalled() {
+	if got := c.DefaultHost(t.Context()); got != "glab.example:8443" || !c.GlabInstalled() {
 		t.Fatalf("glab's default host = %q", got)
 	}
 }

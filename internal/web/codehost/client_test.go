@@ -194,7 +194,8 @@ func TestTheZeroRepo(t *testing.T) {
 	_, cli := none.CLI(ctx, "version")
 	_, branch := none.DefaultBranch(ctx)
 	_, moves := none.Moves(ctx, at)
-	for name, err := range map[string]error{"Find": find, "FindSignedIn": signedIn, "CLI": cli, "DefaultBranch": branch, "Moves": moves, "Get": none.Get(ctx, "user", new(any), Ask{Rarely: true})} {
+	_, runs := none.Runs(ctx, "main", codehosttest.SHA)
+	for name, err := range map[string]error{"Find": find, "FindSignedIn": signedIn, "CLI": cli, "DefaultBranch": branch, "Moves": moves, "Runs": runs, "Get": none.Get(ctx, "user", new(any), Ask{Rarely: true})} {
 		if !errors.Is(err, ErrNoHost) {
 			t.Errorf("%s = %v", name, err)
 		}
@@ -206,7 +207,7 @@ func TestTheZeroRepo(t *testing.T) {
 	}
 	none.Forget()
 	none.Shown()
-	if none.Known() != none || none.Placed(ctx) != none || !none.Waits().IsZero() || none.Since(at) != at || none.Usage() != "" || none.Source(ctx) != SourceNone {
+	if none.Known() != none || none.Placed(ctx) != none || !none.Waits().IsZero() || none.Since(at) != at || none.Usage() != "" || none.Status(ctx, true).AuthSource != SourceNone {
 		t.Error("the zero Repo has an answer")
 	}
 }

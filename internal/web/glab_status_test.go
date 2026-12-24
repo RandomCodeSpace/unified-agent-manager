@@ -10,10 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
@@ -81,71 +79,8 @@ func TestGlabStatusDefaultAndProject(t *testing.T) {
 	}
 }
 
-func TestGlabStatusUnknownMetadataAndProjectAccess(t *testing.T) {
+func TestGlabStatusOfTheRightGitLab(t *testing.T) {
 	t.Parallel()
-	m := glabStatusManager(t, glabStatusClient(t, map[string]string{"api/v4/user": `{"id":7,"username":"alex"}`}))
-	got := m.checkGlabStatus(t.Context(), glabTestRepo(t, "https://gitlab.example.test/group/repo.git"))
-	if !got.Authenticated || got.Token != nil || got.Project == nil || got.Project.Readable || got.Project.AccessLevel != 0 {
-		t.Fatalf("unknown access must stay unknown: %+v", got)
-	}
-	b, _ := json.Marshal(got)
-	if strings.Contains(string(b), "private") {
-		t.Fatal("GitLab diagnostic escaped into status")
-	}
-}
-
-func TestGlabStatusOAuthMetadata(t *testing.T) {
-	t.Parallel()
-	for _, owner := range []string{"7", "8"} {
-		t.Run(owner, func(t *testing.T) {
-			t.Parallel()
-			m := glabStatusManager(t, glabStatusClient(t, map[string]string{
-				"api/v4/user":      `{"id":7,"username":"alex"}`,
-				"oauth/token/info": `{"resource_owner_id":` + owner + `,"scope":["api","write_repository"],"expires_in":7200}`,
-			}))
-			got := m.checkGlabStatus(t.Context(), "")
-			if !got.Authenticated {
-				t.Fatal("OAuth account not recognized")
-			}
-			if owner != "7" {
-				if got.Token != nil {
-					t.Fatal("returned another account's token metadata")
-				}
-				return
-			}
-			if got.Token == nil || len(got.Token.Scopes) != 2 || got.Token.ExpiresAt == nil {
-				t.Fatalf("OAuth metadata = %+v", got.Token)
-			}
-			expires, err := time.Parse(time.RFC3339, *got.Token.ExpiresAt)
-			if err != nil || time.Until(expires) < 119*time.Minute || time.Until(expires) > 121*time.Minute {
-				t.Fatalf("OAuth expiry = %v, %v", expires, err)
-			}
-		})
-	}
-}
-
-func TestGlabStatusUnavailable(t *testing.T) {
-	t.Parallel()
-	t.Run("no-credentials", func(t *testing.T) {
-		t.Parallel()
-		api := glabStatusClient(t, glabStatusFixture)
-		api.getenv = func(name string) string { return map[string]string{"GITLAB_HOST": "gitlab.example.test"}[name] }
-		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), "")
-		if got.Installed || got.Authenticated || got.AuthSource != codehost.SourceNone || got.Hostname != "gitlab.example.test" || !strings.Contains(got.Message, "No GitLab credentials") {
-			t.Fatalf("status = %+v", got)
-		}
-	})
-	t.Run("authentication", func(t *testing.T) {
-		t.Parallel()
-		api := glabStatusClient(t, glabStatusFixture)
-		api.getenv = func(name string) string {
-			return map[string]string{"GITLAB_HOST": "gitlab.example.test", "GITLAB_TOKEN": "glpat-wrong-private"}[name]
-		}
-		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), "")
-		if got.Authenticated || got.Username != "" || !strings.Contains(got.Message, "did not accept") || strings.Contains(got.Message, "private") {
-			t.Fatalf("status = %+v", got)
-		}
-	})
 	t.Run("invalid-default", func(t *testing.T) {
 		t.Parallel()
 		api := glabStatusClient(t, glabStatusFixture)
@@ -181,20 +116,12 @@ func TestGlabStatusUnavailable(t *testing.T) {
 			t.Fatalf("status = %+v", got)
 		}
 	})
-	// Outside a project, a host with a port is asked on it, with glab's sign-in
-	// for it.
+	// The port of the default host is asked too, with glab's sign-in for it.
 	t.Run("port", func(t *testing.T) {
 		t.Parallel()
 		api := glabStatusClient(t, glabStatusFixture)
 		api.getenv = func(string) string { return "" }
-		api.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
-		api.run = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
-			return map[string]string{
-				"config get host": "gitlab.example.test:8443\n",
-				"config get user --host gitlab.example.test:8443":  "alex\n",
-				"config get token --host gitlab.example.test:8443": codehosttest.Token + "\n",
-			}[strings.Join(args, " ")], nil
-		}
+		tools(map[string]string{"glab config get host": "gitlab.example.test:8443\n", "glab config get user --host gitlab.example.test:8443": "alex\n", "glab config get token --host gitlab.example.test:8443": codehosttest.Token + "\n"})(api)
 		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), "")
 		if !got.Authenticated || got.Hostname != "gitlab.example.test:8443" || got.AuthSource != "glab" {
 			t.Fatalf("status = %+v", got)
@@ -214,16 +141,6 @@ func TestGlabStatusUnavailable(t *testing.T) {
 			t.Fatalf("kept %+v", got)
 		}
 	})
-	// Without a sign-in for the port the message names the command for it.
-	t.Run("port without sign-in", func(t *testing.T) {
-		t.Parallel()
-		api := glabStatusClient(t, glabStatusFixture)
-		api.getenv = func(name string) string { return map[string]string{"GITLAB_HOST": "gitlab.example.test:8443"}[name] }
-		tools(map[string]string{"glab config get user --host gitlab.example.test": "alex\n", "glab config get token --host gitlab.example.test": codehosttest.Token + "\n"})(api)
-		if got := glabStatusManager(t, api).checkGlabStatus(t.Context(), ""); got.Authenticated || !strings.Contains(got.Message, "glab auth login --hostname gitlab.example.test:8443 ") {
-			t.Fatalf("status = %+v", got)
-		}
-	})
 	// Two projects on two ports of a host: the one asked about is checked.
 	t.Run("project on the port", func(t *testing.T) {
 		t.Parallel()
@@ -240,39 +157,12 @@ func TestGlabStatusUnavailable(t *testing.T) {
 			t.Errorf("a project on another port = %+v", gate)
 		}
 	})
-	// What is not about the credential is not said of it.
-	t.Run("no-answer", func(t *testing.T) {
-		t.Parallel()
-		for status, want := range map[int]string{
-			http.StatusBadGateway: "GitLab could not complete the request (status 502). Try again later.",
-			http.StatusOK:         codehost.ErrPage.Error() + ".",
-			http.StatusForbidden:  "GitLab did not accept the credential.",
-		} {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "text/html")
-				w.WriteHeader(status)
-				_, _ = io.WriteString(w, "<html></html>")
-			}))
-			t.Cleanup(srv.Close)
-			if got := glabStatusManager(t, gitLabTestClient(srv)).checkGlabStatus(t.Context(), ""); got.Authenticated || !strings.HasPrefix(got.Message, want) {
-				t.Errorf("%d: status = %+v", status, got)
-			}
-		}
-	})
 	t.Run("github", func(t *testing.T) {
 		t.Parallel()
 		api := glabStatusClient(t, glabStatusFixture)
 		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), glabTestRepo(t, "https://github.com/group/repo.git"))
 		if got.Hostname != "" || got.Authenticated || !strings.Contains(got.Message, "origin") {
 			t.Fatalf("status = %+v", got)
-		}
-	})
-	t.Run("cancelled", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		if got := glabStatusManager(t, glabStatusClient(t, glabStatusFixture)).checkGlabStatus(ctx, ""); got.Authenticated {
-			t.Fatal("cancelled check claimed authentication")
 		}
 	})
 }

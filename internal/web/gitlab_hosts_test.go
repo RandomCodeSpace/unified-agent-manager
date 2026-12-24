@@ -4,11 +4,15 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 func TestGitLabHostSettings(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
+	ts.m.testClient(t).transport = codehosttest.To(codehosttest.New(t, nil).Server)
 	auth := withCookie(ts)
 	for _, body := range []string{
 		`{"gitlab_hosts":null}`,
@@ -29,8 +33,8 @@ func TestGitLabHostSettings(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "glpat-secret") || !strings.Contains(w.Body.String(), `"gitlab_hosts":[{"host":"gitlab.example.com","auth_source":"pat","token_present":true}]`) {
 		t.Fatalf("save = %d %s", w.Code, w.Body)
 	}
-	if got := ts.m.host.At(t.Context(), "gitlab.example.com").Source(t.Context()); got != "pat" {
-		t.Fatalf("source after save = %q", got)
+	if got := ts.m.glabStatus(t.Context(), ""); got.Hostname != "gitlab.example.com" || got.AuthSource != "pat" {
+		t.Fatalf("status after save = %+v", got)
 	}
 	if w := ts.do(http.MethodGet, "/api/settings", "", auth); strings.Contains(w.Body.String(), "glpat-secret") || !strings.Contains(w.Body.String(), `"token_present":true`) {
 		t.Fatalf("get = %s", w.Body)
@@ -48,7 +52,7 @@ func TestGitLabHostSettings(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"token_present":false`) {
 		t.Fatalf("clear = %d %s", w.Code, w.Body)
 	}
-	if got := ts.m.host.At(t.Context(), "gitlab.example.com").Source(t.Context()); got == "pat" {
+	if got := ts.m.glabStatus(t.Context(), ""); got.Hostname != "gitlab.example.com" || got.AuthSource != codehost.SourceNone {
 		t.Fatal("a cleared token was still used")
 	}
 	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_hosts":[]}`, auth); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "gitlab_hosts") {
