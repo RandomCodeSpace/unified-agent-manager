@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // The copies on origin of the branches uam made. Once uam deleted a branch
@@ -159,7 +160,7 @@ func (m *Manager) deleteRemoteBranches() {
 		}
 		var result remoteResult
 		var err error
-		ok, _ := round.ask(byItself(m.ctx), originHost(m.ctx, r.Repo), remoteTime, func(ctx context.Context) error {
+		ok, _ := round.ask(codehost.ByItself(m.ctx), originHost(m.ctx, r.Repo), remoteTime, func(ctx context.Context) error {
 			if result, err = m.deleteRemoteBranch(ctx, r); result == remoteFails {
 				return err
 			}

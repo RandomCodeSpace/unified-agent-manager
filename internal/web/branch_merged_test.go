@@ -302,7 +302,7 @@ func TestHostIsAskedOnlyWhenTheAnswerCanChange(t *testing.T) {
 		t.Fatalf("after quick failures asked %d times of %d", n, len(asks))
 	}
 	var silent atomic.Int32
-	h.m.useGH(func(ctx context.Context, _ string, _ ...string) (string, error) {
+	h.m.useGH(t, func(ctx context.Context, _ string, _ ...string) (string, error) {
 		silent.Add(1)
 		<-ctx.Done()
 		return "", ctx.Err()

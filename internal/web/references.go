@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // References resolve the numbers a reply cites ("issues 4, 8 and 9", "#12")
@@ -233,7 +234,7 @@ func refTitle(s string) string {
 // a cut or uam's truncation marker left partial.
 func capText(s string) string {
 	cut := false
-	if i := strings.Index(s, truncatedMarker); i >= 0 {
+	if i := strings.Index(s, feature.Truncated); i >= 0 {
 		s, cut = s[:i], true
 	}
 	if len(s) > referenceScanBytes {

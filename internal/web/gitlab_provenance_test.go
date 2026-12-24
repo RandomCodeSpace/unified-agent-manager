@@ -2,8 +2,12 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -11,7 +15,12 @@ import (
 
 const receiptTask = "aaaaaaaa-0000-4000-8000-000000000001"
 
-var receiptGate = glabGate{Host: "gitlab.example.com", Path: "group/repo"}
+// receiptOrigin is what a receipt says of the project of receiptRepo.
+var receiptOrigin = originFingerprint("gitlab.example.com", "group/repo")
+
+func originFingerprint(host, path string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(host+"\n"+path)))
+}
 
 func receiptRepo(t *testing.T) string {
 	t.Helper()
@@ -22,7 +31,7 @@ func receiptRepo(t *testing.T) string {
 
 func TestGitLabCommitMarking(t *testing.T) {
 	t.Parallel()
-	action := gitLabCommitAction(receiptTask, "feature/o'$(touch nope)", receiptGate)
+	action := gitLabCommitAction(receiptTask, "feature/o'$(touch nope)", receiptOrigin)
 	if strings.ContainsAny(action, " '()$") {
 		t.Fatalf("receipt contains shell syntax: %q", action)
 	}
@@ -53,7 +62,7 @@ func TestGitLabCommitMarking(t *testing.T) {
 			}
 		})
 	}
-	if got := gitLabCommitAction("untrusted $(id)", "main", receiptGate); got != "" {
+	if got := gitLabCommitAction("untrusted $(id)", "main", receiptOrigin); got != "" {
 		t.Fatalf("invalid Task ID received a receipt: %q", got)
 	}
 }
@@ -61,18 +70,18 @@ func TestGitLabCommitMarking(t *testing.T) {
 func TestGitLabReceiptParserExcludesOtherActionsAndBranches(t *testing.T) {
 	t.Parallel()
 	sha := strings.Repeat("a", 40)
-	valid := sha + "\x00" + gitLabCommitAction(receiptTask, "main", receiptGate) + ": fix\n"
+	valid := sha + "\x00" + gitLabCommitAction(receiptTask, "main", receiptOrigin) + ": fix\n"
 	output := valid + strings.Join([]string{
-		sha + "\x00commit: " + gitLabCommitAction(receiptTask, "main", receiptGate) + ": user subject",
+		sha + "\x00commit: " + gitLabCommitAction(receiptTask, "main", receiptOrigin) + ": user subject",
 		sha + "\x00pull: Fast-forward",
 		sha + "\x00reset: moving to HEAD",
-		sha + "\x00" + gitLabCommitAction(receiptTask, "other", receiptGate) + ": fix",
-		"abc123\x00" + gitLabCommitAction(receiptTask, "main", receiptGate) + ": short SHA",
-		strings.Repeat("z", 40) + "\x00" + gitLabCommitAction(receiptTask, "main", receiptGate) + ": invalid SHA",
+		sha + "\x00" + gitLabCommitAction(receiptTask, "other", receiptOrigin) + ": fix",
+		"abc123\x00" + gitLabCommitAction(receiptTask, "main", receiptOrigin) + ": short SHA",
+		strings.Repeat("z", 40) + "\x00" + gitLabCommitAction(receiptTask, "main", receiptOrigin) + ": invalid SHA",
 		sha + "\x00uam-commit:foreign:6d61696e: invalid Task",
 	}, "\n")
-	got := parseGitLabCommitReceipts(output, "main", receiptGate)
-	if len(got) != 1 || got[0] != (gitLabCommitReceipt{taskID: receiptTask, sha: sha, branch: "main", origin: gitLabOriginFingerprint(receiptGate)}) {
+	got := parseGitLabCommitReceipts(output, "main", receiptOrigin)
+	if len(got) != 1 || got[0] != (gitLabCommitReceipt{taskID: receiptTask, sha: sha, branch: "main", origin: receiptOrigin}) {
 		t.Fatalf("receipts = %+v", got)
 	}
 }
@@ -80,7 +89,7 @@ func TestGitLabReceiptParserExcludesOtherActionsAndBranches(t *testing.T) {
 func TestGitLabCommitReceiptSurvivesCompoundFailureAndLaterForeignCommit(t *testing.T) {
 	gitIdentity(t)
 	repo := receiptRepo(t)
-	command := markGitLabCommits("git commit -q --allow-empty -m owned && false", gitLabCommitAction(receiptTask, "main", receiptGate))
+	command := markGitLabCommits("git commit -q --allow-empty -m owned && false", gitLabCommitAction(receiptTask, "main", receiptOrigin))
 	cmd := exec.Command("bash", "-c", command) // #nosec G204 -- static test command in an isolated temporary repository.
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err == nil {
@@ -106,7 +115,7 @@ func TestGitLabCommitReceiptSurvivesCompoundFailureAndLaterForeignCommit(t *test
 func TestGitLabReceiptRejectsBranchSwitchWithinCommand(t *testing.T) {
 	gitIdentity(t)
 	repo := receiptRepo(t)
-	command := markGitLabCommits("git switch -q -c other && git commit -q --allow-empty -m other", gitLabCommitAction(receiptTask, "main", receiptGate))
+	command := markGitLabCommits("git switch -q -c other && git commit -q --allow-empty -m other", gitLabCommitAction(receiptTask, "main", receiptOrigin))
 	cmd := exec.Command("bash", "-c", command) // #nosec G204 -- static test command in an isolated temporary repository.
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -147,7 +156,7 @@ func TestGitLabReceiptBindsOriginWithoutCredentials(t *testing.T) {
 	// Preserve the exact origin read with the receipt through delivery. A
 	// remote change between this read and persistence must not retarget it.
 	read := readGitLabCommitReceipts(t.Context(), repo)
-	if len(read) != 1 || read[0].origin != gitLabOriginFingerprint(receiptGate) {
+	if len(read) != 1 || read[0].origin != receiptOrigin {
 		t.Fatalf("receipt lost its origin: %+v", read)
 	}
 	for _, remote := range []string{
@@ -167,8 +176,7 @@ func TestGitLabReceiptBindsOriginWithoutCredentials(t *testing.T) {
 		"https://gitlab.example.com/group/other.git",
 	} {
 		gitIn(t, repo, "remote", "set-url", "origin", remote)
-		gate, ok := glabOrigin(t.Context(), repo)
-		if !ok || read[0].origin == gitLabOriginFingerprint(gate) {
+		if origin := gitLabOriginFingerprint(t.Context(), repo); origin == "" || read[0].origin == origin {
 			t.Fatalf("previously read receipt adopted a changed origin: %+v", read)
 		}
 		if got := readGitLabCommitReceipts(t.Context(), repo); len(got) != 0 {
@@ -186,5 +194,50 @@ func TestGitLabProvenanceRequiresGitLab(t *testing.T) {
 	gitIn(t, repo, "remote", "set-url", "origin", "https://gitlab.example.com/group/repo.git")
 	if got := gitLabProvenanceAction(t.Context(), repo, receiptTask); got == "" {
 		t.Fatal("GitLab commit not marked")
+	}
+}
+
+// The origin can change as a receipt is saved. The commit is kept for the project that
+// the receipt is of, or not at all.
+func TestGitLabReceiptWhenTheOriginChanges(t *testing.T) {
+	t.Parallel()
+	const owned, other = "https://gitlab.example.com/group/repo.git", "https://gitlab.example.com/group/other.git"
+	m, _, st := newTestManager(t)
+	var before, after atomic.Pointer[string] // what the origin becomes at the next read of it
+	api := newGitLabClient()
+	api.git = func(ctx context.Context, dir string, args ...string) (string, error) {
+		if to := before.Swap(nil); to != nil {
+			gitIn(t, dir, "remote", "set-url", "origin", *to)
+		}
+		out, err := gitText(ctx, dir, args...)
+		if to := after.Swap(nil); to != nil {
+			gitIn(t, dir, "remote", "set-url", "origin", *to)
+		}
+		return out, err
+	}
+	m.useGitLab(t, api)
+	repo := receiptRepo(t)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo)})
+	noErr(t, err)
+	sha := gitOutput(t, repo, "rev-parse", "HEAD")
+	kept := func() (paths []string) {
+		t.Helper()
+		noErr(t, m.recordGitLabCommit(t.Context(), sum.ID, sha, "main", receiptOrigin))
+		cfg, err := st.Load()
+		noErr(t, err)
+		for _, rec := range cfg.WebGitLab {
+			paths = append(paths, rec.Path)
+		}
+		return paths
+	}
+	to := other
+	before.Store(&to)
+	if got := kept(); len(got) != 0 {
+		t.Fatalf("changed before the read: kept for %q", got)
+	}
+	gitIn(t, repo, "remote", "set-url", "origin", owned)
+	after.Store(&to)
+	if got := kept(); !slices.Equal(got, []string{"group/repo"}) {
+		t.Fatalf("changed after the read: kept for %q", got)
 	}
 }

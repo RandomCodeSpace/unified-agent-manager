@@ -22,6 +22,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
@@ -150,13 +152,13 @@ func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 	m.now = h.clock
 	m.review.git = h.git
 	h.m = m
-	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
-	m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
+	m.useGH(h.t, func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
+	m.useGlab(h.t, func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
 	srv := httptest.NewServer(http.HandlerFunc(h.gitLab))
 	h.t.Cleanup(srv.Close)
 	api := gitLabTestClient(srv)
 	api.now = h.clock
-	m.glab.useClient(api)
+	m.useGitLab(h.t, api)
 	noErr(h.t, m.Start(context.Background()))
 	h.t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 }
@@ -609,7 +611,7 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 		if v := h.view(); v.Ref == "" || v.URL == "" {
 			t.Fatalf("the request is not named: %+v", v)
 		}
-		h.m.noteMergeRequest(h.id, []GitLabMergeRequest{{IID: 5, State: "opened"}})
+		h.m.noteMergeRequest(h.id, []codehost.MergeRequest{{IID: 5, State: "opened"}})
 		h.set(func(h *shipHost) { h.checks = "success" })
 		h.later(shipGrace)
 		h.pass()
@@ -1151,7 +1153,7 @@ func TestShipNeedsYou(t *testing.T) {
 		}
 		h.want(shipNeedsYou, "the request could not be read")
 		gitIn(t, h.wt, "switch", "-q", "-c", "elsewhere")
-		h.later(gitLabRefusedFor)
+		h.later(time.Hour)
 		h.want(shipNeedsYou, "this folder is on elsewhere, not on "+h.branch)
 	})
 }
@@ -1729,7 +1731,7 @@ func TestShipAllowsInSafe(t *testing.T) {
 	t.Parallel()
 	// As uam marks the agent's commit in a repository on GitLab.
 	here := t.TempDir()
-	marked := markGitLabCommits("git add a && git commit -m 'feat: a' && git push -u origin b", gitLabCommitAction("11111111-2222-4333-8444-555555555555", "b", glabGate{Host: "gitlab.example.com", Path: "o/r"}))
+	marked := markGitLabCommits("git add a && git commit -m 'feat: a' && git push -u origin b", gitLabCommitAction("11111111-2222-4333-8444-555555555555", "b", originFingerprint("gitlab.example.com", "o/r")))
 	if !strings.Contains(marked, "GIT_REFLOG_ACTION=") || !(ship.Limits{Repo: "o/r", Branch: "b", Base: "main", Folder: here, Cwd: here}).Allow(marked) {
 		t.Errorf("not allowed: %s", marked)
 	}
@@ -1938,14 +1940,14 @@ func TestReadGitHubShipStates(t *testing.T) {
 		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS"}]}`:                                                                                                {state: "open", checks: checksRunning},
 	} {
 		body = strings.ReplaceAll(body, "AT}", `"startedAt":"2026-01-01T00:00:00Z"}`)
-		m.useGH(func(context.Context, string, ...string) (string, error) { return body, nil })
+		m.useGH(t, func(context.Context, string, ...string) (string, error) { return body, nil })
 		got, err := m.readGitHubShip(t.Context(), shipPlace{repo: "o/r", github: true}, "12")
 		noErr(t, err)
 		if got.state != want.state || got.hold != want.hold || got.checks != want.checks || !slices.Equal(got.failed, want.failed) {
 			t.Errorf("%s = %+v, want %+v", body, got, want)
 		}
 	}
-	m.useGH(func(context.Context, string, ...string) (string, error) { return "no", nil })
+	m.useGH(t, func(context.Context, string, ...string) (string, error) { return "no", nil })
 	if _, err := m.readGitHubShip(t.Context(), shipPlace{}, "12"); err == nil {
 		t.Error("an answer that is not JSON was read")
 	}
@@ -1972,25 +1974,25 @@ func TestReadGitLabShipStates(t *testing.T) {
 		`{"state":"opened","detailed_merge_status":"not_approved","has_conflicts":true,"head_pipeline":{"id":9,"status":"canceled"}}`: {state: "open", hold: holdConflict, checks: checksFailed, failed: []string{"pipeline #9 canceled"}},
 		`{"state":"opened","detailed_merge_status":"security_policy_violations","head_pipeline":{"id":9,"status":"success"}}`:         {state: "open", hold: shipPolicy, checks: checksPassed},
 	} {
-		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{
-			"projects/group%2Fsub%2Frepo/merge_requests/5":     {body: body},
-			"projects/group%2Fsub%2Frepo/repository/commits/b": {body: `{"parent_ids":["main","a"]}`},
-			"projects/group%2Fsub%2Frepo/repository/commits/c": {body: `{"parent_ids":["main","older"]}`},
+		gate := gitLabClientFake(t, map[string]codehosttest.Answer{
+			"projects/group%2Fsub%2Frepo/merge_requests/5":     {Body: body},
+			"projects/group%2Fsub%2Frepo/repository/commits/b": {Body: `{"parent_ids":["main","a"]}`},
+			"projects/group%2Fsub%2Frepo/repository/commits/c": {Body: `{"parent_ids":["main","older"]}`},
 		})
-		got, err := readGitLabShip(t.Context(), gate, "5")
+		got, err := readGitLabShip(t.Context(), gate.Repo, "5")
 		noErr(t, err)
 		if got.state != want.state || got.hold != want.hold || got.late != want.late || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && !got.merged && got.pipeline.SHA != got.head {
 			t.Errorf("%s = %+v, want %+v", body, got, want)
 		}
 	}
-	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, nil), "5"); err == nil {
+	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, nil).Repo, "5"); err == nil {
 		t.Error("a missing request was read")
 	}
 	// Not known is not "of another head", which would end the Ship.
-	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, map[string]gitLabFixtureResponse{
-		"projects/group%2Fsub%2Frepo/merge_requests/5":     {body: `{"state":"opened","sha":"a","head_pipeline":{"id":9,"status":"running","sha":"b","ref":"refs/merge-requests/5/merge"}}`},
-		"projects/group%2Fsub%2Frepo/repository/commits/b": {status: http.StatusForbidden, body: `{}`},
-	}), "5"); err == nil {
+	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, map[string]codehosttest.Answer{
+		"projects/group%2Fsub%2Frepo/merge_requests/5":     {Body: `{"state":"opened","sha":"a","head_pipeline":{"id":9,"status":"running","sha":"b","ref":"refs/merge-requests/5/merge"}}`},
+		"projects/group%2Fsub%2Frepo/repository/commits/b": {Status: http.StatusForbidden, Body: `{}`},
+	}).Repo, "5"); err == nil {
 		t.Error("the merged result was not read, and nobody was told")
 	}
 }

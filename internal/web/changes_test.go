@@ -992,3 +992,23 @@ func TestTaskChangesListACommittedRenameOnce(t *testing.T) {
 		}
 	}
 }
+
+// gitText runs git with the package's read-only flags: a repository's own
+// fsmonitor command never runs, and a failing command is an error.
+func TestGitTextUsesTheReadOnlyGitFlags(t *testing.T) {
+	repo := gitRepoFixture(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := filepath.Join(t.TempDir(), "monitor.sh")
+	writeProgram(t, script, "#!/bin/sh\ntouch "+marker+"\n")
+	gitIn(t, repo, "config", "core.fsmonitor", script)
+	out, err := gitText(t.Context(), repo, "diff", "--name-only", "-z", "--")
+	if err != nil || out != "tracked.txt\x00" {
+		t.Fatalf("diff = %q, %v", out, err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("repository fsmonitor ran: %v", err)
+	}
+	if _, err := gitText(t.Context(), repo, "show-ref", "--verify", "--quiet", "refs/remotes/origin/none"); err == nil {
+		t.Fatal("failing git command reported success")
+	}
+}

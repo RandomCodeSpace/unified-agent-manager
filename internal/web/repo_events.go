@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
@@ -43,7 +43,7 @@ type repoEvent struct {
 // RepoEvents are the events of schedule s in the repository of dir, oldest
 // first.
 func (c core) RepoEvents(dir string, s store.RoutineSchedule) ([]routines.Event, error) {
-	ctx := byItself(c.m.ctx)
+	ctx := codehost.ByItself(c.m.ctx)
 	read, err := c.m.readRoutineEvents(ctx, dir, s)
 	events := make([]routines.Event, 0, len(read))
 	for _, e := range read {
@@ -59,11 +59,11 @@ func (c core) RepoEvents(dir string, s store.RoutineSchedule) ([]routines.Event,
 // readRoutineEvents lists the events of schedule s in dir's repository,
 // oldest first.
 func (m *Manager) readRoutineEvents(ctx context.Context, dir string, s store.RoutineSchedule) ([]repoEvent, error) {
-	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
+	remote, err := gitText(ctx, dir, "remote", "get-url", "origin")
 	if err != nil {
 		return nil, err
 	}
-	host, repo, ok := parseRemote(remote)
+	host, repo, ok := codehost.ParseRemote(remote)
 	if !ok {
 		return nil, fmt.Errorf("origin is not a repository host")
 	}
@@ -90,7 +90,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir, repoPath string, s 
 	case store.ScheduleRequestOpened:
 		args = []string{"pr", "list", "--state", "open", "--limit", limit, "--json", "number,title,url,isCrossRepository"}
 	default:
-		out, err := m.runGH(ctx, dir, "repo", "view", repoPath, "--json", "defaultBranchRef")
+		out, err := m.host.GH(ctx, dir, "repo", "view", repoPath, "--json", "defaultBranchRef")
 		var repo struct {
 			Default struct {
 				Name string `json:"name"`
@@ -99,7 +99,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir, repoPath string, s 
 		if err != nil || json.Unmarshal([]byte(out), &repo) != nil || repo.Default.Name == "" {
 			return nil, fmt.Errorf("default branch not read: %v", err)
 		}
-		out, err = m.runGH(ctx, dir, "run", "list", "--repo", repoPath, "--branch", repo.Default.Name, "--status", "failure", "--limit", "20", "--json", "databaseId,attempt,displayTitle,workflowName,url,event")
+		out, err = m.host.GH(ctx, dir, "run", "list", "--repo", repoPath, "--branch", repo.Default.Name, "--status", "failure", "--limit", "20", "--json", "databaseId,attempt,displayTitle,workflowName,url,event")
 		var runs []struct {
 			ID       int64  `json:"databaseId"`
 			Attempt  int    `json:"attempt"`
@@ -124,7 +124,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir, repoPath string, s 
 		}
 		return events, nil
 	}
-	out, err := m.runGH(ctx, dir, append(args, "--repo", repoPath)...)
+	out, err := m.host.GH(ctx, dir, append(args, "--repo", repoPath)...)
 	var items []struct {
 		Number int    `json:"number"`
 		Title  string `json:"title"`
@@ -160,7 +160,7 @@ var gitHubLogin = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`)
 // gitHubLabelerAllowed reports whether whoever last applied label to issue n
 // has triage access or more: an issue template labels any author's issue.
 func (m *Manager) gitHubLabelerAllowed(ctx context.Context, dir, repo string, n int, label string) (bool, error) {
-	out, err := m.runGH(ctx, dir, "api", "--paginate", fmt.Sprintf("repos/%s/issues/%d/events?per_page=100", repo, n),
+	out, err := m.host.GH(ctx, dir, "api", "--paginate", fmt.Sprintf("repos/%s/issues/%d/events?per_page=100", repo, n),
 		"--jq", `.[] | select(.event == "labeled") | {label: .label.name, login: .actor.login}`)
 	if err != nil {
 		return false, err
@@ -191,7 +191,7 @@ func (m *Manager) gitHubRole(ctx context.Context, dir, repo, login string) (stri
 	if !gitHubLogin.MatchString(login) {
 		return "", nil
 	}
-	out, err := m.runGH(ctx, dir, "api", "repos/"+repo+"/collaborators/"+login+"/permission")
+	out, err := m.host.GH(ctx, dir, "api", "repos/"+repo+"/collaborators/"+login+"/permission")
 	if err != nil {
 		if strings.Contains(err.Error(), "HTTP 404") {
 			return "", nil
@@ -217,11 +217,11 @@ func gitHubURL(raw string) string {
 }
 
 func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.RoutineSchedule) ([]repoEvent, error) {
-	gate, err := m.gitLabGate(ctx, dir)
+	gate, err := m.gitLabFound(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	project := gitLabProject(gate)
+	project := gate.Endpoint()
 	page := "&per_page=" + strconv.Itoa(maxRoutineEventList)
 	var items []struct {
 		ID     int64  `json:"id"`
@@ -234,17 +234,16 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 	noun, key, sigil, branch := "issue", "issue:", "#", ""
 	switch s.Kind {
 	case store.ScheduleIssueLabel:
-		err = gitLabGetShared(ctx, gate, project+"/issues?state=opened&order_by=created_at&sort=desc&labels="+url.QueryEscape(s.Label)+page, routineEventPoll-time.Minute, &items)
+		err = gate.Get(ctx, project+"/issues?state=opened&order_by=created_at&sort=desc&labels="+url.QueryEscape(s.Label)+page, &items, codehost.Ask{Keep: routineEventPoll - time.Minute, Refused: true})
 	case store.ScheduleRequestOpened:
 		noun, key, sigil = "merge request", "mr:", "!"
-		err = gitLabGetShared(ctx, gate, project+"/merge_requests?state=opened&order_by=created_at&sort=desc"+page, routineEventPoll-time.Minute, &items)
+		err = gate.Get(ctx, project+"/merge_requests?state=opened&order_by=created_at&sort=desc"+page, &items, codehost.Ask{Keep: routineEventPoll - time.Minute, Refused: true})
 	default:
-		p, unread := readGitLabOrigin(ctx, gate)
-		if unread != nil || p.DefaultBranch == "" {
-			return nil, fmt.Errorf("default branch not read: %w", cmp.Or(unread, errGitLabOther))
+		if branch, err = gate.DefaultBranch(ctx); err != nil {
+			return nil, fmt.Errorf("default branch not read: %w", err)
 		}
-		noun, key, branch = "pipeline", "pipeline:", p.DefaultBranch
-		err = gitLabGetShared(ctx, gate, project+"/pipelines?status=failed&order_by=id&sort=desc&ref="+url.QueryEscape(branch)+page, routineEventPoll-time.Minute, &items)
+		noun, key = "pipeline", "pipeline:"
+		err = gate.Get(ctx, project+"/pipelines?status=failed&order_by=id&sort=desc&ref="+url.QueryEscape(branch)+page, &items, codehost.Ask{Keep: routineEventPoll - time.Minute, Refused: true})
 	}
 	if err != nil {
 		return nil, err
@@ -259,7 +258,7 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 		if branch != "" {
 			n, title = it.ID, "failed on "+branch
 		}
-		e := repoEvent{key: key + strconv.FormatInt(n, 10), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s %s%d", noun, sigil, n), Title: title, URL: gitLabSafeURL(gate, it.WebURL)}}
+		e := repoEvent{key: key + strconv.FormatInt(n, 10), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s %s%d", noun, sigil, n), Title: title, URL: gate.SafeURL(it.WebURL)}}
 		if s.Kind == store.ScheduleIssueLabel {
 			e.allowed = func(ctx context.Context) (bool, error) { return gitLabLabelerAllowed(ctx, gate, project, n, s.Label) }
 		}
@@ -270,7 +269,7 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 
 // gitLabLabelerAllowed reports whether whoever last added label to issue
 // iid is a Reporter or more, the lowest role that can label.
-func gitLabLabelerAllowed(ctx context.Context, gate glabGate, project string, iid int64, label string) (bool, error) {
+func gitLabLabelerAllowed(ctx context.Context, gate codehost.Repo, project string, iid int64, label string) (bool, error) {
 	var user int64
 	const maxPages = 20
 	for page := 1; ; page++ {
@@ -286,7 +285,7 @@ func gitLabLabelerAllowed(ctx context.Context, gate glabGate, project string, ii
 				ID int64 `json:"id"`
 			} `json:"user"`
 		}
-		if _, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=%d", project, iid, page), &batch); err != nil {
+		if err := gate.Get(ctx, fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=%d", project, iid, page), &batch, codehost.Ask{}); err != nil {
 			return false, err
 		}
 		for _, e := range batch {
@@ -304,8 +303,8 @@ func gitLabLabelerAllowed(ctx context.Context, gate glabGate, project string, ii
 	var member struct {
 		Access int `json:"access_level"`
 	}
-	if _, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/members/all/%d", project, user), &member); err != nil {
-		var apiErr *gitLabAPIError
+	if err := gate.Get(ctx, fmt.Sprintf("%s/members/all/%d", project, user), &member, codehost.Ask{}); err != nil {
+		var apiErr *codehost.Error
 		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
 			return false, nil
 		}

@@ -283,12 +283,12 @@ func checkGateFailure(res checkResult) string {
 	if res.timedOut {
 		return "timed out after " + shortDuration(checkGateTimeout)
 	}
-	f := gitLabFailureOf(res.output)
+	f := feature.FailureOf(res.output)
 	switch {
 	case f.Kind == "tests":
-		return fmt.Sprintf("%d failed", gitLabFailedTests(res.output))
+		return fmt.Sprintf("%d failed", f.Tests)
 	case f.Kind != "":
-		return strings.ToLower(gitLabFailureLabels[f.Kind])
+		return strings.ToLower(f.Label())
 	}
 	return fmt.Sprintf("exit %d", res.exit)
 }
@@ -298,8 +298,8 @@ func checkGatePrompt(command string, res checkResult, tail string, round int) st
 	how := fmt.Sprintf("exit %d", res.exit)
 	if res.timedOut {
 		how = "it " + checkGateFailure(res)
-	} else if c := countsOf(res.output); c != nil {
-		how += "; " + c.label
+	} else if c := feature.CountTests(res.output); c != nil {
+		how += "; " + c.Label
 	}
 	text := fmt.Sprintf("%suam ran `%s` in this thread's folder after your last turn, and it failed (%s). "+
 		"Fix what it reports, then end your turn: uam runs it again then. This message comes from uam, not the owner (round %d of %d).",
@@ -375,7 +375,7 @@ func runCheckCommand(ctx context.Context, dir, command string, env ...string) ch
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
-	out := &tailBuffer{limit: checkGateCapture}
+	out := &feature.Tail{Limit: checkGateCapture}
 	c.Stdout, c.Stderr = out, out
 	started := time.Now()
 	if err := c.Start(); err != nil {

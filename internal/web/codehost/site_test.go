@@ -1,4 +1,4 @@
-package web
+package codehost
 
 import (
 	"context"
@@ -12,15 +12,16 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 // glabConfigClient reads srv with a glab whose configuration is config, by host
 // and key. As glab does, it answers a key that is not set with an empty line.
-func glabConfigClient(srv *httptest.Server, config map[string]map[string]string, runs *atomic.Int32) *gitLabClient {
+func glabConfigClient(srv *httptest.Server, config map[string]map[string]string, runs *atomic.Int32) *Client {
 	c := gitLabTestClient(srv)
 	c.getenv = func(string) string { return "" }
 	c.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
-	c.run = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
+	c.helper = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
 		runs.Add(1)
 		if len(args) != 5 || args[0] != "config" || args[1] != "get" || args[3] != "--host" {
 			return "", errors.New("unexpected call: " + strings.Join(args, " "))
@@ -85,21 +86,25 @@ func TestGitLabSite(t *testing.T) {
 			srv := httptest.NewServer(http.NotFoundHandler())
 			t.Cleanup(srv.Close)
 			var runs atomic.Int32
-			g := glabGovernor{api: glabConfigClient(srv, tc.config, &runs)}
+			c := glabConfigClient(srv, tc.config, &runs)
 			dir := glabTestRepo(t, tc.remote)
-			gate, ok := g.origin(t.Context(), dir)
-			if !ok || gate.Path != tc.path || gate.glabHost() != tc.glab || gate.base != tc.base || gate.repoArg() != tc.repo {
-				t.Fatalf("origin = %+v, %v (glab host %s, --repo %s)", gate, ok, gate.glabHost(), gate.repoArg())
+			origin := func() (Repo, error) {
+				r, err := c.Repo(t.Context(), dir)
+				return r.Placed(t.Context()), err
 			}
-			if strings.HasPrefix(tc.base, "https") && gate.webURL() != tc.base+"/"+tc.path {
-				t.Fatalf("web address = %s", gate.webURL())
+			gate, err := origin()
+			if err != nil || gate.Path != tc.path || gate.SignIn() != tc.glab || gate.base != tc.base || gate.Arg() != tc.repo {
+				t.Fatalf("origin = %+v, %v (glab host %s, --repo %s)", gate, err, gate.SignIn(), gate.Arg())
+			}
+			if strings.HasPrefix(tc.base, "https") && gate.URL() != tc.base+"/"+tc.path {
+				t.Fatalf("web address = %s", gate.URL())
 			}
 			read := runs.Load()
-			if _, ok := g.origin(t.Context(), dir); !ok || runs.Load() != read {
+			if _, err := origin(); err != nil || runs.Load() != read {
 				t.Fatalf("glab ran again: %d after %d", runs.Load(), read)
 			}
-			g.client().forgetSites()
-			if _, ok := g.origin(t.Context(), dir); !ok || runs.Load() == read {
+			c.Recheck()
+			if _, err := origin(); err != nil || runs.Load() == read {
 				t.Fatal("glab was not asked again")
 			}
 		})
@@ -115,7 +120,7 @@ func TestGitLabTokenOfAPort(t *testing.T) {
 	t.Cleanup(srv.Close)
 	var runs atomic.Int32
 	c := glabConfigClient(srv, map[string]map[string]string{port: {"user": "dev", "token": "glpat-of-the-port"}}, &runs)
-	if tok, err := c.token(t.Context(), glabGate{Host: "gitlab.example.com", glab: port}, nil); err != nil || tok.token != "glpat-of-the-port" || tok.source != gitLabAuthGlab {
+	if tok, err := c.token(t.Context(), Repo{Host: "gitlab.example.com", signIn: port}, nil); err != nil || tok.token != "glpat-of-the-port" || tok.source != sourceGlab {
 		t.Fatalf("token = %+v, %v", tok, err)
 	}
 	for _, tc := range []struct {
@@ -137,24 +142,24 @@ func TestGitLabTokenOfAPort(t *testing.T) {
 func TestGitLabSignInStaysOnItsPort(t *testing.T) {
 	t.Parallel()
 	const host = "gitlab.example.com"
-	for name, setup := range map[string]func(c *gitLabClient, at string){
-		"glab": func(c *gitLabClient, at string) {
-			tools(map[string]string{"glab config get user --host " + at: "dev\n", "glab config get token --host " + at: gitLabFakeToken + "\n"})(c)
+	for name, setup := range map[string]func(c *Client, at string){
+		"glab": func(c *Client, at string) {
+			tools(map[string]string{"glab config get user --host " + at: "dev\n", "glab config get token --host " + at: codehosttest.Token + "\n"})(c)
 		},
-		"a token in Settings": func(c *gitLabClient, at string) {
-			c.hosts = func() []store.WebGitLabHost { return []store.WebGitLabHost{{Host: at, Token: gitLabFakeToken}} }
+		"a token in Settings": func(c *Client, at string) {
+			c.hosts = func() []store.WebGitLabHost { return []store.WebGitLabHost{{Host: at, Token: codehosttest.Token}} }
 		},
-		"the environment": func(c *gitLabClient, at string) {
+		"the environment": func(c *Client, at string) {
 			c.getenv = func(name string) string {
-				return map[string]string{"GITLAB_HOST": at, "GITLAB_TOKEN": gitLabFakeToken}[name]
+				return map[string]string{"GITLAB_HOST": at, "GITLAB_TOKEN": codehosttest.Token}[name]
 			}
 		},
-		"a credential helper": func(c *gitLabClient, at string) {
-			c.run = func(_ context.Context, _, stdin string, _ []string, _ string, _ ...string) (string, error) {
+		"a credential helper": func(c *Client, at string) {
+			c.helper = func(_ context.Context, _, stdin string, _ []string, _ string, _ ...string) (string, error) {
 				if stdin != "protocol=https\nhost="+at+"\n\n" {
 					return "", errors.New("no credential")
 				}
-				return "username=me\npassword=" + gitLabFakeToken + "\n", nil
+				return "username=me\npassword=" + codehosttest.Token + "\n", nil
 			}
 		},
 	} {
@@ -168,27 +173,26 @@ func TestGitLabSignInStaysOnItsPort(t *testing.T) {
 				{host + ":9999", "git@" + host + ":team/app.git", host},
 				{"localhost", "http://localhost:9999/team/app.git", "localhost:9999"},
 			} {
-				c := newGitLabClient(nil)
+				c := New(Options{})
 				var asked []string
-				c.http = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				c.http = &http.Client{Transport: codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 					asked = append(asked, r.URL.Host)
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 				})}
 				c.getenv = func(string) string { return "" }
-				c.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
-				c.run = func(context.Context, string, string, []string, string, ...string) (string, error) {
+				c.lookPath = notInstalled
+				c.helper = func(context.Context, string, string, []string, string, ...string) (string, error) {
 					return "", errors.New("no credential")
 				}
 				setup(c, tc.signedIn)
-				gate, _ := glabOriginFromRemote(t.TempDir(), tc.remote)
-				gate.api = c
+				gate, _ := c.repoAt(t.TempDir(), tc.remote)
 				var got any
-				_, err := gitLabGetJSON(t.Context(), gate.placed(t.Context()), "user", &got)
+				err := gate.Placed(t.Context()).Get(t.Context(), "user", &got, Ask{})
 				if tc.refused == "" {
 					if err != nil || len(asked) != 1 {
 						t.Errorf("signed in to %s, %s: %v, asked %q", tc.signedIn, tc.remote, err, asked)
 					}
-				} else if len(asked) > 0 || !errors.Is(err, errGitLabNoCredentials) || !strings.Contains(err.Error(), "glab auth login --hostname "+tc.refused+",") {
+				} else if len(asked) > 0 || !errors.Is(err, ErrNoCredentials) || !strings.Contains(err.Error(), "glab auth login --hostname "+tc.refused+",") {
 					t.Errorf("signed in to %s, %s: %v, asked %q", tc.signedIn, tc.remote, err, asked)
 				}
 			}
@@ -217,14 +221,14 @@ func TestGitLabHostsKnownToGlabKeepTheirTokens(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := newGitLabClient(nil)
+			c := New(Options{Git: runGit})
 			c.getenv = func(string) string { return "" }
 			said := map[string]string{}
 			for k, v := range tc.said {
 				said["glab "+k] = v + "\n"
 			}
 			tools(said)(c)
-			c.http = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			c.http = &http.Client{Transport: codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 				at, path, _ := strings.Cut(r.URL.Host+r.URL.EscapedPath(), "/api/v4/")
 				if token := r.Header.Get("PRIVATE-TOKEN"); tc.at[at] != token {
 					t.Errorf("%s got %q", at, token)
@@ -235,14 +239,13 @@ func TestGitLabHostsKnownToGlabKeepTheirTokens(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			g := glabGovernor{api: c}
-			gate, ok := g.origin(t.Context(), glabTestRepo(t, "git@ssh.corp.example:group/project.git"))
-			if gate, _ = g.withWeb(t.Context(), gate); !ok || gate.base != tc.base || gate.glabHost() != port || gate.Web != tc.base+"/group/project" {
+			gate, err := c.Repo(t.Context(), glabTestRepo(t, "git@ssh.corp.example:group/project.git"))
+			if gate, _ = gate.Find(t.Context()); err != nil || gate.base != tc.base || gate.SignIn() != port || gate.Web != tc.base+"/group/project" {
 				t.Fatalf("found = %+v", gate)
 			}
 			// The commands of a Ship go by the same name.
-			if gate.repoArg() != "https://"+port+"/group/project" {
-				t.Fatalf("--repo %s", gate.repoArg())
+			if gate.Arg() != "https://"+port+"/group/project" {
+				t.Fatalf("--repo %s", gate.Arg())
 			}
 		})
 	}
@@ -264,7 +267,7 @@ func TestGitLabTokenBesideANoticeOfGlab(t *testing.T) {
 			t.Parallel()
 			bin := filepath.Join(t.TempDir(), "glab")
 			writeProgram(t, bin, "#!/bin/sh\necho '"+notice+"' >&2\nif [ \"$1\" = config ]; then "+tc.get+"; else "+tc.status+"; fi\n")
-			c := &gitLabClient{lookPath: func(string) (string, error) { return bin, nil }, run: runGitLabHelper, getenv: func(string) string { return "" }}
+			c := New(Options{LookPath: func(string) (string, error) { return bin, nil }, Getenv: func(string) string { return "" }})
 			if got := c.glabToken(t.Context(), "gitlab.example.com", t.TempDir()); got != tc.want {
 				t.Fatalf("token = %q, want %q", got, tc.want)
 			}

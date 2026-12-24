@@ -16,6 +16,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // issuesGH is gh for the repository o/r: it answers each call with out or
@@ -54,7 +55,7 @@ func issuesFixture(t *testing.T) (*testServer, string, *issuesGH) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
 	gh := &issuesGH{out: "[]"}
-	ts.m.useGH(gh.run)
+	ts.m.useGH(t, gh.run)
 	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"open_issues": true}})
 	noErr(t, err)
 	return ts, addProject(t, ts.m, repo), gh
@@ -152,8 +153,8 @@ func TestIssueRepoRemotes(t *testing.T) {
 			t.Errorf("%s: ok = %v, %v", c.remote, ok, err)
 			continue
 		}
-		if ok && (repo.arg() != c.arg || repo.issueURL(12) != c.issue) {
-			t.Errorf("%s: %s and %s", c.remote, repo.arg(), repo.issueURL(12))
+		if ok && (repo.Arg() != c.arg || repo.IssueURL(12) != c.issue) {
+			t.Errorf("%s: %s and %s", c.remote, repo.Arg(), repo.IssueURL(12))
 		}
 		if !ok {
 			if got, _ := openIssues(t, ts, project, http.StatusOK); got.Host != "" {
@@ -163,6 +164,25 @@ func TestIssueRepoRemotes(t *testing.T) {
 	}
 	if ran := gh.ran(); len(ran) != 0 {
 		t.Fatalf("gh ran %q", ran)
+	}
+}
+
+// The path counts as the remote says it, before glab says which part of it is a folder.
+func TestIssueRepoBelowAFolder(t *testing.T) {
+	t.Parallel()
+	ts, project, _ := issuesFixture(t)
+	ts.m.mu.Lock()
+	dir := ts.m.projects[project].Dir
+	ts.m.mu.Unlock()
+	runs := countGlab(t, ts.m, "git~lab")
+	gitIn(t, dir, "remote", "set-url", "origin", "https://git.example/git~lab/team/app.git")
+	if repo, ok, err := ts.m.issueRepo(t.Context(), project); ok || err != nil || runs.Load() != 0 {
+		t.Fatalf("repo = %+v, %v, %v, after %d runs of glab", repo, ok, err, runs.Load())
+	}
+	countGlab(t, ts.m, "lab")
+	gitIn(t, dir, "remote", "set-url", "origin", "https://git.example/lab/team/app.git")
+	if repo, ok, err := ts.m.issueRepo(t.Context(), project); !ok || err != nil || repo.IssueURL(12) != "https://git.example/lab/team/app/-/issues/12" {
+		t.Fatalf("repo = %+v, %v, %v", repo, ok, err)
 	}
 }
 
@@ -245,7 +265,7 @@ func TestOpenIssuesFailures(t *testing.T) {
 		code int
 		want string
 	}{
-		"missing":    {err: fmt.Errorf("%w: gh not found", errGHMissing), code: http.StatusConflict, want: "UAM needs gh in /usr/local/bin or /usr/bin. Install it, then try again."},
+		"missing":    {err: fmt.Errorf("%w: gh not found", codehost.ErrNoCLI), code: http.StatusConflict, want: "UAM needs gh in /usr/local/bin or /usr/bin. Install it, then try again."},
 		"signed out": {err: errors.New("gh issue: exit status 4: To get started with GitHub CLI, please run:  gh auth login"), code: http.StatusConflict, want: "gh is not signed in to github.com. Run gh auth login in a terminal on the server."},
 		"no access":  {err: errors.New("gh issue: exit status 1: GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)"), code: http.StatusConflict, want: "The gh account cannot see o/r. Check it with gh auth status."},
 		"other":      {err: errors.New("gh issue: exit status 1: the 'o/r' repository has disabled issues"), code: http.StatusBadGateway, want: "gh could not read the issues: the 'o/r' repository has disabled issues."},
@@ -262,21 +282,20 @@ func TestOpenIssuesFailures(t *testing.T) {
 	}
 
 	// gh that outlives its limit is named so.
-	ts.m.useGH(func(ctx context.Context, _ string, _ ...string) (string, error) {
+	ts.m.useGH(t, func(ctx context.Context, _ string, _ ...string) (string, error) {
 		<-ctx.Done()
 		return "", errors.New("gh issue: signal: killed: ")
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
-	ts.m.useGlab(func(ctx context.Context, _ string, _ []string, _ ...string) (string, error) {
+	ts.m.useGlab(t, func(ctx context.Context, _ string, _ []string, _ ...string) (string, error) {
 		<-ctx.Done()
 		return "", errors.New("glab issue: signal: killed: ")
 	})
-	for cli, slow := range map[string]issueRepo{
-		"gh":   {glabGate: glabGate{Host: "github.com", Path: "o/r"}, github: true},
-		"glab": {glabGate: glabGate{Host: "git.corp.example", Path: "o/r"}},
-	} {
-		if _, err := ts.m.listIssues(ctx, slow); statusOf(err) != http.StatusGatewayTimeout || !strings.Contains(err.Error(), cli+" did not answer within 20s. Try again later.") {
+	for cli, slow := range map[string]string{"gh": "https://github.com/o/r.git", "glab": "https://git.corp.example/o/r.git"} {
+		repo, err := ts.m.host.Repo(t.Context(), glabTestRepo(t, slow))
+		noErr(t, err)
+		if _, err := ts.m.listIssues(ctx, issueRepo{Repo: repo}); statusOf(err) != http.StatusGatewayTimeout || !strings.Contains(err.Error(), cli+" did not answer within 20s. Try again later.") {
 			t.Fatalf("slow %s: %v", cli, err)
 		}
 	}

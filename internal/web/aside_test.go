@@ -16,6 +16,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 type asideConversation struct {
@@ -467,7 +468,7 @@ func TestAskAsideKeepsOnlyAnsweredAndBounded(t *testing.T) {
 	}
 	c.during, c.answer = nil, &agentapi.AsideAnswer{Text: strings.Repeat("é", maxAnswerBytes)}
 	got, err := m.AskAside(context.Background(), sum.ID, "long?", "")
-	if err != nil || !got.Aside.Truncated || len(got.Aside.Answer) > maxAnswerBytes+len(truncatedMarker) || !utf8.ValidString(got.Aside.Answer) {
+	if err != nil || !got.Aside.Truncated || len(got.Aside.Answer) > maxAnswerBytes+len(feature.Truncated) || !utf8.ValidString(got.Aside.Answer) {
 		t.Fatalf("long answer kept as %d bytes, truncated %v, %v", len(got.Aside.Answer), got.Aside.Truncated, err)
 	}
 	// A line a crash cut short is skipped.

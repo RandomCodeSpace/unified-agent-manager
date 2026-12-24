@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Convenience wrappers for tests that do not need every history window option.
@@ -125,7 +126,7 @@ func TestCompactTestCounts(t *testing.T) {
 		{"not shell", "view", "go test ./...", output, agentapi.ToolCompleted, false, false},
 		{"running", "bash", "go test ./...", output, agentapi.ToolRunning, false, false},
 		{"clipped", "bash", "go test ./...", output, agentapi.ToolCompleted, true, false},
-		{"truncated marker", "bash", "go test ./...", output + truncatedMarker, agentapi.ToolCompleted, false, false},
+		{"truncated marker", "bash", "go test ./...", output + feature.Truncated, agentapi.ToolCompleted, false, false},
 		{"no counts", "bash", "go test ./...", "no test files", agentapi.ToolCompleted, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1115,7 +1116,7 @@ func TestCompactShortenedMessageSendsItsShownStart(t *testing.T) {
 		t.Fatal("a reply over the bound is not shortened")
 	}
 	out := projectItem(reply)
-	if !out.Clipped || len(out.Text) > heldMessageText+len(truncatedMarker) || !strings.HasSuffix(out.Text, truncatedMarker) || !strings.HasPrefix(reply.Text, strings.TrimSuffix(out.Text, truncatedMarker)) || !utf8.ValidString(out.Text) {
+	if !out.Clipped || len(out.Text) > heldMessageText+len(feature.Truncated) || !strings.HasSuffix(out.Text, feature.Truncated) || !strings.HasPrefix(reply.Text, strings.TrimSuffix(out.Text, feature.Truncated)) || !utf8.ValidString(out.Text) {
 		t.Fatalf("projected %d bytes of a %d byte reply", len(out.Text), len(reply.Text))
 	}
 	// The web shows 64 Ki UTF-16 units of a held message: the start sent holds them.

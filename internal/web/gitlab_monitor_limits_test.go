@@ -4,44 +4,27 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
-func gitLabLimitsTask(t *testing.T, responses func(string) map[string]gitLabFixtureResponse) (*gitTask, glabGate, *testClock, string) {
+func gitLabLimitsTask(t *testing.T, responses func(string) map[string]codehosttest.Answer) (*gitTask, glabGate, *codehosttest.Clock, string) {
 	t.Helper()
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/sub/repo.git")
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
 	gate := gitLabClientFake(t, responses(sha))
-	clock := &testClock{at: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
-	gate.api.now = clock.now
+	clock := codehosttest.NewClock(time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC))
+	gate.api.now = clock.Now
 	g := newGitTask(t, repo)
-	g.m.now = clock.now
-	g.m.glab.useClient(gate.api)
+	g.m.now = clock.Now
+	g.m.useGitLab(t, gate.api)
 	if err := g.m.recordGitLabCommit(t.Context(), g.id, sha, "main"); err != nil {
 		t.Fatal(err)
 	}
 	return g, gate, clock, sha
-}
-
-// testClock is a clock that only the test moves.
-type testClock struct {
-	mu sync.Mutex
-	at time.Time
-}
-
-func (c *testClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.at
-}
-
-func (c *testClock) later(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.at = c.at.Add(d)
 }
 
 func gitLabLimitsCalls(t *testing.T, gate glabGate) int {
@@ -50,9 +33,9 @@ func gitLabLimitsCalls(t *testing.T, gate glabGate) int {
 }
 
 func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
-	g, gate, clock, _ := gitLabLimitsTask(t, func(string) map[string]gitLabFixtureResponse {
-		return map[string]gitLabFixtureResponse{
-			"projects/group%2Fsub%2Frepo": {status: http.StatusTooManyRequests, retryAfter: "600", body: `{"message":"slow down"}`},
+	g, gate, clock, _ := gitLabLimitsTask(t, func(string) map[string]codehosttest.Answer {
+		return map[string]codehosttest.Answer{
+			"projects/group%2Fsub%2Frepo": {Status: http.StatusTooManyRequests, RetryAfter: "600", Body: `{"message":"slow down"}`},
 		}
 	})
 	first, err := g.m.gitLabState(t.Context(), g.id, true)
@@ -63,7 +46,7 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if got := gitLabLimitsCalls(t, gate); got != 1 {
 		t.Fatalf("requests=%d, want 1", got)
 	}
-	if remaining := gate.api.waits(gate).Sub(clock.now()); remaining < 10*time.Minute || remaining > 11*time.Minute {
+	if remaining := gate.Waits().Sub(clock.Now()); remaining < 10*time.Minute || remaining > 11*time.Minute {
 		t.Fatalf("Retry-After not respected: remaining=%v", remaining)
 	}
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
@@ -88,7 +71,7 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if err != nil || !strings.Contains(second.Error, "rate limiting") || gitLabLimitsCalls(t, gate) != calls {
 		t.Fatalf("host backoff bypassed: %+v, %v", second, err)
 	}
-	clock.later(11*time.Minute + time.Second)
+	clock.Later(11*time.Minute + time.Second)
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}
@@ -98,13 +81,13 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 }
 
 func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
-	g, gate, clock, sha := gitLabLimitsTask(t, func(sha string) map[string]gitLabFixtureResponse {
-		responses := make(map[string]gitLabFixtureResponse)
-		for endpoint, response := range gitLabClientResponses("main") {
-			response.body = strings.ReplaceAll(response.body, gitLabFixtureSHA, sha)
-			responses[strings.ReplaceAll(endpoint, gitLabFixtureSHA, sha)] = response
+	g, gate, clock, sha := gitLabLimitsTask(t, func(sha string) map[string]codehosttest.Answer {
+		responses := make(map[string]codehosttest.Answer)
+		for endpoint, response := range codehosttest.Answers("main") {
+			response.Body = strings.ReplaceAll(response.Body, codehosttest.SHA, sha)
+			responses[strings.ReplaceAll(endpoint, codehosttest.SHA, sha)] = response
 		}
-		responses["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "test fixture failed\n"}
+		responses["projects/42/jobs/1/trace"] = codehosttest.Answer{Body: "test fixture failed\n"}
 		return responses
 	})
 	if w := g.ts.do(http.MethodPatch, "/api/settings", `{"gitlab_auto_investigate":true}`, withCookie(g.ts)); w.Code != http.StatusOK {
@@ -120,7 +103,7 @@ func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
 	g.m.gitlab.work.Lock()
 	until := g.m.gitlab.retryAt[key]
 	g.m.gitlab.work.Unlock()
-	if remaining := until.Sub(clock.now()); remaining != 5*time.Minute {
+	if remaining := until.Sub(clock.Now()); remaining != 5*time.Minute {
 		t.Fatalf("failed creation backoff=%v", remaining)
 	}
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
@@ -129,7 +112,7 @@ func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
 	if got := len(g.prov.Opens()); got != before+1 {
 		t.Fatalf("provider reopened during creation backoff: %d", got)
 	}
-	clock.later(5*time.Minute + time.Second)
+	clock.Later(5*time.Minute + time.Second)
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}

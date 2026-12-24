@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // When uam asks GitLab about a Thread. It asks only for a Thread that is on a
@@ -55,12 +55,6 @@ var (
 	gitLabThreads = 15 * time.Minute
 )
 
-// gitLabEnded reports whether nothing changes a pipeline of this status until
-// somebody does something: it has ended, or waits for a person or a date.
-func gitLabEnded(status string) bool {
-	return slices.Contains([]string{"success", "failed", "canceled", "skipped", "manual", "scheduled"}, status)
-}
-
 // gitLabWatch is when something on GitLab is read next.
 type gitLabWatch struct {
 	// what is followed: another starts the times anew. found is what the last
@@ -73,7 +67,7 @@ type gitLabWatch struct {
 	stopped     bool      // it did not change for gitLabWatchDay
 }
 
-func (w *gitLabWatch) after(d time.Duration, now time.Time) { w.next = now.Add(gitLabSpread(d)) }
+func (w *gitLabWatch) after(d time.Duration, now time.Time) { w.next = now.Add(codehost.Spread(d)) }
 
 func (w *gitLabWatch) due(now time.Time) bool { return !w.next.IsZero() && !w.next.After(now) }
 
@@ -162,27 +156,16 @@ type gitLabFollow struct {
 	project string
 }
 
-// project tells gate's project from every other one.
-func (g glabGate) project() string { return g.glabHost() + "\n" + g.base + "\n" + g.Path }
-
-// gitLabHeld reports whether err is of a request that GitLab or uam's own limit
-// for it (gitlab_budget.go) holds back.
-func gitLabHeld(err error) bool {
-	var waits *gitLabWaits
-	var refused *gitLabAPIError
-	return errors.As(err, &waits) || errors.As(err, &refused) && refused.StatusCode == http.StatusTooManyRequests
-}
-
 // gitLabPushed is origin's commit of branch as the refs on disk have it, and
 // when it came there; "" when it was never pushed.
 func gitLabPushed(ctx context.Context, dir, branch string) (sha string, at time.Time) {
 	ref := "refs/remotes/origin/" + branch
-	out, _ := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", ref)
+	out, _ := gitText(ctx, dir, "rev-parse", "--verify", "--quiet", ref)
 	if sha = strings.TrimSpace(out); sha == "" {
 		return "", at
 	}
 	// Only the reflog has the time.
-	out, _ = glabGit(ctx, dir, "log", "-g", "-1", "--date=unix", "--format=%gd", ref, "--")
+	out, _ = gitText(ctx, dir, "log", "-g", "-1", "--date=unix", "--format=%gd", ref, "--")
 	return sha, reflogTime(strings.TrimSpace(out))
 }
 
@@ -211,10 +194,10 @@ func (m *Manager) gitLabStart(now time.Time) time.Time {
 // the Thread id, and returns it. A commit or push it did not see before is read
 // soon after the push; one that was pushed long ago, or not at all, only when
 // the Thread is opened.
-func (m *Manager) followGitLab(ctx context.Context, id, key string, gate glabGate, state GitLabPipelineState, change func(*gitLabFollow)) gitLabFollow {
+func (m *Manager) followGitLab(ctx context.Context, id, key string, gate codehost.Repo, state GitLabPipelineState, change func(*gitLabFollow)) gitLabFollow {
 	sha, at := gitLabPushed(ctx, gate.Dir, state.Commit.Branch)
 	if sha != "" && sha != state.Commit.SHA {
-		if _, err := glabGit(ctx, gate.Dir, "merge-base", "--is-ancestor", state.Commit.SHA, sha); err != nil {
+		if _, err := gitText(ctx, gate.Dir, "merge-base", "--is-ancestor", state.Commit.SHA, sha); err != nil {
 			sha = ""
 		}
 	}
@@ -246,15 +229,15 @@ func (m *Manager) followGitLab(ctx context.Context, id, key string, gate glabGat
 		}
 		m.gitlab.follow[id] = f
 	}
-	f.project = gate.project()
+	f.project = gate.Key()
 	change(f)
 	return *f
 }
 
 // planGitLab plans the next read of the Thread id's pipeline after one that
 // found state, or failed with err; whole is one of all that the page shows.
-func (m *Manager) planGitLab(ctx context.Context, id, key string, gate glabGate, state GitLabPipelineState, whole bool, err error) {
-	now, until, owner, stopped := m.now(), gate.client().waits(gate), !isByItself(ctx), false
+func (m *Manager) planGitLab(ctx context.Context, id, key string, gate codehost.Repo, state GitLabPipelineState, whole bool, err error) {
+	now, until, owner, stopped := m.now(), gate.Waits(), !codehost.IsByItself(ctx), false
 	m.followGitLab(ctx, id, key, gate, state, func(f *gitLabFollow) {
 		if owner {
 			f.looked(now)
@@ -265,9 +248,9 @@ func (m *Manager) planGitLab(ctx context.Context, id, key string, gate glabGate,
 		}
 		before := f.stopped
 		switch {
-		case errors.Is(err, errGitLabNoCredentials):
+		case errors.Is(err, codehost.ErrNoCredentials):
 			if f.gitLabWatch = (gitLabWatch{what: gitLabNoSignIn}); !owner {
-				m.glab.rememberNoAuth(gate.glabHost(), now)
+				m.host.NoteNoSignIn(gate.SignIn(), now)
 			}
 		case err != nil && !until.IsZero():
 			f.next = until
@@ -287,11 +270,11 @@ func (m *Manager) planGitLab(ctx context.Context, id, key string, gate glabGate,
 }
 
 // pipeline plans the next read of a commit pushed at at after one found p.
-func (w *gitLabWatch) pipeline(p *GitLabPipeline, at, now time.Time) {
+func (w *gitLabWatch) pipeline(p *codehost.Pipeline, at, now time.Time) {
 	switch {
 	case p == nil:
 		w.nothing(at, now)
-	case gitLabEnded(p.Status):
+	case p.Ended():
 		end, err := time.Parse(time.RFC3339, p.UpdatedAt)
 		if err != nil {
 			end = now
@@ -306,7 +289,7 @@ func (w *gitLabWatch) pipeline(p *GitLabPipeline, at, now time.Time) {
 type gitLabDue struct {
 	id, key string
 	rec     store.WebGitLabCommit
-	gate    glabGate
+	gate    codehost.Repo
 	state   GitLabPipelineState // the last one, with the present commit
 	follow  gitLabFollow
 	// shown: it is on a screen. asked: a page opened it or a turn of it ended since
@@ -330,7 +313,7 @@ func (m *Manager) gitLabLookAtLocked(id string, opened bool) {
 // gitLabForget has changed settings for GitLab apply at once: what was refused
 // is asked again.
 func (m *Manager) gitLabForget() {
-	m.glab.forget()
+	m.host.Forget()
 	m.gitlab.mu.Lock()
 	defer m.gitlab.mu.Unlock()
 	for _, f := range m.gitlab.follow {
@@ -361,7 +344,7 @@ func (m *Manager) gitLabPass(ctx context.Context, all bool) {
 		}
 		t.opened, t.asked = asked[id]
 		if f := m.gitlab.follow[id]; f != nil {
-			if host, _, _ := strings.Cut(f.project, "\n"); f.what == gitLabNoSignIn && !m.glab.noAuthActive(host, now) {
+			if host, _, _ := strings.Cut(f.project, "\n"); f.what == gitLabNoSignIn && !m.host.LacksSignIn(host) {
 				f.next = now
 			}
 			t.follow = *f
@@ -379,7 +362,7 @@ func (m *Manager) gitLabPass(ctx context.Context, all bool) {
 	}
 	for _, project := range slices.Sorted(maps.Keys(projects)) {
 		if ctx.Err() == nil {
-			m.readGitLabProjectThreads(byItself(ctx), projects[project])
+			m.readGitLabProjectThreads(codehost.ByItself(ctx), projects[project])
 		}
 	}
 }
@@ -400,7 +383,7 @@ func (m *Manager) gitLabSelected(ctx context.Context, t *gitLabDue, st Settings)
 	// A failed pipeline can have waited for the turn to end.
 	p := t.state.Pipeline
 	sends := t.asked && st.CIFixLoop && !head && p != nil && p.Status == "failed" && m.ciWanted(t.id, ciPipelineKey(t.gate, p.ID))
-	now, until := m.now(), t.gate.client().waits(t.gate)
+	now, until := m.now(), t.gate.Waits()
 	t.follow = m.followGitLab(ctx, t.id, t.key, t.gate, t.state, func(f *gitLabFollow) {
 		if t.opened {
 			f.looked(now)
@@ -420,7 +403,7 @@ func (m *Manager) gitLabSelected(ctx context.Context, t *gitLabDue, st Settings)
 }
 
 // gitLabMark tells one state of a commit's pipeline from another.
-func gitLabMark(sha string, p *GitLabPipeline) string {
+func gitLabMark(sha string, p *codehost.Pipeline) string {
 	if p == nil {
 		return sha
 	}
@@ -437,11 +420,11 @@ func (m *Manager) readGitLabProjectThreads(ctx context.Context, threads []gitLab
 	if !slices.ContainsFunc(threads, func(t gitLabDue) bool { return t.follow.due(now) }) {
 		return
 	}
-	gate, lost := m.gitLabAt(ctx, threads[0].gate)
+	gate, lost := threads[0].gate.FindSignedIn(ctx)
 	since, share := now, false
 	for _, t := range threads {
 		due := t.follow.due(now)
-		t.gate = m.glab.known(t.gate)
+		t.gate = t.gate.Known()
 		switch {
 		case !t.follow.want && t.follow.what != gitLabUnlisted:
 			rest, share = append(rest, t), share || due
@@ -452,19 +435,15 @@ func (m *Manager) readGitLabProjectThreads(ctx context.Context, threads []gitLab
 		case t.follow.want:
 			_, _ = m.gitLabState(ctx, t.id, true)
 		default:
-			project, err := gitLabOwn{}, lost
-			if err == nil {
-				project, err = readGitLabOrigin(ctx, gate)
-			}
-			m.gitLabMoved(ctx, t, gitLabMoves{project: project}, now, err)
+			m.gitLabMoved(ctx, t, codehost.Moves{}, now, lost) // which asks for it alone
 		}
 	}
 	if !share {
 		return
 	}
-	moves, err := gitLabMoves{}, lost
+	moves, err := codehost.Moves{}, lost
 	if err == nil {
-		moves, err = readGitLabMoves(ctx, gate, since)
+		moves, err = gate.Moves(ctx, since)
 	}
 	for _, t := range rest {
 		m.gitLabMoved(ctx, t, moves, now, err)
@@ -487,13 +466,13 @@ func (m *Manager) keepGitLabState(key string, state GitLabPipelineState) bool {
 // gitLabMoved takes the answer about t's project, asked at now, or the error err
 // that all of its Threads got. The jobs are read when somebody looks or uam acts
 // on the pipeline: it failed, and the Thread or an investigation has to hear why.
-func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves gitLabMoves, now time.Time, err error) {
+func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves codehost.Moves, now time.Time, err error) {
 	state, old := t.state, t.state.Pipeline
-	var p *gitLabPipelineResponse
+	var p *codehost.Pipeline
 	if err == nil {
-		p = moves.newest(t.rec.SHA, state.Commit.Branch)
+		p = moves.Newest(t.gate, t.rec.SHA, state.Commit.Branch)
 		first, due := t.follow.seen.IsZero(), t.follow.due(now)
-		if p == nil && !due && (!moves.all || first || t.follow.seen.Before(moves.since)) {
+		if p == nil && !due && (!moves.All || first || t.follow.seen.Before(moves.Since)) {
 			// The answer does not say it. It is asked alone when it is due.
 			if first {
 				m.followGitLab(ctx, t.id, t.key, t.gate, state, func(f *gitLabFollow) { f.what = gitLabUnlisted })
@@ -501,10 +480,10 @@ func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves gitLabMove
 			return
 		}
 		last := t.follow.at.Add(gitLabAfterEnd)
-		if p == nil && due && (!moves.all || old == nil && !now.Before(last) && t.follow.seen.Before(last)) {
+		if p == nil && due && (!moves.All || old == nil && !now.Before(last) && t.follow.seen.Before(last)) {
 			// It changed among too many others, or before the push was seen here,
 			// which is asked once.
-			p, err = gitLabNewest(ctx, t.gate, moves.project, t.rec.SHA, state.Commit.Branch)
+			p, err = moves.NewestAlone(ctx, t.gate, t.rec.SHA, state.Commit.Branch)
 		}
 	}
 	news := p != nil && (old == nil || p.ID > old.ID || p.ID == old.ID && p.Status != old.Status)
@@ -512,17 +491,16 @@ func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves gitLabMove
 		_, _ = m.gitLabState(ctx, t.id, true)
 		return
 	}
-	if gitLabHeld(err) {
+	if codehost.Held(err) {
 		m.planGitLab(ctx, t.id, t.key, t.gate, state, false, err)
 		return
 	}
 	state.began, state.CheckedAt, state.Error = now, &now, ""
 	if err != nil {
-		t.gate.client().forgetProject(t.gate)
+		t.gate.Forget()
 		state.Error = err.Error()
 	} else if news {
-		p.WebURL = gitLabSafeURL(t.gate, p.WebURL)
-		state.Pipeline, state.Jobs, state.projectID = &p.GitLabPipeline, nil, p.ProjectID
+		state.Pipeline, state.Jobs, state.projectID = p, nil, p.ProjectID
 	}
 	if !m.keepGitLabState(t.key, state) {
 		return // somebody selected Refresh in the meantime

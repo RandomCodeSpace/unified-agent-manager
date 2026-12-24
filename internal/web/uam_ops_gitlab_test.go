@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
@@ -55,11 +56,11 @@ func TestUAMReadPipeline(t *testing.T) {
 	f.m.gitlab.mu.Lock()
 	for key, st := range f.m.gitlab.cache {
 		for i := range uamPipelineJobs + 5 {
-			st.Jobs = append(st.Jobs, GitLabJob{ID: int64(1000 + i), Name: uamHostile + strings.Repeat("x", 500), Stage: "test", Status: "failed"})
+			st.Jobs = append(st.Jobs, codehost.Job{ID: int64(1000 + i), Name: uamHostile + strings.Repeat("x", 500), Stage: "test", Status: "failed"})
 		}
-		st.Jobs = append(st.Jobs, GitLabJob{ID: 9, Name: "ok", Status: "success"})
+		st.Jobs = append(st.Jobs, codehost.Job{ID: 9, Name: "ok", Status: "success"})
 		for i := range uamPipelineMRs + 2 {
-			st.MergeRequests = append(st.MergeRequests, GitLabMergeRequest{IID: int64(i + 1), Title: uamHostile, State: "opened"})
+			st.MergeRequests = append(st.MergeRequests, codehost.MergeRequest{IID: int64(i + 1), Title: uamHostile, State: "opened"})
 		}
 		f.m.gitlab.cache[key] = st
 	}

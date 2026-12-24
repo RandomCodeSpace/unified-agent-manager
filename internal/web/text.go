@@ -42,3 +42,6 @@ func cleanName(name, fallback string) (string, error) {
 func shortError(err error) string { return feature.ShortError(err) }
 
 func clipRunes(s string, n int) string { return displaytext.Clip(s, n) }
+
+// clampText is feature.Clamp, which many files use.
+func clampText(s string, limit int) string { return feature.Clamp(s, limit) }

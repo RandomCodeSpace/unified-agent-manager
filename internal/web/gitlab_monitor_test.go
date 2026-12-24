@@ -20,6 +20,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 type gitLabWorkflowFixture struct {
@@ -32,28 +34,28 @@ type gitLabWorkflowFixture struct {
 	gate   glabGate
 }
 
-func newGitLabWorkflowFixture(t *testing.T, customize ...func(map[string]gitLabFixtureResponse)) gitLabWorkflowFixture {
+func newGitLabWorkflowFixture(t *testing.T, customize ...func(map[string]codehosttest.Answer)) gitLabWorkflowFixture {
 	t.Helper()
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/sub/repo.git")
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
-	fixture := gitLabClientResponses("main")
-	fixture["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "FAIL: fixture test\nexpected ready, got pending\n"}
+	fixture := codehosttest.Answers("main")
+	fixture["projects/42/jobs/1/trace"] = codehosttest.Answer{Body: "FAIL: fixture test\nexpected ready, got pending\n"}
 	for _, change := range customize {
 		change(fixture)
 	}
-	// Customizations name the commit gitLabFixtureSHA; the fixture serves the repository's.
-	responses := make(map[string]gitLabFixtureResponse)
+	// Customizations name the commit codehosttest.SHA; the fixture serves the repository's.
+	responses := make(map[string]codehosttest.Answer)
 	for endpoint, response := range fixture {
-		response.body = strings.ReplaceAll(response.body, gitLabFixtureSHA, sha)
-		responses[strings.ReplaceAll(endpoint, gitLabFixtureSHA, sha)] = response
+		response.Body = strings.ReplaceAll(response.Body, codehosttest.SHA, sha)
+		responses[strings.ReplaceAll(endpoint, codehosttest.SHA, sha)] = response
 	}
 	gate := gitLabClientFake(t, responses)
 	prov := agenttest.NewProvider("fake", utilityCaps)
 	prov.SetModels(selectionModels(), nil)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
-	m.glab.useClient(gate.api)
+	m.useGitLab(t, gate.api)
 	off := false
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "b"}, SuggestReplies: &off}); err != nil {
 		t.Fatal(err)
@@ -207,7 +209,7 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
-	again.glab.useClient(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	before := len(f.prov.Opens())
 	got, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
 	if err != nil || got != investigation || len(f.prov.Opens()) != before {
@@ -230,10 +232,10 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 }
 
 func TestGitLabAutoInvestigationSkipsRunnerFailures(t *testing.T) {
-	f := newGitLabWorkflowFixture(t, func(responses map[string]gitLabFixtureResponse) {
+	f := newGitLabWorkflowFixture(t, func(responses map[string]codehosttest.Answer) {
 		const jobs = "projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"
 		r := responses[jobs]
-		r.body = strings.ReplaceAll(r.body, "script_failure", "runner_system_failure")
+		r.Body = strings.ReplaceAll(r.Body, "script_failure", "runner_system_failure")
 		responses[jobs] = r
 	})
 	f.record(t)
@@ -273,7 +275,7 @@ func TestGitLabInvestigationReservationSurvivesFailedOpen(t *testing.T) {
 	noErr(t, f.m.Shutdown(context.Background()))
 	f.prov.SetOpenError(nil)
 	again := startManager(t, f.st, f.prov)
-	again.glab.useClient(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	id, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
 	if err != nil || id != reserved.TaskID {
 		t.Fatalf("reservation was not reused after restart: %s, %v", id, err)
@@ -342,7 +344,7 @@ func TestGitLabTraceRequiresOwnedPipelineJob(t *testing.T) {
 				t.Fatalf("trace status = %d %s, want %d", w.Code, w.Body, tc.want)
 			}
 			if tc.want == http.StatusOK {
-				var trace GitLabJobTrace
+				var trace codehost.JobLog
 				if err := json.Unmarshal(w.Body.Bytes(), &trace); err != nil || !strings.Contains(trace.Text, "FAIL: fixture test") {
 					t.Fatalf("owned trace = %+v, %v", trace, err)
 				}
@@ -352,10 +354,10 @@ func TestGitLabTraceRequiresOwnedPipelineJob(t *testing.T) {
 }
 
 func TestGitLabInvestigationBoundsUnicodeEvidence(t *testing.T) {
-	f := newGitLabWorkflowFixture(t, func(responses map[string]gitLabFixtureResponse) {
+	f := newGitLabWorkflowFixture(t, func(responses map[string]codehosttest.Answer) {
 		const jobsEndpoint = "projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"
 		var fixture []map[string]any
-		noErr(t, json.Unmarshal([]byte(responses[jobsEndpoint].body), &fixture))
+		noErr(t, json.Unmarshal([]byte(responses[jobsEndpoint].Body), &fixture))
 		jobs := make([]map[string]any, 0, 6)
 		for id := 1; id <= 6; id++ {
 			job := make(map[string]any, len(fixture[0]))
@@ -364,11 +366,11 @@ func TestGitLabInvestigationBoundsUnicodeEvidence(t *testing.T) {
 			}
 			job["id"], job["name"] = id, strings.Repeat("検", 2200)
 			jobs = append(jobs, job)
-			responses["projects/42/jobs/"+strconv.Itoa(id)+"/trace"] = gitLabFixtureResponse{
-				body: strings.Repeat("検🔬", 20000) + "\nFAIL: Unicode fixture " + strconv.Itoa(id) + "\n",
+			responses["projects/42/jobs/"+strconv.Itoa(id)+"/trace"] = codehosttest.Answer{
+				Body: strings.Repeat("検🔬", 20000) + "\nFAIL: Unicode fixture " + strconv.Itoa(id) + "\n",
 			}
 		}
-		responses[jobsEndpoint] = gitLabFixtureResponse{body: gitLabFixtureJSON(jobs)}
+		responses[jobsEndpoint] = codehosttest.Answer{Body: codehosttest.JSON(jobs)}
 	})
 	f.record(t)
 	id, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
@@ -405,10 +407,10 @@ func TestGitLabInvestigationSendsRequiredJobLogsFirst(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newGitLabWorkflowFixture(t, func(responses map[string]gitLabFixtureResponse) {
+			f := newGitLabWorkflowFixture(t, func(responses map[string]codehosttest.Answer) {
 				const jobsEndpoint = "projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"
 				var fixture []map[string]any
-				noErr(t, json.Unmarshal([]byte(responses[jobsEndpoint].body), &fixture))
+				noErr(t, json.Unmarshal([]byte(responses[jobsEndpoint].Body), &fixture))
 				jobs := make([]map[string]any, 0, tc.jobs)
 				for id := 1; id <= tc.jobs; id++ {
 					job := make(map[string]any, len(fixture[0]))
@@ -418,9 +420,9 @@ func TestGitLabInvestigationSendsRequiredJobLogsFirst(t *testing.T) {
 					// GitLab lists the allowed-to-fail job first.
 					job["id"], job["name"], job["allow_failure"] = id, "job-"+strconv.Itoa(id), id == 1
 					jobs = append(jobs, job)
-					responses["projects/42/jobs/"+strconv.Itoa(id)+"/trace"] = gitLabFixtureResponse{body: "FAIL: job " + strconv.Itoa(id) + "\n"}
+					responses["projects/42/jobs/"+strconv.Itoa(id)+"/trace"] = codehosttest.Answer{Body: "FAIL: job " + strconv.Itoa(id) + "\n"}
 				}
-				responses[jobsEndpoint] = gitLabFixtureResponse{body: gitLabFixtureJSON(jobs)}
+				responses[jobsEndpoint] = codehosttest.Answer{Body: codehosttest.JSON(jobs)}
 			})
 			f.record(t)
 			if _, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91); err != nil {
@@ -457,7 +459,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 			noErr(t, f.m.Shutdown(context.Background()))
 			prov := &scriptedProvider{Provider: f.prov}
 			m := startManager(t, f.st, prov)
-			m.glab.useClient(f.gate.api)
+			m.useGitLab(t, f.gate.api)
 			if change == "Auto disabled" {
 				on := true
 				if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}}); err != nil {
@@ -509,14 +511,14 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 
 func TestGitLabCommitRejectsMismatchedReceiptOrigin(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
-	wrongOrigin := gitLabOriginFingerprint(glabGate{Host: "gitlab.example.com", Path: "group/other"})
+	wrongOrigin := originFingerprint("gitlab.example.com", "group/other")
 	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", wrongOrigin))
 	cfg, err := f.st.Load()
 	noErr(t, err)
 	if len(cfg.WebGitLab) != 0 {
 		t.Fatalf("a receipt for a different origin persisted commit ownership: %+v", cfg.WebGitLab)
 	}
-	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", gitLabOriginFingerprint(f.gate)))
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", originFingerprint("gitlab.example.com", "group/sub/repo")))
 	cfg, err = f.st.Load()
 	noErr(t, err)
 	key := gitLabCommitKey("gitlab.example.com", "group/sub/repo", f.sha)
@@ -526,10 +528,10 @@ func TestGitLabCommitRejectsMismatchedReceiptOrigin(t *testing.T) {
 }
 
 func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
-	f := newGitLabWorkflowFixture(t, func(responses map[string]gitLabFixtureResponse) {
+	f := newGitLabWorkflowFixture(t, func(responses map[string]codehosttest.Answer) {
 		for endpoint := range responses {
 			if strings.Contains(endpoint, "/merge_requests?") {
-				responses[endpoint] = gitLabFixtureResponse{body: gitLabFixtureJSON([]any{
+				responses[endpoint] = codehosttest.Answer{Body: codehosttest.JSON([]any{
 					map[string]any{"iid": 7, "source_branch": "main", "source_project_id": 42, "title": "Source merge request", "state": "opened", "web_url": "https://gitlab.example.com/group/sub/repo/-/merge_requests/7"},
 				})}
 			}
@@ -569,7 +571,7 @@ func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
 	}
 	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
-	again.glab.useClient(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	assertSource(again, true)
 	srv, err := NewServer(ServerConfig{Manager: again, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	noErr(t, err)
@@ -752,10 +754,10 @@ func TestGitLabRefreshTellsTheThreadsPagesOfAChange(t *testing.T) {
 	} {
 		state := GitLabPipelineState{Commit: &GitLabCommit{SHA: step.sha}, Error: step.error}
 		if step.pipeline > 0 {
-			state.Pipeline = &GitLabPipeline{ID: step.pipeline, Status: step.status}
+			state.Pipeline = &codehost.Pipeline{ID: step.pipeline, Status: step.status}
 		}
 		if step.mergeRequest {
-			state.MergeRequests = []GitLabMergeRequest{{IID: 7, State: "opened"}}
+			state.MergeRequests = []codehost.MergeRequest{{IID: 7, State: "opened"}}
 		}
 		f.m.noteGitLabState(f.source.ID, state)
 		if n := gitLabFrames(t, sub); n != step.events {
@@ -827,7 +829,7 @@ func TestGitLabCacheOfPortsAndAge(t *testing.T) {
 	m.now = func() time.Time { return now }
 	key := gitLabCommitKey("gitlab.example", "team/app", strings.Repeat("a", 40))
 	state := func(port, status string, checked time.Time) GitLabPipelineState {
-		return GitLabPipelineState{remote: "https://gitlab.example:" + port + "/team/app.git", Commit: &GitLabCommit{Branch: "main"}, Pipeline: &GitLabPipeline{Status: status}, CheckedAt: &checked, began: checked}
+		return GitLabPipelineState{remote: "https://gitlab.example:" + port + "/team/app.git", Commit: &GitLabCommit{Branch: "main"}, Pipeline: &codehost.Pipeline{Status: status}, CheckedAt: &checked, began: checked}
 	}
 	first, second := state("8443", "failed", now), state("9443", "success", now)
 	if !m.keepGitLabState(key, first) || !m.keepGitLabState(key, second) {

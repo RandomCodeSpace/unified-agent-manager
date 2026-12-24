@@ -614,10 +614,10 @@ func TestInvestigateSwitchEndsTheWaitForASignIn(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)
 	for _, on := range []bool{false, true} {
-		m.glab.rememberNoAuth("gitlab.example.com", m.now())
+		m.host.NoteNoSignIn("gitlab.example.com", m.now())
 		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}})
 		noErr(t, err)
-		if m.glab.noAuthActive("gitlab.example.com", m.now()) {
+		if m.host.LacksSignIn("gitlab.example.com") {
 			t.Fatalf("the wait stays with the switch at %v", on)
 		}
 	}

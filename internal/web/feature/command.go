@@ -1,7 +1,9 @@
 package feature
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
@@ -45,6 +47,10 @@ func CommandEnv() []string {
 	return append(Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "NO_COLOR=1", "TERM=dumb", "GH_PROMPT_DISABLED=1")
 }
 
+// GitCredentialEnv never lets a credential helper prompt: no terminal, no
+// askpass program, and Git Credential Manager non-interactive.
+var GitCredentialEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS="}
+
 // IsDir reports whether a server-known dir is an existing directory.
 func IsDir(dir string) bool {
 	info, err := os.Stat(dir) // #nosec G703 -- dir is a server-known project/worktree directory or a directory reported by the shell on fd 3.
@@ -74,3 +80,33 @@ func KeepTail(buf, p []byte, limit int) []byte {
 	}
 	return append(buf, p...)
 }
+
+// Ended is the outcome of a command with a WaitDelay. A command that did its
+// work is no failure because something it started in the background, such as
+// a helper of a commit hook, still holds its output open. That output can miss
+// its end, so git's answers that decide what is kept go by the core's runGit,
+// which does not use this.
+func Ended(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil // only after a successful exit
+	}
+	return err
+}
+
+// Tail keeps the last Limit bytes written to it.
+type Tail struct {
+	buf   []byte
+	Limit int
+}
+
+func (t *Tail) Write(p []byte) (int, error) {
+	t.buf = KeepTail(t.buf, p, t.Limit)
+	return len(p), nil
+}
+
+// Full reports whether it holds Limit bytes, so that there can have been more.
+func (t *Tail) Full() bool { return len(t.buf) == t.Limit }
+
+// String is the tail as valid UTF-8: a character cut at the front, and any
+// other invalid byte, is dropped.
+func (t *Tail) String() string { return strings.ToValidUTF8(string(t.buf), "") }

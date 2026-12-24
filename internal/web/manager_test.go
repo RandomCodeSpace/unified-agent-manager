@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 var allCaps = agentapi.Capabilities{Cancel: true, Permissions: true, Questions: true, SessionDiff: true, History: true}
@@ -808,7 +809,7 @@ func TestItemAndTextBounds(t *testing.T) {
 		t.Fatalf("items=%d truncated=%v", len(d.Items), d.HistoryTruncated)
 	}
 	last := d.Items[len(d.Items)-1]
-	if last.ID != "tool" || len(last.Tool.Output) > maxToolText+len(truncatedMarker) || !strings.HasSuffix(last.Tool.Output, truncatedMarker) {
+	if last.ID != "tool" || len(last.Tool.Output) > maxToolText+len(feature.Truncated) || !strings.HasSuffix(last.Tool.Output, feature.Truncated) {
 		t.Fatalf("tool output not bounded: %d bytes", len(last.Tool.Output))
 	}
 }

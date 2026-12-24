@@ -955,6 +955,25 @@ func TestShipSaysWhyTheHostDidNotAnswer(t *testing.T) {
 	})
 }
 
+// What a Ship is refused for in the folder is looked at before glab runs, and the name of
+// the repository counts as the origin says it.
+func TestShipLooksAtTheFolderFirst(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	runs := countGlab(t, h.m, "git~lab")
+	refused := func(want string) {
+		t.Helper()
+		if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), want) || runs.Load() != 0 {
+			t.Errorf("Ship = %v after %d runs of glab, want %q", err, runs.Load(), want)
+		}
+	}
+	gitIn(t, h.repo, "update-ref", "-d", "refs/remotes/origin/main")
+	refused("origin has no branch main")
+	gitIn(t, h.repo, "update-ref", "refs/remotes/origin/main", "main")
+	gitIn(t, h.repo, "remote", "set-url", "origin", "https://gitlab.example.com/git~lab/o/r.git")
+	refused("git~lab/o/r” has characters")
+}
+
 // The names go into the message as part of a command: one the shell could read
 // in another way is refused.
 func TestShipRefusesNamesAShellCouldRead(t *testing.T) {
@@ -1300,9 +1319,9 @@ func TestShipChecksAgainAfterTheReads(t *testing.T) {
 			// The request is open, so no message would find out.
 			h.push("work.txt", "work\n")
 			h.set(func(h *shipHost) { h.state = "opened" })
-			gh := h.m.gh.run
+			gh := h.m.testClient(t).gh
 			var once sync.Once
-			h.m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+			h.m.useGH(t, func(ctx context.Context, dir string, args ...string) (string, error) {
 				once.Do(func() { noErr(t, tc.during(h)) })
 				return gh(ctx, dir, args...)
 			})
@@ -1826,12 +1845,7 @@ func TestShipRefresh(t *testing.T) {
 		t.Fatalf("Refresh waits for an error of before: %+v", h.view())
 	}
 	gate, _ := h.m.gitLabOrigin(t.Context(), h.id)
-	gate.client().mu.Lock()
-	use := gate.client().useLocked(gate.client().gitLabBase(gate))
-	for range gitLabHourly {
-		use.own = append(use.own, h.clock())
-	}
-	gate.client().mu.Unlock()
+	spendBudget(t, gate)
 	if n := h.minutes(10); n != 0 || click() == 0 {
 		t.Fatalf("%d reads past the limit, and Refresh waits for it", n)
 	}

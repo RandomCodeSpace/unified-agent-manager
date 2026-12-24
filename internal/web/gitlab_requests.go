@@ -12,47 +12,48 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // gitLabRequest is a merge request as GitLab names it, in a list or by its
 // number. A list has no pipeline, and its row can be hours old, but for
 // UpdatedAt when it was sorted by that.
 type gitLabRequest struct {
-	IID          int64                   `json:"iid"`
-	WebURL       string                  `json:"web_url"`
-	State        string                  `json:"state"`
-	SHA          string                  `json:"sha"`
-	Draft        bool                    `json:"draft"`
-	Source       int64                   `json:"source_project_id"`
-	Target       int64                   `json:"target_project_id"`
-	SourceBranch string                  `json:"source_branch"`
-	TargetBranch string                  `json:"target_branch"`
-	Merge        string                  `json:"merge_commit_sha"`
-	Squash       string                  `json:"squash_commit_sha"`
-	Status       string                  `json:"detailed_merge_status"`
-	Check        string                  `json:"merge_status"`
-	Conflicts    bool                    `json:"has_conflicts"`
-	Pipeline     *gitLabPipelineResponse `json:"head_pipeline"`
-	ofHead       bool                    // Pipeline is (gitLabPipelineOf)
-	UpdatedAt    time.Time               `json:"updated_at"`
-	Notes        int                     `json:"user_notes_count"`
+	IID          int64              `json:"iid"`
+	WebURL       string             `json:"web_url"`
+	State        string             `json:"state"`
+	SHA          string             `json:"sha"`
+	Draft        bool               `json:"draft"`
+	Source       int64              `json:"source_project_id"`
+	Target       int64              `json:"target_project_id"`
+	SourceBranch string             `json:"source_branch"`
+	TargetBranch string             `json:"target_branch"`
+	Merge        string             `json:"merge_commit_sha"`
+	Squash       string             `json:"squash_commit_sha"`
+	Status       string             `json:"detailed_merge_status"`
+	Check        string             `json:"merge_status"`
+	Conflicts    bool               `json:"has_conflicts"`
+	Pipeline     *codehost.Pipeline `json:"head_pipeline"`
+	ofHead       bool               // Pipeline is (gitLabPipelineOf)
+	UpdatedAt    time.Time          `json:"updated_at"`
+	Notes        int                `json:"user_notes_count"`
 }
 
 // request is mr as the review loop and a Ship know it.
-func (mr gitLabRequest) request(gate glabGate) *reviewRequest {
+func (mr gitLabRequest) request(gate codehost.Repo) *reviewRequest {
 	// "locked" is one that GitLab merges at this moment.
 	is := mr.State
 	if is != requestMerged && is != requestClosed {
 		is = requestOpen
 	}
-	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.repoArg(), draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.glabHost())}
+	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gate.SafeURL(mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.Arg(), draft: mr.Draft, base: mr.TargetBranch, state: is, run: gate.Commands()}
 }
 
-func readGitLabRequest(ctx context.Context, gate glabGate, number string) (gitLabRequest, error) {
+func readGitLabRequest(ctx context.Context, gate codehost.Repo, number string) (gitLabRequest, error) {
 	var mr gitLabRequest
-	_, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests/"+number, &mr)
+	err := gate.Get(ctx, gate.Endpoint()+"/merge_requests/"+number, &mr, codehost.Ask{})
 	if err == nil {
-		gate.client().seesProject(gate)
+		gate.Shown()
 	}
 	if err == nil && mr.Pipeline != nil {
 		mr.ofHead, err = gitLabPipelineOf(ctx, gate, mr.Pipeline, mr.SHA)
@@ -64,7 +65,7 @@ func readGitLabRequest(ctx context.Context, gate glabGate, number string) (gitLa
 // its comments, for the loop or for ship. nil for none, or for one that is as
 // the loop knows it.
 func (m *Manager) readGitLabReview(ctx context.Context, id, dir, branch string, ship *store.WebShip) (*reviewRequest, *shipState, error) {
-	gate, err := m.gitLabGate(ctx, dir)
+	gate, err := m.gitLabFound(ctx, dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -96,13 +97,23 @@ func (m *Manager) readGitLabReview(ctx context.Context, id, dir, branch string, 
 // readGitLabRequestOf reads the request number and its comments. These are read
 // each time: GitLab can give a request the same date after a thread of it was
 // opened again or resolved.
-func readGitLabRequestOf(ctx context.Context, gate glabGate, number string) (gitLabRequest, *reviewRequest, error) {
+func readGitLabRequestOf(ctx context.Context, gate codehost.Repo, number string) (gitLabRequest, *reviewRequest, error) {
 	mr, err := readGitLabRequest(ctx, gate, number)
 	req := mr.request(gate)
 	if err == nil && mr.Notes > 0 {
 		err = readGitLabNotes(ctx, gate, req)
 	}
 	return mr, req, err
+}
+
+// gitLabFound is the project on a GitLab that the origin of dir names, as GitLab names
+// it, unless its host has no credentials now.
+func (m *Manager) gitLabFound(ctx context.Context, dir string) (codehost.Repo, error) {
+	repo, ok := m.gitLabRepo(ctx, dir)
+	if !ok {
+		return repo, errors.New("no GitLab origin")
+	}
+	return repo.FindSignedIn(ctx)
 }
 
 // planShip plans the next read of the request of the Thread id's Ship on GitLab
@@ -179,7 +190,7 @@ func (m *Manager) nextGitLabRead() (next time.Time) {
 // refreshRequest has the request of the Thread id read again, as its owner
 // asked for it: a Ship goes at once and waits only for what GitLab itself said.
 func (m *Manager) refreshRequest(id string) {
-	m.glab.client().forgetRefused()
+	m.host.RetryRefused()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.sessions[id]; s != nil {
@@ -207,7 +218,7 @@ type gitLabReviewed struct {
 // the loop read it for the Thread id: it has a new date in the list, which is
 // one for all the Threads of a project, or uam merges it and its pipeline
 // changed, or GitLab checks it. Else nil. A Thread where nothing happened for gitLabWatchDay asks nothing.
-func (m *Manager) readGitLabReviewed(ctx context.Context, gate glabGate, id, dir, branch string) (*reviewRequest, error) {
+func (m *Manager) readGitLabReviewed(ctx context.Context, gate codehost.Repo, id, dir, branch string) (*reviewRequest, error) {
 	now := m.now()
 	m.gitlab.mu.Lock()
 	pipeline, start := m.gitlab.noted[id], m.gitLabStart(now)
@@ -244,7 +255,7 @@ func (m *Manager) readGitLabReviewed(ctx context.Context, gate glabGate, id, dir
 	next.pipeline = pipeline
 	req, err := next.read(ctx, gate, m.Settings().MergeWhenGreen, now)
 	if err != nil {
-		if passingError(err) || errors.Is(err, errGitLabNoCredentials) {
+		if codehost.Temporary(err) || errors.Is(err, codehost.ErrNoCredentials) {
 			return nil, err // it is asked again at the next pass
 		}
 		next = last
@@ -260,10 +271,10 @@ func (m *Manager) readGitLabReviewed(ctx context.Context, gate glabGate, id, dir
 
 // read brings r up to date at now, and returns its request when that changed.
 // merges is set when uam merges it once it can be.
-func (r *gitLabReviewed) read(ctx context.Context, gate glabGate, merges bool, now time.Time) (*reviewRequest, error) {
+func (r *gitLabReviewed) read(ctx context.Context, gate codehost.Repo, merges bool, now time.Time) (*reviewRequest, error) {
 	last := *r
 	due := last.due(now)
-	open, from, err := gitLabOpenRequests(ctx, gate)
+	open, whole, err := gitLabOpenRequests(ctx, gate)
 	if err != nil {
 		return nil, err
 	}
@@ -271,9 +282,9 @@ func (r *gitLabReviewed) read(ctx context.Context, gate glabGate, merges bool, n
 	if i := slices.IndexFunc(open, func(mr gitLabRequest) bool { return mr.SourceBranch == r.branch && mr.Source == mr.Target }); i >= 0 {
 		due = due || open[i].IID != last.iid || open[i].UpdatedAt.After(last.dated)
 		r.iid, r.dated = open[i].IID, open[i].UpdatedAt
-	} else if from.IsZero() {
+	} else if whole {
 		r.iid = 0
-	} else if gate.client().clock(gate, last.asked).Before(from) {
+	} else if gate.Since(last.asked).Before(open[len(open)-1].UpdatedAt) {
 		// More requests are open than the list has.
 		reqs, err := gitLabRequests(ctx, gate, requestOpen, r.branch, false)
 		if err != nil {
@@ -298,7 +309,7 @@ func (r *gitLabReviewed) read(ctx context.Context, gate glabGate, merges bool, n
 	r.dated = later(r.dated, mr.UpdatedAt)
 	p, found := mr.Pipeline, mr.Status
 	if p != nil {
-		found += gitLabMark(p.SHA, &p.GitLabPipeline)
+		found += gitLabMark(p.SHA, p)
 	}
 	switch {
 	case req.state != requestOpen:
@@ -325,21 +336,18 @@ func (r *gitLabReviewed) read(ctx context.Context, gate glabGate, merges bool, n
 // without a new date for it: it checks mr, or runs a pipeline of another commit
 // than the head, whose own one the Thread follows.
 func (mr gitLabRequest) settles() bool {
-	if p := mr.Pipeline; p != nil && !gitLabEnded(p.Status) {
+	if p := mr.Pipeline; p != nil && !p.Ended() {
 		return p.SHA != mr.SHA
 	}
 	return slices.Contains([]string{"checking", "unchecked", "preparing", "ci_still_running", "approvals_syncing"}, mr.Status)
 }
 
 // gitLabOpenRequests are the open merge requests of gate's project, the last
-// changed first. One answer is for all who ask within some minutes. When there
-// are more than one page, those that changed before from are left out.
-func gitLabOpenRequests(ctx context.Context, gate glabGate) (mrs []gitLabRequest, from time.Time, err error) {
-	err = gitLabGetShared(ctx, gate, gitLabProject(gate)+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(gitLabPageSize), routineEventPoll, &mrs)
-	if len(mrs) >= gitLabPageSize {
-		from = mrs[len(mrs)-1].UpdatedAt.Add(gitLabRoom)
-	}
-	return mrs, from, err
+// changed first. One answer is for all who ask within some minutes. whole is false
+// when there can be more of them than the one page.
+func gitLabOpenRequests(ctx context.Context, gate codehost.Repo) (mrs []gitLabRequest, whole bool, err error) {
+	err = gate.Get(ctx, gate.Endpoint()+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(gitLabPageSize), &mrs, codehost.Ask{Keep: routineEventPoll, Refused: true})
+	return mrs, len(mrs) < gitLabPageSize, err
 }
 
 // gitLabMerged are those of asks, all of one project on GitLab, that the host
@@ -348,8 +356,8 @@ func gitLabOpenRequests(ctx context.Context, gate glabGate) (mrs []gitLabRequest
 // stays. Asked are also a branch of a fork, one whose last question failed, one
 // that got a commit since, and one that is older than what the list has.
 func (m *Manager) gitLabMerged(ctx context.Context, asks []hostAsk) []hostAsk {
-	gate, err := m.gitLabGate(ctx, asks[0].dir)
-	if err != nil || gate.id == 0 || gate.forkOf != 0 {
+	gate, err := m.gitLabFound(ctx, asks[0].dir)
+	if err != nil || gate.ID == 0 || gate.ForkOf != 0 {
 		return asks
 	}
 	now := m.now()
@@ -371,7 +379,7 @@ func (m *Manager) gitLabMerged(ctx context.Context, asks []hostAsk) []hostAsk {
 	}
 	var left []hostAsk
 	for i, a := range asks {
-		since := gate.client().clock(gate, answers[i].at).Add(-gitLabRoom)
+		since := gate.Since(answers[i].at)
 		if answers[i].at.IsZero() || since.Before(from) || changed[a.branch].After(since) {
 			left = append(left, a)
 			continue
@@ -385,12 +393,12 @@ func (m *Manager) gitLabMerged(ctx context.Context, asks []hostAsk) []hostAsk {
 // gitLabChangedRequests are the branches of gate's project whose merge requests
 // changed after since, each with its last change. When there are more than
 // gitLabRequestPages of them, those that changed before from are left out.
-func gitLabChangedRequests(ctx context.Context, gate glabGate, since time.Time) (changed map[string]time.Time, from time.Time, err error) {
+func gitLabChangedRequests(ctx context.Context, gate codehost.Repo, since time.Time) (changed map[string]time.Time, from time.Time, err error) {
 	changed = make(map[string]time.Time)
-	query := gitLabProject(gate) + "/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=" + strconv.Itoa(gitLabPageSize) + "&updated_after=" + url.QueryEscape(gitLabSince(gate, since)) + "&page="
+	query := gate.Endpoint() + "/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=" + strconv.Itoa(gitLabPageSize) + "&updated_after=" + url.QueryEscape(gate.Since(since).UTC().Format(time.RFC3339)) + "&page="
 	for page := 1; page <= gitLabRequestPages; page++ {
 		var mrs []gitLabRequest
-		if _, err := gitLabGetJSON(ctx, gate, query+strconv.Itoa(page), &mrs); err != nil {
+		if err := gate.Get(ctx, query+strconv.Itoa(page), &mrs, codehost.Ask{}); err != nil {
 			return nil, from, err
 		}
 		for _, mr := range mrs {
@@ -406,12 +414,15 @@ func gitLabChangedRequests(ctx context.Context, gate glabGate, since time.Time) 
 	return changed, from, nil
 }
 
+// gitLabPageSize is the longest page that GitLab gives.
+const gitLabPageSize = 100
+
 // gitLabRequestPages is how long the list of a project's changed requests may be.
 const gitLabRequestPages = 3
 
 // branchMade is when branch was made here, zero when git does not know it.
 func branchMade(ctx context.Context, dir, branch string) time.Time {
-	out, _ := glabGit(ctx, dir, "log", "-g", "--date=unix", "--format=%gd", "refs/heads/"+branch, "--")
+	out, _ := gitText(ctx, dir, "log", "-g", "--date=unix", "--format=%gd", "refs/heads/"+branch, "--")
 	lines := strings.Fields(out)
 	if len(lines) == 0 {
 		return time.Time{}

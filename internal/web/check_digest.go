@@ -9,6 +9,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // A check command (commandChecks) that prints more than the provider's
@@ -61,12 +62,12 @@ func checkDigestOf(output string, exit *int) string {
 	if exit != nil {
 		fmt.Fprintf(&b, "exit code: %d\n", *exit)
 	}
-	if counts := countsOf(output); counts != nil {
-		fmt.Fprintf(&b, "counts: %s\n", counts.label)
+	if counts := feature.CountTests(output); counts != nil {
+		fmt.Fprintf(&b, "counts: %s\n", counts.Label)
 	}
 	// Tests are named by the counts; anything else by what the log shows.
-	if f := gitLabFailureOf(output); exit != nil && *exit != 0 && f.Kind != "" && f.Kind != "tests" {
-		fmt.Fprintf(&b, "failed on: %s\n", strings.ToLower(gitLabFailureLabels[f.Kind]))
+	if f := feature.FailureOf(output); exit != nil && *exit != 0 && f.Kind != "" && f.Kind != "tests" {
+		fmt.Fprintf(&b, "failed on: %s\n", strings.ToLower(f.Label()))
 	}
 	var lines, before []string
 	add := func(more ...string) {

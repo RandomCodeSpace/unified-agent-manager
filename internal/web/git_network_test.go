@@ -39,7 +39,7 @@ func TestRemoteDeletionStopsAfterAFailure(t *testing.T) {
 		t.Fatalf("still to do = %+v", left)
 	}
 	asked := make(chan struct{})
-	h.m.useGH(func(ctx context.Context, _ string, _ ...string) (string, error) {
+	h.m.useGH(t, func(ctx context.Context, _ string, _ ...string) (string, error) {
 		close(asked)
 		<-ctx.Done()
 		return "", ctx.Err()

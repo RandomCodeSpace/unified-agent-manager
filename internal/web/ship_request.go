@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // shipPlace is where a Ship's request is: the Thread's folder and the
@@ -34,7 +36,7 @@ type shipState struct {
 	// pipeline is the GitLab pipeline checks speaks of: the head's own, or
 	// with merged one of the head merged with the base. late is set while the
 	// newest one is an older commit's, so that the head has none yet.
-	pipeline     gitLabPipelineResponse
+	pipeline     codehost.Pipeline
 	merged, late bool
 	// dated is the last change of a GitLab request, and notes its comments.
 	dated time.Time
@@ -55,7 +57,7 @@ func (m *Manager) readShip(ctx context.Context, at shipPlace, number string) (sh
 	if at.github {
 		return m.readGitHubShip(ctx, at, number)
 	}
-	gate, err := m.gitLabGate(ctx, at.dir)
+	gate, err := m.gitLabFound(ctx, at.dir)
 	if err != nil {
 		return shipState{}, err
 	}
@@ -63,7 +65,7 @@ func (m *Manager) readShip(ctx context.Context, at shipPlace, number string) (sh
 }
 
 func (m *Manager) readGitHubShip(ctx context.Context, at shipPlace, number string) (shipState, error) {
-	out, err := m.runGH(ctx, at.dir, "pr", "view", number, "--repo", at.repo, "--json", "state,headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,statusCheckRollup")
+	out, err := m.host.GH(ctx, at.dir, "pr", "view", number, "--repo", at.repo, "--json", "state,headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,statusCheckRollup")
 	if err != nil {
 		return shipState{}, err
 	}
@@ -135,7 +137,7 @@ func (m *Manager) readGitHubShip(ctx context.Context, at shipPlace, number strin
 	return v, nil
 }
 
-func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipState, error) {
+func readGitLabShip(ctx context.Context, gate codehost.Repo, number string) (shipState, error) {
 	view, err := readGitLabRequest(ctx, gate, number)
 	return view.ship(), err
 }
@@ -194,15 +196,15 @@ func (view gitLabRequest) ship() shipState {
 // changes: without a rule of a paid plan GitLab does not hold the merge for it.
 // A GitLab too old for the list has no such reviews.
 func (m *Manager) gitLabAsksChanges(ctx context.Context, dir, number string) (bool, error) {
-	gate, err := m.gitLabGate(ctx, dir)
+	gate, err := m.gitLabFound(ctx, dir)
 	if err != nil {
 		return false, err
 	}
 	var reviewers []struct {
 		State string `json:"state"`
 	}
-	_, err = gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests/"+number+"/reviewers?per_page=100", &reviewers)
-	var refused *gitLabAPIError
+	err = gate.Get(ctx, gate.Endpoint()+"/merge_requests/"+number+"/reviewers?per_page=100", &reviewers, codehost.Ask{})
+	var refused *codehost.Error
 	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
 		return false, nil
 	}

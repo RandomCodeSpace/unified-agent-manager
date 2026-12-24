@@ -15,6 +15,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
@@ -140,7 +141,7 @@ func uamDecode(raw json.RawMessage, v any) error {
 func (m *Manager) uamCall(ctx context.Context, taskID string, call agentapi.HostToolCall) agentapi.HostToolResult {
 	text, err := m.uamRead(ctx, taskID, call)
 	if err != nil {
-		return agentapi.HostToolResult{Text: clampText(err.Error(), uamMaxBytes-len(truncatedMarker)), Failed: true}
+		return agentapi.HostToolResult{Text: clampText(err.Error(), uamMaxBytes-len(feature.Truncated)), Failed: true}
 	}
 	return agentapi.HostToolResult{Text: text}
 }

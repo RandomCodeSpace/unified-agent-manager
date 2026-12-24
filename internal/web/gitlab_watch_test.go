@@ -19,6 +19,8 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
 // pacedGitLab is a GitLab of one project whose clock the test moves. It notes
@@ -26,14 +28,20 @@ import (
 type pacedGitLab struct {
 	mu        sync.Mutex
 	now       time.Time
-	pipelines []gitLabPipelineResponse
-	requests  []gitLabRequest
+	pipelines []codehosttest.Pipeline
+	requests  []pacedRequest
 	unsolved  map[int64]bool // the merge requests with an open review thread
 	asked     []pacedQuestion
 	note      int                                    // the review comment's number
 	parent    string                                 // the head that merged results are of
 	foreign   bool                                   // it is no GitLab
 	answer    func(http.ResponseWriter, string) bool // in place of the project's
+}
+
+// pacedRequest is a merge request whose pipeline is as GitLab gives it.
+type pacedRequest struct {
+	gitLabRequest
+	Pipeline *codehosttest.Pipeline `json:"head_pipeline"`
 }
 
 type pacedQuestion struct {
@@ -74,7 +82,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		number, _ = strconv.ParseInt(m[2], 10, 64)
 		rest = m[3]
 	}
-	pipelines, requests := []gitLabPipelineResponse{}, []gitLabRequest{}
+	pipelines, requests := []codehosttest.Pipeline{}, []pacedRequest{}
 	for _, p := range slices.Backward(g.pipelines) {
 		if (!q.Has("sha") || q.Get("sha") == p.SHA) && after(p.UpdatedAt) && (number == 0 || number == p.ID) {
 			pipelines = append(pipelines, p)
@@ -113,7 +121,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(path, "/repository/commits/") && !strings.HasSuffix(path, "/merge_requests"):
 		body = map[string]any{"parent_ids": []string{g.parent}}
 	case strings.Contains(path, "/repository/commits/"):
-		body = slices.DeleteFunc(requests, func(mr gitLabRequest) bool { return !strings.Contains(path, "/"+mr.SHA+"/") })
+		body = slices.DeleteFunc(requests, func(mr pacedRequest) bool { return !strings.Contains(path, "/"+mr.SHA+"/") })
 	case strings.Contains(path, "/pipelines") && number != 0 && rest == "":
 		body = pipelines[0]
 	case strings.Contains(path, "/pipelines"):
@@ -122,7 +130,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body = requests[0]
 	case strings.Contains(path, "/merge_requests"):
 		if q.Get("order_by") == "updated_at" {
-			slices.SortStableFunc(requests, func(a, b gitLabRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+			slices.SortStableFunc(requests, func(a, b pacedRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 		}
 		size, _ := strconv.Atoi(q.Get("per_page"))
 		page, _ := strconv.Atoi(q.Get("page"))
@@ -132,7 +140,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	_, _ = fmt.Fprint(w, gitLabFixtureJSON(body))
+	_, _ = fmt.Fprint(w, codehosttest.JSON(body))
 }
 
 // paced is a uam with Threads on branches of their own in one project of a
@@ -163,8 +171,8 @@ func newPaced(t *testing.T) *paced {
 	api.count = p.m.count
 	api.now = p.clock
 	p.m.now = p.clock
-	p.m.glab.useClient(api)
-	p.m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) {
+	p.m.useGitLab(t, api)
+	p.m.useGlab(t, func(_ context.Context, _ string, _ []string, args ...string) (string, error) {
 		if strings.HasPrefix(strings.Join(args, " "), "mr merge") {
 			p.merged.Add(1)
 		}
@@ -190,6 +198,26 @@ func (g *pacedGitLab) take() []pacedQuestion {
 	out := g.asked
 	g.asked = nil
 	return out
+}
+
+func (g *pacedGitLab) later(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.now = g.now.Add(d)
+}
+
+func (g *pacedGitLab) answers(status int, header map[string]string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.answer = func(w http.ResponseWriter, _ string) bool {
+		for name, value := range header {
+			w.Header().Set(name, value)
+		}
+		if status != 0 {
+			w.WriteHeader(status)
+		}
+		return status != 0
+	}
 }
 
 // thread is a Thread on a branch with a commit of uam's own, pushed now.
@@ -241,7 +269,7 @@ func (p *paced) pipeline(id int64, sha, branch, status string) {
 			return
 		}
 	}
-	p.git.pipelines = append(p.git.pipelines, gitLabPipelineResponse{GitLabPipeline: GitLabPipeline{ID: id, SHA: sha, Ref: branch, Status: status, UpdatedAt: at, CreatedAt: at}, ProjectID: 42})
+	p.git.pipelines = append(p.git.pipelines, codehosttest.Pipeline{ID: id, SHA: sha, Ref: branch, Status: status, UpdatedAt: at, CreatedAt: at, ProjectID: 42})
 }
 
 func (p *paced) settings(names ...string) {
@@ -555,7 +583,7 @@ func TestGitLabReadsOfAProjectThatIsGone(t *testing.T) {
 	p.git.answers(http.StatusNotFound, nil)
 	routine := func() (failed int) {
 		for _, kind := range []string{store.ScheduleRequestOpened, store.SchedulePipelineFailed} {
-			if _, err := p.m.readRoutineEvents(byItself(t.Context()), p.repo, store.RoutineSchedule{Kind: kind}); err != nil {
+			if _, err := p.m.readRoutineEvents(codehost.ByItself(t.Context()), p.repo, store.RoutineSchedule{Kind: kind}); err != nil {
 				failed++
 			}
 		}
@@ -665,7 +693,7 @@ func TestGitLabReadsAfterARefusal(t *testing.T) {
 	}
 }
 
-func (p *paced) request(iid int64, sha, branch string, change func(*gitLabRequest)) {
+func (p *paced) request(iid int64, sha, branch string, change func(*pacedRequest)) {
 	p.git.mu.Lock()
 	defer p.git.mu.Unlock()
 	for i := range p.git.requests {
@@ -674,7 +702,7 @@ func (p *paced) request(iid int64, sha, branch string, change func(*gitLabReques
 			return
 		}
 	}
-	mr := gitLabRequest{IID: iid, SHA: sha, State: "opened", SourceBranch: branch, TargetBranch: "main", Source: 42, Target: 42, Status: "mergeable", UpdatedAt: p.git.now, WebURL: fmt.Sprintf("https://gitlab.example.com/group/repo/-/merge_requests/%d", iid)}
+	mr := pacedRequest{gitLabRequest: gitLabRequest{IID: iid, SHA: sha, State: "opened", SourceBranch: branch, TargetBranch: "main", Source: 42, Target: 42, Status: "mergeable", UpdatedAt: p.git.now, WebURL: fmt.Sprintf("https://gitlab.example.com/group/repo/-/merge_requests/%d", iid)}}
 	if change != nil {
 		change(&mr)
 	}
@@ -704,7 +732,7 @@ func TestGitLabReadsOfReviewComments(t *testing.T) {
 	p.git.mu.Lock()
 	p.git.unsolved[2] = true
 	p.git.mu.Unlock()
-	p.request(2, "", "", func(mr *gitLabRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+	p.request(2, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 	asked = p.run(13 * time.Minute)
 	if len(times(asked, "/merge_requests/2/discussions")) == 0 || len(times(asked, "/merge_requests/1")) != 0 {
 		t.Fatalf("after a comment: %q", asked)
@@ -714,7 +742,7 @@ func TestGitLabReadsOfReviewComments(t *testing.T) {
 	}
 	// One more can come in the same minute, so that the date stays: it is read once
 	// more five minutes later, and then no more.
-	p.request(1, "", "", func(mr *gitLabRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+	p.request(1, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 	asked = p.run(time.Hour)
 	if reads := times(asked, "/merge_requests/1/discussions"); len(reads) != 2 || reads[1]-reads[0] < gitLabAfterEnd {
 		t.Fatalf("reads after a change: %s of %q", reads, asked)
@@ -743,7 +771,7 @@ func TestGitLabReadsAnUnreadRequestAgain(t *testing.T) {
 			return false
 		}
 		p.git.mu.Unlock()
-		p.request(1, "", "", func(mr *gitLabRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+		p.request(1, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 		asked := p.run(20 * time.Minute)
 		if n := len(times(asked, "/discussions")); n == 0 || n > 15 || p.m.counted("review_rounds") != 0 {
 			t.Fatalf("%d: %d questions, %d rounds without the comments: %q", status, n, p.m.counted("review_rounds"), asked)
@@ -758,12 +786,12 @@ func TestGitLabReadsAnUnreadRequestAgain(t *testing.T) {
 	p.settings("merge_when_green")
 	for _, tc := range []struct {
 		name        string
-		first, then func(*gitLabRequest)
+		first, then func(*pacedRequest)
 	}{
-		{"it is checked", func(mr *gitLabRequest) { mr.Status = "checking" }, func(mr *gitLabRequest) { mr.Status = "mergeable" }},
-		{"its merged result is built", func(mr *gitLabRequest) {
-			mr.Pipeline = &gitLabPipelineResponse{GitLabPipeline: GitLabPipeline{ID: 9, SHA: strings.Repeat("e", 40), Ref: "refs/merge-requests/3/merge", Status: "running"}}
-		}, func(mr *gitLabRequest) { mr.Pipeline.Status = "success" }},
+		{"it is checked", func(mr *pacedRequest) { mr.Status = "checking" }, func(mr *pacedRequest) { mr.Status = "mergeable" }},
+		{"its merged result is built", func(mr *pacedRequest) {
+			mr.Pipeline = &codehosttest.Pipeline{ID: 9, SHA: strings.Repeat("e", 40), Ref: "refs/merge-requests/3/merge", Status: "running"}
+		}, func(mr *pacedRequest) { mr.Pipeline.Status = "success" }},
 	} {
 		p.git.mu.Lock()
 		p.git.requests, p.git.pipelines = nil, nil
@@ -801,7 +829,7 @@ func TestGitLabMergesOnceTheReviewThreadsAreResolved(t *testing.T) {
 	p.git.mu.Lock()
 	p.git.unsolved[3] = true
 	p.git.mu.Unlock()
-	p.request(3, sha, "work", func(mr *gitLabRequest) { mr.Notes = 1 })
+	p.request(3, sha, "work", func(mr *pacedRequest) { mr.Notes = 1 })
 	p.run(30 * time.Minute)
 	if n := len(times(p.run(time.Hour), "/discussions")); n < 3 || n > 4 || p.merged.Load() != 0 {
 		t.Fatalf("%d reads in an hour, %d merges", n, p.merged.Load())
@@ -829,7 +857,7 @@ func TestGitLabReadsTheRequestOfTheBranch(t *testing.T) {
 	p.git.mu.Lock()
 	p.git.unsolved[1] = true
 	p.git.mu.Unlock()
-	p.request(1, "", "", func(mr *gitLabRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+	p.request(1, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 	asked := p.run(time.Hour)
 	if n := p.m.counted("review_rounds"); n != 0 || len(times(asked, "/merge_requests/1")) != 0 {
 		t.Fatalf("%d rounds of another branch: %q", n, asked)
@@ -850,10 +878,10 @@ func TestGitLabReadsOfMergedBranches(t *testing.T) {
 	for i := range 4 {
 		name := fmt.Sprintf("work-%d", i)
 		_, sha := p.thread(name)
-		p.request(int64(i+1), sha, name, func(mr *gitLabRequest) { mr.UpdatedAt = p.git.now.Add(-48 * time.Hour) })
+		p.request(int64(i+1), sha, name, func(mr *pacedRequest) { mr.UpdatedAt = p.git.now.Add(-48 * time.Hour) })
 		asks = append(asks, hostAsk{repo: common, dir: p.repo, branch: name, tip: sha})
 	}
-	ctx := byItself(t.Context())
+	ctx := codehost.ByItself(t.Context())
 	if left := p.m.gitLabMerged(ctx, asks); len(left) != 0 {
 		t.Fatalf("nothing changed: %+v", left)
 	}
@@ -861,7 +889,7 @@ func TestGitLabReadsOfMergedBranches(t *testing.T) {
 		t.Fatalf("%d questions", n)
 	}
 	p.git.later(time.Hour)
-	p.request(3, "", "", func(mr *gitLabRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
+	p.request(3, "", "", func(mr *pacedRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
 	p.git.later(time.Minute)
 	if left := p.m.gitLabMerged(ctx, asks); len(left) != 1 || left[0].branch != "work-2" {
 		t.Fatalf("one was merged: %+v", left)
@@ -924,24 +952,76 @@ func TestGitLabReadsOfABusyProject(t *testing.T) {
 	p.settings("review_feedback")
 	_, sha := p.thread("work")
 	now := p.clock()
-	p.request(1, sha, "work", func(mr *gitLabRequest) { mr.UpdatedAt = now.Add(-10 * time.Hour) })
+	p.request(1, sha, "work", func(mr *pacedRequest) { mr.UpdatedAt = now.Add(-10 * time.Hour) })
 	for i := range gitLabPageSize + 50 {
-		p.request(int64(i+10), "", "other", func(mr *gitLabRequest) { mr.UpdatedAt = now.Add(-time.Duration(i+1) * time.Minute) })
+		p.request(int64(i+10), "", "other", func(mr *pacedRequest) { mr.UpdatedAt = now.Add(-time.Duration(i+1) * time.Minute) })
 	}
 	asked := p.run(30 * time.Minute)
 	own, lists := len(times(asked, "/merge_requests by source_branch")), len(times(asked, "/merge_requests by updated_at"))
 	if own != 1 || lists > 8 || len(times(asked, "/merge_requests/1")) != 2 {
 		t.Fatalf("%d own questions, %d lists: %q", own, lists, asked)
 	}
-	p.request(1, "", "", func(mr *gitLabRequest) { mr.UpdatedAt = p.git.now })
+	p.request(1, "", "", func(mr *pacedRequest) { mr.UpdatedAt = p.git.now })
 	asked = p.run(10 * time.Minute)
 	if n := len(times(asked, "/merge_requests/1")); n == 0 || len(times(asked, "/merge_requests by source_branch")) != 0 {
 		t.Fatalf("after a change: %q", asked)
 	}
-	p.request(1, "", "", func(mr *gitLabRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
+	p.request(1, "", "", func(mr *pacedRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
 	p.run(5 * time.Minute)
 	if asked = p.run(time.Hour); len(times(asked, "/merge_requests/1")) != 0 {
 		t.Fatalf("after the merge: %q", asked)
+	}
+}
+
+// A full page of requests is not all of them, also when GitLab gives them no date: the
+// request that uam follows stays.
+func TestGitLabRequestThatIsNotOnThePageStays(t *testing.T) {
+	t.Parallel()
+	for rows, want := range map[int]int64{gitLabPageSize: 1, gitLabPageSize - 1: 0} {
+		gate := gitLabClientFake(t, map[string]codehosttest.Answer{"projects/group%2Fsub%2Frepo/merge_requests?changed": {Body: "[" + strings.Repeat(`{"iid":7,"source_branch":"other"},`, rows-1) + `{"iid":8,"source_branch":"other"}]`}})
+		now := time.Now()
+		r := gitLabReviewed{branch: "work", iid: 1, asked: now, gitLabWatch: gitLabWatch{next: now.Add(time.Hour)}}
+		if req, err := r.read(t.Context(), gate.Repo, false, now); req != nil || err != nil || r.iid != want {
+			t.Errorf("%d rows: follows %d, %v, want %d", rows, r.iid, err, want)
+		}
+	}
+}
+
+// Where one page does not have all that changed, uam asks for each due commit alone, in
+// the project that the page was read for: with the last request of the hour, too, after
+// GitLab refused the one before.
+func TestGitLabReadsOfTheLastRequest(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("ci_fix_loop")
+	p.thread("one")
+	p.thread("two")
+	for i := range 120 {
+		p.pipeline(int64(i+100), strings.Repeat("a", 40), "other", "success")
+	}
+	gate, ok := p.m.gitLabRepo(t.Context(), p.repo)
+	if !ok {
+		t.Fatal("no GitLab")
+	}
+	const left = 3 // what changed, and each commit
+	for range 120 - left {
+		noErr(t, gate.Get(codehost.ByItself(t.Context()), "user", new(any), codehost.Ask{}))
+	}
+	p.git.take()
+	refused := false
+	p.git.mu.Lock()
+	p.git.answer = func(w http.ResponseWriter, what string) bool {
+		if what != "/pipelines by sha" || refused {
+			return false
+		}
+		refused = true
+		w.WriteHeader(http.StatusForbidden)
+		return true
+	}
+	p.git.mu.Unlock()
+	asked := p.run(2 * gitLabTick)
+	if want := []string{"10s/pipelines by updated_after", "10s/pipelines by sha", "10s/pipelines by sha"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q, want %q", asked, want)
 	}
 }
 
@@ -989,12 +1069,8 @@ func TestGitLabReadsForAPageThatStays(t *testing.T) {
 		t.Fatalf("a second page: %q", asked)
 	}
 	gate, _ := p.m.gitLabOrigin(t.Context(), id)
-	gate.client().mu.Lock()
-	use := gate.client().useLocked(gate.client().gitLabBase(gate))
-	for range gitLabHourly {
-		use.own = append(use.own, p.clock())
-	}
-	gate.client().mu.Unlock()
+	spendBudget(t, gate)
+	p.git.take()
 	defer p.open(id)()
 	if asked := p.run(10 * time.Minute); len(asked) != 0 {
 		t.Fatalf("past the limit: %q", asked)
@@ -1037,7 +1113,7 @@ func TestGitLabReadsAfterASharedError(t *testing.T) {
 	p.git.pipelines = p.git.pipelines[1:]
 	for i := range gitLabPageSize {
 		at := p.git.now.UTC().Format(time.RFC3339)
-		p.git.pipelines = append(p.git.pipelines, gitLabPipelineResponse{GitLabPipeline: GitLabPipeline{ID: int64(100 + i), SHA: strings.Repeat("b", 40), Ref: "other", Status: "running", UpdatedAt: at}, ProjectID: 42})
+		p.git.pipelines = append(p.git.pipelines, codehosttest.Pipeline{ID: int64(100 + i), SHA: strings.Repeat("b", 40), Ref: "other", Status: "running", UpdatedAt: at, ProjectID: 42})
 	}
 	p.git.answer = func(w http.ResponseWriter, what string) bool {
 		if what == "/pipelines by sha" {
@@ -1083,7 +1159,7 @@ func TestGitLabKeepsTheNewestAnswer(t *testing.T) {
 	p.pipeline(1, sha, "work", "success")
 	_, err = p.m.gitLabState(t.Context(), id, true)
 	noErr(t, err)
-	p.m.gitLabMoved(byItself(t.Context()), gitLabDue{id: id, key: key, rec: rec, gate: gate, state: old, follow: gitLabFollow{seen: asked}}, gitLabMoves{all: true}, asked, nil)
+	p.m.gitLabMoved(codehost.ByItself(t.Context()), gitLabDue{id: id, key: key, rec: rec, gate: gate, state: old, follow: gitLabFollow{seen: asked}}, codehost.Moves{All: true}, asked, nil)
 	if state, err := p.m.gitLabState(t.Context(), id, false); err != nil || state.Pipeline.Status != "success" || len(state.Jobs) != 1 {
 		t.Fatalf("the page shows %+v, %v", state, err)
 	}
@@ -1141,43 +1217,6 @@ func TestGitLabFindsAPipelineOlderThanThePush(t *testing.T) {
 	}
 }
 
-// The questions of several routines at the same moment are one.
-func TestGitLabAsksTheSameOnce(t *testing.T) {
-	t.Parallel()
-	p := newPaced(t)
-	gate, ok := p.m.glab.origin(t.Context(), p.repo)
-	if !ok {
-		t.Fatal("no origin")
-	}
-	hold := make(chan struct{})
-	p.git.mu.Lock()
-	p.git.answer = func(w http.ResponseWriter, _ string) bool { <-hold; return false }
-	p.git.mu.Unlock()
-	errs := make(chan error)
-	for range 8 {
-		go func() {
-			var rows []gitLabRequest
-			errs <- gitLabGetShared(byItself(t.Context()), gate, "projects/42/merge_requests?state=opened", time.Minute, &rows)
-		}()
-	}
-	close(hold)
-	for range 8 {
-		noErr(t, <-errs)
-	}
-	if n := len(p.git.take()); n != 1 {
-		t.Fatalf("%d questions", n)
-	}
-	gone, cancel := context.WithCancel(t.Context())
-	cancel()
-	gate.client().mu.Lock()
-	gate.client().reading[gate.client().knownKey(gate, "user")] = make(chan struct{})
-	gate.client().mu.Unlock()
-	var me struct{}
-	if err := gitLabGetShared(gone, gate, "user", time.Minute, &me); !errors.Is(err, context.Canceled) {
-		t.Fatalf("one that went away waits for the other: %v", err)
-	}
-}
-
 // A click on Refresh does not wait for what uam asks by itself.
 func TestGitLabRefreshWaitsForNobody(t *testing.T) {
 	t.Parallel()
@@ -1186,16 +1225,24 @@ func TestGitLabRefreshWaitsForNobody(t *testing.T) {
 	other, _ := p.thread("other")
 	p.pipeline(1, sha, "work", "running")
 	p.run(time.Minute)
-	gate, _ := p.m.gitLabOrigin(t.Context(), id)
-	gate.client().mu.Lock()
-	turn := gate.client().useLocked(gate.client().gitLabBase(gate)).turn
-	gate.client().mu.Unlock()
-	turn <- struct{}{} // a request of uam's own is on its way
+	api := p.m.testClient(t)
+	next, asks, hold := api.transport, make(chan struct{}, 1), make(chan struct{})
+	api.transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
+		if codehost.IsByItself(r.Context()) {
+			select {
+			case asks <- struct{}{}:
+			default:
+			}
+			<-hold
+		}
+		return next.RoundTrip(r)
+	})
 	background := make(chan struct{})
 	go func() {
 		defer close(background)
-		_, _ = p.m.gitLabState(byItself(t.Context()), other, true)
+		_, _ = p.m.gitLabState(codehost.ByItself(t.Context()), other, true)
 	}()
+	<-asks // a request of uam's own is on its way
 	clicked := make(chan error)
 	go func() {
 		_, err := p.m.gitLabState(t.Context(), id, true)
@@ -1207,17 +1254,21 @@ func TestGitLabRefreshWaitsForNobody(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Error("the click waits")
 	}
-	<-turn
+	close(hold)
 	<-background
 }
 
-// The places to look for a project are not tried while uam waits: nothing was
-// asked, so nothing says that the project is not there.
-func TestGitLabProjectIsNotLookedForWhileUAMWaits(t *testing.T) {
-	t.Parallel()
-	if notThere(&gitLabWaits{time.Now()}) || !notThere(errGitLabNoCredentials) {
-		t.Fatal("a question that was not asked counts as an answer")
+// spendBudget has uam ask gate's GitLab by itself until it may not any more.
+func spendBudget(t *testing.T, gate codehost.Repo) {
+	t.Helper()
+	for range 200 {
+		var waits *codehost.WaitError
+		var user struct{}
+		if errors.As(gate.Get(codehost.ByItself(t.Context()), "user", &user, codehost.Ask{}), &waits) {
+			return
+		}
 	}
+	t.Fatal("uam has no limit")
 }
 
 // hour lets an hour pass, and counts what GitLab heard.
@@ -1244,7 +1295,7 @@ func TestGitLabReadsOfAProjectThatIsNotThere(t *testing.T) {
 			p.git.mu.Lock()
 			p.git.foreign = tc.other
 			p.git.mu.Unlock()
-			p.m.glab.forget()
+			p.m.host.Forget()
 			id, _ := p.thread("work")
 			defer p.open(id)()
 			for range 20 {
@@ -1368,7 +1419,7 @@ func TestGitLabRequestsOfAnHour(t *testing.T) {
 				id, sha := p.thread(name)
 				if i >= 5 {
 					p.pipeline(int64(i), sha, name, map[bool]string{true: "running", false: "success"}[i >= 10 && i < 15])
-					p.request(int64(i), sha, name, func(mr *gitLabRequest) { mr.Status = "not_approved" })
+					p.request(int64(i), sha, name, func(mr *pacedRequest) { mr.Status = "not_approved" })
 				}
 				if i >= 15 {
 					p.m.mu.Lock()
@@ -1388,5 +1439,22 @@ func TestGitLabRequestsOfAnHour(t *testing.T) {
 				t.Fatalf("%d requests, want at most %d: %q", len(asked), tc.most, asked)
 			}
 		})
+	}
+}
+
+// Session stats count what GitLab was asked, and what had to wait.
+func TestGitLabBudgetCounts(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("ci_fix_loop")
+	_, sha := p.thread("work")
+	p.pipeline(1, sha, "work", "running")
+	asked, waited := p.m.counted("gitlab_requests"), p.m.counted("gitlab_requests_waited")
+	if n := len(p.run(10 * time.Minute)); n == 0 || p.m.counted("gitlab_requests")-asked != n || p.m.counted("gitlab_requests_waited") != waited {
+		t.Fatalf("%d questions, counted %d and %d", n, p.m.counted("gitlab_requests")-asked, p.m.counted("gitlab_requests_waited")-waited)
+	}
+	p.git.answers(http.StatusTooManyRequests, map[string]string{"Retry-After": "1200"})
+	if n := len(p.run(18 * time.Minute)); n != 1 || p.m.counted("gitlab_requests_waited") > waited+1 {
+		t.Fatalf("%d questions while GitLab holds uam, %d waited", n, p.m.counted("gitlab_requests_waited")-waited)
 	}
 }

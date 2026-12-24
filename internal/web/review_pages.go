@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 )
 
 // Defer the round, including any merge, if the bounded read cannot finish.
@@ -76,7 +79,7 @@ func (m *Manager) gitHubReviewPages(ctx context.Context, dir, repo, number strin
 		if readReviews && reviews != "" {
 			args = append(args, "-f", "reviews="+reviews)
 		}
-		out, err := m.runGH(ctx, dir, args...)
+		out, err := m.host.GH(ctx, dir, args...)
 		if err != nil {
 			return githubReviews{}, err
 		}
@@ -126,7 +129,7 @@ func (m *Manager) gitHubReviewPages(ctx context.Context, dir, repo, number strin
 
 type gitLabDiscussion struct{ Notes []gitLabNote }
 
-func gitLabDiscussions(ctx context.Context, gate glabGate, endpoint string) ([]gitLabDiscussion, error) {
+func gitLabDiscussions(ctx context.Context, gate codehost.Repo, endpoint string) ([]gitLabDiscussion, error) {
 	var all []gitLabDiscussion
 	for page := 1; page <= maxReviewPages; page++ {
 		path := endpoint
@@ -134,7 +137,8 @@ func gitLabDiscussions(ctx context.Context, gate glabGate, endpoint string) ([]g
 			path += "&page=" + strconv.Itoa(page)
 		}
 		var batch []gitLabDiscussion
-		h, err := gitLabGetJSON(ctx, gate, path, &batch)
+		var h http.Header
+		err := gate.Get(ctx, path, &batch, codehost.Ask{Header: &h})
 		if err != nil {
 			return nil, err
 		}

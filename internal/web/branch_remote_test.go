@@ -417,7 +417,7 @@ func TestRemoteDeletionStopsWhenTurnedOff(t *testing.T) {
 	}
 	h.m.madeMu.Unlock()
 	asked, second := 0, false
-	h.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+	h.m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
 		second = second || slices.Contains(args, "uam/second")
 		if asked++; asked == 1 {
 			if _, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"keep_remote_branches": true}}); err != nil {

@@ -442,9 +442,9 @@ func (r recordedRun) tested() (verdict, string) {
 	}
 	outcome, note := r.outcomeOf(checkTest)
 	switch {
-	case outcome == outcomeFail && r.counts != nil && r.counts.failed > 0 && !r.counts.uncounted:
+	case outcome == outcomeFail && r.counts != nil && r.counts.Failed > 0 && !r.counts.Uncounted:
 		// The record's own counts, never the reply's words.
-		note = fmt.Sprintf("%d failed of %d", r.counts.failed, r.counts.failed+r.counts.passed)
+		note = fmt.Sprintf("%d failed of %d", r.counts.Failed, r.counts.Failed+r.counts.Passed)
 		if r.exit != nil {
 			note += " · " + r.ended()
 		}
@@ -453,7 +453,7 @@ func (r recordedRun) tested() (verdict, string) {
 		return contradicted, "last test run " + r.ended()
 	case outcome == outcomeFail:
 		return contradicted, "last test run reported failures"
-	case outcome == outcomePass || r.counts != nil && r.counts.passed > 0:
+	case outcome == outcomePass || r.counts != nil && r.counts.Passed > 0:
 		return borneOut, ""
 	case r.exit == nil:
 		return notShown, "no recorded test result"

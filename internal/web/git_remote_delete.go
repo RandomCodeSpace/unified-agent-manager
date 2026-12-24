@@ -16,6 +16,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/shell"
 )
 
@@ -167,8 +168,8 @@ func readRemoteRefs(ctx context.Context, repo *gitRepo, remote string, branches 
 // sameRepository reports whether two addresses name one repository, whatever
 // the way to it: a remote can read over https and push over ssh.
 func sameRepository(a, b string) bool {
-	hostA, pathA, okA := parseRemote(a)
-	hostB, pathB, okB := parseRemote(b)
+	hostA, pathA, okA := codehost.ParseRemote(a)
+	hostB, pathB, okB := codehost.ParseRemote(b)
 	return a == b || okA && okB && hostA == hostB && strings.EqualFold(pathA, pathB)
 }
 
@@ -244,14 +245,14 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 	if err == nil {
 		onTop, err = m.requestsOf(ctx, dir, requestOpen, branch, true)
 	}
-	if host, path, _ := parseRemote(r.url); err == nil && host == "github.com" {
+	if host, path, _ := codehost.ParseRemote(r.url); err == nil && host == "github.com" {
 		var fork string
-		if fork, err = m.runGH(ctx, dir, "repo", "view", path, "--json", "isFork", "--jq", ".isFork"); err == nil && strings.TrimSpace(fork) != "false" {
+		if fork, err = m.host.GH(ctx, dir, "repo", "view", path, "--json", "isFork", "--jq", ".isFork"); err == nil && strings.TrimSpace(fork) != "false" {
 			return unknown + "origin is a fork, and UAM does not see its requests in the other repository", remoteRefused
 		}
 	}
 	switch {
-	case errors.Is(err, errNoAccess), errors.Is(err, errNoHost):
+	case errors.Is(err, errNoAccess), errors.Is(err, codehost.ErrNoHost):
 		return unknown + err.Error(), remoteRefused
 	case err != nil:
 		return unknown + "the Git host did not answer", remoteFails

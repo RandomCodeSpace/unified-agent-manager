@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
@@ -192,7 +193,7 @@ func TestMemoryPinBoundsTheOwnersWords(t *testing.T) {
 	}
 	for name, facts := range map[string]string{"short facts": "- none", "long facts": strings.Repeat("f", 2*maxMemoryPinBytes)} {
 		pin, pinned := memoryPin("id-1", nil, words, facts)
-		if len(pin) > maxMemoryPinBytes+len(truncatedMarker) || !strings.Contains(pin, "rule 000") || strings.Contains(pin, "rule 099") || pinned != strings.Count(pin, "- owner: ") {
+		if len(pin) > maxMemoryPinBytes+len(feature.Truncated) || !strings.Contains(pin, "rule 000") || strings.Contains(pin, "rule 099") || pinned != strings.Count(pin, "- owner: ") {
 			t.Errorf("%s: %d bytes with %d messages", name, len(pin), pinned)
 		}
 		if !strings.Contains(pin, recordsHead) || pinned < 5 {
