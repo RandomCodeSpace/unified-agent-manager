@@ -224,7 +224,6 @@ func media(c rpc.ModelCapabilities) *agentapi.Media {
 	}
 	md := &agentapi.Media{Images: vision != nil && *vision}
 	if limits != nil {
-		md.MaxImages = int(limits.MaxPromptImages)
 		md.Types = slices.Clone(limits.SupportedMediaTypes)
 		md.PDF = slices.Contains(limits.SupportedMediaTypes, "application/pdf")
 	}

@@ -946,7 +946,6 @@ export function seed(): MockState {
             media: {
               images: true,
               pdf: true,
-              max_images: 20,
               types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'],
             },
           },
@@ -955,7 +954,7 @@ export function seed(): MockState {
             name: 'GPT-5.6 Luna',
             efforts: ['low', 'medium', 'high', 'xhigh'],
             context_sizes: SIZES,
-            media: { images: true, pdf: true, max_images: 10 },
+            media: { images: true, pdf: true },
           },
           {
             id: 'gpt-5-mini',
@@ -965,7 +964,6 @@ export function seed(): MockState {
             media: {
               images: true,
               pdf: false,
-              max_images: 4,
               types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
             },
           },

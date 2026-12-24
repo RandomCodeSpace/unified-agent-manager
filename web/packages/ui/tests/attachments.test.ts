@@ -5,7 +5,7 @@ import { LIMITS, checkUpload, fileKind, formatSize, kindOf, mediaNote, mediaRefu
 const png = (size = 1000) => ({ name: 'shot.png', type: 'image/png', size });
 const pdf = (size = 1000) => ({ name: 'spec.pdf', type: 'application/pdf', size });
 const txt = (size = 1000) => ({ name: 'notes.md', type: 'text/markdown', size });
-const vision = { images: true, pdf: true, max_images: 2 };
+const vision = { images: true, pdf: true };
 const textOnly = { images: false, pdf: false };
 
 test('kinds come from the name, then the browser type; anything else is a file for the agent', () => {
@@ -47,23 +47,18 @@ test('the service limits are refused before an upload starts', () => {
   );
 });
 
-test('the model gate refuses images and PDFs per model and counts images', () => {
+test('the model gate refuses images and PDFs per model, but takes several images', () => {
   assert.equal(checkUpload(png(), textOnly, [], 'Kimi K3'), 'Kimi K3 does not accept images');
   assert.equal(checkUpload(pdf(), textOnly, [], 'Kimi K3'), 'Kimi K3 does not accept PDF files');
   assert.equal(checkUpload(txt(), textOnly, [], 'Kimi K3'), null);
-  assert.equal(checkUpload(png(), vision, ['image'], 'Haiku'), null);
-  assert.equal(checkUpload(png(), vision, ['image', 'image'], 'Haiku'), 'Haiku accepts at most 2 images per prompt');
-  assert.equal(
-    checkUpload(png(), { images: true, pdf: false, max_images: 1 }, ['image'], 'Mini'),
-    'Mini accepts at most 1 image per prompt',
-  );
+  assert.equal(checkUpload(png(), vision, ['image', 'image', 'image', 'image'], 'Haiku'), null);
   assert.equal(checkUpload(pdf(), { images: true, pdf: false }, [], 'Mini'), 'Mini does not accept PDF files');
   // Finished chips are checked by their stored kind alone when the model changes: no size, so a stored copy of unknown size passes.
-  assert.equal(mediaRefusal('image', textOnly, 0, 'Kimi K3'), 'Kimi K3 does not accept images');
-  assert.equal(mediaRefusal('pdf', textOnly, 0, 'Kimi K3'), 'Kimi K3 does not accept PDF files');
-  assert.equal(mediaRefusal('image', vision, 2, 'Haiku'), 'Haiku accepts at most 2 images per prompt');
-  assert.equal(mediaRefusal('file', textOnly, 0, 'Kimi K3'), null);
-  assert.equal(mediaRefusal('image', undefined, 9, 'Auto'), null);
+  assert.equal(mediaRefusal('image', textOnly, 'Kimi K3'), 'Kimi K3 does not accept images');
+  assert.equal(mediaRefusal('pdf', textOnly, 'Kimi K3'), 'Kimi K3 does not accept PDF files');
+  assert.equal(mediaRefusal('image', vision, 'Haiku'), null);
+  assert.equal(mediaRefusal('file', textOnly, 'Kimi K3'), null);
+  assert.equal(mediaRefusal('image', undefined, 'Auto'), null);
 });
 
 test('the attach control explains a narrowed gate', () => {

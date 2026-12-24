@@ -70,8 +70,6 @@ export interface Capabilities {
 export interface Media {
   images: boolean;
   pdf: boolean;
-  /** Most images one prompt may carry; absent or 0 means no reported limit. */
-  max_images?: number;
   types?: string[];
 }
 

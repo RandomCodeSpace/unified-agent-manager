@@ -686,9 +686,6 @@ type TierPrices struct {
 type Media struct {
 	Images bool `json:"images"`
 	PDF    bool `json:"pdf"`
-	// MaxImages is the most images one prompt may carry; 0 means no limit
-	// was reported.
-	MaxImages int `json:"max_images,omitempty"`
 	// Types lists the accepted image and document MIME types; empty means
 	// any type Images and PDF allow.
 	Types []string `json:"types,omitempty"`

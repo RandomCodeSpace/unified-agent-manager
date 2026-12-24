@@ -84,22 +84,13 @@ describe('log out', () => {
 });
 
 describe('composer attachments', () => {
-  test('a text file named .png is the type the service stored: Text, no thumbnail, and no image slot', async () => {
-    const state = data.seed();
-    // One image per prompt, as on GPT-6 Luna.
-    state.meta.providers[0].models = state.meta.providers[0].models.map((m) =>
-      m.id === 'auto' ? { ...m, media: { images: true, pdf: true, max_images: 1 } } : m,
-    );
-    vi.spyOn(data, 'seed').mockReturnValue(state);
+  test('a text file named .png is the type the service stored: Text, no thumbnail', async () => {
     const { user } = await openTask('t3');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['not really a png\n'], 'fake.png', { type: 'image/png' }));
     const chip = () => screen.getByRole('button', { name: 'Remove fake.png' }).parentElement!;
     await waitFor(() => expect(within(chip()).getByText('17 B · Text')).toBeTruthy(), { timeout: 3000 });
     expect(chip().querySelector('img')).toBeNull();
-    await user.upload(input, new File([new Uint8Array(PNG)], 'pic.png', { type: 'image/png' }));
-    expect(await screen.findByRole('button', { name: 'Remove pic.png' })).toBeTruthy();
-    expect(screen.queryByText(/accepts at most 1 image/)).toBeNull();
   });
 
   test('a thumbnail read after the upload came back as text stays off the chip', async () => {
