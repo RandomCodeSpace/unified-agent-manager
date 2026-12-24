@@ -19,6 +19,7 @@ covers:
   - internal/web/autopilot_start.go
   - internal/web/routine_core.go
   - internal/web/ci_loop.go
+  - internal/web/codehost/actions.go
   - internal/web/review_loop.go
   - internal/web/repo_events.go
   - web/e2e/act-subagents.spec.ts

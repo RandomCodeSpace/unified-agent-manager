@@ -240,6 +240,7 @@ released. "Lines" is code plus tests.
 | 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
 | 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go`, `repo_events.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
 | 15 | GitLab and `gh` clients (done, see "Step 6") | `codehost/`, `gitlab_hosts.go` | 2,602 + 2,693 | client, credential, budget and address tests | - |
+| 18 | Pipelines, runs of GitHub Actions, the sign-in in Settings (done, see "Step 6") | `codehost/pipelines.go`, `failure.go`, `actions.go`, `status.go` | 233 + 269 | pipeline, run and status tests, the loop and the watch with the real core | 15 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -292,6 +293,7 @@ result, such as the requests of a branch, and the names that only addresses need
 |---|---|---|
 | The files before the change | 142 | 53 |
 | The library | 111 | 0 |
+| With the runs of GitHub Actions and the status of a sign-in (step 18) | 125: 2 more functions and types, 12 more fields | 0 |
 
 | What the library needs | How it gets it |
 |---|---|
@@ -303,7 +305,10 @@ result, such as the requests of a branch, and the names that only addresses need
 |---|---|
 | When to ask, for which Thread, and what is saved: the monitor, the watch, the loops, Ship, the routines | They read and change Threads |
 | The class of a failed job that no pattern knows (`gitlab_failure.go`) | It asks a model and saves the answer |
-| The hosts in Settings (`gitlab_hosts.go`) and the status of the sign-in (`glab_status.go`) | They read the settings and the Projects |
+| The hosts in Settings (`gitlab_hosts.go`), and which GitLab the page looks at (`glab_status.go`) | They read the settings and the Projects. `Repo.Status` makes all requests of that look and gives the answer of the page |
+| When a failed pipeline or run goes back to the agent (`ci_loop.go`) | It reads the Thread and saves the round with the queue. `Repo.Runs` says what the runs of a commit did. The core then asks `Repo.RunFailure` for the logs, only when it can send the round |
+| When GitLab is asked again (`gitLabWatch` in `gitlab_watch.go`) | It knows times only and could move. But the watch, the review loop and Ship read and set 5 of its fields: a move of 99 lines needs 16 exported names |
+| The marks and the receipts of UAM's own commits (`gitlab_provenance.go`) | They are text, shell commands and git, and ask no host. The core uses each of the parts by itself, so a move makes neither side smaller |
 | The readers of requests, reviews, issues and events | They move next |
 
 Only for these readers the face has `Repo.Get` with `Ask` and `Endpoint`, `SafeURL`, `Since`, `Shown`, `Forget`, `Other`, `Below`,
