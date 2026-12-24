@@ -140,7 +140,7 @@ func (s *webSession) senderLocked(in turnInput, reqID string) string {
 		return "routine"
 	case in.launch && s.origin.spawnedBy != "":
 		return "creator"
-	case s.shipping() && reqID == s.ship.current.Prompt, reqID != "" && reqID == s.ship.dropped:
+	case s.shipping() && reqID == s.ship.current.Prompt, s.shipStopped(reqID):
 		return "ship"
 	}
 	if own, ok := strings.CutPrefix(reqID, "uam-"); ok {

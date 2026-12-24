@@ -236,7 +236,7 @@ func (m *Manager) shipByMessage(s *webSession, ship *store.WebShip, github bool)
 func (s *webSession) startShipLocked(ship *store.WebShip) {
 	s.ship.endReview()
 	s.ship.current, s.loops.ci = ship, nil
-	s.ship.errs, s.ship.holdUntil, s.ship.dropped = 0, time.Time{}, ""
+	s.ship.errs, s.ship.holdUntil = 0, time.Time{}
 	s.ship.readNext, s.ship.readForOwner, s.ship.watch = true, true, gitLabWatch{}
 	if s.loops.review != nil {
 		s.loops.review.MergeTried = ""

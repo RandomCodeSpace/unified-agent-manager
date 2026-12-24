@@ -200,9 +200,9 @@ func (m *Manager) resend(r interruptedTurn) {
 	if err == nil && sub.Status != SubmissionRejected || s.sends.message != nil || s.removed {
 		return // s.sends.message: another stop cut it, and the next start decides
 	}
-	if errors.Is(err, errShipStopped) {
+	if s.shipStopped(p.RequestID) {
 		// It is gone with its Ship, and what waited behind it goes.
-		m.logDroppedLocked(s, p.RequestID, "the owner stopped its Ship")
+		m.backInQueueLocked(s, p)
 		m.changedLocked(s, before)
 		m.kickDrainLocked(s)
 		return
@@ -274,14 +274,19 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 
 // backInQueueLocked puts p, which the agent does not have as far as uam
 // knows, at the front of s's queue. It waits there for resumeTurn or the
-// owner, and its request may be sent again. The caller holds mu and
-// publishes the change.
+// owner, and its request may be sent again. A stopped Ship's does not come
+// back, as if the owner had removed it there. The caller holds mu and publishes
+// the change.
 func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	s.sends.forgetLocked(p.RequestID)
 	if s.sends.message != nil && s.sends.message.RequestID == p.RequestID {
 		s.sends.message = nil // else the next start puts it back again
 	}
 	p.back = true
+	if s.shipStopped(p.RequestID) {
+		m.logDroppedLocked(s, p.RequestID, "the owner stopped its Ship")
+		return
+	}
 	// The continuation of what the restart stopped goes before it.
 	at := 0
 	if len(s.queue.prompts) > 0 && s.queue.prompts[0].resume != nil {

@@ -124,7 +124,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	defer m.changedLocked(s, before)
 	// A stop or the provider's end can have put it back before the steer ended.
 	back := slices.ContainsFunc(s.queue.prompts, func(k QueuedPrompt) bool { return k.RequestID == reqID })
-	if err != nil && !back && !s.removed {
+	if err != nil && !back && !s.removed && !s.shipStopped(reqID) {
 		s.queue.prompts = slices.Insert(s.queue.prompts, min(i, len(s.queue.prompts)), q)
 		s.queue.changed = true
 	}

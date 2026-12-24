@@ -146,7 +146,7 @@ func (m *Manager) admitLocked(p *incoming, back bool) error {
 	if s.budget.limit.Reached {
 		return errBudgetReached
 	}
-	if p.reqID == s.ship.dropped {
+	if s.shipStopped(p.reqID) {
 		return errShipStopped
 	}
 	// Behind a message that is back in the queue, or may have arrived, a new

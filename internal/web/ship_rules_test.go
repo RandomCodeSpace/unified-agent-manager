@@ -1076,14 +1076,16 @@ func TestStopShipStopsTheMessage(t *testing.T) {
 // so, and the owner's next message goes.
 func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
 	logs := catchLog(t)
-	// stop stops the Ship once its message is saved, right before the agent gets
-	// it. The caller holds persistMu, which keeps the message there.
-	stop := func(t *testing.T, h *shipHost) {
+	// stopThen stops the Ship once its message is saved, right before the agent
+	// gets it, and does meanwhile before the message goes on. The caller holds
+	// persistMu, which keeps the message there.
+	stopThen := func(t *testing.T, h *shipHost, meanwhile func()) {
 		t.Helper()
 		waitUntil(t, "the message of the Ship on its way", func() bool {
 			h.m.mu.Lock()
 			defer h.m.mu.Unlock()
-			return h.m.sessions[h.id].base == StateWorking
+			s := h.m.sessions[h.id]
+			return s.base == StateWorking && (s.queue.sending != nil || s.ship.asks != nil)
 		})
 		stopped := make(chan error, 1)
 		go func() {
@@ -1091,9 +1093,11 @@ func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
 			stopped <- err
 		}()
 		waitUntil(t, "the stop", func() bool { return h.view() == (ShipView{}) })
+		meanwhile()
 		h.m.persistMu.Unlock()
 		noErr(t, <-stopped)
 	}
+	stop := func(t *testing.T, h *shipHost) { t.Helper(); stopThen(t, h, func() {}) }
 	// queued has the message of a Ship and the owner's next wait for a turn.
 	queued := func(t *testing.T, h *shipHost) (reqID string) {
 		t.Helper()
@@ -1104,11 +1108,77 @@ func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
 		setSession(h.m, h.id, func(s *webSession) { reqID = s.ship.current.Prompt })
 		return reqID
 	}
+	// restarted has the message of a Ship cut by the end of UAM, and starts UAM
+	// again with prepare. h.conv is the conversation the owner's next message is in.
+	restarted := func(t *testing.T, h *shipHost, prepare func(prov *agenttest.Provider), stop func()) (reqID string) {
+		t.Helper()
+		reqID = queued(t, h)
+		h.conv.SetSendHook(func(ctx context.Context, _ string) error {
+			<-ctx.Done()
+			return agentapi.ErrSubmissionUncertain
+		})
+		h.conv.EmitTurn(agentapi.TurnCompleted, "")
+		waitSends(t, h.conv, 2)
+		st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
+		noErr(t, h.m.Shutdown(context.Background()))
+		prov := agenttest.NewProvider("fake", allCaps)
+		prov.AddConversation(conversation, nil)
+		prepare(prov)
+		h.start(st, prov)
+		stop()
+		waitUntil(t, "the conversation", func() bool { return prov.Last() != nil })
+		h.conv = prov.Last()
+		return reqID
+	}
+	// duringOpen stops the Ship as its conversation opens again, which then ends
+	// with fail.
+	duringOpen := func(fail error) func(t *testing.T, h *shipHost) string {
+		return func(t *testing.T, h *shipHost) string {
+			opening, open := make(chan struct{}, 8), make(chan struct{})
+			var once sync.Once
+			return restarted(t, h, func(prov *agenttest.Provider) {
+				prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) (err error) {
+					opening <- struct{}{}
+					<-open
+					once.Do(func() { err = fail })
+					return err
+				})
+			}, func() {
+				<-opening
+				_, err := h.m.StopShip(h.id)
+				close(open)
+				noErr(t, err)
+			})
+		}
+	}
 	for name, tc := range map[string]struct {
 		send func(t *testing.T, h *shipHost) (reqID string)
 		line string
 		sent []string
 	}{
+		"another Ship starts": {func(t *testing.T, h *shipHost) string {
+			reqID := queued(t, h)
+			h.m.persistMu.Lock()
+			h.conv.EmitTurn(agentapi.TurnCompleted, "")
+			stopThen(t, h, func() {
+				setSession(h.m, h.id, func(s *webSession) { s.startShipLocked(&store.WebShip{State: shipFixing}) })
+			})
+			waitUntil(t, "the owner's next message", func() bool { return slices.Contains(sentTexts(h.conv), "next") })
+			setSession(h.m, h.id, func(s *webSession) { s.ship.current = nil })
+			return reqID
+		}, "message dropped", []string{"hello", "next"}},
+		"sent now, into the running turn": {func(t *testing.T, h *shipHost) string {
+			reqID := queued(t, h)
+			h.m.persistMu.Lock()
+			pressed := make(chan error, 1)
+			go func() { pressed <- h.m.SteerQueued(h.id, reqID) }()
+			stop(t, h)
+			if err := <-pressed; !errors.Is(err, errShipStopped) {
+				t.Errorf("Send now = %v", err)
+			}
+			h.conv.EmitTurn(agentapi.TurnCompleted, "")
+			return reqID
+		}, "message not sent now", []string{"hello", "next"}},
 		"from the queue": {func(t *testing.T, h *shipHost) string {
 			reqID := queued(t, h)
 			h.m.persistMu.Lock()
@@ -1147,32 +1217,32 @@ func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
 			mustSubmit(t, h.m, h.id, "next", mustUUID(t), ModeSend, SubmissionAccepted)
 			return reqID
 		}, "message refused", []string{"next"}},
-		"again after a restart": {func(t *testing.T, h *shipHost) string {
-			reqID := queued(t, h)
-			h.conv.SetSendHook(func(ctx context.Context, _ string) error {
-				<-ctx.Done()
-				return agentapi.ErrSubmissionUncertain
+		"again after a restart":             {duringOpen(nil), "message dropped", []string{"next"}},
+		"after a restart, it does not open": {duringOpen(errors.New("no answer")), "message dropped", []string{"next"}},
+		"after a restart, as its record is read": {func(t *testing.T, h *shipHost) string {
+			reading, read := make(chan struct{}, 8), make(chan struct{})
+			return restarted(t, h, func(prov *agenttest.Provider) {
+				prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+					reading <- struct{}{}
+					<-read
+					return agentapi.History{}, nil
+				})
+			}, func() {
+				<-reading
+				_, err := h.m.StopShip(h.id)
+				close(read)
+				noErr(t, err)
+				waitUntil(t, "the end of the check", func() bool {
+					h.m.mu.Lock()
+					defer h.m.mu.Unlock()
+					return h.m.sessions[h.id].sends.unconfirmed == nil
+				})
+				// Its mode does not go on by itself after a restart: the owner does.
+				if texts, paused, _ := queueState(h.m, h.id); texts != "next" || !paused {
+					t.Errorf("queue after the check = %q, paused %t", texts, paused)
+				}
+				noErr(t, h.m.ResumeQueue(h.id))
 			})
-			h.conv.EmitTurn(agentapi.TurnCompleted, "")
-			waitSends(t, h.conv, 2)
-			st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
-			noErr(t, h.m.Shutdown(context.Background()))
-			prov := agenttest.NewProvider("fake", allCaps)
-			prov.AddConversation(conversation, nil)
-			opening, open := make(chan struct{}, 8), make(chan struct{})
-			prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) error {
-				opening <- struct{}{}
-				<-open
-				return nil
-			})
-			h.start(st, prov)
-			<-opening
-			_, err := h.m.StopShip(h.id)
-			close(open)
-			noErr(t, err)
-			waitUntil(t, "the conversation", func() bool { return prov.Last() != nil })
-			h.conv = prov.Last()
-			return reqID
 		}, "message dropped", []string{"next"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1180,8 +1250,8 @@ func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
 			reqID := tc.send(t, h)
 			waitUntil(t, "the owner's next message", func() bool { return slices.Contains(sentTexts(h.conv), "next") })
 			drainNow(h.m, h.id)
-			if got := sentTexts(h.conv); !slices.Equal(got, tc.sent) {
-				t.Errorf("sent %q, want %q", got, tc.sent)
+			if got := sentTexts(h.conv); !slices.Equal(got, tc.sent) || len(h.conv.Steers()) != 0 {
+				t.Errorf("sent %q, want %q; into the turn %q", got, tc.sent, h.conv.Steers())
 			}
 			if texts, paused, quiet := queueState(h.m, h.id); texts != "" || paused || !quiet {
 				t.Errorf("queue = %q, paused %t, quiet %t", texts, paused, quiet)
@@ -1200,7 +1270,7 @@ func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
 				}
 			}
 			// A restart says too what the check of the record found.
-			if n := len(ends); n == 0 || !strings.Contains(ends[n-1], tc.line) || n > 1 && !strings.Contains(name, "restart") {
+			if n := len(ends); !strings.Contains(strings.Join(ends, ""), tc.line) || n > 1 && !strings.Contains(name, "restart") {
 				t.Errorf("the log says of the message: %q", ends)
 			}
 		})
