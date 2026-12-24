@@ -101,7 +101,7 @@ func (r Repo) FindSignedIn(ctx context.Context) (Repo, error) {
 	}
 	r = r.Placed(ctx)
 	host, now := r.SignIn(), r.c.now()
-	if r.c.LacksSignIn(host) {
+	if r.c.lacksSignIn(host, now) { // the same now, so that a wait that ends here can begin again
 		return r, noCredentials{host}
 	}
 	r, err := r.Find(ctx)

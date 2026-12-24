@@ -476,10 +476,15 @@ func TestMovesOfAProject(t *testing.T) {
 	if err != nil || !moves.All || !moves.Since.Equal(since) {
 		t.Fatalf("moves = %+v, %v", moves, err)
 	}
-	if p := moves.Newest(codehosttest.SHA, "main"); p == nil || p.ID != 91 || p.WebURL == "" {
+	if p := moves.Newest(gate, codehosttest.SHA, "main"); p == nil || p.ID != 91 || p.WebURL == "" {
 		t.Fatalf("newest = %+v", p)
 	}
-	if p := moves.Newest(strings.Repeat("a", 40), "main"); p != nil {
+	asker := gate
+	asker.Host, asker.base = "ssh.example.com", "https://ssh.example.com"
+	if p := moves.Newest(asker, codehosttest.SHA, "main"); p == nil || p.WebURL != "" {
+		t.Fatalf("an asker that does not know the web address got its link: %+v", p)
+	}
+	if p := moves.Newest(gate, strings.Repeat("a", 40), "main"); p != nil {
 		t.Fatalf("newest of another commit = %+v", p)
 	}
 	if want := url.QueryEscape(gate.Since(since).Format(time.RFC3339)); !strings.Contains(gitLabCalls(gate), "updated_after="+want) || gate.Since(since).After(since) {
@@ -503,7 +508,7 @@ func TestMovesOfAProject(t *testing.T) {
 	// A project with CI/CD off has none, and is not asked.
 	answers["projects/group%2Fsub%2Frepo"] = codehosttest.Answer{Body: `{"id":42,"path_with_namespace":"group/sub/repo","builds_access_level":"disabled"}`}
 	gate = gitLabClientFake(t, answers)
-	if moves, err := gate.Moves(t.Context(), since); err != nil || !moves.All || moves.Newest(codehosttest.SHA, "main") != nil || strings.Contains(gitLabCalls(gate), "pipelines") {
+	if moves, err := gate.Moves(t.Context(), since); err != nil || !moves.All || moves.Newest(gate, codehosttest.SHA, "main") != nil || strings.Contains(gitLabCalls(gate), "pipelines") {
 		t.Fatalf("moves without CI/CD = %+v, %v", moves, err)
 	}
 	if branch, err := gate.DefaultBranch(t.Context()); err == nil {

@@ -315,27 +315,31 @@ func TestGitLabAuthTransientRetriesAndRateLimit(t *testing.T) {
 	})
 }
 
-// A redirect to another host never carries the token.
+// A redirect to another host, or to the same one in clear, never carries the token.
 func TestGitLabAuthRedirectStaysOnHost(t *testing.T) {
 	t.Parallel()
-	var leaked atomic.Bool
-	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		leaked.Store(r.Header.Get("PRIVATE-TOKEN") != "" || r.Header.Get("Authorization") != "")
-	}))
-	t.Cleanup(other.Close)
-	srv := httptest.NewServer(http.RedirectHandler(other.URL+"/api/v4/user", http.StatusFound))
-	t.Cleanup(srv.Close)
-	c := authClient(srv, &codehosttest.Credentials{}, map[string]string{"GITLAB_TOKEN": "glpat-abc"})
-	at, first, second := strings.TrimPrefix(other.URL, "http://"), codehosttest.To(srv), codehosttest.To(other)
-	c.http.Transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host == at {
-			return second.RoundTrip(r)
-		}
-		return first.RoundTrip(r)
-	})
-	err := authRead(t.Context(), c)
-	if err == nil || leaked.Load() {
-		t.Fatalf("err=%v leaked=%v", err, leaked.Load())
+	for name, to := range map[string]string{"host": "https://other.example", "scheme": "http://gitlab.example.com"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var leaked atomic.Bool
+			other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				leaked.Store(r.Header.Get("PRIVATE-TOKEN") != "" || r.Header.Get("Authorization") != "")
+			}))
+			t.Cleanup(other.Close)
+			srv := httptest.NewServer(http.RedirectHandler(to+"/api/v4/user", http.StatusFound))
+			t.Cleanup(srv.Close)
+			c := authClient(srv, &codehosttest.Credentials{}, map[string]string{"GITLAB_TOKEN": "glpat-abc"})
+			first, second := codehosttest.To(srv), codehosttest.To(other)
+			c.http.Transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
+				if strings.HasPrefix(r.URL.String(), to) {
+					return second.RoundTrip(r)
+				}
+				return first.RoundTrip(r)
+			})
+			if err := authRead(t.Context(), c); err == nil || leaked.Load() {
+				t.Fatalf("err=%v leaked=%v", err, leaked.Load())
+			}
+		})
 	}
 }
 

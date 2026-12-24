@@ -63,8 +63,9 @@ func (c *Client) repoAt(dir, remote string) (Repo, bool) {
 	return r, true
 }
 
-// GitHub reports whether r is on github.com, and not on a GitLab.
-func (r Repo) GitHub() bool { return r.Host == gitHub }
+// GitHub reports whether r is on github.com, and not on a GitLab, which has a base: the
+// owner can name one at another port there (At).
+func (r Repo) GitHub() bool { return r.Host == gitHub && r.base == "" }
 
 // SignIn is the host that has the sign-in for r, with its port when that is not the
 // usual one: glab knows r's GitLab by it.

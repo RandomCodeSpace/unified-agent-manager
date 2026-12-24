@@ -174,8 +174,9 @@ func (c *Client) RetryRefused() {
 const signInWait = 10 * time.Minute
 
 // LacksSignIn reports whether the wait of host lasts (NoteNoSignIn).
-func (c *Client) LacksSignIn(host string) bool {
-	now := c.now()
+func (c *Client) LacksSignIn(host string) bool { return c.lacksSignIn(host, c.now()) }
+
+func (c *Client) lacksSignIn(host string, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.signInWaits[host].After(now)

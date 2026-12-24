@@ -154,6 +154,35 @@ func TestTheWaitForASignInBeginsWithTheSearch(t *testing.T) {
 	}
 }
 
+// A wait that ends while it is looked at has either no search or one that begins the next
+// wait. Each look at the clock takes a second, and the wait ends at one of the first looks.
+func TestTheWaitForASignInIsRenewed(t *testing.T) {
+	t.Parallel()
+	for looks := range time.Duration(6) {
+		gate := gitLabClientFake(t, nil)
+		c, end, searches := gate.c, newClock().Now(), 0
+		c.getenv = func(string) string { return "" }
+		c.helper = func(context.Context, string, string, []string, string, ...string) (string, error) {
+			searches++
+			return "", errors.New("no credential helper")
+		}
+		now := end.Add(-looks * time.Second)
+		c.now = func() time.Time {
+			now = now.Add(time.Second)
+			return now
+		}
+		c.signInWaits = map[string]time.Time{gate.SignIn(): end}
+		for searches == 0 {
+			if _, err := gate.FindSignedIn(ByItself(t.Context())); !errors.Is(err, ErrNoCredentials) {
+				t.Fatalf("err = %v", err)
+			}
+		}
+		if !c.signInWaits[gate.SignIn()].After(end) {
+			t.Errorf("%d looks before the end: the search that failed began no wait", looks)
+		}
+	}
+}
+
 // The zero Repo, as of a folder whose origin could not be read, asks nothing and stops
 // nobody.
 func TestTheZeroRepo(t *testing.T) {

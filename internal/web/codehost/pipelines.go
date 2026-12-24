@@ -227,7 +227,6 @@ type Moves struct {
 	Since time.Time
 	All   bool
 
-	repo    Repo
 	project ownProject
 	rows    []Pipeline
 }
@@ -236,7 +235,7 @@ type Moves struct {
 // all its Threads.
 func (r Repo) Moves(ctx context.Context, since time.Time) (Moves, error) {
 	project, err := r.project(ctx)
-	moves := Moves{Since: since, All: true, repo: r, project: project}
+	moves := Moves{Since: since, All: true, project: project}
 	if err != nil || project.Builds == "disabled" {
 		return moves, err
 	}
@@ -247,8 +246,9 @@ func (r Repo) Moves(ctx context.Context, since time.Time) (Moves, error) {
 }
 
 // Newest is the newest pipeline of the commit sha on branch among the ones that
-// changed, nil for none.
-func (m Moves) Newest(sha, branch string) *Pipeline {
+// changed, nil for none. r is the asker's own Repo: only its web address counts for the
+// link.
+func (m Moves) Newest(r Repo, sha, branch string) *Pipeline {
 	var newest *Pipeline
 	for _, p := range m.rows {
 		if matchingPipeline(p, m.project.ID, sha, branch) && (newest == nil || p.ID > newest.ID) {
@@ -256,7 +256,7 @@ func (m Moves) Newest(sha, branch string) *Pipeline {
 		}
 	}
 	if newest != nil {
-		newest.WebURL = m.repo.SafeURL(newest.WebURL)
+		newest.WebURL = r.SafeURL(newest.WebURL)
 	}
 	return newest
 }

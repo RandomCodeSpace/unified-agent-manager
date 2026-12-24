@@ -470,7 +470,7 @@ func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves codehost.M
 	state, old := t.state, t.state.Pipeline
 	var p *codehost.Pipeline
 	if err == nil {
-		p = moves.Newest(t.rec.SHA, state.Commit.Branch)
+		p = moves.Newest(t.gate, t.rec.SHA, state.Commit.Branch)
 		first, due := t.follow.seen.IsZero(), t.follow.due(now)
 		if p == nil && !due && (!moves.All || first || t.follow.seen.Before(moves.Since)) {
 			// The answer does not say it. It is asked alone when it is due.
