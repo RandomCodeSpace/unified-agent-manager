@@ -299,7 +299,7 @@
 }
 
 /* Data views (tables, charts, timelines, flows): one teal emphasis, a translucent selected wash that reads on
-   canvas, surface and raised, two neutrals for unselected and adjacent marks, and a quiet track behind a bar.
+   canvas, surface and raised, a neutral for unselected marks, and a quiet track behind a bar.
    Selection only: states keep their own tokens. Static, because charts and diagrams read these with
    getPropertyValue alone, where Tailwind cannot see a use and would drop the light values. Literal values,
    which a chart library can parse. */
@@ -307,7 +307,6 @@
   --color-viz-accent: #096761;
   --color-viz-selected: rgba(9, 103, 97, 0.08);
   --color-viz-neutral: #697781;
-  --color-viz-neutral-alt: #35404b;
   --color-viz-track: #e1ded7;
 }
 
@@ -425,7 +424,6 @@
     --color-viz-accent: #73d1c5;
     --color-viz-selected: rgba(115, 209, 197, 0.15);
     --color-viz-neutral: #87939f;
-    --color-viz-neutral-alt: #6f7d8a;
     --color-viz-track: #24292f;
     --elevation-raised: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.5);
     /* What floats also takes a still 1px top highlight, so it reads as lit from above and not only outlined. */

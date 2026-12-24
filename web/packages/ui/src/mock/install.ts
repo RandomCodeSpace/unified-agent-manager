@@ -36,7 +36,6 @@ import { issuesMock } from './issues';
 import { specKitMock } from './specKit';
 import { worktreesMock } from './worktrees';
 import { chartRoute } from './charts';
-import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
 import { accountMock } from './account';
 import { cliMock } from './cli';
@@ -574,7 +573,6 @@ export function install(): {
       st.projects.find((p) => p.id === projectId)?.dir,
   );
   const mcp = mcpMock();
-  const surfaces = surfaceMock((name, payload, sessionId) => broadcast(name, payload, sessionId));
   const assist = assistMock({
     broadcast: (name, payload) => broadcast(name, payload),
     settings: () => st.settings,
@@ -1374,8 +1372,6 @@ export function install(): {
     if (gitted) return gitted;
     const charted = chartRoute(method, url);
     if (charted) return charted;
-    const surfaced = surfaces(method, url, body);
-    if (surfaced) return surfaced;
     const routined = routines.route(method, path, body);
     if (routined) {
       if (method !== 'GET') broadcast('next_runs', { next_runs: routines.nextRuns() });

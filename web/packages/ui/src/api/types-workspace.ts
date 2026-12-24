@@ -68,37 +68,6 @@ export interface Project {
   scratch?: boolean;
 }
 
-/** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
-export interface SurfaceComponent {
-  id: string;
-  component: string;
-  [prop: string]: unknown;
-}
-/** A surface an agent drew with `uam_surface` (A2UI v1.0); `version` goes up with every applied message, and a surface the agent deleted answers `deleted`. */
-export interface Surface {
-  surface_id: string;
-  call_id: string;
-  catalog_id: string;
-  version: number;
-  deleted: boolean;
-  components: SurfaceComponent[];
-  data_model: Record<string, unknown>;
-}
-/**
- * A Button's press: `version` is the card version shown (the server refuses any other with 409), `base_path` the
- * template item it was pressed in ("" outside a template), and `request_id` stays the same when the press is retried,
- * so a retry after a lost answer is queued once.
- */
-export interface SurfaceAction {
-  surface_id: string;
-  name: string;
-  source_component_id: string;
-  context: Record<string, unknown>;
-  base_path: string;
-  request_id: string;
-  version: number;
-}
-
 /** A skill a Thread's skill list can name (`thread-skills-v1`). */
 export interface SkillOption {
   name: string;

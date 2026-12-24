@@ -1,4 +1,3 @@
-import { isSurfaceCall } from '../surface.ts';
 import type { Item, Subagent, ToolCall } from '../../api';
 import { FORM_TOOL, inputOf, parseObject } from './asked.ts';
 
@@ -466,10 +465,9 @@ export function isPublishCall(item: Item): boolean {
 }
 
 /** Charts, published pages and returned images stand in the answer; file declarations stay in activity. */
-export function callProduct(item: Item): 'chart' | 'surface' | 'artifact' | 'images' | null {
+export function callProduct(item: Item): 'chart' | 'artifact' | 'images' | null {
   if (item.kind !== 'tool') return null;
   if (isChartCall(item)) return 'chart';
-  if (isSurfaceCall(item)) return 'surface';
   if (isPublishCall(item)) return 'artifact';
   return (item.images?.length ?? 0) > 0 || !!item.images_note ? 'images' : null;
 }

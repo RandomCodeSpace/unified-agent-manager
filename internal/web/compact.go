@@ -14,7 +14,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/toolargs"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 const compactRepresentation = "compact-v1"
@@ -47,9 +46,6 @@ type compactTool struct {
 	ShellID string `json:"shell_id,omitempty"`
 	// BudgetStopped marks a call the Thread's budget denied: it never ran.
 	BudgetStopped bool `json:"budget_stopped,omitempty"`
-	// SurfaceID is the surface a uam_surface call created, which the
-	// transcript shows as a card.
-	SurfaceID string `json:"surface_id,omitempty"`
 }
 type compactTestCounts struct {
 	Passed int `json:"passed"`
@@ -189,7 +185,7 @@ func projectItem(it agentapi.Item) compactItem {
 				paths = []string{tool.Declaration.Path}
 			}
 		}
-		projected := compactTool{ToolCall: tool, HasInput: tool.Input != "", HasOutput: tool.Output != "", DisplayArg: arg, Path: path, FilePaths: paths, ShellID: shellID(&tool), BudgetStopped: budgetStopped(&tool), SurfaceID: cards.CreatedBy(&tool)}
+		projected := compactTool{ToolCall: tool, HasInput: tool.Input != "", HasOutput: tool.Output != "", DisplayArg: arg, Path: path, FilePaths: paths, ShellID: shellID(&tool), BudgetStopped: budgetStopped(&tool)}
 		if commandTools[strings.ToLower(tool.Name)] {
 			var checks []checkRun
 			checks, projected.TestTool = readCommand(toolCommand(&tool))

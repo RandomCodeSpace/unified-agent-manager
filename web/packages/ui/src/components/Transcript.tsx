@@ -17,7 +17,6 @@ import {
   type Entry,
 } from '../lib/transcript';
 import { cn } from '../lib/cn';
-import { ACTION_PREFIX } from '../lib/surface';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { useSubagentReplies } from './Subagents';
@@ -262,7 +261,6 @@ export const Transcript = memo(function Transcript({
     .find(isRealUserTurn)?.id;
   // The turn's message is in this window, so all of its reply would be too (the last one only when the window reaches the live tail).
   let ownMessage = false;
-  let ownerQuestion: string | undefined;
   // The space over the next turn's first row.
   let turnStart = TURN_START;
   // The owner's last bubble and where it stands in `out`.
@@ -334,7 +332,6 @@ export const Transcript = memo(function Transcript({
         key={`turn-${id}`}
         id={id}
         entries={group}
-        ownerQuestion={ownerQuestion}
         agentId={agentId}
         sessionId={sessionId}
         planVersion={planVersion}
@@ -439,7 +436,6 @@ export const Transcript = memo(function Transcript({
     }
     flush(false, !noise);
     userItemId = entry.item.id;
-    ownerQuestion = undefined;
     ownMessage = true;
     if (uam) {
       const turn = { timing: uam, text: entry.item.text };
@@ -485,16 +481,6 @@ export const Transcript = memo(function Transcript({
     }
     // The check gate's prompt: its note in the turn before says it was sent.
     if (entry.item.text?.startsWith(CHECK_GATE_PROMPT)) return;
-    // Only the owner's complete question in this turn can request a presentation.
-    if (
-      !agentId &&
-      !entry.item.agent_id &&
-      !entry.item.clipped &&
-      entry.item.delivery !== 'autopilot' &&
-      !peers.has(entry.item.id) &&
-      !entry.item.text?.startsWith(ACTION_PREFIX)
-    )
-      ownerQuestion = entry.item.text;
     // A message of attachments alone and the owner's message next to it, with nothing between them, are one bubble:
     // the first one's (its Edit rewinds to before both).
     const prev = bubble?.at === out.length - 1 ? bubble.item : undefined;

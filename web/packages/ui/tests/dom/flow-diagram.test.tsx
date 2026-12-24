@@ -1,9 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { DiagramCard } from '../../src/components/Diagram';
-import FlowDiagram from '../../src/components/FlowDiagram';
 import { drawnHeight, keepDrawnHeight } from '../../src/lib/diagramHeights';
-import type { FlowGraph } from '../../src/lib/flowGraph';
 import { layoutFlow } from '../../src/lib/flowLayout';
 import { applyTheme } from '../../src/lib/theme';
 
@@ -180,18 +178,23 @@ describe('React Flow view', () => {
     expect(figure.textContent).toBe('');
   });
 
-  test('a fitted chart fits its card again when the card changes width', async () => {
+  /** Runs `drawn` with a card whose width it sets; `resize` tells an element's observers of it. */
+  const withWidth = async (
+    drawn: (setWidth: (px: number) => void, resize: (element: Element) => void) => Promise<void>,
+  ) => {
     const observers: { cb: ResizeObserverCallback; target: Element }[] = [];
     const Observer = globalThis.ResizeObserver;
     vi.stubGlobal(
       'ResizeObserver',
       class extends Observer {
+        private readonly seen: { cb: ResizeObserverCallback; target: Element };
         constructor(cb: ResizeObserverCallback) {
           super(cb);
-          observers.push({ cb, target: document.body });
+          this.seen = { cb, target: document.body };
+          observers.push(this.seen);
         }
         observe(target: Element) {
-          observers.at(-1)!.target = target;
+          this.seen.target = target;
           super.observe(target);
         }
       },
@@ -199,140 +202,84 @@ describe('React Flow view', () => {
     let width = 640;
     const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
     try {
+      await drawn(
+        (px) => (width = px),
+        (element) => observers.filter((o) => o.target === element).forEach((o) => o.cb([], {} as ResizeObserver)),
+      );
+    } finally {
+      clientWidth.mockRestore();
+      vi.stubGlobal('ResizeObserver', Observer);
+    }
+  };
+
+  test('a fitted chart fits its card again when the card changes width', () =>
+    withWidth(async (setWidth, resize) => {
       card('flowchart LR\n  a[Alpha] --> b[Beta] --> c[Gamma] --> d[Delta]');
       const figure = await screen.findByRole('figure', { name: 'Diagram' });
       await waitFor(() => expect(within(figure).getByText('Delta')).toBeTruthy());
       const viewport = figure.querySelector<HTMLElement>('.react-flow__viewport')!;
       await waitFor(() => expect(viewport.style.transform).toMatch(/scale/));
-      const pane = figure.querySelector('.react-flow')!;
-      const resize = () => observers.filter((o) => o.target === pane).forEach((o) => o.cb([], {} as ResizeObserver));
       const before = viewport.style.transform;
-      width = 200;
-      resize();
+      setWidth(200);
+      resize(figure.querySelector('.react-flow')!);
       await waitFor(() => expect(viewport.style.transform).not.toBe(before));
-    } finally {
-      clientWidth.mockRestore();
-      vi.stubGlobal('ResizeObserver', Observer);
-    }
-  });
+    }));
 
-  test('ordinary Mermaid terminals named Stop stay neutral with no assumed success or status mark', async () => {
+  test('a chart is laid out again for a narrow card with its chosen node, but not after a zoom until Fit View', () =>
+    withWidth(async (setWidth, resize) => {
+      card('flowchart LR\n  a[Alpha] --> b[Beta] --> c[Gamma]');
+      const figure = await screen.findByRole('figure', { name: 'Diagram' });
+      await waitFor(() => expect(within(figure).getByText('Gamma')).toBeTruthy());
+      const leftToRight = () => !!figure.querySelector('.react-flow__handle-left');
+      const selected = () => figure.querySelector('.is-selected')?.getAttribute('data-node-id');
+      const press = (name: RegExp) => fireEvent.click(within(figure).getByRole('button', { name }));
+      expect(leftToRight()).toBe(true);
+      fireEvent.keyDown(figure.querySelector('.react-flow__node[data-id="b"]')!, { key: 'Enter' });
+      expect(selected()).toBe('b');
+
+      // What the reader zoomed stays as it is.
+      press(/zoom in/i);
+      press(/zoom out/i);
+      vi.mocked(layoutFlow).mockClear();
+      setWidth(200);
+      resize(figure);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(vi.mocked(layoutFlow)).not.toHaveBeenCalled();
+      expect(leftToRight()).toBe(true);
+
+      press(/fit view/i);
+      setWidth(220);
+      resize(figure);
+      await waitFor(() => expect(leftToRight()).toBe(false));
+      expect(selected()).toBe('b');
+    }));
+
+  test('a terminal named Stop is read by its label alone', async () => {
     card('flowchart LR\n  a[Test] -->|Pass| b[Publish]\n  a -->|Fail| c([Stop])');
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(within(figure).getByText('Stop')).toBeTruthy());
     const stopNode = figure.querySelector<HTMLElement>('.flow-terminal[data-node-id="c"]')!;
     expect(stopNode).toBeTruthy();
-    expect(stopNode.getAttribute('data-state')).toBeNull();
-    expect(stopNode.querySelector('.flow-state-icon')).toBeNull();
     const wrapper = stopNode.closest('.react-flow__node');
     expect(wrapper?.getAttribute('aria-label')).toBe('Stop');
   });
 
-  test('direct graph supports controlled selection by stable ID, duplicate labels, keyboard Enter/Space, non-selectable terminals and explicit route states with zero conversion calls', async () => {
-    const graph: FlowGraph = {
-      direction: 'LR',
-      groups: [],
-      nodes: [
-        { id: 'rec-install', label: 'Install', kind: 'step', state: 'passed' },
-        { id: 'rec-build-a', label: 'Check', kind: 'step', state: 'passed' },
-        { id: 'rec-build-b', label: 'Check', kind: 'step', state: 'failed' },
-        { id: 'rec-publish', label: 'Publish', kind: 'step', state: 'skipped' },
-        { id: 'rec-stop', label: 'Stop', kind: 'terminal', state: 'failed', selectable: false },
-      ],
-      edges: [
-        {
-          id: 'rec-install->rec-build-a',
-          from: 'rec-install',
-          to: 'rec-build-a',
-          dashed: false,
-          thick: false,
-          head: 'end',
-          state: 'taken',
-        },
-        {
-          id: 'rec-build-a->rec-build-b',
-          from: 'rec-build-a',
-          to: 'rec-build-b',
-          dashed: false,
-          thick: false,
-          head: 'end',
-          state: 'taken',
-        },
-        {
-          id: 'rec-build-b->rec-publish',
-          from: 'rec-build-b',
-          to: 'rec-publish',
-          label: 'Pass',
-          dashed: false,
-          thick: false,
-          head: 'end',
-          state: 'inactive',
-        },
-        {
-          id: 'rec-build-b->rec-stop',
-          from: 'rec-build-b',
-          to: 'rec-stop',
-          label: 'Fail',
-          dashed: false,
-          thick: false,
-          head: 'end',
-          state: 'failed',
-        },
-      ],
-    };
-    const onSelect = vi.fn();
-
-    const { rerender } = render(<FlowDiagram graph={graph} selectedId="rec-build-b" onSelect={onSelect} />);
+  test('Enter and Space select the focused node by its ID, also when labels repeat', async () => {
+    card('flowchart LR\n  a[Install] --> b[Check]\n  b --> c[Check]\n  c --> d([Stop])');
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
-    await waitFor(() => expect(figure.querySelectorAll('.flow-edge')).toHaveLength(4));
-
-    // Only the node matching stable ID `rec-build-b` is selected, not the duplicate-labelled `rec-build-a`.
-    expect(figure.querySelector('[data-node-id="rec-build-b"]')?.classList.contains('is-selected')).toBe(true);
-    expect(figure.querySelector('[data-node-id="rec-build-a"]')?.classList.contains('is-selected')).toBe(false);
-
-    // Non-colour status icons and accessible status labels render for explicit states.
-    expect(figure.querySelector('[data-node-id="rec-install"] .flow-state-icon.is-passed')).toBeTruthy();
-    expect(figure.querySelector('[data-node-id="rec-build-b"] .flow-state-icon.is-failed')).toBeTruthy();
-    expect(figure.querySelector('[data-node-id="rec-publish"] .flow-state-icon.is-skipped')).toBeTruthy();
-    expect(figure.querySelector('.react-flow__node[data-id="rec-publish"]')?.getAttribute('aria-label')).toBe(
-      'Publish, skipped',
-    );
-
-    // Explicit route states stay intact while a node is selected.
-    expect(
-      figure.querySelector('[data-edge-id="rec-build-b->rec-publish"]')?.classList.contains('is-route-inactive'),
-    ).toBe(true);
-    expect(figure.querySelector('[data-edge-id="rec-build-b->rec-stop"]')?.classList.contains('is-route-failed')).toBe(
-      true,
-    );
-    expect(
-      figure.querySelector('[data-edge-id="rec-install->rec-build-a"]')?.classList.contains('is-route-taken'),
-    ).toBe(true);
-
-    // Clicking a selectable node fires onSelect with its stable ID.
-    const installWrapper = figure.querySelector<HTMLElement>('.react-flow__node[data-id="rec-install"]')!;
-    fireEvent.click(installWrapper);
-    expect(onSelect).toHaveBeenLastCalledWith('rec-install');
-
-    // Keyboard Enter and Space select the focused node.
-    const checkAWrapper = figure.querySelector<HTMLElement>('.react-flow__node[data-id="rec-build-a"]')!;
-    fireEvent.keyDown(checkAWrapper, { key: 'Enter' });
-    expect(onSelect).toHaveBeenLastCalledWith('rec-build-a');
-    fireEvent.keyDown(installWrapper, { key: ' ' });
-    expect(onSelect).toHaveBeenLastCalledWith('rec-install');
-
-    // Non-selectable terminal Stop does not fire onSelect on click or keyboard.
-    onSelect.mockClear();
-    const stopWrapper = figure.querySelector<HTMLElement>('.react-flow__node[data-id="rec-stop"]')!;
-    fireEvent.click(stopWrapper);
-    fireEvent.keyDown(stopWrapper, { key: 'Enter' });
-    expect(onSelect).not.toHaveBeenCalled();
-
-    // Missing or non-selectable controlled selectedId clears visual selection cleanly.
-    rerender(<FlowDiagram graph={graph} selectedId="missing-id" onSelect={onSelect} />);
-    expect(figure.querySelectorAll('.is-selected')).toHaveLength(0);
-    rerender(<FlowDiagram graph={graph} selectedId="rec-stop" onSelect={onSelect} />);
-    expect(figure.querySelectorAll('.is-selected')).toHaveLength(0);
+    await waitFor(() => expect(figure.querySelectorAll('.flow-edge')).toHaveLength(3));
+    const selected = () =>
+      [...figure.querySelectorAll('.is-selected')].map((node) => node.getAttribute('data-node-id'));
+    const node = (id: string) => figure.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+    fireEvent.keyDown(node('c'), { key: 'Enter' });
+    expect(selected()).toEqual(['c']);
+    await waitFor(() => expect(figure.querySelectorAll('.flow-edge.is-hot')).toHaveLength(2));
+    fireEvent.keyDown(node('a'), { key: ' ' });
+    expect(selected()).toEqual(['a']);
+    await waitFor(() => expect(figure.querySelectorAll('.flow-edge.is-hot')).toHaveLength(1));
+    fireEvent.keyDown(node('a'), { key: 'Escape' });
+    expect(selected()).toEqual([]);
+    await waitFor(() => expect(figure.querySelectorAll('.flow-edge.is-hot, .flow-edge.is-dim')).toHaveLength(0));
   });
 
   test('live theme switches update React Flow color mode without re-running ELK layout', async () => {
@@ -354,31 +301,7 @@ describe('React Flow view', () => {
     expect(vi.mocked(layoutFlow).mock.calls.length).toBe(layoutCalls);
   });
 
-  test('inline variant omits dot grid and zoom controls while remaining selectable', async () => {
-    const graph: FlowGraph = {
-      direction: 'LR',
-      groups: [],
-      nodes: [
-        { id: 't', label: 'Test', kind: 'step' },
-        { id: 'p', label: 'Publish', kind: 'step' },
-      ],
-      edges: [
-        { id: 't->p', from: 't', to: 'p', label: 'Pass', dashed: false, thick: false, head: 'end', state: 'taken' },
-      ],
-    };
-    const onSelect = vi.fn();
-    render(<FlowDiagram graph={graph} variant="inline" selectedId="t" onSelect={onSelect} />);
-    const figure = await screen.findByRole('figure', { name: 'Diagram' });
-    await waitFor(() => expect(within(figure).getByText('Publish')).toBeTruthy());
-    expect(figure.classList.contains('is-inline')).toBe(true);
-    expect(figure.querySelector('.flow-dots')).toBeNull();
-    expect(figure.querySelector('.flow-controls')).toBeNull();
-    fireEvent.click(figure.querySelector<HTMLElement>('.react-flow__node[data-id="p"]')!);
-    expect(onSelect).toHaveBeenCalledWith('p');
-  });
-
   test('Escape on an unselected focused node does not select it and leaves selection empty', async () => {
-    const onSelect = vi.fn();
     card('flowchart LR\n  a[Install] --> b[Build]');
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(within(figure).getByText('Build')).toBeTruthy());
@@ -386,23 +309,14 @@ describe('React Flow view', () => {
     node.focus();
     fireEvent.keyDown(node, { key: 'Escape' });
     expect(figure.querySelectorAll('.is-selected')).toHaveLength(0);
-    expect(onSelect).not.toHaveBeenCalled();
   });
 
-  test('direct graph layout failure without onUnavailable clears spinner and reports unavailable status', async () => {
+  test('a flowchart ELK cannot lay out goes back to Mermaid, without its React Flow tab', async () => {
     vi.mocked(layoutFlow).mockRejectedValueOnce(new Error('ELK worker unavailable'));
-    const graph: FlowGraph = {
-      direction: 'LR',
-      groups: [],
-      nodes: [{ id: 'a', label: 'Install', kind: 'step' }],
-      edges: [],
-    };
-    render(<FlowDiagram graph={graph} />);
-    const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Diagram unavailable: ELK worker unavailable');
-    const figure = screen.getByRole('figure', { name: 'Diagram' });
-    expect(figure.getAttribute('aria-busy')).toBe('false');
-    expect(figure.querySelector('[data-spinner]')).toBeNull();
+    card('flowchart LR\n  a[Install] --> b[Build]');
+    await waitFor(() => expect(pressed()).toEqual(['Static']));
+    expect(screen.getByRole('group', { name: 'View' }).textContent).toBe('StaticSource');
+    expect(screen.queryByRole('figure', { name: 'Diagram' })).toBeNull();
   });
 });
 

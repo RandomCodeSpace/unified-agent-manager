@@ -610,15 +610,6 @@ export function reducer(state: State, action: Action): State {
           return { ...state, diskLow: d.disk_low ?? null };
         case 'next_runs':
           return { ...state, nextRuns: d.next_runs };
-        // An open surface card refetches when its version moves; no seq is needed.
-        case 'surface':
-          if (state.detail?.id !== d.session_id) return state;
-          // A version the page already has (a repeated or late frame) changes nothing, so no card refetches or redraws.
-          if ((state.detail.surface_versions?.[d.call_id] ?? 0) >= d.version) return state;
-          return {
-            ...state,
-            detail: { ...state.detail, surface_versions: { ...state.detail.surface_versions, [d.call_id]: d.version } },
-          };
       }
       const detail = state.detail;
       if (d.session_id !== detail?.id || d.seq <= state.detailSeq) return state;

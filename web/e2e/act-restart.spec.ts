@@ -7,35 +7,12 @@ import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { sendBy } from './composer-helpers';
 import { ownService } from './shell-helpers';
 
-test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
+test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once', async ({
   browser,
   uam,
   workdir,
   model,
 }) => {
-  const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
-  model.toolRound(
-    'draw then wait',
-    [
-      {
-        id: 'call_card',
-        name: 'uam_surface',
-        arguments: surface(
-          { createSurface: { surfaceId: 'kept', catalogId: 'urn:uam:catalog:v1' } },
-          {
-            updateComponents: {
-              surfaceId: 'kept',
-              components: [
-                { id: 'root', component: 'Column', children: ['title'] },
-                { id: 'title', component: 'Text', text: 'Card kept over the restart', variant: 'title' },
-              ],
-            },
-          },
-        ),
-      },
-    ],
-    'Card drawn.',
-  );
   const asked = { command: 'printf asked > asked.txt', description: 'Write asked' };
   // uam's stop closes the client, the CLI denies the waiting call unasked, and it may ask the model once more before it exits.
   model.on({ toolCallId: 'call_asked' }, { content: 'Could not ask.' }, {}, 'after the unasked denial');
@@ -77,15 +54,12 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
-    // The cards are for a turn nobody continues.
+    // The Interrupted cards are for a turn nobody continues.
     await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_turns: 'never' } });
     await openHome(page);
     await newThread(page, own.project);
-    await send(page, 'draw then wait');
-    const conv = conversation(page);
-    await expect(conv.getByText('Card drawn.')).toBeVisible();
-    await expect(threadState(page, 'Finished')).toBeVisible();
     await send(page, 'now wait on permission');
+    const conv = conversation(page);
     await expect(conv.getByRole('group', { name: 'Run shell command' })).toBeVisible();
     const waitingUrl = page.url();
 
@@ -119,7 +93,6 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
 
     await page.goto(waitingUrl);
     await expect(threadState(page, 'Interrupted')).toBeVisible();
-    await expect(conv.getByRole('region', { name: 'Card kept over the restart' })).toBeVisible();
     await expect(cut).toContainText('Not run: it was waiting for your permission.');
     await expect(cut.getByRole('code')).toHaveText('printf asked > asked.txt');
     await expect(cut.getByRole('button', { name: 'Run again' })).toHaveCount(0);

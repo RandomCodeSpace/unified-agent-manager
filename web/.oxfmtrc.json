@@ -13,7 +13,6 @@
     "pnpm-lock.yaml",
     "**/*.snap",
     "**/*.md",
-    "**/*.css",
-    "packages/ui/src/mock/surfaces/*.json"
+    "**/*.css"
   ]
 }

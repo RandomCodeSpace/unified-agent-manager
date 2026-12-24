@@ -1,6 +1,6 @@
 ---
 name: uam
-description: Use in UAM Threads for browser and phone output, files, charts, diagrams, published pages, forms, live cards, Project or Thread history, delegation, messaging, git worktrees, budgets, slash commands and uam tools.
+description: Use in UAM Threads for browser and phone output, files, charts, diagrams, published pages, forms, Project or Thread history, delegation, messaging, git worktrees, budgets, slash commands and uam tools.
 ---
 
 # Working in UAM
@@ -18,7 +18,6 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/charts.md` covers comparisons with `uam_chart`.
 - `references/publish.md` covers versioned pages with `uam_publish`.
 - `references/forms.md` covers decisions with `ask_user` and commands that need a password or token (`uam_run_with_secret`).
-- `references/surfaces.md` covers live cards with `uam_surface` for changing data and owner input.
 - `references/uam-tool.md` covers state, history and actions with `uam`.
 - `references/git.md` covers shared folders, branches, pushes and `uam_request_approval`.
 - `references/threads.md` covers `uam_add_project` to register a folder and `uam_create_task` to start a Thread.

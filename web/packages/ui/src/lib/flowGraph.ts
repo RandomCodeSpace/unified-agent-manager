@@ -10,11 +10,6 @@ register(flowchart);
 /** How a node is drawn: Mermaid's many shapes fold into the few the view tells apart. */
 export type FlowKind = 'step' | 'store' | 'decision' | 'terminal';
 export type FlowHead = 'end' | 'both' | 'none';
-/** Explicit node status when known from structured data; never inferred from shape or label. */
-export type FlowNodeState = 'passed' | 'failed' | 'skipped' | 'running' | 'pending';
-/** Explicit edge route state when known from structured data; never inferred from shape or label. */
-export type FlowEdgeState = 'taken' | 'inactive' | 'failed';
-export type FlowVariant = 'flow' | 'inline';
 
 export interface FlowGroup {
   id: string;
@@ -27,19 +22,15 @@ export interface FlowNode {
   label: string;
   kind: FlowKind;
   group?: string;
-  state?: FlowNodeState;
-  selectable?: boolean;
 }
 
 export interface FlowEdge {
-  id?: string;
   from: string;
   to: string;
   label?: string;
   dashed: boolean;
   thick: boolean;
   head: FlowHead;
-  state?: FlowEdgeState;
 }
 
 export interface FlowGraph {

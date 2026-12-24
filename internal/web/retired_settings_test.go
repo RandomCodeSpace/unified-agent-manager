@@ -11,7 +11,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -47,11 +46,11 @@ func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 			onDemand = append(onDemand, tool.Name)
 		}
 	}
-	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, charts.ToolName, publishToolName, cards.ToolName}) {
+	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, charts.ToolName, publishToolName}) {
 		t.Fatalf("on demand %v of %v", onDemand, toolNames(conv.Request().Tools))
 	}
 	// The tools' own definitions are untouched for the next Thread.
-	if createTaskTool.OnDemand || cards.Tool.OnDemand {
+	if createTaskTool.OnDemand || charts.Tool.OnDemand {
 		t.Fatal("opening a Thread changed the shared tool definitions")
 	}
 	if slices.Contains(toolNames(conv.Request().Tools), "uam_repo") {

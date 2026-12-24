@@ -59,9 +59,9 @@ expect 'web/packages/ui/src/components/Composer.tsx' \
 expect 'internal/web/server.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
 expect 'internal/web/server_test.go' full=false go=true web=false e2e=false
 # A feature package below internal/web is part of the web server.
-expect 'internal/web/cards/cards.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
-has internal/web/cards/cards.go go_packages "$mod/internal/web"
-expect 'internal/web/cards/cards_test.go' full=false go=true web=false e2e=false
+expect 'internal/web/charts/charts.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
+has internal/web/charts/charts.go go_packages "$mod/internal/web"
+expect 'internal/web/charts/charts_test.go' full=false go=true web=false e2e=false
 expect $'internal/store/store_test.go\ninternal/web/testdata/turns.json' full=false go=true web=false e2e=false
 expect 'cmd/repodocs/main.go' full=false go=true web=false e2e=false aimock=false distros=false
 expect 'web/packages/ui/tests/dom/app.test.tsx' full=false go=false web=true e2e=false
@@ -80,10 +80,6 @@ for path in web/packages/ui/src/api/types-session.ts web/packages/ui/src/lib/spe
   expect "$path" full=false go=true web=true e2e=true
   has "$path" go_packages "$mod/internal/web"
 done
-expect 'web/packages/ui/src/mock/surfaces/release.json' full=false go=true web=true e2e=false
-has web/packages/ui/src/mock/surfaces/release.json go_packages "$mod/internal/web/cards"
-has web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model.json go_packages "$mod/internal/web/cards"
-has internal/web/skills/uam/references/surfaces.md go_packages "$mod/internal/web/cards"
 while read -r path test; do
   expect "$path" full=false web=true docs_only=false "web_files=$test"
   test -f "$(dirname "$0")/../$path" -a -f "$(dirname "$0")/../web/$test" || { echo "missing: $path or web/$test" >&2; failed=1; }

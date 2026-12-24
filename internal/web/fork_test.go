@@ -17,7 +17,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -598,23 +597,16 @@ func TestForkIsTitledNotStartedAndKeepsItsAttachments(t *testing.T) {
 }
 
 // A branch carries the files its source kept beside its uploads: its
-// surface cards, charts, todo list and asides, as copies of its own.
+// charts, todo list and asides, as copies of its own.
 func TestForkCarriesTheThreadFiles(t *testing.T) {
 	t.Parallel()
-	m, p, _, source := taskForkManager(t)
-	root := `{"id":"root","component":"Text","text":"hi"}`
-	if res := callSurface(t, p.Last(), "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
-		t.Fatal(res.Text)
-	}
+	m, _, _, source := taskForkManager(t)
 	storeChart(t, m, source.ID, "chart-1", charts.Chart{})
 	s, _ := m.lookup(source.ID)
 	noErr(t, m.keepAside(s, &Aside{Question: "why", Answer: "because"}))
 	m.appendTurnTodos(keptTodos{s: s, live: TodoView{Known: true}})
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
 	noErr(t, err)
-	if _, err := m.features.cards.Surface(branch.ID, "c1"); err != nil {
-		t.Errorf("branch surface: %v", err)
-	}
 	if _, err := m.features.charts.Chart(branch.ID, "chart-1"); err != nil {
 		t.Errorf("branch chart: %v", err)
 	}
@@ -629,8 +621,8 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	if got, _ := m.Asides(branch.ID); len(got) != 1 {
 		t.Errorf("branch asides after the source's next = %+v", got)
 	}
-	if info, err := os.Stat(filepath.Join(m.taskUploadDir(branch.ID), cards.File)); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("branch surfaces file: %v", err)
+	if info, err := os.Stat(filepath.Join(m.taskUploadDir(branch.ID), asidesFile)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("branch asides file: %v", err)
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
@@ -111,10 +110,14 @@ func (m *Manager) taskUploadDir(taskID string) string {
 	return filepath.Join(m.uploadRoot(), filepath.Clean("/"+taskID))
 }
 
+// oldCardsFile holds the cards that agents drew until 2026-12-24. uam does not
+// read it, but an older uam does.
+const oldCardsFile = "surfaces.json"
+
 // threadFiles are the files and folders a Thread keeps in its upload
 // directory beside its uploads; a branch gets a copy of each, so a new one
 // belongs here. Delete and a failed import remove the whole directory.
-var threadFiles = []string{cards.File, charts.Dir, asidesFile, todosFile, turnTodosFile, turnChangesFile, planReviewsFile}
+var threadFiles = []string{oldCardsFile, charts.Dir, asidesFile, todosFile, turnTodosFile, turnChangesFile, planReviewsFile}
 
 // sniff returns the MIME type UAM stores and sends for data, from the bytes
 // alone: png, jpeg, gif, webp, PDF, or UTF-8 text without a NUL byte, sent

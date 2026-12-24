@@ -1,4 +1,4 @@
-/* The React Flow view of a Mermaid or structured graph (FlowDiagram.tsx), in UAM's live tokens. */
+/* The React Flow view of a Mermaid flowchart (FlowDiagram.tsx), in UAM's live tokens. */
 
 .flow-diagram {
   --flow-accent: var(--color-viz-accent, light-dark(#096761, #73d1c5));
@@ -130,9 +130,6 @@
     border-color 100ms var(--ease-app),
     color 100ms var(--ease-app);
 }
-.flow-node.is-static {
-  cursor: default;
-}
 
 /* Terminal nodes keep a pill shape, stay neutral by default (never assumed successful). */
 .flow-terminal {
@@ -140,20 +137,17 @@
   padding: 0 18px;
 }
 
-/* Hover highlight for selectable nodes (pointer fine). */
+/* Hover highlight for nodes (pointer fine). */
 @media (hover: hover) {
-  .flow-diagram .react-flow__node:hover .flow-node.is-selectable:not(.is-state-skipped) {
+  .flow-diagram .react-flow__node:hover .flow-node {
     color: var(--flow-accent);
     background: linear-gradient(var(--flow-selected), var(--flow-selected)), var(--color-canvas);
     border-color: var(--flow-accent);
   }
-  .flow-diagram .react-flow__node:hover .flow-node.is-selectable:not(.is-state-skipped) .flow-label,
-  .flow-diagram .react-flow__node:hover .flow-node.is-selectable:not(.is-state-skipped) .flow-icon {
+  .flow-diagram .react-flow__node:hover .flow-node .flow-label,
+  .flow-diagram .react-flow__node:hover .flow-node .flow-icon {
     color: var(--flow-accent);
     stroke: var(--flow-accent);
-  }
-  .flow-diagram .react-flow__node:hover .flow-node.is-selectable.is-state-skipped {
-    background: linear-gradient(var(--color-fill-hover), var(--color-fill-hover)), var(--color-canvas);
   }
 }
 
@@ -172,79 +166,6 @@
   stroke: var(--flow-accent);
 }
 
-/* Explicit structured node states (only applied when known, never inferred). */
-.flow-node.is-state-skipped {
-  background: var(--color-canvas);
-  border-style: dashed;
-  border-color: var(--color-hairline-strong);
-  color: var(--color-muted);
-}
-.flow-node.is-state-skipped .flow-label {
-  color: var(--color-muted);
-}
-.flow-node.is-state-skipped.is-selected {
-  background: linear-gradient(var(--flow-selected), var(--flow-selected)), var(--color-canvas);
-  border-color: var(--flow-accent);
-  color: var(--flow-accent);
-}
-.flow-node.is-state-skipped.is-selected .flow-label {
-  color: var(--flow-accent);
-}
-
-.flow-node.is-state-pending {
-  border-style: dashed;
-  border-color: var(--color-hairline-strong);
-  color: var(--color-muted);
-}
-.flow-node.is-state-pending .flow-label {
-  color: var(--color-muted);
-}
-
-.flow-node.is-state-failed {
-  border-color: var(--color-error);
-}
-.flow-node.is-state-failed.is-static,
-.flow-node.is-state-failed.is-static .flow-label {
-  color: var(--color-error);
-}
-.flow-node.is-state-failed.is-selected {
-  border-color: var(--flow-accent);
-  background: linear-gradient(var(--flow-selected), var(--flow-selected)), var(--color-canvas);
-}
-
-/* Inline compact variant: quiet borderless nodes on the conversation canvas. */
-.flow-diagram.is-inline .flow-node {
-  padding: 0 12px;
-  gap: 6px;
-  background: var(--color-canvas);
-  border-color: transparent;
-  box-shadow: none;
-}
-.flow-diagram.is-inline .flow-node.is-state-skipped {
-  border-color: var(--color-hairline-strong);
-}
-.flow-diagram.is-inline .flow-node.is-state-failed.is-static {
-  border-color: var(--color-error);
-}
-.flow-diagram.is-inline .flow-node.is-selected {
-  background: linear-gradient(var(--flow-selected), var(--flow-selected)), var(--color-canvas);
-  border-color: transparent;
-  box-shadow: none;
-}
-@media (hover: hover) {
-  .flow-diagram.is-inline .react-flow__node:hover .flow-node.is-selectable:not(.is-state-skipped) {
-    border-color: transparent;
-  }
-}
-.flow-diagram.is-inline .flow-label {
-  font-size: 13.5px;
-  line-height: 17px;
-  font-weight: 580;
-}
-.flow-diagram.is-inline .flow-node.is-selected .flow-label {
-  font-weight: 690;
-}
-
 .flow-icon {
   flex: none;
   fill: none;
@@ -252,28 +173,6 @@
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* Explicit status marks keep semantic tokens distinct from teal selection. */
-.flow-state-icon {
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.flow-state-icon.is-passed {
-  color: var(--color-success);
-}
-.flow-state-icon.is-failed {
-  color: var(--color-error);
-}
-.flow-state-icon.is-skipped {
-  color: var(--color-muted);
-}
-.flow-state-icon.is-running {
-  color: var(--color-activity);
 }
 
 .flow-label {
@@ -313,16 +212,6 @@
       fill 100ms var(--ease-app),
       stroke 100ms var(--ease-app);
   }
-  &.is-state-skipped .flow-decision-shape {
-    fill: var(--color-canvas);
-    stroke-dasharray: var(--flow-dash);
-  }
-  &.is-state-skipped .flow-label {
-    color: var(--color-muted);
-  }
-  &.is-state-failed .flow-decision-shape {
-    stroke: var(--color-error);
-  }
   &.is-selected .flow-decision-shape {
     fill: var(--flow-selected);
     stroke: var(--flow-accent);
@@ -334,11 +223,11 @@
   }
 }
 @media (hover: hover) {
-  .flow-diagram .react-flow__node:hover .flow-decision.is-selectable:not(.is-state-skipped) .flow-decision-shape {
+  .flow-diagram .react-flow__node:hover .flow-decision .flow-decision-shape {
     fill: var(--flow-selected);
     stroke: var(--flow-accent);
   }
-  .flow-diagram .react-flow__node:hover .flow-decision.is-selectable:not(.is-state-skipped) .flow-label {
+  .flow-diagram .react-flow__node:hover .flow-decision .flow-label {
     color: var(--flow-accent);
   }
 }
@@ -347,7 +236,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
 }
 
 .flow-diagram .react-flow__node-group {
@@ -378,7 +266,7 @@
   color: var(--color-muted);
 }
 
-/* Subtle orthogonal connectors, open chevron heads, dashed/thick relationships and explicit route states. */
+/* Subtle orthogonal connectors, open chevron heads, dashed/thick relationships. */
 .flow-edge {
   --edge: var(--flow-neutral);
   --edge-width: var(--flow-stroke);
@@ -409,24 +297,7 @@
   stroke-width: 1.9px;
 }
 
-/* Explicit route states (taken, inactive, failed). */
-.flow-edge.is-route-taken {
-  --edge: var(--flow-accent);
-  --edge-width: 1.6px;
-}
-.flow-edge.is-route-inactive {
-  --edge: var(--color-muted);
-  --edge-width: 1.25px;
-}
-.flow-edge.is-route-inactive .flow-edge-line {
-  stroke-dasharray: var(--flow-dash);
-}
-.flow-edge.is-route-failed {
-  --edge: var(--color-error);
-  --edge-width: 1.6px;
-}
-
-/* Selection emphasis on ordinary diagrams without explicit route state. */
+/* Selection emphasis. */
 .flow-edge.is-hot {
   --edge: var(--flow-accent);
   --edge-width: 1.8px;
@@ -450,16 +321,8 @@
   border-radius: var(--radius-xs);
   color: var(--color-body);
   background: var(--color-canvas);
-  &.is-hot,
-  &.is-route-taken {
+  &.is-hot {
     color: var(--flow-accent);
-    font-weight: 650;
-  }
-  &.is-route-inactive {
-    color: var(--color-muted);
-  }
-  &.is-route-failed {
-    color: var(--color-error);
     font-weight: 650;
   }
   &.is-dim {

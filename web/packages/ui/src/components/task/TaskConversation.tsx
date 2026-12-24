@@ -23,7 +23,6 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
-import { SurfaceScope } from '../../lib/surface';
 import { WAITING, waitingWhy } from '../../lib/tasks';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -43,7 +42,6 @@ import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 
 const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
-const NO_SURFACES: Readonly<Record<string, number>> = {};
 /** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
 let keyed = false;
 /** Whether that key press was Tab: only Tab's focus is revealed, as other keys' focus lands where its code chose. */
@@ -375,74 +373,69 @@ export function TaskConversation({
           className="flex flex-col gap-3.5"
         >
           <Contained what="This conversation" of={session.id}>
-            <SurfaceScope
-              versions={session.surface_versions ?? NO_SURFACES}
-              refresh={`${session.epoch}:${historyGeneration}`}
-            >
-              <LiveNowContext value={step}>
-                <Transcript
-                  sessionId={session.id}
-                  planVersion={session.plan_version}
-                  planPath={session.plan_path}
-                  planAvailable={session.open}
-                  items={transcriptItems}
-                  identityItems={session.history_index}
-                  liveItems={liveItems}
-                  historyItemSeq={historyItemSeq}
-                  turnTimings={session.turn_timings}
-                  steeredPeers={session.steered_peers}
-                  childThreads={session.child_threads}
-                  forkWakes={session.fork_wakes}
-                  interactions={visibleInteractions}
-                  subagents={session.subagents}
-                  liveCard={!session.history_after}
-                  live={live && !session.history_after}
-                  working={running}
-                  connected={connected}
-                  provider={session.provider}
-                  workdir={session.workdir}
-                  ending={ending}
-                  onOpenChanges={onOpenTurnChanges}
-                  onOpenThreadChanges={noGit ? undefined : onOpenChanges}
-                  readersActive={active && connected}
-                  readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
-                  changedLine={!noGit}
-                  onBranch={
-                    session.capabilities.fork &&
-                    active &&
-                    connected &&
-                    !live &&
-                    !session.pending &&
-                    !session.queued &&
-                    !session.subagents_running &&
-                    !session.background_tasks_running
-                      ? chooseFork
-                      : undefined
-                  }
-                  onRewind={
-                    session.capabilities.rewind &&
-                    session.open &&
-                    !readOnly(session) &&
-                    !session.rewind &&
-                    active &&
-                    connected &&
-                    !live &&
-                    !session.pending &&
-                    !session.queued &&
-                    !session.subagents_running &&
-                    !session.background_tasks_running
-                      ? chooseRewind
-                      : undefined
-                  }
-                  onEdit={chooseEdit}
-                  editBlocked={editBlocked(session, {
-                    live,
-                    answering,
-                    connected: active && connected,
-                  })}
-                />
-              </LiveNowContext>
-            </SurfaceScope>
+            <LiveNowContext value={step}>
+              <Transcript
+                sessionId={session.id}
+                planVersion={session.plan_version}
+                planPath={session.plan_path}
+                planAvailable={session.open}
+                items={transcriptItems}
+                identityItems={session.history_index}
+                liveItems={liveItems}
+                historyItemSeq={historyItemSeq}
+                turnTimings={session.turn_timings}
+                steeredPeers={session.steered_peers}
+                childThreads={session.child_threads}
+                forkWakes={session.fork_wakes}
+                interactions={visibleInteractions}
+                subagents={session.subagents}
+                liveCard={!session.history_after}
+                live={live && !session.history_after}
+                working={running}
+                connected={connected}
+                provider={session.provider}
+                workdir={session.workdir}
+                ending={ending}
+                onOpenChanges={onOpenTurnChanges}
+                onOpenThreadChanges={noGit ? undefined : onOpenChanges}
+                readersActive={active && connected}
+                readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
+                changedLine={!noGit}
+                onBranch={
+                  session.capabilities.fork &&
+                  active &&
+                  connected &&
+                  !live &&
+                  !session.pending &&
+                  !session.queued &&
+                  !session.subagents_running &&
+                  !session.background_tasks_running
+                    ? chooseFork
+                    : undefined
+                }
+                onRewind={
+                  session.capabilities.rewind &&
+                  session.open &&
+                  !readOnly(session) &&
+                  !session.rewind &&
+                  active &&
+                  connected &&
+                  !live &&
+                  !session.pending &&
+                  !session.queued &&
+                  !session.subagents_running &&
+                  !session.background_tasks_running
+                    ? chooseRewind
+                    : undefined
+                }
+                onEdit={chooseEdit}
+                editBlocked={editBlocked(session, {
+                  live,
+                  answering,
+                  connected: active && connected,
+                })}
+              />
+            </LiveNowContext>
           </Contained>
         </HistoryAnchor>
         {(compactingAlone || settingUp) && (

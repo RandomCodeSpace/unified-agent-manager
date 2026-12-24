@@ -35,9 +35,8 @@ describe('flowLayout measurement and geometry', () => {
     expect(multi.height).toBeGreaterThan(single.height);
   });
 
-  test('inline variant keeps compact 40px single-line height while flow variant keeps 44px touch height', () => {
-    expect(nodeSize({ label: 'Build', kind: 'step' }, { variant: 'flow' }).height).toBe(44);
-    expect(nodeSize({ label: 'Build', kind: 'step' }, { variant: 'inline' }).height).toBe(40);
+  test('a single-line node keeps the 44px touch height', () => {
+    expect(nodeSize({ label: 'Build', kind: 'step' }).height).toBe(44);
   });
 
   test('roundedPath deduplicates near-identical points and clamps short-segment bend radius', () => {
@@ -77,33 +76,29 @@ describe('flowLayout measurement and geometry', () => {
         { id: 'stop', label: 'Stop', kind: 'terminal' },
       ],
       edges: [
-        { id: 'e-lint', from: 'install', to: 'lint', dashed: false, thick: false, head: 'end' },
-        { id: 'e-tc', from: 'install', to: 'typecheck', dashed: false, thick: false, head: 'end' },
-        { id: 'e-unit', from: 'install', to: 'unit', dashed: false, thick: false, head: 'end' },
-        { id: 'e-j1', from: 'lint', to: 'gate', dashed: false, thick: false, head: 'end' },
-        { id: 'e-j2', from: 'typecheck', to: 'gate', dashed: false, thick: false, head: 'end' },
-        { id: 'e-j3', from: 'unit', to: 'gate', dashed: false, thick: false, head: 'end' },
-        { id: 'e-pass', from: 'gate', to: 'publish', label: 'Pass', dashed: false, thick: true, head: 'end' },
-        { id: 'e-fail', from: 'gate', to: 'stop', label: 'Fail', dashed: true, thick: false, head: 'end' },
+        { from: 'install', to: 'lint', dashed: false, thick: false, head: 'end' },
+        { from: 'install', to: 'typecheck', dashed: false, thick: false, head: 'end' },
+        { from: 'install', to: 'unit', dashed: false, thick: false, head: 'end' },
+        { from: 'lint', to: 'gate', dashed: false, thick: false, head: 'end' },
+        { from: 'typecheck', to: 'gate', dashed: false, thick: false, head: 'end' },
+        { from: 'unit', to: 'gate', dashed: false, thick: false, head: 'end' },
+        { from: 'gate', to: 'publish', label: 'Pass', dashed: false, thick: true, head: 'end' },
+        { from: 'gate', to: 'stop', label: 'Fail', dashed: true, thick: false, head: 'end' },
       ],
     };
 
-    const layout = await layoutFlow(graph, 'LR', {
-      edgeStates: { 'e-pass': 'taken', 'e-fail': 'inactive' },
-    });
+    const layout = await layoutFlow(graph, 'LR');
 
     // Group box is wide enough for its full uppercase title.
     const groupNode = layout.nodes.find((n) => n.id === 'ci')!;
     expect(groupNode.width!).toBeGreaterThanOrEqual(200);
 
-    // Every edge preserves its explicit ID, polyline points, and route state.
+    // Every edge keeps its ends and has polyline points.
+    expect(layout.edges.map((e) => [e.source, e.target])).toEqual(graph.edges.map((e) => [e.from, e.to]));
     expect(layout.edges).toHaveLength(8);
     for (const edge of layout.edges) {
       expect(edge.data!.points.length).toBeGreaterThanOrEqual(2);
     }
-    expect(layout.edges.find((e) => e.id === 'e-pass')?.data?.routeState).toBe('taken');
-    expect(layout.edges.find((e) => e.id === 'e-fail')?.data?.routeState).toBe('inactive');
-    expect(layout.edges.find((e) => e.id === 'e-lint')?.data?.routeState).toBeUndefined();
   });
 
   test('source IDs colliding with internal port names (a vs a:out or __root) still route edges accurately', async () => {
@@ -116,16 +111,16 @@ describe('flowLayout measurement and geometry', () => {
         { id: '__root', label: 'Root Record', kind: 'step' },
       ],
       edges: [
-        { id: 'a->root', from: 'a', to: '__root', dashed: false, thick: false, head: 'end' },
-        { id: 'a:out->root', from: 'a:out', to: '__root', dashed: false, thick: false, head: 'end' },
+        { from: 'a', to: '__root', dashed: false, thick: false, head: 'end' },
+        { from: 'a:out', to: '__root', dashed: false, thick: false, head: 'end' },
       ],
     };
 
     const layout = await layoutFlow(graph, 'LR');
     const decision = layout.nodes.find((n) => n.id === 'a')!;
     const portNamed = layout.nodes.find((n) => n.id === 'a:out')!;
-    const fromDecision = layout.edges.find((e) => e.id === 'a->root')!;
-    const fromPortNamed = layout.edges.find((e) => e.id === 'a:out->root')!;
+    const fromDecision = layout.edges.find((e) => e.source === 'a')!;
+    const fromPortNamed = layout.edges.find((e) => e.source === 'a:out')!;
 
     // Each edge starts near its own source node rather than colliding on `a:out`.
     const startDec = fromDecision.data!.points[0];
@@ -135,21 +130,5 @@ describe('flowLayout measurement and geometry', () => {
       portNamed.height! / 2 + 2,
     );
     expect(Math.hypot(startDec.x - startPort.x, startDec.y - startPort.y)).toBeGreaterThan(10);
-  });
-
-  test('state map lookups ignore Object.prototype keys such as constructor and toString', async () => {
-    const graph: FlowGraph = {
-      direction: 'LR',
-      groups: [],
-      nodes: [
-        { id: 'constructor', label: 'Constructor', kind: 'step' },
-        { id: 'toString', label: 'ToString', kind: 'step' },
-      ],
-      edges: [{ id: 'toString', from: 'constructor', to: 'toString', dashed: false, thick: false, head: 'end' }],
-    };
-    const layout = await layoutFlow(graph, 'LR', { nodeStates: {}, edgeStates: {} });
-    expect(layout.nodes.find((n) => n.id === 'constructor')?.data.state).toBeUndefined();
-    expect(layout.nodes.find((n) => n.id === 'toString')?.data.state).toBeUndefined();
-    expect(layout.edges[0]?.data?.routeState).toBeUndefined();
   });
 });

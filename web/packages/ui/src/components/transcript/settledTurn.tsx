@@ -1,6 +1,5 @@
 import { memo, useContext, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
-import { PresentationAskContext } from '../../lib/presentationAsk';
 import { proseOnly } from '../../lib/richMarkdown';
 import { sameProps } from '../../lib/sameProps';
 import { namedSubagent } from '../../lib/subagents';
@@ -242,7 +241,6 @@ function renderCompact(
 export interface SettledTurnProps {
   id: string;
   entries: Entry[];
-  ownerQuestion?: string;
   agentId?: string;
   sessionId: string;
   planVersion?: number;
@@ -287,7 +285,6 @@ export const SettledTurn = memo(
   function SettledTurn({
     id,
     entries,
-    ownerQuestion,
     agentId,
     sessionId,
     planVersion,
@@ -404,9 +401,7 @@ export const SettledTurn = memo(
           ) : null
         }
       >
-        <PresentationAskContext value={ownerQuestion}>
-          <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{body}</SubagentLinkContext.Provider>
-        </PresentationAskContext>
+        <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{body}</SubagentLinkContext.Provider>
       </TurnShell>
     );
   },

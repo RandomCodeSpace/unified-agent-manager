@@ -1,17 +1,17 @@
 import { ChevronRight, Pencil } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import type { Item, TurnPeer } from '../../api';
+import { parseCardPress } from '../../lib/cardPress';
 import { cn } from '../../lib/cn';
-import { parseActionLine } from '../../lib/surface';
 import { duration, endsOf, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
+import { CardPressChip } from '../CardPressChip';
 import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
 import { PlanNotice } from '../Plan';
 import { ReferenceProse } from '../ReferenceCite';
 import { SpecKitNote } from '../SpecKit';
 import { splitSpecKit } from '../../lib/specKit';
-import { SurfaceActionChip } from '../SurfaceActionChip';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
@@ -46,8 +46,8 @@ export const UserBubble = memo(function UserBubble({
   // An interrupted card's Run again: the card again, marked as run, in place of the request it sent.
   const rerun = item.clipped ? null : rerunShown(item.text ?? '');
   if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
-  // The owner's own words that started a turn: not a card's Button press, and an ID the rewind can name.
-  const editable = !!onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '');
+  // The owner's own words that started a turn: not an old card's button press, and an ID the rewind can name.
+  const editable = !!onEdit && item.id.length <= 256 && !parseCardPress(item.text ?? '');
   const edit = editable ? <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} /> : undefined;
   // On touch the hover row is not there: a long press opens the same actions as a menu.
   const editItem: ActionItem | undefined = editable
@@ -139,12 +139,12 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
   const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%] @xl:max-w-[min(88%,84ch)]';
-  // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
-  const action = parseActionLine(text);
+  // An old card's button press copies as the text that the model got, and shows as a chip.
+  const press = parseCardPress(text);
   const spec = splitSpecKit(text);
   const shown = spec ? spec.own : text;
-  const bubble = action ? (
-    <SurfaceActionChip action={action} sessionId={sessionId} />
+  const bubble = press ? (
+    <CardPressChip press={press} />
   ) : (
     // A steer the provider accepted but has not recorded yet reads bold italic; delivered, it settles to normal text.
     <div

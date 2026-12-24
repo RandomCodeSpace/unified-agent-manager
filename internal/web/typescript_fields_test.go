@@ -30,7 +30,6 @@ var goNames = map[string]string{
 	"event:detail_ready":    "web.detailBarrier",
 	"event:detail_snapshot": "web.detailSnapshot",
 	"event:detail_page":     "web.detailSnapshot",
-	"event:surface":         "cards.surfaceEvent",
 
 	"Alerts":            "alerts.View",
 	"AlertsChange":      "alerts.Change",
@@ -99,7 +98,6 @@ var notCompared = map[string]string{
 	"McpTaskStatus":       "Go writes it as a map (handleTaskMCP)",
 	"PromptExtras":        "the browser's own",
 	"Representation":      "a part of other types, which are compared",
-	"SurfaceComponent":    "its fields are the agent's (cards/validate.go)",
 	"TaskSettings":        "the browser's own",
 	"TokenPriceCatalog":   "Go writes its struct in place (handleTokenPrices)",
 	"Upload":              "the browser's own",
@@ -156,6 +154,7 @@ var goWords = map[string]string{
 	"SessionSummary.stop_reason":     "web.stopOwner",
 	"Ship.state":                     "web.shipOpening",
 	"SpecKitChoice":                  "speckit.All",
+	"SubmissionStatus":               "web.SubmissionAccepted",
 	"ThreadPlace.mode":               "web.placeCurrent web.placeBranch web.placeWorktree web.placeSwitch",
 	"TodoStatus":                     "agentapi.TodoPending",
 	"UtilityCall.outcome":            "web.utilityOK web.utilityError web.utilitySkipped",
@@ -164,7 +163,7 @@ var goWords = map[string]string{
 
 // onlySent are what the browser sends. Go reads a field that is left out as
 // its zero value or as no change, so whether one can be absent says nothing.
-var onlySent = []string{"AlertsChange", "BackupRestore", "GitLabHostPatch", "RoutineInput", "SettingsPatch", "SurfaceAction", "ThreadPlace"}
+var onlySent = []string{"AlertsChange", "BackupRestore", "GitLabHostPatch", "RoutineInput", "SettingsPatch", "ThreadPlace"}
 
 // The ways a field can differ. The others name a kind or a word.
 const (
@@ -194,11 +193,10 @@ var knownDifferences = []struct{ how, why, fields string }{
 	{notInGo, "the browser sets it for itself", `
 		ExecutionState.disconnected OutlineItem.tool.status SessionDetail.gitlab_version
 		SessionDetail.history_after SessionDetail.history_index SessionDetail.recent_before
-		SessionDetail.recent_items SessionDetail.surface_versions ToolCall.question_outcome`},
+		SessionDetail.recent_items ToolCall.question_outcome`},
 	{notInGo, "Go adds it outside the struct: Project.MarshalJSON, the compact snapshot, encodeFrame", `
 		Badge.image Project.web_url Representation.epoch Representation.representation SnapshotData.sessions`},
 	{notInGo, "only a snapshot and a Thread's detail have it", `Representation.detail_stream`},
-	{"Go has map, TypeScript object", "each component has its own keys, which the package cards checks", `Surface.components[]`},
 	{goCanOmit, "Go sends no call without its day", `UtilityCall.day`},
 	{goCanSendNull, "Go sends no price without both (WebTokenPrice.Valid)", `TokenPrice.input TokenPrice.output`},
 	{goAlwaysSends, "the browser also sends it, and can leave it out then", `

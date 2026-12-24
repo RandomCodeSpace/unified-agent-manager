@@ -84,10 +84,9 @@ type Core interface {
 	// context ends when the Thread is settled or archived. end must run when
 	// the call returns.
 	StartCall(ctx context.Context, id string) (call context.Context, end func(), err error)
-	// ThreadWritten ends a write to ThreadDir: it sends frames to the
-	// Thread's pages. If the Thread was deleted meanwhile, it removes the
-	// folder again and answers not found.
-	ThreadWritten(id string, frames ...feature.Frame) error
+	// ThreadWritten ends a write to ThreadDir. If the Thread was deleted
+	// meanwhile, it removes the folder again and answers not found.
+	ThreadWritten(id string) error
 }
 
 // Feature draws the Threads' charts.

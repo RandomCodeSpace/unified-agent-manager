@@ -30,7 +30,6 @@ export function Segmented({
   'aria-label': ariaLabel,
   'aria-labelledby': labelledBy,
   'aria-describedby': describedBy,
-  'aria-invalid': invalid,
 }: Readonly<{
   value: string;
   onValueChange: (value: string) => void;
@@ -41,7 +40,6 @@ export function Segmented({
   'aria-label'?: string;
   'aria-labelledby'?: string;
   'aria-describedby'?: string;
-  'aria-invalid'?: boolean;
 }>) {
   const index = Math.max(
     0,
@@ -56,7 +54,6 @@ export function Segmented({
       aria-label={ariaLabel}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
-      aria-invalid={invalid || undefined}
       style={vars}
       className={cn(
         'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well forced-edge pointer-coarse:h-11',

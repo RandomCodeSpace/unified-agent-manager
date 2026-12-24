@@ -13,7 +13,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -111,7 +110,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // keeps an agent from a loss nobody can undo.
 // See docs/guide/copilot.md "MCP servers".
 var onDemandTools = map[string]bool{
-	createTaskToolName: true, addProjectToolName: true, publishToolName: true, cards.ToolName: true, secretTool.Name: true,
+	createTaskToolName: true, addProjectToolName: true, publishToolName: true, secretTool.Name: true,
 	charts.ToolName: true, sendToolName: true,
 }
 

@@ -18,7 +18,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
@@ -110,8 +109,7 @@ type createTaskArgs struct {
 // taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts), uam_publish (artifacts.go), uam_surface (cards) and the uam
-// read tool.
+// (charts), uam_publish (artifacts.go) and the uam read tool.
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -124,7 +122,7 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
 	}
-	tools = append(tools, charts.Tool, publishTool, cards.Tool, uamTool)
+	tools = append(tools, charts.Tool, publishTool, uamTool)
 	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 		switch {
 		case call.Name == uamToolName:
@@ -133,8 +131,6 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 			return m.chartCall(ctx, taskID, call)
 		case call.Name == publishToolName:
 			return m.publishCall(ctx, taskID, call)
-		case call.Name == cards.ToolName:
-			return m.surfaceCall(ctx, taskID, call)
 		case call.Name == approvalTool.Name && !spawned:
 			return m.approvalCall(ctx, taskID, call)
 		case call.Name == secretTool.Name && !spawned:

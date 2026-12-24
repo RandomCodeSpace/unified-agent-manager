@@ -28,7 +28,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('the Task list', () => {
   test('lists unsettled threads across projects by latest activity and keeps each status in the row', async () => {
     // Every ended Task is unread: t4 failed, t5 was interrupted, t3 finished.
-    // Finished and unread also holds t-chart, the chart demo (mock/charts.ts), t-cards, the cards demo (mock/surfaces.ts), and t21, which called an MCP server's tools;
+    // Finished and unread also holds t-chart, the chart demo (mock/charts.ts), and t21, which called an MCP server's tools;
     // Working holds t22, whose subagents still run after its turn.
     seedUnread();
     const { user } = renderApp();
@@ -41,7 +41,7 @@ describe('the Task list', () => {
         .getByRole('list', { name: 'Child threads of Doctor: add terminal line' })
         .querySelector('[data-task-row="t4"]'),
     ).not.toBeNull();
-    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(21);
+    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(20);
     // Working and needs-owner rows show no time (the tip has it); the times shown still run newest first.
     const times = Array.from(list.querySelectorAll('time'), (time) => time.dateTime);
     expect(times.length).toBeGreaterThan(2);
@@ -104,7 +104,7 @@ describe('the Task list', () => {
     const icon = pins.querySelector('[data-task-row="t6"] [data-project-icon]')?.getAttribute('data-project-icon');
     expect(icon).toBeTruthy();
     const list = side.getByRole('list', { name: 'Unsettled threads' });
-    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(18);
+    expect(list.querySelectorAll('[data-task-row]')).toHaveLength(17);
     for (const id of ['t3', 't6']) {
       expect(list.querySelector(`[data-task-row="${id}"]`)).toBeNull();
       expect(pins.querySelector(`[data-task-row="${id}"]`)).toBeTruthy();

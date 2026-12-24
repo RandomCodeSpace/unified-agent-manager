@@ -5,7 +5,7 @@
 import ELK, { type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk-api.js';
 import workerUrl from 'elkjs/lib/elk-worker.min.js?url';
 import type { Edge, Node } from '@xyflow/react';
-import type { FlowEdgeState, FlowGraph, FlowHead, FlowKind, FlowNode, FlowNodeState, FlowVariant } from './flowGraph';
+import type { FlowGraph, FlowHead, FlowKind, FlowNode } from './flowGraph';
 
 let elk: InstanceType<typeof ELK> | undefined;
 
@@ -24,8 +24,6 @@ export interface FlowNodeData extends Record<string, unknown> {
   rawLabel: string;
   kind: FlowKind;
   dir: 'LR' | 'TB';
-  state?: FlowNodeState;
-  selectable: boolean;
 }
 
 export interface FlowEdgeData extends Record<string, unknown> {
@@ -35,11 +33,7 @@ export interface FlowEdgeData extends Record<string, unknown> {
   dashed: boolean;
   thick: boolean;
   head: FlowHead;
-  /** Explicit route state when supplied by structured data; undefined for ordinary diagrams. */
-  routeState?: FlowEdgeState;
-  /** True when any edge in this diagram carries explicit route state. */
-  hasRouteState?: boolean;
-  /** The selected node; its edges light up and the rest dim when no explicit route state governs them. */
+  /** The selected node; its edges light up and the rest dim. */
   hot?: string | null;
   /** An end was dragged: the edge follows its handles instead of ELK's route. */
   free?: boolean;
@@ -53,24 +47,15 @@ export interface FlowLayout {
   direction: 'LR' | 'TB';
 }
 
-export interface FlowLayoutOptions {
-  variant?: FlowVariant;
-  nodeStates?: Readonly<Record<string, FlowNodeState>>;
-  edgeStates?: Readonly<Record<string, FlowEdgeState>>;
-}
-
 // Measure at selected bold weight (700) so selecting a node never wraps or shifts layout.
 const FLOW_FONT = '700 14px "Figtree Variable", system-ui, sans-serif';
-const INLINE_FONT = '700 13.5px "Figtree Variable", system-ui, sans-serif';
 const LABEL_FONT = '600 12px "Figtree Variable", system-ui, sans-serif';
 const GROUP_FONT = '600 11px "Figtree Variable", system-ui, sans-serif';
 
 const FLOW_LINE = 18;
-const INLINE_LINE = 17;
 const EDGE_LABEL_LINE = 15;
 
 const MAX_FLOW_TEXT = 216;
-const MAX_INLINE_TEXT = 172;
 const MAX_DECISION_TEXT = 168;
 const MAX_EDGE_LABEL_TEXT = 148;
 
@@ -155,18 +140,13 @@ export function wrapLabel(text: string, font: string, maxWidth: number): string 
   return out.join('\n');
 }
 
-function wrapNodeLabel(
-  label: string,
-  kind: FlowKind,
-  variant: FlowVariant,
-): { wrapped: string; nameLines: string[]; detailLines: string[] } {
-  const font = variant === 'inline' ? INLINE_FONT : FLOW_FONT;
-  const maxWidth = kind === 'decision' ? MAX_DECISION_TEXT : variant === 'inline' ? MAX_INLINE_TEXT : MAX_FLOW_TEXT;
+function wrapNodeLabel(label: string, kind: FlowKind): { wrapped: string; nameLines: string[]; detailLines: string[] } {
+  const maxWidth = kind === 'decision' ? MAX_DECISION_TEXT : MAX_FLOW_TEXT;
   const [rawName, ...rawRest] = label.split('\n');
-  const wrappedName = wrapLabel(rawName ?? '', font, maxWidth);
+  const wrappedName = wrapLabel(rawName ?? '', FLOW_FONT, maxWidth);
   const nameLines = wrappedName.split('\n');
   if (rawRest.length === 0) return { wrapped: wrappedName, nameLines, detailLines: [] };
-  const wrappedRest = wrapLabel(rawRest.join('\n'), font, maxWidth);
+  const wrappedRest = wrapLabel(rawRest.join('\n'), FLOW_FONT, maxWidth);
   const detailLines = wrappedRest.split('\n');
   return {
     wrapped: `${wrappedName}\n${wrappedRest}`,
@@ -175,43 +155,37 @@ function wrapNodeLabel(
   };
 }
 
-export function nodeSize(
-  n: Pick<FlowNode, 'label' | 'kind'>,
-  options: { variant?: FlowVariant; state?: FlowNodeState } = {},
-): { width: number; height: number; wrappedLabel: string; title: string; detail?: string } {
-  const variant = options.variant ?? 'flow';
-  const font = variant === 'inline' ? INLINE_FONT : FLOW_FONT;
-  const lineHeight = variant === 'inline' ? INLINE_LINE : FLOW_LINE;
-  const { wrapped, nameLines, detailLines } = wrapNodeLabel(n.label, n.kind, variant);
+export function nodeSize(n: Pick<FlowNode, 'label' | 'kind'>): {
+  width: number;
+  height: number;
+  wrappedLabel: string;
+  title: string;
+  detail?: string;
+} {
+  const { wrapped, nameLines, detailLines } = wrapNodeLabel(n.label, n.kind);
   const title = nameLines.join('\n');
   const detail = detailLines.length > 0 ? detailLines.join('\n') : undefined;
 
-  const nameWidth = measureLines(nameLines, font);
-  const detailWidth = detailLines.length > 0 ? measureLines(detailLines, font) : 0;
+  const nameWidth = measureLines(nameLines, FLOW_FONT);
+  const detailWidth = detailLines.length > 0 ? measureLines(detailLines, FLOW_FONT) : 0;
   const textWidth = Math.max(nameWidth, detailWidth);
-  const textHeight = (nameLines.length + detailLines.length) * lineHeight;
-
-  const hasStateIcon = options.state !== undefined && options.state !== 'pending';
+  const textHeight = (nameLines.length + detailLines.length) * FLOW_LINE;
 
   if (n.kind === 'decision') {
-    const iconSpace = hasStateIcon ? 20 : 0;
-    const bw = textWidth + iconSpace + 24;
+    const bw = textWidth + 24;
     const bh = textHeight + 16;
     const width = Math.max(136, Math.ceil(bw * 1.7 + bh * 0.65));
     const height = Math.max(68, Math.ceil(bh / Math.max(0.32, 0.9 - bw / width)));
     return { width, height, wrappedLabel: wrapped, title, detail };
   }
 
-  const padX = variant === 'inline' ? 24 : n.kind === 'terminal' ? 36 : 28;
+  const padX = n.kind === 'terminal' ? 36 : 28;
   const storeSpace = n.kind === 'store' ? 22 : 0;
-  const stateSpace = hasStateIcon ? 22 : 0;
-  const minW = variant === 'inline' ? 84 : n.kind === 'terminal' ? 104 : 96;
-  const minH = variant === 'inline' ? 40 : 44;
-  const padY = variant === 'inline' ? 22 : 24;
+  const minW = n.kind === 'terminal' ? 104 : 96;
 
   return {
-    width: Math.max(minW, padX + storeSpace + stateSpace + textWidth),
-    height: Math.max(minH, padY + textHeight),
+    width: Math.max(minW, padX + storeSpace + textWidth),
+    height: Math.max(44, 24 + textHeight),
     wrappedLabel: wrapped,
     title,
     detail,
@@ -235,14 +209,8 @@ function groupMinWidth(label: string): number {
 }
 
 /** The flowchart laid out in `dir`, as React Flow nodes and edges in ELK's coordinates. */
-export async function layoutFlow(
-  graph: FlowGraph,
-  dir: 'LR' | 'TB',
-  options: FlowLayoutOptions = {},
-): Promise<FlowLayout> {
+export async function layoutFlow(graph: FlowGraph, dir: 'LR' | 'TB'): Promise<FlowLayout> {
   await waitForFonts();
-  const variant = options.variant ?? 'flow';
-  const inline = variant === 'inline';
 
   const root: ElkNode = {
     id: '__root',
@@ -251,20 +219,20 @@ export async function layoutFlow(
       'elk.direction': dir === 'LR' ? 'RIGHT' : 'DOWN',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       'elk.edgeRouting': 'ORTHOGONAL',
-      'elk.layered.spacing.nodeNodeBetweenLayers': inline ? '38' : '48',
-      'elk.spacing.nodeNode': inline ? '20' : '28',
-      'elk.spacing.edgeNode': inline ? '16' : '20',
-      'elk.spacing.edgeEdge': inline ? '10' : '14',
-      'elk.layered.spacing.edgeNodeBetweenLayers': inline ? '16' : '22',
-      'elk.layered.spacing.edgeEdgeBetweenLayers': inline ? '10' : '14',
-      'elk.spacing.edgeLabel': inline ? '6' : '8',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '48',
+      'elk.spacing.nodeNode': '28',
+      'elk.spacing.edgeNode': '20',
+      'elk.spacing.edgeEdge': '14',
+      'elk.layered.spacing.edgeNodeBetweenLayers': '22',
+      'elk.layered.spacing.edgeEdgeBetweenLayers': '14',
+      'elk.spacing.edgeLabel': '8',
       'elk.edgeLabels.inline': 'true',
       // Network simplex places nodes best but costs about 10x on compound graphs.
       'elk.layered.nodePlacement.strategy': graph.nodes.length <= 30 ? 'NETWORK_SIMPLEX' : 'BRANDES_KOEPF',
       // The source's order decides which edge of a cycle points back, as Mermaid's does.
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
       'elk.layered.cycleBreaking.strategy': 'GREEDY_MODEL_ORDER',
-      'elk.padding': inline ? '[top=10,left=10,bottom=10,right=10]' : '[top=16,left=16,bottom=16,right=16]',
+      'elk.padding': '[top=16,left=16,bottom=16,right=16]',
     },
     children: [],
     edges: [],
@@ -296,12 +264,9 @@ export async function layoutFlow(
 
   const [inSide, outSide] = dir === 'LR' ? ['WEST', 'EAST'] : ['NORTH', 'SOUTH'];
   const sizedById = new Map<string, { wrappedLabel: string; title: string; detail?: string }>();
-  const stateById = new Map<string, FlowNodeState | undefined>();
 
   for (const n of graph.nodes) {
-    const state = options.nodeStates && Object.hasOwn(options.nodeStates, n.id) ? options.nodeStates[n.id] : n.state;
-    stateById.set(n.id, state);
-    const sized = nodeSize(n, { variant, state });
+    const sized = nodeSize(n);
     sizedById.set(n.id, sized);
     const internalId = allocId('n', n.id);
     const node: ElkNode = { id: internalId, width: sized.width, height: sized.height };
@@ -323,14 +288,9 @@ export async function layoutFlow(
   }
 
   const decisions = new Set(graph.nodes.filter((n) => n.kind === 'decision').map((n) => n.id));
-  const edgeMeta: { id: string; wrappedLabel?: string; routeState?: FlowEdgeState }[] = [];
-  let anyRouteState = false;
+  const wrappedLabels: (string | undefined)[] = [];
 
   graph.edges.forEach((e, i) => {
-    const edgeId = e.id ?? `e${i}`;
-    const routeState =
-      options.edgeStates && Object.hasOwn(options.edgeStates, edgeId) ? options.edgeStates[edgeId] : e.state;
-    if (routeState !== undefined) anyRouteState = true;
     const fromInternal = elkIdOf.get(e.from) ?? e.from;
     const toInternal = elkIdOf.get(e.to) ?? e.to;
     const edge: ElkExtendedEdge = {
@@ -344,7 +304,7 @@ export async function layoutFlow(
       wrappedLabel = metrics.wrapped;
       edge.labels = [{ text: metrics.wrapped, width: metrics.width, height: metrics.height }];
     }
-    edgeMeta.push({ id: edgeId, wrappedLabel, routeState });
+    wrappedLabels.push(wrappedLabel);
     root.edges!.push(edge);
   });
 
@@ -372,16 +332,10 @@ export async function layoutFlow(
         ...(parentSourceId === undefined ? {} : { parentId: parentSourceId, expandParent: true }),
       };
       if (n) {
-        const state = stateById.get(n.id);
-        const selectable = n.selectable !== false;
-        const plainText = n.label.replaceAll('\n', ' ');
-        const ariaLabel = state ? `${plainText}, ${state}` : plainText;
         const text = sizedById.get(n.id);
         nodes.push({
           ...common,
           type: n.kind === 'decision' ? 'decision' : 'box',
-          selectable,
-          focusable: selectable,
           data: {
             label: text?.wrappedLabel ?? n.label,
             title: text?.title ?? n.label,
@@ -389,10 +343,8 @@ export async function layoutFlow(
             rawLabel: n.label,
             kind: n.kind,
             dir,
-            state,
-            selectable,
           } satisfies FlowNodeData,
-          ariaLabel,
+          ariaLabel: n.label.replaceAll('\n', ' '),
         });
       } else {
         nodes.push({
@@ -410,7 +362,6 @@ export async function layoutFlow(
 
   const edges = (out.edges ?? []).map((e, i): Edge<FlowEdgeData> => {
     const source = graph.edges[i];
-    const meta = edgeMeta[i];
     const o = abs.get((e as { container?: string }).container ?? '__root') ?? { x: 0, y: 0 };
     const s = e.sections?.[0];
     const points = s
@@ -418,7 +369,7 @@ export async function layoutFlow(
       : [];
     const l = e.labels?.[0];
     return {
-      id: meta.id,
+      id: `e${i}`,
       source: source.from,
       target: source.to,
       type: 'elk',
@@ -426,15 +377,13 @@ export async function layoutFlow(
       focusable: false,
       data: {
         points,
-        label: meta.wrappedLabel ?? source.label,
+        label: wrappedLabels[i] ?? source.label,
         labelPos: l
           ? { x: (l.x ?? 0) + o.x + (l.width ?? 0) / 2, y: (l.y ?? 0) + o.y + (l.height ?? 0) / 2 }
           : undefined,
         dashed: source.dashed,
         thick: source.thick,
         head: source.head,
-        routeState: meta.routeState,
-        hasRouteState: anyRouteState,
       },
     };
   });

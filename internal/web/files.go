@@ -584,14 +584,6 @@ var imageExtensions = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
 }
 
-// mediaTypes maps the audio and video extensions the raw route also serves,
-// for uam_surface's Video and AudioPlayer, to their type. They are typed by
-// extension like the view route's media and served under nosniff, so the
-// bytes never run as a page; ServeContent answers Range requests for seeking.
-var mediaTypes = map[string]string{
-	".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4",
-}
-
 // ServedFile is a file of a Task's directory, open for reading, with the
 // type it is served as.
 type ServedFile struct {
@@ -611,9 +603,8 @@ type ServedFile struct {
 // the real file must lie inside the Task's real directory; anything else,
 // missing files included, is a 404 that says nothing more. Only a regular
 // file whose extension and bytes agree on png, jpeg, gif or webp, at most
-// maxServedImageBytes, is served, or an audio or video file (mediaTypes). A
-// file that the Thread's worktree does not have comes from the Project's
-// folder (fileRoots).
+// maxServedImageBytes, is served. A file that the Thread's worktree does not
+// have comes from the Project's folder (fileRoots).
 func (m *Manager) RawImage(id, p string) (*ServedFile, error) {
 	roots, err := m.fileRoots(id)
 	if err != nil {
@@ -682,26 +673,16 @@ func openImage(workdir, p string) (*ServedFile, error) {
 	return serveImage(root, rel)
 }
 
-// serveImage opens the image or media file rel of root, which it closes.
+// serveImage opens the image file rel of root, which it closes.
 func serveImage(root *os.Root, rel string) (*ServedFile, error) {
 	defer func() { _ = root.Close() }()
-	// Nothing without an image or media name is opened.
-	ext := strings.ToLower(filepath.Ext(rel))
-	media, isMedia := mediaTypes[ext]
-	if _, ok := imageExtensions[ext]; !ok && !isMedia {
-		return nil, newError(http.StatusUnsupportedMediaType, "only png, jpeg, gif and webp images and mp4, webm, mp3, ogg, wav and m4a media are served")
+	// Nothing without an image name is opened.
+	if _, ok := imageExtensions[strings.ToLower(filepath.Ext(rel))]; !ok {
+		return nil, newError(http.StatusUnsupportedMediaType, "only png, jpeg, gif and webp images are served")
 	}
 	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, newError(http.StatusNotFound, msgFileNotFound)
-	}
-	if isMedia {
-		info, err := f.Stat()
-		if err != nil || !info.Mode().IsRegular() {
-			_ = f.Close()
-			return nil, newError(http.StatusNotFound, msgFileNotFound)
-		}
-		return &ServedFile{File: f, Info: info, MIME: media}, nil
 	}
 	img, err := checkImage(f, filepath.Ext(rel))
 	if err != nil {
@@ -864,10 +845,8 @@ func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRawImage serves an image file of the Task's directory, named by the
-// path query parameter, for the images a reply's markdown refers to by path,
-// and the audio and video of a uam_surface card (Range requests included).
-// An image's type is what the bytes sniffed as, media's its extension's;
-// never HTML. Unlike the other API
+// path query parameter, for the images a reply's markdown refers to by path.
+// Its type is what the bytes sniffed as; never HTML. Unlike the other API
 // routes it may be revalidated: the browser sends If-Modified-Since or
 // If-None-Match and gets a 304 while the file is unchanged.
 func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
