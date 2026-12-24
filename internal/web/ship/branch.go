@@ -1,8 +1,6 @@
-package web
+package ship
 
 import (
-	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,238 +8,170 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-var errNoShipRepo = errors.New("the thread's folder is in no repository")
-
-// shipGitLimit bounds what a git command of a Ship may say.
-const shipGitLimit = 1 << 20
-
-// shipGit asks git about a Ship's branch. A command that did not run, was
-// ended, or failed says nothing about the branch, so it is neither a yes nor a
-// no: the first one is kept in err and no other runs. The caller uses nothing
-// it read then, and the read of the request is tried again (shipRead).
-type shipGit struct {
-	run func(args ...string) ([]byte, int, string, error)
-	err error
+// Request is a Ship's request, as far as the branch here has to follow it.
+type Request struct {
+	// Branch goes into Base, and Head is the newest commit of the request.
+	Branch, Base, Head string
+	// UpdateOf is the head that uam last asked the host to bring up to date with
+	// Base, and Updated are the ones the host did.
+	UpdateOf string
+	Updated  []string
+	// Accepted is the head whose commits of others the owner accepted.
+	Accepted string
 }
 
-func (m *Manager) shipGit(ctx context.Context, repo *gitRepo) *shipGit {
-	return &shipGit{run: func(args ...string) ([]byte, int, string, error) {
-		if m.review.git != nil {
-			return m.review.git(ctx, repo, args...)
-		}
-		return runGit(ctx, repo.git, repo.top, shipGitLimit, args...)
-	}}
+// Relation is how the branch here stands to the head of the request.
+type Relation int
+
+const (
+	// Moved is a head that origin's branch does not have any more: the next read
+	// of the request has the new one.
+	Moved Relation = iota
+	// Same is the same commit.
+	Same
+	// Foreign is a head with commits that are not this Thread's.
+	Foreign
+	// Unpushed is a branch with commits that the request does not have.
+	Unpushed
+	// Dropped is a branch with commits that the host left out as it updated the
+	// request.
+	Dropped
+	// Behind is a branch that can go to the head and loses no commit.
+	Behind
+)
+
+// Standing is what Follow found.
+type Standing struct {
+	Relation Relation
+	// Here is the commit that is checked out here.
+	Here string
+	// Commits counts those of others (Foreign), or those left out (Dropped).
+	Commits int
+	// OnOrigin is set when origin's branch has the commits of an Unpushed one: the
+	// host can still have to take them into the request.
+	OnOrigin bool
+	// Updated is set when the head of a Behind one is the host's update of UpdateOf.
+	Updated bool
 }
 
-// maybe is what git said, and whether it did not answer with a plain no
-// (exit 1).
-func (g *shipGit) maybe(args ...string) (string, bool) {
+// Follow finds out how the branch here stands to the head of r. It brings the
+// commits of the two branches from origin, but moves nothing here.
+func (g *Git) Follow(r Request) (Standing, error) {
+	is := Standing{Here: g.Head()}
 	if g.err != nil {
-		return "", false
+		return Standing{}, g.err
 	}
-	out, code, stderr, err := g.run(args...)
-	switch {
-	case err != nil:
-		g.err = err
-	case len(out) >= shipGitLimit:
-		g.err = fmt.Errorf("git %s said too much", args[0])
-	case code == 0:
-		return strings.TrimSpace(string(out)), true
-	case code != 1:
-		g.err = fmt.Errorf("git %s ended with %d: %s", args[0], code, gitMessage(stderr))
-	}
-	return "", false
-}
-
-// ask is git's answer to a question of yes or no.
-func (g *shipGit) ask(args ...string) bool {
-	_, yes := g.maybe(args...)
-	return yes
-}
-
-// out is what git said where a no is no answer.
-func (g *shipGit) out(args ...string) string {
-	out, ok := g.maybe(args...)
-	if !ok && g.err == nil {
-		g.err = fmt.Errorf("git %s failed", args[0])
-	}
-	return out
-}
-
-// has reports whether the repository here has the commit, or the branch.
-func (g *shipGit) has(commit string) bool {
-	return g.ask("rev-parse", "--verify", "--quiet", commit+"^{commit}")
-}
-
-// shipFollow brings the branch here to the request's head when only the host
-// has moved it: an update uam asked for, or commits of others the owner
-// accepted. Commits of others it did not accept stop it there. It moves a
-// clean checkout only, over no file git does not track and past no commit the
-// head does not have. stale is what a round's message adds when files here
-// kept it from moving. ok is false when nothing more is to be done now.
-func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip, at shipPlace) (stale string, ok bool, err error) {
-	repo, _, err := openRepo(ctx, at.dir)
-	if err != nil || repo == nil {
-		return "", false, cmp.Or(err, errNoShipRepo)
-	}
-	git := m.shipGit(ctx, repo)
-	local := git.out("rev-parse", "HEAD")
-	if git.err != nil || local == ship.Head {
-		return "", git.err == nil, git.err
+	if is.Here == r.Head {
+		is.Relation = Same
+		return is, nil
 	}
 	// The commits only: origin/<branch> stays what this checkout has seen,
 	// which is what git push --force-with-lease goes by.
-	if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", "--refmap=", "origin", "refs/heads/"+ship.Branch); err != nil {
-		return "", false, err
+	if _, err := g.remote("fetch", "--no-tags", "--refmap=", "origin", "refs/heads/"+r.Branch); err != nil {
+		return Standing{}, err
 	}
-	if !git.has(ship.Head) {
-		return "", false, git.err // without one the branch moved again; the next read has its new head
+	if !g.has(r.Head) {
+		return is, g.err
 	}
-	theirs, err := shipTheirs(ctx, git, repo, ship, local)
+	theirs, err := g.theirs(r, is.Here)
 	if err != nil {
-		return "", false, err
+		return Standing{}, err
 	}
-	if theirs > 0 {
-		m.shipNeedsYou(id, ship, fmt.Sprintf("%d new %s not from this thread", theirs, plural(theirs, "commit on the request is", "commits on the request are")))
-		m.updateShip(id, ship, func(w *store.WebShip) { w.TheirHead, w.Theirs = w.Head, theirs })
-		return "", false, nil
-	}
-	if !git.ask("merge-base", "--is-ancestor", local, ship.Head) {
-		if git.err != nil {
-			return "", false, git.err
+	switch {
+	case theirs > 0:
+		is.Relation, is.Commits = Foreign, theirs
+	case g.ask("merge-base", "--is-ancestor", is.Here, r.Head):
+		is.Relation = Behind
+	case g.err != nil:
+	case is.Here != r.UpdateOf:
+		is.Relation = Unpushed
+		is.OnOrigin = g.ask("merge-base", "--is-ancestor", is.Here, "FETCH_HEAD")
+	default:
+		is.Relation, is.Updated = Behind, true
+		if is.Commits = g.lost(r, is.Here); is.Commits > 0 {
+			is.Relation, is.Updated = Dropped, false
 		}
-		if local != ship.UpdateOf {
-			// GitLab has a push on the branch some seconds before the request
-			// shows it.
-			if git.ask("merge-base", "--is-ancestor", local, "FETCH_HEAD") && m.turnJustEnded(id) || git.err != nil {
-				return "", false, git.err
-			}
-			m.shipRound(id, ship, shipRound{
-				key: "push:" + local + ":" + ship.Head, state: shipFixing, reason: shipCommits, why: "does not have every commit",
-				stuck: "this branch and " + ship.Ref + " do not have the same commits",
-				text:  fmt.Sprintf("%s does not have the commits of this branch. If origin/%s has commits you do not, fetch and merge them.", upperFirst(ship.Ref), ship.Branch),
-			})
-			return "", false, nil
-		}
-		lost, err := shipLost(git, ship, local)
-		if err != nil {
-			return "", false, err
-		}
-		if lost > 0 {
-			m.shipNeedsYou(id, ship, fmt.Sprintf("%d %s not in the request after its update", lost, plural(lost, "commit here is", "commits here are")))
-			return "", false, nil
-		}
-		m.shipUpdated(id, ship) // also when the answer to it was lost
 	}
-	end, err := m.beginWrite(repo.top)
-	if err != nil {
-		return "", false, nil // another Thread works in this repository
-	}
-	defer end()
-	entries, truncated, err := repo.status(ctx)
-	if err != nil {
-		return "", false, err
-	}
-	stays := truncated || len(entries) > 0 || shipOverwrites(git, repo.top, local, ship.Head)
-	if git.err != nil {
-		return "", false, git.err
-	}
-	if stays {
-		return fmt.Sprintf(" First bring this checkout to origin/%s, which is newer, without losing files that are not committed or that git ignores.", ship.Branch), true, nil
-	}
-	if now := git.out("rev-parse", "HEAD"); now != local {
-		return "", false, git.err
-	}
-	// --keep refuses rather than lose a change to a tracked file.
-	if _, err := runGitWrite(ctx, repo.top, nil, "reset", "--keep", ship.Head); err != nil {
-		return "", false, err
-	}
-	_, err = runGitWrite(ctx, repo.top, nil, "update-ref", "refs/remotes/origin/"+ship.Branch, ship.Head)
-	return "", err == nil, err
+	return is, g.err
 }
 
-// shipTheirs counts the commits of the request's head that are not this
-// Thread's. Its own are the ones this checkout has or had, those the owner
-// accepted, the base's, and what the host made of them when uam asked it to
-// update the branch: a commit with the same patch, or a merge of the base that
-// holds nothing but its two sides.
-func shipTheirs(ctx context.Context, git *shipGit, repo *gitRepo, ship *store.WebShip, local string) (int, error) {
-	if git.ask("merge-base", "--is-ancestor", ship.Head, local) || slices.Contains(strings.Fields(git.out("reflog", "show", "--format=%H", "HEAD")), ship.Head) || git.err != nil {
-		return 0, git.err
+// theirs counts the commits of the request's head that are not this Thread's.
+// Its own are the ones this checkout has or had, those the owner accepted, the
+// base's, and what the host made of them when uam asked it to update the branch: a
+// commit with the same patch, or a merge of the base that holds nothing but its two
+// sides.
+func (g *Git) theirs(r Request, here string) (int, error) {
+	if g.ask("merge-base", "--is-ancestor", r.Head, here) || slices.Contains(strings.Fields(g.out("reflog", "show", "--format=%H", "HEAD")), r.Head) || g.err != nil {
+		return 0, g.err
 	}
-	if err := fetchBranch(ctx, repo.top, ship.Base); err != nil {
+	base := originRef(r.Base)
+	if _, err := g.remote("fetch", "--no-tags", "origin", "+refs/heads/"+r.Base+":"+base); err != nil {
 		return 0, err
 	}
-	base := "refs/remotes/origin/" + ship.Base
-	args := append([]string{"rev-list", "--parents", ship.Head, "--not", local, base}, ship.Updated...)
-	for _, known := range []string{ship.UpdateOf, ship.Accepted} {
+	args := append([]string{"rev-list", "--parents", r.Head, "--not", here, base}, r.Updated...)
+	for _, known := range []string{r.UpdateOf, r.Accepted} {
 		if known != "" {
 			args = append(args, known)
 		}
 	}
 	var commits [][]string
 	fresh := map[string]bool{}
-	for line := range strings.Lines(git.out(args...)) {
+	for line := range strings.Lines(g.out(args...)) {
 		if f := strings.Fields(line); len(f) > 0 {
 			commits, fresh[f[0]] = append(commits, f), true
 		}
 	}
-	if len(commits) == 0 || ship.UpdateOf == "" {
-		return len(commits), git.err
+	if len(commits) == 0 || r.UpdateOf == "" {
+		return len(commits), g.err
 	}
-	same := git.out("cherry", ship.UpdateOf, ship.Head)
+	same := g.out("cherry", r.UpdateOf, r.Head)
 	theirs := 0
 	for _, c := range commits {
 		switch {
 		case len(c) == 2 && strings.Contains("\n"+same+"\n", "\n- "+c[0]+"\n"):
-		case len(c) == 3 && !fresh[c[1]] && git.ask("merge-base", "--is-ancestor", c[2], base) && shipMerges(git, c[1], c[2], c[0]):
+		case len(c) == 3 && !fresh[c[1]] && g.ask("merge-base", "--is-ancestor", c[2], base) && g.merges(c[1], c[2], c[0]):
 		default:
 			theirs++
 		}
 	}
-	return theirs, git.err
+	return theirs, g.err
 }
 
-// shipMerges reports whether a clean merge of a and b gives exactly the files
-// of commit.
-func shipMerges(git *shipGit, a, b, commit string) bool {
-	tree, clean := git.maybe("merge-tree", "--write-tree", a, b)
-	return clean && firstLine(tree) == git.out("rev-parse", "--verify", "--quiet", commit+"^{tree}")
+// merges reports whether a clean merge of a and b gives exactly the files of
+// commit.
+func (g *Git) merges(a, b, commit string) bool {
+	said, clean := g.maybe("merge-tree", "--write-tree", a, b)
+	tree, _, _ := strings.Cut(said, "\n")
+	return clean && tree == g.out("rev-parse", "--verify", "--quiet", commit+"^{tree}")
 }
 
-// shipLost counts the commits here that the updated head does not have: each
-// one it left behind needs an equal patch there. A merge has none, so with one
-// the head has to hold exactly what this branch and its new base give.
-func shipLost(git *shipGit, ship *store.WebShip, local string) (int, error) {
-	lost := strings.Count("\n"+git.out("cherry", ship.Head, local), "\n+ ")
-	if n := len(strings.Fields(git.out("rev-list", "--merges", ship.Head+".."+local))); n > 0 {
-		if onto, ok := git.maybe("merge-base", ship.Head, "refs/remotes/origin/"+ship.Base); !ok || !shipMerges(git, local, onto, ship.Head) {
+// lost counts the commits here that the updated head does not have: each one it
+// left behind needs an equal patch there. A merge has none, so with one the head
+// has to hold exactly what this branch and its new base give.
+func (g *Git) lost(r Request, here string) int {
+	lost := strings.Count("\n"+g.out("cherry", r.Head, here), "\n+ ")
+	if n := len(strings.Fields(g.out("rev-list", "--merges", r.Head+".."+here))); n > 0 {
+		if onto, ok := g.maybe("merge-base", r.Head, originRef(r.Base)); !ok || !g.merges(here, onto, r.Head) {
 			lost += n
 		}
 	}
-	return lost, git.err
+	return lost
 }
 
-// shipOverwrites reports whether moving from one commit to another would
-// write a file where one is that git does not track here, in the working tree
-// top. git replaces an ignored one without a word.
-func shipOverwrites(git *shipGit, top, from, to string) bool {
-	if git.err != nil {
+// Overwrites reports whether moving the checkout in the folder top from one commit
+// to another would write a file where one is that git does not track here. git
+// replaces an ignored one without a word. It is true too when git gave no answer.
+func (g *Git) Overwrites(top, from, to string) bool {
+	if g.err != nil {
 		return true
 	}
-	out, code, stderr, err := git.run("diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", from, to)
-	if err != nil || code != 0 {
-		git.err = cmp.Or(err, fmt.Errorf("git diff ended with %d: %s", code, gitMessage(stderr)))
-		return true
-	}
-	if len(out) >= shipGitLimit {
+	out, ok := g.diff("diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", from, to)
+	if !ok || len(out) >= maxGitOutput {
 		return true // a file past the end of the list would not be seen
 	}
-	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+	for name := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
 		if name == "" {
 			continue
 		}
@@ -253,9 +183,21 @@ func shipOverwrites(git *shipGit, top, from, to string) bool {
 	return false
 }
 
-// fetchBranch fetches origin's branch, and nothing else, into dir's
-// repository.
-func fetchBranch(ctx context.Context, dir, branch string) error {
-	_, err := runGitWrite(ctx, dir, nil, "fetch", "--no-tags", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
-	return err
+// FetchCommit fetches the commit that origin's branch is at, and names it. It
+// writes no ref, for a Ship of another worktree may fetch the same branch now.
+func (g *Git) FetchCommit(branch string) (string, error) {
+	ref := "refs/heads/" + branch
+	out, err := g.remote("ls-remote", "--exit-code", "origin", ref)
+	if err != nil {
+		return "", err
+	}
+	if _, err := g.remote("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref); err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(out) {
+		if f := strings.Fields(line); len(f) == 2 && f[1] == ref {
+			return f[0], nil
+		}
+	}
+	return "", fmt.Errorf("origin named no commit of %s", branch)
 }

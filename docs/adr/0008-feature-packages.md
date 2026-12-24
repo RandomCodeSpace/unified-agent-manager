@@ -13,6 +13,7 @@ covers:
   - internal/web/alerts/
   - internal/web/terminal/
   - internal/web/shell/
+  - internal/web/ship/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -116,6 +117,7 @@ of `webSession` fields that it uses.
 | Routines | 1,478 | 32 | 15 | 21 | Stays. It already has its own lock, so a move gives little |
 | Spec steps and auto-run | 2,051 | 37 | 43 | 49 | Stays. It is part of the turn: 20 files call it |
 | Specs repo | 936 | 18 | 6 | 24 | Stays. It decides which folders a Thread can use |
+| Ship, what it knows without a Thread | 750 | 0 | 0 | 31 | Leaves as a library. See "Ship" |
 | CI and review loops | 1,084 | 20 | 14 | 6 | Stays. See below |
 | GitLab monitor | 1,211 | 21 | 9 | 33 | Stays until the loops are stable |
 | Published pages | 1,319 | 8 | 5 | 18 | Stays. It uses 7 private parts of `Server`: file keys, cookies, page policy |
@@ -230,6 +232,7 @@ released. "Lines" is code plus tests.
 | 10 | Charts (done; the pinned charts were removed on 2026-12-24) | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
 | 11 | Spec set-up (stopped, see "Step 11") | `specsetup/` | 1,380 + 1,603 | spec set-up, extension, issue and suggestion tests | 6, a Utility call |
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
+| 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -346,8 +349,29 @@ caller gives that function (`cdTarget` in `git_guard.go`). The core uses `Walk`,
 `IsGitEnv` and `GitScopeEnv`.
 
 The rules of the git guard stay in `git_guard.go`, together with the reading of git's own options: each rule needs its
-own part of them. The checks of a test command (`turn_evidence.go`) and of a Ship (`ship.go`) also read a script,
-but for their own question, so they stay too.
+own part of them. The check of a test command (`turn_evidence.go`) also reads a script, but for its own question, so it
+stays too. The check of a Ship is in the library `ship/`.
+
+## Ship
+
+A plain move of the files of Ship gives a large face: the rest of the core used 71 of their names, and they used 275 names of
+the core (2,800 lines, measured on 2026-12-24). Most of these lines are about a Thread: the click, the saved record, the
+queue, the permission request, the merge. But a part of each file needs only values and git. That part is the library
+`ship/`. The core uses 31 names of it, methods included, and its tests need no Manager.
+
+| Part | The core gives | The answer |
+|---|---|---|
+| Rules (`limits.go`) | `Limits`: the repository, the two branches, the two folders | `Allow`: may this command run without a question |
+| Branch (`git.go`, `branch.go`) | A `Git`, made from a function that reads and one that asks origin | `Follow`: the same commit, commits of others, not pushed, left out by the host, or behind |
+| Review (`review.go`) | Two commits | `Diff`, with the prompt for the model, and the faults in its reply |
+| Messages (`message.go`) | Names and texts | What the agent gets |
+
+The library brings commits from origin, but it moves no branch and no file. `shipMove` in the core does that, after
+`beginWrite`. It takes the function that runs git, and not `gitRepo`: 33 files of the core use that type. It does not know
+`store.WebShip` either. The states of a Ship and their reasons stay in the core, because the library does not use them.
+
+What more than one package needs is in `feature/`: the removal of credentials, the names of files that hold them, the
+quoting of lines, the reading of a model's answer, `InDir`, and the mark on a commit.
 
 ## Consequences
 

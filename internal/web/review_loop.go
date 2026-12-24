@@ -62,8 +62,13 @@ type reviewState struct {
 	git gitReader
 }
 
-// gitReader is runGit for repo, with room for shipGitLimit bytes.
-type gitReader func(ctx context.Context, repo *gitRepo, args ...string) ([]byte, int, string, error)
+// gitReader is a function as readGit.
+type gitReader func(ctx context.Context, repo *gitRepo, limit int, args ...string) ([]byte, int, string, error)
+
+// readGit is runGit in repo.
+func readGit(ctx context.Context, repo *gitRepo, limit int, args ...string) ([]byte, int, string, error) {
+	return runGit(ctx, repo.git, repo.top, limit, args...)
+}
 
 // reviewRequest is a branch's pull or merge request as one read found it.
 type reviewRequest struct {
