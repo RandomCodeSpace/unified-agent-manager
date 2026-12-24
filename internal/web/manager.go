@@ -3,7 +3,8 @@
 //
 // A message was sent twice:
 //   - queue.go: drain, sendNow and steerQueued take it from the queue
-//   - send.go: send gives it to the provider and keeps its outcome
+//   - send.go: send gives it to the provider
+//   - prompt_outcome.go: reservePrompt and recordSubmission, what is known of it
 //   - sent_prompt.go: what a start does with one that was on its way
 //   - commands.go: sends.ledgerLocked, which answers a request that comes again
 //

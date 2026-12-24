@@ -40,7 +40,6 @@ linters:
       - { path: 'internal/web/manager\.go$', linters: [funlen], text: "'Start'" }
       - { path: 'internal/web/open\.go$', linters: [funlen], text: "'openLocked'" }
       - { path: 'internal/web/queue\.go$', linters: [funlen], text: "'drain'" }
-      - { path: 'internal/web/send\.go$', linters: [funlen], text: "'(send|submit)'" }
       - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
       - { path: 'internal/agentapi/agentapi\.go$', linters: [revive] }
       - { path: 'internal/store/store\.go$', linters: [revive] }
