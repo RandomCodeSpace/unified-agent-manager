@@ -405,7 +405,7 @@ func (f *Feature) draw(ctx context.Context, threadID string, call agentapi.HostT
 		return "", err
 	}
 	if err := feature.WritePrivateJSON(filepath.Dir(f.core.ThreadDir(threadID)), f.chartFile(threadID, call.CallID), Chart{ChartSpec: spec, ChartData: data}); err != nil {
-		log.Warn("store a chart failed", "session", threadID, "error", err)
+		log.Warn("store a chart failed", "thread", threadID, "error", err)
 		return "", errors.New("uam could not store the chart; try again")
 	}
 	if err := f.core.ThreadWritten(threadID); err != nil {

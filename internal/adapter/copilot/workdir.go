@@ -55,8 +55,8 @@ func moveWorkdir(ctx context.Context, sess sdkSession, workdir string) {
 		return
 	}
 	if err := s.SetWorkingDirectory(ctx, workdir); err != nil {
-		log.Warn("move copilot session working directory failed", "session", sess.ID(), "error", err)
+		log.Warn("move copilot session working directory failed", "conversation", sess.ID(), "error", err)
 		return
 	}
-	log.Info("moved copilot session working directory", "session", sess.ID())
+	log.Info("moved copilot session working directory", "conversation", sess.ID())
 }

@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -98,7 +97,7 @@ func (m *Manager) deleteTask(id string, folderGone bool) error {
 		m.removeScratchFolder(s.workdir)
 	}
 	removeUploads(m.taskUploadDir(s.id))
-	log.Info("web session deleted", "session", id)
+	m.logThread(id, "thread deleted")
 	return nil
 }
 

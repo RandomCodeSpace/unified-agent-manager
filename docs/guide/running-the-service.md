@@ -431,6 +431,20 @@ Only one UAM can use a settings folder. A second one does not start and names th
 process that uses it. Stop that process, or set `UAM_CONFIG_DIR` to another folder for
 the second one.
 
+## Read the log of one Thread
+
+The log has one line for each decision about a Thread: a message was sent, queued or
+refused, a turn started or ended, who answered a permission request, why a worktree
+stays. The address in the browser has the ID of the Thread after `#task=`. Then:
+
+```sh
+jq -c 'select(.thread == "ID")' ~/.cache/uam/uam.log
+```
+
+`by` tells who did it and `reason` tells why. The log has no words of your messages,
+of the replies or of the commands. Lines from earlier versions have the ID in
+`session`.
+
 ## Log request headers
 
 To look for a problem with a proxy, start UAM with `uam web --log-headers`. Then read

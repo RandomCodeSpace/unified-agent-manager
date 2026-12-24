@@ -170,6 +170,7 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 	if why != "" {
 		if !s.budget.Reached {
 			m.count("budget_reached")
+			m.logBudgetLocked(s)
 		}
 		s.budget.Reached = true
 	}
@@ -182,14 +183,11 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 		return
 	}
 	why = cmp.Or(why, "Stopped at its budget")
-	running := busy(s.state())
-	if running && s.handoff == nil {
+	switch s.atBudgetLocked() {
+	case budgetWraps:
 		s.wrap = newWrap(s, why)
 		s.budget.WrapUp = true
-		return
-	}
-	// A turn after the handoff (only an uncertain send starts one) stops.
-	if running || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution != nil && s.execution.Mode == "autopilot" {
+	case budgetStops:
 		m.budgetStopLocked(s, why)
 	}
 }
@@ -691,7 +689,11 @@ func (m *Manager) sendWrapPromptLocked(s *webSession, w *budgetWrap) {
 		if !live {
 			return
 		}
-		sub, err := m.send(s, turnInput{text: wrapPrompt, wrap: true}, reqID)
+		in := turnInput{text: wrapPrompt, wrap: true}
+		sub, err := m.send(s, in, reqID)
+		if err != nil {
+			m.logMessage(s, in, reqID, false, sub, err)
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if err == nil && sub.Status == SubmissionAccepted {

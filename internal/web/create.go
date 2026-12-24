@@ -368,8 +368,8 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		return SessionSummary{}, err
 	}
 	registered = true
-	log.Info("web session created", "session", id, "provider", prov.Name())
 	m.mu.Lock()
+	m.logThread(id, "thread created", "project", s.projectID, "provider", prov.Name(), "conversation", convID, "place", placeMode(s.place))
 	m.childEventLocked(s, store.WebChildEvent{Kind: "started", At: now}, func(t *store.WebChildThread) { t.CallID = req.spawnCall })
 	if switched {
 		// The Project and the Threads sharing its folder are on the new branch.
@@ -387,14 +387,14 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 			// The routine or the owner chose autopilot: the launch fails with
 			// the reason and never starts as one ordinary turn. The Thread
 			// stays, unsent.
-			log.Warn("launch could not turn autopilot on", "session", id, "error", err)
+			log.Warn("launch could not turn autopilot on", "thread", id, "error", err)
 			summary, _ := m.Summary(id)
 			return summary, newError(http.StatusBadGateway, "autopilot could not be turned on, so the run did not start: %s", shortError(err))
 		}
 	}
 	if hasPrompt {
 		if _, err := m.submit(s, turnInput{text: req.Prompt, routine: req.autopilot, launch: true, stopMark: stopMark}, reqID, ModeSend); err != nil {
-			log.Warn("initial web prompt not submitted", "session", id, "error", err)
+			log.Warn("initial web prompt not submitted", "thread", id, "error", err)
 		}
 	}
 	return m.Summary(id)

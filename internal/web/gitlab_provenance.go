@@ -228,7 +228,7 @@ func (m *Manager) succeededToolUse(ctx context.Context, s *webSession, use agent
 
 func (m *Manager) saveGitLabCommitReceipt(ctx context.Context, receipt gitLabCommitReceipt) {
 	if err := m.recordGitLabCommit(ctx, receipt.taskID, receipt.sha, receipt.branch, receipt.origin); err != nil {
-		log.Warn("record GitLab commit failed", "session", receipt.taskID, "error", err)
+		log.Warn("record GitLab commit failed", "thread", receipt.taskID, "error", err)
 	}
 }
 

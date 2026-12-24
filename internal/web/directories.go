@@ -171,7 +171,7 @@ func (m *Manager) detachForRevocation(ctx context.Context, locked []*webSession,
 	for _, s := range locked {
 		if s.conv != nil {
 			before := m.summaryLocked(s)
-			m.suspendLocked(s, false)
+			m.suspendLocked(s, false, "the folder access changed")
 			m.changedLocked(s, before)
 		}
 	}

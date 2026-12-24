@@ -880,6 +880,7 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	}
 	cur := s.ixIdx[ix.ID]
 	asked := cur == nil && ix.State == agentapi.InteractionPending
+	elsewhere := cur != nil && cur.State == agentapi.InteractionPending && !cur.answering
 	if cur != nil {
 		if cur.State != agentapi.InteractionPending && ix.State == agentapi.InteractionPending {
 			return
@@ -894,6 +895,11 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 		cur.Interaction = ix
 		if ix.State == agentapi.InteractionExpired {
 			m.childAskExpiredLocked(s, ix.ID)
+			if elsewhere {
+				m.logWithdrawnLocked(s, cur, "the provider withdrew it")
+			}
+		} else if elsewhere && ix.State != agentapi.InteractionPending {
+			m.logAnsweredLocked(s, cur, "the provider")
 		}
 	} else {
 		cur = &interaction{Interaction: ix}
@@ -948,6 +954,7 @@ func (m *Manager) expireLocked(s *webSession, ix *interaction, reason string) {
 		close(ix.reply)
 		ix.reply = nil
 	}
+	m.logWithdrawnLocked(s, ix, reason)
 	m.childAskExpiredLocked(s, ix.ID)
 	m.publishInteractionLocked(s, ix)
 }

@@ -396,9 +396,9 @@ func (m *Manager) endBackupJob(id string, err error) {
 		m.backups.running = nil
 	case errors.Is(err, context.Canceled):
 		m.backups.running = nil
-		log.Info("backup cancelled", "id", id)
+		log.Info("backup cancelled", "backup", id)
 	default:
-		log.Warn("backup failed", "id", id, "error", err)
+		log.Warn("backup failed", "backup", id, "error", err)
 		r.Phase, r.Note = backupFailed, err.Error()
 	}
 	if err != nil || r.Kind != kindRestore {

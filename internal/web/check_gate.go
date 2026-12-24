@@ -244,7 +244,7 @@ func (m *Manager) endCheckGateLocked(s *webSession, anew bool) {
 func (m *Manager) checkGateEndLocked(s *webSession, command string, res checkResult, ended time.Time) {
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("check gate: generate id", "session", s.id, "error", err)
+		log.Warn("check gate: generate id", "thread", s.id, "error", err)
 		return
 	}
 	before := m.summaryLocked(s)
@@ -259,6 +259,7 @@ func (m *Manager) checkGateEndLocked(s *webSession, command string, res checkRes
 			note += fmt.Sprintf("%s · sent the failures back (%d of %d)", failure, s.gateRounds, checkGateRounds)
 			s.queue = append(s.queue, QueuedPrompt{RequestID: gateRequestPrefix + id, Text: checkGatePrompt(command, res, tail, s.gateRounds), QueuedAt: m.now(),
 				Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
+			m.logThread(s.id, "message queued", "request", gateRequestPrefix+id, "by", "gate", "round", s.gateRounds)
 			s.queueChanged = true
 			m.count("check_gate_prompts")
 		} else {

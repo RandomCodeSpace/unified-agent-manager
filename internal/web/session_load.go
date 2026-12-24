@@ -100,7 +100,7 @@ func (s *webSession) loadSaved(key string, saved json.RawMessage, v any) {
 		return
 	}
 	if err := json.Unmarshal(saved, v); err != nil {
-		log.Warn("saved part of a web session not read", "session", s.id, "part", key, "error", err)
+		log.Warn("saved part of a web session not read", "thread", s.id, "part", key, "error", err)
 	}
 }
 

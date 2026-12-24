@@ -151,7 +151,7 @@ func (m *Manager) AskAside(ctx context.Context, id, question, typed string) (*As
 	rec.Answer, rec.Truncated, rec.AnsweredAt = clampText(out.Text, maxAnswerBytes), out.Truncated || len(out.Text) > maxAnswerBytes, m.now()
 	if err := m.keepAside(s, &rec); err != nil {
 		// The answer still reaches the asker; only this page shows it.
-		log.Warn("keep the aside failed", "session", id, "error", err)
+		log.Warn("keep the aside failed", "thread", id, "error", err)
 		return &AsideReply{AsideAnswer: out}, nil
 	}
 	return &AsideReply{AsideAnswer: out, Aside: &rec}, nil

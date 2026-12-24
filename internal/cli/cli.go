@@ -58,7 +58,7 @@ func Main() {
 		// Without the log file the logger writes to standard error, where the
 		// next line says the same.
 		if logged {
-			log.Error("run exited with error", "err", err)
+			log.Error("run exited with error", "error", err)
 		}
 		fmt.Fprintf(os.Stderr, "uam: %v\n", err)
 		os.Exit(1)

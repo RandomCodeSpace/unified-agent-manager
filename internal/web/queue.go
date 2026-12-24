@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
@@ -198,8 +199,7 @@ func (m *Manager) pauseQueueLocked(s *webSession) {
 		s.queue[i].Waits = false
 	}
 	s.queuePaused, s.queueChanged = true, true
-	id, request, state := s.id, s.queue[0].RequestID, s.state()
-	m.logLocked(func() { log.Info("queue paused", "session", id, "request", request, "state", state) })
+	m.logThread(s.id, "queue paused", "request", s.queue[0].RequestID, "state", s.state())
 }
 
 // queueHeldLocked is why nothing of s's queue can be sent now, "" when its head
@@ -252,31 +252,23 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
-	// Of the head: held and why, or sent and how. Logged once mu is free.
-	var request, result string
-	defer func() {
-		if request != "" && result != "" {
-			log.Info("queued message", "session", s.id, "request", request, "result", result)
-		}
-	}()
 	m.awaitConfirmed(s) // that message may come back before the head
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
-	if len(s.queue) > 0 {
-		request = s.queue[0].RequestID
-	}
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()
 		if err := m.steerQueued(s, reqID, true); err != nil {
 			// It stays queued for the next turn.
-			log.Debug("peer prompt not steered", "session", s.id, "error", err)
+			log.Debug("peer prompt not steered", "thread", s.id, "request", reqID, "error", err)
 		}
 		return
 	}
 	// A compaction that holds the conversation holds the queue, and so does a
 	// backup: its end kicks the drain again. A due retry goes first.
 	if why := m.queueHeldLocked(s); why != "" {
-		result = "held: " + why
+		if len(s.queue) > 0 {
+			m.logHeldLocked(s, s.queue[0].RequestID, why)
+		}
 		m.mu.Unlock()
 		return
 	}
@@ -285,7 +277,7 @@ func (m *Manager) drain(s *webSession) {
 		// The owner's message goes at once all the same, past what waits.
 		i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return !s.heldForAnswer(&q) && (q.Waits || !s.queuePaused) })
 		if i < 0 {
-			result = "held: the answer to another thread goes first"
+			m.logHeldLocked(s, s.queue[0].RequestID, "the answer to another thread goes first")
 			m.mu.Unlock()
 			return
 		}
@@ -293,13 +285,13 @@ func (m *Manager) drain(s *webSession) {
 		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
 		s.queueChanged = true
 		m.changedLocked(s, before)
-		request = q.RequestID
 	}
+	reqID := s.queue[0].RequestID
 	if s.ownerStop > s.queue[0].stopMark {
 		// The owner stopped the Thread: what was queued before that, and
 		// whatever uam or another Thread queued, waits, paused, until the
 		// owner resumes the queue.
-		result = "held: the owner stopped the thread"
+		m.logHeldLocked(s, reqID, "the owner stopped the thread")
 		m.pauseQueueLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -307,13 +299,13 @@ func (m *Manager) drain(s *webSession) {
 	}
 	if m.mayStartLocked(s, &s.queue[0]) && m.joinSetupLocked(s) {
 		// Its end drains the queue.
-		result = "held: the worktree is set up first"
+		m.logHeldLocked(s, reqID, "the worktree is set up first")
 		m.mu.Unlock()
 		return
 	}
 	if s.queue[0].wakes() && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
-		result = "dropped: an earlier turn had its notes"
+		m.logDroppedLocked(s, reqID, "an earlier turn had its notes")
 		s.queue = slices.Delete(s.queue, 0, 1)
 		s.queueChanged = true
 		m.changedLocked(s, before)
@@ -323,20 +315,20 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if m.dropStaleResumeLocked(s) {
-		result = "dropped: the interrupted turn is not continued any more"
+		m.logDroppedLocked(s, reqID, "the interrupted turn is not continued any more")
 		m.kickDrainLocked(s)
 		m.mu.Unlock()
 		return
 	}
 	if !m.mayStartLocked(s, &s.queue[0]) {
 		m.holdHeadLocked(s)
-		result = "held: waits to start, " + m.waitingLocked(s).Reason
+		m.logHeldLocked(s, reqID, "waits to start, "+m.waitingLocked(s).Reason)
 		m.mu.Unlock()
 		return
 	}
 	head := s.queue[0]
 	if head.SpecKit != "" {
-		result = "held: Spec Kit is prepared first"
+		m.logHeldLocked(s, head.RequestID, "Spec Kit is prepared first")
 		m.startSpecKitLocked(s)
 		m.mu.Unlock()
 		return
@@ -344,7 +336,7 @@ func (m *Manager) drain(s *webSession) {
 	turnAutopilotOn := (head.Routine || head.autopilot && m.settings.Autopilot) && (s.conv == nil || s.autopilotGen != s.gen)
 	s.refused = false
 	if head.CompactFirst {
-		result = "held: compacted first"
+		m.logHeldLocked(s, head.RequestID, "the conversation is compacted first")
 		s.starting = true
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -354,7 +346,6 @@ func (m *Manager) drain(s *webSession) {
 	}
 	if r := head.resume; r != nil {
 		// Sent once or dropped, as at a start without a limit.
-		result = "sent: continues an interrupted turn"
 		s.starting = true
 		s.startAfter, s.placed = nil, false
 		s.takeResumeLocked()
@@ -391,6 +382,7 @@ func (m *Manager) drain(s *webSession) {
 		if why != "" {
 			before := m.summaryLocked(s)
 			m.peerEndLocked(head.From, peerFailure(head.From), why)
+			m.logDroppedLocked(s, head.RequestID, "its sender may not send it now")
 			s.queueSending = nil
 			m.changedLocked(s, before)
 			m.kickDrainLocked(s)
@@ -398,7 +390,6 @@ func (m *Manager) drain(s *webSession) {
 		}
 		m.mu.Unlock()
 		if why != "" {
-			result = "dropped: its sender may not send it now"
 			return
 		}
 	}
@@ -428,9 +419,6 @@ func (m *Manager) drain(s *webSession) {
 	if err == nil && !refused {
 		sub, err = m.send(s, in, head.RequestID)
 	}
-	if result = "sent: " + sub.Status; err != nil {
-		result = "held: not sent" // or dropped, as its sender or Ship ended
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	onWay := m.summaryLocked(s)
@@ -448,17 +436,20 @@ func (m *Manager) drain(s *webSession) {
 		before := m.summaryLocked(s)
 		m.peerEndLocked(head.From, peerFailure(head.From), string(blocked))
 		m.changedLocked(s, before)
+		m.logDroppedLocked(s, head.RequestID, "its sender may not send it now")
 		m.kickDrainLocked(s)
 		return
 	}
 	if errors.Is(err, errShipStopped) {
 		// The owner stopped the Ship it is from: it is gone.
+		m.logDroppedLocked(s, head.RequestID, "the owner stopped its Ship")
 		m.kickDrainLocked(s)
 		return
 	}
 	if err != nil {
 		// Nothing was sent. Keep the head unless its message ended.
 		if head.From != nil && !m.peerOpenLocked(head.From) {
+			m.logDroppedLocked(s, head.RequestID, "its sender does not wait for it any more")
 			m.kickDrainLocked(s)
 			return
 		}
@@ -466,6 +457,7 @@ func (m *Manager) drain(s *webSession) {
 			before := m.summaryLocked(s)
 			s.queue = slices.Insert(s.queue, 0, head)
 			s.queueChanged = true
+			m.logThread(s.id, "message back in the queue", "request", head.RequestID, "by", s.senderLocked(turnInput{}, head.RequestID), "reason", feature.Reason(err))
 			s.refused = errors.Is(err, errProviderBusy)
 			// A running turn, budget or worktree setup has its own drain
 			// trigger. Other failures need an explicit Resume, not an
@@ -509,11 +501,16 @@ func isSteerablePeer(reqID string) bool {
 // SteerQueued starts the queued prompt reqID when s waits to start with it
 // (Start now), or steers it, the owner's or a peer's, into s's running turn
 // (Send now).
-func (m *Manager) SteerQueued(id, reqID string) error {
+func (m *Manager) SteerQueued(id, reqID string) (err error) {
 	s, err := m.lookup(id)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			m.logThread(id, "message not sent now", "request", reqID, "by", "owner", "reason", feature.Reason(err))
+		}
+	}()
 	if started, err := m.startNow(s, reqID); started || err != nil {
 		return err
 	}
@@ -582,7 +579,6 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	m.count("prompt_steered")
 
 	_, err = m.steer(s, conv, in, uploads, reqID)
-	log.Info("queued message sent into the running turn", "session", s.id, "request", reqID, "refused", err != nil)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -735,7 +731,15 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.broadcastLocked("steered_peer", s.id, func(seq uint64) any { return steeredPeerEvent{Seq: seq, SessionID: s.id, Peer: peer, Evicted: evicted} })
 	}})
 	cancel()
-	log.Info("queued message sent into the running turn", "session", s.id, "request", reqID, "refused", err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain))
+	became := SubmissionAccepted
+	if errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		became = SubmissionUncertain
+	} else if err != nil {
+		became = SubmissionRejected
+	}
+	if automatic || became != SubmissionRejected { // else SteerQueued logs it
+		m.logMessage(s, turnInput{}, reqID, true, Submission{Status: became}, nil)
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -814,6 +818,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 	m.queueSaved.Broadcast()
 	if err != nil {
 		restore()
+		m.logThread(s.id, "queue not changed", "reason", "UAM could not save it")
 	}
 	m.childEndOwedLocked(s) // the wake it waited for may be gone
 	m.startWaitingLocked()
@@ -915,6 +920,7 @@ func (m *Manager) cancelQueuedLocked(id, reqID string) error {
 		m.forgetStartLocked(s)
 	}
 	m.cancelledLocked(s, reqID)
+	m.logDroppedLocked(s, reqID, "the owner removed it from the queue")
 	if len(s.queue) == 0 {
 		s.queuePaused = false
 	}
@@ -1022,6 +1028,7 @@ func (m *Manager) clearQueueLocked(id string) error {
 	m.dropResumeLocked(s)
 	for _, q := range s.queue {
 		m.cancelledLocked(s, q.RequestID)
+		m.logDroppedLocked(s, q.RequestID, "the owner cleared the queue")
 		if q.From != nil {
 			m.peerEndLocked(q.From, peerCancelled, "the owner cleared the queue")
 		}
@@ -1070,6 +1077,7 @@ func (m *Manager) resumeQueueLocked(s *webSession) {
 		before := m.summaryLocked(s)
 		s.queuePaused = false
 		s.queueChanged = true
+		m.logThread(s.id, "queue resumed", "by", "owner")
 		m.changedLocked(s, before)
 	}
 }

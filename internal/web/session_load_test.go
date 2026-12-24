@@ -25,7 +25,7 @@ func TestUnreadCommandResultsAreLogged(t *testing.T) {
 		t.Fatalf("the Thread did not load its request: %+v, ledger %q", s.last, s.commandLedger)
 	}
 	for _, part := range []string{"command_submissions", "command_result"} {
-		if !strings.Contains(out.String(), `"session":"abc12345","part":"`+part+`"`) {
+		if !strings.Contains(out.String(), `"thread":"abc12345","part":"`+part+`"`) {
 			t.Errorf("the log does not name %s: %s", part, out.String())
 		}
 	}

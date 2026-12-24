@@ -67,7 +67,7 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		}
 		return true
 	case *rpc.AbortData:
-		log.Debug("copilot abort", "session", c.id, "agent", agentID, "reason", string(d.Reason))
+		log.Debug("copilot abort", "conversation", c.id, "agent", agentID, "reason", string(d.Reason))
 		if agentID == "" {
 			c.act.abortReason = string(d.Reason)
 		}
@@ -77,14 +77,14 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		if d.StatusCode != nil {
 			f.status = int(*d.StatusCode)
 		}
-		log.Debug("copilot model call failure", "session", c.id, "agent", agentID, "status", f.status, "network", f.network, "source", string(d.Source))
+		log.Debug("copilot model call failure", "conversation", c.id, "agent", agentID, "status", f.status, "network", f.network, "source", string(d.Source))
 		if c.act.failures == nil {
 			c.act.failures = map[string]callFailure{}
 		}
 		c.act.failures[agentID] = f
 		return true
 	case *rpc.AssistantTurnRetryData:
-		log.Debug("copilot turn retry", "session", c.id, "agent", agentID, "reason", orEmpty(d.Reason))
+		log.Debug("copilot turn retry", "conversation", c.id, "agent", agentID, "reason", orEmpty(d.Reason))
 		// Counted here and not from session.info model_retry, which the CLI
 		// leaves out for a rate limit; a subagent's retry counts too.
 		if c.modelRetries == nil {
@@ -123,9 +123,9 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		if d.InfoType == "transport_reconnect" {
 			c.reconnects++
 		}
-		log.Debug("copilot session info", "session", c.id, "agent", agentID, "type", d.InfoType, "shown", shownInfo[d.InfoType])
+		log.Debug("copilot session info", "conversation", c.id, "agent", agentID, "type", d.InfoType, "shown", shownInfo[d.InfoType])
 	case *rpc.SessionWarningData:
-		log.Debug("copilot session warning", "session", c.id, "agent", agentID, "type", d.WarningType, "remediation", orEmpty((*string)(d.Remediation)))
+		log.Debug("copilot session warning", "conversation", c.id, "agent", agentID, "type", d.WarningType, "remediation", orEmpty((*string)(d.Remediation)))
 	}
 	return false
 }

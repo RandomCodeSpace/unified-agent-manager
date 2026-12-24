@@ -338,14 +338,26 @@ func (m *Manager) readHarnessUsage(ledger *corestore.Ledger) {
 		m.mu.Lock()
 		m.harness.collection.Status = "partial"
 		m.mu.Unlock()
-		log.Warn("summarize harness usage failed", "error", err)
+		if m.causes.changed("harness totals", err.Error()) {
+			log.Warn("summarize harness usage failed", "error", err)
+		}
+	} else if m.causes.changed("harness totals", "") {
+		log.Info("harness usage is summarized again")
 	}
-	if failed {
+	if !failed {
+		if m.causes.changed("harness", "") {
+			log.Info("harness usage collection is complete again")
+		}
+		return
+	}
+	failing := harnessUsageFailures(stats.Errors, m.harness.adapters)
+	slices.Sort(failing)
+	if m.causes.changed("harness", fmt.Sprint(err != nil, failing)) {
 		// Source errors may contain local paths. Keep the browser's status
 		// small and never copy source payloads into its response; the log
 		// names the failed steps and tools only.
 		log.Warn("harness usage collection incomplete", "sources", stats.Sources, "failed", stats.SourcesFailed, "errors", len(stats.Errors),
-			"failing", harnessUsageFailures(stats.Errors, m.harness.adapters))
+			"failing", failing)
 	}
 }
 

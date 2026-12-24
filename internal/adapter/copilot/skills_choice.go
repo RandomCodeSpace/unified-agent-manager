@@ -23,12 +23,12 @@ import (
 func (p *webProvider) discoverSkills(ctx context.Context, req agentapi.OpenRequest) []rpc.ServerSkill {
 	c, err := p.configurationClient(ctx)
 	if err != nil {
-		log.Warn("skills not discovered", "session", req.SessionID, "error", err)
+		log.Warn("skills not discovered", "thread", req.SessionID, "error", err)
 		return nil
 	}
 	res, err := c.DiscoverSkills(ctx, []string{req.Workdir}, req.SkillDirectories)
 	if err != nil || res == nil {
-		log.Warn("skills not discovered", "session", req.SessionID, "error", configurationDiscoveryError(err, "skills"))
+		log.Warn("skills not discovered", "thread", req.SessionID, "error", configurationDiscoveryError(err, "skills"))
 		return nil
 	}
 	return res.Skills

@@ -433,7 +433,7 @@ func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipRevi
 	}
 	s.shipReview = r
 	m.persistLocked(s)
-	log.Info("ship: reviewed", "session", s.id, "state", r.State, "faults", len(faults), "left out", len(left), "error", err)
+	m.logThread(s.id, "ship: reviewed", "state", r.State, "faults", len(faults), "left out", len(left), "error", err)
 	m.askShipLocked(s)
 }
 

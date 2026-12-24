@@ -9,7 +9,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
@@ -236,7 +235,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			m.finishWrapLocked(s, "", "the conversation ended")
 		}
 		if !lost {
-			log.Info("idle web provider conversation exited", "session", s.id, "provider", s.provider)
+			m.logThread(s.id, "conversation closed", "reason", "the provider ended it", "provider", s.provider)
 			break
 		}
 		detail := "the provider runtime exited"
@@ -244,7 +243,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			detail = "the provider runtime exited: " + clipRunes(displaytext.Sanitize(ev.Error), maxDetailRunes)
 		}
 		s.setBase(StateFailed, detail)
-		log.Warn("web provider conversation exited", "session", s.id, "provider", s.provider)
+		m.warnThread(s.id, "conversation closed while it worked", "reason", "the provider runtime exited", "provider", s.provider)
 	}
 	m.changedLocked(s, before)
 }
@@ -348,6 +347,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		}
 	}
 	if finalizedTiming != nil {
+		m.logTurnEndLocked(s, *finalizedTiming)
 		m.kickTurnChangesLocked(s, *finalizedTiming)
 		if turn.State == agentapi.TurnCompleted {
 			m.startCheckGateLocked(s, finalizedTiming.EndedAt)

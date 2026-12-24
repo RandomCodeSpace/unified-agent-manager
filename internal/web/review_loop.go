@@ -214,7 +214,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 		return
 	}
 	if err != nil {
-		log.Debug("review loop: request not read", "session", id, "error", err)
+		log.Debug("review loop: request not read", "thread", id, "error", err)
 		return
 	}
 	if req == nil && host == "github.com" {
@@ -336,7 +336,7 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	if err != nil {
 		text = fmt.Sprintf("uam did not merge %s at %s: %s", req.ref, short, clipRunes(shortError(err), 300))
 	}
-	log.Info("merge when green", "session", id, "request", req.ref, "error", err)
+	m.logThread(id, "merge when green", "merge_request", req.ref, "error", err)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.removed {

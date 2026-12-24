@@ -94,7 +94,7 @@ func TestReportLeavesEverySecretOut(t *testing.T) {
 	}
 
 	// Every key of a uam log line, those the report keeps too, holds text.
-	keys := append(slices.Clone(reportNumbers), "error", "err", "path", "dir", "agent", "session", "project", "headers", "host", "remote", "stack", "panic", "model", "base_url", "login", "title", "reason", "id")
+	keys := append(slices.Clone(reportNumbers), "error", "err", "path", "dir", "agent", "session", "thread", "request", "turn", "by", "project", "headers", "host", "remote", "stack", "panic", "model", "base_url", "login", "title", "reason", "id")
 	for key := range reportWords {
 		keys = append(keys, key)
 	}
@@ -208,10 +208,16 @@ func logCalls(fset *token.FileSet, file *ast.File) (uses int, wrong []string) {
 	report := func(at token.Pos, format string, args ...any) {
 		wrong = append(wrong, fset.Position(at).String()+": "+fmt.Sprintf(format, args...))
 	}
-	switch name {
-	case "", "_":
-		return 0, nil
-	case ".":
+	checkMessage := func(at token.Pos, arg ast.Expr) {
+		msg := ""
+		if lit, ok := arg.(*ast.BasicLit); ok {
+			msg, _ = strconv.Unquote(lit.Value)
+		}
+		if msg == "" || safeMessage(msg) != msg {
+			report(at, "log message %q must be a constant of letters, spaces and ,;:'()_- so the report can print it; put what changes in a field", msg)
+		}
+	}
+	if name == "." {
 		report(file.Pos(), "a dot import hides the log calls from this check")
 		return 0, wrong
 	}
@@ -224,7 +230,16 @@ func logCalls(fset *token.FileSet, file *ast.File) (uses int, wrong []string) {
 		if !ok {
 			return true
 		}
-		if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != name || pkg.Obj != nil {
+		if sel.Sel.Name == "logThread" || sel.Sel.Name == "warnThread" {
+			uses++
+			if args, isCall := called[sel]; !isCall || len(args) < 2 {
+				report(sel.Pos(), "%s is passed on, so its messages cannot be checked", sel.Sel.Name)
+			} else {
+				checkMessage(sel.Pos(), args[1])
+			}
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); !ok || name == "" || pkg.Name != name || pkg.Obj != nil {
 			return true
 		}
 		args, isCall := called[sel]
@@ -235,15 +250,12 @@ func logCalls(fset *token.FileSet, file *ast.File) (uses int, wrong []string) {
 				report(sel.Pos(), "log.%s is passed on, so its messages cannot be checked", sel.Sel.Name)
 				return true
 			}
-			msg := ""
-			if lit, ok := args[0].(*ast.BasicLit); ok {
-				msg, _ = strconv.Unquote(lit.Value)
-			}
-			if msg == "" || safeMessage(msg) != msg {
-				report(sel.Pos(), "log message %q must be a constant of letters, spaces and ,;:'()_- so the report can print it; put what changes in a field", msg)
-			}
+			checkMessage(sel.Pos(), args[0])
 		case "L":
-			report(sel.Pos(), "log.L() can write a message that is not a constant")
+			// Only logThread writes with it, and its callers are checked.
+			if filepath.Base(fset.Position(sel.Pos()).Filename) != "thread_log.go" {
+				report(sel.Pos(), "log.L() can write a message that is not a constant")
+			}
 		}
 		return true
 	})
@@ -282,10 +294,11 @@ func TestLogMessagesAreConstants(t *testing.T) {
 	// put together, and a call that is passed on.
 	const imports = "package x\nimport %s \"github.com/RandomCodeSpace/unified-agent-manager/internal/log\"\n"
 	for src, want := range map[string]int{
-		fmt.Sprintf(imports, "uamlog") + `func f(s string) { uamlog.Info("fine"); uamlog.Warn("not " + s) }`: 1,
-		fmt.Sprintf(imports, "") + `func f(s string) { log.Error(s); g(log.Info); log.L().Info(s) }`:         3,
-		fmt.Sprintf(imports, ".") + `func f(s string) { Info(s) }`:                                           1,
-		"package x\nimport \"log\"\nfunc f(s string) { log.Println(s) }":                                     0,
+		fmt.Sprintf(imports, "uamlog") + `func f(s string) { uamlog.Info("fine"); uamlog.Warn("not " + s) }`:      1,
+		fmt.Sprintf(imports, "") + `func f(s string) { log.Error(s); g(log.Info); log.L().Info(s) }`:              3,
+		fmt.Sprintf(imports, ".") + `func f(s string) { Info(s) }`:                                                1,
+		"package x\nimport \"log\"\nfunc f(s string) { log.Println(s) }":                                          0,
+		"package x\nfunc f(m *M, s string) { m.logThread(s, \"fine\"); m.logThread(\"id\", s); g(m.warnThread) }": 2,
 	} {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, "x.go", src, 0)

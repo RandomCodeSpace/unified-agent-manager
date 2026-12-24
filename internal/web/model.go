@@ -93,7 +93,7 @@ func (m *Manager) setModelLocked(s *webSession, model, effort, contextSize *stri
 		case errors.Is(err, agentapi.ErrUnsupported):
 			return SessionSummary{}, newError(http.StatusConflict, "this provider does not support changing the model settings")
 		default:
-			log.Warn("web model switch failed", "session", id, "error", err)
+			log.Warn("web model switch failed", "thread", id, "error", err)
 			return SessionSummary{}, newError(http.StatusBadGateway, "could not change the model settings: %s", shortError(err))
 		}
 	}

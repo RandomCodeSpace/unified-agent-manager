@@ -189,8 +189,13 @@ func (m *Manager) RefreshModels() <-chan struct{} {
 			delete(m.fetching, p.Name())
 			m.modelsAt[p.Name()] = m.now()
 			if err != nil {
-				log.Warn("refresh web provider models failed", "provider", p.Name(), "error", err)
+				if m.causes.changed("models of "+p.Name(), err.Error()) {
+					log.Warn("refresh web provider models failed", "provider", p.Name(), "error", err)
+				}
 				return
+			}
+			if m.causes.changed("models of "+p.Name(), "") {
+				log.Info("web provider models are read again", "provider", p.Name())
 			}
 			info := m.infos[p.Name()]
 			info.Models = models

@@ -1727,7 +1727,7 @@ func (s *Store) loadNoLock() (Config, error) {
 		// Keys stored in clear before encryption are re-saved encrypted
 		// once; a failure here only defers that to the next save.
 		if err := s.saveNoLock(normalize(cfg)); err != nil {
-			log.Warn("could not re-save stored keys encrypted", "err", err)
+			log.Warn("could not re-save stored keys encrypted", "error", err)
 		}
 	} else if settled(info) && settled(keyFile) {
 		cfg = normalize(cfg)
@@ -2050,7 +2050,7 @@ func coerceRecord(rec *SessionRecord) bool {
 		changed = true
 	}
 	if rec.Mode != ModeYolo && rec.Mode != ModeSafe && rec.Mode != ModeAssisted {
-		log.Warn("coercing unknown session mode to safe", "id", rec.ID, "mode", string(rec.Mode))
+		log.Warn("coercing unknown session mode to safe", "thread", rec.ID, "mode", string(rec.Mode))
 		rec.Mode = ModeSafe
 		changed = true
 	}

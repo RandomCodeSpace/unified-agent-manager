@@ -11,6 +11,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Failure recovery (docs/guide/conversation.md "Failure recovery"): unless
@@ -239,7 +240,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	if err == nil && sub.Status == SubmissionAccepted {
 		return
 	}
-	log.Warn("could not continue a failed turn", "session", s.id, "status", sub.Status, "error", cmp.Or(err, errors.New(sub.Error)))
+	log.Warn("could not continue a failed turn", "thread", s.id, "status", sub.Status, "reason", feature.Reason(err), "error", cmp.Or(err, errors.New(sub.Error)))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {

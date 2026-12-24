@@ -549,7 +549,7 @@ func (m *Manager) takeSetupNoteLocked(s *webSession) string {
 func (m *Manager) worktreeNoticeLocked(s *webSession, text string) {
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("worktree notice: generate id", "session", s.id, "error", err)
+		log.Warn("worktree notice: generate id", "thread", s.id, "error", err)
 		return
 	}
 	m.upsertItemLocked(s, agentapi.Item{ID: "worktree-" + id, Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)

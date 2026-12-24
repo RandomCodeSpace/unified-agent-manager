@@ -83,7 +83,7 @@ func (m *Manager) appendPlanReviews(k keptPlanReviews) {
 		err = compactPlanReviews(path)
 	}
 	if err != nil {
-		log.Warn("keep the plan review failed", "session", k.s.id, "error", err)
+		log.Warn("keep the plan review failed", "thread", k.s.id, "error", err)
 	}
 	m.mu.Lock()
 	k.s.planRecords = afterAppend(k.s.planRecords, len(k.records), failed)

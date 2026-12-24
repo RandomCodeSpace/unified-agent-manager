@@ -196,19 +196,16 @@ func (m *Manager) sweepSettle(by string, settleable func(*webSession) bool) {
 		}
 	}
 	m.mu.Unlock()
-	settled := 0
+	settled := false
 	for _, s := range due {
-		if m.settleOne(s, by, settleable) {
-			settled++
-		}
+		settled = m.settleOne(s, by, settleable) || settled
 	}
-	if settled == 0 {
+	if !settled {
 		return
 	}
 	if err := m.flush(); err != nil {
 		log.Warn("persist settled web tasks failed", "by", by, "error", err)
 	}
-	log.Info("settled web tasks", "by", by, "tasks", settled)
 }
 
 // settleOne settles s as by when settleable still holds. A Task whose op is
@@ -228,6 +225,7 @@ func (m *Manager) settleOne(s *webSession, by string, settleable func(*webSessio
 	if err != nil {
 		return false
 	}
+	m.logThread(s.id, "thread stage changed", "stage", stageName(StageSettled), "by", by)
 	m.endCalls(s.id)
 	m.count("settle_" + by)
 	if conv != nil {

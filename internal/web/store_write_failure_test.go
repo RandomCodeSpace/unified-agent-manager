@@ -259,7 +259,7 @@ func TestLogSaysWhatWasDecided(t *testing.T) {
 	ts.m.mu.Lock()
 	ts.m.kickDrainLocked(ts.m.sessions[sum.ID])
 	ts.m.mu.Unlock()
-	said("queued message", waits, "held: the thread is busy")
+	said("message held", waits, "the thread is busy")
 
 	ask := func(id string) {
 		conv.EmitInteraction(agentapi.Interaction{
@@ -268,14 +268,14 @@ func TestLogSaysWhatWasDecided(t *testing.T) {
 		})
 	}
 	ask("held")
-	said("permission request", "request=held", "gate=owner", "allowed=false")
+	said("permission asked", "request=held", "mode=safe", "the mode leaves it to the owner")
 	if _, err := ts.m.SetMode(sum.ID, string(store.ModeYolo)); err != nil {
 		t.Fatal(err)
 	}
-	said("permission request", "request=held", `gate="allow all"`, "allowed=true")
+	said("permission answered", "request=held", `by="allow all"`, "allowed=true")
 
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	said("queued message", waits, "sent: accepted")
+	said("message sent", waits, "by=owner")
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitIdle(t, ts.m, sum.ID)

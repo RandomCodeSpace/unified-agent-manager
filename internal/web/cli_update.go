@@ -467,11 +467,10 @@ func (m *Manager) suspendForCLI(s *webSession) bool {
 	before := m.summaryLocked(s)
 	// A viewer keeps its transcript; the reopen merges the provider's record
 	// into it.
-	conv := m.suspendLocked(s, false)
+	conv := m.suspendLocked(s, false, "the CLI is updated")
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.closeConversation(conv)
-	log.Info("closed web conversation for a CLI update", "session", s.id)
 	return true
 }
 

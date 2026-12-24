@@ -23,7 +23,7 @@ func (m *Manager) queueImages(job imageJob) {
 	case m.imageJobs <- job:
 	default:
 		m.imageWG.Done()
-		log.Warn("tool images dropped: too many waiting to be stored", "session", job.s.id, "count", len(job.images))
+		log.Warn("tool images dropped: too many waiting to be stored", "thread", job.s.id, "count", len(job.images))
 		m.applyImages(job, nil, imagesNote(len(job.images), "too many images arrived at once"))
 	}
 }

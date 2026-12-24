@@ -507,7 +507,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		delete(m.spawns, req.id)
 		m.mu.Unlock()
 		if err != nil {
-			log.Warn("uam_create_task did not create its task", "session", taskID, "task", req.id, "error", err)
+			log.Warn("uam_create_task did not create its task", "thread", taskID, "child", req.id, "error", err)
 		}
 		select {
 		case done <- err:
@@ -1226,6 +1226,7 @@ func cloneChildThreads(in []store.WebChildThread) []store.WebChildThread {
 // question or a permission request yolo mode did not claim. The caller
 // holds mu.
 func (m *Manager) childAskLocked(s *webSession, ix *interaction) {
+	m.logAskedLocked(s, ix)
 	ix.told = true
 	m.childEventLocked(s, store.WebChildEvent{Kind: "ask", IX: ix.ID, Ask: askText(ix.Interaction)}, nil)
 	m.childWaitingLocked(s)
@@ -1442,6 +1443,7 @@ func (m *Manager) dropAtBudgetLocked(s *webSession) {
 	for i := 0; i < len(s.queue); {
 		if q := s.queue[i]; q.wakes() || q.From != nil && !q.From.Reply {
 			gone, s.queue = append(gone, q), slices.Delete(s.queue, i, i+1)
+			m.logDroppedLocked(s, q.RequestID, errBudgetReached.Code)
 			if i == 0 {
 				m.forgetStartLocked(s)
 			}
@@ -1479,12 +1481,13 @@ func (m *Manager) wakeCreatorLocked(s *webSession) {
 	}
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("wake creator: generate request id", "session", s.id, "error", err)
+		log.Warn("wake creator: generate request id", "thread", s.id, "error", err)
 		return
 	}
 	before := m.summaryLocked(s)
 	s.queue = append(s.queue, QueuedPrompt{RequestID: wakeRequestPrefix + id, Text: wakePrompt, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
+	m.logThread(s.id, "message queued", "request", wakeRequestPrefix+id, "by", "wake")
 	s.queueChanged = true
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)

@@ -336,7 +336,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	var histErr error
 	if err == nil && withHistory {
 		if history, histErr = conv.History(ctx); histErr != nil {
-			log.Warn("read web conversation history failed", "session", s.id, "error", histErr)
+			log.Warn("read web conversation history failed", "thread", s.id, "error", histErr)
 		}
 		// Only a conversation that is still the current one stores images.
 		m.mu.Lock()
@@ -378,6 +378,11 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 			m.rereadRewindLocked(s)
 		}
 		m.autoAllowPendingLocked(s, false)
+		why := "a page shows the thread"
+		if explicit {
+			why = "a message or an action needs it"
+		}
+		m.logThread(s.id, "conversation opened", "conversation", s.convID, "reason", why)
 	case err != nil && s.reopening != nil:
 		// Nothing is open, and the prompt stays with the owner (submit).
 		m.settleAgainLocked(s)
@@ -408,7 +413,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		return errStoppedFirst
 	}
 	if err != nil {
-		log.Warn("reopen web conversation failed", "session", s.id, "provider", s.provider, "error", err)
+		log.Warn("reopen web conversation failed", "thread", s.id, "provider", s.provider, "error", err)
 		if errors.Is(err, agentapi.ErrUnsupported) {
 			m.syncAssisted(s.provider)
 		}

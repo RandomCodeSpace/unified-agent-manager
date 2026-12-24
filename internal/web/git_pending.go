@@ -248,11 +248,16 @@ const codeUnsavedWork = "unsaved_work"
 // not on its branch (strayed) or it has unsaved work (putAwayWork), read
 // now: the latter refusal carries the counts and the first changed files.
 // The folder's cached count is read again too.
-func (m *Manager) checkUnsaved(ctx context.Context, id string) error {
+func (m *Manager) checkUnsaved(ctx context.Context, id string) (err error) {
 	s, err := m.lookup(id)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			m.logThread(id, "thread stage not changed", "reason", feature.Reason(err))
+		}
+	}()
 	m.mu.Lock()
 	m.kickGitPendingLocked([]string{s.workdir})
 	m.mu.Unlock()
@@ -379,9 +384,9 @@ func (m *Manager) kickSessionPathsLocked(s *webSession) {
 		}
 		defer release()
 		if _, err := m.readNativeDiff(m.ctx, s, conv, gen, revision); errors.Is(err, agentapi.ErrBusy) {
-			log.Debug("read session-tracked files at turn end failed", "session", s.id, "error", err)
+			log.Debug("read session-tracked files at turn end failed", "thread", s.id, "error", err)
 		} else if err != nil {
-			log.Warn("read session-tracked files at turn end failed", "session", s.id, "error", err)
+			log.Warn("read session-tracked files at turn end failed", "thread", s.id, "error", err)
 		}
 	}()
 }

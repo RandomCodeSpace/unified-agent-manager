@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // uam_send lets a Thread message another Thread (docs/guide/agents-and-automation.md "Messages
@@ -88,6 +90,7 @@ func (m *Manager) sendCall(ctx context.Context, taskID string, call agentapi.Hos
 	text, err := m.sendMessage(taskID, call)
 	if err != nil {
 		m.count("message_refused")
+		m.logThread(taskID, "message to another thread refused", "reason", feature.Reason(err))
 		return agentapi.HostToolResult{Text: "Not sent: " + err.Error(), Failed: true}
 	}
 	m.count("message_sent")
@@ -129,13 +132,13 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	caller := m.sessions[taskID]
 	switch {
 	case !m.settings.ThreadMessages:
-		return "", errors.New(whyMessagesOff)
+		return "", newError(http.StatusConflict, whyMessagesOff)
 	case m.closed:
 		return "", errShuttingDown
 	case caller == nil || caller.removed || caller.stage != StageActive:
 		return "", errTaskEnded
 	case caller.ownerStop != 0 || caller.budget.Reached:
-		return "", errors.New("this thread was stopped or reached its spending limit")
+		return "", newError(http.StatusConflict, "this thread was stopped or reached its spending limit")
 	case in.ID == taskID:
 		return "", errors.New("a thread cannot message itself")
 	}
@@ -153,7 +156,7 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 		return fmt.Sprintf("This call already sent message %s; it is %s.", caller.outbox[i].ID, caller.outbox[i].Status), nil
 	}
 	if why := m.messageRefusalLocked(caller, target); why != "" {
-		return "", errors.New(why)
+		return "", &Error{Status: http.StatusConflict, Code: "message_not_allowed", Message: why}
 	}
 	if err := peerRoom(target); err != nil {
 		return "", err
@@ -391,6 +394,7 @@ func (m *Manager) enqueuePeerLocked(s *webSession, from *store.TurnPeer, text, b
 	}
 	s.queue = append(s.queue, QueuedPrompt{RequestID: prefix + from.Message, Text: text, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, From: from, body: body})
+	m.logThread(s.id, "message queued", "request", prefix+from.Message, "by", s.senderLocked(turnInput{}, prefix+from.Message), "from", from.From)
 	s.queueChanged = true
 	m.changedLocked(s, before)
 	if !busy(s.state()) || m.steersPeersLocked(s) {

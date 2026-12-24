@@ -1580,7 +1580,7 @@ func TestAMessageWaitsForARetriedTurn(t *testing.T) {
 		"answered": {func(*testing.T, *Manager, string) {}, peerReplying, "", false},
 		"answered after an idle close": {func(_ *testing.T, m *Manager, id string) {
 			m.mu.Lock()
-			conv := m.suspendLocked(m.sessions[id], false)
+			conv := m.suspendLocked(m.sessions[id], false, "test")
 			m.mu.Unlock()
 			m.closeConversation(conv)
 		}, peerReplying, "", false},

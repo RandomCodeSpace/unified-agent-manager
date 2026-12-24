@@ -242,7 +242,7 @@ func (m *Manager) appendTurnChanges(k keptTurnChanges) {
 		err = compactTurnRecords(path, k.timings, keptTurnTodosBytes, ".turn-changes-*")
 	}
 	if err != nil {
-		log.Warn("keep native turn changes failed", "session", k.s.id, "error", err)
+		log.Warn("keep native turn changes failed", "thread", k.s.id, "error", err)
 	}
 	m.mu.Lock()
 	k.s.turnChanges = afterAppend(k.s.turnChanges, len(k.records), failed)

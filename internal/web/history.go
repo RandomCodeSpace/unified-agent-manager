@@ -92,10 +92,10 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 		if err != nil {
 			reason := historyFailure(err, convID)
 			if reason == s.historyLogged {
-				log.Debug("read web task transcript failed", "session", s.id, "error", err)
+				log.Debug("read web task transcript failed", "thread", s.id, "error", err)
 			} else {
 				s.historyLogged = reason
-				log.Warn("read web task transcript failed", "session", s.id, "error", err)
+				log.Warn("read web task transcript failed", "thread", s.id, "error", err)
 			}
 			m.historyUnavailableLocked(s, reason)
 			return

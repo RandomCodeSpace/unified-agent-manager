@@ -308,7 +308,7 @@ func TestWatchWaitsForTheOpenOfAThreadItHolds(t *testing.T) {
 	release()
 	noErr(t, ts.m.View(context.Background(), id))
 	ts.m.mu.Lock()
-	conv := ts.m.suspendLocked(ts.m.sessions[id], false)
+	conv := ts.m.suspendLocked(ts.m.sessions[id], false, "test")
 	ts.m.mu.Unlock()
 	ts.m.closeConversation(conv)
 	opening, resumed := make(chan struct{}), make(chan struct{})

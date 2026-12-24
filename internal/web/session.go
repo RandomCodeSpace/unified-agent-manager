@@ -344,6 +344,9 @@ type webSession struct {
 	shownWaiting WaitingToStart
 	// queueChanged tells changedLocked to publish the queue.
 	queueChanged bool
+	// heldFor is the head of the queue and why it waits, as last logged
+	// (logHeldLocked).
+	heldFor string
 
 	// uploads are the Task's stored attachments and tool images by ID.
 	uploads map[string]*upload
@@ -633,6 +636,9 @@ type interaction struct {
 	// told is set once the creator of a started Thread was told the owner
 	// has this request (childAskLocked).
 	told bool
+	// gate is what decided on this permission request: why the owner is asked,
+	// or what allowed it (decideLocked).
+	gate string
 	// reply is set on a question uam itself asks (owner_confirm.go): the
 	// answer goes to it instead of the provider, and expiry closes it.
 	reply chan agentapi.Answer
@@ -753,6 +759,28 @@ func (s *webSession) state() string {
 	default:
 		return s.base
 	}
+}
+
+// What a Thread does once its budget is reached, as the log says it.
+const (
+	budgetWraps = "the agent writes a handoff"
+	budgetStops = "its work is stopped"
+	budgetWaits = "no new turn starts"
+)
+
+// atBudgetLocked is what s does at its budget. The caller holds mu.
+func (s *webSession) atBudgetLocked() string {
+	running := busy(s.state())
+	switch {
+	case s.conv == nil:
+		return budgetWaits
+	case running && s.handoff == nil:
+		return budgetWraps
+	// A turn after the handoff (only an uncertain send starts one) stops.
+	case running || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution != nil && s.execution.Mode == "autopilot":
+		return budgetStops
+	}
+	return budgetWaits
 }
 
 func (s *webSession) durableState() string {

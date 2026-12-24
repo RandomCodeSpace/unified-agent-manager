@@ -329,7 +329,7 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 		removeUploads(m.taskUploadDir(s.id))
 		return SessionSummary{}, err
 	}
-	log.Info("web task imported", "session", id, "provider", name)
+	m.logThread(id, "thread imported", "provider", name)
 	return m.Summary(id)
 }
 

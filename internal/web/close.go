@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -44,22 +43,25 @@ func (m *Manager) Close(id string) (SessionSummary, error) {
 	}
 	defer unlockOp()
 	before := m.summaryLocked(s)
-	conv := m.disconnectLocked(s)
+	conv := m.disconnectLocked(s, "the owner closed it")
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	if conv != nil {
 		m.closeConversation(conv)
 	}
 	if err := m.flush(); err != nil {
-		log.Warn("persist closed web session failed", "session", id, "error", err)
+		log.Warn("persist closed web session failed", "thread", id, "error", err)
 	}
 	return m.Summary(id)
 }
 
 // disconnectLocked detaches s from its conversation, as Close does, and
-// returns the conversation for the caller to close.
-func (m *Manager) disconnectLocked(s *webSession) agentapi.Conversation {
+// returns the conversation for the caller to close. why is for the log.
+func (m *Manager) disconnectLocked(s *webSession, why string) agentapi.Conversation {
 	conv := s.conv
+	if conv != nil {
+		m.logThread(s.id, "conversation closed", "reason", why)
+	}
 	s.conv = nil
 	s.gen++
 	m.expirePendingLocked(s, "the session was closed")
@@ -111,19 +113,22 @@ func (m *Manager) closeIdle(s *webSession) {
 		return
 	}
 	before := m.summaryLocked(s)
-	conv := m.suspendLocked(s, true)
+	conv := m.suspendLocked(s, true, "nothing runs and no page shows the thread")
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.closeConversation(conv)
-	log.Info("closed idle web conversation", "session", s.id, "idle", idle.Round(time.Second))
 }
 
 // suspendLocked detaches s from its open conversation and returns it for the
 // caller to close outside mu. The Task keeps its state; its next view or
 // prompt reopens the conversation, as after a restart. dropHistory drops the
-// transcript when the provider keeps it, for the reopen to read it again.
-func (m *Manager) suspendLocked(s *webSession, dropHistory bool) agentapi.Conversation {
+// transcript when the provider keeps it, for the reopen to read it again. why is
+// for the log.
+func (m *Manager) suspendLocked(s *webSession, dropHistory bool, why string) agentapi.Conversation {
 	conv := s.conv
+	if conv != nil {
+		m.logThread(s.id, "conversation closed", "reason", why)
+	}
 	s.conv = nil
 	s.gen++
 	m.endSubagentsLocked(s)
