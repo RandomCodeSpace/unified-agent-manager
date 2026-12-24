@@ -150,7 +150,6 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skills.choice
 	req.AdditionalDirectories = m.directoriesLocked(s)
-	s.openStyle = req.OutputStyle
 	if t := m.settings.CompactionThreshold; t != nil {
 		req.CompactionThreshold = float64(*t) / 100
 	}
@@ -186,46 +185,110 @@ func (s *webSession) unusedLocked() bool {
 		!slices.ContainsFunc(s.sends.submissions, reached) && !slices.ContainsFunc(s.sends.ledger, reached)
 }
 
+// openAttempt is one run of openLocked: what it asks the provider for, and what
+// came of it.
+type openAttempt struct {
+	s    *webSession
+	prov agentapi.Provider
+	// explicit is openLocked's.
+	explicit bool
+	// gen is the s.gen of the conversation to come: a later one makes this
+	// attempt stale.
+	gen uint64
+	// ctx ends with the service, and with the owner's Stop (stopStartLocked):
+	// cancel gives the cause.
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	// active is set unless the Thread was put away, and worktreeErr is why its
+	// worktree is not there.
+	active      bool
+	worktreeErr error
+	// settingsErr is why the provider cannot run the Thread as it is set.
+	settingsErr error
+	// located is set when git's folders of the working folder are known.
+	located bool
+
+	req agentapi.OpenRequest
+	// unused is set for a Thread whose conversation the provider may not know,
+	// as nothing was ever sent in it.
+	unused bool
+	conv   agentapi.Conversation
+
+	// withHistory is set when the provider tells the transcript.
+	withHistory bool
+	history     agentapi.History
+	histErr     error
+}
+
 // openLocked reopens s's exact conversation. The caller holds s.op. explicit
 // is true for user actions (sending a prompt); a viewer only opens sessions
 // autoOpenableLocked allows.
 func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.syncAssisted(s.provider)
-	// Refresh a shared-folder branch place against disk before building
-	// instructions, so reopening after a switch never tells the agent a stale branch.
-	m.mu.Lock()
-	checkPlaceBranch := !s.removed && s.folder.place != nil && s.folder.place.Mode == placeBranch
-	checkDir, seq := s.workdir, s.folder.branchSeq
-	m.mu.Unlock()
-	if checkPlaceBranch && checkDir != "" {
-		// Any read but a branch name, a failed one included, is no branch.
-		branch, _ := readBranch(m.ctx, checkDir)
+	m.refreshSharedBranch(s)
+	o, err := m.beginOpen(s, explicit)
+	if o == nil {
+		return err
+	}
+	defer o.cancel(nil)
+	if o.active {
+		o.worktreeErr = m.restoreWorktree(m.ctx, s)
+	}
+	m.prepareOpen(o)
+	if !o.located {
+		loc := m.locateCheckout(m.ctx, s.workdir)
 		m.mu.Lock()
-		if s.folder.branchSeq == seq {
-			m.applyBranchLocked(s, branch)
-		}
+		s.folder.checkout = loc
 		m.mu.Unlock()
 	}
+	ctx, cancel := context.WithTimeout(o.ctx, openTimeout)
+	defer cancel()
+	err = m.openExact(ctx, o)
+	if err == nil && o.withHistory {
+		m.readOpened(ctx, o)
+	}
+	return m.endOpen(o, err)
+}
+
+// refreshSharedBranch reads the branch of a Thread that shares its folder, so
+// that reopening after a switch never tells the agent a stale branch.
+func (m *Manager) refreshSharedBranch(s *webSession) {
 	m.mu.Lock()
+	shares := !s.removed && s.folder.place != nil && s.folder.place.Mode == placeBranch
+	dir, seq := s.workdir, s.folder.branchSeq
+	m.mu.Unlock()
+	if !shares || dir == "" {
+		return
+	}
+	// Any read but a branch name, a failed one included, is no branch.
+	branch, _ := readBranch(m.ctx, dir)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.folder.branchSeq == seq {
+		m.applyBranchLocked(s, branch)
+	}
+}
+
+// beginOpen marks s as opening. It returns nil when there is nothing to open,
+// with the reason when the caller needs a conversation and gets none.
+func (m *Manager) beginOpen(s *webSession, explicit bool) (*openAttempt, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if s.removed {
 		m.finishOpeningLocked(s)
-		m.mu.Unlock()
-		return newError(http.StatusNotFound, msgSessionNotFound)
+		return nil, newError(http.StatusNotFound, msgSessionNotFound)
 	}
+	before := m.summaryLocked(s)
 	if s.conv != nil || m.closed || (!explicit && !m.autoOpenableLocked(s)) {
-		before := m.summaryLocked(s)
 		m.finishOpeningLocked(s)
 		// A viewer told the transcript was loading gets it read instead.
 		m.viewHistoryLocked(s)
 		m.changedLocked(s, before)
-		open, closed := s.conv != nil, m.closed
-		m.mu.Unlock()
-		if !open && closed {
-			return errShuttingDown
+		if s.conv == nil && m.closed {
+			return nil, errShuttingDown
 		}
-		return nil
+		return nil, nil
 	}
-	before := m.summaryLocked(s)
 	prov := m.providers[s.provider]
 	if prov == nil || s.convID == "" {
 		detail := fmt.Sprintf("provider %q is not available in this service", s.provider)
@@ -237,158 +300,133 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		}
 		m.finishOpeningLocked(s)
 		m.changedLocked(s, before)
-		m.mu.Unlock()
-		return newError(http.StatusConflict, "%s", detail)
+		return nil, newError(http.StatusConflict, "%s", detail)
 	}
 	if s.opening == nil {
 		s.opening = make(chan struct{})
 	}
 	s.history.stopReadLocked()
 	s.gen++
-	gen := s.gen
-	// The owner's Stop ends the start of the agent (stopStartLocked).
-	stopCtx, stopOpen := context.WithCancelCause(m.ctx)
-	defer stopOpen(nil)
-	s.stop.cancelOpen = stopOpen
+	o := &openAttempt{s: s, prov: prov, explicit: explicit, gen: s.gen, active: s.stage == StageActive}
+	o.ctx, o.cancel = context.WithCancelCause(m.ctx)
+	s.stop.cancelOpen = o.cancel
 	s.compaction.running, s.compaction.background = false, false
-	active := s.stage == StageActive
 	m.changedLocked(s, before)
-	m.mu.Unlock()
+	return o, nil
+}
 
-	var worktreeErr error
-	if active {
-		worktreeErr = m.restoreWorktree(m.ctx, s)
-	}
+// prepareOpen makes the request for the provider, and checks that it can run the
+// Thread with its settings.
+func (m *Manager) prepareOpen(o *openAttempt) {
+	s := o.s
 	m.mu.Lock()
-	before = m.summaryLocked(s)
+	defer m.mu.Unlock()
+	before := m.summaryLocked(s)
 	// Read only now: a removal of the worktree that was under way took the
 	// ports back, and the instructions below name the ones it has.
-	if p := s.folder.place; active && worktreeErr == nil && p != nil && p.Worktree != "" && p.PortBase == 0 {
+	if p := s.folder.place; o.active && o.worktreeErr == nil && p != nil && p.Worktree != "" && p.PortBase == 0 {
 		p.PortBase = m.freePortsLocked()
 		m.shareWorktreeLocked(p)
 	}
-	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.execution.leaveAutopilot, ApplyMCPSettings: s.mcp.applySaved}, s)
-	if s.folder.note == req.Instructions || req.Instructions == noBranchNote {
+	o.req = m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: o.gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.execution.leaveAutopilot, ApplyMCPSettings: s.mcp.applySaved}, s)
+	o.req.Model, o.req.Effort, o.req.ContextSize = s.model, s.effort, cmp.Or(s.contextSize, "default")
+	if s.folder.note == o.req.Instructions || o.req.Instructions == noBranchNote {
 		s.folder.note, s.folder.noteFor = "", "" // the new instructions already say it, or say where the folder is better
 	}
-	withHistory, unused := m.infos[s.provider].Capabilities.History, s.unusedLocked()
-	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")
-	req.Model, req.Effort, req.ContextSize = model, effort, contextSize
+	o.withHistory, o.unused = m.infos[s.provider].Capabilities.History, s.unusedLocked()
 	// The same conversation reopens with the context its last report gave.
 	if s.convID == "" {
 		s.usage.context = nil
 	}
-	var selectionErr error
-	if effort != "" || contextSize != "default" {
-		selectionErr = m.validateSelectionLocked(s.provider, model, effort, contextSize)
+	if o.req.Effort != "" || o.req.ContextSize != "default" {
+		o.settingsErr = m.validateSelectionLocked(s.provider, o.req.Model, o.req.Effort, o.req.ContextSize)
 	}
-	if selectionErr == nil && s.mode == store.ModeAssisted {
-		selectionErr = m.assistedSupportLocked(s.provider)
+	if o.settingsErr == nil && s.mode == store.ModeAssisted {
+		o.settingsErr = m.assistedSupportLocked(s.provider)
 	}
 	m.changedLocked(s, before)
 	// A worktree missing at Start was not located; restoring brings it back.
-	located := s.folder.checkout.Common != ""
-	m.mu.Unlock()
-	if !located {
-		loc := m.locateCheckout(m.ctx, s.workdir)
-		m.mu.Lock()
-		s.folder.checkout = loc
-		m.mu.Unlock()
-	}
-	ctx, cancel := context.WithTimeout(stopCtx, openTimeout)
-	defer cancel()
-	var conv agentapi.Conversation
+	o.located = s.folder.checkout.Common != ""
+}
+
+// openExact opens the Thread's own conversation with its model. No other
+// conversation takes its place, but for a Thread that was never used.
+func (m *Manager) openExact(ctx context.Context, o *openAttempt) error {
 	// A worktree that is not back fails the open: the folder may not exist.
-	err := cmp.Or(worktreeErr, selectionErr)
-	if err == nil {
-		req.AdditionalDirectories = validDirectories(req.AdditionalDirectories)
-		conv, err = prov.Open(ctx, req)
+	if err := cmp.Or(o.worktreeErr, o.settingsErr); err != nil {
+		return err
 	}
-	if unused && errors.Is(err, agentapi.ErrConversationNotFound) {
+	o.req.AdditionalDirectories = validDirectories(o.req.AdditionalDirectories)
+	conv, err := o.prov.Open(ctx, o.req)
+	if o.unused && errors.Is(err, agentapi.ErrConversationNotFound) {
 		// Copilot keeps no record of a conversation without a message, so a
 		// Thread that waited to start over a restart gets a new one.
-		req.ConversationID = ""
-		if conv, err = prov.Open(ctx, req); err == nil && !store.ValidProviderSessionID(conv.ID()) {
+		o.req.ConversationID = ""
+		if conv, err = o.prov.Open(ctx, o.req); err == nil && !store.ValidProviderSessionID(conv.ID()) {
 			m.closeConversation(conv)
-			err = errors.New("the provider returned an unusable conversation id")
+			return errors.New("the provider returned an unusable conversation id")
 		} else if err == nil {
-			req.ConversationID = conv.ID()
+			o.req.ConversationID = conv.ID()
 		}
 	}
-	if err == nil && conv.ID() != req.ConversationID {
+	if err != nil {
+		return err
+	}
+	if conv.ID() != o.req.ConversationID {
 		// Exactness is the contract: a different conversation is a failure,
 		// not a substitute.
 		m.closeConversation(conv)
-		err = fmt.Errorf("provider opened conversation %q instead of %q", conv.ID(), req.ConversationID)
+		return fmt.Errorf("provider opened conversation %q instead of %q", conv.ID(), o.req.ConversationID)
 	}
 	// Apply the selected model before anything is sent: it may have been
 	// changed while the conversation was closed. A conversation that cannot
 	// take it, ErrUnsupported included (a provider with a catalog must
 	// switch), is not used with another model.
-	if err == nil && model != "" {
-		if setErr := conv.SetModel(ctx, model, effort, contextSize); setErr != nil {
+	if o.req.Model != "" {
+		if err := conv.SetModel(ctx, o.req.Model, o.req.Effort, o.req.ContextSize); err != nil {
 			m.closeConversation(conv)
-			err = fmt.Errorf("apply model %s: %w", model, setErr)
+			return fmt.Errorf("apply model %s: %w", o.req.Model, err)
 		}
 	}
-	var history agentapi.History
-	var histErr error
-	if err == nil && withHistory {
-		if history, histErr = conv.History(ctx); histErr != nil {
-			log.Warn("read web conversation history failed", "thread", s.id, "error", histErr)
-		}
-		// Only a conversation that is still the current one stores images.
-		m.mu.Lock()
-		current := s.gen == gen && !m.closed
-		m.mu.Unlock()
-		for i := range history.Items {
-			if current && history.Items[i].Kind == agentapi.ItemTool {
-				m.keepImages(s, &history.Items[i])
-			}
-		}
-	}
-	notes := notesOf(history.Items)
+	o.conv = conv
+	return nil
+}
 
+// readOpened reads the transcript of the conversation and stores its images.
+func (m *Manager) readOpened(ctx context.Context, o *openAttempt) {
+	if o.history, o.histErr = o.conv.History(ctx); o.histErr != nil {
+		log.Warn("read web conversation history failed", "thread", o.s.id, "error", o.histErr)
+	}
+	// Only a conversation that is still the current one stores images.
 	m.mu.Lock()
-	before = m.summaryLocked(s)
-	stale := s.gen != gen || m.closed
-	stopped := err != nil && errors.Is(context.Cause(stopCtx), errStoppedFirst)
+	current := o.s.gen == o.gen && !m.closed
+	m.mu.Unlock()
+	for i := range o.history.Items {
+		if current && o.history.Items[i].Kind == agentapi.ItemTool {
+			m.keepImages(o.s, &o.history.Items[i])
+		}
+	}
+}
+
+// endOpen gives the Thread its open conversation, or for err the state it has
+// without one, and returns what the caller of openLocked is told.
+func (m *Manager) endOpen(o *openAttempt, err error) error {
+	s, notes := o.s, notesOf(o.history.Items)
+	m.mu.Lock()
+	before := m.summaryLocked(s)
+	stale := s.gen != o.gen || m.closed
+	stopped := err != nil && errors.Is(context.Cause(o.ctx), errStoppedFirst)
 	s.stop.cancelOpen = nil
 	switch {
 	case err == nil && !stale:
-		s.conv, s.convID = conv, req.ConversationID
-		s.modeChange.unknown = false // the open applied the recorded mode
-		if req.LeaveAutopilot && s.execution.leaveAutopilot {
-			s.execution.leaveAutopilot = false // the open left autopilot
-			m.persistLocked(s)
-		}
-		if req.ApplyMCPSettings {
-			s.mcp.applySaved = false // the open applied the saved MCP settings
-		}
-		s.activeAt = m.now()
-		// A turn that failed while the conversation opened keeps its end.
-		if s.base == StateClosed || s.base == StateFailed && !s.family.turnRan {
-			s.setBase(StateIdle, "")
-		}
-		m.noteHistoryLocked(s, history, notes, withHistory && histErr == nil)
-		m.applyHistoryLocked(s, history, false)
-		m.openedHistoryLocked(s, withHistory, histErr)
-		if withHistory && histErr == nil {
-			m.rereadRewindLocked(s)
-		}
-		m.autoAllowPendingLocked(s, false)
-		why := "a page shows the thread"
-		if explicit {
-			why = "a message or an action needs it"
-		}
-		m.logThread(s.id, "conversation opened", "conversation", s.convID, "reason", why)
+		m.openedLocked(o, notes)
 	case err != nil && s.settle.reopening != nil:
 		// Nothing is open, and the prompt stays with the owner (submit).
 		m.settleAgainLocked(s)
 		before = m.summaryLocked(s)
 	case stopped:
 		// The Stop said what the Thread is now.
-	case err != nil && s.gen == gen:
+	case err != nil && s.gen == o.gen:
 		s.setBase(StateFailed, openFailureDetail(err, s.convID))
 		// The failed conversation's schedules are not this Task's.
 		if s.schedules != nil {
@@ -408,24 +446,62 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
-	if stopped {
+	switch {
+	case stopped:
 		return errStoppedFirst
-	}
-	if err != nil {
-		log.Warn("reopen web conversation failed", "thread", s.id, "provider", s.provider, "error", err)
-		if errors.Is(err, agentapi.ErrUnsupported) {
-			m.syncAssisted(s.provider)
-		}
-		if errors.Is(err, agentapi.ErrConversationNotFound) || errors.Is(err, agentapi.ErrAgentUnavailable) || errors.Is(err, errNoWorktree) {
-			return newError(http.StatusConflict, "%s", openFailureDetail(err, req.ConversationID))
-		}
-		return newError(http.StatusBadGateway, "%s", openFailureDetail(err, req.ConversationID))
-	}
-	if stale {
-		m.closeConversation(conv)
+	case err != nil:
+		return m.openFailure(o, err)
+	case stale:
+		m.closeConversation(o.conv)
 		return newError(http.StatusConflict, "the session changed while its conversation was opening")
 	}
 	return nil
+}
+
+// openedLocked makes o's conversation the one of the Thread. notes are the notes
+// in its transcript. The caller holds mu and publishes the change.
+func (m *Manager) openedLocked(o *openAttempt, notes []itemNote) {
+	s, read := o.s, o.withHistory && o.histErr == nil
+	s.conv, s.convID = o.conv, o.req.ConversationID
+	s.modeChange.unknown = false // the open applied the recorded mode
+	if o.req.LeaveAutopilot && s.execution.leaveAutopilot {
+		s.execution.leaveAutopilot = false // the open left autopilot
+		m.persistLocked(s)
+	}
+	if o.req.ApplyMCPSettings {
+		s.mcp.applySaved = false // the open applied the saved MCP settings
+	}
+	s.activeAt = m.now()
+	// A turn that failed while the conversation opened keeps its end.
+	if s.base == StateClosed || s.base == StateFailed && !s.family.turnRan {
+		s.setBase(StateIdle, "")
+	}
+	m.noteHistoryLocked(s, o.history, notes, read)
+	m.applyHistoryLocked(s, o.history, false)
+	m.openedHistoryLocked(s, o.withHistory, o.histErr)
+	if read {
+		m.rereadRewindLocked(s)
+	}
+	m.autoAllowPendingLocked(s, false)
+	why := "a page shows the thread"
+	if o.explicit {
+		why = "a message or an action needs it"
+	}
+	m.logThread(s.id, "conversation opened", "conversation", s.convID, "reason", why)
+}
+
+// openFailure is what the caller of openLocked is told of err.
+func (m *Manager) openFailure(o *openAttempt, err error) error {
+	s := o.s
+	log.Warn("reopen web conversation failed", "thread", s.id, "provider", s.provider, "error", err)
+	if errors.Is(err, agentapi.ErrUnsupported) {
+		m.syncAssisted(s.provider)
+	}
+	status := http.StatusBadGateway
+	if errors.Is(err, agentapi.ErrConversationNotFound) || errors.Is(err, agentapi.ErrAgentUnavailable) || errors.Is(err, errNoWorktree) {
+		status = http.StatusConflict
+	}
+	return newError(status, "%s", openFailureDetail(err, o.req.ConversationID))
 }
 
 func openFailureDetail(err error, convID string) string {
