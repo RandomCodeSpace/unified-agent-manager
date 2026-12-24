@@ -58,6 +58,7 @@ Run `./scripts/docs help` for search and editing commands.
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
+| [[contributing/find-a-fault]] | [docs/contributing/find-a-fault.md](contributing/find-a-fault.md) | current | From what a user sees to the code that did it, for a person who does not know the code. The log of one Thread, the way of a message, a table of faults, the locks and the parts of the big package. | contributing, architecture, log, faults, locks, tests |
 | [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work, and how to copy the source. | releasing, goreleaser, versioning, ci |
 | [[contributing/web]] | [web/README.md](../web/README.md) | current | Developing, mocking (?mock), building, linting, and testing the React/Vite SPA under web/. | web, vite, react, mock, frontend, contributing |
 

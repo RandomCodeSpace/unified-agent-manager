@@ -1,25 +1,5 @@
-// To find a fault, read these files in this order. The log names the Thread, the
-// request and the reason at each step.
-//
-// A message was sent twice:
-//   - queue_drain.go: drain takes it from the queue
-//   - send_now.go: so do sendNow and steerQueued, for the running turn
-//   - send.go: send gives it to the provider
-//   - prompt_outcome.go: reservePrompt and recordSubmission, what is known of it
-//   - sent_prompt.go: what a start does with one that was on its way
-//   - commands.go: sends.ledgerLocked, which answers a request that comes again
-//
-// A worktree or branch was not deleted:
-//   - worktree_cleanup.go: removeThreadWorktree, as its Thread is put away
-//   - branch_sweep.go: mergedWork and takeWorktree, then and each hour
-//   - branch_merged.go: branchProof, whether the work is merged
-//
-// An approval did not come to the page:
-//   - pre_tool_use.go: what is refused, or made to ask, before a request
-//   - interactions.go: upsertInteractionLocked takes the provider's request
-//   - mode.go: decideLocked, whether UAM answers it (ship_rules.go for a
-//     Ship)
-//   - session.go: public and asks.pendingKinds, what the page gets
+// To find a fault, start with docs/contributing/find-a-fault.md: what a person
+// sees, the file to open first, and what the log says.
 package web
 
 import (

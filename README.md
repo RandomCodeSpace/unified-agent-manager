@@ -196,6 +196,9 @@ Published tags already contain the built UI, so
 need Node.js. See [testing](docs/testing/overview.md), [`web/README.md`](web/README.md) and
 [release preparation](docs/contributing/releasing.md).
 
+To correct a fault, start with [find a fault](docs/contributing/find-a-fault.md): it leads
+from what you see to the place in the code.
+
 <details>
 <summary>Verify a release</summary>
 
