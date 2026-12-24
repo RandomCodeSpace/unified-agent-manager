@@ -595,7 +595,7 @@ var (
 	bearerPattern        = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[A-Za-z0-9._~+/-]{8,}=*`)
 
 	privateKeyPattern  = regexp.MustCompile(`(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?s:.*?)(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`)
-	gitLabTokenPattern = regexp.MustCompile(`()\b(?:glpat|glptt|gldt|glrt|glrtr|glcbt|glimt|glagent|gloas|glsoat|glffct|glft|glwt)-[0-9A-Za-z_.-]{8,}`)
+	gitLabTokenPattern = regexp.MustCompile(`()\b(?:glpat|glptt|gldt|glrt|glrtr|glcbt|gljsrt|glimt|glagent|gloas|glsoat|glffct|glft|glwt|glhcat)-[0-9A-Za-z_.-]{8,}`)
 	urlPasswordPattern = regexp.MustCompile(`(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)`)
 )
 
