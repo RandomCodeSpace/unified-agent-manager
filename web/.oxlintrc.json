@@ -407,6 +407,82 @@
           }
         ]
       }
+    },
+    {
+      "files": ["src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "rules": {
+        "max-lines": ["error", { "max": 600, "skipComments": true, "skipBlankLines": true }],
+        "max-lines-per-function": ["error", { "max": 250, "skipComments": true, "skipBlankLines": true }]
+      }
+    },
+    {
+      // Longer than the limits when these came (2026-12-24). Split one, then remove its line. Add no line: split the new code.
+      "files": [
+        "packages/ui/src/mock/**",
+        "packages/ui/src/App.tsx",
+        "packages/ui/src/api/types-platform.ts",
+        "packages/ui/src/components/Chart.tsx",
+        "packages/ui/src/components/DataTable.tsx",
+        "packages/ui/src/components/Details.tsx",
+        "packages/ui/src/components/FilePreview.tsx",
+        "packages/ui/src/components/FlowDiagram.tsx",
+        "packages/ui/src/components/Projects.tsx",
+        "packages/ui/src/components/Routines.tsx",
+        "packages/ui/src/components/StatusLine.tsx",
+        "packages/ui/src/components/Subagents.tsx",
+        "packages/ui/src/components/Task.tsx",
+        "packages/ui/src/components/Todos.tsx",
+        "packages/ui/src/components/Usage.tsx",
+        "packages/ui/src/components/settings/providers.tsx",
+        "packages/ui/src/components/settings/session-stats.tsx",
+        "packages/ui/src/components/settings/worktrees.tsx",
+        "packages/ui/src/components/task/useTaskHistory.ts",
+        "packages/ui/src/lib/chart.ts",
+        "packages/ui/src/state.ts"
+      ],
+      "rules": { "max-lines": "off" }
+    },
+    {
+      // The same for functions.
+      "files": [
+        "packages/ui/src/mock/**",
+        "packages/ui/src/App.tsx",
+        "packages/ui/src/api/client-sessions.ts",
+        "packages/ui/src/components/Composer.tsx",
+        "packages/ui/src/components/ComposerTools.tsx",
+        "packages/ui/src/components/CopilotAccount.tsx",
+        "packages/ui/src/components/DataTable.tsx",
+        "packages/ui/src/components/Details.tsx",
+        "packages/ui/src/components/EChart.tsx",
+        "packages/ui/src/components/FilePreview.tsx",
+        "packages/ui/src/components/FlowDiagram.tsx",
+        "packages/ui/src/components/FolderPicker.tsx",
+        "packages/ui/src/components/Projects.tsx",
+        "packages/ui/src/components/Routines.tsx",
+        "packages/ui/src/components/Settings.tsx",
+        "packages/ui/src/components/Sidebar.tsx",
+        "packages/ui/src/components/SubagentSheet.tsx",
+        "packages/ui/src/components/Task.tsx",
+        "packages/ui/src/components/TaskUsage.tsx",
+        "packages/ui/src/components/Transcript.tsx",
+        "packages/ui/src/components/UamService.tsx",
+        "packages/ui/src/components/Usage.tsx",
+        "packages/ui/src/components/composer/Picker.tsx",
+        "packages/ui/src/components/composer/useComposerPickers.tsx",
+        "packages/ui/src/components/settings/providers.tsx",
+        "packages/ui/src/components/sidebar/toggle.tsx",
+        "packages/ui/src/components/subagents/useTranscript.ts",
+        "packages/ui/src/components/task/TaskConversation.tsx",
+        "packages/ui/src/components/task/TaskHeader.tsx",
+        "packages/ui/src/components/task/TaskSidePanels.tsx",
+        "packages/ui/src/components/task/useTaskHistory.ts",
+        "packages/ui/src/components/transcript/turnHead.tsx",
+        "packages/ui/src/lib/chart.ts",
+        "packages/ui/src/lib/detail-state.ts",
+        "packages/ui/src/lib/useEventStream.ts",
+        "packages/ui/src/state.ts"
+      ],
+      "rules": { "max-lines-per-function": "off" }
     }
   ]
 }
