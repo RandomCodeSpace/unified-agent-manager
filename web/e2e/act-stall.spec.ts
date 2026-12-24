@@ -2,7 +2,7 @@
 import { binary, conversation, expect, startThread, send, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 
-// The service's stall bound is a fixed 3 minutes; its own service shortens it to 20 s
+// The service's stall bound is 3 minutes for a request with no answer yet; its own service shortens it to 20 s
 // (UAM_E2E_STALL_AFTER), so the case waits seconds, not minutes, for the same path.
 const BOUND = '20s';
 

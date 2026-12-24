@@ -22,10 +22,18 @@ import (
 // webStallAfter, with no tool running and nothing waiting on the user, is
 // aborted and the turn continued once with a note; a second stall in the
 // same turn ends it as stopped. The bound stays fixed: a healthy request
-// can be silent for over two minutes (the model reasoning, or writing a
-// long tool call), so a bound sized from a Thread's earlier quick answers
-// cut real answers and sent the model back to the start. Tests shorten it.
+// can be silent for over two minutes while the model reasons, so a bound
+// sized from a Thread's earlier quick answers cut real answers and sent the
+// model back to the start. Tests shorten it.
 var webStallAfter = 3 * time.Minute
+
+// longStallAfter is the bound where the silence is more likely a model that
+// writes than a lost connection. Some models send a tool call's argument
+// only when it is complete: a big file gives no event for as long as the
+// model writes it, many minutes. Three requests get this bound: one whose
+// reply has begun, the one sent again after a stall, on a new connection,
+// and each of a subagent, whose cancel loses all of its work.
+func longStallAfter() time.Duration { return 5 * webStallAfter }
 
 // stallAfterEnv shortens the bound for the browser regression pack
 // (web/e2e/act-stall.spec.ts), which runs the built binary and would otherwise
@@ -60,6 +68,9 @@ type stallState struct {
 	timer *time.Timer
 	// retries counts the stalls retried in the running turn.
 	retries int
+	// replying is set once the main agent's pending request got a part of
+	// its reply.
+	replying bool
 	// aborting is set from uam's abort of a stalled request until its
 	// continuation reaches the CLI: the turn runs on through the abort's idle.
 	aborting, sending bool
@@ -69,6 +80,14 @@ type stallState struct {
 	silence time.Duration
 	// subWait follows each subagent's model requests by agent ID.
 	subWait map[string]subagentWait
+}
+
+// boundLocked is how long the main agent's pending request may stay silent.
+func (s *stallState) boundLocked() time.Duration {
+	if s.replying || s.retries > 0 {
+		return longStallAfter()
+	}
+	return webStallAfter
 }
 
 // subagentWait is one subagent's stall watch: whether it waits on a model
@@ -98,9 +117,16 @@ func (c *conversation) noteModelWaitLocked(ev copilot.SessionEvent) {
 	}
 	switch d := ev.Data.(type) {
 	case *rpc.AssistantTurnStartData:
+		c.stall.replying = false
 		if c.stall.timer == nil {
-			c.stall.timer = time.AfterFunc(webStallAfter, c.checkStall)
+			c.checkStallInLocked(webStallAfter)
 		}
+	case *rpc.AssistantTurnRetryData:
+		// The CLI asks again in the same step after a failed request.
+		c.stall.replying = false
+	case *rpc.AssistantStreamingDeltaData, *rpc.AssistantMessageDeltaData, *rpc.AssistantReasoningDeltaData,
+		*rpc.AssistantToolCallDeltaData, *rpc.AssistantFusionPhaseActivityData:
+		c.stall.replying = true
 	case *rpc.AssistantMessageData, *rpc.AssistantTurnEndData, *rpc.AssistantIdleData, *rpc.SessionIdleData, *rpc.AbortData:
 		c.modelWaitAt = time.Time{}
 	case *rpc.ToolExecutionStartData:
@@ -124,7 +150,7 @@ func (c *conversation) noteSubagentWaitLocked(ev copilot.SessionEvent, agentID s
 		// a cancel that failed must not exempt the subagent for good.
 		w.waiting, w.cancelled = true, false
 		if c.stall.timer == nil {
-			c.stall.timer = time.AfterFunc(webStallAfter, c.checkStall)
+			c.checkStallInLocked(longStallAfter())
 		}
 	case *rpc.AssistantMessageData, *rpc.AssistantTurnEndData, *rpc.AssistantIdleData, *rpc.SessionIdleData, *rpc.AbortData:
 		w.waiting = false
@@ -149,8 +175,15 @@ func (c *conversation) noteSubagentWaitLocked(ev copilot.SessionEvent, agentID s
 	c.stall.subWait[agentID] = w
 }
 
+// checkStallInLocked sets the timer of the next check, at most webStallAfter
+// from now: a request that starts meanwhile uses the timer that runs, and can
+// have a shorter bound than the one the timer was set for.
+func (c *conversation) checkStallInLocked(wait time.Duration) {
+	c.stall.timer = time.AfterFunc(min(wait, webStallAfter), c.checkStall)
+}
+
 // checkStall aborts a main-agent model request that has heard nothing for
-// webStallAfter, cancels such a subagent, and otherwise looks again when
+// its bound, cancels such a subagent, and otherwise looks again when
 // either could have stalled. Subagents are watched between turns too: one
 // outlives the turn, or takes a follow-up while the main agent is idle.
 func (c *conversation) checkStall() {
@@ -163,11 +196,11 @@ func (c *conversation) checkStall() {
 	next := c.checkSubagentStallsLocked()
 	if !c.turnRunning || c.modelWaitAt.IsZero() {
 		if next > 0 {
-			c.stall.timer = time.AfterFunc(next, c.checkStall)
+			c.checkStallInLocked(next)
 		}
 		return
 	}
-	bound := webStallAfter
+	bound := c.stall.boundLocked()
 	wait := bound - time.Since(c.modelWaitAt)
 	// The phase's running tools, not the transcript's: a turn's end drops
 	// the calls whose end was never reported (endTurnPhaseLocked), so one
@@ -179,7 +212,7 @@ func (c *conversation) checkStall() {
 		if next > 0 {
 			wait = min(wait, next)
 		}
-		c.stall.timer = time.AfterFunc(wait, c.checkStall)
+		c.checkStallInLocked(wait)
 		return
 	}
 	c.stall.silence = bound
@@ -194,11 +227,14 @@ func (c *conversation) checkStall() {
 		log.Warn("copilot model request stalled; retrying", report...)
 	}
 	c.stall.retries++
+	if next > 0 {
+		c.checkStallInLocked(next)
+	}
 	go c.abortStalled(c.sess)
 }
 
 // checkSubagentStallsLocked cancels, once each, the subagents whose model
-// request has heard nothing for webStallAfter while none of their tools runs,
+// request has heard nothing for longStallAfter while none of their tools runs,
 // and reports when the next could stall, or zero.
 func (c *conversation) checkSubagentStallsLocked() time.Duration {
 	var next time.Duration
@@ -211,9 +247,9 @@ func (c *conversation) checkSubagentStallsLocked() time.Duration {
 		if !w.waiting || w.cancelled {
 			continue
 		}
-		wait := webStallAfter - time.Since(w.lastAt)
+		wait := longStallAfter() - time.Since(w.lastAt)
 		if wait <= 0 && (busy || c.subagentToolRunningLocked(id)) {
-			wait = webStallAfter
+			wait = longStallAfter()
 		}
 		if wait > 0 {
 			if next == 0 || wait < next {
@@ -252,7 +288,7 @@ func (c *conversation) cancelStalledSubagent(conv, agentID string) {
 	defer c.acting.Done()
 	ctx, cancel := context.WithTimeout(c.ctx, webStopRPCWait)
 	defer cancel()
-	if err := c.cancelSubagent(ctx, agentID, fmt.Sprintf(stopCauseStall, seconds(webStallAfter))); err != nil {
+	if err := c.cancelSubagent(ctx, agentID, fmt.Sprintf(stopCauseStall, seconds(longStallAfter()))); err != nil {
 		log.Warn("copilot stalled subagent not cancelled", "conversation", conv, "agent", agentID, "error", errText(err))
 	}
 }
@@ -299,8 +335,9 @@ func (c *conversation) abortStalled(sess sdkSession) {
 	defer c.mu.Unlock()
 	log.Warn("copilot stalled request abort failed", "conversation", c.id, "error", errText(err))
 	c.stall.aborting, c.stall.note = false, ""
+	c.stall.retries = max(0, c.stall.retries-1)
 	if !c.closed && c.turnRunning && c.stall.timer == nil {
-		c.stall.timer = time.AfterFunc(webStallAfter, c.checkStall)
+		c.checkStallInLocked(webStallAfter)
 	}
 }
 
@@ -383,6 +420,6 @@ func (c *conversation) endStallLocked() {
 	c.stall = stallState{subWait: c.stall.subWait}
 	c.modelWaitAt = time.Time{}
 	if next := c.checkSubagentStallsLocked(); next > 0 {
-		c.stall.timer = time.AfterFunc(next, c.checkStall)
+		c.checkStallInLocked(next)
 	}
 }

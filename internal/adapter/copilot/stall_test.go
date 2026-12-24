@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"testing/synctest"
@@ -161,6 +162,128 @@ func TestWebStallWatchLeavesRunningToolsAlone(t *testing.T) {
 	})
 }
 
+// A model that writes a big file can send nothing until the file's whole text
+// is complete. The reply has begun by then, so the silence is no lost
+// connection: the request keeps the long bound, and gets it, too, when its
+// first event was a thought or a text.
+func TestWebSilenceAfterTheReplyBeganIsNoStall(t *testing.T) {
+	shortStall(t)
+	for name, begun := range map[string]rpc.SessionEventData{
+		"bytes":     &rpc.AssistantStreamingDeltaData{TotalResponseSizeBytes: 6},
+		"text":      &rpc.AssistantMessageDeltaData{MessageID: "m-1", DeltaContent: "Writing it."},
+		"thought":   &rpc.AssistantReasoningDeltaData{ReasoningID: "r-1", DeltaContent: "A file."},
+		"tool call": &rpc.AssistantToolCallDeltaData{ToolCallID: "call-1", ToolName: option("create")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := openWeb(t)
+				startTurn(t, h)
+				h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
+				h.fs.onEvent(ev("begun-1", begun))
+				time.Sleep(longStallAfter() - webStallAfter)
+				if n := h.fs.abortCount(); n != 0 {
+					t.Fatalf("a request whose reply had begun was aborted %d times", n)
+				}
+				waitFor(t, "the abort at the long bound", func() bool { return h.fs.abortCount() == 1 })
+			})
+		})
+	}
+}
+
+// The CLI asks again after a failed request in the same step. The new request
+// has no reply yet, so it is watched at the short bound again.
+func TestWebARequestSentAgainIsWatchedAfresh(t *testing.T) {
+	shortStall(t)
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		startTurn(t, h)
+		h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
+		h.fs.onEvent(ev("begun-1", &rpc.AssistantStreamingDeltaData{TotalResponseSizeBytes: 6}))
+		// Another call of the same step, as Fusion makes them, is no new request.
+		h.fs.onEvent(ev("call-2", &rpc.ModelCallStartData{TurnID: "0"}))
+		time.Sleep(2 * webStallAfter)
+		if n := h.fs.abortCount(); n != 0 {
+			t.Fatalf("a second call beside the answer cut it %d times", n)
+		}
+		h.fs.onEvent(ev("retry-1", &rpc.AssistantTurnRetryData{TurnID: "0"}))
+		time.Sleep(2 * webStallAfter)
+		synctest.Wait()
+		if n := h.fs.abortCount(); n != 1 {
+			t.Fatalf("aborts = %d, want the request with no reply aborted at the short bound", n)
+		}
+	})
+}
+
+// The check a request with the long bound waits for does not hold back the
+// check of a later request with the short one.
+func TestWebALongWaitDoesNotDelayTheNextCheck(t *testing.T) {
+	shortStall(t)
+	for name, longWait := range map[string]func(*testing.T, webHarness){
+		"a subagent": subagentWaiting,
+		"a reply that began": func(t *testing.T, h webHarness) {
+			startTurn(t, h)
+			h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
+			h.fs.onEvent(ev("begun-1", &rpc.AssistantStreamingDeltaData{TotalResponseSizeBytes: 6}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := openWeb(t)
+				longWait(t, h)
+				// Past the first check, which sees only the long wait.
+				time.Sleep(webStallAfter * 3 / 2)
+				h.fs.onEvent(ev("ts-next", &rpc.AssistantTurnStartData{TurnID: "1"}))
+				time.Sleep(webStallAfter + webStallAfter/10)
+				synctest.Wait()
+				if n := h.fs.abortCount(); n != 1 {
+					t.Fatalf("aborts = %d, want the later request aborted at its own bound", n)
+				}
+			})
+		})
+	}
+}
+
+// An abort that failed is no retry: the watch aborts again at the short bound.
+func TestWebAFailedAbortIsTriedAgainAtTheShortBound(t *testing.T) {
+	shortStall(t)
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		h.fs.mu.Lock()
+		h.fs.abortErr = errors.New("the CLI is busy")
+		h.fs.mu.Unlock()
+		startTurn(t, h)
+		h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
+		waitFor(t, "the abort that fails", func() bool { return h.fs.abortCount() == 1 })
+		h.fs.mu.Lock()
+		h.fs.abortErr = nil
+		h.fs.mu.Unlock()
+		time.Sleep(webStallAfter + webStallAfter/10)
+		synctest.Wait()
+		if n := h.fs.abortCount(); n != 2 {
+			t.Fatalf("aborts = %d, want a second one at the short bound", n)
+		}
+		abortedIdle(h, 1)
+		waitFor(t, "the continuation", func() bool { return len(h.fs.sentMessages()) == 2 })
+	})
+}
+
+// The abort of the main agent's request leaves a silent subagent watched, also
+// when nothing more comes from the main agent.
+func TestWebAMainStallKeepsTheSubagentWatched(t *testing.T) {
+	shortStall(t)
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		subagentWaiting(t, h)
+		h.fs.onEvent(ev("ts-2", &rpc.AssistantTurnStartData{TurnID: "1"}))
+		waitFor(t, "the main request's abort", func() bool { return h.fs.abortCount() == 1 })
+		time.Sleep(longStallAfter())
+		synctest.Wait()
+		if got := h.fs.subagentCancels(); len(got) != 1 {
+			t.Fatalf("subagent cancels = %v, want the silent one", got)
+		}
+	})
+}
+
 // A request that stalls again after the retry ends the turn as stopped,
 // with a note saying so.
 func TestWebSecondStallEndsTheTurn(t *testing.T) {
@@ -174,10 +297,16 @@ func TestWebSecondStallEndsTheTurn(t *testing.T) {
 		waitFor(t, "the continuation", func() bool { return len(h.fs.sentMessages()) == 2 })
 		continuation(h, "retry-1")
 		h.fs.onEvent(ev("ts-2", &rpc.AssistantTurnStartData{TurnID: "1"}))
+		// The retry is on a new connection, so its silence is more likely a
+		// model that writes: it gets the long bound.
+		time.Sleep(longStallAfter() - webStallAfter)
+		if n := h.fs.abortCount(); n != 1 {
+			t.Fatalf("aborts = %d, want the retry left to the long bound", n)
+		}
 		waitFor(t, "the second abort", func() bool { return h.fs.abortCount() == 2 })
 		abortedIdle(h, 2)
 		turn := lastTurn(h.sink)
-		if turn.State != agentapi.TurnCancelled || turn.Error != fmt.Sprintf(stallGaveUpNote, seconds(webStallAfter)) {
+		if turn.State != agentapi.TurnCancelled || turn.Error != fmt.Sprintf(stallGaveUpNote, seconds(longStallAfter())) {
 			t.Fatalf("turn = %+v", turn)
 		}
 		if n := len(h.fs.sentMessages()); n != 2 {
@@ -237,14 +366,19 @@ func TestWebStopDetachesStalledTurnWithoutContinuation(t *testing.T) {
 }
 
 // A subagent's model request that hears nothing is cancelled through the
-// subagent, once; the main agent's request is left alone.
+// subagent, once, and only at the long bound: a cancel loses its work. The
+// main agent's request is left alone.
 func TestWebStalledSubagentIsCancelledOnce(t *testing.T) {
 	shortStall(t)
 	synctest.Test(t, func(t *testing.T) {
 		h := openWeb(t)
 		subagentWaiting(t, h)
+		time.Sleep(longStallAfter() - webStallAfter)
+		if got := h.fs.subagentCancels(); len(got) != 0 {
+			t.Fatalf("a subagent was cancelled before the long bound: %v", got)
+		}
 		waitFor(t, "the stalled subagent's cancel", func() bool { return len(h.fs.subagentCancels()) == 1 })
-		time.Sleep(5 * webStallAfter)
+		time.Sleep(2 * longStallAfter())
 		if got := h.fs.subagentCancels(); len(got) != 1 || got[0] != "agent-1" {
 			t.Fatalf("subagent cancels = %v", got)
 		}
@@ -270,7 +404,7 @@ func TestWebStalledSubagentSaysWhyItStopped(t *testing.T) {
 	})
 	h.fs.onEvent(ev("task-done", &rpc.ToolExecutionCompleteData{ToolCallID: "task-call", Error: &rpc.ToolExecutionCompleteError{Message: "Agent was cancelled."}}))
 	h.fs.onEvent(agentEv("sub-done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "task-call", Cancelled: copilot.Bool(true)}))
-	want := fmt.Sprintf(stopCauseStall, seconds(webStallAfter))
+	want := fmt.Sprintf(stopCauseStall, seconds(longStallAfter()))
 	if sa := h.sink.subagent("agent-1"); sa == nil || sa.Status != agentapi.SubagentCancelled || sa.Error != want {
 		t.Fatalf("subagent = %+v, want error %q", sa, want)
 	}
@@ -283,7 +417,7 @@ func TestWebSubagentStallWatchLeavesRunningToolsAlone(t *testing.T) {
 		h := openWeb(t)
 		subagentWaiting(t, h)
 		h.fs.onEvent(agentEv("sub-tool", "agent-1", &rpc.ToolExecutionStartData{ToolCallID: "sub-call", ToolName: "bash"}))
-		time.Sleep(5 * webStallAfter)
+		time.Sleep(2 * longStallAfter())
 		if got := h.fs.subagentCancels(); len(got) != 0 {
 			t.Fatalf("a subagent with a running tool was cancelled: %v", got)
 		}
@@ -300,11 +434,11 @@ func TestWebSubagentEventsResetTheStallWatch(t *testing.T) {
 		h := openWeb(t)
 		subagentWaiting(t, h)
 		for i := range 6 {
-			time.Sleep(webStallAfter / 2)
+			time.Sleep(longStallAfter() / 2)
 			h.fs.onEvent(agentEv(fmt.Sprintf("sub-delta-%d", i), "agent-1", &rpc.AssistantMessageDeltaData{MessageID: "sm-1", DeltaContent: "x"}))
 		}
 		h.fs.onEvent(agentEv("sub-msg", "agent-1", &rpc.AssistantMessageData{Content: "done", MessageID: "sm-1"}))
-		time.Sleep(5 * webStallAfter)
+		time.Sleep(2 * longStallAfter())
 		if got := h.fs.subagentCancels(); len(got) != 0 {
 			t.Fatalf("a subagent that was heard from was cancelled: %v", got)
 		}
@@ -376,7 +510,7 @@ func TestWebSubagentStallWatchOutlivesTheTurn(t *testing.T) {
 			t.Fatalf("turn = %+v", turn)
 		}
 		waitFor(t, "the stalled subagent's cancel", func() bool { return len(h.fs.subagentCancels()) == 1 })
-		time.Sleep(5 * webStallAfter)
+		time.Sleep(2 * longStallAfter())
 		if got := h.fs.subagentCancels(); len(got) != 1 || got[0] != "agent-1" {
 			t.Fatalf("subagent cancels = %v", got)
 		}
@@ -428,7 +562,7 @@ func TestWebSubagentStallWatchLeavesItsTaskCallAlone(t *testing.T) {
 		subagentWaiting(t, h)
 		h.fs.onEvent(agentEv("sub-task", "agent-1", &rpc.ToolExecutionStartData{ToolCallID: "nested-call", ToolName: "task"}))
 		h.fs.onEvent(agentEv("nested-start", "agent-2", &rpc.SubagentStartedData{ToolCallID: "nested-call"}))
-		time.Sleep(5 * webStallAfter)
+		time.Sleep(2 * longStallAfter())
 		if got := h.fs.subagentCancels(); len(got) != 0 {
 			t.Fatalf("a subagent running a subagent of its own was cancelled: %v", got)
 		}
@@ -477,15 +611,16 @@ func TestWebOnlyMainAgentProgressExtendsMainStallWait(t *testing.T) {
 		h := openWeb(t)
 		startTurn(t, h)
 		h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
-		time.Sleep(webStallAfter / 2)
-		h.fs.onEvent(ev("delta", &rpc.AssistantMessageDeltaData{MessageID: "main", DeltaContent: "a"}))
-		time.Sleep(webStallAfter / 2)
-		synctest.Wait()
+		for i := range 3 {
+			h.fs.onEvent(ev(fmt.Sprintf("delta-%d", i), &rpc.AssistantMessageDeltaData{MessageID: "main", DeltaContent: "a"}))
+			time.Sleep(longStallAfter() * 3 / 5)
+			synctest.Wait()
+		}
 		if h.fs.abortCount() != 0 {
 			t.Fatal("main agent progress did not extend the wait")
 		}
 		h.fs.onEvent(agentEv("child-delta", "child", &rpc.AssistantMessageDeltaData{MessageID: "child", DeltaContent: "b"}))
-		time.Sleep(webStallAfter / 2)
+		time.Sleep(longStallAfter() * 3 / 5)
 		synctest.Wait()
 		if h.fs.abortCount() != 1 {
 			t.Fatal("child activity kept a silent main request alive")

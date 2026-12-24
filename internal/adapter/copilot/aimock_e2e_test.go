@@ -492,6 +492,53 @@ func TestAimockFileEditIsTracked(t *testing.T) {
 	}
 }
 
+// A subagent writes a big file with a model that sends the file's text only
+// when it is complete. The CLI reports nothing for that long, and the stall
+// watch must leave the subagent alone.
+func TestAimockSubagentWritesABigFileInSilence(t *testing.T) {
+	requireAimockE2E(t)
+	after := webStallAfter
+	webStallAfter = 2 * time.Second
+	t.Cleanup(func() { webStallAfter = after })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "big.txt")
+	text := strings.Repeat("one line of the big file\n", 200)
+	mock := startAimock(t, []mockFixture{
+		{"match": map[string]any{"toolCallId": "call_create"}, "response": map[string]any{"content": "The file is written."}},
+		// The whole call in one chunk, 5 seconds after the request: longer
+		// than the short bound, shorter than the long one.
+		{"match": map[string]any{"userMessage": "write the big file"}, "response": map[string]any{"toolCalls": []map[string]any{
+			toolCall("call_create", "create", map[string]any{"path": path, "file_text": text})}},
+			"toolCallChunks": "atomic", "latency": 2500},
+		{"match": map[string]any{"userMessage": "delegate the file"}, "response": map[string]any{"toolCalls": []map[string]any{
+			toolCall("call_task", "task", map[string]any{"name": "writer", "description": "Write the file", "prompt": "write the big file", "agent_type": "general-purpose", "mode": "sync"})}}},
+		{"match": map[string]any{}, "response": map[string]any{"content": "All done."}},
+	})
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{Workdir: dir})
+	from := len(th.sink.all())
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "delegate the file"}))
+	await := func(what string, match func(agentapi.Event) bool) agentapi.Event {
+		return awaitEvent(t, ctx, th.sink, from, what, func(e agentapi.Event) bool {
+			if e.Kind == agentapi.EventSubagent && e.Subagent.Status == agentapi.SubagentCancelled {
+				t.Fatalf("the subagent was cancelled: %q", e.Subagent.Error)
+			}
+			return match(e)
+		})
+	}
+	perm := await("the subagent's question", func(e agentapi.Event) bool {
+		return e.Kind == agentapi.EventInteraction && e.Interaction.State == agentapi.InteractionPending && e.Interaction.ToolCallID == "call_create"
+	}).Interaction
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}))
+	await("the subagent's end", func(e agentapi.Event) bool {
+		return e.Kind == agentapi.EventSubagent && e.Subagent.Status == agentapi.SubagentCompleted
+	})
+	if data, err := os.ReadFile(path); err != nil || string(data) != text {
+		t.Fatalf("file = %d bytes, %v", len(data), err)
+	}
+}
+
 func TestAimockHostTools(t *testing.T) {
 	requireAimockE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
