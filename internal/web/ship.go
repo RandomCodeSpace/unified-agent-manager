@@ -34,7 +34,7 @@ import (
 // To follow a Ship, read:
 //   - ship_start.go: the click, and why one is refused
 //   - ship_step.go: what comes next, by the state of the request
-//   - ship_request.go: that state, as GitHub or GitLab has it
+//   - codehost/state.go: that state, as GitHub or GitLab has it
 //   - ship_git.go: the branch here goes to the request's
 //   - ship_rules.go: the permission requests that the click answers
 //   - ship_review.go: the review by a second model

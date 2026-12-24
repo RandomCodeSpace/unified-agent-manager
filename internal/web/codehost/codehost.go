@@ -4,9 +4,10 @@
 // names, on either host, and a Repo answers questions. The package knows where a
 // GitLab is and who may sign in there (repo.go, address.go, auth.go), how often
 // uam may ask it (budget.go), which answers still count (request.go) and how the
-// programs gh and glab run (cli.go). The questions are about pipelines and their
-// failed jobs (pipelines.go, failure.go), the runs of GitHub Actions (actions.go) and
-// the sign-in itself (status.go).
+// programs gh and glab run (cli.go). It reads and merges the merge and pull requests
+// (requests.go, reviews.go, state.go). The other questions are about pipelines and
+// their failed jobs (pipelines.go, failure.go), the runs of GitHub Actions
+// (actions.go) and the sign-in itself (status.go).
 //
 // It knows no Thread and no Project, saves nothing and never decides when to ask:
 // the monitor, the loops and the routines of internal/web do that. What uam asks

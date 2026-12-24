@@ -237,13 +237,21 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 	if code == 0 {
 		unknown = r.def + " has its last commit, but "
 	}
-	if origin, code := r.git("remote", "get-url", "origin"); code != 0 || !sameRepository(origin, r.url) {
-		return unknown + "UAM only asks the Git host of origin about requests", remoteRefused
+	isOrigin := func() bool {
+		origin, code := r.git("remote", "get-url", "origin")
+		return code == 0 && sameRepository(origin, r.url)
 	}
-	reqs, err := m.requestsOf(ctx, dir, "all", branch, false)
-	var onTop []*reviewRequest
+	const notAsked = "UAM only asks the Git host of origin about requests"
+	if !isOrigin() {
+		return unknown + notAsked, remoteRefused
+	}
+	at, err := m.host.Repo(ctx, dir)
+	var reqs, onTop []*codehost.Request
 	if err == nil {
-		onTop, err = m.requestsOf(ctx, dir, requestOpen, branch, true)
+		reqs, err = at.Requests(ctx, codehost.Any, branch, false)
+	}
+	if err == nil {
+		onTop, err = at.Requests(ctx, codehost.Open, branch, true)
 	}
 	if host, path, _ := codehost.ParseRemote(r.url); err == nil && host == "github.com" {
 		var fork string
@@ -252,15 +260,17 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 		}
 	}
 	switch {
-	case errors.Is(err, errNoAccess), errors.Is(err, codehost.ErrNoHost):
+	case !isOrigin(): // it changed during the questions: the answers are of another repository
+		return unknown + notAsked, remoteRefused
+	case errors.Is(err, codehost.ErrNoAccess), errors.Is(err, codehost.ErrNoHost):
 		return unknown + err.Error(), remoteRefused
 	case err != nil:
 		return unknown + "the Git host did not answer", remoteFails
 	case len(onTop) > 0:
-		return onTop[0].ref + " merges into it", remoteWaits
+		return onTop[0].Ref + " merges into it", remoteWaits
 	}
-	if i := slices.IndexFunc(reqs, func(req *reviewRequest) bool { return req.state == requestOpen }); i >= 0 {
-		return reqs[i].ref + " is open", remoteWaits
+	if i := slices.IndexFunc(reqs, func(req *codehost.Request) bool { return req.State == codehost.Open }); i >= 0 {
+		return reqs[i].Ref + " is open", remoteWaits
 	}
 	if code == 0 {
 		return "", remoteGone
@@ -268,9 +278,9 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 	why = missing
 	for _, req := range reqs {
 		switch {
-		case req.state != requestMerged:
-		case req.head != r.at[branch]:
-			why = "it moved after " + req.ref + " was merged"
+		case req.State != codehost.Merged:
+		case req.Head != r.at[branch]:
+			why = "it moved after " + req.Ref + " was merged"
 		default:
 			into, err := keptIn(ctx, r.repo, r.def, req, func(branch string) error { return fetchBranch(ctx, dir, branch) })
 			switch {

@@ -28,6 +28,9 @@ const (
 	SHA  = "1234567890abcdef1234567890abcdef12345678"
 	// Token is the only one that GitLab accepts.
 	Token = "glpat-fixture-token"
+
+	// PageSize is the longest page that GitLab gives.
+	PageSize = 100
 )
 
 // Answer is what GitLab says to a question: with the status 200 for none.
@@ -115,6 +118,22 @@ type Pipeline struct {
 	Duration  *float64 `json:"duration,omitempty"`
 	CreatedAt string   `json:"created_at"`
 	UpdatedAt string   `json:"updated_at"`
+}
+
+// MergeRequest is a merge request as GitLab gives it, in a list or by its number.
+type MergeRequest struct {
+	IID          int64     `json:"iid"`
+	WebURL       string    `json:"web_url"`
+	State        string    `json:"state"`
+	SHA          string    `json:"sha"`
+	Source       int64     `json:"source_project_id"`
+	Target       int64     `json:"target_project_id"`
+	SourceBranch string    `json:"source_branch"`
+	TargetBranch string    `json:"target_branch"`
+	Status       string    `json:"detailed_merge_status"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Notes        int       `json:"user_notes_count"`
+	Pipeline     *Pipeline `json:"head_pipeline"`
 }
 
 // Failed is the pipeline 91, which failed, for the commit sha on the branch ref.

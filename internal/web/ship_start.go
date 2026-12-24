@@ -133,17 +133,17 @@ func (m *Manager) findShipRequest(ctx context.Context, w *shipWork, ship *store.
 	if saved && !git.HasWork(w.base) {
 		return newError(http.StatusConflict, "this thread has no work to ship yet")
 	}
-	req, err := m.findRequest(ctx, w.dir, w.branch, w.base, false)
+	req, err := w.origin.Request(ctx, w.branch, w.base, false)
 	if err != nil {
 		return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", w.origin.Host, shortError(err)))
 	}
 	if saved && req == nil {
 		// Merged on the host a moment ago, before the sweep settles the Thread.
-		if done, err := m.findRequest(ctx, w.dir, w.branch, w.base, true); err == nil && done != nil && done.base == w.base && done.head == git.Head() {
-			return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "%s has this work, and it is merged", done.ref))
+		if done, err := w.origin.Request(ctx, w.branch, w.base, true); err == nil && done != nil && done.Base == w.base && done.Head == git.Head() {
+			return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "%s has this work, and it is merged", done.Ref))
 		}
 	}
-	if saved && !w.unsure && req != nil && req.base == w.base && git.InCommit(req.head) {
+	if saved && !w.unsure && req != nil && req.Base == w.base && git.InCommit(req.Head) {
 		ship.State = shipChecks
 	}
 	if err := git.Err(); err != nil {

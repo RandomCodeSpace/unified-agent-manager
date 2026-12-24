@@ -240,6 +240,7 @@ released. "Lines" is code plus tests.
 | 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
 | 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go`, `repo_events.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
 | 15 | GitLab and `gh` clients (done, see "Step 6") | `codehost/`, `gitlab_hosts.go` | 2,602 + 2,693 | client, credential, budget and address tests | - |
+| 16 | Merge and pull requests (done, see "Step 6") | `codehost/requests.go`, `reviews.go`, `state.go` | 925 + 708 | request, review and state tests of `codehost/`; the tests of the review loop, Ship and the count of requests | 15 |
 | 18 | Pipelines, runs of GitHub Actions, the sign-in in Settings (done, see "Step 6") | `codehost/pipelines.go`, `failure.go`, `actions.go`, `status.go` | 233 + 269 | pipeline, run and status tests, the loop and the watch with the real core | 15 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
@@ -309,9 +310,23 @@ result, such as the requests of a branch, and the names that only addresses need
 | When a failed pipeline or run goes back to the agent (`ci_loop.go`) | It reads the Thread and saves the round with the queue. `Repo.Runs` says what the runs of a commit did. The core then asks `Repo.RunFailure` for the logs, only when it can send the round |
 | When GitLab is asked again (`gitLabWatch` in `gitlab_watch.go`) | It knows times only and could move. But the watch, the review loop and Ship read and set 5 of its fields: a move of 99 lines needs 16 exported names |
 | The marks and the receipts of UAM's own commits (`gitlab_provenance.go`) | They are text, shell commands and git, and ask no host. The core uses each of the parts by itself, so a move makes neither side smaller |
-| The readers of requests, reviews, issues and events | They move next |
+| The readers of issues and events | They move next |
+| The plan of the reads of a merge request (`gitlab_requests.go`), the rounds of comments (`review_loop.go`), the steps of a Ship (`ship_step.go`) | They say when to ask and what a Thread does with the answer. They do not know how a host is asked |
 
-Only for these readers the face has `Repo.Get` with `Ask` and `Endpoint`, `SafeURL`, `Since`, `Shown`, `Forget`, `Other`, `Below`,
+The requests followed on the same day. No file of the core calls `gh pr` or `glab mr` for a request or knows the address of a merge
+request, but for the event "a request was opened", which moves with the events. A `Repo` gives `Requests`, `Request` (the newest of a
+branch), `Review` (with its open comments) and `State` (what decides a merge), on either host. A `Request` does `Merge`, `Update` and
+`Green`. GitLab alone has `OpenRequests`, `ReviewAt` and `ChangedRequests`: with them the core plans its reads, because one question is
+for all Threads of a project. What holds a request is a `Hold` of the library. Ship translates it to the reason that it saves and shows.
+
+| Measured without tests | Lines in the core | Names that the rest of the core uses | Names of the rest that they use |
+|---|---|---|---|
+| The four files before the change | 1,518 | 57 | 102 |
+| The two that stay | 593 | 16 | 100 |
+
+The core uses 59 more names of the library, of which 29 are fields of `Request`, `Comment` and `State`.
+
+Only for the readers that did not move yet, the face has `Repo.Get` with `Ask` and `Endpoint`, `SafeURL`, `Since`, `Forget`, `Other`, `Below`,
 `DefaultBranch`, `IssueURL`, `Client.GH`, `Client.RetryRefused`, `Timeout`, `ErrPage`, `ErrNoCLI` and `Error`. They go from it with the
 last reader.
 

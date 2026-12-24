@@ -3,11 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,10 +38,6 @@ const (
 	reviewNoRequest = 10 * time.Minute
 )
 
-// gitHubWriters are the author associations whose review text is sent back:
-// on a public repository anyone else can comment too.
-var gitHubWriters = []string{"OWNER", "MEMBER", "COLLABORATOR"}
-
 type reviewState struct {
 	mu   sync.Mutex
 	none map[string]time.Time
@@ -65,38 +57,6 @@ type gitReader func(ctx context.Context, repo *gitRepo, limit int, args ...strin
 // readGit is runGit in repo.
 func readGit(ctx context.Context, repo *gitRepo, limit int, args ...string) ([]byte, int, string, error) {
 	return runGit(ctx, repo.git, repo.top, limit, args...)
-}
-
-// reviewRequest is a branch's pull or merge request as one read found it.
-type reviewRequest struct {
-	number, ref, url, head string
-	// landed is the commit that the merge made in base, "" when the host names
-	// none: a fast-forward has only head.
-	landed string
-	// repo is the repository on origin; base the branch the request merges into.
-	repo, base string
-	// state is requestOpen, requestMerged or requestClosed.
-	state string
-	draft bool
-	// unresolved counts the unresolved review threads; comments are theirs,
-	// oldest first, but the reader's own.
-	unresolved int
-	comments   []reviewNote
-	// changes: a writer's latest review asks for changes (GitHub, which
-	// decides nothing about reviews without branch protection).
-	changes bool
-	// green: mergeable with every required check passed and no change
-	// requested (read only for a merge).
-	green bool
-
-	// run runs glab for the request, with the sign-in that was right as it was read
-	// (GitLab).
-	run func(ctx context.Context, args ...string) (string, error)
-}
-
-type reviewNote struct {
-	id, author, path, body string
-	line                   int
 }
 
 func cloneReviewLoop(r *store.WebReviewLoop) *store.WebReviewLoop {
@@ -192,29 +152,23 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 		return
 	}
 	st, readAt := m.Settings(), m.now()
-	var req *reviewRequest
-	var view *shipState
-	// A Ship reads the merge state itself (readShip), of the request into its
-	// base.
-	merge, base := st.MergeWhenGreen, ""
 	if ship != nil {
-		merge, base = false, ship.Base
-	}
-	if repo.GitHub() {
-		req, err = m.readGitHubReview(ctx, dir, repo.Path, branch, base, merge)
-	} else {
-		req, view, err = m.readGitLabReview(ctx, id, dir, branch, ship)
-	}
-	if ship != nil {
-		gitLab := !repo.GitHub()
+		// Of the request into its base. A Ship goes by its merge state, too.
+		req, state, err := repo.Review(ctx, branch, ship.Base, ship.Number)
 		if err == nil {
-			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: repo.Path, origin: repo, github: !gitLab, read: view}, req)
+			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: repo, read: state}, req)
 		}
 		m.shipRead(id, ship, readAt, err)
-		if gitLab && err == nil {
-			m.planShip(id, view)
+		if !repo.GitHub() && err == nil {
+			m.planShip(id, state)
 		}
 		return
+	}
+	var req *codehost.Request
+	if repo.GitHub() {
+		req, _, err = repo.Review(ctx, branch, "", "")
+	} else {
+		req, err = m.readGitLabReviewed(ctx, id, dir, branch)
 	}
 	if err != nil {
 		log.Debug("review loop: request not read", "thread", id, "error", err)
@@ -231,34 +185,35 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	if req == nil {
 		return
 	}
+	green := st.MergeWhenGreen && req.Green(ctx)
 	if st.ReviewFeedback {
 		m.queueReviewRound(id, branch, req)
 	}
 	// Only into the default branch: a request aimed elsewhere is not merged.
-	if st.MergeWhenGreen && req.green && !req.draft && req.unresolved == 0 && req.base == originDefaultBranch(ctx, dir) {
-		m.mergeWhenGreen(ctx, id, dir, repo.GitHub(), shipRepo(ctx, repo), branch, req)
+	if green && !req.Draft && req.Unresolved == 0 && req.Base == originDefaultBranch(ctx, dir) {
+		m.mergeWhenGreen(ctx, id, dir, shipRepo(ctx, repo), branch, req)
 	}
 }
 
 // queueReviewRound queues the comments of req not sent before as a uam turn
 // in the Thread id when it is idle, and remembers them as sent. Its rounds
 // count with the failed-pipeline rounds against maxCIRounds.
-func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
+func (m *Manager) queueReviewRound(id, branch string, req *codehost.Request) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
 	if s == nil || !m.settings.ReviewFeedback && !s.shipping() || m.idleBlockedLocked(s) != "" || s.loops.ci != nil && s.loops.ci.Rounds >= maxCIRounds {
 		return false
 	}
-	for i := range req.comments {
-		c := &req.comments[i]
-		c.author, c.path = clipRunes(displaytext.Sanitize(c.author), 80), clipRunes(displaytext.Sanitize(c.path), 200)
+	for i := range req.Comments {
+		c := &req.Comments[i]
+		c.Author, c.Path = clipRunes(displaytext.Sanitize(c.Author), 80), clipRunes(displaytext.Sanitize(c.Path), 200)
 	}
 	// Oldest first, as many as fit both limits; the rest wait for a later round.
-	var fresh []reviewNote
+	var fresh []codehost.Comment
 	size := 0
-	for _, c := range req.comments {
-		if s.loops.review != nil && slices.Contains(s.loops.review.Seen, c.id) {
+	for _, c := range req.Comments {
+		if s.loops.review != nil && slices.Contains(s.loops.review.Seen, c.ID) {
 			continue
 		}
 		n := len(reviewEntry(c))
@@ -275,14 +230,14 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 			s.loops.review = &store.WebReviewLoop{}
 		}
 		for _, c := range fresh {
-			s.loops.review.Seen = append(s.loops.review.Seen, c.id)
+			s.loops.review.Seen = append(s.loops.review.Seen, c.ID)
 		}
 		s.loops.review.Seen = s.loops.review.Seen[max(0, len(s.loops.review.Seen)-store.MaxReviewSeen):]
-		return reviewPrompt(req.ref, fresh), store.TurnCI{Ref: req.ref, URL: req.url, Branch: branch, Comments: len(fresh)}, shipFixing, shipDiscussions
+		return reviewPrompt(req.Ref, fresh), store.TurnCI{Ref: req.Ref, URL: req.URL, Branch: branch, Comments: len(fresh)}, shipFixing, shipDiscussions
 	})
 }
 
-func reviewPrompt(ref string, comments []reviewNote) string {
+func reviewPrompt(ref string, comments []codehost.Comment) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[uam] %s has %d new %s in unresolved review threads. uam sent this turn by itself, not the owner. Address each one: change the code where the reviewer is right, then commit and push the change to this branch; where you disagree, say why in your reply.",
 		ref, len(comments), feature.Plural(len(comments), "comment", "comments"))
@@ -297,411 +252,57 @@ func reviewPrompt(ref string, comments []reviewNote) string {
 }
 
 // reviewEntry is one comment as a round sends it.
-func reviewEntry(c reviewNote) string {
-	where := c.path
-	if c.line > 0 {
-		where += ":" + strconv.Itoa(c.line)
+func reviewEntry(c codehost.Comment) string {
+	where := c.Path
+	if c.Line > 0 {
+		where += ":" + strconv.Itoa(c.Line)
 	}
 	if where != "" {
 		where = " on " + where
 	}
-	return fmt.Sprintf("\nComment by %s%s:\n%s\n", c.author, where, feature.QuoteLines(clampText(c.body, reviewComment)))
+	return fmt.Sprintf("\nComment by %s%s:\n%s\n", c.Author, where, feature.QuoteLines(clampText(c.Body, reviewComment)))
 }
 
 // mergeWhenGreen squash-merges req once per head commit, while the Thread
-// is idle and has that head checked out. It never forces or bypasses a
-// rule: gh and glab merge as the owner would, pinned to the head read. A Ship of
+// is idle and has that head checked out (Request.Merge). A Ship of
 // repo's branch, in any Thread, merges it itself, and only a Ship can take the
 // owner's click on faults that a review found.
-func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github bool, repo, branch string, req *reviewRequest) {
-	if local, err := gitText(ctx, dir, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(local) != req.head {
+func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir, repo, branch string, req *codehost.Request) {
+	if local, err := gitText(ctx, dir, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(local) != req.Head {
 		return
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
 	ships, faults := m.shipHoldsMergeLocked(repo, branch, req)
-	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || ships || s.loops.review != nil && s.loops.review.MergeTried == req.head {
+	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || ships || s.loops.review != nil && s.loops.review.MergeTried == req.Head {
 		m.mu.Unlock()
 		return
 	}
 	if s.loops.review == nil {
 		s.loops.review = &store.WebReviewLoop{}
 	}
-	s.loops.review.MergeTried = req.head
+	s.loops.review.MergeTried = req.Head
 	m.persistLocked(s)
 	m.mu.Unlock()
 	err := errFaultsOpen
 	if !faults {
-		err = m.mergeRequest(ctx, dir, github, req)
+		err = req.Merge(ctx)
 	}
-	short := req.head[:min(len(req.head), 12)]
-	text := fmt.Sprintf("uam merged %s (squash, %s): its checks passed and no review thread was open.", req.ref, short)
+	short := req.Head[:min(len(req.Head), 12)]
+	text := fmt.Sprintf("uam merged %s (squash, %s): its checks passed and no review thread was open.", req.Ref, short)
 	if err != nil {
-		text = fmt.Sprintf("uam did not merge %s at %s: %s", req.ref, short, clipRunes(shortError(err), 300))
+		text = fmt.Sprintf("uam did not merge %s at %s: %s", req.Ref, short, clipRunes(shortError(err), 300))
 	}
-	m.logThread(id, "merge when green", "merge_request", req.ref, "error", err)
+	m.logThread(id, "merge when green", "merge_request", req.Ref, "error", err)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.removed {
 		return
 	}
 	before := m.summaryLocked(s)
-	m.upsertItemLocked(s, agentapi.Item{ID: "uam-merge-" + req.head, Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)
+	m.upsertItemLocked(s, agentapi.Item{ID: "uam-merge-" + req.Head, Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)
 	m.changedLocked(s, before)
 	if err == nil {
 		m.count("merges_when_green")
 	}
-}
-
-// mergeRequest squash-merges req, pinned to the head read.
-func (m *Manager) mergeRequest(ctx context.Context, dir string, github bool, req *reviewRequest) error {
-	var err error
-	if github {
-		_, err = m.host.GH(ctx, dir, "pr", "merge", req.number, "--repo", req.repo, "--squash", "--match-head-commit", req.head)
-	} else {
-		_, err = req.run(ctx, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
-	}
-	return err
-}
-
-// The states of a pull or merge request.
-const (
-	requestOpen   = "open"
-	requestMerged = "merged"
-	requestClosed = "closed"
-)
-
-// findRequest is branch's newest pull or merge request on dir's origin that
-// is open, or with merged, merged; nil without one. One into base goes before a
-// newer one, unless base is "". Its reviews are not read.
-func (m *Manager) findRequest(ctx context.Context, dir, branch, base string, merged bool) (*reviewRequest, error) {
-	state := requestOpen
-	if merged {
-		state = requestMerged
-	}
-	reqs, err := m.requestsOf(ctx, dir, state, branch, false)
-	req := pickRequest(reqs, base)
-	if err != nil || req == nil {
-		return nil, err
-	}
-	// GitLab keeps the rows of its list for hours, also one it made while it
-	// took in a push: the head there can be the one before. The request itself
-	// has the right one.
-	if gate, noGitLab := m.gitLabFound(ctx, dir); noGitLab == nil {
-		var view struct {
-			SHA string `json:"sha"`
-		}
-		err = gate.Get(ctx, gate.Endpoint()+"/merge_requests/"+req.number, &view, codehost.Ask{})
-		req.head = view.SHA
-	}
-	return req, err
-}
-
-// pickRequest is the first of reqs into base, else the newest; nil for none.
-func pickRequest(reqs []*reviewRequest, base string) *reviewRequest {
-	if len(reqs) == 0 {
-		return nil
-	}
-	return reqs[max(0, slices.IndexFunc(reqs, func(r *reviewRequest) bool { return r.base == base }))]
-}
-
-// requestsOf are the newest pull or merge requests on dir's origin that are in
-// state, or with "all" in any, newest first: those from branch, or with into,
-// those that merge into it. With "all" only the open ones when there are some:
-// among many, the list of all can leave one out. A fork's request can carry the
-// same branch name, and is never one of those from branch.
-func (m *Manager) requestsOf(ctx context.Context, dir, state, branch string, into bool) ([]*reviewRequest, error) {
-	gate, err := m.host.Repo(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
-	if path := gate.Path; gate.GitHub() {
-		if state == "all" {
-			if open, err := m.gitHubRequests(ctx, dir, path, requestOpen, branch, into); err != nil || len(open) > 0 {
-				return open, err
-			}
-		}
-		return m.gitHubRequests(ctx, dir, path, state, branch, into)
-	}
-	gate, err = gate.FindSignedIn(ctx)
-	var reqs []*reviewRequest
-	if err == nil {
-		reqs, err = gitLabRequests(ctx, gate, state, branch, into)
-	}
-	if err == nil && state == "all" && !into {
-		var above []*reviewRequest
-		above, err = gitLabForkRequests(ctx, gate, branch)
-		reqs = append(above, reqs...)
-	}
-	var refused *codehost.Error
-	if errors.Is(err, codehost.ErrNoCredentials) || errors.As(err, &refused) && refused.StatusCode >= http.StatusUnauthorized && refused.StatusCode <= http.StatusNotFound {
-		err = errNoAccess
-	}
-	return reqs, err
-}
-
-// errNoAccess is a GitLab that has no such project for uam's account, or no
-// account for uam. It says the same until the owner changes that.
-var errNoAccess = errors.New("GitLab gives UAM no access to the project (Settings → Accounts → GitLab)")
-
-func (m *Manager) gitHubRequests(ctx context.Context, dir, repoPath, state, branch string, into bool) ([]*reviewRequest, error) {
-	side := "--head"
-	if into {
-		side = "--base"
-	}
-	// --repo everywhere: gh would otherwise pick another remote, such as upstream.
-	out, err := m.host.GH(ctx, dir, "pr", "list", "--repo", repoPath, side, branch, "--state", state, "--limit", "20", "--json", "number,url,state,headRefOid,isDraft,isCrossRepository,baseRefName,mergeCommit")
-	var prs []struct {
-		Number int    `json:"number"`
-		URL    string `json:"url"`
-		State  string `json:"state"`
-		Head   string `json:"headRefOid"`
-		Draft  bool   `json:"isDraft"`
-		Fork   bool   `json:"isCrossRepository"`
-		Base   string `json:"baseRefName"`
-		Merge  struct {
-			OID string `json:"oid"`
-		} `json:"mergeCommit"`
-	}
-	if err != nil || json.Unmarshal([]byte(out), &prs) != nil {
-		return nil, fmt.Errorf("pull requests not read: %v", err)
-	}
-	var reqs []*reviewRequest
-	for _, pr := range prs {
-		if pr.Fork && !into {
-			continue
-		}
-		req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, landed: pr.Merge.OID, draft: pr.Draft, repo: repoPath, base: pr.Base, state: strings.ToLower(pr.State)}
-		if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
-			req.url = u.String()
-		}
-		reqs = append(reqs, req)
-	}
-	return reqs, nil
-}
-
-func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch, base string, merge bool) (*reviewRequest, error) {
-	reqs, err := m.gitHubRequests(ctx, dir, repoPath, requestOpen, branch, false)
-	req := pickRequest(reqs, base)
-	if err != nil || req == nil {
-		return nil, err
-	}
-	reviews, err := m.gitHubReviewPages(ctx, dir, repoPath, req.number)
-	if err != nil {
-		return nil, err
-	}
-	// The association is a cheap first cut; an org member or a collaborator
-	// may still only read, so the author's role on the repository decides.
-	roles := map[string]bool{}
-	var roleErr error
-	writer := func(login, association string) bool {
-		if !slices.Contains(gitHubWriters, association) || roleErr != nil {
-			return false
-		}
-		if ok, seen := roles[login]; seen {
-			return ok
-		}
-		role, err := m.gitHubRole(ctx, dir, repoPath, login)
-		roleErr = err
-		roles[login] = err == nil && slices.Contains([]string{"admin", "maintain", "write"}, role)
-		return roles[login]
-	}
-	for _, t := range reviews.threads {
-		if t.IsResolved {
-			continue
-		}
-		req.unresolved++
-		for _, c := range t.Comments.Nodes {
-			if c.Author.Login != reviews.viewer && writer(c.Author.Login, c.Association) {
-				req.comments = append(req.comments, reviewNote{id: "gh:" + c.ID, author: "@" + c.Author.Login, path: t.Path, line: t.Line, body: c.Body})
-			}
-		}
-	}
-	// A collaborator's Request changes blocks the merge even where branch
-	// protection requires no review, and its summary is sent like a comment.
-	for _, r := range reviews.latest {
-		if r.State != "CHANGES_REQUESTED" || !writer(r.Author.Login, r.Association) {
-			continue
-		}
-		req.changes = true
-		if strings.TrimSpace(r.Body) != "" && r.Author.Login != reviews.viewer {
-			req.comments = append(req.comments, reviewNote{id: "gh:" + r.ID, author: "@" + r.Author.Login, body: r.Body})
-		}
-	}
-	if roleErr != nil {
-		// Never act on a round whose authors could not all be checked.
-		return nil, fmt.Errorf("reviewer access not read: %v", roleErr)
-	}
-	if merge && req.unresolved == 0 && !req.draft && !req.changes {
-		out, err := m.host.GH(ctx, dir, "pr", "view", req.number, "--repo", repoPath, "--json", "mergeStateStatus,headRefOid")
-		var view struct {
-			State string `json:"mergeStateStatus"`
-			Head  string `json:"headRefOid"`
-		}
-		// CLEAN: mergeable, and every required check passed.
-		req.green = err == nil && json.Unmarshal([]byte(out), &view) == nil && view.State == "CLEAN" && view.Head == req.head
-	}
-	return req, nil
-}
-
-// gitLabForkRequests are the open merge requests from branch of gate's project,
-// when that is a fork, into the project it was forked from. GitLab closes them
-// when the branch goes. A merged one proves nothing here: the fork may not have
-// the work.
-func gitLabForkRequests(ctx context.Context, gate codehost.Repo, branch string) ([]*reviewRequest, error) {
-	if gate.ID == 0 {
-		return nil, errors.New("the GitLab project was not read")
-	}
-	if gate.ForkOf == 0 {
-		return nil, nil
-	}
-	var mrs []struct {
-		IID    int64 `json:"iid"`
-		Source int64 `json:"source_project_id"`
-	}
-	err := gate.Get(ctx, fmt.Sprintf("projects/%d/merge_requests?state=opened&per_page=100&source_branch=%s", gate.ForkOf, url.QueryEscape(branch)), &mrs, codehost.Ask{})
-	var refused *codehost.Error
-	if errors.As(err, &refused) && (refused.StatusCode == http.StatusForbidden || refused.StatusCode == http.StatusNotFound) {
-		return nil, nil // who cannot see the requests there has opened none
-	}
-	if err != nil {
-		return nil, err
-	}
-	var reqs []*reviewRequest
-	for _, mr := range mrs {
-		if mr.Source == gate.ID {
-			reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d of the project this is a fork of", mr.IID), state: requestOpen})
-		}
-	}
-	return reqs, nil
-}
-
-func gitLabRequests(ctx context.Context, gate codehost.Repo, state, branch string, into bool) ([]*reviewRequest, error) {
-	if state == requestOpen {
-		state = "opened"
-	}
-	side := "source_branch"
-	if into {
-		side = "target_branch"
-	}
-	list := func(state string) (mrs []gitLabRequest, all bool, err error) {
-		err = gate.Get(ctx, gate.Endpoint()+"/merge_requests?state="+state+"&per_page="+strconv.Itoa(gitLabPageSize)+"&"+side+"="+url.QueryEscape(branch), &mrs, codehost.Ask{})
-		all = len(mrs) < gitLabPageSize
-		mrs = slices.DeleteFunc(mrs, func(mr gitLabRequest) bool { return mr.Source != mr.Target && !into })
-		return mrs, all, err
-	}
-	isOpen := func(mr gitLabRequest) bool { return mr.State != requestMerged && mr.State != requestClosed }
-	mrs, all, err := list(state)
-	if err == nil && state == "all" {
-		open := slices.DeleteFunc(slices.Clone(mrs), func(mr gitLabRequest) bool { return !isOpen(mr) })
-		if len(open) == 0 && !all {
-			open, _, err = list("opened")
-		}
-		if len(open) > 0 {
-			mrs = open
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	var reqs []*reviewRequest
-	for _, mr := range mrs {
-		reqs = append(reqs, mr.request(gate))
-	}
-	return reqs, nil
-}
-
-// readGitLabNotes reads the comments of req's unresolved threads into it.
-func readGitLabNotes(ctx context.Context, gate codehost.Repo, req *reviewRequest) error {
-	project := gate.Endpoint()
-	var me struct {
-		Username string `json:"username"`
-	}
-	if err := gate.Get(ctx, "user", &me, codehost.Ask{Rarely: true}); err != nil {
-		return err
-	}
-	discussions, err := gitLabDiscussions(ctx, gate, project+"/merge_requests/"+req.number+"/discussions?per_page=100")
-	if err != nil {
-		return err
-	}
-	// Only members with Developer access or more steer the agent; cached for
-	// this read, and any error skips the round.
-	writers := make(map[int64]bool)
-	writer := func(user int64) (bool, error) {
-		if ok, seen := writers[user]; seen {
-			return ok, nil
-		}
-		var member struct {
-			AccessLevel int `json:"access_level"`
-		}
-		err := gate.Get(ctx, fmt.Sprintf("%s/members/all/%d", project, user), &member, codehost.Ask{Keep: 10 * time.Minute})
-		var apiErr *codehost.Error
-		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-			err, member.AccessLevel = nil, 0
-		}
-		if err != nil {
-			return false, err
-		}
-		writers[user] = member.AccessLevel >= 30
-		return writers[user], nil
-	}
-	for _, d := range discussions {
-		open := slices.ContainsFunc(d.Notes, func(n gitLabNote) bool {
-			return n.Resolvable && !n.Resolved
-		})
-		if !open {
-			continue
-		}
-		req.unresolved++
-		for _, n := range d.Notes {
-			if n.System || n.Author.Username == me.Username {
-				continue
-			}
-			if ok, err := writer(n.Author.ID); err != nil {
-				return err
-			} else if !ok {
-				continue
-			}
-			c := reviewNote{id: "gl:" + strconv.FormatInt(n.ID, 10), author: "@" + n.Author.Username, body: n.Body}
-			if n.Position != nil {
-				c.path, c.line = n.Position.NewPath, n.Position.NewLine
-			}
-			req.comments = append(req.comments, c)
-		}
-	}
-	return nil
-}
-
-// gitLabPipelineOf reports whether p is of head: its own pipeline, or one of the
-// merged result, whose commit GitLab makes from the target and the head.
-func gitLabPipelineOf(ctx context.Context, gate codehost.Repo, p *codehost.Pipeline, head string) (bool, error) {
-	if p.SHA == head || !strings.HasSuffix(p.Ref, "/merge") {
-		return p.SHA == head, nil
-	}
-	var commit struct {
-		Parents []string `json:"parent_ids"`
-	}
-	err := gate.Get(ctx, gate.Endpoint()+"/repository/commits/"+url.PathEscape(p.SHA), &commit, codehost.Ask{Keep: 24 * time.Hour})
-	var refused *codehost.Error
-	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
-		return false, nil // GitLab has it no more: a newer one took its place
-	}
-	return slices.Contains(commit.Parents, head), err
-}
-
-// gitLabNote is a note of a merge request discussion.
-type gitLabNote struct {
-	ID     int64  `json:"id"`
-	Body   string `json:"body"`
-	Author struct {
-		ID       int64  `json:"id"`
-		Username string `json:"username"`
-	} `json:"author"`
-	Resolvable bool `json:"resolvable"`
-	Resolved   bool `json:"resolved"`
-	System     bool `json:"system"`
-	Position   *struct {
-		NewPath string `json:"new_path"`
-		NewLine int    `json:"new_line"`
-	} `json:"position"`
 }

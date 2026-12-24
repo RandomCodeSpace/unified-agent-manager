@@ -378,7 +378,7 @@ type hostAsk struct{ repo, dir, branch, tip string }
 // silent host (hostRound) those of every repository on it.
 func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	type asked struct {
-		reqs []*reviewRequest
+		reqs []*codehost.Request
 		err  error
 	}
 	answers := make([]asked, len(asks))
@@ -411,9 +411,12 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			var reqs []*reviewRequest
-			_, err := round.ask(ctx, hosts[a.repo], limit, func(ctx context.Context) (err error) {
-				reqs, err = m.requestsOf(ctx, a.dir, "all", a.branch, false)
+			var reqs []*codehost.Request
+			_, err := round.ask(ctx, hosts[a.repo], limit, func(ctx context.Context) error {
+				repo, err := m.host.Repo(ctx, a.dir)
+				if err == nil {
+					reqs, err = repo.Requests(ctx, codehost.Any, a.branch, false)
+				}
 				return err
 			})
 			answers[i] = asked{reqs, err}
@@ -438,7 +441,7 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	}
 	for i, a := range asks {
 		answer := hostAnswer{tip: a.tip, at: m.now(), failed: answers[i].err != nil}
-		if err := answers[i].err; errors.Is(err, errNoAccess) || errors.Is(err, codehost.ErrNoHost) {
+		if err := answers[i].err; errors.Is(err, codehost.ErrNoAccess) || errors.Is(err, codehost.ErrNoHost) {
 			answer.mute = err.Error()
 		}
 		if !answer.failed {
@@ -465,29 +468,29 @@ func (m *Manager) rememberHost(a hostAsk, answer hostAnswer) {
 
 // readAnswer fills answer from reqs, the requests of a's branch, newest first.
 // It fails when what the host merged cannot be fetched.
-func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewRequest, fetch func(context.Context, hostAsk, string) error, answer *hostAnswer) error {
+func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*codehost.Request, fetch func(context.Context, hostAsk, string) error, answer *hostAnswer) error {
 	// Before its commit is looked at: GitLab names none for a request it has
 	// not read yet.
-	if i := slices.IndexFunc(reqs, func(r *reviewRequest) bool { return r.state != requestMerged && r.state != requestClosed }); i >= 0 {
-		answer.open, answer.url = reqs[i].ref, reqs[i].url
+	if i := slices.IndexFunc(reqs, func(r *codehost.Request) bool { return r.State != codehost.Merged && r.State != codehost.Closed }); i >= 0 {
+		answer.open, answer.url = reqs[i].Ref, reqs[i].URL
 		return nil
 	}
-	reqs = slices.DeleteFunc(reqs, func(r *reviewRequest) bool { return r.state != requestMerged || !validCommit(r.head) })
+	reqs = slices.DeleteFunc(reqs, func(r *codehost.Request) bool { return r.State != codehost.Merged || !validCommit(r.Head) })
 	if len(reqs) == 0 {
 		return nil
 	}
-	req := reqs[max(0, slices.IndexFunc(reqs, func(r *reviewRequest) bool { return r.head == a.tip }))]
+	req := reqs[max(0, slices.IndexFunc(reqs, func(r *codehost.Request) bool { return r.Head == a.tip }))]
 	repo, _, err := openRepo(ctx, a.dir)
 	if err != nil || repo == nil {
 		return cmp.Or(err, errors.New("git could not read the repository"))
 	}
 	git := gitAnswer(ctx, repo)
-	if err := fetchMissing(ctx, repo, req.head); err != nil {
+	if err := fetchMissing(ctx, repo, req.Head); err != nil {
 		return err
 	}
-	if req.head != a.tip && !workIn(git, a.tip, req.head) {
-		if n, code := git("rev-list", "--count", a.tip, "--not", req.head); code == 0 {
-			if _, code := git("merge-base", "--is-ancestor", req.head, a.tip); code == 0 {
+	if req.Head != a.tip && !workIn(git, a.tip, req.Head) {
+		if n, code := git("rev-list", "--count", a.tip, "--not", req.Head); code == 0 {
+			if _, code := git("merge-base", "--is-ancestor", req.Head, a.tip); code == 0 {
 				_, _ = fmt.Sscan(n, &answer.moved)
 			}
 		}
@@ -502,7 +505,7 @@ func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewReque
 	case into == "":
 		answer.lost = lostIn(req, def)
 	default:
-		answer.head, answer.into = req.head, into
+		answer.head, answer.into = req.Head, into
 	}
 	return nil
 }
@@ -522,18 +525,18 @@ func fetchMissing(ctx context.Context, repo *gitRepo, commit string) error {
 // default branch def. A stack of requests leaves such a branch behind, and so
 // does one that was given up: then the work is nowhere else, and keptIn is "".
 // fetch brings a branch of origin here.
-func keptIn(ctx context.Context, repo *gitRepo, def string, req *reviewRequest, fetch func(branch string) error) (string, error) {
-	err := fetch(req.base)
+func keptIn(ctx context.Context, repo *gitRepo, def string, req *codehost.Request, fetch func(branch string) error) (string, error) {
+	err := fetch(req.Base)
 	if err == nil {
-		has, err := hasRequest(ctx, repo, req, req.base)
+		has, err := hasRequest(ctx, repo, req, req.Base)
 		if has {
-			return req.base, nil
+			return req.Base, nil
 		}
 		if err != nil {
 			return "", err
 		}
 	}
-	if def == "" || def == req.base || fetch(def) != nil {
+	if def == "" || def == req.Base || fetch(def) != nil {
 		return "", err
 	}
 	has, err := hasRequest(ctx, repo, req, def)
@@ -544,9 +547,9 @@ func keptIn(ctx context.Context, repo *gitRepo, def string, req *reviewRequest, 
 }
 
 // lostIn says of a merged request that keptIn finds no branch with its work.
-func lostIn(req *reviewRequest, def string) string {
-	text := "merged into " + clipRunes(displaytext.Sanitize(req.base), maxNameRunes) + ", which does not have the work on the remote now"
-	if def != req.base {
+func lostIn(req *codehost.Request, def string) string {
+	text := "merged into " + clipRunes(displaytext.Sanitize(req.Base), maxNameRunes) + ", which does not have the work on the remote now"
+	if def != req.Base {
 		text += ", and " + firstNonEmpty(def, "the default branch") + " does not have it"
 	}
 	return text
@@ -555,17 +558,17 @@ func lostIn(req *reviewRequest, def string) string {
 // hasRequest reports whether origin's branch, as fetched, has the work of the
 // merged request req: the commit that the merge made, or all that its head has
 // (workIn).
-func hasRequest(ctx context.Context, repo *gitRepo, req *reviewRequest, branch string) (bool, error) {
+func hasRequest(ctx context.Context, repo *gitRepo, req *codehost.Request, branch string) (bool, error) {
 	git, ref := gitAnswer(ctx, repo), "refs/remotes/origin/"+branch
-	if validCommit(req.landed) {
-		if _, code := git("merge-base", "--is-ancestor", req.landed, ref); code == 0 {
+	if validCommit(req.Landed) {
+		if _, code := git("merge-base", "--is-ancestor", req.Landed, ref); code == 0 {
 			return true, nil
 		}
 	}
-	if err := fetchMissing(ctx, repo, req.head); err != nil {
+	if err := fetchMissing(ctx, repo, req.Head); err != nil {
 		return false, err
 	}
-	return workIn(git, req.head, ref), nil
+	return workIn(git, req.Head, ref), nil
 }
 
 // askAbout asks the host about branch, which uam made in the repository

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
@@ -186,11 +187,17 @@ func TestOneNameForAProject(t *testing.T) {
 		noErr(t, err)
 		names["Ship of "+remote] = shipRepo(t.Context(), origin)
 	}
-	req, err := h.m.findRequest(t.Context(), h.wt, h.branch, "main", false)
+	origin, err := h.m.host.Repo(t.Context(), h.wt)
+	noErr(t, err)
+	req, err := origin.Request(t.Context(), h.branch, "main", false)
 	if err != nil || req == nil {
 		t.Fatalf("request = %+v, %v", req, err)
 	}
-	names["merge"] = req.repo
+	_ = req.Merge(t.Context()) // of a project that this glab does not have
+	h.mu.Lock()
+	_, merged, _ := strings.Cut(h.calls[len(h.calls)-1], "mr merge 5 --repo ")
+	h.mu.Unlock()
+	names["merge"], _, _ = strings.Cut(merged, " ")
 	h.m.mu.Lock()
 	project := h.m.sessions[h.id].projectID
 	h.m.mu.Unlock()
@@ -361,7 +368,7 @@ func TestRefusedDeletionIsNotRepeated(t *testing.T) {
 		"the account has no access any more": {
 			refuse: func(g *ownGitLab) { g.lost = true },
 			allow:  func(g *ownGitLab) { g.lost = false },
-			why:    "main does not have its last commit, and " + errNoAccess.Error(),
+			why:    "main does not have its last commit, and " + codehost.ErrNoAccess.Error(),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

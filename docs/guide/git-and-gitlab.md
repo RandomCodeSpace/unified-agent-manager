@@ -17,7 +17,6 @@ covers:
   - internal/web/project_web.go
   - internal/web/ship.go
   - internal/web/ship_git.go
-  - internal/web/ship_request.go
   - internal/web/ship_rules.go
   - internal/web/ship_start.go
   - internal/web/ship_step.go

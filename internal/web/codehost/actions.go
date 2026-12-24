@@ -39,7 +39,7 @@ type gitHubRun struct {
 	URL        string `json:"url"`
 }
 
-// maxName bounds the name of a workflow or a job.
+// maxName bounds the name of a workflow, a job or a check.
 const maxName = 80
 
 func cleanName(name string) string { return displaytext.Clip(displaytext.Sanitize(name), maxName) }
