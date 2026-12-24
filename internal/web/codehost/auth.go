@@ -286,9 +286,9 @@ func (c *Client) glabToken(ctx context.Context, host, dir string) string {
 	return ""
 }
 
-// Source is the source of the credential that resolves for r's host now, or
+// source is the source of the credential that resolves for r's host now, or
 // SourceNone.
-func (r Repo) Source(ctx context.Context) string {
+func (r Repo) source(ctx context.Context) string {
 	if r.c == nil {
 		return SourceNone
 	}

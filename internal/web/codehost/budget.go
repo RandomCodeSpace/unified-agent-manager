@@ -203,7 +203,7 @@ func (c *Client) heard(address string, resp *http.Response, err error) {
 		use.fails++
 		use.last, use.lastAt = (&Error{StatusCode: status}).Error(), now
 		if errors.Is(err, context.DeadlineExceeded) {
-			use.last = ErrSlow.Error()
+			use.last = errSlow.Error()
 		}
 	default:
 		use.fails, use.rest = 0, time.Time{}

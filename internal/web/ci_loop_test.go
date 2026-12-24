@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -299,6 +300,47 @@ func TestCIFixLoopGitHubRunsListedLate(t *testing.T) {
 	setNow(m, time.Now().Add(time.Minute))
 	m.gitHubCIPass(t.Context())
 	waitUntil(t, "round 1", func() bool { return len(sentTexts(conv)) == 1 })
+}
+
+// A round names the failed jobs of each run and has the logs of the first three.
+// The jobs of a run are read before its log.
+func TestCIFixLoopGitHubReadsThreeLogs(t *testing.T) {
+	m, conv, _, _, _ := githubThread(t)
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
+		asked = append(asked, strings.Join(args[1:3], " ")+" "+args[len(args)-1])
+		switch {
+		case args[1] == "list":
+			var runs []string
+			for id := 1; id <= 4; id++ {
+				runs = append(runs, fmt.Sprintf(`{"databaseId":%d,"attempt":1,"status":"completed","conclusion":"failure","workflowName":"Flow %d"}`, id, id))
+			}
+			return "[" + strings.Join(runs, ",") + "]", nil
+		case args[len(args)-1] == "jobs":
+			return `{"jobs":[{"name":"job of ` + args[2] + `","conclusion":"failure"}]}`, nil
+		case args[2] == "2":
+			return "", errors.New("the log is gone")
+		}
+		return "log of " + args[2] + "\ntoken=secret-value\n" + strings.Repeat("x", ciLogTail) + "\nend of " + args[2], nil
+	})
+	m.gitHubCIPass(t.Context())
+	waitUntil(t, "the round", func() bool { return len(sentTexts(conv)) == 1 })
+	want := []string{"list --repo databaseId,attempt,status,conclusion,workflowName,url", "view 1 jobs", "view 1 --log-failed", "view 2 jobs", "view 2 --log-failed", "view 3 jobs", "view 3 --log-failed", "view 4 jobs"}
+	if !slices.Equal(asked, want) {
+		t.Fatalf("asked %q", asked)
+	}
+	text := sentTexts(conv)[0]
+	for _, want := range []string{"Pipeline #1 failed on feat", "> job of 1\n> job of 2\n> job of 3\n> job of 4\n", "> Job Flow 1:\n> [Earlier log omitted]\n", "> end of 1\n", "> Job Flow 2:\n> Log unavailable: the log is gone\n", "> end of 3\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(text, "secret-value") || strings.Contains(text, "Job Flow 4") {
+		t.Errorf("prompt = %s", text)
+	}
 }
 
 // The owner's Stop ends the loop until the owner's next message, and queued

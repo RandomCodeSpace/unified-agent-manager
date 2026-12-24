@@ -3,13 +3,11 @@ package web
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -249,7 +247,7 @@ func ciPrompt(f ciFailure) string {
 	return b.String()
 }
 
-// ciTail is the end of a job log made safe to send: control characters and
+// ciTail is the end of a GitLab job log made safe to send: control characters and
 // credentials removed, at most ciLogTail bytes.
 func ciTail(text string) string {
 	return gitLabLogTail(feature.RedactLog(displaytext.SanitizeText(text)), ciLogTail)
@@ -381,22 +379,9 @@ func (m *Manager) gitHubCIPass(ctx context.Context) {
 	}
 }
 
-// gitHubRun is a run of `gh run list --json`.
-type gitHubRun struct {
-	ID         int64  `json:"databaseId"`
-	Attempt    int    `json:"attempt"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Workflow   string `json:"workflowName"`
-	URL        string `json:"url"`
-}
-
-var gitHubFailed = []string{"failure", "timed_out", "startup_failure"}
-
 func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
-	remote, err := gitText(ctx, dir, "remote", "get-url", "origin")
-	host, repo, ok := codehost.ParseRemote(remote)
-	if err != nil || !ok || host != "github.com" {
+	repo, err := m.host.Repo(ctx, dir)
+	if err != nil || !repo.GitHub() {
 		return
 	}
 	branch, err := gitText(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
@@ -420,7 +405,7 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	if m.ciDone(ciCommit(dir, sha)) {
 		return
 	}
-	if _, err = m.gitHubFailedRuns(ctx, id, dir, repo, branch, sha); err != nil {
+	if _, err = m.gitHubFailedRuns(ctx, id, repo, branch, sha); err != nil {
 		log.Debug("ci loop: runs not read", "thread", id, "error", err)
 	}
 }
@@ -429,54 +414,46 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 var errRunsGoing = errors.New("the runs have not finished")
 
 // gitHubFailedRuns sends the failed Actions runs of sha, the pushed commit
-// of branch checked out in dir, back to the Thread id, and reports whether it
-// did.
-func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, sha string) (bool, error) {
-	done := ciCommit(dir, sha)
-	out, err := m.host.GH(ctx, dir, "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
-	var runs []gitHubRun
-	if err != nil {
+// of branch checked out in repo's folder, back to the Thread id, and reports
+// whether it did.
+func (m *Manager) gitHubFailedRuns(ctx context.Context, id string, repo codehost.Repo, branch, sha string) (bool, error) {
+	done := ciCommit(repo.Dir, sha)
+	runs, err := repo.Runs(ctx, branch, sha)
+	switch {
+	case err != nil:
 		return false, err
-	}
-	if err := json.Unmarshal([]byte(out), &runs); err != nil {
-		return false, fmt.Errorf("gh run list: %w", err)
-	}
-	if len(runs) == 0 {
+	case runs.None:
 		// GitHub can take a moment to list the runs of a new push. A commit
 		// without any after that has no Actions: ask again after the settle
 		// interval only.
 		m.ciMarkDone(done, m.ciWithoutRuns(done) >= shipGrace)
 		return false, nil
-	}
-	if slices.ContainsFunc(runs, func(r gitHubRun) bool { return r.Status != "completed" }) {
+	case runs.Going:
 		return false, errRunsGoing
 	}
-	var failed []gitHubRun
 	var keys []string
-	for _, r := range runs {
-		if slices.Contains(gitHubFailed, r.Conclusion) {
-			failed = append(failed, r)
-			keys = append(keys, fmt.Sprintf("%d.%d", r.ID, r.Attempt))
-		}
+	for _, r := range runs.Failed {
+		keys = append(keys, fmt.Sprintf("%d.%d", r.ID, r.Attempt))
 	}
 	key := "github:" + sha + ":" + strings.Join(keys, ",")
-	if len(failed) == 0 || !m.ciWanted(id, key) {
-		m.ciMarkDone(done, len(failed) == 0 || m.ciSent(id, key))
+	if len(runs.Failed) == 0 || !m.ciWanted(id, key) {
+		m.ciMarkDone(done, len(runs.Failed) == 0 || m.ciSent(id, key))
 		return false, nil
 	}
-	f := ciFailure{key: key, note: store.TurnCI{Pipeline: fmt.Sprintf("#%d", failed[0].ID), URL: failed[0].URL, Branch: branch}}
-	for _, r := range failed {
-		f.note.Jobs = append(f.note.Jobs, m.gitHubFailedJobs(ctx, dir, repo, r)...)
-		if len(f.logs) == maxCIJobs {
+	first := runs.Failed[0]
+	f := ciFailure{key: key, note: store.TurnCI{Pipeline: fmt.Sprintf("#%d", first.ID), URL: first.URL, Branch: branch}}
+	for _, r := range runs.Failed {
+		read := len(f.logs) < maxCIJobs
+		jobs, text, err := repo.RunFailure(ctx, r, read)
+		f.note.Jobs = append(f.note.Jobs, jobs...)
+		if !read {
 			continue
 		}
-		run := strconv.FormatInt(r.ID, 10)
-		text, err := m.host.GH(ctx, dir, "run", "view", run, "--repo", repo, "--log-failed")
+		tail := gitLabLogTail(text, ciLogTail)
 		if err != nil {
-			f.logs = append(f.logs, ciJobLog{name: clipRunes(displaytext.Sanitize(r.Workflow), 80), tail: "Log unavailable: " + shortError(err)})
-			continue
+			tail = "Log unavailable: " + shortError(err)
 		}
-		f.logs = append(f.logs, ciJobLog{name: clipRunes(displaytext.Sanitize(r.Workflow), 80), tail: ciTail(text)})
+		f.logs = append(f.logs, ciJobLog{name: r.Workflow, tail: tail})
 	}
 	if !m.queueCIRound(id, f) {
 		return false, nil
@@ -490,30 +467,6 @@ func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, s
 func originDefaultBranch(ctx context.Context, dir string) string {
 	def, _ := gitText(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 	return cmp.Or(strings.TrimPrefix(strings.TrimSpace(def), "origin/"), "main")
-}
-
-// gitHubFailedJobs names a run's failed jobs, or the workflow when they
-// cannot be read.
-func (m *Manager) gitHubFailedJobs(ctx context.Context, dir, repo string, r gitHubRun) []string {
-	out, err := m.host.GH(ctx, dir, "run", "view", strconv.FormatInt(r.ID, 10), "--repo", repo, "--json", "jobs")
-	var view struct {
-		Jobs []struct {
-			Name       string `json:"name"`
-			Conclusion string `json:"conclusion"`
-		} `json:"jobs"`
-	}
-	var names []string
-	if err == nil && json.Unmarshal([]byte(out), &view) == nil {
-		for _, j := range view.Jobs {
-			if slices.Contains(gitHubFailed, j.Conclusion) {
-				names = append(names, clipRunes(displaytext.Sanitize(j.Name), 80))
-			}
-		}
-	}
-	if len(names) == 0 {
-		names = append(names, clipRunes(displaytext.Sanitize(r.Workflow), 80))
-	}
-	return names
 }
 
 func (m *Manager) ciSent(id, key string) bool {

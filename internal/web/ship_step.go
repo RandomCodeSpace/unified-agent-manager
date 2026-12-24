@@ -277,7 +277,7 @@ func (m *Manager) shipFix(ctx context.Context, id string, ship *store.WebShip, a
 	var sent bool
 	var err error
 	if at.github {
-		sent, err = m.gitHubFailedRuns(ctx, id, at.dir, at.repo, ship.Branch, v.head)
+		sent, err = m.gitHubFailedRuns(ctx, id, at.origin, ship.Branch, v.head)
 		if errors.Is(err, errRunsGoing) {
 			m.shipTo(id, ship, shipChecks, "")
 			return nil

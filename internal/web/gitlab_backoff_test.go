@@ -396,7 +396,7 @@ func TestGitLabMonitorNoAuthBackoffClearedByCheckAccess(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /api/glab = %d %s", w.Code, w.Body)
 	}
-	var status glabStatus
+	var status codehost.Status
 	noErr(t, json.Unmarshal(w.Body.Bytes(), &status))
 	if !status.Authenticated || status.AuthSource != "gcm" || status.Username != "alex" {
 		t.Fatalf("check access status = %+v", status)
@@ -449,18 +449,19 @@ func TestGitLabMonitorAuthErrorDoesNotBackoffAndPreservesGCMRefresh(t *testing.T
 	t.Run("401-gcm-refresh-and-single-retry", func(t *testing.T) {
 		t.Parallel()
 		const freshOAuth = "fresh-oauth-token"
+		var expired atomic.Bool
 		f := newGitLabBackoffFixture(t, func(r *http.Request) bool {
-			return r.Header.Get("Authorization") == "Bearer "+freshOAuth
+			return !expired.Load() || r.Header.Get("Authorization") == "Bearer "+freshOAuth
 		})
 		f.setTokens("stale-oauth", freshOAuth)
 		fillsBefore, rejectsBefore := f.creds.Counts()
 
-		// Prime the cached stale GCM token, then run a background monitor pass.
-		gate, err := f.api.Repo(t.Context(), f.repo)
-		noErr(t, err)
-		if source := gate.Source(t.Context()); source != "gcm" {
-			t.Fatalf("source = %s", source)
+		// A look at the sign-in keeps the GCM token, which then goes stale before a
+		// background monitor pass.
+		if status := f.m.glabStatus(t.Context(), f.repo); status.AuthSource != "gcm" || !status.Authenticated {
+			t.Fatalf("status = %+v", status)
 		}
+		expired.Store(true)
 		f.m.gitLabMonitorPass(t.Context())
 
 		fills, rejects := f.creds.Counts()

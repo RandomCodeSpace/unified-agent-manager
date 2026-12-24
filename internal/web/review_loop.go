@@ -208,7 +208,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	if ship != nil {
 		gitLab := !repo.GitHub()
 		if err == nil {
-			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: repo.Path, github: !gitLab, read: view}, req)
+			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: repo.Path, origin: repo, github: !gitLab, read: view}, req)
 		}
 		m.shipRead(id, ship, readAt, err)
 		if gitLab && err == nil {
