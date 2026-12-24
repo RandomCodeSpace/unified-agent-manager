@@ -295,7 +295,7 @@ cuts the turns that run. The text goes to the terminal, or with the boot service
 | Rules for commands | `git_guard`, `git_rules`, `credential_files`, `own_api`, `path_resolve`, `spawn_path`, and the folder `shell`, which reads a command |
 | Hints that the agent gets | `failure_hints`, `repeat_hints`, `check_digest`, `sibling_edits` |
 | Git: folders, branches, changes | `place_*`, `worktree*`, `shared_folder`, `branch_*`, `remote_notice`, `checkout`, `changes`, `task_changes`, `trails`, `revert`, `rewind`, `fork*`, `git_actions`, `git_approval`, `git_pending`, `git_remote_delete` |
-| GitLab, GitHub and Ship | `gitlab_*`, `glab*`, `gh`, `open_issues`, `ci_loop`, `review_*`, `ship*` |
+| GitLab, GitHub and Ship | `gitlab_*`, `glab*`, `gh`, `open_issues`, `assigned_issues`, `ci_loop`, `review_*`, `ship*` |
 | Threads that work together, or by themselves | `create_task`, `child_*`, `host_calls`, `messages`, `handoff`, `routine*`, `next_runs`, `check_gate`, `uam_ops*`, `uam_routines`, `settle_suggestion`, `auto_settle`, `spec_kit` |
 | Small jobs of a cheap model | `utility`, `utility_jobs`, `titles`, `retitle`, `assist`, `decision` |
 | Budget, usage and statistics | `budget`, `usage*`, `token_*`, `harness_*`, `session_stats`, `uam_counts`, and the folder `stats` |

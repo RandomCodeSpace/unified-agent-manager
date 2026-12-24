@@ -546,7 +546,7 @@ func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*ht
 // send makes one GET. A transport error never carries its text: it can name
 // the request, and the caller only needs to know GitLab was not reached.
 func (c *gitLabClient) send(ctx context.Context, address, token string, private bool) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil) // #nosec G704 -- the origin's own GitLab host; a project that the owner names is checked and escaped.
 	if err != nil {
 		return nil, errors.New("invalid GitLab address")
 	}

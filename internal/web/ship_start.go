@@ -201,13 +201,13 @@ func (m *Manager) shipByMessage(s *webSession, ship *store.WebShip, github bool)
 		return err
 	}
 	before := m.summaryLocked(s)
-	last, loop, review := s.ship.current, s.loops.ci, cloneReviewLoop(s.loops.review)
+	last, loop, review, issue := s.ship.current, s.loops.ci, cloneReviewLoop(s.loops.review), s.origin.issue
 	s.startShipLocked(ship)
 	s.ship.asks = ship
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.mu.Unlock()
-	sub, err := m.Submit(s.id, PromptRequest{Text: shipPrompt(github, ship.Repo, ship.Branch, ship.Base, ship.Merge), RequestID: ship.Prompt, Mode: ModeQueue})
+	sub, err := m.Submit(s.id, PromptRequest{Text: shipPrompt(github, ship.Repo, ship.Branch, ship.Base, ship.Merge, issue), RequestID: ship.Prompt, Mode: ModeQueue})
 	if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 		err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 	}
@@ -380,8 +380,10 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 }
 
 // shipPrompt asks the agent to open the request. The Thread's place note
-// (placeInstructionsLocked) and git rules say how.
-func shipPrompt(github bool, repo, branch, base string, merge bool) string {
+// (placeInstructionsLocked) and git rules say how. The number of an issue of
+// another project would name one of this repository, so the agent gets the whole
+// name again.
+func shipPrompt(github bool, repo, branch, base string, merge bool, issue store.WebIssue) string {
 	// The repository and both branches by name, as shipLimits wants them.
 	request, text, create := "merge request", "--description", "glab mr create --repo "+repo+" --target-branch "+base+" --source-branch "+branch+" --yes"
 	if github {
@@ -391,8 +393,12 @@ func shipPrompt(github bool, repo, branch, base string, merge bool) string {
 	if !merge {
 		then = "uam watches its checks; do not merge it"
 	}
-	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s with `%s`, `--title` and `%s`, unless one is open. Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
-		shipPush(branch), request, base, create, text, then)
+	about := ""
+	if issue.Project != "" {
+		about = fmt.Sprintf(" This work is for the issue `%s#%d` of another project: write it so, never as `#%[2]d`.", issue.Project, issue.IID)
+	}
+	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s with `%s`, `--title` and `%s`, unless one is open.%s Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
+		shipPush(branch), request, base, create, text, about, then)
 }
 
 // shipPush is the push a Ship asks for: it names the branch, as shipLimits

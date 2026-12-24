@@ -67,6 +67,7 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/skills", s.handleSkillOptions)
 	mux.HandleFunc("POST /api/projects/{id}/previous/{conversation_id}/import", s.handleImport)
 	mux.HandleFunc("GET /api/projects/{id}/issues", s.handleOpenIssues)
+	mux.HandleFunc("GET /api/projects/{id}/issues/find", s.handleFindIssue)
 	mux.HandleFunc("GET /api/spec-kit", s.handleSpecKit)
 	mux.HandleFunc("POST /api/projects/{id}/issues/{number}", s.handleReadIssue)
 }

@@ -13,6 +13,7 @@ import {
   type TaskDefaults,
 } from '../api';
 import type { FirstMessage } from '../components/Composer';
+import type { StartIssue } from '../components/OpenIssues';
 import type { Action, State } from '../state';
 import { kindOf } from './attachments';
 import { createRequest, draftKey, writeDraft, type DraftAttachment } from './drafts';
@@ -131,8 +132,8 @@ export function useNewTask({
    * message was not sent is then the answer, not a notice.
    */
   const createTask = useCallback(
-    async (projectId: string, first: FirstMessage, issue?: { number: number; stay: boolean }): Promise<string> => {
-      const key = issue ? `${projectId}#${issue.number}` : projectId;
+    async (projectId: string, first: FirstMessage, issue?: Parameters<StartIssue>[1]): Promise<string> => {
+      const key = issue ? `${projectId} ${issue.url}` : projectId;
       const entry = creating.current.get(key) ?? { id: newRequestId(), busy: false };
       if (entry.busy) throw new Error('This thread is already being created.');
       creating.current.set(key, { ...entry, busy: true });
@@ -144,7 +145,14 @@ export function useNewTask({
         // Signed out, the service decides: a custom model runs without the sign-in.
         if (info && !info.available && !info.signed_out)
           throw new Error(`${info.display_name} is unavailable: ${info.reason || 'not installed'}`);
-        const from = issue && (await api.readIssue(projectId, issue.number, command?.args ?? text));
+        const from =
+          issue &&
+          (await api.readIssue(
+            projectId,
+            issue.number,
+            command?.args ?? text,
+            ...(issue.project ? [issue.project] : []),
+          ));
         if (from) {
           text = command ? `/${command.name} ${from.text}` : from.text;
           command = command && { ...command, args: from.text };

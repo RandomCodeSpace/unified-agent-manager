@@ -53,8 +53,9 @@ type WebSwitches struct {
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go).
 	RoutineEvents bool `json:"routine_events,omitempty"`
-	// OpenIssues lists the open issues of the Project's repository on the new
-	// thread page (open_issues.go).
+	// OpenIssues lists the open issues of the Project's repository, and on
+	// GitLab those assigned to the account, on the new thread page
+	// (open_issues.go).
 	OpenIssues bool `json:"open_issues,omitempty"`
 	// SpecKit offers new Threads to build their first message with Spec Kit
 	// (spec_kit.go).

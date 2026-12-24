@@ -3,7 +3,7 @@ import { memo, useContext, type ReactNode } from 'react';
 import type { EvidenceCheck, IssueRef, Ship } from '../../api';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
-import { issueHost } from '../../lib/issues';
+import { issueHost, threadIssueName } from '../../lib/issues';
 import { shipStuck, shipWords } from '../../lib/ship';
 import { ArtifactsRevisionContext, usePreview } from '../../lib/previewContext';
 import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
@@ -210,7 +210,7 @@ export const LinksSection = memo(function LinksSection({
             'issue',
             issue.url,
             <CircleDot aria-hidden="true" />,
-            `Issue #${issue.iid}`,
+            `Issue ${threadIssueName(issue)}`,
             undefined,
             undefined,
             `where this thread started, opens on ${issueHost(issue.url)}`,

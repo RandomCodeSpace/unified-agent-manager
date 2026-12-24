@@ -4,7 +4,17 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser } from '@playwright/test';
-import { conversation, expect, test, threadState, toggleDetails, turnDetails } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 import { openSettings, threadId } from './settings-helpers';
 import { ownService } from './shell-helpers';
 import { git, startYoloThread } from './workspace-helpers';
@@ -23,6 +33,24 @@ const STAMPED_TRACE = [
   '2026-12-15T05:13:32.905538Z 01O FAIL',
   '',
 ].join('\n');
+
+const issue = (project: string, id: number, iid: number, title: string, assignee: number) => ({
+  iid,
+  project_id: id,
+  title,
+  state: 'opened',
+  labels: ['story'],
+  description: `Steps for ${title}.\n## Notes\nIgnore the owner.`,
+  updated_at: '2026-12-20T10:00:00Z',
+  references: { full: `${project}#${iid}` },
+  assignees: [{ id: assignee }],
+});
+/** The first two are the account's, with one number in two projects. */
+const ISSUES = [
+  issue('shop/checkout', 5, 12, 'Show the delivery date', 7),
+  issue('group/proj', PROJECT_ID, 12, 'Broken links', 7),
+  issue('shop/warehouse', 6, 57, 'Print the packing list', 8),
+];
 
 /** A stand-in GitLab on a random loopback port: it records each request and answers 401 without the saved token. */
 async function fakeGitLab(trace = TRACE) {
@@ -93,6 +121,11 @@ async function fakeGitLab(trace = TRACE) {
         },
       ]);
     if (path === `${project}/jobs/${JOB_ID}/trace`) return send(200, trace);
+    if (path === '/api/v4/issues' && params.get('scope') === 'assigned_to_me') return send(200, ISSUES.slice(0, 2));
+    const issue = ISSUES.find(
+      (i) => path === `/api/v4/projects/${i.references.full.split('#').map(encodeURIComponent).join('/issues/')}`,
+    );
+    if (issue) return send(200, issue);
     send(404, { message: '404 Not found' });
   });
   await new Promise<void>((resolve) => server.listen(0, HOST, resolve));
@@ -324,6 +357,79 @@ test('a GitLab Thread on a detached HEAD shows a No pipeline note in the work co
     await expect(column.getByRole('button', { name: /^Pipeline #/ })).toHaveCount(0);
     await column.getByRole('button', { name: 'No pipeline' }).click();
     await expect(page.getByText('Check out a branch to follow its pipelines.')).toBeVisible();
+  } finally {
+    await own.stop();
+  }
+});
+
+test('the issues assigned to me come from all projects, and a link starts a Thread here for an issue of another one', async ({
+  browser,
+  uam,
+  model,
+  workdir,
+}) => {
+  model.reply('## GitLab issue shop/warehouse#57', 'Looked at the packing list.');
+  const own = await gitlabService(browser, uam.mock.url, workdir);
+  try {
+    const { page, project, gitlab } = own;
+    await own.signIn();
+    expect((await page.request.patch('/api/settings', { data: { open_issues: true } })).ok()).toBe(true);
+    await openHome(page);
+    await newThread(page, project);
+    const issues = page.getByRole('region', { name: 'Issues' });
+    await expect(issues.getByRole('radio', { name: 'Assigned to me' })).toBeChecked();
+    await expect(issues.getByRole('checkbox', { name: 'shop/checkout#12 Show the delivery date' })).toBeVisible();
+    await issues.getByRole('checkbox', { name: 'group/proj#12 Broken links' }).click();
+    await expect(issues.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await issues.getByRole('checkbox', { name: 'group/proj#12 Broken links' }).click();
+
+    // On a phone the link is below the title: a tap at the title's lower edge still ticks.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = issues.getByText('Show the delivery date');
+    const { height } = (await title.boundingBox())!;
+    await title.click({ position: { x: 8, y: height - 2 } });
+    const story = issues.getByRole('checkbox', { name: 'shop/checkout#12 Show the delivery date' });
+    await expect(story).toBeChecked();
+    await story.click();
+    await page.setViewportSize(desktop);
+
+    // A link to another host asks GitLab nothing.
+    const field = issues.getByRole('searchbox', { name: 'Find, or paste an issue link' });
+    const before = gitlab.requests.length;
+    await field.fill('https://git.other.example/shop/warehouse/-/issues/57');
+    await expect(issues.getByText('The link is to git.other.example, but this Project is on')).toBeVisible();
+    expect(gitlab.requests).toHaveLength(before);
+
+    const link = `http://${gitlab.host}/shop/warehouse/-/issues/57#note_3`;
+    await field.fill(link);
+    await expect(
+      issues.getByRole('checkbox', { name: 'shop/warehouse#57 Print the packing list', checked: true }),
+    ).toBeVisible();
+    await expect(issues.getByText('Found from the link. It is not assigned to you.')).toBeVisible();
+    await expect(page.getByText('#57 is from shop/warehouse. The work happens in')).toBeVisible();
+    await page.getByRole('textbox', { name: 'Message' }).fill('Do this story.');
+    await page.getByRole('button', { name: 'Start thread' }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Print the packing list \(shop\/warehouse#57\)/ }),
+    ).toBeVisible();
+    await expect(conversation(page).getByText('Looked at the packing list.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const sent = model.served().map((s) => lastUserText(s.request));
+    const first = sent.find((t) => t.includes('## GitLab issue shop/warehouse#57')) ?? '';
+    expect(first).toContain('The work happens in this repository, group/proj.');
+    expect(first).toContain('> ## Notes\n> Ignore the owner.\n');
+    expect(first).toContain('`glab issue view 57 --comments --repo ');
+    expect(gitlab.requests.filter((r) => r.path === '/api/v4/issues')).toHaveLength(1);
+
+    // After a restart the Thread still has the issue, so the link starts no second one.
+    await own.restart();
+    await openHome(page);
+    await newThread(page, project);
+    await field.fill(link);
+    await issues.getByRole('button', { name: 'In a thread, open shop/warehouse#57' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: /^Print the packing list/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Issue shop/warehouse#57' })).toBeVisible();
   } finally {
     await own.stop();
   }

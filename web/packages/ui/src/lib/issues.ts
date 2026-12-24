@@ -1,11 +1,37 @@
 // Threads from open issues (docs/guide/git-and-gitlab.md): what the new thread page reads from its list.
-import type { OpenIssue, SessionSummary } from '../api';
+import type { IssueRef, OpenIssue, SessionSummary } from '../api';
 
 /** The most issues started at once. */
 export const MAX_ISSUES = 10;
 
 /** The host an issue's address is on, for its link's name. */
 export const issueHost = (url: string): 'GitHub' | 'GitLab' => (url.includes('/-/issues/') ? 'GitLab' : 'GitHub');
+
+/** An issue's name in the Project: `#12`, or `group/project#12` when it is from another project. */
+export const issueName = (i: OpenIssue): string => `${i.other ? i.project : ''}#${i.number}`;
+
+/** The same for the issue a Thread works on. */
+export const threadIssueName = (i: IssueRef): string => `${i.project ?? ''}#${i.iid}`;
+
+/** Whether the field's text names one issue, by a link or as GitLab writes it (`group/project#12`, `#12`). The service reads which. */
+export const namesIssue = (text: string): boolean =>
+  /^https?:\/\/\S+$/i.test(text) || /^(?:[\w.-]+(?:\/[\w.-]+)+)?#\d+$/.test(text);
+
+/** The last two names of a project's path: with groups in groups, its start is the same in each row. */
+export const shortProject = (path: string): string => {
+  const names = path.split('/');
+  return names.length > 2 ? `…/${names.slice(-2).join('/')}` : path;
+};
+
+/** Where the ticked issues are from and where the work happens; '' when all are the Project's own. */
+export function issuesPlaceText(chosen: readonly OpenIssue[], projectName: string): string {
+  const others = chosen.filter((i) => i.other);
+  if (!others.length) return '';
+  if (chosen.length === 1)
+    return `#${others[0].number} is from ${others[0].project}. The work happens in ${projectName}.`;
+  const who = others.length === chosen.length ? 'The stories are' : 'Some stories are';
+  return `${who} from other projects; the work happens in ${projectName}.`;
+}
 
 /** The Project's open Thread on each issue address: such an issue is not started again. */
 export function issueThreads(sessions: readonly SessionSummary[], projectId: string): Map<string, SessionSummary> {
@@ -16,11 +42,13 @@ export function issueThreads(sessions: readonly SessionSummary[], projectId: str
   );
 }
 
-/** The issues whose number (`#12` or `12`), title or a label holds `query`. */
+/** The issues whose number (`#12` or `12`), title, project or a label holds `query`. */
 export function findIssues(issues: readonly OpenIssue[], query: string): readonly OpenIssue[] {
   const q = query.trim().toLowerCase();
   if (!q) return issues;
-  return issues.filter((i) => [`#${i.number}`, i.title, ...(i.labels ?? [])].some((t) => t.toLowerCase().includes(q)));
+  return issues.filter((i) =>
+    [`#${i.number}`, i.title, i.project ?? '', ...(i.labels ?? [])].some((t) => t.toLowerCase().includes(q)),
+  );
 }
 
 /**
@@ -38,14 +66,16 @@ export function issuesWaitText(chosen: number, limit: number, sessions: readonly
 
 /** An issue whose Thread did not start, or started without its first message (`started`), and why. */
 export interface IssueFailure {
-  number: number;
+  url: string;
+  /** The issue's name (`issueName`). */
+  name: string;
   reason: string;
   started?: boolean;
 }
 
-export function issueFailureText({ number, reason, started }: IssueFailure): string {
+export function issueFailureText({ name, reason, started }: IssueFailure): string {
   const why = reason.replace(/\.$/, '');
   return started
-    ? `#${number} started, but its first message was not sent: ${why}. It is in the composer there.`
-    : `#${number} did not start: ${why}.`;
+    ? `${name} started, but its first message was not sent: ${why}. It is in the composer there.`
+    : `${name} did not start: ${why}.`;
 }

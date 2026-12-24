@@ -61,8 +61,12 @@ describe('the list', () => {
     expect(issues.getByText('No issue matches “zzz”.')).toBeTruthy();
     unmount();
 
-    await openPage('p3');
-    await box(/^#12 /);
+    vi.spyOn(api, 'openIssues').mockResolvedValue({
+      host: 'github',
+      issues: [{ number: 5, title: 'The only one', url: 'https://x' }],
+    });
+    await openPage();
+    await box(/^#5 /);
     expect((await list()).queryByRole('searchbox')).toBeNull();
   });
 
@@ -306,7 +310,7 @@ describe('starting Threads', () => {
   test('/plan starts each in Plan with the issue as its task', async () => {
     const command = vi.spyOn(api, 'command');
     const { user } = await openPage('p3');
-    await user.click(await box(/^#12 /));
+    await user.click(await screen.findByRole('checkbox', { name: /^web\/notes-site#12 / }));
     await fill(user, composer(), '/plan Find the cause.');
     await user.click(screen.getByRole('button', { name: 'Start thread' }));
     await waitFor(() => expect(command).toHaveBeenCalled());
@@ -317,7 +321,7 @@ describe('starting Threads', () => {
   test('a /plan start whose message was not sent keeps the command in the Thread’s composer', async () => {
     vi.spyOn(api, 'command').mockRejectedValueOnce(new Error('the service restarts'));
     const { user } = await openPage('p3');
-    await user.click(await box(/^#12 /));
+    await user.click(await screen.findByRole('checkbox', { name: /^web\/notes-site#12 / }));
     await fill(user, composer(), '/plan Find the cause.');
     await user.click(screen.getByRole('button', { name: 'Start thread' }));
     expect(await screen.findByRole('heading', { level: 1, name: /^#12 / })).toBeTruthy();
