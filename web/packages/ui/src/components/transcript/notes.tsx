@@ -10,7 +10,7 @@ import { Uam } from '../ui/uam';
 import { ThreadLine } from './arrivals';
 import { CardedThreads } from './shared';
 
-/** A `uam thread:` note (create_task.go) that is no arrival: the Thread's quoted name, its ID, then what happened. */
+/** A `uam thread:` note (child_notes.go) that is no arrival: the Thread's quoted name, its ID, then what happened. */
 const THREAD_NOTE = /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, ([\s\S]*)$/;
 
 /** A `uam trail:` note (trails.go): the running Thread's quoted name and ID, the file it edited and when; the agent's instruction after it is not shown. */

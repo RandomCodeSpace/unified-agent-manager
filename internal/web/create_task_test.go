@@ -472,6 +472,58 @@ func TestCreateTaskLaunchCardNamesTheFolder(t *testing.T) {
 	}
 }
 
+// No Project makes each Thread a folder, so none of them gets a worktree.
+func TestCreateTaskInNoProjectRefusesAWorktree(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	_, conv := createSession(t, ts.m, ts.prov)
+	spawnRefused(t, ts.m, ts.prov, conv, fmt.Sprintf(`{"project":%q,"prompt":"p","worktree":true}`, scratchOf(t, ts.m).ID), "a thread in No Project cannot have a worktree")
+}
+
+// The cap counts again once the owner answered: Threads may have started
+// while the card waited.
+func TestCreateTaskCapReachedWhileTheCardWaits(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	m := startManager(t, openTestStore(t), prov)
+	caller, conv := createSession(t, m, prov)
+	namedProject(t, m, "Target")
+	opens := len(prov.Opens())
+	done := make(chan agentapi.HostToolResult, 1)
+	go func() {
+		res, _ := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: createTaskToolName, CallID: "late", Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)})
+		done <- res
+	}()
+	var card string
+	waitUntil(t, "launch card", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, ix := range m.sessions[caller.ID].asks.all {
+			if ix.ToolCallID == "late" && ix.State == agentapi.InteractionPending {
+				card = ix.ID
+			}
+		}
+		return card != ""
+	})
+	m.mu.Lock()
+	m.spawns = map[string]*pendingSpawn{}
+	for range maxSpawns {
+		m.spawns[mustUUID(t)] = &pendingSpawn{creator: caller.ID}
+	}
+	m.mu.Unlock()
+	_, err := m.Answer(caller.ID, card, agentapi.Answer{Answers: [][]string{{launchStart}}})
+	noErr(t, err)
+	if res := <-done; !res.Failed || !strings.Contains(res.Text, "already has 5 active threads it started") {
+		t.Fatalf("past the cap = %+v", res)
+	}
+	m.mu.Lock()
+	n := len(m.spawns)
+	m.mu.Unlock()
+	if n != maxSpawns || len(prov.Opens()) != opens {
+		t.Fatalf("a refused launch took a place (%d) or opened a conversation", n)
+	}
+}
+
 // A Task has at most maxSpawns active Tasks it started, counted over the
 // stored records: a call past it is refused with no launch card, settling,
 // archiving or deleting one frees its place, and the count survives a

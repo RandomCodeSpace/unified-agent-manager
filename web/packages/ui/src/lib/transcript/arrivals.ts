@@ -22,7 +22,7 @@ export function unquote(raw: string): string {
 }
 
 /**
- * A note of uam about another Thread (create_task.go, messages.go): its quoted name and ID, then what happened, all on
+ * A note of uam about another Thread (child_notes.go, messages.go): its quoted name and ID, then what happened, all on
  * its first line. Its last reply is on the lines after that, each quoted ("> ").
  */
 const END =

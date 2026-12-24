@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -302,6 +303,90 @@ func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T
 				t.Fatal("definite refusal left an uncertain reservation")
 			}
 		})
+	}
+}
+
+// What a branch refuses, by the step that finds it: before the provider is
+// asked to copy, and after it copied. Only the last kind keeps its reservation.
+func TestForkRefusalsSayTheirReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		prepare func(*Manager, *taskForkProvider, *webSession, *ForkRequest)
+		status  int
+		want    string
+		pending int
+	}{
+		{"request id", func(_ *Manager, _ *taskForkProvider, _ *webSession, req *ForkRequest) { req.RequestID = "x" }, http.StatusBadRequest, msgRequestIDNotUUID, 0},
+		{"no message", func(_ *Manager, _ *taskForkProvider, _ *webSession, req *ForkRequest) { req.UserItemID = "" }, http.StatusBadRequest, "choose an exact recorded owner message", 0},
+		{"changed during the holder check", func(m *Manager, p *taskForkProvider, s *webSession, _ *ForkRequest) {
+			m.mu.Lock()
+			s.origin.imported = true
+			m.mu.Unlock()
+			p.SetInUseHook(func(context.Context, []string) ([]string, error) {
+				m.mu.Lock()
+				s.gen++
+				m.mu.Unlock()
+				return nil, nil
+			})
+		}, http.StatusConflict, "the thread changed while checking its holder; choose the turn again", 0},
+		{"holder not known", func(m *Manager, p *taskForkProvider, s *webSession, _ *ForkRequest) {
+			m.mu.Lock()
+			s.origin.imported = true
+			m.mu.Unlock()
+			p.SetInUse(nil, errors.New("boom"))
+		}, http.StatusBadGateway, errHolderUnknown.Message, 0},
+		{"put away during the holder check", func(m *Manager, p *taskForkProvider, s *webSession, _ *ForkRequest) {
+			m.mu.Lock()
+			s.origin.imported = true
+			m.mu.Unlock()
+			p.SetInUseHook(func(context.Context, []string) ([]string, error) {
+				m.mu.Lock()
+				s.removed = true
+				m.mu.Unlock()
+				return nil, nil
+			})
+		}, http.StatusNotFound, msgSessionNotFound, 0},
+		{"turn is gone", func(_ *Manager, p *taskForkProvider, _ *webSession, _ *ForkRequest) {
+			p.readHook = func(agentapi.ForkBoundaryRequest) error { return agentapi.ErrItemNotFound }
+		}, http.StatusNotFound, "the exact recorded owner turn is no longer available", 0},
+		{"removed during the read", func(m *Manager, p *taskForkProvider, s *webSession, _ *ForkRequest) {
+			p.readHook = func(agentapi.ForkBoundaryRequest) error { m.mu.Lock(); s.removed = true; m.mu.Unlock(); return nil }
+		}, http.StatusNotFound, msgSessionNotFound, 0},
+		{"unusable copy", func(_ *Manager, p *taskForkProvider, s *webSession, _ *ForkRequest) {
+			p.forkHook = func(agentapi.ForkRequest) (string, error) { return s.convID, nil }
+		}, http.StatusConflict, errForkUncertain.Message, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, p, st, source := taskForkManager(t)
+			s, _ := m.lookup(source.ID)
+			req := ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}
+			tc.prepare(m, p, s, &req)
+			if _, err := m.Fork(source.ID, req); statusOf(err) != tc.status || err.Error() != tc.want {
+				t.Fatalf("fork = %v, want %d %q", err, tc.status, tc.want)
+			}
+			if n := len(pendingForks(t, st)); n != tc.pending || p.forkCount() != tc.pending {
+				t.Fatalf("%d reservations and %d copies, want %d", n, p.forkCount(), tc.pending)
+			}
+		})
+	}
+}
+
+func TestForkStopsAtTheMostUnresolvedBranches(t *testing.T) {
+	t.Parallel()
+	m, p, st, source := taskForkManager(t)
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.WebForks = map[string]store.WebFork{}
+		for range maxPendingForks {
+			id := mustUUID(t)
+			cfg.WebForks[id] = store.WebFork{ID: mustUUID(t), Provider: "fake", SourceConversationID: source.ConversationID, ProjectID: source.ProjectID, Workdir: source.Workdir, Mode: store.ModeSafe, CreatedAt: time.Now(),
+				TailEventID: "t", Lineage: store.ForkLineage{SourceTaskID: source.ID, UserItemID: "u-" + id, UserEventID: "e", ToEventID: "f", RequestID: id}}
+		}
+		return nil
+	}))
+	if _, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}); err == nil || !strings.Contains(err.Error(), "unresolved branch requests must be reconciled") || p.forkCount() != 0 {
+		t.Fatalf("fork past the bound = %v after %d copies", err, p.forkCount())
 	}
 }
 

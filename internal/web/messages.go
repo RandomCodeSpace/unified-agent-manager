@@ -40,7 +40,7 @@ const (
 	peerRequestPrefix  = "uam-peer-"
 	replyRequestPrefix = "uam-reply-"
 	// wakeRequestPrefix marks the turn uam starts in a creator to deliver an
-	// end note (create_task.go).
+	// end note (child_notes.go).
 	wakeRequestPrefix = "uam-wake-"
 	// ciRequestPrefix marks the turn uam starts to send a failed pipeline
 	// back (ci_loop.go).

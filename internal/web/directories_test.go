@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestDirectoryGrants(t *testing.T) {
@@ -198,4 +201,26 @@ func TestDirectoryGrantRevocationPreservesUnsavedThread(t *testing.T) {
 	_, err = m.changeDirectory(s.ID, false, "revoke", dir)
 	noErr(t, err)
 	assertOpen(false)
+}
+
+// The folders a Project gives may change while the provider opens the
+// conversation: the Thread is not started with those of before.
+func TestCreateStopsWhenTheProjectsFoldersChange(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	project := addProject(t, ts.m, t.TempDir())
+	ts.prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) error {
+		return ts.m.store.Update(func(cfg *store.Config) error {
+			p := cfg.WebProjects[project]
+			p.Directories = []string{t.TempDir()}
+			cfg.WebProjects[project] = p
+			return nil
+		})
+	})
+	if _, err := ts.m.Create(CreateRequest{ProjectID: project, Provider: "fake"}); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "project directory access changed while starting the thread") {
+		t.Fatalf("create = %v, want 409", err)
+	}
+	if len(ts.m.List()) != 0 {
+		t.Fatalf("threads = %+v", ts.m.List())
+	}
 }

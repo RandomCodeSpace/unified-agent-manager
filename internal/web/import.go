@@ -200,27 +200,9 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 	if !store.ValidProviderSessionID(convID) {
 		return SessionSummary{}, newError(http.StatusBadRequest, "invalid conversation id")
 	}
-	m.mu.Lock()
-	var p Project
-	project, closed := m.projects[projectID], m.closed
-	if project != nil {
-		p = *project
-	}
-	names := m.importersLocked()
-	linked := slices.ContainsFunc(names, func(name string) bool { return m.linkedLocked(name, convID) })
-	m.mu.Unlock()
-	switch {
-	case closed:
-		return SessionSummary{}, errShuttingDown
-	case project == nil:
-		return SessionSummary{}, errProjectNotFound
-	case p.Scratch:
-		return SessionSummary{}, newError(http.StatusBadRequest, "a conversation cannot be imported into No Project: its threads each get a new folder")
-	case linked:
-		return SessionSummary{}, errAlreadyTask
-	}
-	if info, err := os.Stat(p.Dir); err != nil || !info.IsDir() {
-		return SessionSummary{}, newError(http.StatusConflict, "the project directory %s no longer exists", p.Dir)
+	p, names, err := m.importInto(projectID, convID)
+	if err != nil {
+		return SessionSummary{}, err
 	}
 	name, found, err := m.findPrevious(ctx, names, p.Dir, convID)
 	if ctx.Err() != nil {
@@ -232,57 +214,11 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 	if name == "" {
 		return SessionSummary{}, newError(http.StatusNotFound, "no previous session %s in this project's directory", convID)
 	}
-	prov := m.providers[name]
-	checkCtx, cancel := context.WithTimeout(ctx, controlTimeout)
-	held, err := m.holders(checkCtx, prov, []string{convID})
-	cancel()
-	if ctx.Err() != nil {
-		return SessionSummary{}, errImportCancelled
-	}
-	switch {
-	case err != nil:
+	h, err := m.readImported(ctx, m.providers[name], convID, p.Dir)
+	if err != nil {
 		return SessionSummary{}, err
-	case slices.Contains(held, convID):
-		return SessionSummary{}, errHeldElsewhere
 	}
-	reader, ok := prov.(agentapi.HistoryReader)
-	if !ok {
-		return SessionSummary{}, newError(http.StatusConflict, "%s cannot read the conversation without opening it", prov.DisplayName())
-	}
-	h, err := m.readHistory(ctx, reader, convID, p.Dir)
-	switch {
-	case ctx.Err() != nil:
-		return SessionSummary{}, errImportCancelled
-	case errors.Is(err, agentapi.ErrConversationNotFound):
-		return SessionSummary{}, newError(http.StatusNotFound, "provider conversation %s no longer exists", convID)
-	case err != nil && isHistoryBusy(err):
-		return SessionSummary{}, err
-	case err != nil:
-		return SessionSummary{}, newError(http.StatusBadGateway, "could not read the conversation: %s", shortError(err))
-	}
-
-	m.mu.Lock()
-	defaults := m.settings.TaskDefaults
-	model, effort, size := "", "", "default"
-	if h.Model != "" && m.validateSelectionLocked(name, h.Model, "", "default") == nil {
-		model = h.Model
-	} else if d := defaults; d.Provider == name && m.validateSelectionLocked(name, d.Model, d.Effort, cmp.Or(d.ContextSize, "default")) == nil {
-		model, effort, size = d.Model, d.Effort, cmp.Or(d.ContextSize, "default")
-	}
-	m.mu.Unlock()
-	mode := store.ModeSafe
-	switch store.Mode(defaults.Mode) {
-	case store.ModeYolo:
-		mode = store.ModeYolo
-	case store.ModeAssisted:
-		// A provider that cannot offer Assisted imports in Safe, never Allow all.
-		m.syncAssisted(name)
-		m.mu.Lock()
-		if m.assistedSupportLocked(name) == nil {
-			mode = store.ModeAssisted
-		}
-		m.mu.Unlock()
-	}
+	model, effort, size, mode := m.importSettings(name, h.Model)
 	id, err := newUUID()
 	if err != nil {
 		return SessionSummary{}, fmt.Errorf("generate session id: %w", err)
@@ -331,6 +267,96 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 	}
 	m.logThread(id, "thread imported", "provider", name)
 	return m.Summary(id)
+}
+
+// importInto returns the Project that takes the conversation convID, and the
+// providers that can have it. It refuses a Project that cannot take one, and a
+// conversation that a Task is linked to.
+func (m *Manager) importInto(projectID, convID string) (Project, []string, error) {
+	m.mu.Lock()
+	var p Project
+	project, closed := m.projects[projectID], m.closed
+	if project != nil {
+		p = *project
+	}
+	names := m.importersLocked()
+	linked := slices.ContainsFunc(names, func(name string) bool { return m.linkedLocked(name, convID) })
+	m.mu.Unlock()
+	switch {
+	case closed:
+		return Project{}, nil, errShuttingDown
+	case project == nil:
+		return Project{}, nil, errProjectNotFound
+	case p.Scratch:
+		return Project{}, nil, newError(http.StatusBadRequest, "a conversation cannot be imported into No Project: its threads each get a new folder")
+	case linked:
+		return Project{}, nil, errAlreadyTask
+	}
+	if info, err := os.Stat(p.Dir); err != nil || !info.IsDir() {
+		return Project{}, nil, newError(http.StatusConflict, "the project directory %s no longer exists", p.Dir)
+	}
+	return p, names, nil
+}
+
+// readImported reads the record of the conversation convID of prov in dir,
+// without opening it, unless another client holds it open.
+func (m *Manager) readImported(ctx context.Context, prov agentapi.Provider, convID, dir string) (agentapi.History, error) {
+	checkCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+	held, err := m.holders(checkCtx, prov, []string{convID})
+	cancel()
+	switch {
+	case ctx.Err() != nil:
+		return agentapi.History{}, errImportCancelled
+	case err != nil:
+		return agentapi.History{}, err
+	case slices.Contains(held, convID):
+		return agentapi.History{}, errHeldElsewhere
+	}
+	reader, ok := prov.(agentapi.HistoryReader)
+	if !ok {
+		return agentapi.History{}, newError(http.StatusConflict, "%s cannot read the conversation without opening it", prov.DisplayName())
+	}
+	h, err := m.readHistory(ctx, reader, convID, dir)
+	switch {
+	case ctx.Err() != nil:
+		return agentapi.History{}, errImportCancelled
+	case errors.Is(err, agentapi.ErrConversationNotFound):
+		return agentapi.History{}, newError(http.StatusNotFound, "provider conversation %s no longer exists", convID)
+	case err != nil && isHistoryBusy(err):
+		return agentapi.History{}, err
+	case err != nil:
+		return agentapi.History{}, newError(http.StatusBadGateway, "could not read the conversation: %s", shortError(err))
+	}
+	return h, nil
+}
+
+// importSettings is what a Task for a conversation of the provider name starts
+// with: recorded, the conversation's model, when that is still offered, else
+// the model, effort and context size of the Task defaults, and their mode.
+func (m *Manager) importSettings(name, recorded string) (model, effort, size string, mode store.Mode) {
+	m.mu.Lock()
+	defaults := m.settings.TaskDefaults
+	size = "default"
+	if recorded != "" && m.validateSelectionLocked(name, recorded, "", "default") == nil {
+		model = recorded
+	} else if d := defaults; d.Provider == name && m.validateSelectionLocked(name, d.Model, d.Effort, cmp.Or(d.ContextSize, "default")) == nil {
+		model, effort, size = d.Model, d.Effort, cmp.Or(d.ContextSize, "default")
+	}
+	m.mu.Unlock()
+	mode = store.ModeSafe
+	switch store.Mode(defaults.Mode) {
+	case store.ModeYolo:
+		mode = store.ModeYolo
+	case store.ModeAssisted:
+		// A provider that cannot offer Assisted imports in Safe, never Allow all.
+		m.syncAssisted(name)
+		m.mu.Lock()
+		if m.assistedSupportLocked(name) == nil {
+			mode = store.ModeAssisted
+		}
+		m.mu.Unlock()
+	}
+	return model, effort, size, mode
 }
 
 // findPrevious returns the provider among names that lists conversation id

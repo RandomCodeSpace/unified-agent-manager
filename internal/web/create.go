@@ -220,44 +220,41 @@ func (m *Manager) checkCreateIn(req *CreateRequest, pending *Project) (agentapi.
 // a change (beginChange).
 func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workdir string, mode store.Mode) (SessionSummary, error) {
 	var err error
-	name := req.Name
 	hasPrompt := strings.TrimSpace(req.Prompt) != ""
-	reqID := req.RequestID
-	if reqID != "" && !validRequestID(reqID) {
+	if req.RequestID != "" && !validRequestID(req.RequestID) {
 		return SessionSummary{}, newError(http.StatusBadRequest, msgRequestIDNotUUID)
 	}
-	if reqID != "" {
-		if existing, found := m.claimCreate(reqID); found {
+	if req.RequestID != "" {
+		if existing, found := m.claimCreate(req.RequestID); found {
 			return existing, nil
 		}
-		defer m.releaseCreate(reqID)
+		defer m.releaseCreate(req.RequestID)
 	} else if hasPrompt {
-		if reqID, err = newUUID(); err != nil {
+		if req.RequestID, err = newUUID(); err != nil {
 			return SessionSummary{}, fmt.Errorf("generate request id: %w", err)
 		}
 	}
 	if m.isClosed() {
 		return SessionSummary{}, errShuttingDown
 	}
-	var issue store.WebIssue
+	n := &newThread{prov: prov, mode: mode, workdir: workdir}
 	if req.Issue != nil {
-		issue = *req.Issue
-		release, err := m.claimIssue(m.ctx, req.ProjectID, issue)
+		n.issue = *req.Issue
+		release, err := m.claimIssue(m.ctx, req.ProjectID, n.issue)
 		if err != nil {
 			return SessionSummary{}, err
 		}
 		defer release()
 	}
-	startAfter, err := m.startAfterOf(req.StartAfter, req.ProjectID)
-	if err != nil {
+	if n.startAfter, err = m.startAfterOf(req.StartAfter, req.ProjectID); err != nil {
 		return SessionSummary{}, err
 	}
-	id := req.id
-	if id == "" {
-		if id, err = newUUID(); err != nil {
+	if req.id == "" {
+		if req.id, err = newUUID(); err != nil {
 			return SessionSummary{}, fmt.Errorf("generate session id: %w", err)
 		}
 	}
+	n.req = req
 	m.mu.Lock()
 	var project Project
 	if p := m.projects[req.ProjectID]; p != nil {
@@ -265,7 +262,6 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	m.mu.Unlock()
 	project.Dir = workdir
-	var place *store.WebPlace
 	undoPlace := func() {}
 	if req.samePlace != nil {
 		release, err := m.keepWorktree(m.ctx, project, req.sameWorkdir, req.samePlace)
@@ -273,7 +269,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 			return SessionSummary{}, err
 		}
 		defer release()
-		workdir, place = req.sameWorkdir, req.samePlace
+		n.workdir, n.place = req.sameWorkdir, req.samePlace
 	} else if req.sameWorkdir != "" {
 		source, err := m.lookup(cmp.Or(req.rerunOf, req.spawnedBy))
 		if err != nil {
@@ -284,8 +280,8 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		if _, err := os.Lstat(req.sameWorkdir); err != nil {
 			return SessionSummary{}, newError(http.StatusConflict, "the thread's folder %s no longer exists", req.sameWorkdir)
 		}
-		workdir = req.sameWorkdir
-	} else if workdir, place, undoPlace, err = m.makePlace(m.ctx, project, req.Place, firstNonEmpty(req.Name, req.Prompt), req.Name != ""); err != nil {
+		n.workdir = req.sameWorkdir
+	} else if n.workdir, n.place, undoPlace, err = m.makePlace(m.ctx, project, req.Place, firstNonEmpty(req.Name, req.Prompt), req.Name != ""); err != nil {
 		return SessionSummary{}, err
 	}
 	registered := false
@@ -294,49 +290,102 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 			undoPlace()
 		}
 	}()
-	now := m.now()
-	s := newSession(id, prov.Name(), name, workdir, "", now)
+	m.buildThread(n)
+	if err := m.openNewThread(n); err != nil {
+		return SessionSummary{}, err
+	}
+	if err := m.registerNewThread(n); err != nil {
+		m.closeConversation(n.conv)
+		return SessionSummary{}, err
+	}
+	registered = true
+	m.announceNewThread(n)
+	if req.autopilot {
+		if err := m.startAutopilot(n.s, n.stopMark); err != nil {
+			// The routine or the owner chose autopilot: the launch fails with
+			// the reason and never starts as one ordinary turn. The Thread
+			// stays, unsent.
+			log.Warn("launch could not turn autopilot on", "thread", req.id, "error", err)
+			summary, _ := m.Summary(req.id)
+			return summary, newError(http.StatusBadGateway, "autopilot could not be turned on, so the run did not start: %s", shortError(err))
+		}
+	}
+	if hasPrompt {
+		if _, err := m.submit(n.s, turnInput{text: req.Prompt, routine: req.autopilot, launch: true, stopMark: n.stopMark}, req.RequestID, ModeSend); err != nil {
+			log.Warn("initial web prompt not submitted", "thread", req.id, "error", err)
+		}
+	}
+	return m.Summary(req.id)
+}
+
+// newThread is one Thread while createChecked makes it.
+type newThread struct {
+	// req is the request, with the IDs of the Thread and of its first message.
+	req  CreateRequest
+	prov agentapi.Provider
+	mode store.Mode
+	// workdir is the folder it runs in, and place what was made for it, nil for
+	// the Project's folder as it is.
+	workdir    string
+	place      *store.WebPlace
+	issue      store.WebIssue
+	startAfter *store.WebStartAfter
+	s          *webSession
+	conv       agentapi.Conversation
+	// projectDirs are the Project's own grants, which the open included.
+	projectDirs []string
+	// stopMark tells an owner's Stop that is newer than this launch.
+	stopMark uint64
+}
+
+// buildThread makes n.s, the record of the Thread, which nothing else knows
+// yet.
+func (m *Manager) buildThread(n *newThread) {
+	req := n.req
+	s := newSession(req.id, n.prov.Name(), req.Name, n.workdir, "", m.now())
+	n.s = s
 	s.folder.checkout = m.locateCheckout(m.ctx, s.workdir)
-	s.projectID, s.model, s.mode = req.ProjectID, req.Model, mode
-	s.folder.place = place
-	if place != nil {
-		s.folder.branch = place.Branch
+	s.projectID, s.model, s.mode = req.ProjectID, req.Model, n.mode
+	s.folder.place = n.place
+	if n.place != nil {
+		s.folder.branch = n.place.Branch
 	} else {
 		// Read, not the Project's cached branch: a Thread that just switched
 		// the shared folder updates that cache in the background.
-		s.folder.branch, _ = readBranch(m.ctx, workdir)
+		s.folder.branch, _ = readBranch(m.ctx, n.workdir)
 	}
-	switched := req.Place != nil && req.samePlace == nil && (req.Place.Mode == placeSwitch || req.Place.Mode == placeBranch)
 	s.effort, s.contextSize, s.agent, s.style, s.skills.choice = req.Effort, req.ContextSize, req.Agent, req.OutputStyle, req.Skills
 	m.mu.Lock()
 	m.pinOutputStyleLocked(s, req.ProjectID)
 	m.pinSkillsLocked(s, req.ProjectID)
 	m.mu.Unlock()
-	s.origin.createRequest = reqID
+	s.origin.createRequest = req.RequestID
 	s.origin.spawnedBy, s.family.wakeCreator = req.spawnedBy, req.wakeCreator
-	s.modeChange.inherited, s.modeChange.creatorLeftYolo = req.spawnedBy != "" && mode == store.ModeYolo, req.creatorLeftYolo
+	s.modeChange.inherited, s.modeChange.creatorLeftYolo = req.spawnedBy != "" && n.mode == store.ModeYolo, req.creatorLeftYolo
 	s.origin.routineID = req.routineID
 	s.origin.autoInvestigation = req.autoInvestigation
 	s.budget.limit = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent, QuotaFromPending: req.budget.QuotaPercent > 0}
-	s.origin.rerunOf, s.origin.issue, s.limit.startAfter = req.rerunOf, issue, startAfter
-	s.files.native = prov.Capabilities().SessionDiffNeedsTracking
+	s.origin.rerunOf, s.origin.issue, s.limit.startAfter = req.rerunOf, n.issue, n.startAfter
+	s.files.native = n.prov.Capabilities().SessionDiffNeedsTracking
 	// A new conversation has no earlier record: everything streams in.
 	s.history.state = HistoryLoaded
 	s.files.editsKnown = true
 	s.gen = 1
+}
+
+// openNewThread opens the conversation of n.s. One that starts in Assisted
+// where the provider refuses that starts in Safe.
+func (m *Manager) openNewThread(n *newThread) error {
+	req, prov, s := n.req, n.prov, n.s
 	m.mu.Lock()
-	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: id, Workdir: workdir, Title: name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(id, workdir), AssistedApprovalModel: approvalModel(mode)}, s)
-	// The Project's own grants, which the open included.
-	var projectDirs []string
+	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, Workdir: n.workdir, Title: req.Name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(s.id, n.workdir), AssistedApprovalModel: approvalModel(n.mode)}, s)
 	if p := m.projects[s.projectID]; p != nil && !p.Scratch {
-		projectDirs = p.directories
+		n.projectDirs = p.directories
 	}
 	m.mu.Unlock()
-	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
 	open.AdditionalDirectories = validDirectories(open.AdditionalDirectories)
-	conv, err := prov.Open(ctx, open)
-	cancel()
-	if err != nil && mode == store.ModeAssisted && errors.Is(err, agentapi.ErrUnsupported) {
+	conv, err := m.openInTime(prov, open)
+	if err != nil && n.mode == store.ModeAssisted && errors.Is(err, agentapi.ErrUnsupported) {
 		m.syncAssisted(prov.Name())
 		m.mu.Lock()
 		refused := m.assistedSupportLocked(prov.Name())
@@ -345,10 +394,8 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 			// Assisted refused at the open starts the Thread in Safe, never in a
 			// more permissive mode; the summary's mode tells the browser.
 			log.Warn("assisted refused at open; starting in safe", "provider", prov.Name(), "error", err)
-			mode, s.mode, open.AssistedApprovalModel = store.ModeSafe, store.ModeSafe, ""
-			ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
-			conv, err = prov.Open(ctx, open)
-			cancel()
+			n.mode, s.mode, open.AssistedApprovalModel = store.ModeSafe, store.ModeSafe, ""
+			conv, err = m.openInTime(prov, open)
 		}
 	}
 	if err != nil {
@@ -357,19 +404,33 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		if errors.Is(err, agentapi.ErrAgentUnavailable) {
 			status = http.StatusConflict
 		}
-		return SessionSummary{}, newError(status, "could not start a %s conversation: %s", prov.DisplayName(), shortError(err))
+		return newError(status, "could not start a %s conversation: %s", prov.DisplayName(), shortError(err))
 	}
-	convID := conv.ID()
 	// The ID is persisted and later passed back as an argv/URL value; refuse
 	// one the store would reject on its next load.
-	if !store.ValidProviderSessionID(convID) {
+	if !store.ValidProviderSessionID(conv.ID()) {
 		m.closeConversation(conv)
-		return SessionSummary{}, newError(http.StatusBadGateway, "the provider returned an unusable conversation id")
+		return newError(http.StatusBadGateway, "the provider returned an unusable conversation id")
 	}
+	n.conv = conv
+	return nil
+}
+
+// openInTime opens a conversation within openTimeout.
+func (m *Manager) openInTime(prov agentapi.Provider, open agentapi.OpenRequest) (agentapi.Conversation, error) {
+	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
+	defer cancel()
+	return prov.Open(ctx, open)
+}
+
+// registerNewThread saves the record of n.s and lists it, unless what the open
+// went by has changed meanwhile.
+func (m *Manager) registerNewThread(n *newThread) error {
+	req, s := n.req, n.s
 	rec := store.SessionRecord{
-		ID: id, Agent: prov.Name(), Name: name, Mode: mode, Workdir: workdir,
-		CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
+		ID: s.id, Agent: n.prov.Name(), Name: req.Name, Mode: n.mode, Workdir: n.workdir,
+		CreatedAt: s.createdAt, LastSeenAt: s.createdAt, Status: store.StatusActive, Surface: store.SurfaceWeb,
+		ProviderSessionID: n.conv.ID(), Web: &store.WebState{Turn: StateIdle, UpdatedAt: s.createdAt, ProjectID: req.ProjectID, Issue: n.issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {
@@ -377,27 +438,28 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	// Once listed, the Thread can be stopped: the owner's Stop from here on
 	// is newer than this launch, and holds what it has yet to send.
-	stopMark := m.stopMarkOf(s)
-	// A Project grant may have been revoked while the provider was opening.
-	registerCheck := func(cfg *store.Config) error {
-		stored := cfg.WebProjects[s.projectID]
-		if !slices.Equal(projectDirs, stored.Directories) {
+	n.stopMark = m.stopMarkOf(s)
+	return m.register(s, n.conv, rec, func(cfg *store.Config) error {
+		// A Project grant may have been revoked while the provider was opening.
+		if !slices.Equal(n.projectDirs, cfg.WebProjects[s.projectID].Directories) {
 			return newError(http.StatusConflict, "project directory access changed while starting the thread, try again")
 		}
 		if check != nil {
 			return check(cfg)
 		}
 		return nil
-	}
-	if err := m.register(s, conv, rec, registerCheck); err != nil {
-		m.closeConversation(conv)
-		return SessionSummary{}, err
-	}
-	registered = true
+	})
+}
+
+// announceNewThread tells the log, the creator's card, the Project and the
+// budget of the Thread that was just listed.
+func (m *Manager) announceNewThread(n *newThread) {
+	req, s := n.req, n.s
 	m.mu.Lock()
-	m.logThread(id, "thread created", "project", s.projectID, "provider", prov.Name(), "conversation", convID, "place", placeMode(s.folder.place))
-	m.childEventLocked(s, store.WebChildEvent{Kind: "started", At: now}, func(t *store.WebChildThread) { t.CallID = req.spawnCall })
-	if switched {
+	defer m.mu.Unlock()
+	m.logThread(s.id, "thread created", "project", s.projectID, "provider", s.provider, "conversation", n.conv.ID(), "place", placeMode(s.folder.place))
+	m.childEventLocked(s, store.WebChildEvent{Kind: "started", At: s.createdAt}, func(t *store.WebChildThread) { t.CallID = req.spawnCall })
+	if req.Place != nil && req.samePlace == nil && (req.Place.Mode == placeSwitch || req.Place.Mode == placeBranch) {
 		// The Project and the Threads sharing its folder are on the new branch.
 		m.kickBranchLocked(req.ProjectID)
 	}
@@ -407,23 +469,6 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		m.checkBudgetLocked(s)
 		m.changedLocked(s, before)
 	}
-	m.mu.Unlock()
-	if req.autopilot {
-		if err := m.startAutopilot(s, stopMark); err != nil {
-			// The routine or the owner chose autopilot: the launch fails with
-			// the reason and never starts as one ordinary turn. The Thread
-			// stays, unsent.
-			log.Warn("launch could not turn autopilot on", "thread", id, "error", err)
-			summary, _ := m.Summary(id)
-			return summary, newError(http.StatusBadGateway, "autopilot could not be turned on, so the run did not start: %s", shortError(err))
-		}
-	}
-	if hasPrompt {
-		if _, err := m.submit(s, turnInput{text: req.Prompt, routine: req.autopilot, launch: true, stopMark: stopMark}, reqID, ModeSend); err != nil {
-			log.Warn("initial web prompt not submitted", "thread", id, "error", err)
-		}
-	}
-	return m.Summary(id)
 }
 
 // register writes a new session's record and lists it. The Project may have

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
 
 func TestBuiltinSkillsHaveFrontmatter(t *testing.T) {
@@ -142,6 +144,19 @@ func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
 	noErr(t, installSkills(dir))
 	if got, err := os.ReadFile(target); err != nil || string(got) != string(want) {
 		t.Fatalf("stale skill = %q, %v", got, err)
+	}
+}
+
+// Threads open without the built-in skills when they cannot be written.
+func TestStartGoesOnWithoutTheBuiltinSkills(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	noErr(t, os.WriteFile(filepath.Join(filepath.Dir(st.Path()), "skills"), nil, 0o600))
+	prov := agenttest.NewProvider("fake", allCaps)
+	m := startManager(t, st, prov)
+	createSession(t, m, prov)
+	if got := prov.Last().Request().SkillDirectories; len(got) != 0 {
+		t.Fatalf("skill folders = %q", got)
 	}
 }
 

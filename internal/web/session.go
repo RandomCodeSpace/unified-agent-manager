@@ -31,7 +31,7 @@ import (
 //	files       task_changes.go       the files it changed
 //	hints       repeat_hints.go       what the hints to the agent know
 //	origin      create.go             where it came from
-//	family      create_task.go        its creator, and the Threads it started
+//	family      child_notes.go        its creator, and the Threads it started
 //	peers       messages.go           the messages between Threads
 //	resume      resume.go             what a restart of uam cut
 //	retry       failure_retry.go      the next try of a failed turn
@@ -188,7 +188,7 @@ type interaction struct {
 	switched    bool
 	autoRetried bool
 	// shipped is set when the owner's Ship allowed it, and ship is what its
-	// limits say of the command (ship.go).
+	// limits say of the command (ship_rules.go).
 	shipped bool
 	ship    *shipVerdict
 	// ownerDenied is set while the owner's Deny of this permission request is

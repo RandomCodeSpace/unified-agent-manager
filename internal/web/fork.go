@@ -53,8 +53,8 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	if !validRequestID(req.RequestID) {
 		return SessionSummary{}, newError(http.StatusBadRequest, msgRequestIDNotUUID)
 	}
-	if req.UserItemID == "" || len(req.UserItemID) > 256 || strings.ContainsAny(req.UserItemID, "\x00\r\n") {
-		return SessionSummary{}, newError(http.StatusBadRequest, "choose an exact recorded owner message")
+	if err := checkForkItem(req.UserItemID); err != nil {
+		return SessionSummary{}, err
 	}
 	done, err := m.beginChange()
 	if err != nil {
@@ -65,83 +65,93 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	s.op.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			s.op.Unlock()
-		}
-	}()
-	if result, pending, err := m.recordedFork(id, req); errors.Is(err, errForkRegistered) {
+	fork, err := m.forkRecord(s, req)
+	if errors.Is(err, errForkRegistered) {
 		// register saves the record before it lists the branch, holding
 		// projectMu throughout; read it under projectMu, without s.op.
-		s.op.Unlock()
-		locked = false
 		m.projectMu.Lock()
 		defer m.projectMu.Unlock()
-		return m.Summary(result.ID)
-	} else if err != nil {
-		return result, err
-	} else if pending != nil {
-		if pending.ProviderSessionID == "" {
-			return SessionSummary{}, errForkUncertain
-		}
-		s.op.Unlock()
-		locked = false
-		return savedFork(m.registerFork(*pending))
+		return m.Summary(fork.ID)
 	}
-	m.mu.Lock()
-	if err := m.forkAllowedLocked(s); err != nil {
-		m.mu.Unlock()
-		return SessionSummary{}, err
-	}
-	create := CreateRequest{ProjectID: s.projectID, Provider: s.provider, Model: req.Model, Effort: s.effort, ContextSize: s.contextSize, Mode: string(s.mode), Agent: s.agent, Skills: cloneSkills(s.skills.choice)}
-	if req.Model != s.model {
-		create.Effort, create.ContextSize = "", "default"
-	}
-	key, gen, stop, sequence := s.forkKey(), s.gen, s.stop.seq, s.turn.seq
-	convID, external := s.convID, s.conv == nil || s.origin.imported || s.origin.terminalID != ""
-	sourcePlace, hint := s.folder.clonedPlace(), firstNonEmpty(s.name, s.title)
-	// A No Project Thread's branch runs in its folder.
-	scratchDir := ""
-	if p := m.projects[s.projectID]; p != nil && p.Scratch {
-		scratchDir = s.workdir
-	}
-	m.mu.Unlock()
-	prov, workdir, mode, err := m.checkCreate(&create)
 	if err != nil {
 		return SessionSummary{}, err
 	}
+	// register takes projectMu before any Task operation lock, matching
+	// RemoveProject. The source no longer needs to be held after the copy.
+	return savedFork(m.registerFork(fork))
+}
+
+func checkForkItem(id string) error {
+	if id == "" || len(id) > 256 || strings.ContainsAny(id, "\x00\r\n") {
+		return newError(http.StatusBadRequest, "choose an exact recorded owner message")
+	}
+	return nil
+}
+
+// forkSource is the Thread that a Fork copies, as it was when the copy began.
+type forkSource struct {
+	s *webSession
+	// create is what the branch takes from the Thread, for the checks of a new
+	// one.
+	create CreateRequest
+	convID string
+	// external is set when another client can have the conversation open.
+	external bool
+	at       forkMark
+	// place is the Thread's own, hint names the branch of a new worktree, and
+	// folder is the Thread's when it runs in No Project.
+	place        *store.WebPlace
+	hint, folder string
+}
+
+// forkMark is what stays the same in a Thread while its record is copied.
+type forkMark struct {
+	key             persistKey
+	gen, stop, turn uint64
+}
+
+// forkMarkLocked reads s's mark. The caller holds mu.
+func (s *webSession) forkMarkLocked() forkMark {
+	return forkMark{key: s.forkKey(), gen: s.gen, stop: s.stop.seq, turn: s.turn.seq}
+}
+
+// forkRecord has the provider copy s's record for req, and returns the branch
+// to register: the new one, or the saved result of the same request. With
+// errForkRegistered it is a Thread already, and only its ID is set. It holds
+// s.op.
+func (m *Manager) forkRecord(s *webSession, req ForkRequest) (store.WebFork, error) {
+	s.op.Lock()
+	defer s.op.Unlock()
+	if result, pending, err := m.recordedFork(s.id, req); err != nil {
+		return store.WebFork{ID: result.ID}, err
+	} else if pending != nil {
+		if pending.ProviderSessionID == "" {
+			return store.WebFork{}, errForkUncertain
+		}
+		return *pending, nil
+	}
+	src, err := m.readForkSource(s, req)
+	if err != nil {
+		return store.WebFork{}, err
+	}
+	prov, workdir, mode, err := m.checkCreate(&src.create)
+	if err != nil {
+		return store.WebFork{}, err
+	}
 	forker, ok := prov.(agentapi.Forker)
 	if !ok || !prov.Capabilities().Fork {
-		return SessionSummary{}, newError(http.StatusConflict, "this provider does not support recorded-history branches; Run again repeats the last message")
+		return store.WebFork{}, newError(http.StatusConflict, "this provider does not support recorded-history branches; Run again repeats the last message")
 	}
-	if external {
-		s.op.Unlock()
-		held, checkErr := m.holders(m.ctx, prov, []string{convID})
-		s.op.Lock()
-		m.mu.Lock()
-		changed := s.forkKey() != key || s.gen != gen || s.stop.seq != stop || s.turn.seq != sequence
-		allowed := m.forkAllowedLocked(s)
-		m.mu.Unlock()
-		if allowed != nil {
-			return SessionSummary{}, allowed
-		}
-		if changed {
-			return SessionSummary{}, newError(http.StatusConflict, "the thread changed while checking its holder; choose the turn again")
-		}
-		if checkErr != nil {
-			return SessionSummary{}, checkErr
-		}
-		if slices.Contains(held, convID) {
-			return SessionSummary{}, errHeldElsewhere
+	if src.external {
+		if err := m.checkForkHolder(src, prov); err != nil {
+			return store.WebFork{}, err
 		}
 	}
 	var place *store.WebPlace
-	folder, start, undoPlace := scratchDir, "", func() {}
-	if sourcePlace != nil && sourcePlace.Worktree != "" {
-		if folder, place, start, undoPlace, err = m.branchWorktree(m.ctx, Project{ID: create.ProjectID, Dir: workdir}, *sourcePlace, hint); err != nil {
-			return SessionSummary{}, err
+	folder, start, undoPlace := src.folder, "", func() {}
+	if src.place != nil && src.place.Worktree != "" {
+		if folder, place, start, undoPlace, err = m.branchWorktree(m.ctx, Project{ID: src.create.ProjectID, Dir: workdir}, *src.place, src.hint); err != nil {
+			return store.WebFork{}, err
 		}
 	}
 	// The worktree goes with the reservation: kept once it is saved, until a
@@ -154,39 +164,121 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	}()
 	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
 	defer cancel()
-	boundary, err := forker.ReadForkBoundary(ctx, agentapi.ForkBoundaryRequest{ConversationID: convID, UserItemID: req.UserItemID})
+	boundary, err := forker.ReadForkBoundary(ctx, agentapi.ForkBoundaryRequest{ConversationID: src.convID, UserItemID: req.UserItemID})
 	if err != nil {
-		return SessionSummary{}, forkReadError(err)
+		return store.WebFork{}, forkReadError(err)
 	}
 	m.mu.Lock()
-	changed := s.forkKey() != key || s.gen != gen || s.stop.seq != stop || s.turn.seq != sequence
-	allowed := m.forkAllowedLocked(s)
+	err = m.recheckForkLocked(src, "reading its record")
 	wakes := s.forkWakes(req.UserItemID)
 	m.mu.Unlock()
-	if allowed != nil {
-		return SessionSummary{}, allowed
-	}
-	if changed {
-		return SessionSummary{}, newError(http.StatusConflict, "the thread changed while reading its record; choose the turn again")
+	if err != nil {
+		return store.WebFork{}, err
 	}
 	targetID, err := newUUID()
 	if err != nil {
-		return SessionSummary{}, err
+		return store.WebFork{}, err
 	}
+	create := src.create
 	reservation := store.WebFork{
 		Place: place, Folder: folder, Start: start,
-		ID: targetID, Provider: prov.Name(), SourceConversationID: convID, ProjectID: create.ProjectID, Workdir: workdir,
+		ID: targetID, Provider: prov.Name(), SourceConversationID: src.convID, ProjectID: create.ProjectID, Workdir: workdir,
 		Effort: create.Effort, ContextSize: create.ContextSize, Agent: create.Agent, Skills: create.Skills, Mode: mode, CreatedAt: m.now(), TailEventID: boundary.TailEventID,
-		Lineage: store.ForkLineage{SourceTaskID: id, UserItemID: req.UserItemID, UserEventID: boundary.UserEventID, ToEventID: boundary.ToEventID, RequestID: req.RequestID, Model: req.Model, Wakes: wakes},
+		Lineage: store.ForkLineage{SourceTaskID: s.id, UserItemID: req.UserItemID, UserEventID: boundary.UserEventID, ToEventID: boundary.ToEventID, RequestID: req.RequestID, Model: req.Model, Wakes: wakes},
 	}
+	if err := m.reserveFork(reservation, req); err != nil {
+		return store.WebFork{}, err
+	}
+	reserved = true
+	providerID, err := forker.Fork(ctx, agentapi.ForkRequest{ForkBoundaryRequest: agentapi.ForkBoundaryRequest{ConversationID: src.convID, UserItemID: req.UserItemID}, Boundary: boundary})
+	if err != nil {
+		if errors.Is(err, agentapi.ErrForkUncertain) {
+			return store.WebFork{}, errForkUncertain
+		}
+		if errors.Is(err, agentapi.ErrUnsupported) {
+			m.forkingUnsupported(s, prov.Name())
+		}
+		// A definite pre-RPC/unsupported refusal can release the reservation.
+		if saveErr := m.releaseFork(reservation); saveErr != nil {
+			return store.WebFork{}, fmt.Errorf("branch refused, but its reservation could not be released: %w", saveErr)
+		}
+		undoPlace()
+		return store.WebFork{}, forkReadError(err)
+	}
+	if !store.ValidProviderSessionID(providerID) || providerID == src.convID {
+		return store.WebFork{}, errForkUncertain
+	}
+	reservation.ProviderSessionID = providerID
+	return reservation, m.saveForkResult(reservation)
+}
+
+// readForkSource reads what the branch takes from s, and refuses a Thread that
+// cannot be copied now.
+func (m *Manager) readForkSource(s *webSession, req ForkRequest) (*forkSource, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.forkAllowedLocked(s); err != nil {
+		return nil, err
+	}
+	src := &forkSource{
+		s: s, convID: s.convID, external: s.conv == nil || s.origin.imported || s.origin.terminalID != "", at: s.forkMarkLocked(),
+		create: CreateRequest{ProjectID: s.projectID, Provider: s.provider, Model: req.Model, Effort: s.effort, ContextSize: s.contextSize, Mode: string(s.mode), Agent: s.agent, Skills: cloneSkills(s.skills.choice)},
+		place:  s.folder.clonedPlace(), hint: firstNonEmpty(s.name, s.title),
+	}
+	if req.Model != s.model {
+		src.create.Effort, src.create.ContextSize = "", "default"
+	}
+	// A No Project Thread's branch runs in its folder.
+	if p := m.projects[s.projectID]; p != nil && p.Scratch {
+		src.folder = s.workdir
+	}
+	return src, nil
+}
+
+// checkForkHolder refuses to copy a conversation that another client holds
+// open. The caller holds the Thread's op; the RPC releases it, as in
+// checkHolder.
+func (m *Manager) checkForkHolder(src *forkSource, prov agentapi.Provider) error {
+	src.s.op.Unlock()
+	held, checkErr := m.holders(m.ctx, prov, []string{src.convID})
+	src.s.op.Lock()
+	m.mu.Lock()
+	err := m.recheckForkLocked(src, "checking its holder")
+	m.mu.Unlock()
+	switch {
+	case err != nil:
+		return err
+	case checkErr != nil:
+		return checkErr
+	case slices.Contains(held, src.convID):
+		return errHeldElsewhere
+	}
+	return nil
+}
+
+// recheckForkLocked refuses the copy when the Thread changed, or may not be
+// copied any more, while uam was doing what doing says. The caller holds mu.
+func (m *Manager) recheckForkLocked(src *forkSource, doing string) error {
+	if err := m.forkAllowedLocked(src.s); err != nil {
+		return err
+	}
+	if src.s.forkMarkLocked() != src.at {
+		return newError(http.StatusConflict, "the thread changed while %s; choose the turn again", doing)
+	}
+	return nil
+}
+
+// reserveFork saves fork before the provider is asked to copy, so an unknown
+// outcome is never tried again by itself.
+func (m *Manager) reserveFork(fork store.WebFork, req ForkRequest) error {
 	if err := m.store.Update(func(cfg *store.Config) error {
 		if m.isClosed() {
 			return errShuttingDown
 		}
-		if !forkSourcePresent(cfg, reservation) {
+		if !forkSourcePresent(cfg, fork) {
 			return newError(http.StatusConflict, "the source thread or project changed before branching")
 		}
-		if _, exists := cfg.Sessions[store.Key(reservation.Provider, reservation.ID)]; exists {
+		if _, exists := cfg.Sessions[store.Key(fork.Provider, fork.ID)]; exists {
 			return errors.New("the reserved task identity is already in use")
 		}
 		if cfg.WebForks == nil {
@@ -196,66 +288,58 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 			return errForkUncertain
 		}
 		for _, pending := range cfg.WebForks {
-			if forkMatches(pending.Lineage, id, req) {
+			if forkMatches(pending.Lineage, fork.Lineage.SourceTaskID, req) {
 				return errForkUncertain
 			}
 		}
 		if len(cfg.WebForks) >= maxPendingForks {
 			return newError(http.StatusConflict, "unresolved branch requests must be reconciled before creating more branches")
 		}
-		cfg.WebForks[req.RequestID] = reservation
+		cfg.WebForks[req.RequestID] = fork
 		return nil
 	}); err != nil {
-		return SessionSummary{}, fmt.Errorf("reserve task branch: %w", err)
+		return fmt.Errorf("reserve task branch: %w", err)
 	}
-	reserved = true
-	providerID, err := forker.Fork(ctx, agentapi.ForkRequest{ForkBoundaryRequest: agentapi.ForkBoundaryRequest{ConversationID: convID, UserItemID: req.UserItemID}, Boundary: boundary})
-	if err != nil {
-		if errors.Is(err, agentapi.ErrForkUncertain) {
-			return SessionSummary{}, errForkUncertain
+	return nil
+}
+
+// forkingUnsupported takes Branch away from the Threads of provider, which
+// refused to copy s.
+func (m *Manager) forkingUnsupported(s *webSession, provider string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before := m.summaryLocked(s)
+	info := m.infos[provider]
+	info.Capabilities.Fork = false
+	m.infos[provider] = info
+	m.changedLocked(s, before)
+}
+
+// releaseFork drops the reservation of a copy that the provider refused.
+func (m *Manager) releaseFork(fork store.WebFork) error {
+	return m.store.Update(func(cfg *store.Config) error {
+		pending, exists := cfg.WebForks[fork.Lineage.RequestID]
+		if !exists || pending.ID != fork.ID || pending.ProviderSessionID != "" {
+			return errForkUncertain
 		}
-		if errors.Is(err, agentapi.ErrUnsupported) {
-			m.mu.Lock()
-			before := m.summaryLocked(s)
-			info := m.infos[prov.Name()]
-			info.Capabilities.Fork = false
-			m.infos[prov.Name()] = info
-			m.changedLocked(s, before)
-			m.mu.Unlock()
-		}
-		// A definite pre-RPC/unsupported refusal can release the reservation.
-		if saveErr := m.store.Update(func(cfg *store.Config) error {
-			pending, exists := cfg.WebForks[req.RequestID]
-			if !exists || pending.ID != reservation.ID || pending.ProviderSessionID != "" {
-				return errForkUncertain
-			}
-			delete(cfg.WebForks, req.RequestID)
-			return nil
-		}); saveErr != nil {
-			return SessionSummary{}, fmt.Errorf("branch refused, but its reservation could not be released: %w", saveErr)
-		}
-		undoPlace()
-		return SessionSummary{}, forkReadError(err)
-	}
-	if !store.ValidProviderSessionID(providerID) || providerID == convID {
-		return SessionSummary{}, errForkUncertain
-	}
-	reservation.ProviderSessionID = providerID
+		delete(cfg.WebForks, fork.Lineage.RequestID)
+		return nil
+	})
+}
+
+// saveForkResult saves the conversation that the provider made for fork.
+func (m *Manager) saveForkResult(fork store.WebFork) error {
 	if err := m.store.Update(func(cfg *store.Config) error {
-		pending, exists := cfg.WebForks[req.RequestID]
-		if !exists || pending.ID != reservation.ID {
+		pending, exists := cfg.WebForks[fork.Lineage.RequestID]
+		if !exists || pending.ID != fork.ID {
 			return errors.New("the reserved branch identity changed")
 		}
-		cfg.WebForks[req.RequestID] = reservation
+		cfg.WebForks[fork.Lineage.RequestID] = fork
 		return nil
 	}); err != nil {
-		return SessionSummary{}, fmt.Errorf("the provider created the branch, but its exact result could not be saved; no retry will create another: %w", err)
+		return fmt.Errorf("the provider created the branch, but its exact result could not be saved; no retry will create another: %w", err)
 	}
-	// register takes projectMu before any Task operation lock, matching
-	// RemoveProject. The source no longer needs to be held after the copy.
-	s.op.Unlock()
-	locked = false
-	return savedFork(m.registerFork(reservation))
+	return nil
 }
 
 // savedFork marks a failed registration of a saved native result, which the
@@ -583,8 +667,8 @@ func copyThreadFile(src, dst string) error {
 // request may fork again. It deletes no Copilot session and waits for an
 // in-flight fork.
 func (m *Manager) DismissFork(id string, req ForkRequest) error {
-	if req.UserItemID == "" || len(req.UserItemID) > 256 || strings.ContainsAny(req.UserItemID, "\x00\r\n") {
-		return newError(http.StatusBadRequest, "choose an exact recorded owner message")
+	if err := checkForkItem(req.UserItemID); err != nil {
+		return err
 	}
 	s, err := m.lookup(id)
 	if err != nil {

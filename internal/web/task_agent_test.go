@@ -108,6 +108,20 @@ func TestTaskAgentIsAppliedOnCreateAndEveryReopen(t *testing.T) {
 	}
 }
 
+// A Thread whose agent went away between the check and the open is not
+// started, and nothing of it stays.
+func TestCreateFailsClosedWhenTheAgentIsGone(t *testing.T) {
+	t.Parallel()
+	m, prov, project := agentManager(t)
+	prov.SetOpenError(agentGone("reviewer"))
+	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Agent: "reviewer"}); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "could not start a") {
+		t.Fatalf("create = %v, want 409", err)
+	}
+	if len(m.List()) != 0 {
+		t.Fatalf("threads = %+v", m.List())
+	}
+}
+
 // A Task whose agent is gone does not open with the default agent: the
 // open fails with a clear reason and nothing is sent, until the owner
 // chooses another agent or the default one.
