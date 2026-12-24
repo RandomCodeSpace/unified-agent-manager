@@ -276,7 +276,7 @@ type fakeSession struct {
 	todoDeps          []rpc.PlanSQLTodoDependency
 	todoReads         int
 	todosErr          error
-	todoHook          func() // runs while the todos are being read
+	todoHook          func(context.Context) // runs while the todos are being read
 	abortErr          error
 	aborts            int
 	respondHook       func(context.Context, string, rpc.PermissionDecision) (bool, error)
@@ -419,9 +419,9 @@ func (s *fakeSession) ListTasks(context.Context) ([]rpc.TaskInfo, error) {
 	return append([]rpc.TaskInfo(nil), s.tasks...), s.tasksErr
 }
 
-func (s *fakeSession) ReadTodos(context.Context) (*rpc.PlanReadSQLTodosWithDependenciesResult, error) {
+func (s *fakeSession) ReadTodos(ctx context.Context) (*rpc.PlanReadSQLTodosWithDependenciesResult, error) {
 	if s.todoHook != nil {
-		s.todoHook()
+		s.todoHook(ctx)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

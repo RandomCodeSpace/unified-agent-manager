@@ -38,55 +38,56 @@ func (c *conversation) checkTasksLocked() {
 		return
 	}
 	c.listing = true
-	go c.readTasks(c.sess)
+	sess := c.sess
+	c.goOwned("copilot tasks read", &c.taskRPC, func(ctx context.Context) { c.readTasks(ctx, sess) })
 }
 
-func (c *conversation) readTasks(sess sdkSession) {
-	defer log.Recover("copilot tasks read", &c.mu, &c.p.mu)
-	for {
-		c.taskRPC.Lock()
-		// Only a read started after the idle can show the CLI still defers it.
-		c.mu.Lock()
-		afterIdle := c.idleUnresolved
+func (c *conversation) readTasks(ctx context.Context, sess sdkSession) {
+	// Only a read started after the idle can show the CLI still defers it.
+	c.mu.Lock()
+	afterIdle := c.idleUnresolved
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, webTasksTimeout)
+	tasks, err := sess.ListTasks(ctx)
+	cancel()
+	// Not deferred: after a panic below, listing stays set and no later read
+	// would start. The lock that stays held has the service restart (goOwned).
+	c.mu.Lock()
+	if c.closed {
 		c.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), webTasksTimeout)
-		tasks, err := sess.ListTasks(ctx)
-		cancel()
-		c.mu.Lock()
-		switch {
-		case err != nil:
-			c.p.poke()
-			if !c.closed && c.backgroundTasks != nil {
-				snapshot := *c.backgroundTasks
-				snapshot.Known = false
-				c.backgroundTasks = &snapshot
-				c.emitLocked(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &snapshot})
-			}
-			// Unknown shells and unsettled follow-ups keep the Thread busy;
-			// no CLI event may come to read the list again.
-			if !c.closed && c.retryTasks == nil {
-				c.retryTasks = time.AfterFunc(webTasksRetry, func() {
-					c.mu.Lock()
-					defer c.mu.Unlock()
-					c.retryTasks = nil
-					c.checkTasksLocked()
-				})
-			}
-		case !c.closed:
-			c.applyShellTasksLocked(tasks)
-			c.applyTasksLocked(tasks)
-			if afterIdle && c.idleUnresolved && attachedShellRunning(tasks) {
-				c.finishTurnLocked(nil, time.Now())
-			}
+		return
+	}
+	if err != nil {
+		c.p.poke()
+		if c.backgroundTasks != nil {
+			snapshot := *c.backgroundTasks
+			snapshot.Known = false
+			c.backgroundTasks = &snapshot
+			c.emitLocked(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &snapshot})
 		}
-		again := c.relist && !c.closed
-		c.listing, c.relist = again, false
-		c.mu.Unlock()
-		c.taskRPC.Unlock()
-		if !again {
-			return
+		// Unknown shells and unsettled follow-ups keep the Thread busy;
+		// no CLI event may come to read the list again.
+		if c.retryTasks == nil {
+			c.retryTasks = time.AfterFunc(webTasksRetry, func() {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				c.retryTasks = nil
+				c.checkTasksLocked()
+			})
+		}
+	} else {
+		c.applyShellTasksLocked(tasks)
+		c.applyTasksLocked(tasks)
+		if afterIdle && c.idleUnresolved && attachedShellRunning(tasks) {
+			c.finishTurnLocked(nil, time.Now())
 		}
 	}
+	again := c.relist
+	c.listing, c.relist = false, false
+	if again {
+		c.checkTasksLocked()
+	}
+	c.mu.Unlock()
 }
 
 // restoreIdle reads the task list once for a reopened conversation's

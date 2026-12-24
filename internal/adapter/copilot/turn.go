@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"cmp"
+	"context"
 	"maps"
 	"slices"
 	"time"
@@ -164,7 +165,8 @@ func (c *conversation) assistantIdleLocked(d *rpc.AssistantIdleData, at time.Tim
 			// The continuation gave nothing: the next would too, up to
 			// the CLI's limit. Its aborted idle ends the run.
 			c.emptyStop = c.emptyContinuation
-			go c.abortEmptyContinuation(c.sess)
+			sess := c.sess
+			c.goOwned("copilot empty continuation abort", nil, func(ctx context.Context) { c.abortEmptyContinuation(ctx, sess) })
 		}
 		c.idleUnresolved = true
 		if c.execution != nil && c.execution.Mode == "" {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -35,7 +34,6 @@ type scheduleReads struct {
 	revision uint64
 	reading  bool
 	again    bool
-	cancel   context.CancelFunc
 }
 
 // A native event only invalidates/kicks: requesting on the callback goroutine
@@ -56,7 +54,7 @@ func (c *conversation) checkSchedulesLocked() {
 		return
 	}
 	c.schedules.reading, c.schedules.again = true, false
-	go c.readSchedules(runtime)
+	c.goOwned("copilot schedules read", nil, func(ctx context.Context) { c.readSchedules(ctx, runtime) })
 }
 
 // refreshActiveSchedulesLocked rereads a nonempty list, whose next runs
@@ -67,19 +65,12 @@ func (c *conversation) refreshActiveSchedulesLocked() {
 	}
 }
 
-func (c *conversation) readSchedules(runtime scheduleSession) {
-	defer log.Recover("copilot schedules read", &c.mu, &c.p.mu)
+func (c *conversation) readSchedules(owned context.Context, runtime scheduleSession) {
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			cancel()
-			return
-		}
 		revision := c.schedules.revision
-		c.schedules.cancel = cancel
 		c.mu.Unlock()
+		ctx, cancel := context.WithTimeout(owned, 15*time.Second)
 		entries, err := runtime.ListSchedules(ctx)
 		cancel()
 		snapshot := scheduleSnapshot(entries, err)
@@ -88,7 +79,7 @@ func (c *conversation) readSchedules(runtime scheduleSession) {
 			c.scheduleSnapshotLocked(snapshot)
 		}
 		again := !c.closed && c.schedules.again
-		c.schedules.reading, c.schedules.again, c.schedules.cancel = again, false, nil
+		c.schedules.reading, c.schedules.again = again, false
 		c.mu.Unlock()
 		if !again {
 			return
@@ -106,11 +97,7 @@ func (c *conversation) scheduleSnapshotLocked(snapshot agentapi.ScheduleSnapshot
 }
 
 func (c *conversation) stopSchedulesLocked() {
-	if c.schedules.cancel != nil {
-		c.schedules.cancel()
-	}
-	c.schedules.snapshot, c.schedules.cancel = nil, nil
-	c.schedules.again = false
+	c.schedules.snapshot, c.schedules.again = nil, false
 }
 
 func scheduleSnapshot(entries []rpc.ScheduleEntry, err error) agentapi.ScheduleSnapshot {

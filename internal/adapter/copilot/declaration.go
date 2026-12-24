@@ -377,11 +377,16 @@ func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ..
 // holds proof until the proof ends, so a message sent meanwhile waits for
 // it. After a failed proof the tools stay refused, and the next message
 // tries again, as after a change.
-func (d *toolGate) proveFirst(session sdkSession, originals []copilot.Tool) {
+func (c *conversation) proveFirst() {
+	d, session, originals := c.tools, c.sess, c.uamTools
 	d.proof.Lock()
 	go func() {
-		defer log.Recover("copilot tool catalog", &d.mu)
+		defer log.Recover("copilot tool catalog", &c.mu, &d.mu)
 		defer d.proof.Unlock()
+		if !c.begin() {
+			return
+		}
+		defer c.acting.Done()
 		err := d.catalog(d.stopCtx, session, originals...)
 		d.mu.Lock()
 		closed := d.closed

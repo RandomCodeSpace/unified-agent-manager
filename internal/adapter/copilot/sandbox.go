@@ -8,7 +8,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 type sandboxSession interface {
@@ -49,7 +48,6 @@ func (c *conversation) publishSandboxLocked(incarnation, revision int64, state a
 // readSandbox reads the state once after an open; changes arrive as
 // session.sandbox_state_changed.
 func (c *conversation) readSandbox(ctx context.Context, runtime sandboxSession) {
-	defer log.Recover("copilot sandbox read", &c.mu, &c.p.mu)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	res, err := runtime.SandboxState(ctx)

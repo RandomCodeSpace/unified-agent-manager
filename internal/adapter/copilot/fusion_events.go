@@ -14,7 +14,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // maxFusionNote caps a reviewer's feedback and defect on its phase.
@@ -142,9 +141,8 @@ func newFusion(ev copilot.SessionEvent, d *rpc.SessionFusionResolvedData) *agent
 // pick as live: a Fusion route or a model change.
 func (c *conversation) readStandardPickLocked() {
 	p, client, id := c.p, c.client, c.id
-	go func() {
-		defer log.Recover("copilot standard pick read", &c.mu, &c.p.mu)
-		ctx, cancel := context.WithTimeout(context.Background(), webStartTimeout)
+	c.goOwned("copilot standard pick read", nil, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, webStartTimeout)
 		defer cancel()
 		pick, err := p.readStandardPick(ctx, client, id)
 		if err != nil || pick == nil {
@@ -155,7 +153,7 @@ func (c *conversation) readStandardPickLocked() {
 		if !c.closed && !c.standardPickLive {
 			c.standardPick = pick
 		}
-	}()
+	})
 }
 
 // readStandardPick is the model Standard last picked in conv's journal, nil
