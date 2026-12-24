@@ -551,8 +551,10 @@ func (m *Manager) sweepMinute() {
 }
 
 // checkUploadsLocked resolves a prompt's upload IDs for the Task: at most
-// maxAttachments, each stored for this Task, within the model's gate and
-// image count.
+// maxAttachments, each stored for this Task, of a type the model takes. The
+// catalog also has a number of images for a prompt (max_prompt_images), often 1.
+// It is no limit: models take more, and the runtime leaves images out and says
+// so when a provider refuses them.
 func (m *Manager) checkUploadsLocked(s *webSession, ids []string) ([]*upload, error) {
 	return m.checkUploadsForModelLocked(s, ids, s.model)
 }
@@ -576,21 +578,10 @@ func (m *Manager) checkUploadsForModelLocked(s *webSession, ids []string, model 
 		return nil, newError(http.StatusBadRequest, "a prompt can carry at most %d attachments", maxAttachments)
 	}
 	media := m.modelLocked(s.provider, model).Media
-	images := 0
 	for _, u := range out {
 		if err := mediaAllowed(model, media, u.MIME); err != nil {
 			return nil, err
 		}
-		if isImage(u.MIME) {
-			images++
-		}
-	}
-	if media != nil && media.MaxImages > 0 && images > media.MaxImages {
-		noun := "images"
-		if media.MaxImages == 1 {
-			noun = "image"
-		}
-		return nil, newError(http.StatusBadRequest, "%s accepts at most %d %s per prompt", cmpName(model), media.MaxImages, noun)
 	}
 	return out, nil
 }

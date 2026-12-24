@@ -330,7 +330,7 @@ func (m *Manager) seesImagesLocked(provider, model string, uploads []*upload) bo
 }
 
 // titleImages returns the blobs a title request to model carries: the
-// images it accepts, at most maxTitleImages or its own limit.
+// images it accepts, at most maxTitleImages.
 func (m *Manager) titleImages(provider, model string, blobs []agentapi.Blob) []agentapi.Blob {
 	m.mu.Lock()
 	media := m.modelLocked(provider, model).Media
@@ -338,13 +338,9 @@ func (m *Manager) titleImages(provider, model string, blobs []agentapi.Blob) []a
 	if media == nil || !media.Images {
 		return nil
 	}
-	limit := maxTitleImages
-	if media.MaxImages > 0 {
-		limit = min(limit, media.MaxImages)
-	}
 	var out []agentapi.Blob
 	for _, b := range blobs {
-		if len(out) < limit && isImage(b.MIME) && len(b.Data) > 0 && mediaAllowed(model, media, b.MIME) == nil {
+		if len(out) < maxTitleImages && isImage(b.MIME) && len(b.Data) > 0 && mediaAllowed(model, media, b.MIME) == nil {
 			out = append(out, agentapi.Blob{Name: b.Name, MIME: b.MIME, Data: b.Data})
 		}
 	}

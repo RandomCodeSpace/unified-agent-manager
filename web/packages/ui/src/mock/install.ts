@@ -641,10 +641,6 @@ export function install(): {
       if (!u || u.task !== t.id) return fail(400, `attachment ${JSON.stringify(id)} is not an upload of this thread`);
       attachments.push({ id: u.id, name: u.name, mime: u.mime, size: u.size });
     }
-    const media = modelMedia(t);
-    const images = attachments.filter((a) => a.mime.startsWith('image/')).length;
-    if (media?.max_images && images > media.max_images)
-      return fail(400, `${modelLabel(t)} accepts at most ${media.max_images} images per prompt`);
     return { files, attachments };
   };
   /** The service's selection checks, for the Task defaults setting and a new Task alike: a string is the 400 message. */

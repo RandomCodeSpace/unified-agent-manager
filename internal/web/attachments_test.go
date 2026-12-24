@@ -52,8 +52,8 @@ func sha(data []byte) string {
 
 var mediaModels = []agentapi.Model{
 	{ID: "auto", Name: "Auto"},
-	{ID: "vision", Name: "Vision", Media: &agentapi.Media{Images: true, MaxImages: 1, Types: []string{"image/png", "image/jpeg"}}},
-	{ID: "docs", Name: "Docs", Media: &agentapi.Media{Images: true, PDF: true, MaxImages: 5}},
+	{ID: "vision", Name: "Vision", Media: &agentapi.Media{Images: true, Types: []string{"image/png", "image/jpeg"}}},
+	{ID: "docs", Name: "Docs", Media: &agentapi.Media{Images: true, PDF: true}},
 	{ID: "blind", Name: "Blind", Media: &agentapi.Media{}},
 }
 
@@ -159,7 +159,7 @@ func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
 
 func TestUploadsFollowTheModelGate(t *testing.T) {
 	t.Parallel()
-	m, _, sum, _, _ := uploadTask(t, "blind")
+	m, _, sum, conv, _ := uploadTask(t, "blind")
 	png1 := pngBytes(t)
 	if _, err := m.Upload(sum.ID, "a.png", png1); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "model blind does not accept images") {
 		t.Fatalf("image on a blind model = %v", err)
@@ -186,9 +186,10 @@ func TestUploadsFollowTheModelGate(t *testing.T) {
 		_, err := m.Submit(sum.ID, PromptRequest{Text: "look", RequestID: mustUUID(t), Attachments: ids})
 		return err
 	}
-	if err := send(a.ID, b.ID); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "accepts at most 1 image per prompt") {
-		t.Fatalf("two images on a one-image model = %v", err)
+	if err := send(a.ID, b.ID); err != nil {
+		t.Fatalf("two images on a model that takes images = %v", err)
 	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
 
 	// The gate applies when the prompt is sent, not only at upload.
 	blind := "blind"
@@ -209,7 +210,7 @@ func TestUploadsFollowTheModelGate(t *testing.T) {
 
 	// The browser gets the gate with the model list.
 	raw, _ := json.Marshal(m.Providers()[0].Models)
-	if !strings.Contains(string(raw), `"media":{"images":true,"pdf":false,"max_images":1,"types":["image/png","image/jpeg"]}`) ||
+	if !strings.Contains(string(raw), `"media":{"images":true,"pdf":false,"types":["image/png","image/jpeg"]}`) ||
 		!strings.Contains(string(raw), `"media":{"images":false,"pdf":false}`) || strings.Count(string(raw), `"media"`) != 3 {
 		t.Fatalf("model list = %s", raw)
 	}

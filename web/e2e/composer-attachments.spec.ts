@@ -127,6 +127,30 @@ test('the service types an upload by its bytes; SVG and archives go as files for
   }
 });
 
+test('one message takes several images, and the model gets them all', async ({ page, uam, project, model }) => {
+  const restore = await useVisionMock(uam);
+  try {
+    model.reply('several images', 'Ready.');
+    model.reply('compare these', 'All three are the same.');
+    await startThread(page, project, 'several images');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await attach(
+      page,
+      ['one.png', 'two.png', 'three.png'].map((name) => ({ name, mimeType: 'image/png', buffer: PNG })),
+    );
+    await uploadsDone(page);
+    for (const name of ['one.png', 'two.png', 'three.png']) await expect(chip(page, name)).toBeVisible();
+    await expect(form(page).getByRole('alert')).toHaveCount(0);
+    await page.getByRole('textbox', { name: 'Message' }).fill('compare these');
+    await page.keyboard.press('Enter');
+    await expect(conversation(page).getByText('All three are the same.')).toBeVisible();
+    const sent = [...model.served().at(-1)!.request.messages].reverse().find((m) => m.role === 'user')!.content;
+    expect((sent as { type: string }[]).filter((part) => part.type === 'image_url')).toHaveLength(3);
+  } finally {
+    await restore();
+  }
+});
+
 test('pasting an image uploads it; a paste over 8 KiB becomes pasted-text.txt, and Keep as text puts it in the message', async ({
   page,
   uam,

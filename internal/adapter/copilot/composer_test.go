@@ -302,7 +302,7 @@ func TestWebModelsReportTheMediaGate(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	models, err := p.Models(context.Background())
 	mustOK(t, err)
-	want := []*agentapi.Media{nil, {Images: true, PDF: true, MaxImages: 3, Types: []string{"image/png", "application/pdf"}}, {}}
+	want := []*agentapi.Media{nil, {Images: true, PDF: true, Types: []string{"image/png", "application/pdf"}}, {}}
 	for i, m := range models {
 		if !reflect.DeepEqual(m.Media, want[i]) {
 			t.Fatalf("%s media = %+v, want %+v", m.ID, m.Media, want[i])

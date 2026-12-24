@@ -164,8 +164,7 @@ export function useComposerAttachments({
       let work = imageWork(file);
       // A model without images reads a HEIC photo no better as a JPEG: it goes as a file.
       if (work === 'convert') {
-        const images = kinds.filter((k) => k === 'image').length;
-        if (mediaRefusal('image', media, images, modelLabel)) work = null;
+        if (mediaRefusal('image', media, modelLabel)) work = null;
         else kind = 'image';
       }
       const size = work ? 1 : file.size;
@@ -257,12 +256,7 @@ export function useComposerAttachments({
   const refused = uploads.some((u) => u.status === 'error');
   // A model chosen after the chips finished may refuse them: Send says why, and the chips stay.
   let modelRefusal = '';
-  let images = 0;
-  for (const u of uploads) {
-    if (u.status !== 'done') continue;
-    modelRefusal ||= mediaRefusal(u.kind, media, images, modelLabel) ?? '';
-    if (u.kind === 'image') images++;
-  }
+  for (const u of uploads) if (u.status === 'done') modelRefusal ||= mediaRefusal(u.kind, media, modelLabel) ?? '';
   const attachmentIds = uploads.flatMap((u) => (u.status === 'done' && u.id ? [u.id] : []));
   const extras = {
     ...(files.length ? { files } : {}),
