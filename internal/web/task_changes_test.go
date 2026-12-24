@@ -252,7 +252,7 @@ func TestMarkWhitespaceNeedsAllOfGitsOutput(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	git := filepath.Join(dir, "git")
-	noErr(t, os.WriteFile(git, fmt.Appendf(nil, "#!/bin/sh\nhead -c %d /dev/zero | tr '\\0' x\nprintf '\\0001\\t1\\treal.txt\\0'\n", maxStatusBytes), 0o700))
+	writeProgram(t, git, fmt.Sprintf("#!/bin/sh\nhead -c %d /dev/zero | tr '\\0' x\nprintf '\\0001\\t1\\treal.txt\\0'\n", maxStatusBytes))
 	files := []ChangedFile{{Path: "real.txt", Additions: 1, Deletions: 1}}
 	(&gitRepo{git: git, top: dir}).markWhitespace(t.Context(), "base", files)
 	if files[0].OnlyWhitespace {

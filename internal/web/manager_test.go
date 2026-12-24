@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +29,18 @@ func noErr(tb testing.TB, err error) {
 	if err != nil {
 		tb.Fatal(err)
 	}
+}
+
+// writeProgram writes an executable file that the test can run at once. A process
+// that another test starts gets each open file and holds it until its own exec, and
+// Linux does not run a file that is open for writing ("text file busy"). Go holds
+// ForkLock while it starts a process, so none starts during this write.
+func writeProgram(tb testing.TB, path, text string) {
+	tb.Helper()
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(path, []byte(text), 0o700) // #nosec G306 -- the test runs it.
+	syscall.ForkLock.RUnlock()
+	noErr(tb, err)
 }
 
 func openTestStore(t *testing.T) *store.Store {

@@ -44,7 +44,7 @@ func TestMergedBranchGoesOnOriginToo(t *testing.T) {
 		hook := filepath.Join(h.repo, ".git", "hooks", "pre-push")
 		mergedOnHost(t, h)
 		noErr(t, os.MkdirAll(filepath.Dir(hook), 0o700))
-		noErr(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700))
+		writeProgram(t, hook, "#!/bin/sh\nexit 1\n")
 		if _, err := h.m.Settle(h.id); err != nil {
 			t.Fatal(err)
 		}

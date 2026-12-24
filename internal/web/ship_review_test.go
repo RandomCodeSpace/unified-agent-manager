@@ -125,7 +125,7 @@ func TestShipDiff(t *testing.T) {
 	key := "-----BEGIN PRIVATE KEY-----"
 	repo := reviewRepo(t, func(repo string) {
 		script := filepath.Join(t.TempDir(), "diff.sh")
-		noErr(t, os.WriteFile(script, []byte("#!/bin/sh\necho ran > '"+ran+"'\n"), 0o755))
+		writeProgram(t, script, "#!/bin/sh\necho ran > '"+ran+"'\n")
 		gitIn(t, repo, "config", "diff.external", script)
 		gitIn(t, repo, "config", "diff.mine.textconv", script)
 		gitIn(t, repo, "config", "diff.mine.command", script)
@@ -1204,7 +1204,7 @@ func TestShipReviewFetchesTheBaseAgain(t *testing.T) {
 	noErr(t, os.WriteFile(down, nil, 0o644))
 	ssh := gitOutput(t, h.repo, "config", "core.sshCommand")
 	once := filepath.Join(t.TempDir(), "ssh")
-	noErr(t, os.WriteFile(once, []byte("#!/bin/sh\n[ -e '"+down+"' ] && rm '"+down+"' && exit 255\nexec '"+ssh+"' \"$@\"\n"), 0o755))
+	writeProgram(t, once, "#!/bin/sh\n[ -e '"+down+"' ] && rm '"+down+"' && exit 255\nexec '"+ssh+"' \"$@\"\n")
 	gitIn(t, h.repo, "config", "core.sshCommand", once)
 	h.m.mu.Lock()
 	s := h.m.sessions[h.id]

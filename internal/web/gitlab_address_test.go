@@ -345,7 +345,7 @@ func TestRefusedDeletionIsNotRepeated(t *testing.T) {
 		"protected": {
 			refuse: func(g *ownGitLab) {
 				noErr(g.h.t, os.MkdirAll(filepath.Dir(hook(g)), 0o700))
-				noErr(g.h.t, os.WriteFile(hook(g), []byte("#!/bin/sh\necho 'GitLab: "+protected+"' >&2\nexit 1\n"), 0o700))
+				writeProgram(g.h.t, hook(g), "#!/bin/sh\necho 'GitLab: "+protected+"' >&2\nexit 1\n")
 			},
 			allow: func(g *ownGitLab) { noErr(g.h.t, os.Remove(hook(g))) },
 			why:   protected,

@@ -26,7 +26,7 @@ import (
 func installBinary(t *testing.T, path, script string) {
 	t.Helper()
 	tmp := path + ".new"
-	noErr(t, os.WriteFile(tmp, []byte("#!/bin/sh\n"+script+"\n"), 0o700))
+	writeProgram(t, tmp, "#!/bin/sh\n"+script+"\n")
 	noErr(t, os.Rename(tmp, path))
 }
 
@@ -418,10 +418,6 @@ func TestRestartNowWaitsForACLIUpdate(t *testing.T) {
 // is pending.
 func TestCancelRestartClearsPending(t *testing.T) {
 	path, w, _ := fakeBinary(t, "v1.0.0")
-	// Stage the replacement before the manager starts child processes. A fork
-	// during the write can hold the script open and cause ETXTBSY on exec.
-	next := path + ".next"
-	installBinary(t, next, "echo v1.1.0")
 	m, prov, ts, auth := restartManager(t, w)
 	_, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -449,7 +445,7 @@ func TestCancelRestartClearsPending(t *testing.T) {
 
 	// Newer-version pending restart cancelled back to available.
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	noErr(t, os.Rename(next, path))
+	installBinary(t, path, "echo v1.1.0")
 	code, st, body = serviceCall(t, ts, auth, http.MethodPost, "/api/service/restart")
 	if code != http.StatusOK || st.Restart != restartPending {
 		t.Fatalf("POST newer while working = %d %s", code, body)
@@ -655,7 +651,7 @@ func TestServiceKeepsModelKeysFromRepositoryHooks(t *testing.T) {
 	t.Setenv(key, "hook-key")
 	repo, path := gitRepoFixture(t), filepath.Join(t.TempDir(), "uam")
 	names := filepath.Join(t.TempDir(), "names")
-	noErr(t, os.WriteFile(filepath.Join(repo, ".git", "hooks", "post-checkout"), []byte("#!/bin/sh\nenv | sed 's/=.*//' > '"+names+"'\n"), 0o700))
+	writeProgram(t, filepath.Join(repo, ".git", "hooks", "post-checkout"), "#!/bin/sh\nenv | sed 's/=.*//' > '"+names+"'\n")
 	installBinary(t, path, "echo v1.0.0")
 	restarted := make(chan []string, 1)
 	execve = func(_ string, _, env []string) error { restarted <- env; return syscall.ENOEXEC }
