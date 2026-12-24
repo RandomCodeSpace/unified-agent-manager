@@ -1071,6 +1071,142 @@ func TestStopShipStopsTheMessage(t *testing.T) {
 	}
 }
 
+// A message of a Ship that the owner stops while it is on its way is gone,
+// whatever sent it: nothing of it is recorded, the log has one line that says
+// so, and the owner's next message goes.
+func TestAStoppedShipKeepsTheQueueGoing(t *testing.T) {
+	logs := catchLog(t)
+	// stop stops the Ship once its message is saved, right before the agent gets
+	// it. The caller holds persistMu, which keeps the message there.
+	stop := func(t *testing.T, h *shipHost) {
+		t.Helper()
+		waitUntil(t, "the message of the Ship on its way", func() bool {
+			h.m.mu.Lock()
+			defer h.m.mu.Unlock()
+			return h.m.sessions[h.id].base == StateWorking
+		})
+		stopped := make(chan error, 1)
+		go func() {
+			_, err := h.m.StopShip(h.id)
+			stopped <- err
+		}()
+		waitUntil(t, "the stop", func() bool { return h.view() == (ShipView{}) })
+		h.m.persistMu.Unlock()
+		noErr(t, <-stopped)
+	}
+	// queued has the message of a Ship and the owner's next wait for a turn.
+	queued := func(t *testing.T, h *shipHost) (reqID string) {
+		t.Helper()
+		mustSubmit(t, h.m, h.id, "hello", mustUUID(t), ModeSend, SubmissionAccepted)
+		h.conv.EmitTurn(agentapi.TurnWorking, "")
+		h.ship(true)
+		mustSubmit(t, h.m, h.id, "next", mustUUID(t), ModeQueue, SubmissionQueued)
+		setSession(h.m, h.id, func(s *webSession) { reqID = s.ship.current.Prompt })
+		return reqID
+	}
+	for name, tc := range map[string]struct {
+		send func(t *testing.T, h *shipHost) (reqID string)
+		line string
+		sent []string
+	}{
+		"from the queue": {func(t *testing.T, h *shipHost) string {
+			reqID := queued(t, h)
+			h.m.persistMu.Lock()
+			h.conv.EmitTurn(agentapi.TurnCompleted, "")
+			stop(t, h)
+			return reqID
+		}, "message dropped", []string{"hello", "next"}},
+		"a round of failed checks": {func(t *testing.T, h *shipHost) string {
+			reqID := ciRequestPrefix + mustUUID(t)
+			h.m.persistMu.Lock()
+			setSession(h.m, h.id, func(s *webSession) {
+				settings := s.promptSettings()
+				s.startShipLocked(&store.WebShip{State: shipFixing})
+				s.queue.prompts = []QueuedPrompt{
+					{RequestID: reqID, Text: "[uam] solve it", QueuedAt: h.m.now(), Settings: settings, Waits: true, CI: &store.TurnCI{}},
+					{RequestID: mustUUID(t), Text: "next", QueuedAt: h.m.now(), Settings: settings},
+				}
+				h.m.kickDrainLocked(s)
+			})
+			stop(t, h)
+			return reqID
+		}, "message dropped", []string{"next"}},
+		"at the click": {func(t *testing.T, h *shipHost) (reqID string) {
+			h.m.persistMu.Lock()
+			answer := make(chan error, 1)
+			go func() {
+				_, err := h.m.Ship(context.Background(), h.id, true)
+				answer <- err
+			}()
+			waitUntil(t, "the Ship to start", func() bool { return h.view().State == shipOpening })
+			setSession(h.m, h.id, func(s *webSession) { reqID = s.ship.current.Prompt })
+			stop(t, h)
+			if err := <-answer; statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), errShipStopped.Error()) {
+				t.Errorf("Ship = %v", err)
+			}
+			mustSubmit(t, h.m, h.id, "next", mustUUID(t), ModeSend, SubmissionAccepted)
+			return reqID
+		}, "message refused", []string{"next"}},
+		"again after a restart": {func(t *testing.T, h *shipHost) string {
+			reqID := queued(t, h)
+			h.conv.SetSendHook(func(ctx context.Context, _ string) error {
+				<-ctx.Done()
+				return agentapi.ErrSubmissionUncertain
+			})
+			h.conv.EmitTurn(agentapi.TurnCompleted, "")
+			waitSends(t, h.conv, 2)
+			st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
+			noErr(t, h.m.Shutdown(context.Background()))
+			prov := agenttest.NewProvider("fake", allCaps)
+			prov.AddConversation(conversation, nil)
+			opening, open := make(chan struct{}, 8), make(chan struct{})
+			prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) error {
+				opening <- struct{}{}
+				<-open
+				return nil
+			})
+			h.start(st, prov)
+			<-opening
+			_, err := h.m.StopShip(h.id)
+			close(open)
+			noErr(t, err)
+			waitUntil(t, "the conversation", func() bool { return prov.Last() != nil })
+			h.conv = prov.Last()
+			return reqID
+		}, "message dropped", []string{"next"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newShipHost(t, true)
+			reqID := tc.send(t, h)
+			waitUntil(t, "the owner's next message", func() bool { return slices.Contains(sentTexts(h.conv), "next") })
+			drainNow(h.m, h.id)
+			if got := sentTexts(h.conv); !slices.Equal(got, tc.sent) {
+				t.Errorf("sent %q, want %q", got, tc.sent)
+			}
+			if texts, paused, quiet := queueState(h.m, h.id); texts != "" || paused || !quiet {
+				t.Errorf("queue = %q, paused %t, quiet %t", texts, paused, quiet)
+			}
+			if sub, known := findSubmission(h.m, h.id, reqID); known {
+				t.Errorf("the message has the outcome %+v", sub)
+			}
+			if got := summaryOf(t, h.m, h.id); got.Ship != (ShipView{}) || got.Sending {
+				t.Errorf("ship = %+v, a message on its way %t", got.Ship, got.Sending)
+			}
+			written(t, h.m)
+			var ends []string
+			for line := range strings.Lines(logs.String()) {
+				if strings.Contains(line, reqID) && !strings.Contains(line, `"message queued"`) && !strings.Contains(line, `"message held"`) {
+					ends = append(ends, line)
+				}
+			}
+			// A restart says too what the check of the record found.
+			if n := len(ends); n == 0 || !strings.Contains(ends[n-1], tc.line) || n > 1 && !strings.Contains(name, "restart") {
+				t.Errorf("the log says of the message: %q", ends)
+			}
+		})
+	}
+}
+
 // What changed while the host was read is looked at again: a Thread put away
 // or deleted meanwhile does not ship, and one folder ships one Thread.
 func TestShipChecksAgainAfterTheReads(t *testing.T) {

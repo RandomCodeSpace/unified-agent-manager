@@ -326,6 +326,10 @@ func (m *Manager) awaitFolderLocked(dir string) error {
 // change. The setup of a new worktree is started last. The caller holds mu.
 func (m *Manager) mayWorkLocked(t *turnSend) error {
 	s, in := t.s, t.in
+	if t.reqID == s.ship.dropped {
+		// First: nothing that holds another message keeps this one.
+		return errShipStopped
+	}
 	if s.conv != t.conv {
 		return t.refuse(newError(http.StatusConflict, msgConversationNotOpen))
 	}
@@ -633,7 +637,7 @@ func (m *Manager) notTaken(t *turnSend, err error, settled bool) (Submission, er
 	s, reqID := t.s, t.reqID
 	var blocked peerBlockedError
 	switch {
-	case errors.Is(err, errStoppedFirst), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errShipStopped), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case t.unsaved != nil:

@@ -164,7 +164,8 @@ func (p *sentPrompt) recordedIn(h agentapi.History) (found, known bool) {
 
 // resend sends the message r.sent, which leads s's paused queue because the
 // stop surely kept it from the agent, as the owner sent it. What cannot be
-// sent goes back there. The caller holds s.op.
+// sent goes back there, but the message of a Ship the owner stopped. The caller
+// holds s.op.
 func (m *Manager) resend(r interruptedTurn) {
 	s, p := r.s, r.sent
 	m.mu.Lock()
@@ -194,11 +195,18 @@ func (m *Manager) resend(r interruptedTurn) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before = m.summaryLocked(s)
 	s.queue.sending = nil
 	if err == nil && sub.Status != SubmissionRejected || s.sends.message != nil || s.removed {
 		return // s.sends.message: another stop cut it, and the next start decides
 	}
-	before = m.summaryLocked(s)
+	if errors.Is(err, errShipStopped) {
+		// It is gone with its Ship, and what waited behind it goes.
+		m.logDroppedLocked(s, p.RequestID, "the owner stopped its Ship")
+		m.changedLocked(s, before)
+		m.kickDrainLocked(s)
+		return
+	}
 	m.backInQueueLocked(s, p)
 	m.changedLocked(s, before)
 	log.Warn("could not send a message a stop kept from the agent", "thread", s.id, "request", p.RequestID, "status", sub.Status, "reason", feature.Reason(err), "error", err)
