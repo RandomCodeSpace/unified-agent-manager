@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -351,14 +352,8 @@ func (m *Manager) PreviewRewind(id, user string) (RewindPreview, error) {
 // Rewind executes a confirmed preview once. The receipt is saved before the
 // native request; a repeated request ID returns it without another request.
 func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
-	if !validRequestID(req.RequestID) {
-		return RewindReceipt{}, newError(http.StatusBadRequest, msgRequestIDNotUUID)
-	}
-	if !validRewindUser(req.UserItemID) {
-		return RewindReceipt{}, newError(http.StatusBadRequest, "choose an exact recorded owner message")
-	}
-	if req.Mode != agentapi.RewindConversation && req.Mode != agentapi.RewindConversationAndFiles {
-		return RewindReceipt{}, newError(http.StatusBadRequest, "mode must be conversation or conversation-and-files")
+	if err := checkRewindRequest(req); err != nil {
+		return RewindReceipt{}, err
 	}
 	done, err := m.beginChange()
 	if err != nil {
@@ -387,22 +382,13 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 	if err != nil {
 		return RewindReceipt{}, err
 	}
-	rewinder, preview, token := r.rewinder, r.preview, r.token
-	if req.Mode == agentapi.RewindConversationAndFiles && !preview.FilesAvailable {
-		return RewindReceipt{}, rewindFilesUnavailableError(preview.FilesReason, r.shared)
+	if req.Mode == agentapi.RewindConversationAndFiles && !r.preview.FilesAvailable {
+		return RewindReceipt{}, rewindFilesUnavailableError(r.preview.FilesReason, r.shared)
 	}
-	if token != req.Token {
+	if r.token != req.Token {
 		return RewindReceipt{}, errRewindStale
 	}
-	var releaseWrite func()
-	unlockWrite := func() {
-		if releaseWrite != nil {
-			fn := releaseWrite
-			releaseWrite = nil
-			fn()
-		}
-	}
-	defer unlockWrite()
+	releaseWrite := func() {}
 	if req.Mode == agentapi.RewindConversationAndFiles {
 		if r.top == "" {
 			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedCheckFailed, nil)
@@ -411,45 +397,80 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 		if err != nil {
 			return RewindReceipt{}, err
 		}
-		releaseWrite = unlock
-		checkCtx, cancelCheck := context.WithTimeout(m.ctx, controlTimeout)
-		shared, checkErr := m.sharedFolderThreads(checkCtx, r.top, r.isRepo, s)
-		cancelCheck()
-		if checkErr != nil {
-			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedCheckFailed, nil)
-		}
-		if len(shared) > 0 {
-			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedFolder, shared)
+		releaseWrite = sync.OnceFunc(unlock)
+		defer releaseWrite()
+		if err := m.refuseSharedRewind(s, r); err != nil {
+			return RewindReceipt{}, err
 		}
 	}
+	// The durable receipt precedes the native request.
+	previous, err := m.reserveRewind(s, req, r.preview)
+	if err != nil {
+		return RewindReceipt{}, err
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
+	defer cancel()
+	result, err := r.rewinder.Rewind(ctx, r.preview.UserEventID, req.Mode)
+	releaseWrite()
+	if err != nil && !errors.Is(err, agentapi.ErrRewindUncertain) {
+		m.dropRewind(s, previous, errors.Is(err, agentapi.ErrUnsupported))
+		return RewindReceipt{}, rewindReadError(err)
+	}
+	if err != nil {
+		log.Warn("native rewind result is unknown", "thread", id, "error", err)
+		return m.recordRewind(s, nil), nil
+	}
+	return m.recordRewind(s, &result), nil
+}
 
+func checkRewindRequest(req RewindRequest) error {
+	if !validRequestID(req.RequestID) {
+		return newError(http.StatusBadRequest, msgRequestIDNotUUID)
+	}
+	if !validRewindUser(req.UserItemID) {
+		return newError(http.StatusBadRequest, "choose an exact recorded owner message")
+	}
+	if req.Mode != agentapi.RewindConversation && req.Mode != agentapi.RewindConversationAndFiles {
+		return newError(http.StatusBadRequest, "mode must be conversation or conversation-and-files")
+	}
+	return nil
+}
+
+// refuseSharedRewind refuses to restore files in a folder that another Thread
+// works in. The caller holds the folder's write gate, so none starts there now.
+func (m *Manager) refuseSharedRewind(s *webSession, r rewindRead) error {
+	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
+	shared, err := m.sharedFolderThreads(ctx, r.top, r.isRepo, s)
+	cancel()
+	if err != nil {
+		return rewindFilesUnavailableError(rewindReasonSharedCheckFailed, nil)
+	}
+	if len(shared) > 0 {
+		return rewindFilesUnavailableError(rewindReasonSharedFolder, shared)
+	}
+	return nil
+}
+
+// reserveRewind saves the pending receipt of a rewind that p previewed, and
+// returns the receipt it replaces, for dropRewind. When it fails, that one is
+// back. The caller holds s.op.
+func (m *Manager) reserveRewind(s *webSession, req RewindRequest, p agentapi.RewindPreview) (previous *store.WebRewind, err error) {
 	m.mu.Lock()
 	_, gen, err := m.rewindTargetLocked(s)
 	if err != nil {
 		m.mu.Unlock()
-		return RewindReceipt{}, err
+		return nil, err
 	}
 	conv, previous := s.conv, s.rewind
-	gone := make(map[string]bool, len(preview.Discarded))
-	for _, user := range preview.Discarded {
-		gone[user] = true
-	}
-	var discarded []string
-	for _, t := range s.turn.timings {
-		if t.UserItemID != "" && gone[t.UserItemID] && !slices.Contains(discarded, t.UserItemID) {
-			discarded = append(discarded, t.UserItemID)
-		}
-	}
-	s.rewind = &store.WebRewind{RequestID: req.RequestID, UserItemID: req.UserItemID, UserEventID: preview.UserEventID, Mode: req.Mode, State: rewindPending, Discarded: discarded, CreatedAt: m.now()}
+	s.rewind = &store.WebRewind{RequestID: req.RequestID, UserItemID: req.UserItemID, UserEventID: p.UserEventID, Mode: req.Mode, State: rewindPending, Discarded: s.turn.usersAmong(p.Discarded), CreatedAt: m.now()}
 	m.dirty[s.id] = struct{}{}
 	m.mu.Unlock()
-	// The durable receipt precedes the native request.
 	if err := m.flush(); err != nil {
 		m.mu.Lock()
 		s.rewind = previous
 		m.dirty[s.id] = struct{}{}
 		m.mu.Unlock()
-		return RewindReceipt{}, newError(http.StatusServiceUnavailable, "could not save the rewind request; nothing was changed: %s", shortError(err))
+		return nil, newError(http.StatusServiceUnavailable, "could not save the rewind request; nothing was changed: %s", shortError(err))
 	}
 	m.mu.Lock()
 	if s.removed || s.conv != conv || s.gen != gen {
@@ -457,51 +478,75 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 		m.dirty[s.id] = struct{}{}
 		m.mu.Unlock()
 		_ = m.flush()
-		return RewindReceipt{}, errRewindStale
+		return nil, errRewindStale
 	}
 	m.mu.Unlock()
+	return previous, nil
+}
 
-	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
-	defer cancel()
-	result, err := rewinder.Rewind(ctx, preview.UserEventID, req.Mode)
-	unlockWrite()
-	state := rewindUncertain
-	switch {
-	case err == nil:
-		switch result.Outcome {
-		case "success", "checkpoint-cleanup-failed", "snapshot-prune-failed", "truncation-failed", "rollback-incomplete":
-			state = rewindApplied
-		default:
-			state = rewindDone
-		}
-	case !errors.Is(err, agentapi.ErrRewindUncertain):
-		// Refused before the native request was sent: nothing changed.
-		m.mu.Lock()
-		s.rewind = previous
-		m.dirty[s.id] = struct{}{}
-		if errors.Is(err, agentapi.ErrUnsupported) {
-			before := m.summaryLocked(s)
-			info := m.infos[s.provider]
-			info.Capabilities.Rewind = false
-			m.infos[s.provider] = info
-			m.changedLocked(s, before)
-		}
-		m.mu.Unlock()
-		if saveErr := m.flush(); saveErr != nil {
-			log.Warn("release refused rewind receipt failed", "thread", id, "error", saveErr)
-		}
-		return RewindReceipt{}, rewindReadError(err)
-	default:
-		log.Warn("native rewind result is unknown", "thread", id, "error", err)
+// usersAmong are the owner messages of discarded that began a turn uam knows,
+// in the order of the turns.
+func (turn *threadTurn) usersAmong(discarded []string) []string {
+	gone := make(map[string]bool, len(discarded))
+	for _, user := range discarded {
+		gone[user] = true
 	}
-	truncated := err == nil && (result.Outcome == "success" || result.Outcome == "checkpoint-cleanup-failed" || result.Outcome == "snapshot-prune-failed")
+	var out []string
+	for _, t := range turn.timings {
+		if t.UserItemID != "" && gone[t.UserItemID] && !slices.Contains(out, t.UserItemID) {
+			out = append(out, t.UserItemID)
+		}
+	}
+	return out
+}
+
+// dropRewind puts the previous receipt back: the provider refused the rewind
+// before the native request was sent, so nothing changed. One that has no
+// rewind is not offered it again.
+func (m *Manager) dropRewind(s *webSession, previous *store.WebRewind, unsupported bool) {
+	m.mu.Lock()
+	s.rewind = previous
+	m.dirty[s.id] = struct{}{}
+	if unsupported {
+		before := m.summaryLocked(s)
+		info := m.infos[s.provider]
+		info.Capabilities.Rewind = false
+		m.infos[s.provider] = info
+		m.changedLocked(s, before)
+	}
+	m.mu.Unlock()
+	if err := m.flush(); err != nil {
+		log.Warn("release refused rewind receipt failed", "thread", s.id, "error", err)
+	}
+}
+
+// rewindOutcome is the state of a receipt with this native result, nil for one
+// that is not known, and whether the record lost the turns.
+func rewindOutcome(result *agentapi.RewindResult) (state string, truncated bool) {
+	if result == nil {
+		return rewindUncertain, false
+	}
+	switch result.Outcome {
+	case "success", "checkpoint-cleanup-failed", "snapshot-prune-failed":
+		return rewindApplied, true
+	case "truncation-failed", "rollback-incomplete":
+		return rewindApplied, false
+	}
+	return rewindDone, false
+}
+
+// recordRewind keeps the native result of the pending rewind, nil when it is
+// not known. Unless the rewind changed nothing, it closes the conversation and
+// reads the record again.
+func (m *Manager) recordRewind(s *webSession, result *agentapi.RewindResult) RewindReceipt {
+	state, truncated := rewindOutcome(result)
 	// The prune must not run while a flush appends the records it removes.
 	m.persistMu.Lock()
 	m.mu.Lock()
 	before := m.summaryLocked(s)
 	rec := s.rewind.Clone()
 	rec.State = state
-	if err == nil {
+	if result != nil {
 		rec.Result, _ = json.Marshal(result)
 	}
 	if truncated {
@@ -524,9 +569,9 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 		m.rereadRewound(s, closeConv)
 	}
 	if err := m.flush(); err != nil {
-		log.Warn("persist rewind result failed", "thread", id, "error", err)
+		log.Warn("persist rewind result failed", "thread", s.id, "error", err)
 	}
-	return out, nil
+	return out
 }
 
 // recordedRewind returns the receipt of a request ID already used on s.

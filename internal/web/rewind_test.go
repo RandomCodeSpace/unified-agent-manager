@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -763,5 +764,26 @@ func TestRewindUnsupportedIsNoLongerOffered(t *testing.T) {
 	}
 	if _, err := m.PreviewRewind(sum.ID, "u-second"); statusOf(err) != http.StatusConflict {
 		t.Fatalf("preview = %v", err)
+	}
+}
+
+// The check under the write gate sees a Thread that came to the folder after
+// the preview, and restores no files under it.
+func TestRewindUnderTheGateRefusesAFolderThatIsNowShared(t *testing.T) {
+	t.Parallel()
+	m, _, _, sum, _ := rewindManager(t)
+	s := budgetSession(t, m, sum.ID)
+	r, err := m.readRewind(s, "u-second")
+	noErr(t, err)
+	noErr(t, m.refuseSharedRewind(s, r))
+	_, err = m.Create(CreateRequest{ProjectID: sum.ProjectID, Provider: "fake", Name: "Newcomer"})
+	noErr(t, err)
+	var refusal *Error
+	if err := m.refuseSharedRewind(s, r); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "Newcomer") {
+		t.Fatalf("shared folder = %v", err)
+	}
+	r.top = ""
+	if err := m.refuseSharedRewind(s, r); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "could not verify") {
+		t.Fatalf("folder that cannot be checked = %v", err)
 	}
 }
