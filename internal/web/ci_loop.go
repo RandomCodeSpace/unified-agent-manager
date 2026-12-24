@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // The failed-pipeline loop (Settings › ci_fix_loop, or a Thread's Ship,
@@ -250,7 +251,7 @@ func ciPrompt(f ciFailure) string {
 // ciTail is the end of a job log made safe to send: control characters and
 // credentials removed, at most ciLogTail bytes.
 func ciTail(text string) string {
-	return gitLabLogTail(redactTraceCredentials(displaytext.SanitizeText(text)), ciLogTail)
+	return gitLabLogTail(feature.RedactLog(displaytext.SanitizeText(text)), ciLogTail)
 }
 
 // ciPipelineKey is what a Thread remembers a sent pipeline by.

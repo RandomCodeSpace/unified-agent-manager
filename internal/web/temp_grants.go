@@ -19,17 +19,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
-	grantKeyRoute = "GET /api/sessions/{id}/file-grants/{grant_id}/{key}"
-	grantTTL      = 5 * time.Minute
-	maxGrantBody  = 8 << 10
-	maxTaskGrants = 8
-	maxGrants     = 32
-	maxGrantOps   = 16
-	// redactedValue replaces a credential in a logged value.
-	redactedValue          = "[redacted]"
+	grantKeyRoute          = "GET /api/sessions/{id}/file-grants/{grant_id}/{key}"
+	grantTTL               = 5 * time.Minute
+	maxGrantBody           = 8 << 10
+	maxTaskGrants          = 8
+	maxGrants              = 32
+	maxGrantOps            = 16
 	msgInvalidGrantRequest = "invalid temporary file request"
 )
 
@@ -445,28 +444,28 @@ func redactKeyURL(value string) string {
 		// A malformed header value must not bypass redaction merely because
 		// it is not parseable as a URL.
 		if decoded := decodeEscapes(value); strings.Contains(decoded, "file-grants") || strings.Contains(decoded, "files/key") || strings.Contains(decoded, "artifact-files") {
-			return redactedValue
+			return feature.Redacted
 		}
 		return value
 	}
 	parts := strings.Split(u.Path, "/")
 	for i := 0; i+4 < len(parts); i++ {
 		if parts[i] == "api" && parts[i+1] == "sessions" && parts[i+3] == "file-grants" && i+5 < len(parts) {
-			parts[i+5] = redactedValue
+			parts[i+5] = feature.Redacted
 			u.Path, u.RawPath = strings.Join(parts, "/"), ""
 			return u.String()
 		}
 		if parts[i] == "api" && parts[i+1] == "sessions" && parts[i+3] == "files" && parts[i+4] == "key" && i+5 < len(parts) {
-			parts[i+5] = redactedValue
+			parts[i+5] = feature.Redacted
 			u.Path, u.RawPath = strings.Join(parts, "/"), ""
 			return u.String()
 		}
 		// An artifact version's key follows its artifact and version (artifactKeyRoute).
 		if parts[i] == "api" && parts[i+1] == "sessions" && parts[i+3] == "artifact-files" {
 			if i+6 >= len(parts) {
-				return redactedValue
+				return feature.Redacted
 			}
-			parts[i+6] = redactedValue
+			parts[i+6] = feature.Redacted
 			u.Path, u.RawPath = strings.Join(parts, "/"), ""
 			return u.String()
 		}

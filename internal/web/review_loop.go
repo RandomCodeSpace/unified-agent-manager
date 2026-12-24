@@ -20,6 +20,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // The review loop follows the open pull request (gh) or merge request (the
@@ -751,7 +752,7 @@ func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ..
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := ended(cmd.Run()); err != nil {
-		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, clampText(redactTraceCredentials(glabWords(stderr.buf.String())), 300))
+		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, clampText(feature.RedactLog(glabWords(stderr.buf.String())), 300))
 	}
 	if out.exceeded {
 		return "", errGlabLong

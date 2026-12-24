@@ -236,34 +236,6 @@ func TestShipDiffAsksOnceForTheMergeBase(t *testing.T) {
 	}
 }
 
-func TestDiffCredentials(t *testing.T) {
-	t.Parallel()
-	const secret = "abcd1234efgh"
-	for in, want := range map[string]string{
-		"+api_key: " + secret:                        "+api_key: [redacted]",
-		"-  - api_key: " + secret + "  # the old":    "-  - api_key: [redacted]  # the old",
-		"+export PASSWORD=" + secret:                 "+export PASSWORD=[redacted]",
-		"+DB_PASSWORD=correct-horse":                 "+DB_PASSWORD=[redacted]",
-		"+ENV API_TOKEN=" + secret:                   "+ENV API_TOKEN=[redacted]",
-		"+const token = `" + secret + "`":            "+const token = `[redacted]`",
-		"+\"password\": \"" + secret + "\",":         "+\"password\": \"[redacted]\",",
-		"+curl -H 'Authorization: " + secret:         "+curl -H 'Authorization: [redacted]",
-		"+const h = \"Bearer " + secret + "\"":       "+const h = \"Bearer [redacted]\"",
-		"+token := read()":                           "+token := read()",
-		"+	token = newToken":                         "+	token = newToken",
-		"+authorization := r.Header.Get(\"X-Auth\")": "+authorization := r.Header.Get(\"X-Auth\")",
-		"+password=ask(question)":                    "+password=ask(question)",
-		"+export TOKEN=$OTHER_TOKEN":                 "+export TOKEN=$OTHER_TOKEN",
-		"+	Password: hunter.Password,":               "+	Password: hunter.Password,",
-		"+  token: string;":                          "+  token: string;",
-		"+max_tokens: 4096":                          "+max_tokens: 4096",
-	} {
-		if got := redactCredentials(" a\n"+in+"\n b\n", diffCredentials); got != " a\n"+want+"\n b\n" {
-			t.Errorf("%q = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestReviewShip(t *testing.T) {
 	t.Parallel()
 	prov := agenttest.NewProvider("fake", assistCaps)

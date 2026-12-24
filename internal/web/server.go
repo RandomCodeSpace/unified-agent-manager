@@ -326,7 +326,7 @@ func redactHeaderValue(name, value string) string {
 	lower := strings.ToLower(name)
 	for _, hint := range credentialHints {
 		if strings.Contains(lower, hint) {
-			return redactedValue
+			return feature.Redacted
 		}
 	}
 	return capLogValue(redactKeyURL(value))
