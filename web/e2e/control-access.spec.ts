@@ -6,6 +6,7 @@ import { axeFaults, forcedEdges, reactions } from './access-helpers';
 import { delegate, script, spawn, startLaunched, subagentAsked } from './activity-helpers';
 import { attach, sendBy, toolsButton, uploadsDone } from './composer-helpers';
 import {
+  MOCK_MODEL,
   askArgs,
   conversation,
   expect,
@@ -17,7 +18,7 @@ import {
   toPhone,
   type Model,
 } from './harness';
-import { autopilotOn, openSettings } from './settings-helpers';
+import { addMockModels, autopilotOn, keepSettings, openSettings } from './settings-helpers';
 import { startWorktreeThread } from './workspace-helpers';
 
 const PHONE = { width: 390, height: 844 };
@@ -185,6 +186,7 @@ test.describe('to a finger', () => {
     model,
   }) => {
     await uam.api('PATCH', '/api/settings', { terminal: true });
+    const restore = await keepSettings(uam, ['custom_models']);
     try {
       script(model, { userMessage: 'start a port helper' }, [
         spawn('call_port', project.id, 'find the port', 'Port helper'),
@@ -210,12 +212,29 @@ test.describe('to a finger', () => {
       const drawer = page.getByRole('dialog', { name: 'Threads' });
       await expect(drawer.getByRole('button', { name: 'Collapse child threads of Port coordinator' })).toBeVisible();
       await accessible(page, drawer);
+      // Two models with names of one length: their tips stand one above the other.
+      const pair = ['pair-a', 'pair-b'];
+      await addMockModels(
+        uam,
+        pair.map((id) => ({ model_id: id, display_name: id })),
+      );
+      model.reply('count another model', 'Counted.');
+      for (const id of pair)
+        await uam.api('POST', '/api/sessions', {
+          project_id: project.id,
+          provider: 'copilot',
+          model: `${MOCK_MODEL.name}/${id}`,
+          name: id,
+          prompt: 'count another model',
+        });
       // No price for the mock's model, so the foot offers Add prices beside Estimates.
       await drawer.getByRole('button', { name: /^Usage/ }).tap();
       const usage = page.getByRole('dialog', { name: 'Usage' });
       await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
+      for (const id of pair) await expect(usage.getByRole('button', { name: `About ${id} token split` })).toBeVisible();
       await accessible(page, usage);
     } finally {
+      await restore();
       await uam.api('PATCH', '/api/settings', { terminal: false });
     }
   });
