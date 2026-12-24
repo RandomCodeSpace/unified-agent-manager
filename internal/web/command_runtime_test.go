@@ -394,6 +394,26 @@ func TestCommandRefusedBeforeItRunsKeepsNoOutcome(t *testing.T) {
 				m.closed = true
 				m.mu.Unlock()
 			}},
+		"settled": {req: CommandRequest{Name: "autopilot"}, status: http.StatusConflict, want: "settled",
+			before: func(_ *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				m.mu.Lock()
+				m.sessions[id].stage = StageSettled
+				m.mu.Unlock()
+			}},
+		"worktree set up": {req: CommandRequest{Name: "review", Arguments: "it"}, status: http.StatusConflict, want: errTurnRunning.Message,
+			before: func(t *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				setUp := func(run *worktreeSetup) {
+					m.mu.Lock()
+					defer m.mu.Unlock()
+					m.sessions[id].folder.setup = run
+				}
+				setUp(&worktreeSetup{cancel: func() {}})
+				t.Cleanup(func() { setUp(nil) })
+			}},
+		"upload gone": {req: CommandRequest{Name: "autopilot"}, status: http.StatusConflict, want: "no longer stored",
+			before: func(t *testing.T, m *Manager, _ *agenttest.Provider, id string) {
+				noErr(t, os.RemoveAll(m.taskUploadDir(id)))
+			}},
 		"deleted": {req: CommandRequest{Name: "autopilot"}, status: http.StatusNotFound, want: msgSessionNotFound,
 			before: func(_ *testing.T, m *Manager, _ *agenttest.Provider, id string) {
 				m.mu.Lock()
@@ -411,6 +431,9 @@ func TestCommandRefusedBeforeItRunsKeepsNoOutcome(t *testing.T) {
 				return nil, nil
 			}
 			s := budgetSession(t, m, sum.ID)
+			if name == "upload gone" {
+				tc.req.Attachments = []string{mustUpload(t, m, sum.ID, "notes.txt", []byte("notes")).ID}
+			}
 			if tc.before != nil {
 				tc.before(t, m, prov, sum.ID)
 			}
