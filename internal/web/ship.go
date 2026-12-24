@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 // Ship (docs/guide/git-and-gitlab.md "Ship") takes one Thread's work to a
@@ -33,14 +34,15 @@ import (
 //
 // To follow a Ship, read:
 //   - ship_start.go: the click, and why one is refused
-//   - ship_step.go: what comes next, by the state of the request
+//   - ship/next.go: what comes next, by the state of the request
+//   - ship_step.go: how that is done
 //   - codehost/state.go: that state, as GitHub or GitLab has it
 //   - ship_git.go: the branch here goes to the request's
 //   - ship_rules.go: the permission requests that the click answers
 //   - ship_review.go: the review by a second model
 //
 // What needs no Thread is in the folder ship: the commands that the click allows,
-// how the branch stands to the request, the diff and the messages.
+// how the branch stands to the request, the next step, the diff and the messages.
 
 // The states of a Ship.
 const (
@@ -74,23 +76,6 @@ const (
 )
 
 const (
-	// shipGrace is how long a new head may have no checks, only the first ones
-	// on GitHub, or a rule that blocks it, before that counts; how long the host
-	// has to update a branch it was asked to; and how long until a refused merge
-	// is tried again.
-	shipGrace = 2 * time.Minute
-	// shipMergeTries bounds the merges of one head, and shipMergeWait is how
-	// long the host may take over one it accepted.
-	shipMergeTries = 2
-	shipMergeWait  = 30 * time.Minute
-	// maxShipUpdates bounds how often one click has the host bring the branch up
-	// to date with its base: each update runs every check again.
-	maxShipUpdates = 20
-	// shipOpenWait is how long after its turn the host may take to list the
-	// request the agent opened, and how long a busy GitLab may take to start a
-	// pipeline for a new head. To be told too early costs the owner more than
-	// the wait.
-	shipOpenWait = 3 * time.Minute
 	// shipReadTries is how many reads in a row may fail before the owner is
 	// told, and shipHoldMax the longest wait between them.
 	shipReadTries = 5
@@ -439,11 +424,11 @@ func (m *Manager) shipNeedsYou(id string, ship *store.WebShip, reason string) {
 
 // shipUnsureLocked tells the owner why the Ship of the idle s stands still:
 // nobody knows what was done in s last (blockedUnsure), and a merge could go
-// past it. It waits shipOpenWait first, as the conversation can still show the
+// past it. It waits ship.OpenWait first, as the conversation can still show the
 // message, and not at all for the check of a start, which ends by itself. The
 // caller holds mu.
 func (m *Manager) shipUnsureLocked(s *webSession) {
-	if !s.shipping() || s.ship.current.State == shipNeedsYou || s.sends.unconfirmed != nil || m.now().Sub(s.updatedAt) < shipOpenWait {
+	if !s.shipping() || s.ship.current.State == shipNeedsYou || s.sends.unconfirmed != nil || m.now().Sub(s.updatedAt) < ship.OpenWait {
 		return
 	}
 	why := m.uamSendGuardLocked(s)

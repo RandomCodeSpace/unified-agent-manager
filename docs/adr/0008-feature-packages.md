@@ -122,7 +122,7 @@ of `webSession` fields that it uses.
 | Routines | 1,478 | 32 | 15 | 21 | Leaves. The table said "stays" first. See "Routines" |
 | Spec steps and auto-run | 2,051 | 37 | 43 | 49 | Stays. It is part of the turn: 20 files call it |
 | Specs repo | 936 | 18 | 6 | 24 | Stays. It decides which folders a Thread can use |
-| Ship, what it knows without a Thread | 750 | 0 | 0 | 31 | Leaves as a library. See "Ship" |
+| Ship, what it knows without a Thread | 894 | 0 | 0 | 45 | Leaves as a library. See "Ship" |
 | CI and review loops | 1,084 | 20 | 14 | 6 | Stays. See below |
 | GitLab monitor | 1,211 | 21 | 9 | 33 | Stays until the loops are stable |
 | Published pages | 1,319 | 8 | 5 | 18 | Stays. It uses 7 private parts of `Server`: file keys, cookies, page policy |
@@ -243,6 +243,7 @@ released. "Lines" is code plus tests.
 | 16 | Merge and pull requests (done, see "Step 6") | `codehost/requests.go`, `reviews.go`, `state.go` | 925 + 708 | request, review and state tests of `codehost/`; the tests of the review loop, Ship and the count of requests | 15 |
 | 17 | Issues and events of a repository (done, see "Step 6") | `codehost/issues.go`, `codehost/events.go`, `open_issues.go` | 1,075 + 1,461 | list, link, message and event tests of `codehost/`, the issue routes and routine tests of the core | 14, 15 |
 | 18 | Pipelines, runs of GitHub Actions, the sign-in in Settings (done, see "Step 6") | `codehost/pipelines.go`, `failure.go`, `actions.go`, `status.go` | 233 + 269 | pipeline, run and status tests, the loop and the watch with the real core | 15 |
+| 19 | The next step of a Ship, from values (done, see "Ship") | `ship/next.go` | 137 + 185 | the table of the steps in `ship/`, all Ship tests of the core | 13, 16 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -441,18 +442,26 @@ stays too. The check of a Ship is in the library `ship/`.
 A plain move of the files of Ship gives a large face: the rest of the core used 71 of their names, and they used 275 names of
 the core (2,800 lines, measured on 2026-12-24). Most of these lines are about a Thread: the click, the saved record, the
 queue, the permission request, the merge. But a part of each file needs only values and git. That part is the library
-`ship/`. The core uses 31 names of it, methods included, and its tests need no Manager.
+`ship/`. The core uses 45 names of it, methods included, and its tests need no Manager.
 
 | Part | The core gives | The answer |
 |---|---|---|
 | Rules (`limits.go`) | `Limits`: the repository, the two branches, the two folders | `Allow`: may this command run without a question |
 | Branch (`git.go`, `branch.go`) | A `Git`, made from a function that reads and one that asks origin | `Follow`: the same commit, commits of others, not pushed, left out by the host, or behind |
+| Next step (`next.go`) | A `Look`: a copy of the saved record, the request and its state, the time, and if the second model still reads | `Next`: a `Step`, for example wait for the checks or merge. `MergeNow`: merge, wait or ask the owner |
 | Review (`review.go`) | Two commits | `Diff`, with the prompt for the model, and the faults in its reply |
 | Messages (`message.go`) | Names and texts | What the agent gets |
 
 The library brings commits from origin, but it moves no branch and no file. `shipMove` in the core does that, after
-`beginWrite`. It takes the function that runs git, and not `gitRepo`: 33 files of the core use that type. It does not know
-`store.WebShip` either. The states of a Ship and their reasons stay in the core, because the library does not use them.
+`beginWrite`. It takes the function that runs git, and not `gitRepo`: 33 files of the core use that type. The states of a Ship
+and their reasons stay in the core, because the library does not use them.
+
+Before, this document said that the library does not know `store.WebShip`. `Next` reads a copy of it now, because the next step needs
+8 of its fields. `Next` changes nothing: `shipStep` in the core does the step and saves the record. The first case that is true
+decides, and `TestNext` has a row for each case and for each pair of cases whose order matters. This adds 14 names to the face, of
+which 9 are the kinds of a step. For them, one function without a lock says why a Ship waits. What reads or asks something
+between two steps stays in the core: the branch, the rounds of comments and of the review come before `Next`, and the
+question about changed files comes after it, only when `Next` says `Merge`.
 
 What more than one package needs is in `feature/`: the removal of credentials, the names of files that hold them, the
 quoting of lines, the reading of a model's answer, `InDir`, and the mark on a commit.

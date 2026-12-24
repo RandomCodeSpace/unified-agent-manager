@@ -71,9 +71,9 @@ func RoundPrompt(request, branch string, round, of int, text, data string) strin
 	return prompt
 }
 
-// MergeBasePrompt is the text of a round for a branch that needs its base: why
+// mergeBasePrompt is the text of a round for a branch that needs its base: why
 // says so in a sentence.
-func MergeBasePrompt(base, why string) string {
+func mergeBasePrompt(base, why string) string {
 	return fmt.Sprintf("%s Fetch origin and merge origin/%s into this branch: a merge, not a rebase. Keep what both sides meant, run the checks it touches, then commit.", why, base)
 }
 

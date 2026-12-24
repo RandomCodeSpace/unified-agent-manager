@@ -37,9 +37,9 @@ var shipHolds = map[codehost.Hold]string{
 // shipStep takes the Ship of the idle Thread id one step on. req is its open
 // request with its reviews, nil when the branch has none. Each step is
 // remembered with the head it was taken for, so none is taken twice.
-func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, at shipPlace, req *codehost.Request) error {
+func (m *Manager) shipStep(ctx context.Context, id string, was *store.WebShip, at shipPlace, req *codehost.Request) error {
 	if req == nil {
-		return m.shipWithoutRequest(ctx, id, ship, at)
+		return m.shipWithoutRequest(ctx, id, was, at)
 	}
 	var v codehost.State
 	var err error
@@ -48,7 +48,7 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 	} else if v, err = at.repo.State(ctx, req.Number); err != nil {
 		return err
 	}
-	if !m.updateShip(id, ship, func(w *store.WebShip) {
+	if !m.updateShip(id, was, func(w *store.WebShip) {
 		w.Number, w.Ref, w.URL = req.Number, req.Ref, req.URL
 		if w.Head != v.Head {
 			w.Head, w.HeadAt, w.MergeTries = v.Head, m.now(), 0
@@ -57,67 +57,57 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 		return nil
 	}
 	if v.State != codehost.Open {
-		m.shipEnded(ctx, id, ship, at, v)
+		m.shipEnded(ctx, id, was, at, v)
 		return nil
 	}
-	if v.Base != ship.Base {
-		m.shipNeedsYou(id, ship, fmt.Sprintf("%s goes into %s, not into %s", ship.Ref, v.Base, ship.Base))
+	if v.Base != was.Base {
+		m.shipNeedsYou(id, was, fmt.Sprintf("%s goes into %s, not into %s", was.Ref, v.Base, was.Base))
 		return nil
 	}
 	if at.repo.GitHub() && v.Head != req.Head {
 		return nil // pushed to between the two reads
 	}
 	req.Head = v.Head // GitLab's list can name an older one for hours
-	stale, ok, err := m.shipFollow(ctx, id, ship, at)
+	stale, ok, err := m.shipFollow(ctx, id, was, at)
 	if err != nil || !ok {
 		return err
 	}
-	m.updateShip(id, ship, func(w *store.WebShip) { w.TheirHead, w.Theirs = "", 0 })
-	if m.queueReviewRound(id, ship.Branch, req) {
+	m.updateShip(id, was, func(w *store.WebShip) { w.TheirHead, w.Theirs = "", 0 })
+	if m.queueReviewRound(id, was.Branch, req) {
 		return nil
 	}
-	moving := v.Hold == codehost.HoldConflict || v.Hold == codehost.HoldBehind && ship.Merge || v.Checks == codehost.ChecksFailed
-	reviewing, held := m.shipReviewStep(id, ship, at, stale, moving)
+	moving := v.Hold == codehost.HoldConflict || v.Hold == codehost.HoldBehind && was.Merge || v.Checks == codehost.ChecksFailed
+	reviewing, held := m.shipReviewStep(id, was, at, stale, moving)
 	if held {
 		return nil
 	}
-	fresh := m.now().Sub(ship.HeadAt) < shipGrace
-	switch {
-	case v.Hold == codehost.HoldConflict:
-		m.shipRound(id, ship, shipRound{
-			key: "conflict:" + v.Head, state: shipConflict, why: "conflicts with " + ship.Base, stuck: "the conflict with " + ship.Base + " is still there",
-			text: "It conflicts with " + ship.Base + ".",
-		}.mergeBase(ship.Base, stale))
-	case v.Hold == codehost.HoldBehind && ship.Merge:
-		m.shipBringUpToDate(ctx, id, ship, at, req, stale)
-	case v.Late && m.now().Sub(ship.HeadAt) < shipOpenWait:
-		m.shipTo(id, ship, shipChecks, reviewing)
-	case v.Late:
-		m.shipNeedsYou(id, ship, "no pipeline ran for the newest commit")
-	case v.Checks == codehost.ChecksRunning || v.Hold == codehost.HoldChecking && v.Checks != codehost.ChecksFailed:
-		m.shipTo(id, ship, shipChecks, reviewing)
-	case v.Checks == codehost.ChecksFailed:
-		return m.shipFix(ctx, id, ship, at, v)
-	case fresh && (v.Hold == codehost.HoldPolicy || (v.Checks == "" || at.repo.GitHub()) && (v.Hold == "" || v.Hold == codehost.HoldBehind)):
-		m.shipTo(id, ship, shipChecks, reviewing)
-	case v.Hold != "" && v.Hold != codehost.HoldBehind:
-		m.shipTo(id, ship, shipWaiting, shipHolds[v.Hold])
-	case req.Unresolved > 0 || req.Changes:
-		m.shipTo(id, ship, shipWaiting, shipDiscussions)
-	case reviewing != "":
-		m.shipTo(id, ship, shipChecks, reviewing)
-	case !ship.Merge:
-		m.shipIsReady(id, ship)
-	default:
-		if ship.State != shipMerging {
-			if asked, err := m.shipAskFiles(ctx, id, ship, at, stale); asked || err != nil {
+	next := ship.Next(ship.Look{Now: m.now(), Ship: *was, Request: req, State: v, GitHub: at.repo.GitHub(), Reviewing: reviewing != ""})
+	switch next.Do {
+	case ship.Wait:
+	case ship.WaitChecks:
+		m.shipTo(id, was, shipChecks, reviewing)
+	case ship.WaitHold:
+		m.shipTo(id, was, shipWaiting, shipHolds[next.Hold])
+	case ship.NeedsYou:
+		m.shipNeedsYou(id, was, next.Why)
+	case ship.MergeBase:
+		m.shipRound(id, was, shipRound{key: next.Key, state: shipConflict, why: next.Why, stuck: next.Stuck, text: next.Text + stale})
+	case ship.Update:
+		m.shipBringUpToDate(ctx, id, was, req)
+	case ship.FixChecks:
+		return m.shipFix(ctx, id, was, at, v)
+	case ship.Ready:
+		m.shipIsReady(id, was)
+	case ship.Merge:
+		if was.State != shipMerging {
+			if asked, err := m.shipAskFiles(ctx, id, was, at, stale); asked || err != nil {
 				return err
 			}
 		}
-		if m.shipAsksUnreviewed(id, ship) {
+		if m.shipAsksUnreviewed(id, was) {
 			return nil
 		}
-		return m.shipMerge(ctx, id, ship, at, req)
+		return m.shipMerge(ctx, id, was, at, req)
 	}
 	return nil
 }
@@ -158,26 +148,12 @@ func (m *Manager) turnJustEnded(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	return s != nil && m.now().Sub(s.updatedAt) < shipOpenWait
+	return s != nil && m.now().Sub(s.updatedAt) < ship.OpenWait
 }
 
 // shipBringUpToDate has the host bring the request's branch up to date with
-// its base. A host that did not do it leaves it to the agent, and a base that
-// moves on again and again (maxShipUpdates) to the owner.
-func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.WebShip, at shipPlace, req *codehost.Request, stale string) {
-	if ship.UpdateOf == ship.Head {
-		if m.now().Sub(ship.UpdatedAt) >= shipGrace {
-			m.shipRound(id, ship, shipRound{
-				key: "behind:" + ship.Head, state: shipConflict, why: "is behind " + ship.Base, stuck: ship.Ref + " is still behind " + ship.Base,
-				text: "It is behind " + ship.Base + " and the host could not update it.",
-			}.mergeBase(ship.Base, stale))
-		}
-		return
-	}
-	if ship.Updates >= maxShipUpdates {
-		m.shipNeedsYou(id, ship, fmt.Sprintf("%s moved on %d times before %s could merge; ship again to go on", ship.Base, ship.Updates, ship.Ref))
-		return
-	}
+// its base.
+func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.WebShip, req *codehost.Request) {
 	if !m.updateShip(id, ship, func(w *store.WebShip) {
 		w.State, w.Reason, w.UpdateOf, w.UpdatedAt = shipChecks, "", w.Head, m.now()
 		w.Updates++
@@ -214,12 +190,6 @@ type shipRound struct {
 	text, data string
 	// sent, when set, notes that the round is on its way. mu is held.
 	sent func(*webSession)
-}
-
-// mergeBase is r with a text that asks for a merge of base: r's own says why.
-func (r shipRound) mergeBase(base, stale string) shipRound {
-	r.text = ship.MergeBasePrompt(base, r.text) + stale
-	return r
 }
 
 // shipRound sends the agent r, once for each key and within maxCIRounds. Past
@@ -346,27 +316,25 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 }
 
 // shipMerge squash-merges the request, pinned to the head read, at most
-// shipMergeTries times for one head.
-func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip, at shipPlace, req *codehost.Request) error {
-	since := m.now().Sub(ship.MergeAt)
-	switch {
-	case ship.State == shipMerging && ship.Reason == "" && since < shipMergeWait:
-		return nil // the host has it, in a merge train perhaps
-	case ship.MergeTries >= shipMergeTries:
-		if ship.State != shipNeedsYou {
-			m.shipNeedsYou(id, ship, "the host did not finish the merge")
+// ship.MergeTries times for one head.
+func (m *Manager) shipMerge(ctx context.Context, id string, was *store.WebShip, at shipPlace, req *codehost.Request) error {
+	accepted := was.State == shipMerging && was.Reason == ""
+	switch ship.MergeNow(was.MergeTries, m.now().Sub(was.MergeAt), accepted) {
+	case ship.Wait:
+		return nil
+	case ship.NeedsYou:
+		if was.State != shipNeedsYou {
+			m.shipNeedsYou(id, was, "the host did not finish the merge")
 		}
 		return nil
-	case (ship.State != shipMerging || ship.Reason != "") && ship.MergeTries > 0 && since < shipGrace:
-		return nil // refused, and tried again soon
 	}
 	if asks, err := at.repo.AsksChanges(ctx, req.Number); err != nil {
 		return err
 	} else if asks {
-		m.shipTo(id, ship, shipWaiting, shipDiscussions)
+		m.shipTo(id, was, shipWaiting, shipDiscussions)
 		return nil
 	}
-	if !m.updateShip(id, ship, func(w *store.WebShip) {
+	if !m.updateShip(id, was, func(w *store.WebShip) {
 		w.State, w.Reason = shipMerging, ""
 		w.MergeTries++
 		w.MergeAt = m.now()
@@ -378,12 +346,12 @@ func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip,
 	v, err := at.repo.State(ctx, req.Number)
 	switch {
 	case err == nil && v.State != codehost.Open:
-		m.shipEnded(ctx, id, ship, at, v)
+		m.shipEnded(ctx, id, was, at, v)
 		return nil
-	case mergeErr != nil && ship.MergeTries >= shipMergeTries:
-		m.shipNeedsYou(id, ship, "the merge was refused: "+shortError(mergeErr))
+	case mergeErr != nil && was.MergeTries >= ship.MergeTries:
+		m.shipNeedsYou(id, was, "the merge was refused: "+shortError(mergeErr))
 	case mergeErr != nil:
-		m.shipTo(id, ship, shipMerging, shipRefused)
+		m.shipTo(id, was, shipMerging, shipRefused)
 	}
 	return err
 }

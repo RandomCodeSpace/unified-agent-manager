@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 // The failed-pipeline loop (Settings › ci_fix_loop, or a Thread's Ship,
@@ -426,7 +427,7 @@ func (m *Manager) gitHubFailedRuns(ctx context.Context, id string, repo codehost
 		// GitHub can take a moment to list the runs of a new push. A commit
 		// without any after that has no Actions: ask again after the settle
 		// interval only.
-		m.ciMarkDone(done, m.ciWithoutRuns(done) >= shipGrace)
+		m.ciMarkDone(done, m.ciWithoutRuns(done) >= ship.Grace)
 		return false, nil
 	case runs.Going:
 		return false, errRunsGoing
