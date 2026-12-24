@@ -11,6 +11,69 @@ linters:
     - unused
     - errcheck
     - misspell
+    - funlen
+    - revive
+  settings:
+    # A person must be able to read a function on a few screens and to know a
+    # file. Comments do not count.
+    funlen:
+      lines: 120
+      statements: -1
+      ignore-comments: true
+    revive:
+      rules:
+        - name: file-length-limit
+          arguments:
+            - max: 800
+              skipComments: true
+              skipBlankLines: true
+  exclusions:
+    rules:
+      - { path: '(_test\.go$|internal/agentapi/agenttest/)', linters: [funlen, revive] }
+      # Longer than the limits when these came (2026-12-24). Split one, then
+      # remove its line. Add no line: split the new code.
+      - { path: 'internal/adapter/copilot/commands\.go$', linters: [funlen], text: "'ExecuteCommand'" }
+      - { path: 'internal/adapter/copilot/events\.go$', linters: [funlen], text: "'onEvent'" }
+      - { path: 'internal/adapter/copilot/open\.go$', linters: [funlen], text: "'Open'" }
+      - { path: 'internal/adapter/copilot/transcript\.go$', linters: [funlen], text: "'item'" }
+      - { path: 'internal/adapter/copilot/utility\.go$', linters: [funlen], text: "'RunUtility'" }
+      - { path: 'internal/repodocs/search\.go$', linters: [funlen], text: "'Query'" }
+      - { path: 'internal/repodocs/site\.go$', linters: [funlen], text: "'BuildSite'" }
+      - { path: 'internal/web/cards/cards\.go$', linters: [funlen], text: "'press'" }
+      - { path: 'internal/web/commands\.go$', linters: [funlen], text: "'executeCommandLocked'" }
+      - { path: 'internal/web/create\.go$', linters: [funlen], text: "'createChecked'" }
+      - { path: 'internal/web/create_task\.go$', linters: [funlen], text: "'startSpawn'" }
+      - { path: 'internal/web/daemon\.go$', linters: [funlen], text: "'runDaemon'" }
+      - { path: 'internal/web/detail_events\.go$', linters: [funlen], text: "'subscribeDetailWindow'" }
+      - { path: 'internal/web/fork\.go$', linters: [funlen], text: "'Fork'" }
+      - { path: 'internal/web/git_approval\.go$', linters: [funlen], text: "'previewGit'" }
+      - { path: 'internal/web/gitlab_monitor\.go$', linters: [funlen], text: "'createGitLabInvestigation'" }
+      - { path: 'internal/web/import\.go$', linters: [funlen], text: "'Import'" }
+      - { path: 'internal/web/manager\.go$', linters: [funlen], text: "'Start'" }
+      - { path: 'internal/web/open\.go$', linters: [funlen], text: "'openLocked'" }
+      - { path: 'internal/web/provider_events\.go$', linters: [funlen], text: "'handleEvent'" }
+      - { path: 'internal/web/queue\.go$', linters: [funlen], text: "'drain'" }
+      - { path: 'internal/web/rewind\.go$', linters: [funlen], text: "'Rewind'" }
+      - { path: 'internal/web/send\.go$', linters: [funlen], text: "'(send|submit)'" }
+      - { path: 'internal/web/server\.go$', linters: [funlen], text: "'routes'" }
+      - { path: 'internal/web/session_stats\.go$', linters: [funlen], text: "'(add|stats)'" }
+      - { path: 'internal/web/settings\.go$', linters: [funlen], text: "'UpdateSettings'" }
+      - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
+      - { path: 'internal/agentapi/agentapi\.go$', linters: [revive] }
+      - { path: 'internal/repodocs/site\.go$', linters: [revive] }
+      - { path: 'internal/store/store\.go$', linters: [revive] }
+      - { path: 'internal/web/backups\.go$', linters: [revive] }
+      - { path: 'internal/web/create_task\.go$', linters: [revive] }
+      - { path: 'internal/web/gitlab_monitor\.go$', linters: [revive] }
+      - { path: 'internal/web/items\.go$', linters: [revive] }
+      - { path: 'internal/web/queue\.go$', linters: [revive] }
+      - { path: 'internal/web/routines\.go$', linters: [revive] }
+      - { path: 'internal/web/server\.go$', linters: [revive] }
+      - { path: 'internal/web/session_stats\.go$', linters: [revive] }
+      - { path: 'internal/web/ship\.go$', linters: [revive] }
+      - { path: 'internal/web/turn_evidence\.go$', linters: [revive] }
+      - { path: 'internal/web/worktree_cleanup\.go$', linters: [revive] }
+      - { path: 'internal/web/worktrees\.go$', linters: [revive] }
 
 formatters:
   enable:
