@@ -9,11 +9,14 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
 // What the routines (the package routines) need of the service: the Threads of
 // their runs, and the checks of what a run starts with.
+
+const routineEventPoll = routines.EventPoll
 
 // kickRoutines makes the routines look at once at what is due and at what
 // ended. It only wakes their loop, so the caller can hold mu.
@@ -58,6 +61,29 @@ func (c core) AwaitChange() (done func(), err error) { return c.m.awaitChange() 
 
 // RoutineEventsOn is the setting for routines on an event.
 func (c core) RoutineEventsOn() bool { return c.m.Settings().RoutineEvents }
+
+// RepoEvents are the events of schedule s in the repository of dir, oldest
+// first.
+func (c core) RepoEvents(dir string, s store.RoutineSchedule) ([]routines.Event, error) {
+	ctx := codehost.ByItself(c.m.ctx)
+	query := codehost.EventQuery{Kind: codehost.PipelineFailed, Label: s.Label, Every: routineEventPoll}
+	switch s.Kind {
+	case store.ScheduleIssueLabel:
+		query.Kind = codehost.IssueLabeled
+	case store.ScheduleRequestOpened:
+		query.Kind = codehost.RequestOpened
+	}
+	read, err := c.m.host.Events(ctx, dir, query)
+	events := make([]routines.Event, 0, len(read))
+	for _, e := range read {
+		event := routines.Event{Key: e.Key, Event: store.RoutineEvent{Ref: e.Ref, Title: e.Title, URL: e.URL}}
+		if e.Allowed != nil {
+			event.Allowed = func() (bool, error) { return e.Allowed(ctx) }
+		}
+		events = append(events, event)
+	}
+	return events, err
+}
 
 // NewThreadModel is the model that a new Thread starts with.
 func (c core) NewThreadModel() (provider, model string) {

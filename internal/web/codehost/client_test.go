@@ -63,7 +63,7 @@ func TestARefusalCountsForAnHour(t *testing.T) {
 	asks := func() bool {
 		before := gitLabCalls(gate)
 		var refused *Error
-		if err := gate.Get(ByItself(t.Context()), gate.Endpoint(), new(any), Ask{Keep: time.Minute, Refused: true}); !errors.As(err, &refused) || refused.StatusCode != http.StatusNotFound {
+		if err := gate.Get(ByItself(t.Context()), gate.endpoint(), new(any), Ask{Keep: time.Minute, Refused: true}); !errors.As(err, &refused) || refused.StatusCode != http.StatusNotFound {
 			t.Fatalf("err = %v", err)
 		}
 		return gitLabCalls(gate) != before
@@ -117,7 +117,7 @@ func TestGetKeepsAsItIsAsked(t *testing.T) {
 			step.first()
 		}
 		var project struct{ ID int64 }
-		if err := gate.Get(t.Context(), gate.Endpoint(), &project, step.how); err != nil || project.ID != step.want {
+		if err := gate.Get(t.Context(), gate.endpoint(), &project, step.how); err != nil || project.ID != step.want {
 			t.Fatalf("%s: answer %d, %v, want %d", step.name, project.ID, err, step.want)
 		}
 	}
@@ -191,8 +191,8 @@ func TestTheZeroRepo(t *testing.T) {
 	ctx, at := t.Context(), newClock().Now()
 	_, find := none.Find(ctx)
 	_, signedIn := none.FindSignedIn(ctx)
-	_, cli := none.CLI(ctx, "version")
-	_, branch := none.DefaultBranch(ctx)
+	_, cli := none.cli(ctx, "version")
+	_, branch := none.defaultBranch(ctx)
 	_, moves := none.Moves(ctx, at)
 	_, runs := none.Runs(ctx, "main", codehosttest.SHA)
 	for name, err := range map[string]error{"Find": find, "FindSignedIn": signedIn, "CLI": cli, "DefaultBranch": branch, "Moves": moves, "Runs": runs, "Get": none.Get(ctx, "user", new(any), Ask{Rarely: true})} {

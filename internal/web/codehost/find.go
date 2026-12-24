@@ -188,7 +188,7 @@ func readProject(ctx context.Context, r Repo) (Repo, string, error) {
 			ID int64 `json:"id"`
 		} `json:"forked_from_project"`
 	}
-	if err := r.Get(ctx, r.Endpoint(), &project, Ask{Rarely: true}); err != nil {
+	if err := r.Get(ctx, r.endpoint(), &project, Ask{Rarely: true}); err != nil {
 		return Repo{}, "", err
 	}
 	var ssh string

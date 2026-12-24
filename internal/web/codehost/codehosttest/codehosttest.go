@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -173,6 +174,18 @@ func Jobs(branch string, start, count int) string {
 		})
 	}
 	return JSON(jobs)
+}
+
+// Issue is the issue iid of project, whose ID is id, with more in change. The account of
+// the ID 7 has it.
+func Issue(project string, id, iid int64, title string, change map[string]any) string {
+	row := map[string]any{
+		"iid": iid, "project_id": id, "title": title, "state": "opened", "labels": []string{"story", "sprint 52"},
+		"updated_at": "2026-12-20T10:00:00.000Z", "description": "The words of " + title,
+		"references": map[string]any{"full": project + "#" + strconv.FormatInt(iid, 10)}, "assignees": []any{map[string]any{"id": 7}},
+	}
+	maps.Copy(row, change)
+	return JSON(row)
 }
 
 // Clock is a clock that only the test moves.

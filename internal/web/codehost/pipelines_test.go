@@ -267,10 +267,10 @@ func TestGitLabClientSaysWhatAnswered(t *testing.T) {
 		answer http.HandlerFunc
 		want   string
 	}{
-		"a sign-in page": {html(http.StatusOK), ErrPage.Error()},
+		"a sign-in page": {html(http.StatusOK), errPage.Error()},
 		"a way to another server": {func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://login.example.com/", http.StatusFound)
-		}, ErrPage.Error()},
+		}, errPage.Error()},
 		"no server behind the proxy": {html(http.StatusBadGateway), "GitLab could not complete the request (status 502). Try again later."},
 		"data that is no JSON":       {func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{") }, "GitLab returned an invalid or oversized response"},
 		"nothing": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
@@ -427,12 +427,12 @@ func TestGitLabClientSafeLinks(t *testing.T) {
 	t.Parallel()
 	remote := Repo{Host: "gitlab.example.com"}
 	for _, raw := range []string{"javascript:alert(1)", "http://gitlab.example.com/path", "https://other.example/path", "https://user:secret@gitlab.example.com/path", "//gitlab.example.com/path", "https://gitlab.example.com:444/path"} {
-		if got := remote.SafeURL(raw); got != "" {
+		if got := remote.safeURL(raw); got != "" {
 			t.Fatalf("unsafe link accepted: %q", got)
 		}
 	}
 	valid := "https://gitlab.example.com/group/repo/-/pipelines/91"
-	if got := remote.SafeURL(valid); got != valid {
+	if got := remote.safeURL(valid); got != valid {
 		t.Fatalf("valid link discarded: %q", got)
 	}
 	// So does the address of its API, when an SSH remote has no web port.
@@ -442,8 +442,8 @@ func TestGitLabClientSafeLinks(t *testing.T) {
 		"https://gitlab.example.com:9443/group/repo":                   false,
 		"http://gitlab.example.com:8443/group/repo":                    false,
 	} {
-		if got := port.SafeURL(raw); (got != "") != want {
-			t.Errorf("SafeURL(%q) = %q, want kept %v", raw, got, want)
+		if got := port.safeURL(raw); (got != "") != want {
+			t.Errorf("safeURL(%q) = %q, want kept %v", raw, got, want)
 		}
 	}
 	// The project's web address names the host links are on.
@@ -455,8 +455,8 @@ func TestGitLabClientSafeLinks(t *testing.T) {
 		"http://web.example.com/gitlab/group/repo":                     false,
 		"http://user@web.example.com:8080/gitlab/group/repo":           false,
 	} {
-		if got := web.SafeURL(raw); (got != "") != want {
-			t.Errorf("SafeURL(%q) = %q, want kept %v", raw, got, want)
+		if got := web.safeURL(raw); (got != "") != want {
+			t.Errorf("safeURL(%q) = %q, want kept %v", raw, got, want)
 		}
 	}
 }
@@ -502,7 +502,7 @@ func TestMovesOfAProject(t *testing.T) {
 	if asked := strings.TrimPrefix(gitLabCalls(gate), before); strings.Count(asked, "\n") != 1 || !strings.Contains(asked, "projects/42/pipelines?") {
 		t.Fatalf("asked %q", asked)
 	}
-	if branch, err := gate.DefaultBranch(t.Context()); err != nil || branch != "main" {
+	if branch, err := gate.defaultBranch(t.Context()); err != nil || branch != "main" {
 		t.Fatalf("default branch = %q, %v", branch, err)
 	}
 	// A project with CI/CD off has none, and is not asked.
@@ -511,7 +511,7 @@ func TestMovesOfAProject(t *testing.T) {
 	if moves, err := gate.Moves(t.Context(), since); err != nil || !moves.All || moves.Newest(gate, codehosttest.SHA, "main") != nil || strings.Contains(gitLabCalls(gate), "pipelines") {
 		t.Fatalf("moves without CI/CD = %+v, %v", moves, err)
 	}
-	if branch, err := gate.DefaultBranch(t.Context()); err == nil {
+	if branch, err := gate.defaultBranch(t.Context()); err == nil {
 		t.Fatalf("default branch = %q", branch)
 	}
 	// Another project behind the origin is an error everywhere.

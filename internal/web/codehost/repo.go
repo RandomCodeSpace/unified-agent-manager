@@ -31,7 +31,9 @@ type Repo struct {
 	// host, with its port, that has the sign-in for it when that is not Host.
 	base, signIn string
 	placed       bool // glab's settings are in Path, base and signIn (Placed)
-	c            *Client
+	// own is the path of the origin's project when this is another one (other).
+	own string
+	c   *Client
 }
 
 // ErrNoHost is a folder whose origin is on no host that a Repo can ask. The zero Repo
@@ -92,8 +94,8 @@ func (r Repo) URL() string {
 	return r.page("/" + r.Path)
 }
 
-// IssueURL is the web address of r's issue number. It does not depend on Find.
-func (r Repo) IssueURL(number int64) string {
+// issueURL is the web address of r's issue number. It does not depend on Find.
+func (r Repo) issueURL(number int64) string {
 	issues := "/-/issues/"
 	if r.GitHub() {
 		issues = "/issues/"
@@ -117,21 +119,21 @@ func (r Repo) page(path string) string {
 // api is the web address r's API is under.
 func (r Repo) api() string { return cmp.Or(r.base, "https://"+r.Host) }
 
-// Other is the project at path, whose ID is id, 0 when that is not known, on r's
-// GitLab. ok is false when that is r itself: GitLab can have a new name for it, and
+// other is the project at path, whose ID is id, 0 when that is not known, on r's
+// GitLab. The origin's own project stays r: GitLab can have a new name for it, and
 // does not tell capitals from small letters.
-func (r Repo) Other(path string, id int64) (other Repo, ok bool) {
+func (r Repo) other(path string, id int64) Repo {
 	if r.ID != 0 && r.ID == id || strings.EqualFold(path, r.Path) {
-		return r, false
+		return r
 	}
-	r.Path, r.Web, r.ID, r.ForkOf = path, "", 0, 0
-	return r, true
+	r.own, r.Path, r.Web, r.ID, r.ForkOf = r.Path, path, "", 0, 0
+	return r
 }
 
-// Below is the path that u has below the address of r's GitLab, which can be on a
+// below is the path that u has below the address of r's GitLab, which can be on a
 // port and in a subfolder. ok is false for an address at another place, and here is
 // then where r's GitLab is.
-func (r Repo) Below(u *url.URL) (path, here string, ok bool) {
+func (r Repo) below(u *url.URL) (path, here string, ok bool) {
 	place := func(u *url.URL) string {
 		port := u.Port()
 		if port == "443" || port == "80" {
@@ -155,7 +157,7 @@ func (r Repo) Below(u *url.URL) (path, here string, ok bool) {
 }
 
 // GlabInstalled reports whether glab is on the service's PATH. GitLab does not need
-// it, but for the commands of CLI.
+// it, but for the commands of cli.
 func (c *Client) GlabInstalled() bool {
 	_, err := c.lookPath("glab")
 	return err == nil

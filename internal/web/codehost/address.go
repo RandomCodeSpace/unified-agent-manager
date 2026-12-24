@@ -137,10 +137,10 @@ func (r Repo) valid() bool {
 		strings.Contains(r.Path, "/") && !strings.ContainsAny(r.Path, "\x00\r\n?#\\")
 }
 
-// SafeURL keeps an address GitLab returned when it is on the
+// safeURL keeps an address GitLab returned when it is on the
 // project's web host (r.Web's scheme and host), where its API is, or https
 // on the remote's.
-func (r Repo) SafeURL(raw string) string {
+func (r Repo) safeURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil {
 		return ""

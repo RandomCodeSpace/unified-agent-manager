@@ -90,7 +90,7 @@ func (q *Request) Green(ctx context.Context) bool {
 	if q.Unresolved > 0 || q.Draft || q.Changes {
 		return false
 	}
-	out, err := q.repo.CLI(ctx, "pr", "view", q.Number, "--repo", q.repo.Path, "--json", "mergeStateStatus,headRefOid")
+	out, err := q.repo.cli(ctx, "pr", "view", q.Number, "--repo", q.repo.Path, "--json", "mergeStateStatus,headRefOid")
 	var view struct {
 		State string `json:"mergeStateStatus"`
 		Head  string `json:"headRefOid"`
@@ -219,7 +219,7 @@ func (r Repo) gitHubReviewPages(ctx context.Context, number string) (githubRevie
 		if readReviews && reviews != "" {
 			args = append(args, "-f", "reviews="+reviews)
 		}
-		out, err := r.CLI(ctx, args...)
+		out, err := r.cli(ctx, args...)
 		if err != nil {
 			return githubReviews{}, err
 		}
@@ -269,7 +269,7 @@ func (r Repo) gitHubReviewPages(ctx context.Context, number string) (githubRevie
 
 // readGitLabNotes reads the comments of req's unresolved threads into it.
 func (r Repo) readGitLabNotes(ctx context.Context, req *Request) error {
-	project := r.Endpoint()
+	project := r.endpoint()
 	var me struct {
 		Username string `json:"username"`
 	}

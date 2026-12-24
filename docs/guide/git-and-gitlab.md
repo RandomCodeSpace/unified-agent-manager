@@ -24,7 +24,6 @@ covers:
   - internal/web/gitlab_*.go
   - internal/web/codehost/
   - internal/web/open_issues.go
-  - internal/web/assigned_issues.go
   - web/e2e/workspace-worktrees.spec.ts
   - web/e2e/workspace-worktree-setup.spec.ts
   - web/e2e/workspace-changes*.spec.ts

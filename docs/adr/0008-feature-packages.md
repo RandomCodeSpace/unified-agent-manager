@@ -238,9 +238,10 @@ released. "Lines" is code plus tests.
 | 11 | Spec set-up (stopped, see "Step 11") | `specsetup/` | 1,380 + 1,603 | spec set-up, extension, issue and suggestion tests | 6, a Utility call |
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 | 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
-| 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go`, `repo_events.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
+| 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
 | 15 | GitLab and `gh` clients (done, see "Step 6") | `codehost/`, `gitlab_hosts.go` | 2,602 + 2,693 | client, credential, budget and address tests | - |
 | 16 | Merge and pull requests (done, see "Step 6") | `codehost/requests.go`, `reviews.go`, `state.go` | 925 + 708 | request, review and state tests of `codehost/`; the tests of the review loop, Ship and the count of requests | 15 |
+| 17 | Issues and events of a repository (done, see "Step 6") | `codehost/issues.go`, `codehost/events.go`, `open_issues.go` | 1,075 + 1,461 | list, link, message and event tests of `codehost/`, the issue routes and routine tests of the core | 14, 15 |
 | 18 | Pipelines, runs of GitHub Actions, the sign-in in Settings (done, see "Step 6") | `codehost/pipelines.go`, `failure.go`, `actions.go`, `status.go` | 233 + 269 | pipeline, run and status tests, the loop and the watch with the real core | 15 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
@@ -310,11 +311,10 @@ result, such as the requests of a branch, and the names that only addresses need
 | When a failed pipeline or run goes back to the agent (`ci_loop.go`) | It reads the Thread and saves the round with the queue. `Repo.Runs` says what the runs of a commit did. The core then asks `Repo.RunFailure` for the logs, only when it can send the round |
 | When GitLab is asked again (`gitLabWatch` in `gitlab_watch.go`) | It knows times only and could move. But the watch, the review loop and Ship read and set 5 of its fields: a move of 99 lines needs 16 exported names |
 | The marks and the receipts of UAM's own commits (`gitlab_provenance.go`) | They are text, shell commands and git, and ask no host. The core uses each of the parts by itself, so a move makes neither side smaller |
-| The readers of issues and events | They move next |
 | The plan of the reads of a merge request (`gitlab_requests.go`), the rounds of comments (`review_loop.go`), the steps of a Ship (`ship_step.go`) | They say when to ask and what a Thread does with the answer. They do not know how a host is asked |
 
 The requests followed on the same day. No file of the core calls `gh pr` or `glab mr` for a request or knows the address of a merge
-request, but for the event "a request was opened", which moves with the events. A `Repo` gives `Requests`, `Request` (the newest of a
+request. A `Repo` gives `Requests`, `Request` (the newest of a
 branch), `Review` (with its open comments) and `State` (what decides a merge), on either host. A `Request` does `Merge`, `Update` and
 `Green`. GitLab alone has `OpenRequests`, `ReviewAt` and `ChangedRequests`: with them the core plans its reads, because one question is
 for all Threads of a project. What holds a request is a `Hold` of the library. Ship translates it to the reason that it saves and shows.
@@ -326,9 +326,18 @@ for all Threads of a project. What holds a request is a `Hold` of the library. S
 
 The core uses 59 more names of the library, of which 29 are fields of `Request`, `Comment` and `State`.
 
-Only for the readers that did not move yet, the face has `Repo.Get` with `Ask` and `Endpoint`, `SafeURL`, `Since`, `Forget`, `Other`, `Below`,
-`DefaultBranch`, `IssueURL`, `Client.GH`, `Client.RetryRefused`, `Timeout`, `ErrPage`, `ErrNoCLI` and `Error`. They go from it with the
-last reader.
+With the last reader these names went from the face: `SafeURL`, `Endpoint`, `Other`, `Below`, `DefaultBranch`, `IssueURL`, `CLI`,
+`Commands` and `ErrPage`. The core uses `Repo.Get` with `Ask` only in the tests of the limit, and `ErrNoCLI` only in tests. `Client.GH`
+stays for two questions that are no reader's: is the origin a fork, and is `gh` there with a sign-in.
+
+**Issues.** `Client.IssueRepo` gives the repository of a folder when it can have issues, and a `Repo` then lists them, finds the one
+that a link names, and reads one to work on it. The last one is an `IssueText`: it gives the name of the Thread, what the Thread keeps, and the words
+for the agent. So the core knows nothing of a project that is not the one of the folder. The errors are complete sentences for
+the page. The core keeps the setting, the folder of the Project, the list that it keeps for a minute, the owner's instruction, and the claim of an issue by a Thread.
+
+**Events.** `Client.Events` answers with the key, the name, the title and the address of each event, and with a question that says who
+caused it. It takes a kind and a label, because the words of a schedule are of the routines. It takes a folder and not a `Repo`: the
+reason why an origin was not read goes to the log.
 
 `Client.mu` guards all that the client remembers. It is held for no request and no program. The only functions of
 `Options` that are called under it are `Count` and `Now`: they must be fast and must not use the client. The core can hold `m.mu` for nothing that asks: see "The lock".
@@ -336,7 +345,7 @@ last reader.
 Patterns that also read the output of a local command are in `feature`: the counts of a test run (`CountTests`) and the
 kind of a failure (`FailureOf`). `codehost/codehosttest` is a GitLab for the tests of the library and of its users.
 
-"Start from an issue" in "Step 11" waited for this library.
+"Start from an issue" in "Step 11" waited for this library, and its reading is in it now.
 
 ## Step 11
 
@@ -348,7 +357,7 @@ guards use it, so it stays.
 | Part | What it needs of the core | Proposal |
 |---|---|---|
 | Check of a Thread | The conversation, its operation lock and its generation; it can close the conversation | Stays: it changes a Thread, not a Project |
-| Start from an issue | Origin, program, token and limits of the GitLab client: `codehost` has them now | Moves into that library with the other readers |
+| Start from an issue | Origin, program, token and limits of the GitLab client: `codehost` has them now | The reading is in that library since 2026-12-24. The claim by a Thread stays |
 | Suggestions | One Utility call: daily limit, log, job slot, and the count that a stop waits for | Leaves when the core has one method for such a call |
 | Extensions | The specs repo, and the record of the suggestions | Leaves together with the suggestions |
 | Set-up | The specs repo, and the answer of `ProjectSpec` | Leaves together with the extensions: they share one lock |
@@ -372,7 +381,7 @@ types that these and `Core` name.
 |---|---|
 | The list, its checks and its routes, the timer, the limits, the runs, the events seen, the next runs | `routines/` |
 | The Threads of the runs: start, stop, how one is now, its worktrees. The checks of a model and a place | `routine_core.go`, which has the methods of `core` |
-| What a repository has: issues, requests, pipelines, and who caused an event | `repo_events.go`. It goes to a package for the hosts |
+| What a repository has: issues, requests, pipelines, and who caused an event | `codehost/events.go`. `core.RepoEvents` puts the schedule in its words |
 | The tool with which an agent changes a routine | `uam_routines.go`. It needs the Thread, its mode and a card for the owner |
 
 `routines.Core` has 17 methods. This is more than the Terminal needs (5) and more than the 15 for which Backups stayed. The

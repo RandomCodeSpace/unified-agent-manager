@@ -52,7 +52,7 @@ func (r Repo) Runs(ctx context.Context, branch, sha string) (Runs, error) {
 	if !r.GitHub() {
 		return Runs{}, ErrNoHost
 	}
-	out, err := r.CLI(ctx, "run", "list", "--repo", r.Path, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
+	out, err := r.cli(ctx, "run", "list", "--repo", r.Path, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
 	if err != nil {
 		return Runs{}, err
 	}
@@ -80,7 +80,7 @@ func (r Repo) RunFailure(ctx context.Context, run Run, log bool) (jobs []string,
 	if !log {
 		return jobs, "", nil
 	}
-	text, err = r.CLI(ctx, "run", "view", strconv.FormatInt(run.ID, 10), "--repo", r.Path, "--log-failed")
+	text, err = r.cli(ctx, "run", "view", strconv.FormatInt(run.ID, 10), "--repo", r.Path, "--log-failed")
 	if err != nil {
 		return jobs, "", err
 	}
@@ -88,7 +88,7 @@ func (r Repo) RunFailure(ctx context.Context, run Run, log bool) (jobs []string,
 }
 
 func (r Repo) failedJobs(ctx context.Context, run Run) []string {
-	out, err := r.CLI(ctx, "run", "view", strconv.FormatInt(run.ID, 10), "--repo", r.Path, "--json", "jobs")
+	out, err := r.cli(ctx, "run", "view", strconv.FormatInt(run.ID, 10), "--repo", r.Path, "--json", "jobs")
 	var view struct {
 		Jobs []struct {
 			Name       string `json:"name"`

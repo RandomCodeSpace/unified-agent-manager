@@ -62,6 +62,7 @@ var goNames = map[string]string{
 	"McpStatusSnapshot": "agentapi.MCPStatusSnapshot",
 	"McpTool":           "agentapi.MCPTool",
 	"NativeFileEdit":    "agentapi.FileEdit",
+	"OpenIssue":         "codehost.Issue",
 	"OutlineItem":       "web.outlineItem",
 	"OutputStyle":       "store.WebOutputStyle",
 	"Phase":             "web.Phase",
@@ -209,7 +210,6 @@ var knownDifferences = []struct{ how, why, fields string }{
 	{goAlwaysSends, "a page an older version stored in the browser has none, which is not the same as empty", `HistoryPage.after`},
 	{goAlwaysSends, "the browser hides the control until the snapshot has it (DEFAULT_SETTINGS)", `
 		Settings.allow_all_launch Settings.utility_daily_limit`},
-	{`TypeScript has "github", no Go code has it`, "Go writes the host's name in small letters (Manager.OpenIssues)", `OpenIssues.host`},
 }
 
 // apiTypes compares the two sides.

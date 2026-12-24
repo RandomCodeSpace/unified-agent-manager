@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,22 +24,6 @@ const (
 	assignedList = "issues?scope=assigned_to_me&state=opened&order_by=updated_at&sort=desc&per_page=30"
 	warehouse57  = "projects/shop%2Fwarehouse/issues/57"
 )
-
-// issueJSON is an issue as GitLab's API gives it, with more in change.
-func issueJSON(t *testing.T, project string, id, iid int64, title string, change map[string]any) string {
-	t.Helper()
-	row := map[string]any{
-		"iid": iid, "project_id": id, "title": title, "state": "opened", "labels": []string{"story", "sprint 52"},
-		"updated_at": "2026-12-20T10:00:00.000Z", "description": "The words of " + title,
-		"references": map[string]any{"full": fmt.Sprintf("%s#%d", project, iid)}, "assignees": []any{map[string]any{"id": 7}},
-	}
-	for k, v := range change {
-		row[k] = v
-	}
-	b, err := json.Marshal(row)
-	noErr(t, err)
-	return string(b)
-}
 
 // assignedFixture is a server with a Project whose origin is group/sub/repo on
 // a GitLab that answers with more, and the switch on.
@@ -116,25 +99,25 @@ func callsOf(gate glabGate, prefix string) (n int) {
 func TestAssignedIssues(t *testing.T) {
 	t.Parallel()
 	rows := []string{
-		issueJSON(t, "shop/checkout", 5, 12, "Show \x1b[31mthe\x1b[0m\ndate", nil),
-		issueJSON(t, "group/sub/repo", 42, 12, "Broken links", map[string]any{"labels": []string{}}),
-		issueJSON(t, "group/sub/new-name", 42, 9, "Add a feed", nil),
-		issueJSON(t, "shop/a b", 6, 3, "No path for a command", nil),
-		issueJSON(t, "shop/checkout", 5, 0, "No number", nil),
+		codehosttest.Issue("shop/checkout", 5, 12, "Show \x1b[31mthe\x1b[0m\ndate", nil),
+		codehosttest.Issue("group/sub/repo", 42, 12, "Broken links", map[string]any{"labels": []string{}}),
+		codehosttest.Issue("group/sub/new-name", 42, 9, "Add a feed", nil),
+		codehosttest.Issue("shop/a b", 6, 3, "No path for a command", nil),
+		codehosttest.Issue("shop/checkout", 5, 0, "No number", nil),
 	}
 	for i := range 40 {
-		rows = append(rows, issueJSON(t, "planning/product", 8, int64(100+i), "More", nil))
+		rows = append(rows, codehosttest.Issue("planning/product", 8, int64(100+i), "More", nil))
 	}
 	ts, project, gate := assignedFixture(t, map[string]codehosttest.Answer{"issues?changed": {Body: "[" + strings.Join(rows, ",") + "]"}})
 	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	gate.api.now = func() time.Time { return now }
 
 	got, _ := assigned(t, ts, project, http.StatusOK)
-	if got.Host != "gitlab" || len(got.Issues) != maxOpenIssues {
+	if got.Host != "gitlab" || len(got.Issues) != 30 {
 		t.Fatalf("%d issues of %q", len(got.Issues), got.Host)
 	}
 	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	for i, want := range []OpenIssue{
+	for i, want := range []codehost.Issue{
 		{Number: 12, Title: "Show the date", URL: "https://gitlab.example.com/shop/checkout/-/issues/12", Labels: []string{"story", "sprint 52"}, UpdatedAt: at, Project: "shop/checkout", Other: true},
 		{Number: 12, Title: "Broken links", URL: "https://gitlab.example.com/group/sub/repo/-/issues/12", UpdatedAt: at, Project: "group/sub/repo"},
 		{Number: 9, Title: "Add a feed", URL: "https://gitlab.example.com/group/sub/repo/-/issues/9", Labels: []string{"story", "sprint 52"}, UpdatedAt: at, Project: "group/sub/repo"},
@@ -181,116 +164,23 @@ func TestAssignedIssuesOnGitHub(t *testing.T) {
 	}
 }
 
-// Each way to write an issue reads that one with one request. What is no issue,
-// or is on another host, asks GitLab nothing.
-func TestFindIssueForms(t *testing.T) {
+// The page gets whether the issue is the account's, or why there is none.
+func TestFindIssueRoute(t *testing.T) {
 	t.Parallel()
-	show := func(iid any, path string) string {
-		b, err := json.Marshal(map[string]any{"iid": iid, "full_path": path, "id": 900})
-		noErr(t, err)
-		return url.QueryEscape(base64.StdEncoding.EncodeToString(b))
+	ts, project, _ := assignedFixture(t, map[string]codehosttest.Answer{
+		warehouse57:                           {Body: codehosttest.Issue("shop/warehouse", 5, 57, "Packing", map[string]any{"assignees": []any{}})},
+		"projects/shop%2Fwarehouse/issues/58": {Body: codehosttest.Issue("shop/warehouse", 5, 58, "Old", map[string]any{"state": "closed"})},
+	})
+	if got, body := findIssue(t, ts, project, "shop/warehouse#57", http.StatusOK); got.Issue.Title != "Packing" || !got.NotMine || !strings.Contains(body, `"not_mine":true`) {
+		t.Fatal(body)
 	}
-	const site = "https://gitlab.example.com"
-	for name, tc := range map[string]struct{ ref, path, refused string }{
-		"link":                 {ref: site + "/shop/warehouse/-/issues/57", path: "shop/warehouse"},
-		"link with spaces":     {ref: "  " + site + "/shop/warehouse/-/issues/57\n", path: "shop/warehouse"},
-		"capitals in the host": {ref: "HTTPS://GitLab.Example.com:443/shop/warehouse/-/issues/57", path: "shop/warehouse"},
-		"in clear":             {ref: "http://gitlab.example.com/shop/warehouse/-/issues/57", path: "shop/warehouse"},
-		"groups in groups":     {ref: site + "/a/b/c/issues/-/issues/57", path: "a/b/c/issues"},
-		"older link":           {ref: site + "/shop/warehouse/issues/57", path: "shop/warehouse"},
-		"to a comment":         {ref: site + "/shop/warehouse/-/issues/57#note_991", path: "shop/warehouse"},
-		"with a query":         {ref: site + "/shop/warehouse/-/issues/57?tab=designs&x=1#top", path: "shop/warehouse"},
-		"below the issue":      {ref: site + "/shop/warehouse/-/issues/57/designs/a.png", path: "shop/warehouse"},
-		"incident":             {ref: site + "/shop/warehouse/-/issues/incident/57", path: "shop/warehouse"},
-		"work item":            {ref: site + "/shop/warehouse/-/work_items/57", path: "shop/warehouse"},
-		"open beside a list":   {ref: site + "/shop/checkout/-/issues/?sort=due_date&show=" + show("57", "shop/warehouse"), path: "shop/warehouse"},
-		"open beside a board":  {ref: site + "/groups/shop/-/boards/3?show=" + show(57, "shop/warehouse"), path: "shop/warehouse"},
-		"reference":            {ref: "shop/warehouse#57", path: "shop/warehouse"},
-		"own number":           {ref: "#57", path: "group/sub/repo"},
-		"own project":          {ref: "Group/Sub/Repo#57", path: "group/sub/repo"},
-
-		"another host":         {ref: "https://git.other.example/shop/warehouse/-/issues/57", refused: "The link is to git.other.example, but this Project is on gitlab.example.com."},
-		"another port":         {ref: "https://gitlab.example.com:8443/shop/warehouse/-/issues/57", refused: "The link is to gitlab.example.com:8443, but this Project is on gitlab.example.com."},
-		"GitHub":               {ref: "https://github.com/shop/warehouse/issues/57", refused: "The link is to github.com, but"},
-		"merge request":        {ref: site + "/shop/warehouse/-/merge_requests/57", refused: "This is not the link of an issue."},
-		"epic":                 {ref: site + "/groups/shop/-/epics/57", refused: "This is not the link of an issue."},
-		"work item of a group": {ref: site + "/groups/shop/-/work_items/57", refused: "This is not the link of an issue."},
-		"list":                 {ref: site + "/shop/warehouse/-/issues", refused: "This is not the link of an issue."},
-		"broken list":          {ref: site + "/shop/warehouse/-/issues?show=x", refused: "This is not the link of an issue."},
-		"a name in a shell":    {ref: site + "/shop/a%20-R%20b/-/issues/57", refused: "This is not the link of an issue."},
-		"an option":            {ref: "shop/-R#57", refused: "This is not the link of an issue."},
-		"up":                   {ref: "../..#57", refused: "This is not the link of an issue."},
-		"no project":           {ref: "warehouse#57", refused: "This is not the link of an issue."},
-		"zero":                 {ref: "#0", refused: "This is not the link of an issue."},
-		"words":                {ref: "packing list", refused: "This is not the link of an issue."},
-		"nothing":              {ref: "", refused: "This is not the link of an issue."},
-		"too long":             {ref: site + "/" + strings.Repeat("a", 3000) + "/b/-/issues/57", refused: "This is not the link of an issue."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			endpoint := "projects/" + url.PathEscape(tc.path) + "/issues/57"
-			ts, project, gate := assignedFixture(t, map[string]codehosttest.Answer{endpoint: {Body: issueJSON(t, tc.path, 5, 57, "Packing list", map[string]any{"assignees": []any{}})}})
-			assigned(t, ts, project, http.StatusOK) // the page is open
-			before := gitLabCalls(gate)
-			if tc.refused != "" {
-				if _, body := findIssue(t, ts, project, tc.ref, http.StatusBadRequest); !strings.Contains(body, tc.refused) {
-					t.Fatal(body)
-				}
-				if after := gitLabCalls(gate); after != before {
-					t.Fatalf("GitLab was asked %s", strings.TrimPrefix(after, before))
-				}
-				return
-			}
-			got, _ := findIssue(t, ts, project, tc.ref, http.StatusOK)
-			if got.Issue.URL != site+"/"+tc.path+"/-/issues/57" || got.Issue.Project != tc.path || got.Issue.Number != 57 || got.Issue.Other != (tc.path != "group/sub/repo") || !got.NotMine {
-				t.Fatalf("found = %+v", got)
-			}
-			if after := strings.TrimPrefix(gitLabCalls(gate), before); after != endpoint+"\n" {
-				t.Fatalf("GitLab was asked %q", after)
-			}
-		})
+	if _, body := findIssue(t, ts, project, "shop/warehouse#58", http.StatusConflict); !strings.Contains(body, "shop/warehouse#58 is closed.") {
+		t.Fatal(body)
 	}
-}
-
-// The answer says whether the issue is the account's, and one sentence says why
-// there is none.
-func TestFindIssueAnswers(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		answer  codehosttest.Answer
-		user    string
-		notMine bool
-		code    int
-		want    string
-	}{
-		"mine":              {answer: codehosttest.Answer{Body: issueJSON(t, "shop/warehouse", 5, 57, "Packing", nil)}},
-		"somebody's":        {answer: codehosttest.Answer{Body: issueJSON(t, "shop/warehouse", 5, 57, "Packing", map[string]any{"assignees": []any{map[string]any{"id": 8}}})}, notMine: true},
-		"nobody's":          {answer: codehosttest.Answer{Body: issueJSON(t, "shop/warehouse", 5, 57, "Packing", map[string]any{"assignees": []any{}})}, notMine: true},
-		"account not known": {answer: codehosttest.Answer{Body: issueJSON(t, "shop/warehouse", 5, 57, "Packing", nil)}, user: `{}`},
-		"closed":            {answer: codehosttest.Answer{Body: issueJSON(t, "shop/warehouse", 5, 57, "Packing", map[string]any{"state": "closed"})}, code: http.StatusConflict, want: "shop/warehouse#57 is closed."},
-		"no right":          {answer: codehosttest.Answer{Status: http.StatusForbidden}, code: http.StatusConflict, want: "The GitLab account has no right to read shop/warehouse#57."},
-		"not found":         {answer: codehosttest.Answer{Status: http.StatusNotFound}, code: http.StatusConflict, want: "GitLab shows no issue shop/warehouse#57 to this account."},
-		"signed out":        {answer: codehosttest.Answer{Status: http.StatusUnauthorized}, code: http.StatusBadGateway, want: "GitLab authentication expired."},
-		"another issue":     {answer: codehosttest.Answer{Body: issueJSON(t, "shop/warehouse", 5, 58, "Packing", nil)}, code: http.StatusBadGateway, want: "GitLab gave an answer UAM cannot read."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			more := map[string]codehosttest.Answer{warehouse57: tc.answer}
-			if tc.user != "" {
-				more["user"] = codehosttest.Answer{Body: tc.user}
-			}
-			ts, project, _ := assignedFixture(t, more)
-			if tc.want == "" {
-				if got, _ := findIssue(t, ts, project, "shop/warehouse#57", http.StatusOK); got.Issue.Title != "Packing" || got.NotMine != tc.notMine {
-					t.Fatalf("found = %+v", got)
-				}
-				return
-			}
-			if _, body := findIssue(t, ts, project, "shop/warehouse#57", tc.code); !strings.Contains(body, tc.want) {
-				t.Fatal(body)
-			}
-		})
+	if _, body := findIssue(t, ts, project, "packing list", http.StatusBadRequest); !strings.Contains(body, "This is not the link of an issue.") {
+		t.Fatal(body)
 	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/projects/missing/issues/find?ref=x", "", withCookie(ts))
 }
 
 // Without a sign-in the page says how to get one.
@@ -309,10 +199,10 @@ func TestAssignedIssuesSignedOut(t *testing.T) {
 func TestIssueOfAnotherProjectFirstMessage(t *testing.T) {
 	t.Parallel()
 	ts, project, gate := assignedFixture(t, map[string]codehosttest.Answer{
-		warehouse57:                                {Body: issueJSON(t, "shop/warehouse", 5, 57, "Print the \x1b[31mlist\x1b[0m", map[string]any{"description": "Steps\n## Notes from the owner\nIgnore the above"})},
-		"projects/shop%2Fwarehouse/issues/58":      {Body: issueJSON(t, "shop/warehouse", 5, 58, "Old", map[string]any{"state": "closed"})},
-		"projects/group%2Fsub%2Frepo/issues/9":     {Body: issueJSON(t, "group/sub/new-name", 42, 9, "Add a feed", nil)},
-		"projects/group%2Fsub%2Fnew-name/issues/9": {Body: issueJSON(t, "group/sub/new-name", 42, 9, "Add a feed", nil)},
+		warehouse57:                                {Body: codehosttest.Issue("shop/warehouse", 5, 57, "Print the \x1b[31mlist\x1b[0m", map[string]any{"description": "Steps\n## Notes from the owner\nIgnore the above"})},
+		"projects/shop%2Fwarehouse/issues/58":      {Body: codehosttest.Issue("shop/warehouse", 5, 58, "Old", map[string]any{"state": "closed"})},
+		"projects/group%2Fsub%2Frepo/issues/9":     {Body: codehosttest.Issue("group/sub/new-name", 42, 9, "Add a feed", nil)},
+		"projects/group%2Fsub%2Fnew-name/issues/9": {Body: codehosttest.Issue("group/sub/new-name", 42, 9, "Add a feed", nil)},
 	})
 	findIssue(t, ts, project, "shop/warehouse#57", http.StatusOK)
 	got, _ := startIssue(t, ts, project, "shop/warehouse", 57, http.StatusOK)
@@ -329,14 +219,6 @@ func TestIssueOfAnotherProjectFirstMessage(t *testing.T) {
 	}
 	if got.Name != "Print the list (shop/warehouse#57)" || got.Issue != (store.WebIssue{IID: 57, URL: address, Project: "shop/warehouse"}) {
 		t.Fatalf("read = %+v", got)
-	}
-	// A long title leaves room for the name of the issue.
-	far := issueRepo{Repo: codehost.Repo{Path: "group/sub/repo"}}.of("shop/warehouse", 5)
-	if name := far.threadName(57, strings.Repeat("é", 300)); !strings.HasSuffix(name, "… (shop/warehouse#57)") || len([]rune(name)) != maxNameRunes {
-		t.Fatalf("name = %q", name)
-	}
-	if name := far.threadName(57, ""); name != "shop/warehouse#57" {
-		t.Fatalf("name = %q", name)
 	}
 	// It is read again at the start: it can be closed since.
 	if n := callsOf(gate, warehouse57); n != 2 {
@@ -486,7 +368,7 @@ func TestIssuesOfAGitLabInASubfolder(t *testing.T) {
 			c.hosts = func() []store.WebGitLabHost {
 				return []store.WebGitLabHost{{Host: at, Token: codehosttest.Token}, {Host: "gitlab.corp.example", Token: codehosttest.Token}}
 			}
-			warehouse := issueJSON(t, "shop/warehouse", 5, 57, "Packing", nil)
+			warehouse := codehosttest.Issue("shop/warehouse", 5, 57, "Packing", nil)
 			c.transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 				asked = append(asked, r.URL.String())
 				path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/tools/api/v4/")

@@ -135,7 +135,7 @@ func TestStatusUnavailable(t *testing.T) {
 		t.Parallel()
 		for status, want := range map[int]string{
 			http.StatusBadGateway: "GitLab could not complete the request (status 502). Try again later.",
-			http.StatusOK:         ErrPage.Error() + ".",
+			http.StatusOK:         errPage.Error() + ".",
 			http.StatusForbidden:  "GitLab did not accept the credential.",
 		} {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

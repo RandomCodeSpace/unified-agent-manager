@@ -16,7 +16,7 @@ func (r Repo) gitHubRole(ctx context.Context, login string) (string, error) {
 	if !gitHubLogin.MatchString(login) {
 		return "", nil
 	}
-	out, err := r.CLI(ctx, "api", "repos/"+r.Path+"/collaborators/"+login+"/permission")
+	out, err := r.cli(ctx, "api", "repos/"+r.Path+"/collaborators/"+login+"/permission")
 	if err != nil {
 		if strings.Contains(err.Error(), "HTTP 404") {
 			return "", nil
