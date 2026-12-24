@@ -75,10 +75,8 @@ type webSession struct {
 	agent       string   // custom agent ID; "" is the provider's default
 	style       string   // the Thread's output style name; "" is its Project's
 	directories []string // Immutable owner grants, saved independently of turn state.
-	// openStyle is the style text the open conversation was given.
-	openStyle string
-	name      string
-	title     string
+	name        string
+	title       string
 	// mode is safe, yolo or assisted: a yolo Task's permission requests are
 	// allowed once without asking; an assisted Task's are when the
 	// provider's assisted review by assistedApprovalModel approves them.

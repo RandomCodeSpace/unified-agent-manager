@@ -38,15 +38,11 @@ linters:
       - { path: 'internal/web/fork\.go$', linters: [funlen], text: "'Fork'" }
       - { path: 'internal/web/import\.go$', linters: [funlen], text: "'Import'" }
       - { path: 'internal/web/manager\.go$', linters: [funlen], text: "'Start'" }
-      - { path: 'internal/web/open\.go$', linters: [funlen], text: "'openLocked'" }
-      - { path: 'internal/web/queue\.go$', linters: [funlen], text: "'drain'" }
-      - { path: 'internal/web/send\.go$', linters: [funlen], text: "'(send|submit)'" }
       - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
       - { path: 'internal/agentapi/agentapi\.go$', linters: [revive] }
       - { path: 'internal/store/store\.go$', linters: [revive] }
       - { path: 'internal/web/create_task\.go$', linters: [revive] }
       - { path: 'internal/web/gitlab_monitor\.go$', linters: [revive] }
-      - { path: 'internal/web/queue\.go$', linters: [revive] }
       - { path: 'internal/web/ship\.go$', linters: [revive] }
 
 formatters:
