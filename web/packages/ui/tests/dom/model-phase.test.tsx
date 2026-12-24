@@ -256,7 +256,12 @@ describe('background work once the turn ended', () => {
     expect(liveLine(idle({ subagents: scout, background_tasks: commands(watcher) }), false)).toEqual({
       mark: 'subagents',
       phase: 'In the background: 1 subagent · 1 command',
+      since: scout[0].started_at,
     });
+    // The clock is the longest one's, whatever zone the times are written in.
+    const at = (id: string, started_at?: string) => ({ ...scout[0], id, started_at });
+    const zones = [at('a', '2026-12-24T11:20:00Z'), at('b', '2026-12-24T06:25:00-05:00'), at('c', ''), at('d')];
+    expect(liveLine(idle({ subagents: zones }), false)?.since).toBe('2026-12-24T11:20:00Z');
     expect(liveLine(idle({ background_tasks: commands(watcher) }), false)?.phase).toBe('In the background: 1 command');
     // A shell its agent waits on is no background command, and an ended one is not running.
     expect(liveLine(idle({ background_tasks: commands({ ...watcher, sync: true }) }), false)).toBeNull();

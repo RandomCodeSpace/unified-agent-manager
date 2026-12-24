@@ -2,6 +2,7 @@ import { Suspense, useMemo, useState, lazy, type RefObject } from 'react';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import {
+  LIVE,
   newRequestId,
   readOnly,
   type Interaction,
@@ -231,7 +232,11 @@ function Conversation({
   // A new worktree's setup runs before its first turn: its live line stands alone too, over the message that waits.
   const settingUp = !!session.setup_started_at && !session.history_after;
   const running = working && !turnOver && !settingUp && !session.history_after;
-  const step = useLiveStep(running || compactingAlone || settingUp ? liveNow(session, compacting) : null);
+  // Subagents that outlive the turn run on without one: their live line closes the conversation until the last one ends.
+  const agentsAlone =
+    !LIVE.includes(session.state) && session.subagents.some((s) => s.status === 'running') && !session.history_after;
+  const alone = compactingAlone || settingUp || agentsAlone;
+  const step = useLiveStep(running || alone ? liveNow(session, compacting) : null);
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -434,7 +439,7 @@ function Conversation({
             </LiveNowContext>
           </Contained>
         </HistoryAnchor>
-        {(compactingAlone || settingUp) && (
+        {alone && (
           <LiveNowContext value={step}>
             <LiveLine open={false} />
           </LiveNowContext>

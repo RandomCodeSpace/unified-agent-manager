@@ -325,6 +325,9 @@ test('a subagent runs in the background: the Thread reads Working after its turn
     .toEqual(['completed', 1]);
   expect((await detail()).subagents[0].background).toBe(true);
   await expect(threadState(page, 'Working')).toBeVisible();
+  // The conversation says so too: its last line names what runs, with a clock.
+  const live = conv.locator('[data-live-line]');
+  await expect(live).toHaveText(/In the background: 1 subagent\s*\d+s$/);
   await expect(agentRow(page, 'Run counter', 'running')).toBeVisible();
 
   // It takes a message in that time, and the subagent goes on.
@@ -336,6 +339,7 @@ test('a subagent runs in the background: the Thread reads Working after its turn
   // Copilot wakes the agent with the result: a reply no message started.
   await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: 30_000 });
   await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(live).toHaveCount(0);
   await expect(agentRow(page, 'Run counter', 'running')).toHaveCount(0);
   await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
 });

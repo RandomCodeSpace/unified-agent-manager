@@ -111,6 +111,8 @@ The live line tells what the turn waits for.
 - **Reading**, **Editing**, **Searching** or **Running**: a tool works on your
   machine, and no model call runs.
 - **Waiting on you**: a request needs you.
+- **In the background: 2 subagents**: the agent ended its turn, and its subagents
+  still work. The line stays at the end of the conversation until the last one ends.
 
 **AI** and **Local** on the [[guide/usage-and-budgets|Usage]] button count both
 for all Threads.
