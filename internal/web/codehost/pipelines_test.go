@@ -294,7 +294,7 @@ func TestGitLabClientSaysWhatAnswered(t *testing.T) {
 		caller, limit context.Context
 		want          error
 	}{
-		{t.Context(), late, errSlow}, {late, late, other}, {t.Context(), t.Context(), other},
+		{t.Context(), late, ErrSlow}, {late, late, other}, {t.Context(), t.Context(), other},
 	} {
 		if got := slow(tc.caller, tc.limit, other); !errors.Is(got, tc.want) {
 			t.Errorf("slow = %v, want %v", got, tc.want)

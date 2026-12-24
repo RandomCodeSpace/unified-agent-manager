@@ -36,7 +36,7 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) codeho
 // glabStatus is checkGlabStatus for a check the owner did not ask for: the
 // background's back-off stays.
 func (m *Manager) glabStatus(ctx context.Context, projectDir string) codehost.Status {
-	ctx, cancel := context.WithTimeout(ctx, codehost.Timeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, codehost.Timeout, codehost.ErrSlow)
 	defer cancel()
 	checkedAt, installed := time.Now().UTC(), m.host.GlabInstalled()
 	var out codehost.Status

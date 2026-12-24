@@ -331,15 +331,16 @@ var (
 	// ErrPage is a web page in place of data, such as the sign-in page of
 	// a proxy in front of GitLab.
 	ErrPage = errors.New("GitLab answered with a web page, not with data. A sign-in page or a proxy can be in front of it")
-	// errSlow is a GitLab that did not answer in time.
-	errSlow = fmt.Errorf("GitLab did not answer within %d seconds. Try again later", Timeout/time.Second)
+	// ErrSlow is a GitLab that did not answer in time, and the cause of a context whose
+	// Timeout ended it (Repo.Status).
+	ErrSlow = fmt.Errorf("GitLab did not answer within %d seconds. Try again later", Timeout/time.Second)
 )
 
-// slow is err, or errSlow when the limit of one read ended it and
+// slow is err, or ErrSlow when the limit of one read ended it and
 // not the caller.
 func slow(caller, limit context.Context, err error) error {
 	if caller.Err() == nil && errors.Is(limit.Err(), context.DeadlineExceeded) {
-		return errSlow
+		return ErrSlow
 	}
 	return err
 }

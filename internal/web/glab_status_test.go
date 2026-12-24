@@ -116,6 +116,17 @@ func TestGlabStatusOfTheRightGitLab(t *testing.T) {
 			t.Fatalf("status = %+v", got)
 		}
 	})
+	// The port of the default host is asked too, with glab's sign-in for it.
+	t.Run("port", func(t *testing.T) {
+		t.Parallel()
+		api := glabStatusClient(t, glabStatusFixture)
+		api.getenv = func(string) string { return "" }
+		tools(map[string]string{"glab config get host": "gitlab.example.test:8443\n", "glab config get user --host gitlab.example.test:8443": "alex\n", "glab config get token --host gitlab.example.test:8443": codehosttest.Token + "\n"})(api)
+		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), "")
+		if !got.Authenticated || got.Hostname != "gitlab.example.test:8443" || got.AuthSource != "glab" {
+			t.Fatalf("status = %+v", got)
+		}
+	})
 	// A project that was found by the settings glab had before is looked for again.
 	t.Run("new settings", func(t *testing.T) {
 		t.Parallel()

@@ -157,11 +157,13 @@ func TestStatusUnavailable(t *testing.T) {
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		})
-		late, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
-		defer stop()
 		_ = gate.source(t.Context()) // the wait is for GitLab's answer
-		if got := gate.Status(late, false); got.Authenticated || got.Message != errSlow.Error()+"." {
-			t.Errorf("status = %+v", got)
+		for cause, want := range map[error]string{ErrSlow: ErrSlow.Error() + ".", nil: "context deadline exceeded."} {
+			late, stop := context.WithTimeoutCause(t.Context(), 20*time.Millisecond, cause)
+			defer stop()
+			if got := gate.Status(late, false); got.Authenticated || got.Message != want {
+				t.Errorf("cause %v: status = %+v", cause, got)
+			}
 		}
 		cancel()
 		if got := gate.Status(ctx, false); got.Authenticated || got.Message != "context canceled." {

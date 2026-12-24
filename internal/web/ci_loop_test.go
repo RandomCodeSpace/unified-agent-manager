@@ -324,7 +324,7 @@ func TestCIFixLoopGitHubReadsThreeLogs(t *testing.T) {
 		case args[2] == "2":
 			return "", errors.New("the log is gone")
 		}
-		return "log of " + args[2] + "\ntoken=secret-value\n" + strings.Repeat("x", ciLogTail) + "\nend of " + args[2], nil
+		return "log of " + args[2] + "\n" + strings.Repeat("x", ciLogTail) + "\ntoken=secret-value\nend of " + args[2], nil
 	})
 	m.gitHubCIPass(t.Context())
 	waitUntil(t, "the round", func() bool { return len(sentTexts(conv)) == 1 })
@@ -333,7 +333,7 @@ func TestCIFixLoopGitHubReadsThreeLogs(t *testing.T) {
 		t.Fatalf("asked %q", asked)
 	}
 	text := sentTexts(conv)[0]
-	for _, want := range []string{"Pipeline #1 failed on feat", "> job of 1\n> job of 2\n> job of 3\n> job of 4\n", "> Job Flow 1:\n> [Earlier log omitted]\n", "> end of 1\n", "> Job Flow 2:\n> Log unavailable: the log is gone\n", "> end of 3\n"} {
+	for _, want := range []string{"Pipeline #1 failed on feat", "> job of 1\n> job of 2\n> job of 3\n> job of 4\n", "> Job Flow 1:\n> [Earlier log omitted]\n", "> token=[redacted]\n> end of 1\n", "> Job Flow 2:\n> Log unavailable: the log is gone\n", "> end of 3\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("prompt lacks %q", want)
 		}

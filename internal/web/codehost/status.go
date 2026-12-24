@@ -41,7 +41,7 @@ type projectStatus struct {
 
 // Status reads who uam is signed in as at r's GitLab and what the token may do, and
 // with project also what the account may do in r's project. The caller limits the time
-// of all of it with the deadline of ctx.
+// of all of it with ctx: ErrSlow as the cause of its end is told as GitLab's.
 func (r Repo) Status(ctx context.Context, project bool) Status {
 	out := Status{Hostname: r.SignIn(), AuthSource: r.source(ctx)}
 	if project {
@@ -62,8 +62,8 @@ func (r Repo) Status(ctx context.Context, project bool) Status {
 		// about the credential.
 		var refused *Error
 		if err != nil && (!errors.As(err, &refused) || refused.StatusCode != http.StatusUnauthorized && refused.StatusCode != http.StatusForbidden) {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				err = errSlow
+			if errors.Is(context.Cause(ctx), ErrSlow) {
+				err = ErrSlow
 			}
 			out.Message = strings.TrimSuffix(err.Error(), ".") + "."
 		}

@@ -22,14 +22,27 @@ type Runs struct {
 	Failed []Run
 }
 
-// Run is one run of a workflow.
+// Run is one run of a workflow. URL is as GitHub gave it.
 type Run struct {
-	ID       int64  `json:"databaseId"`
-	Attempt  int    `json:"attempt"`
-	Workflow string `json:"workflowName"`
-	// URL is as GitHub gave it.
-	URL string `json:"url"`
+	ID            int64
+	Attempt       int
+	Workflow, URL string
 }
+
+// gitHubRun is a run of `gh run list --json`.
+type gitHubRun struct {
+	ID         int64  `json:"databaseId"`
+	Attempt    int    `json:"attempt"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Workflow   string `json:"workflowName"`
+	URL        string `json:"url"`
+}
+
+// maxName bounds the name of a workflow or a job.
+const maxName = 80
+
+func cleanName(name string) string { return displaytext.Clip(displaytext.Sanitize(name), maxName) }
 
 // failedRun are the ends of a run or a job that count as a failure.
 var failedRun = []string{"failure", "timed_out", "startup_failure"}
@@ -43,11 +56,7 @@ func (r Repo) Runs(ctx context.Context, branch, sha string) (Runs, error) {
 	if err != nil {
 		return Runs{}, err
 	}
-	var rows []struct {
-		Run
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-	}
+	var rows []gitHubRun
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		return Runs{}, fmt.Errorf("gh run list: %w", err)
 	}
@@ -57,8 +66,7 @@ func (r Repo) Runs(ctx context.Context, branch, sha string) (Runs, error) {
 			return Runs{Going: true}, nil
 		}
 		if slices.Contains(failedRun, row.Conclusion) {
-			row.Workflow = displaytext.Sanitize(row.Workflow)
-			runs.Failed = append(runs.Failed, row.Run)
+			runs.Failed = append(runs.Failed, Run{ID: row.ID, Attempt: row.Attempt, Workflow: cleanName(row.Workflow), URL: row.URL})
 		}
 	}
 	return runs, nil
@@ -91,7 +99,7 @@ func (r Repo) failedJobs(ctx context.Context, run Run) []string {
 	if err == nil && json.Unmarshal([]byte(out), &view) == nil {
 		for _, j := range view.Jobs {
 			if slices.Contains(failedRun, j.Conclusion) {
-				names = append(names, displaytext.Sanitize(j.Name))
+				names = append(names, cleanName(j.Name))
 			}
 		}
 	}
