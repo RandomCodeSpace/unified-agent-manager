@@ -288,15 +288,19 @@ either host, and a `Repo` answers the questions. `Client.Repo` only reads the or
 GitLab is, which can take long: a caller makes its checks of the folder and of the names first.
 
 **Why the decision changed.** Before, this document said that the clients stay: each reader made its own request to an
-address in the API of GitLab, so a move of the files gave a face as large as the code. That is still true for the
-readers. So the base moves first, and then the readers move into the package one after another. Each one then asks for a
-result, such as the requests of a branch, and the names that only addresses need go from the face.
+address in the API of GitLab, so a move of the files gave a face as large as the code. So the base moved first, and then
+the readers one after another. Each one now asks for a result, such as the requests of a branch, and the names that only
+addresses need are not in the face.
 
 | Measured without tests | Names that the core uses, fields included | Names of the core that it uses |
 |---|---|---|
 | The files before the change | 142 | 53 |
 | The library | 111 | 0 |
 | With the runs of GitHub Actions and the status of a sign-in (step 18) | 125: 2 more functions and types, 12 more fields | 0 |
+| With all readers (steps 16 to 19), 4,658 lines | 198: 109 functions, types and constants, 89 fields of the answers | 0 |
+
+The three packages `codehost/`, `ship/` and `routines/` took 6,317 lines out of the core (83,422 to 77,105). They have 7,003 lines, and
+with the calls the product code grew by 1,418 lines. The files about GitLab, Ship and the routines that stay in the core have 6,049 lines.
 
 | What the library needs | How it gets it |
 |---|---|
