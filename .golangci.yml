@@ -40,7 +40,6 @@ linters:
       - { path: 'internal/web/import\.go$', linters: [funlen], text: "'Import'" }
       - { path: 'internal/web/manager\.go$', linters: [funlen], text: "'Start'" }
       - { path: 'internal/web/open\.go$', linters: [funlen], text: "'openLocked'" }
-      - { path: 'internal/web/provider_events\.go$', linters: [funlen], text: "'handleEvent'" }
       - { path: 'internal/web/queue\.go$', linters: [funlen], text: "'drain'" }
       - { path: 'internal/web/rewind\.go$', linters: [funlen], text: "'Rewind'" }
       - { path: 'internal/web/send\.go$', linters: [funlen], text: "'(send|submit)'" }
@@ -49,7 +48,6 @@ linters:
       - { path: 'internal/store/store\.go$', linters: [revive] }
       - { path: 'internal/web/create_task\.go$', linters: [revive] }
       - { path: 'internal/web/gitlab_monitor\.go$', linters: [revive] }
-      - { path: 'internal/web/items\.go$', linters: [revive] }
       - { path: 'internal/web/queue\.go$', linters: [revive] }
       - { path: 'internal/web/ship\.go$', linters: [revive] }
 

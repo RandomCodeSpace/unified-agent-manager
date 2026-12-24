@@ -1,11 +1,13 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
 // threadSubagents is what works beside a Thread's main agent.
@@ -146,6 +148,196 @@ func (m *Manager) cancelSubagent(s *webSession, agentID string, expected agentap
 		return agentapi.Subagent{}, newError(http.StatusConflict, msgConversationClosed)
 	default:
 		return agentapi.Subagent{}, newError(http.StatusBadGateway, "could not stop subagent: %s", shortError(err))
+	}
+}
+
+// upsertSubagentLocked records a subagent update and, with publish, sends it
+// to viewers. A failed or cancelled subagent never changes again, and a
+// completed one becomes idle when it takes follow-ups or running when the
+// provider reports a new start after its previous end. Duplicate end events
+// and stale starts only raise its totals (Copilot sends a cancelled end on
+// disconnect).
+func (m *Manager) upsertSubagentLocked(s *webSession, in agentapi.Subagent, publish bool) {
+	if in.Status == "" {
+		in.Status = agentapi.SubagentRunning
+	}
+	if in.Status != agentapi.SubagentRunning && in.Status != agentapi.SubagentIdle && !in.Status.Terminal() {
+		return
+	}
+	in = clampSubagent(in)
+	cur := s.subagents.index[in.ID]
+	if cur == nil {
+		cur = &agentapi.Subagent{}
+		s.subagents.all = append(s.subagents.all, cur)
+		s.subagents.index[in.ID] = cur
+	} else if cur.Status.Terminal() && (cur.Status != agentapi.SubagentCompleted ||
+		in.Status != agentapi.SubagentIdle && (in.Status != agentapi.SubagentRunning || !in.StartedAt.After(cur.EndedAt))) {
+		// Its end stands. The provider can tell what it used only after that.
+		tokens, calls := max(cur.Tokens, in.Tokens), max(cur.ToolCalls, in.ToolCalls)
+		if tokens == cur.Tokens && calls == cur.ToolCalls {
+			return
+		}
+		cur.Tokens, cur.ToolCalls = tokens, calls
+		if publish {
+			m.publishSubagentLocked(s, cur)
+		}
+		return
+	} else {
+		// An end event may omit what the start event said.
+		in.ParentToolCallID = cmp.Or(in.ParentToolCallID, cur.ParentToolCallID)
+		in.ParentAgentID = cmp.Or(in.ParentAgentID, cur.ParentAgentID)
+		in.Name = cmp.Or(in.Name, cur.Name)
+		in.Description = cmp.Or(in.Description, cur.Description)
+		in.Model = cmp.Or(in.Model, cur.Model)
+		in.Result = cmp.Or(in.Result, cur.Result)
+		in.Background = in.Background || cur.Background
+		// The provider's totals replace the live counts; a record rebuilt
+		// from recorded events may not know them.
+		in.Tokens, in.ToolCalls = cmp.Or(in.Tokens, cur.Tokens), cmp.Or(in.ToolCalls, cur.ToolCalls)
+		if in.StartedAt.IsZero() {
+			in.StartedAt = cur.StartedAt
+		}
+		if len(in.Runs) == 0 {
+			in.Runs = cur.Runs
+			in = in.Snapshot()
+		} else {
+			in.Runs = mergeRuns(cur.Runs, in.Runs)
+		}
+	}
+	*cur = in
+	if cur.Status == agentapi.SubagentCancelled {
+		m.expireSubagentLocked(s, cur.ID)
+	}
+	s.trimSubagents()
+	if publish {
+		m.publishSubagentLocked(s, cur)
+	}
+}
+
+// mergeRuns joins the known runs and an update's by start time. The update
+// may know fewer, as a record rebuilt from recorded events does; its version
+// of a run both know is the newer one.
+func mergeRuns(known, in []agentapi.SubagentRun) []agentapi.SubagentRun {
+	if len(known) == 0 {
+		return in
+	}
+	out := make([]agentapi.SubagentRun, 0, len(known)+len(in))
+	for i, j := 0, 0; i < len(known) || j < len(in); {
+		switch {
+		case j == len(in) || i < len(known) && known[i].StartedAt.Before(in[j].StartedAt):
+			out = append(out, known[i])
+			i++
+		case i == len(known) || in[j].StartedAt.Before(known[i].StartedAt):
+			out = append(out, in[j])
+			j++
+		default:
+			out = append(out, in[j])
+			i, j = i+1, j+1
+		}
+	}
+	return agentapi.CapSubagentRuns(out)
+}
+
+// clampSubagent bounds and sanitizes a provider's subagent record.
+func clampSubagent(in agentapi.Subagent) agentapi.Subagent {
+	in.Name = clampText(displaytext.Sanitize(in.Name), maxLabelText)
+	in.Description = clampText(displaytext.Sanitize(in.Description), maxLabelText)
+	in.Model = clampText(displaytext.Sanitize(in.Model), maxLabelText)
+	in.Effort = clampText(displaytext.Sanitize(in.Effort), maxLabelText)
+	in.Error = clipRunes(displaytext.Sanitize(in.Error), maxDetailRunes)
+	in.ParentToolCallID = clampText(in.ParentToolCallID, maxLabelText)
+	in.ParentAgentID = clampText(in.ParentAgentID, maxLabelText)
+	in.Result = boundedResultSummary(in.Result)
+	in.Runs = agentapi.CapSubagentRuns(in.Runs)
+	// A retry is news only while it runs.
+	if in.Retry != nil && in.Status == agentapi.SubagentRunning {
+		r := cleanRetry(*in.Retry)
+		in.Retry = &r
+	} else {
+		in.Retry = nil
+	}
+	return in
+}
+
+// list returns a copy of the subagent records.
+func (subagents *threadSubagents) list() []agentapi.Subagent {
+	out := make([]agentapi.Subagent, 0, len(subagents.all))
+	for _, sa := range subagents.all {
+		out = append(out, *sa)
+	}
+	return out
+}
+
+func (m *Manager) publishSubagentLocked(s *webSession, sa *agentapi.Subagent) {
+	snapshot := *sa
+	m.broadcastFilteredLocked("subagent", s.id, legacySubscriber, func(seq uint64) any {
+		return subagentEvent{Seq: seq, SessionID: s.id, Subagent: snapshot}
+	})
+	m.queueSubagentPreviewLocked(s, sa.ID, true)
+}
+
+// sessionEnded is the error of a subagent still running when its
+// conversation closed.
+const sessionEnded = "The session ended."
+
+// endSubagentsLocked marks every running subagent cancelled and every idle
+// one completed when its conversation ends: nothing of it runs once the
+// conversation is closed, and only a live provider says one takes follow-ups.
+func (m *Manager) endSubagentsLocked(s *webSession) {
+	for _, sa := range s.subagents.all {
+		switch sa.Status {
+		case agentapi.SubagentRunning:
+			sa.Status, sa.EndedAt, sa.Error = agentapi.SubagentCancelled, m.now(), sessionEnded
+		case agentapi.SubagentIdle:
+			sa.Status = agentapi.SubagentCompleted
+		default:
+			continue
+		}
+		*sa = sa.Snapshot()
+		m.publishSubagentLocked(s, sa)
+	}
+}
+
+// running counts the subagents that run.
+func (subagents *threadSubagents) running() int {
+	n := 0
+	for _, sa := range subagents.all {
+		if sa.Status == agentapi.SubagentRunning {
+			n++
+		}
+	}
+	return n
+}
+
+// trimSubagents forgets the oldest finished subagents beyond the cap. The
+// newest record stays, so every forgotten one is followed by a held one:
+// the list head, before which the record is paged.
+func (s *webSession) trimSubagents() {
+	excess := len(s.subagents.all) - maxSubagents
+	if excess <= 0 {
+		return
+	}
+	head, dropped := s.subagents.head, 0
+	kept := s.subagents.all[:0]
+	for i, sa := range s.subagents.all {
+		if excess > 0 && sa.Status.Terminal() && i < len(s.subagents.all)-1 {
+			head, dropped = max(head, i+1), dropped+1
+			delete(s.subagents.index, sa.ID)
+			if state := s.items.previews[sa.ID]; state != nil {
+				if state.timer != nil {
+					state.timer.Stop()
+				}
+				delete(s.items.previews, sa.ID)
+			}
+			excess--
+			continue
+		}
+		kept = append(kept, sa)
+	}
+	s.subagents.all = kept
+	if dropped > 0 {
+		// Every forgotten record came before head.
+		s.subagents.head, s.subagents.older = head-dropped, true
 	}
 }
 
