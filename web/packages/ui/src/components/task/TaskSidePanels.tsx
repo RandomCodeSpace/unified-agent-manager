@@ -385,6 +385,8 @@ export function useTaskSidePanels({
   };
 }
 
+export type TaskPanels = ReturnType<typeof useTaskSidePanels>;
+
 /** One open thing. Behind another it keeps what it last drew, at its place, and does nothing: the conversation's steps do not reach it. */
 const Panel = memo(
   function Panel({ shown, children }: Readonly<{ shown: boolean; children: ReactNode }>) {
@@ -419,7 +421,7 @@ interface TaskSidePanelsProps {
   onExpand?: (expanded: boolean) => void;
   sidePanelInline: boolean;
   evidence: ReactNode;
-  panels: ReturnType<typeof useTaskSidePanels>;
+  panels: TaskPanels;
 }
 
 /** What is open at the right of a Thread. A streamed step of the conversation does not draw it again. */

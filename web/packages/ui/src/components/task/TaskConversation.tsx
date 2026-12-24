@@ -1,15 +1,4 @@
-import {
-  Suspense,
-  useMemo,
-  useState,
-  lazy,
-  type KeyboardEvent,
-  type MouseEvent,
-  type PointerEvent,
-  type RefObject,
-  type TouchEvent,
-  type WheelEvent,
-} from 'react';
+import { Suspense, useMemo, useState, lazy, type RefObject } from 'react';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import {
@@ -20,17 +9,20 @@ import {
   type Project,
   type SessionDetail,
   type SessionSummary,
+  type Subagent,
 } from '../../api';
 import { cn } from '../../lib/cn';
-import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
+import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failure';
 import { WAITING, waitingWhy } from '../../lib/tasks';
-import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
+import { rerunRequest } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
 import { type HistoryRequest } from '../../state';
+import type { Fill } from '../Composer';
 import { HandoffCard, InterruptedCard } from '../Handoff';
 import { HistoryAnchor } from '../HistoryAnchor';
 import { InteractionCard } from '../Interactions';
 import { HistoryStatus } from '../PreviousSessions';
+import { QuoteBar } from '../QuoteBar';
 import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
@@ -40,8 +32,16 @@ import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
+import type { TaskPanels } from './TaskSidePanels';
+import { RailSlot } from './railSlot';
+import type { useBranchAndRewind } from './useBranchAndRewind';
+import type { useEditResend } from './useEditResend';
+import type { useRequestCards } from './useRequestCards';
+import type { useStopCause } from './useStopCause';
+import type { TaskHistory } from './useTaskHistory';
 
 const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
+const SubagentView = lazy(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
 /** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
 let keyed = false;
 /** Whether that key press was Tab: only Tab's focus is revealed, as other keys' focus lands where its code chose. */
@@ -104,90 +104,18 @@ export function NewTaskIntro() {
   );
 }
 
-export function TaskConversation({
-  session,
-  viewed,
-  scrollerRef,
-  logRef,
-  toward,
-  onConversationPointerDown,
-  onConversationClick,
-  scrollHandlers,
-  seeking,
-  historyLoading,
-  historyRequest,
-  historyGeneration,
-  historyItemSeq,
-  snapshotSeq,
-  windowReset,
-  visibleStart,
-  compactWindow,
-  visibleItems,
-  transcriptItems,
-  liveItems,
-  knownIds,
-  visibleInteractions,
-  rerunOf,
-  forkSourceLive,
-  active,
-  connected,
-  live,
-  working,
-  turnOver,
-  compacting,
-  noGit,
-  answering,
-  onOpenTurnChanges,
-  onOpenChanges,
-  chooseFork,
-  chooseRewind,
-  chooseEdit,
-  rewindAt,
-  onCloseRewind,
-  editError,
-  fork,
-  onCloseFork,
-  onSessionUpdate,
-  cards,
-  carded,
-  onRemoveLingering,
-  onInteractionUpdate,
-  cutCall,
-  why,
-  failureDetail,
-  onExplain,
-}: Readonly<{
+interface TaskConversationProps {
   session: SessionDetail;
-  viewed: boolean;
+  /** The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */
+  viewed: Subagent | undefined;
   scrollerRef: RefObject<HTMLElement | null>;
-  logRef: RefObject<HTMLDivElement | null>;
-  toward: (direction: 'older' | 'newer' | null) => void;
-  onConversationPointerDown: (e: PointerEvent) => void;
-  onConversationClick: (e: MouseEvent) => void;
-  scrollHandlers: {
-    onScroll: () => void;
-    onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
-    onWheelCapture: (e: WheelEvent<HTMLElement>) => void;
-    onTouchStart: (e: TouchEvent<HTMLElement>) => void;
-    onTouchEnd: (e: TouchEvent<HTMLElement>) => void;
-    onTouchCancel: (e: TouchEvent<HTMLElement>) => void;
-    onTouchMove: (e: TouchEvent<HTMLElement>) => void;
-  };
-  /** The pages that hold the reader's place are on their way: nothing of the conversation shows until it is there. */
-  seeking: boolean;
+  history: TaskHistory;
   historyLoading: boolean;
   historyRequest: HistoryRequest | null;
   historyGeneration: number;
   historyItemSeq: Record<string, number>;
   snapshotSeq: number;
-  windowReset: number;
-  visibleStart: number;
-  compactWindow: boolean;
-  visibleItems: Item[];
-  transcriptItems: Item[];
   liveItems: Item[];
-  knownIds: string[] | undefined;
-  visibleInteractions: Interaction[];
   rerunOf?: string;
   forkSourceLive?: boolean;
   active: boolean;
@@ -198,27 +126,95 @@ export function TaskConversation({
   compacting: boolean;
   noGit: Project['no_git'];
   answering: boolean;
-  onOpenTurnChanges: (turn: { files: string[]; latest: boolean; line?: number }) => void;
-  onOpenChanges: () => void;
-  chooseFork: (userItemId: string, anchor: HTMLElement | null) => void;
-  chooseRewind: (userItemId: string, anchor: HTMLElement | null) => void;
-  chooseEdit: (userItemId: string) => void;
-  rewindAt: { userItemId: string; anchor: HTMLElement | null } | null;
-  onCloseRewind: () => void;
-  editError: string;
-  fork: { userItemId: string; anchor: HTMLElement | null } | null;
-  onCloseFork: () => void;
+  panels: TaskPanels;
+  branching: ReturnType<typeof useBranchAndRewind>;
+  editResend: ReturnType<typeof useEditResend>;
+  requests: ReturnType<typeof useRequestCards>;
+  stopCause: ReturnType<typeof useStopCause>;
   onSessionUpdate: (s: SessionSummary) => void;
-  cards: Interaction[];
-  carded: (i: Interaction) => boolean;
-  onRemoveLingering: (id: string) => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
-  cutCall: InterruptedCall | null;
-  why: FailureWords | null;
-  failureDetail: string;
-  /** Puts the start of a reply in the composer: why the owner denied the request that ended the turn. */
-  onExplain?: (text: string) => void;
-}>) {
+  /** Puts the start of a reply in the composer: why the owner denied the request that ended the turn, or a quote. */
+  onExplain: (text: string, how?: Fill['how']) => void;
+  /** The composer asks for a secret: no quote goes there. */
+  secretAsked: boolean;
+}
+
+/** The conversation with what lies over it: the rail of the owner's messages, a subagent's view, the bar at selected text. */
+export function TaskConversation(props: Readonly<TaskConversationProps>) {
+  const { session, viewed, scrollerRef, history, historyLoading, answering, editResend, secretAsked, onExplain } =
+    props;
+  // Where text selected in a reply can go (QuoteBar): the message box, and the open conversation as a side question.
+  const canQuote = !viewed && session.stage !== 'archived' && !secretAsked;
+  const canAskAside =
+    canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !editResend.editing;
+  return (
+    // 8px below the bar before the conversation clips, so scrolled content never runs into the header.
+    <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
+      {viewed && (
+        <Suspense fallback={null}>
+          <SubagentView session={session} subagent={viewed} />
+        </Suspense>
+      )}
+      {!viewed && !historyLoading && (
+        <RailSlot
+          session={session}
+          items={history.visibleItems}
+          view={scrollerRef}
+          log={history.log}
+          atEnd={!history.jump}
+          onGo={history.jumpToMessage}
+        />
+      )}
+      <Conversation {...props} />
+      <QuoteBar
+        view={scrollerRef}
+        onQuote={canQuote ? (text) => onExplain(text, 'quote') : undefined}
+        onAside={canAskAside ? (text) => onExplain(text, 'aside') : undefined}
+      />
+    </div>
+  );
+}
+
+function Conversation({
+  session,
+  viewed,
+  scrollerRef,
+  history: {
+    log: logRef,
+    toward,
+    scrollHandlers,
+    seeking,
+    windowReset,
+    visibleStart,
+    visibleItems,
+    knownIds,
+    visibleInteractions,
+  },
+  historyLoading,
+  historyRequest,
+  historyGeneration,
+  historyItemSeq,
+  snapshotSeq,
+  liveItems,
+  rerunOf,
+  forkSourceLive,
+  active,
+  connected,
+  live,
+  working,
+  turnOver,
+  compacting,
+  noGit,
+  answering,
+  panels: { onConversationPointerDown, onConversationClick, openTurnChanges, openChanges },
+  branching: { fork, chooseFork, closeFork, rewindAt, chooseRewind, closeRewind },
+  editResend: { chooseEdit, editError },
+  requests: { cards, carded, removeCard },
+  stopCause: { cutCall, why, failureDetail, transcriptItems },
+  onSessionUpdate,
+  onInteractionUpdate,
+  onExplain,
+}: Readonly<TaskConversationProps>) {
   const api = useApi();
   const actions = useTaskActions();
   const newer = historyRequest?.direction === 'newer' ? historyRequest : null;
@@ -271,7 +267,7 @@ export function TaskConversation({
     /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled scroll region must accept keyboard scrolling, including paging at its upper edge. */
     <section
       aria-label="Conversation"
-      inert={viewed}
+      inert={!!viewed}
       /* A click then PageUp or Home makes Chrome match :focus-visible, so the mark follows how focus arrived: a 1px inset line, only from the keyboard. */
       className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style] focus-visible:not-data-keyed:outline-none data-keyed:outline-1 data-keyed:-outline-offset-1 data-keyed:outline-faint dark:data-keyed:outline-hairline-strong"
       ref={scrollerRef}
@@ -367,7 +363,7 @@ export function TaskConversation({
           scroller={scrollerRef}
           firstItem={visibleItems[0]?.id ?? ''}
           lastItem={visibleItems.at(-1)?.id}
-          itemIds={compactWindow ? visibleItems.map((item) => item.id) : undefined}
+          itemIds={session.representation === 'compact-v1' ? visibleItems.map((item) => item.id) : undefined}
           knownIds={knownIds}
           resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`}
           className="flex flex-col gap-3.5"
@@ -396,8 +392,8 @@ export function TaskConversation({
                 provider={session.provider}
                 workdir={session.workdir}
                 ending={ending}
-                onOpenChanges={onOpenTurnChanges}
-                onOpenThreadChanges={noGit ? undefined : onOpenChanges}
+                onOpenChanges={openTurnChanges}
+                onOpenThreadChanges={noGit ? undefined : openChanges}
                 readersActive={active && connected}
                 readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
                 changedLine={!noGit}
@@ -448,7 +444,7 @@ export function TaskConversation({
             session={session}
             userItemId={rewindAt.userItemId}
             anchor={rewindAt.anchor}
-            onClose={onCloseRewind}
+            onClose={closeRewind}
           />
         )}
         {session.rewind && <RewindHold session={session} />}
@@ -463,9 +459,9 @@ export function TaskConversation({
               session={session}
               userItemId={fork.userItemId}
               anchor={fork.anchor}
-              onClose={onCloseFork}
+              onClose={closeFork}
               onForked={(result) => {
-                onCloseFork();
+                closeFork();
                 onSessionUpdate(result);
                 actions.select(result.id);
               }}
@@ -488,7 +484,7 @@ export function TaskConversation({
         {cards.map((i) => {
           const active = session.interactions.some((x) => x.id === i.id && carded(x));
           return (
-            <Collapse key={i.id} open={active} className="-mt-4" inner="pt-4" onClosed={() => onRemoveLingering(i.id)}>
+            <Collapse key={i.id} open={active} className="-mt-4" inner="pt-4" onClosed={() => removeCard(i.id)}>
               <InteractionCard
                 active={active}
                 session={session}

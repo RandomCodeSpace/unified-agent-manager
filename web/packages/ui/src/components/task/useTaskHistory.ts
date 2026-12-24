@@ -829,3 +829,4 @@ export function useTaskHistory({
     },
   };
 }
+export type TaskHistory = ReturnType<typeof useTaskHistory>;

@@ -14,7 +14,7 @@ import { clockTime } from '../common';
 import { corner } from '../ui/button';
 import { floatClass } from '../ui/floating';
 
-/** The rail's free space at the top of the conversation, and at its foot, over which the dock lies (Task.tsx). */
+/** The rail's free space at the top of the conversation, and at its foot, over which the dock lies (TaskDock.tsx). */
 const TOP = 8;
 const FOOT = 48;
 /** The gutter beside the text: `md:px-6` of the transcript. */
