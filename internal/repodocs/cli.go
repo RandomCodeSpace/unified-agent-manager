@@ -38,8 +38,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		err = runIndex(rest, stdout)
 	case "check":
 		err = runCheck(rest, stdout)
-	case "site":
-		err = runSite(rest, stdout)
 	default:
 		err = fmt.Errorf("unknown subcommand %q (run with --help)", cmd)
 	}
@@ -62,7 +60,6 @@ Commands:
   new                Create a new doc with frontmatter and refresh docs/INDEX.md
   index              Print or update docs/INDEX.md (--write)
   check              Validate structure, frontmatter, links, citations, and index
-  site               Build static GitHub Pages portal with Mind Map & Force Graph
 `)
 }
 
@@ -382,39 +379,6 @@ func runCheck(args []string, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "OK: %d structured docs validated.\n", len(repo.Docs))
 	return err
-}
-
-func runSite(args []string, stdout io.Writer) error {
-	fs := flag.NewFlagSet("site", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	root := fs.String("root", defaultRoot(), "repository root")
-	out := fs.String("out", "_site", "output directory for generated static site")
-	base := fs.String("base", "/", "base URL path prefix (e.g. /unified-agent-manager/)")
-	serve := fs.String("serve", "", "optional host:port to serve the built site locally")
-	if err := parseFlags(fs, args); err != nil {
-		return err
-	}
-	repo, err := Load(*root)
-	if err != nil {
-		return err
-	}
-	if err := repo.BuildSite(SiteOptions{
-		OutDir:  *out,
-		BaseURL: *base,
-	}); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(stdout, "Built documentation site for %d docs in %s (base %s)\n",
-		len(repo.Docs), *out, normalizeBaseURL(*base)); err != nil {
-		return err
-	}
-	if *serve != "" {
-		if _, err := fmt.Fprintf(stdout, "Serving %s at http://%s\n", *out, *serve); err != nil {
-			return err
-		}
-		return ServeSite(*out, *serve)
-	}
-	return nil
 }
 
 func writeJSON(w io.Writer, v any) error {

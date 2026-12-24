@@ -38,7 +38,6 @@ linters:
       - { path: 'internal/adapter/copilot/transcript\.go$', linters: [funlen], text: "'item'" }
       - { path: 'internal/adapter/copilot/utility\.go$', linters: [funlen], text: "'RunUtility'" }
       - { path: 'internal/repodocs/search\.go$', linters: [funlen], text: "'Query'" }
-      - { path: 'internal/repodocs/site\.go$', linters: [funlen], text: "'BuildSite'" }
       - { path: 'internal/web/cards/cards\.go$', linters: [funlen], text: "'press'" }
       - { path: 'internal/web/commands\.go$', linters: [funlen], text: "'executeCommandLocked'" }
       - { path: 'internal/web/create\.go$', linters: [funlen], text: "'createChecked'" }
@@ -60,7 +59,6 @@ linters:
       - { path: 'internal/web/settings\.go$', linters: [funlen], text: "'UpdateSettings'" }
       - { path: 'internal/web/ship\.go$', linters: [funlen], text: "'shipAccepting'" }
       - { path: 'internal/agentapi/agentapi\.go$', linters: [revive] }
-      - { path: 'internal/repodocs/site\.go$', linters: [revive] }
       - { path: 'internal/store/store\.go$', linters: [revive] }
       - { path: 'internal/web/backups\.go$', linters: [revive] }
       - { path: 'internal/web/create_task\.go$', linters: [revive] }

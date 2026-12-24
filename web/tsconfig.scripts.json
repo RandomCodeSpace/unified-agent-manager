@@ -11,7 +11,6 @@
     "packages/ui/tests/oxc.ts",
     "vite.config.ts",
     "vitest.config.ts",
-    "../internal/repodocs/siteassets/app.ts",
     "../internal/adapter/copilot/testdata/aimock-serve.ts"
   ]
 }

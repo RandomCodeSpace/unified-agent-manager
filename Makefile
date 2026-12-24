@@ -7,7 +7,7 @@ GOBIN ?= $(shell go env GOPATH)/bin
 VERSION ?= $(shell scripts/version 2>/dev/null || echo dev)
 LDFLAGS := -X $(MODULE)/internal/version.Override=$(VERSION)
 
-.PHONY: all build install source-bundle run test test-race test-e2e test-aimock test-ui cover cover-web fmt lint check-docs docs-site cpd tidy clean web check-web
+.PHONY: all build install source-bundle run test test-race test-e2e test-aimock test-ui cover cover-web fmt lint check-docs cpd tidy clean web check-web
 
 all: build
 
@@ -98,9 +98,6 @@ lint: check-docs web/node_modules/.modules.yaml
 
 check-docs:
 	./scripts/docs check
-
-docs-site:
-	./scripts/docs site --out _site --base /
 
 cpd: web/node_modules/.modules.yaml
 	cd web && pnpm exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..

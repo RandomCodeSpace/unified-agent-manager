@@ -124,7 +124,6 @@ type WikiLink struct {
 	Raw     string `json:"raw"`
 	Target  string `json:"target"`
 	Section string `json:"section,omitempty"`
-	Alias   string `json:"alias,omitempty"`
 	Line    int    `json:"line"`
 }
 
@@ -201,7 +200,6 @@ func IsIgnoredMarkdown(rel string) bool {
 		".omo/",
 		"graphify_out/",
 		"graphify-out/",
-		"_site/",
 		"bin/",
 		"dist/",
 		"web/node_modules/",
