@@ -18,6 +18,17 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
+)
+
+// The limits of ship/next.go, as the tests with a Manager call them. Two are values,
+// because only the package ship uses them.
+const (
+	shipGrace      = ship.Grace
+	shipOpenWait   = ship.OpenWait
+	shipMergeTries = ship.MergeTries
+	shipMergeWait  = 30 * time.Minute
+	maxShipUpdates = 20
 )
 
 // Ship has a switch, off by default: off, no Thread can ship and the refusal

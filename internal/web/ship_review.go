@@ -205,12 +205,12 @@ func endUnreviewed(w *store.WebShip) {
 // shipAsksUnreviewed has the owner decide about the merge that is due now, when
 // the newest commit has no review for a reason of reviewNeedsYou and the owner
 // did not accept that. It reports whether the merge has to wait.
-func (m *Manager) shipAsksUnreviewed(id string, ship *store.WebShip) bool {
+func (m *Manager) shipAsksUnreviewed(id string, was *store.WebShip) bool {
 	m.mu.Lock()
 	why := ""
-	due := ship.MergeTries < shipMergeTries
-	if s := m.sessions[id]; s != nil && due && m.settings.ShipReview && ship.AcceptedReview != unreviewedMark+ship.Head {
-		if r := s.ship.review; r != nil && r.Head == ship.Head && r.Base == ship.Base && len(r.Faults) == 0 && slices.Contains(reviewNeedsYou, r.State) {
+	due := was.MergeTries < ship.MergeTries
+	if s := m.sessions[id]; s != nil && due && m.settings.ShipReview && was.AcceptedReview != unreviewedMark+was.Head {
+		if r := s.ship.review; r != nil && r.Head == was.Head && r.Base == was.Base && len(r.Faults) == 0 && slices.Contains(reviewNeedsYou, r.State) {
 			why = reviewMissed[r.State]
 		}
 	}
@@ -218,7 +218,7 @@ func (m *Manager) shipAsksUnreviewed(id string, ship *store.WebShip) bool {
 	if why == "" {
 		return false
 	}
-	m.updateShip(id, ship, func(w *store.WebShip) {
+	m.updateShip(id, was, func(w *store.WebShip) {
 		w.State, w.FaultyHead = shipNeedsYou, unreviewedMark+w.Head
 		w.Reason = "the review by a second model was not done: " + why + "; ship again to merge without it"
 	})
