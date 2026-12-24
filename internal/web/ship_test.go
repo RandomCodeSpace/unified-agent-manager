@@ -413,7 +413,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
 		if h.hidden && strings.Contains(endpoint, "state=all&") && !strings.Contains(endpoint, "updated_after=") {
-			for iid := range gitLabPageSize - 1 {
+			for iid := range codehosttest.PageSize - 1 {
 				list = append(list, row(1000+iid, "closed", "main"))
 			}
 		} else if h.second {
@@ -1923,76 +1923,4 @@ func TestShipFollowsTheHost(t *testing.T) {
 			t.Fatalf("merged without the proof here = %+v, stage %q", sum.Ship, sum.Stage)
 		}
 	})
-}
-
-func TestReadGitHubShipStates(t *testing.T) {
-	t.Parallel()
-	m := &Manager{}
-	for body, want := range map[string]shipState{
-		`{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS",AT},{"name":"lint","status":"COMPLETED","conclusion":"SKIPPED",AT}]}`: {state: "open", hold: shipDiscussions, checks: checksPassed},
-		`{"state":"OPEN","mergeStateStatus":"UNSTABLE","statusCheckRollup":[{"context":"ci/x","state":"ERROR",AT},{"name":"lint","status":"COMPLETED","conclusion":"TIMED_OUT",AT}]}`:                                     {state: "open", hold: holdChecking, checks: checksFailed, failed: []string{"ci/x", "lint"}},
-		`{"state":"OPEN","mergeStateStatus":"HAS_HOOKS","statusCheckRollup":[{"context":"ci/x","state":"PENDING",AT},{"name":"lint","status":"COMPLETED","conclusion":"FAILURE",AT}]}`:                                    {state: "open", checks: checksRunning, failed: []string{"lint"}},
-		`{"state":"MERGED","mergeStateStatus":"UNKNOWN"}`: {state: "merged", hold: holdChecking},
-		// A run that is queued again has no start time yet: the pass before it
-		// does not count. Neither does a commit status without one.
-		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"name":"unit","status":"COMPLETED","conclusion":"SUCCESS",AT},{"name":"unit","status":"QUEUED","startedAt":"0001-01-01T00:00:00Z"}]}`: {state: "open", checks: checksRunning},
-		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"name":"unit","status":"IN_PROGRESS",AT}]}`:                                                                                           {state: "open", checks: checksRunning},
-		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS"}]}`:                                                                                                {state: "open", checks: checksRunning},
-	} {
-		body = strings.ReplaceAll(body, "AT}", `"startedAt":"2026-01-01T00:00:00Z"}`)
-		m.useGH(t, func(context.Context, string, ...string) (string, error) { return body, nil })
-		got, err := m.readGitHubShip(t.Context(), shipPlace{repo: "o/r", github: true}, "12")
-		noErr(t, err)
-		if got.state != want.state || got.hold != want.hold || got.checks != want.checks || !slices.Equal(got.failed, want.failed) {
-			t.Errorf("%s = %+v, want %+v", body, got, want)
-		}
-	}
-	m.useGH(t, func(context.Context, string, ...string) (string, error) { return "no", nil })
-	if _, err := m.readGitHubShip(t.Context(), shipPlace{}, "12"); err == nil {
-		t.Error("an answer that is not JSON was read")
-	}
-}
-
-func TestReadGitLabShipStates(t *testing.T) {
-	t.Parallel()
-	for body, want := range map[string]shipState{
-		// Another commit's pipeline says nothing. That of a merged result counts
-		// when it is made of the head: b is, c is of an older one, d is gone.
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b"}}`:                                     {state: "open", late: true},
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b","ref":"refs/merge-requests/5/merge"}}`: {state: "open", checks: checksPassed},
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"c","ref":"refs/merge-requests/5/merge"}}`: {state: "open", late: true},
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"c","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", late: true},
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"d","ref":"refs/merge-requests/5/merge"}}`: {state: "open", late: true},
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"b","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", checks: checksFailed, failed: []string{"pipeline #9 failed"}},
-		`{"state":"locked","detailed_merge_status":"mergeable"}`:                                                                      {state: "open"},
-		`{"state":"opened","detailed_merge_status":"requested_changes","head_pipeline":{"id":9,"status":"manual"}}`:                   {state: "open", hold: shipDiscussions, checks: checksFailed, failed: []string{"pipeline #9 waits for a manual job"}},
-		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged","has_conflicts":true}`:                {state: "open", hold: holdConflict},
-		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":false}`:       {state: "open", hold: holdChecking},
-		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":true}`:        {state: "open", hold: holdChecking},
-		`{"state":"opened","detailed_merge_status":"checking","merge_status":"checking","has_conflicts":true}`:                        {state: "open", hold: holdChecking},
-		`{"state":"opened","detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}}`:                   {state: "open", hold: holdChecking, checks: checksRunning},
-		`{"state":"opened","detailed_merge_status":"not_approved","has_conflicts":true,"head_pipeline":{"id":9,"status":"canceled"}}`: {state: "open", hold: holdConflict, checks: checksFailed, failed: []string{"pipeline #9 canceled"}},
-		`{"state":"opened","detailed_merge_status":"security_policy_violations","head_pipeline":{"id":9,"status":"success"}}`:         {state: "open", hold: shipPolicy, checks: checksPassed},
-	} {
-		gate := gitLabClientFake(t, map[string]codehosttest.Answer{
-			"projects/group%2Fsub%2Frepo/merge_requests/5":     {Body: body},
-			"projects/group%2Fsub%2Frepo/repository/commits/b": {Body: `{"parent_ids":["main","a"]}`},
-			"projects/group%2Fsub%2Frepo/repository/commits/c": {Body: `{"parent_ids":["main","older"]}`},
-		})
-		got, err := readGitLabShip(t.Context(), gate.Repo, "5")
-		noErr(t, err)
-		if got.state != want.state || got.hold != want.hold || got.late != want.late || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && !got.merged && got.pipeline.SHA != got.head {
-			t.Errorf("%s = %+v, want %+v", body, got, want)
-		}
-	}
-	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, nil).Repo, "5"); err == nil {
-		t.Error("a missing request was read")
-	}
-	// Not known is not "of another head", which would end the Ship.
-	if _, err := readGitLabShip(t.Context(), gitLabClientFake(t, map[string]codehosttest.Answer{
-		"projects/group%2Fsub%2Frepo/merge_requests/5":     {Body: `{"state":"opened","sha":"a","head_pipeline":{"id":9,"status":"running","sha":"b","ref":"refs/merge-requests/5/merge"}}`},
-		"projects/group%2Fsub%2Frepo/repository/commits/b": {Status: http.StatusForbidden, Body: `{}`},
-	}).Repo, "5"); err == nil {
-		t.Error("the merged result was not read, and nobody was told")
-	}
 }

@@ -29,19 +29,13 @@ type pacedGitLab struct {
 	mu        sync.Mutex
 	now       time.Time
 	pipelines []codehosttest.Pipeline
-	requests  []pacedRequest
+	requests  []codehosttest.MergeRequest
 	unsolved  map[int64]bool // the merge requests with an open review thread
 	asked     []pacedQuestion
 	note      int                                    // the review comment's number
 	parent    string                                 // the head that merged results are of
 	foreign   bool                                   // it is no GitLab
 	answer    func(http.ResponseWriter, string) bool // in place of the project's
-}
-
-// pacedRequest is a merge request whose pipeline is as GitLab gives it.
-type pacedRequest struct {
-	gitLabRequest
-	Pipeline *codehosttest.Pipeline `json:"head_pipeline"`
 }
 
 type pacedQuestion struct {
@@ -82,7 +76,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		number, _ = strconv.ParseInt(m[2], 10, 64)
 		rest = m[3]
 	}
-	pipelines, requests := []codehosttest.Pipeline{}, []pacedRequest{}
+	pipelines, requests := []codehosttest.Pipeline{}, []codehosttest.MergeRequest{}
 	for _, p := range slices.Backward(g.pipelines) {
 		if (!q.Has("sha") || q.Get("sha") == p.SHA) && after(p.UpdatedAt) && (number == 0 || number == p.ID) {
 			pipelines = append(pipelines, p)
@@ -121,7 +115,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(path, "/repository/commits/") && !strings.HasSuffix(path, "/merge_requests"):
 		body = map[string]any{"parent_ids": []string{g.parent}}
 	case strings.Contains(path, "/repository/commits/"):
-		body = slices.DeleteFunc(requests, func(mr pacedRequest) bool { return !strings.Contains(path, "/"+mr.SHA+"/") })
+		body = slices.DeleteFunc(requests, func(mr codehosttest.MergeRequest) bool { return !strings.Contains(path, "/"+mr.SHA+"/") })
 	case strings.Contains(path, "/pipelines") && number != 0 && rest == "":
 		body = pipelines[0]
 	case strings.Contains(path, "/pipelines"):
@@ -130,7 +124,7 @@ func (g *pacedGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body = requests[0]
 	case strings.Contains(path, "/merge_requests"):
 		if q.Get("order_by") == "updated_at" {
-			slices.SortStableFunc(requests, func(a, b pacedRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+			slices.SortStableFunc(requests, func(a, b codehosttest.MergeRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 		}
 		size, _ := strconv.Atoi(q.Get("per_page"))
 		page, _ := strconv.Atoi(q.Get("page"))
@@ -693,7 +687,7 @@ func TestGitLabReadsAfterARefusal(t *testing.T) {
 	}
 }
 
-func (p *paced) request(iid int64, sha, branch string, change func(*pacedRequest)) {
+func (p *paced) request(iid int64, sha, branch string, change func(*codehosttest.MergeRequest)) {
 	p.git.mu.Lock()
 	defer p.git.mu.Unlock()
 	for i := range p.git.requests {
@@ -702,7 +696,7 @@ func (p *paced) request(iid int64, sha, branch string, change func(*pacedRequest
 			return
 		}
 	}
-	mr := pacedRequest{gitLabRequest: gitLabRequest{IID: iid, SHA: sha, State: "opened", SourceBranch: branch, TargetBranch: "main", Source: 42, Target: 42, Status: "mergeable", UpdatedAt: p.git.now, WebURL: fmt.Sprintf("https://gitlab.example.com/group/repo/-/merge_requests/%d", iid)}}
+	mr := codehosttest.MergeRequest{IID: iid, SHA: sha, State: "opened", SourceBranch: branch, TargetBranch: "main", Source: 42, Target: 42, Status: "mergeable", UpdatedAt: p.git.now, WebURL: fmt.Sprintf("https://gitlab.example.com/group/repo/-/merge_requests/%d", iid)}
 	if change != nil {
 		change(&mr)
 	}
@@ -732,7 +726,7 @@ func TestGitLabReadsOfReviewComments(t *testing.T) {
 	p.git.mu.Lock()
 	p.git.unsolved[2] = true
 	p.git.mu.Unlock()
-	p.request(2, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+	p.request(2, "", "", func(mr *codehosttest.MergeRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 	asked = p.run(13 * time.Minute)
 	if len(times(asked, "/merge_requests/2/discussions")) == 0 || len(times(asked, "/merge_requests/1")) != 0 {
 		t.Fatalf("after a comment: %q", asked)
@@ -742,7 +736,7 @@ func TestGitLabReadsOfReviewComments(t *testing.T) {
 	}
 	// One more can come in the same minute, so that the date stays: it is read once
 	// more five minutes later, and then no more.
-	p.request(1, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+	p.request(1, "", "", func(mr *codehosttest.MergeRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 	asked = p.run(time.Hour)
 	if reads := times(asked, "/merge_requests/1/discussions"); len(reads) != 2 || reads[1]-reads[0] < gitLabAfterEnd {
 		t.Fatalf("reads after a change: %s of %q", reads, asked)
@@ -771,7 +765,7 @@ func TestGitLabReadsAnUnreadRequestAgain(t *testing.T) {
 			return false
 		}
 		p.git.mu.Unlock()
-		p.request(1, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+		p.request(1, "", "", func(mr *codehosttest.MergeRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 		asked := p.run(20 * time.Minute)
 		if n := len(times(asked, "/discussions")); n == 0 || n > 15 || p.m.counted("review_rounds") != 0 {
 			t.Fatalf("%d: %d questions, %d rounds without the comments: %q", status, n, p.m.counted("review_rounds"), asked)
@@ -786,12 +780,12 @@ func TestGitLabReadsAnUnreadRequestAgain(t *testing.T) {
 	p.settings("merge_when_green")
 	for _, tc := range []struct {
 		name        string
-		first, then func(*pacedRequest)
+		first, then func(*codehosttest.MergeRequest)
 	}{
-		{"it is checked", func(mr *pacedRequest) { mr.Status = "checking" }, func(mr *pacedRequest) { mr.Status = "mergeable" }},
-		{"its merged result is built", func(mr *pacedRequest) {
+		{"it is checked", func(mr *codehosttest.MergeRequest) { mr.Status = "checking" }, func(mr *codehosttest.MergeRequest) { mr.Status = "mergeable" }},
+		{"its merged result is built", func(mr *codehosttest.MergeRequest) {
 			mr.Pipeline = &codehosttest.Pipeline{ID: 9, SHA: strings.Repeat("e", 40), Ref: "refs/merge-requests/3/merge", Status: "running"}
-		}, func(mr *pacedRequest) { mr.Pipeline.Status = "success" }},
+		}, func(mr *codehosttest.MergeRequest) { mr.Pipeline.Status = "success" }},
 	} {
 		p.git.mu.Lock()
 		p.git.requests, p.git.pipelines = nil, nil
@@ -829,7 +823,7 @@ func TestGitLabMergesOnceTheReviewThreadsAreResolved(t *testing.T) {
 	p.git.mu.Lock()
 	p.git.unsolved[3] = true
 	p.git.mu.Unlock()
-	p.request(3, sha, "work", func(mr *pacedRequest) { mr.Notes = 1 })
+	p.request(3, sha, "work", func(mr *codehosttest.MergeRequest) { mr.Notes = 1 })
 	p.run(30 * time.Minute)
 	if n := len(times(p.run(time.Hour), "/discussions")); n < 3 || n > 4 || p.merged.Load() != 0 {
 		t.Fatalf("%d reads in an hour, %d merges", n, p.merged.Load())
@@ -857,7 +851,7 @@ func TestGitLabReadsTheRequestOfTheBranch(t *testing.T) {
 	p.git.mu.Lock()
 	p.git.unsolved[1] = true
 	p.git.mu.Unlock()
-	p.request(1, "", "", func(mr *pacedRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
+	p.request(1, "", "", func(mr *codehosttest.MergeRequest) { mr.Notes, mr.UpdatedAt = 1, p.git.now })
 	asked := p.run(time.Hour)
 	if n := p.m.counted("review_rounds"); n != 0 || len(times(asked, "/merge_requests/1")) != 0 {
 		t.Fatalf("%d rounds of another branch: %q", n, asked)
@@ -878,7 +872,7 @@ func TestGitLabReadsOfMergedBranches(t *testing.T) {
 	for i := range 4 {
 		name := fmt.Sprintf("work-%d", i)
 		_, sha := p.thread(name)
-		p.request(int64(i+1), sha, name, func(mr *pacedRequest) { mr.UpdatedAt = p.git.now.Add(-48 * time.Hour) })
+		p.request(int64(i+1), sha, name, func(mr *codehosttest.MergeRequest) { mr.UpdatedAt = p.git.now.Add(-48 * time.Hour) })
 		asks = append(asks, hostAsk{repo: common, dir: p.repo, branch: name, tip: sha})
 	}
 	ctx := codehost.ByItself(t.Context())
@@ -889,7 +883,7 @@ func TestGitLabReadsOfMergedBranches(t *testing.T) {
 		t.Fatalf("%d questions", n)
 	}
 	p.git.later(time.Hour)
-	p.request(3, "", "", func(mr *pacedRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
+	p.request(3, "", "", func(mr *codehosttest.MergeRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
 	p.git.later(time.Minute)
 	if left := p.m.gitLabMerged(ctx, asks); len(left) != 1 || left[0].branch != "work-2" {
 		t.Fatalf("one was merged: %+v", left)
@@ -952,21 +946,21 @@ func TestGitLabReadsOfABusyProject(t *testing.T) {
 	p.settings("review_feedback")
 	_, sha := p.thread("work")
 	now := p.clock()
-	p.request(1, sha, "work", func(mr *pacedRequest) { mr.UpdatedAt = now.Add(-10 * time.Hour) })
-	for i := range gitLabPageSize + 50 {
-		p.request(int64(i+10), "", "other", func(mr *pacedRequest) { mr.UpdatedAt = now.Add(-time.Duration(i+1) * time.Minute) })
+	p.request(1, sha, "work", func(mr *codehosttest.MergeRequest) { mr.UpdatedAt = now.Add(-10 * time.Hour) })
+	for i := range codehosttest.PageSize + 50 {
+		p.request(int64(i+10), "", "other", func(mr *codehosttest.MergeRequest) { mr.UpdatedAt = now.Add(-time.Duration(i+1) * time.Minute) })
 	}
 	asked := p.run(30 * time.Minute)
 	own, lists := len(times(asked, "/merge_requests by source_branch")), len(times(asked, "/merge_requests by updated_at"))
 	if own != 1 || lists > 8 || len(times(asked, "/merge_requests/1")) != 2 {
 		t.Fatalf("%d own questions, %d lists: %q", own, lists, asked)
 	}
-	p.request(1, "", "", func(mr *pacedRequest) { mr.UpdatedAt = p.git.now })
+	p.request(1, "", "", func(mr *codehosttest.MergeRequest) { mr.UpdatedAt = p.git.now })
 	asked = p.run(10 * time.Minute)
 	if n := len(times(asked, "/merge_requests/1")); n == 0 || len(times(asked, "/merge_requests by source_branch")) != 0 {
 		t.Fatalf("after a change: %q", asked)
 	}
-	p.request(1, "", "", func(mr *pacedRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
+	p.request(1, "", "", func(mr *codehosttest.MergeRequest) { mr.State, mr.UpdatedAt = "merged", p.git.now })
 	p.run(5 * time.Minute)
 	if asked = p.run(time.Hour); len(times(asked, "/merge_requests/1")) != 0 {
 		t.Fatalf("after the merge: %q", asked)
@@ -977,7 +971,7 @@ func TestGitLabReadsOfABusyProject(t *testing.T) {
 // request that uam follows stays.
 func TestGitLabRequestThatIsNotOnThePageStays(t *testing.T) {
 	t.Parallel()
-	for rows, want := range map[int]int64{gitLabPageSize: 1, gitLabPageSize - 1: 0} {
+	for rows, want := range map[int]int64{codehosttest.PageSize: 1, codehosttest.PageSize - 1: 0} {
 		gate := gitLabClientFake(t, map[string]codehosttest.Answer{"projects/group%2Fsub%2Frepo/merge_requests?changed": {Body: "[" + strings.Repeat(`{"iid":7,"source_branch":"other"},`, rows-1) + `{"iid":8,"source_branch":"other"}]`}})
 		now := time.Now()
 		r := gitLabReviewed{branch: "work", iid: 1, asked: now, gitLabWatch: gitLabWatch{next: now.Add(time.Hour)}}
@@ -1111,7 +1105,7 @@ func TestGitLabReadsAfterASharedError(t *testing.T) {
 	}
 	p.git.mu.Lock()
 	p.git.pipelines = p.git.pipelines[1:]
-	for i := range gitLabPageSize {
+	for i := range codehosttest.PageSize {
 		at := p.git.now.UTC().Format(time.RFC3339)
 		p.git.pipelines = append(p.git.pipelines, codehosttest.Pipeline{ID: int64(100 + i), SHA: strings.Repeat("b", 40), Ref: "other", Status: "running", UpdatedAt: at, ProjectID: 42})
 	}
@@ -1419,7 +1413,7 @@ func TestGitLabRequestsOfAnHour(t *testing.T) {
 				id, sha := p.thread(name)
 				if i >= 5 {
 					p.pipeline(int64(i), sha, name, map[bool]string{true: "running", false: "success"}[i >= 10 && i < 15])
-					p.request(int64(i), sha, name, func(mr *pacedRequest) { mr.Status = "not_approved" })
+					p.request(int64(i), sha, name, func(mr *codehosttest.MergeRequest) { mr.Status = "not_approved" })
 				}
 				if i >= 15 {
 					p.m.mu.Lock()

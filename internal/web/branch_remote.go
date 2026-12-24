@@ -173,7 +173,7 @@ func (m *Manager) deleteRemoteBranches() {
 			break // it says nothing about this branch
 		}
 		log.Info("merged branch on the remote", "branch", r.Branch, "result", result, "error", err)
-		down[r.Repo] = result == remoteFails || errors.Is(err, errNoAccess)
+		down[r.Repo] = result == remoteFails || errors.Is(err, codehost.ErrNoAccess)
 		drop := result == remoteGone || result == remoteStays || now.Sub(r.At) > remoteKeep
 		r.Refused, r.Next = "", time.Time{}
 		switch {

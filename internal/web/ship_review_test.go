@@ -19,6 +19,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
@@ -1082,9 +1083,9 @@ func TestMergeWhenGreenLeavesTheFaults(t *testing.T) {
 	t.Run("two sign-ins", func(t *testing.T) {
 		const url = "https://git.example:8443/o/r/-/merge_requests/5"
 		m := &Manager{sessions: map[string]*webSession{"s": {ship: threadShip{current: &store.WebShip{State: shipChecks, Repo: "https://git.example/o/r", Branch: "b", URL: url}}}}}
-		for want, req := range map[bool]*reviewRequest{true: {url: url}, false: {url: url + "0"}} {
+		for want, req := range map[bool]*codehost.Request{true: {URL: url}, false: {URL: url + "0"}} {
 			if ships, _ := m.shipHoldsMergeLocked("https://git.example:8443/o/r", "b", req); ships != want {
-				t.Errorf("a Ship holds %s = %v", req.url, ships)
+				t.Errorf("a Ship holds %s = %v", req.URL, ships)
 			}
 		}
 	})

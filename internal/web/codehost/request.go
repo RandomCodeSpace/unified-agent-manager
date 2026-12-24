@@ -94,8 +94,8 @@ func keepRarely(ctx context.Context) time.Duration {
 	return keepClick
 }
 
-// Shown notes that GitLab shows r's project, whatever it said before.
-func (r Repo) Shown() {
+// shown notes that GitLab shows r's project, whatever it said before.
+func (r Repo) shown() {
 	if r.c == nil {
 		return
 	}

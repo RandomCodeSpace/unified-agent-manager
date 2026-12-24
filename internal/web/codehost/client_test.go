@@ -79,9 +79,9 @@ func TestARefusalCountsForAnHour(t *testing.T) {
 	if !asks() {
 		t.Fatal("RetryRefused does not end it")
 	}
-	gate.Shown()
+	gate.shown()
 	if !asks() {
-		t.Fatal("Shown does not end it")
+		t.Fatal("shown does not end it")
 	}
 }
 
@@ -206,7 +206,7 @@ func TestTheZeroRepo(t *testing.T) {
 		t.Errorf("Pipeline = %v, JobLog = %v", pipeline, log)
 	}
 	none.Forget()
-	none.Shown()
+	none.shown()
 	if none.Known() != none || none.Placed(ctx) != none || !none.Waits().IsZero() || none.Since(at) != at || none.Usage() != "" || none.Status(ctx, true).AuthSource != SourceNone {
 		t.Error("the zero Repo has an answer")
 	}
