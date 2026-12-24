@@ -6,6 +6,13 @@ status: current
 topics: [git, worktrees, changes, ship, merge, revert, gitlab, github, issues]
 covers:
   - internal/web/worktrees.go
+  - internal/web/worktree_folder.go
+  - internal/web/worktree_start.go
+  - internal/web/shared_folder.go
+  - internal/web/fork_worktree.go
+  - internal/web/place_notes.go
+  - internal/web/branch_switch.go
+  - internal/web/place_options.go
   - internal/web/worktree_setup.go
   - internal/web/project_web.go
   - internal/web/ship.go

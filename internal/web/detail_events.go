@@ -31,6 +31,13 @@ type itemBody struct {
 	AgentID string        `json:"agent_id"`
 	Item    agentapi.Item `json:"item"`
 }
+
+// bodyNotice says of one body that it is gone, or that the browser has it.
+type bodyNotice struct {
+	detailBarrier
+	AgentID string `json:"agent_id"`
+	ItemID  string `json:"item_id"`
+}
 type bodyDeltaEvent struct {
 	detailBarrier
 	AgentID string            `json:"agent_id"`
@@ -315,6 +322,18 @@ func compactItemBytes(it compactItem) int {
 	return size
 }
 
+// detailOpening is what one subscribeDetailWindow call sends first, all of it
+// read at one barrier.
+type detailOpening struct {
+	s        *webSession
+	barrier  detailBarrier
+	snapshot detailSnapshot
+	// pages are the subagent's items before the snapshot's, newest first.
+	pages []initialDetailFrame
+	// bodies are the keys of the held items whose changes follow.
+	bodies map[string]bool
+}
+
 // Capture immutable resource values and register at one barrier. The handler
 // serializes one resource at a time outside the lock; live frames queue after it.
 func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before, until, epoch string, known map[bodyRef]uint64) (*Subscriber, []initialDetailFrame, error) {
@@ -328,124 +347,148 @@ func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before
 		return nil, nil, newError(404, msgSessionNotFound)
 	}
 	barrier := detailBarrier{m.seq, m.epoch, id}
-	snapshot := detailSnapshot{detailBarrier: barrier, AgentID: agent}
-	var older []initialDetailFrame
+	o := detailOpening{s: s, barrier: barrier, snapshot: detailSnapshot{detailBarrier: barrier, AgentID: agent}, bodies: make(map[string]bool, len(refs))}
 	if agent != "" {
-		// A subagent only the record lists was read before the lock.
-		sa, _, ok := m.subagentLocked(s, agent, nil)
-		if !ok {
-			return nil, nil, newError(404, msgSubagentNotFound)
-		}
-		projected := s.compactSubagent(sa)
-		snapshot.Subagent = &projected
-		v := m.viewLocked(s, agent, nil)
-		items := v.items
-		page := v.page(len(items))
-		snapshot.Items = page.Items
-		snapshot.Before = &page.Before
-		snapshot.After = &page.After
-		snapshot.HistoryTruncated = v.truncated(s)
-		snapshot.Archive = v.archived
-		// Items the retained ones do not reach are paged from the record.
-		lost := !v.archive || v.missing
-		if until != "" {
-			if before == "" {
-				return nil, nil, newError(400, "agent_until requires agent_before")
-			}
-			lower, err := decodeAgentBoundary(before)
-			if err != nil {
-				return nil, nil, err
-			}
-			upper, err := decodeAgentBoundary(until)
-			if err != nil {
-				return nil, nil, err
-			}
-			snapshot.Range = true
-			first := slices.IndexFunc(items, func(it agentapi.Item) bool { return it.ID == lower })
-			last := slices.IndexFunc(items, func(it agentapi.Item) bool { return it.ID == upper })
-			if first >= 0 && last >= 0 && first > last {
-				return nil, nil, newError(400, "agent window bounds are reversed")
-			}
-			if first < 0 || last < 0 || !compactWindowFits(items[first:last+1]) {
-				snapshot.RangeReset = true
-				snapshot.HistoryTruncated = lost
-			} else {
-				for end := last + 1; end > first; {
-					part := compactPage(items[first:end], end-first)
-					begin := end - len(part.Items)
-					part.Before = v.head
-					part.After = ""
-					if begin > 0 {
-						part.Before = v.cursor(items[begin].ID)
-					}
-					if end < len(items) {
-						part.After = v.cursor(items[end-1].ID)
-					}
-					older = append(older, initialDetailFrame{"detail_page", detailPage{detailBarrier: barrier, AgentID: agent, Items: part.Items, Before: part.Before, After: part.After, Scope: "window", Archive: v.archived}, nil})
-					end = begin
-				}
-			}
-		} else if before != "" {
-			boundary, err := decodeAgentBoundary(before)
-			if err != nil {
-				return nil, nil, err
-			}
-			start := slices.IndexFunc(items, func(it agentapi.Item) bool { return it.ID == boundary })
-			if start < 0 {
-				start = 0
-				snapshot.HistoryTruncated = lost
-			}
-			for end := len(items) - len(page.Items); end > start; {
-				prior := v.page(end)
-				older = append(older, initialDetailFrame{"detail_page", detailPage{detailBarrier: barrier, AgentID: agent, Items: prior.Items, Before: prior.Before, After: prior.After, Archive: v.archived}, nil})
-				end -= len(prior.Items)
-			}
+		if err := m.openAgentLocked(&o, before, until); err != nil {
+			return nil, nil, err
 		}
 	} else if before != "" || until != "" {
 		return nil, nil, newError(400, "agent boundary requires an agent")
 	}
 
-	frames := []initialDetailFrame{{"detail_snapshot", snapshot, nil}}
-	frames = append(frames, older...)
-	bodies := make(map[string]bool, len(refs))
+	frames := append([]initialDetailFrame{{"detail_snapshot", o.snapshot, nil}}, o.pages...)
+	if epoch != m.epoch {
+		known = nil // the numbers of a service that ran before
+	}
 	for _, ref := range refs {
-		key := itemKey(ref[0], ref[1])
-		// A body the record must provide was read before the lock, if at all.
-		it, whole, _, err := m.itemBodyLocked(s, ref[0], ref[1], nil)
-		if err != nil || it.ID == "" {
-			frames = append(frames, initialDetailFrame{"body_unavailable", struct {
-				detailBarrier
-				AgentID string `json:"agent_id"`
-				ItemID  string `json:"item_id"`
-			}{barrier, ref[0], ref[1]}, nil})
-			continue
-		}
-		if _, held := s.items.index[key]; held {
-			bodies[key] = true
-		}
-		if whole {
-			// A body too large for one frame is sent as retained.
-			frames = append(frames, initialDetailFrame{"body", itemBody{barrier, ref[0], cloneBody(it)}, itemBody{barrier, ref[0], clampItem(it, it.Time)}})
-			continue
-		}
-		if covered, ok := known[ref]; ok && epoch == m.epoch && covered <= m.seq {
-			if changed, tracked := s.items.seq[key]; tracked && changed <= covered {
-				frames = append(frames, initialDetailFrame{"body_current", struct {
-					detailBarrier
-					AgentID string `json:"agent_id"`
-					ItemID  string `json:"item_id"`
-				}{barrier, ref[0], ref[1]}, nil})
-				continue
-			}
-		}
-		frames = append(frames, initialDetailFrame{"body", itemBody{barrier, ref[0], cloneBody(it)}, nil})
+		frames = append(frames, m.bodyFrameLocked(&o, ref, known))
 	}
 	frames = append(frames, initialDetailFrame{"detail_ready", barrier, nil})
-	sub := &Subscriber{session: id, compact: true, detail: true, agent: agent, bodies: bodies, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
+	sub := &Subscriber{session: id, compact: true, detail: true, agent: agent, bodies: o.bodies, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
 	s.history.usedAt = m.now()
 	m.addSubLocked(sub)
 	return sub, frames, nil
 }
+
+// openAgentLocked puts the subagent and its newest page in the snapshot, and
+// what the browser shows before that page, from before to until, in pages.
+func (m *Manager) openAgentLocked(o *detailOpening, before, until string) error {
+	snapshot := &o.snapshot
+	// A subagent only the record lists was read before the lock.
+	sa, _, ok := m.subagentLocked(o.s, snapshot.AgentID, nil)
+	if !ok {
+		return newError(404, msgSubagentNotFound)
+	}
+	projected := o.s.compactSubagent(sa)
+	snapshot.Subagent = &projected
+	v := m.viewLocked(o.s, snapshot.AgentID, nil)
+	page := v.page(len(v.items))
+	snapshot.Items = page.Items
+	snapshot.Before = &page.Before
+	snapshot.After = &page.After
+	snapshot.HistoryTruncated = v.truncated(o.s)
+	snapshot.Archive = v.archived
+	switch {
+	case until != "":
+		return o.addRange(v, before, until)
+	case before != "":
+		return o.addPagesFrom(v, before)
+	}
+	return nil
+}
+
+// addRange adds the pages from the item before to the item until. Without one
+// of them, or when the range is too large, the browser starts again from the
+// newest page.
+func (o *detailOpening) addRange(v transcriptView, before, until string) error {
+	if before == "" {
+		return newError(400, "agent_until requires agent_before")
+	}
+	lower, err := decodeAgentBoundary(before)
+	if err != nil {
+		return err
+	}
+	upper, err := decodeAgentBoundary(until)
+	if err != nil {
+		return err
+	}
+	o.snapshot.Range = true
+	first, last := v.indexOf(lower), v.indexOf(upper)
+	if first >= 0 && last >= 0 && first > last {
+		return newError(400, "agent window bounds are reversed")
+	}
+	if first < 0 || last < 0 || !compactWindowFits(v.items[first:last+1]) {
+		o.snapshot.RangeReset = true
+		o.snapshot.HistoryTruncated = v.lost()
+		return nil
+	}
+	for end := last + 1; end > first; {
+		part := compactPage(v.items[first:end], end-first)
+		begin := end - len(part.Items)
+		part.Before, part.After = v.head, ""
+		if begin > 0 {
+			part.Before = v.cursor(v.items[begin].ID)
+		}
+		if end < len(v.items) {
+			part.After = v.cursor(v.items[end-1].ID)
+		}
+		o.addPage(v, part, "window")
+		end = begin
+	}
+	return nil
+}
+
+// addPagesFrom adds the pages from the item before to the snapshot's, or from
+// the oldest item when that one is gone.
+func (o *detailOpening) addPagesFrom(v transcriptView, before string) error {
+	boundary, err := decodeAgentBoundary(before)
+	if err != nil {
+		return err
+	}
+	start := v.indexOf(boundary)
+	if start < 0 {
+		start = 0
+		o.snapshot.HistoryTruncated = v.lost()
+	}
+	for end := len(v.items) - len(o.snapshot.Items); end > start; {
+		prior := v.page(end)
+		o.addPage(v, prior, "")
+		end -= len(prior.Items)
+	}
+	return nil
+}
+
+func (o *detailOpening) addPage(v transcriptView, page compactHistoryPage, scope string) {
+	o.pages = append(o.pages, initialDetailFrame{"detail_page", detailPage{detailBarrier: o.barrier, AgentID: o.snapshot.AgentID, Items: page.Items, Before: page.Before, After: page.After, Scope: scope, Archive: v.archived}, nil})
+}
+
+// bodyFrameLocked is the body of the item ref; the changes of a held item
+// follow it. known has, for each body that the browser holds, the number of the
+// last frame that it includes: a body without a change since then is not sent
+// again.
+func (m *Manager) bodyFrameLocked(o *detailOpening, ref bodyRef, known map[bodyRef]uint64) initialDetailFrame {
+	agent, item := ref[0], ref[1]
+	key := itemKey(agent, item)
+	// A body the record must provide was read before the lock, if at all.
+	it, whole, _, err := m.itemBodyLocked(o.s, agent, item, nil)
+	if err != nil || it.ID == "" {
+		return initialDetailFrame{"body_unavailable", bodyNotice{o.barrier, agent, item}, nil}
+	}
+	if _, held := o.s.items.index[key]; held {
+		o.bodies[key] = true
+	}
+	if whole {
+		// A body too large for one frame is sent as retained.
+		return initialDetailFrame{"body", itemBody{o.barrier, agent, cloneBody(it)}, itemBody{o.barrier, agent, clampItem(it, it.Time)}}
+	}
+	covered, holds := known[ref]
+	changed, tracked := o.s.items.seq[key]
+	if holds && covered <= m.seq && tracked && changed <= covered {
+		return initialDetailFrame{"body_current", bodyNotice{o.barrier, agent, item}, nil}
+	}
+	return initialDetailFrame{"body", itemBody{o.barrier, agent, cloneBody(it)}, nil}
+}
+
 func (s *Server) handleDetailEvents(w http.ResponseWriter, r *http.Request) {
 	if otherOrigin(r) {
 		writeError(w, http.StatusForbidden, "cross-origin request rejected")
@@ -549,11 +592,7 @@ func (m *Manager) publishBodyLocked(s *webSession, it agentapi.Item) {
 }
 func (m *Manager) publishBodyCurrentLocked(s *webSession, it agentapi.Item) {
 	m.broadcastFilteredLocked("body_current", s.id, bodySubscriber(it), func(seq uint64) any {
-		return struct {
-			detailBarrier
-			AgentID string `json:"agent_id"`
-			ItemID  string `json:"item_id"`
-		}{detailBarrier{seq, m.epoch, s.id}, it.AgentID, it.ID}
+		return bodyNotice{detailBarrier{seq, m.epoch, s.id}, it.AgentID, it.ID}
 	})
 }
 func (m *Manager) publishBodyDeltaLocked(s *webSession, it agentapi.Item, text string, output bool) {

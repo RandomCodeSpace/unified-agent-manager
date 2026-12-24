@@ -22,25 +22,9 @@ type QueryOptions struct {
 	Limit  int
 }
 
-// Query builds an in-memory SQLite FTS5 index over all docs and their sections
-// and returns BM25-ranked matches.
-func (r *Repo) Query(opts QueryOptions) ([]SearchHit, error) {
-	ftsExpr := buildFTSQuery(opts.Query)
-	if ftsExpr == "" {
-		return nil, fmt.Errorf("query must contain at least one searchable word")
-	}
-	limit := opts.Limit
-	if limit <= 0 {
-		limit = 12
-	}
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		return nil, fmt.Errorf("open sqlite memory db: %w", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	const schema = `
+// The search index: one row for each section, and one for the text before the
+// first section or a doc without sections.
+const createEntries = `
 CREATE VIRTUAL TABLE entries USING fts5(
 	doc_id,
 	path,
@@ -56,80 +40,12 @@ CREATE VIRTUAL TABLE entries USING fts5(
 	end_line UNINDEXED,
 	tokenize='porter unicode61'
 );`
-	if _, err := db.Exec(schema); err != nil {
-		return nil, fmt.Errorf("create fts5 table: %w", err)
-	}
 
-	tx, err := db.Begin()
-	if err != nil {
-		return nil, fmt.Errorf("begin tx: %w", err)
-	}
-	stmt, err := tx.Prepare(`INSERT INTO entries (
+const insertEntry = `INSERT INTO entries (
 		doc_id, path, kind, status, title, topics, covers, section, summary, body, start_line, end_line
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, fmt.Errorf("prepare insert: %w", err)
-	}
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-	for _, d := range r.Docs {
-		topicsStr := strings.Join(d.Frontmatter.Topics, " ")
-		coversStr := strings.Join(d.Frontmatter.Covers, " ")
-		if len(d.Sections) == 0 {
-			if _, err := stmt.Exec(
-				d.Frontmatter.ID, d.Path, string(d.Frontmatter.Kind), string(d.Frontmatter.Status),
-				d.Title, topicsStr, coversStr, "", d.Frontmatter.Summary, d.Body,
-				d.BodyStart, d.Lines,
-			); err != nil {
-				_ = stmt.Close()
-				_ = tx.Rollback()
-				return nil, fmt.Errorf("index doc %s: %w", d.Path, err)
-			}
-			continue
-		}
-
-		// Index doc-level overview (text before first section) as well as every section.
-		firstStart := d.Sections[0].StartLine
-		intro := sliceLines(d.Raw, d.BodyStart, firstStart-1)
-		if strings.TrimSpace(intro) != "" || d.Frontmatter.Summary != "" {
-			end := max(firstStart-1, d.BodyStart)
-			if _, err := stmt.Exec(
-				d.Frontmatter.ID, d.Path, string(d.Frontmatter.Kind), string(d.Frontmatter.Status),
-				d.Title, topicsStr, coversStr, "", d.Frontmatter.Summary, intro,
-				d.BodyStart, end,
-			); err != nil {
-				_ = stmt.Close()
-				_ = tx.Rollback()
-				return nil, fmt.Errorf("index intro %s: %w", d.Path, err)
-			}
-		}
-
-		for _, s := range d.Sections {
-			if _, err := stmt.Exec(
-				d.Frontmatter.ID, d.Path, string(d.Frontmatter.Kind), string(d.Frontmatter.Status),
-				d.Title, topicsStr, coversStr, s.Heading, d.Frontmatter.Summary, s.Body,
-				s.StartLine, s.EndLine,
-			); err != nil {
-				_ = stmt.Close()
-				_ = tx.Rollback()
-				return nil, fmt.Errorf("index section %s#%s: %w", d.Path, s.Heading, err)
-			}
-		}
-	}
-	if err := stmt.Close(); err != nil {
-		_ = tx.Rollback()
-		return nil, fmt.Errorf("close stmt: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit index: %w", err)
-	}
-
-	topicPattern := ""
-	if opts.Topic != "" {
-		topicPattern = "% " + strings.ToLower(strings.TrimSpace(opts.Topic)) + " %"
-	}
-
-	const querySQL = `
+const selectEntries = `
 SELECT doc_id, path, kind, status, title, section, start_line, end_line, summary,
        snippet(entries, 9, '[', ']', '...', 18),
        bm25(entries, 1.0, 0.5, 0.5, 0.0, 4.0, 5.0, 2.0, 6.0, 3.0, 1.0) AS rank
@@ -141,7 +57,101 @@ WHERE entries MATCH ?
 ORDER BY rank ASC, path ASC, start_line ASC
 LIMIT ?`
 
-	rows, err := db.Query(querySQL,
+// Query builds an in-memory SQLite FTS5 index over all docs and their sections
+// and returns BM25-ranked matches.
+func (r *Repo) Query(opts QueryOptions) ([]SearchHit, error) {
+	ftsExpr := buildFTSQuery(opts.Query)
+	if ftsExpr == "" {
+		return nil, fmt.Errorf("query must contain at least one searchable word")
+	}
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite memory db: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(createEntries); err != nil {
+		return nil, fmt.Errorf("create fts5 table: %w", err)
+	}
+	if err := r.indexDocs(db); err != nil {
+		return nil, err
+	}
+	return searchEntries(db, ftsExpr, opts)
+}
+
+// indexDocs adds every doc in one transaction.
+func (r *Repo) indexDocs(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	stmt, err := tx.Prepare(insertEntry)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("prepare insert: %w", err)
+	}
+	for _, d := range r.Docs {
+		if err := indexDoc(stmt, d); err != nil {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	if err := stmt.Close(); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("close stmt: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit index: %w", err)
+	}
+	return nil
+}
+
+// indexDoc adds one doc with insertEntry.
+func indexDoc(stmt *sql.Stmt, d *Doc) error {
+	topics := strings.Join(d.Frontmatter.Topics, " ")
+	covers := strings.Join(d.Frontmatter.Covers, " ")
+	insert := func(section, body string, start, end int) error {
+		_, err := stmt.Exec(
+			d.Frontmatter.ID, d.Path, string(d.Frontmatter.Kind), string(d.Frontmatter.Status),
+			d.Title, topics, covers, section, d.Frontmatter.Summary, body,
+			start, end,
+		)
+		return err
+	}
+	if len(d.Sections) == 0 {
+		if err := insert("", d.Body, d.BodyStart, d.Lines); err != nil {
+			return fmt.Errorf("index doc %s: %w", d.Path, err)
+		}
+		return nil
+	}
+
+	// Index doc-level overview (text before first section) as well as every section.
+	firstStart := d.Sections[0].StartLine
+	intro := sliceLines(d.Raw, d.BodyStart, firstStart-1)
+	if strings.TrimSpace(intro) != "" || d.Frontmatter.Summary != "" {
+		if err := insert("", intro, d.BodyStart, max(firstStart-1, d.BodyStart)); err != nil {
+			return fmt.Errorf("index intro %s: %w", d.Path, err)
+		}
+	}
+	for _, s := range d.Sections {
+		if err := insert(s.Heading, s.Body, s.StartLine, s.EndLine); err != nil {
+			return fmt.Errorf("index section %s#%s: %w", d.Path, s.Heading, err)
+		}
+	}
+	return nil
+}
+
+// searchEntries returns the best rows for ftsExpr that opts lets through.
+func searchEntries(db *sql.DB, ftsExpr string, opts QueryOptions) ([]SearchHit, error) {
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 12
+	}
+	topicPattern := ""
+	if opts.Topic != "" {
+		topicPattern = "% " + strings.ToLower(strings.TrimSpace(opts.Topic)) + " %"
+	}
+	rows, err := db.Query(selectEntries,
 		ftsExpr,
 		opts.Kind, opts.Kind,
 		opts.Status, opts.Status,

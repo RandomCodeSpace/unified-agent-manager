@@ -240,6 +240,34 @@ func TestOwnerApprovalRefusesIncompleteTargets(t *testing.T) {
 	}
 }
 
+// A preview that cannot show all work at risk in plain text asks nothing.
+func TestOwnerApprovalRefusesUnclearPreviews(t *testing.T) {
+	t.Parallel()
+	f := newApprovalFixture(t, plainRepo(t))
+	refuse := func(why, raw string) {
+		t.Helper()
+		if r := f.request(t, raw, "", nil); !r.Failed || r.Text != errGitPreview.Error() {
+			t.Fatalf("%s: %+v", why, r)
+		}
+	}
+	gitIn(t, f.dir, "switch", "feature")
+	gitIn(t, f.dir, "commit", "--allow-empty", "-m", "release \u202e work")
+	gitIn(t, f.dir, "switch", "main")
+	refuse("a commit that turns the text around", `{"action":"delete_branch","target":"feature","reason":"test"}`)
+
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitIn(t, f.dir, "worktree", "add", linked, "feature")
+	remove := fmt.Sprintf(`{"action":"remove_worktree","target":%q,"reason":"test"}`, linked)
+	link := filepath.Join(linked, "link.txt")
+	noErr(t, os.Symlink("elsewhere", link))
+	refuse("a link has no content to verify", remove)
+	noErr(t, os.Remove(link))
+	for i := range 101 {
+		writeRepoFile(t, linked, fmt.Sprintf("new-%03d.txt", i), "unsaved")
+	}
+	refuse("more files than a card can list", remove)
+}
+
 func TestOwnerApprovalStaleGit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []string{"file", "staged", "branch", "worktree", "mode", "turn"} {

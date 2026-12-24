@@ -15,7 +15,7 @@ import (
 )
 
 // Receipts: what the last reply of an ended turn claims, checked against the
-// turn's record by the rules of turn_evidence.go, never a model. The reply
+// turn's record by the rules of turn_checks.go, never a model. The reply
 // names paths and commands in code spans and says whether the tests pass. The
 // main agent's calls say what was changed, viewed and run, and how each run
 // ended; a claim they leave open is judged against the calls of the subagents

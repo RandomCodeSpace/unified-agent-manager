@@ -576,3 +576,49 @@ func TestBuiltinOutputStyle(t *testing.T) {
 		t.Fatalf("pinned %q, opened with %.40q", sum.OutputStyle, opens[len(opens)-1].OutputStyle)
 	}
 }
+
+// A change that is refused, or that cannot read the saved keys, changes nothing.
+func TestRefusedSettingsChangeNothing(t *testing.T) {
+	t.Parallel()
+	queue := "queue"
+	for _, tc := range []struct {
+		name, want string
+		unreadable bool
+		p          SettingsPatch
+	}{
+		{"an unknown switch", `unknown setting "no_such_switch"`, false, SettingsPatch{SendDefault: &queue, Switches: map[string]bool{"no_such_switch": true}}},
+		{"custom models", "load custom model settings", true, SettingsPatch{SendDefault: &queue, CustomModels: &[]store.WebCustomModel{}}},
+		{"GitLab hosts", "load GitLab settings", true, SettingsPatch{SendDefault: &queue, GitLabHosts: &[]GitLabHostPatch{}}},
+		{"a plain value", "save web settings", true, SettingsPatch{SendDefault: &queue}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, st := newTestManager(t)
+			before := m.Settings()
+			if tc.unreadable {
+				noErr(t, os.RemoveAll(st.Path()))
+				noErr(t, os.Mkdir(st.Path(), 0o700))
+			}
+			if _, err := m.UpdateSettings(tc.p); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			if got := m.Settings(); !reflect.DeepEqual(got, before) {
+				t.Fatalf("settings = %+v, want %+v", got, before)
+			}
+		})
+	}
+}
+
+// The switch for GitLab investigations asks GitLab again at once, also when it
+// is already as asked.
+func TestInvestigateSwitchEndsTheWaitForASignIn(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	for _, on := range []bool{false, true} {
+		m.glab.rememberNoAuth("gitlab.example.com", m.now())
+		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}})
+		noErr(t, err)
+		if m.glab.noAuthActive("gitlab.example.com", m.now()) {
+			t.Fatalf("the wait stays with the switch at %v", on)
+		}
+	}
+}

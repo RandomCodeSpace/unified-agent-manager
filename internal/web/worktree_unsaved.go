@@ -1,0 +1,195 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// worktreePending reads the branch of the worktree at dir, its files a
+// removal would lose (changed, untracked, and ignored ones to keep, which
+// those in prepared are not) and its commits on no remote.
+func worktreePending(ctx context.Context, dir string, prepared map[store.WebPreparedFile]bool) (branch string, uncommitted, unpushed int) {
+	repo, _, err := openRepo(ctx, dir)
+	if err != nil || repo == nil {
+		return "", 0, 0
+	}
+	branch, _ = readBranch(ctx, dir)
+	if entries, _, err := repo.status(ctx); err == nil {
+		uncommitted = len(entries)
+	}
+	if n, err := ignoredToKeep(ctx, repo.git, repo.top, prepared); err == nil {
+		uncommitted += n
+	}
+	// Without a remote there is nowhere to push (readGitPending).
+	if remotes, code, _, err := runGit(ctx, repo.git, repo.top, 64<<10, "remote"); err != nil || code != 0 || len(strings.Fields(string(remotes))) == 0 {
+		return branch, uncommitted, 0
+	}
+	if out, code, _, err := runGit(ctx, repo.git, repo.top, 64, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil && code == 0 {
+		unpushed, _ = strconv.Atoi(strings.TrimSpace(string(out)))
+	}
+	return branch, uncommitted, unpushed
+}
+
+// worktreeHeld reports what keeps the folder at path, the worktree of a
+// Thread on branch ("" for none), from being removed whatever the owner
+// confirms: git no longer reads it as a worktree (its repository moved or
+// was deleted), git has it locked, or its commits would go with it
+// (commitsAtRisk).
+func worktreeHeld(ctx context.Context, path, branch string) bool {
+	repo, _, err := openRepo(ctx, path)
+	if err != nil {
+		return false // git could not tell: Remove says why if it fails
+	}
+	// A folder inside a repository that is no worktree of its own reads as that repository.
+	if repo == nil || realPath(repo.top) != realPath(path) {
+		return true
+	}
+	lock, code, _, err := runGit(ctx, repo.git, path, 4096, "rev-parse", "--path-format=absolute", "--git-path", "locked")
+	if err == nil && code == 0 {
+		if _, err := os.Lstat(strings.TrimSpace(string(lock))); err == nil {
+			return true
+		}
+	}
+	return commitsAtRisk(ctx, path, branch) != nil
+}
+
+// regenerable names the folders whose ignored content an install, a build or
+// a test run makes again. An ignored file anywhere else may be the only copy.
+var regenerable = map[string]bool{
+	"node_modules": true, "dist": true, "build": true, "bin": true, "target": true,
+	".venv": true, "venv": true, "__pycache__": true,
+	".cache": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".tox": true,
+	".gradle": true, ".next": true, ".turbo": true,
+	"coverage": true, "test-results": true, "playwright-report": true, ".DS_Store": true,
+}
+
+// specKitPointer is the ignored file with the feature a checkout is at. Spec
+// Kit writes it again with each feature, and no commit can have it.
+const specKitPointer = "/.specify/feature.json"
+
+// ignoredToKeep counts the ignored paths in the worktree at dir that are
+// outside regenerable folders and hold more than prepared files, as the
+// preparation of the worktree left them (preparedSet): git removes a worktree
+// holding them without a word. An ignored folder counts once, and a list too
+// long to read as one more.
+func ignoredToKeep(ctx context.Context, git, dir string, prepared map[store.WebPreparedFile]bool) (int, error) {
+	paths, cut, err := ignoredPaths(ctx, git, dir)
+	if err != nil {
+		return 0, err
+	}
+	n := len(paths)
+	if cut {
+		n++
+	}
+	if n == 0 || len(prepared) == 0 {
+		return n, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return n, nil // what cannot be read is kept
+	}
+	defer func() { _ = root.Close() }()
+	for _, path := range paths {
+		if eachFile(root, path, func(name string) bool {
+			hash, _ := fileHash(root, name)
+			return prepared[store.WebPreparedFile{Path: name, Hash: hash}]
+		}) {
+			n--
+		}
+	}
+	return n, nil
+}
+
+// ignoredPaths lists the ignored paths in the worktree at dir outside
+// regenerable folders and specKitPointer, a folder ending with a slash; cut is set when the list
+// was too long to read.
+func ignoredPaths(ctx context.Context, git, dir string) (paths []string, cut bool, err error) {
+	out, code, stderr, err := runGit(ctx, git, dir, maxStatusBytes+1, "status", "--porcelain=v1", "-z", "--ignored=matching")
+	if err != nil {
+		return nil, false, err
+	}
+	if code != 0 {
+		return nil, false, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
+	}
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if path, ok := strings.CutPrefix(field, "!! "); ok && !strings.HasSuffix("/"+path, specKitPointer) && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
+			paths = append(paths, path)
+		}
+	}
+	return paths, len(out) > maxStatusBytes, nil
+}
+
+// offBranch refuses removing or putting away the worktree at path, made for
+// a Thread on branch, while its HEAD is not on that branch: commits made on
+// a detached HEAD are on no branch and go with the worktree, and reopening
+// would bring back the branch without the work made on another. nil when
+// HEAD is on branch, the folder is gone, or path or branch is empty (not a
+// Thread's worktree). A git failure refuses too.
+func offBranch(ctx context.Context, path, branch string) error {
+	if path == "" || branch == "" {
+		return nil
+	}
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	git, err := lookGit()
+	if err != nil {
+		return err
+	}
+	out, code, stderr, err := runGit(ctx, git, path, 4096, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return err
+	}
+	head := strings.TrimSpace(string(out))
+	switch {
+	case code == 0 && head == "refs/heads/"+branch:
+		return nil
+	case code == 0:
+		return newError(http.StatusConflict, "This thread's worktree is on %s, not on its branch %s. Switch it back to %s first.", clipRunes(displaytext.Sanitize(strings.TrimPrefix(head, "refs/heads/")), maxNameRunes), branch, branch)
+	case code == 1: // --quiet: HEAD is not a symbolic ref
+		return newError(http.StatusConflict, "This thread's worktree is on a detached HEAD, not on its branch %s: commits made there are on no branch and would be lost with the worktree. Put them on a branch or switch back to %s first.", branch, branch)
+	}
+	return newError(http.StatusConflict, "git could not tell which branch this thread's worktree is on: %s", gitMessage(stderr))
+}
+
+// commitsAtRisk refuses removing the worktree at path while that would lose
+// commits: a Thread's, on branch, that is not on it (offBranch), and one of no
+// Thread, branch "", whose detached HEAD is on no branch or tag.
+func commitsAtRisk(ctx context.Context, path, branch string) error {
+	if branch != "" {
+		return offBranch(ctx, path, branch)
+	}
+	git, err := lookGit()
+	if err != nil {
+		return err
+	}
+	_, code, stderr, err := runGit(ctx, git, path, 4096, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return err
+	}
+	if code == 0 {
+		return nil // on a branch, which stays
+	}
+	var refs []byte
+	if code == 1 { // --quiet: HEAD is not a symbolic ref
+		if refs, code, stderr, err = runGit(ctx, git, path, 4096, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes", "refs/tags"); err != nil {
+			return err
+		}
+	}
+	switch {
+	case code != 0:
+		return newError(http.StatusConflict, "git could not tell whether this worktree has commits on no branch: %s", gitMessage(stderr))
+	case len(refs) == 0:
+		return newError(http.StatusConflict, "This worktree is on a detached HEAD with commits that are on no branch and would be lost with it. Put them on a branch first.")
+	}
+	return nil
+}
