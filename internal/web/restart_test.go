@@ -550,8 +550,6 @@ func TestServiceRoutesWithoutABinaryWatch(t *testing.T) {
 	}
 }
 
-// A restart stops the service like uam web stop (state removed, lock
-// released, providers shut down) and ends runDaemon with errRestart.
 // What ends the service: not a SIGHUP, nor a restart that has to wait, but a
 // signal to stop, a restart that can go, and a server that failed.
 func TestServeUntilStopped(t *testing.T) {
@@ -592,6 +590,8 @@ func TestServeUntilStopped(t *testing.T) {
 	}
 }
 
+// A restart stops the service like uam web stop (state removed, lock
+// released, providers shut down) and ends runDaemon with errRestart.
 func TestDaemonStopsForARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "uam")
 	installBinary(t, path, "echo v1.0.0")

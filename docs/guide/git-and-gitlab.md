@@ -16,6 +16,11 @@ covers:
   - internal/web/worktree_setup.go
   - internal/web/project_web.go
   - internal/web/ship.go
+  - internal/web/ship_git.go
+  - internal/web/ship_request.go
+  - internal/web/ship_rules.go
+  - internal/web/ship_start.go
+  - internal/web/ship_step.go
   - internal/web/gitlab_*.go
   - internal/web/open_issues.go
   - web/e2e/workspace-worktrees.spec.ts

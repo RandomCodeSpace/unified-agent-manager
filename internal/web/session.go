@@ -188,7 +188,7 @@ type interaction struct {
 	switched    bool
 	autoRetried bool
 	// shipped is set when the owner's Ship allowed it, and ship is what its
-	// limits say of the command (ship.go).
+	// limits say of the command (ship_rules.go).
 	shipped bool
 	ship    *shipVerdict
 	// ownerDenied is set while the owner's Deny of this permission request is
