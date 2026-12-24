@@ -125,30 +125,30 @@ func TestRoadmapCounts(t *testing.T) {
 		`{"type":"permission.requested","timestamp":"2026-10-05T10:00:04Z","data":{"requestId":"r2","permissionRequest":{"kind":"shell","fullCommandText":"rm secret-file"}}}`,
 		`{"type":"permission.completed","timestamp":"2026-10-05T10:00:08Z","data":{"requestId":"r2","result":{"kind":"approved"}}}`,
 		`{"type":"permission.requested","timestamp":"2026-10-05T10:00:08Z","data":{"requestId":"r3","permissionRequest":{"kind":"shell","fullCommandText":"rm secret-file"}}}`,
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:02Z","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:03Z","data":{"toolCallId":"t2","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:04Z","data":{"toolCallId":"t3","toolName":"bash","arguments":{"command":"sleep 30"}}}`,
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:05Z","data":{"toolCallId":"t4","toolName":"bash","arguments":{"command":"while true; do date; done"}}}`,
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:06Z","data":{"toolCallId":"t5","toolName":"view","arguments":"secret"}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:02Z","data":{"turnId":"0","toolCallId":"t1","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:03Z","data":{"turnId":"0","toolCallId":"t2","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:04Z","data":{"turnId":"0","toolCallId":"t3","toolName":"bash","arguments":{"command":"sleep 30"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:05Z","data":{"turnId":"0","toolCallId":"t4","toolName":"bash","arguments":{"command":"while true; do date; done"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:06Z","data":{"turnId":"0","toolCallId":"t5","toolName":"view","arguments":"secret"}}`,
 		`{"type":"session.usage_record","timestamp":"2026-10-05T10:00:07Z","data":{"usage":{"model":"m1","initiator":"user","inputTokens":100,"outputTokens":10,"cacheReadTokens":50,"cacheWriteTokens":5,"reasoningTokens":3,"cost":1,"timeToFirstTokenMs":200}}}`,
 		`{"type":"session.usage_record","timestamp":"2026-10-05T10:00:08Z","data":{"usage":{"model":"m2","initiator":"sub-agent","inputTokens":40,"outputTokens":4,"cost":0.5,"timeToFirstTokenMs":400}}}`,
 		`{"type":"assistant.turn_end","timestamp":"2026-10-05T10:00:10Z","data":{"turnId":"0"}}`,
 		`{"type":"assistant.turn_start","timestamp":"2026-10-05T10:00:10Z","data":{"turnId":"1"}}`,
 		// The same command again in the next model step of the same prompt.
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:11Z","data":{"toolCallId":"t7","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:11Z","data":{"turnId":"0","toolCallId":"t7","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
 		`{"type":"assistant.turn_end","timestamp":"2026-10-05T10:00:12Z","data":{"turnId":"1"}}`,
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:12Z","data":{"content":"continue","source":"uam-stall-retry"}}`,
 		`{"type":"subagent.started","timestamp":"2026-10-05T10:00:13Z","data":{}}`,
 		`{"type":"assistant.turn_start","agentId":"a1","timestamp":"2026-10-05T10:00:13Z","data":{"turnId":"0"}}`,
 		// A subagent's command is not a repeat of the main agent's.
-		`{"type":"tool.execution_start","agentId":"a1","timestamp":"2026-10-05T10:00:13Z","data":{"toolCallId":"t6","toolName":"bash","arguments":{"command":"sleep 30"}}}`,
+		`{"type":"tool.execution_start","agentId":"a1","timestamp":"2026-10-05T10:00:13Z","data":{"turnId":"0","toolCallId":"t6","toolName":"bash","arguments":{"command":"sleep 30"}}}`,
 		`{"type":"assistant.turn_end","agentId":"a1","timestamp":"2026-10-05T10:00:14Z","data":{"turnId":"0"}}`,
 		`{"type":"subagent.completed","timestamp":"2026-10-05T10:00:14Z","data":{}}`,
 		`{"type":"session.model_change","timestamp":"2026-10-05T10:00:15Z","data":{"source":"automatic","cause":"rate_limit_auto_switch","newModel":"m3"}}`,
 		// A new prompt starts afresh.
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:20Z","data":{"content":"secret again"}}`,
 		`{"type":"assistant.turn_start","timestamp":"2026-10-05T10:00:20Z","data":{"turnId":"0"}}`,
-		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:20Z","data":{"toolCallId":"t8","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:20Z","data":{"turnId":"0","toolCallId":"t8","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
 		`{"type":"assistant.turn_end","timestamp":"2026-10-05T10:00:21Z","data":{"turnId":"0"}}`,
 	)
 	got := count(t, home, time.Now())
@@ -300,7 +300,7 @@ func TestLoneCalls(t *testing.T) {
 		}
 		event("assistant.turn_start", "")
 		for _, tool := range tools {
-			event("tool.execution_start", tool)
+			event("tool.execution_start", `"turnId":"0",`+tool)
 		}
 		event("assistant.turn_end", "")
 	}
@@ -322,13 +322,19 @@ func TestLoneCalls(t *testing.T) {
 	step("")
 	step("a1", done)
 	step("a1", read)
+	// The CLI reads the result of a subagent that ended, also in a step: no call of the model's.
+	own := `{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:58Z","data":{` + read + `}}`
+	step("", done)
+	lines = slices.Insert(lines, len(lines)-1, own)
+	step("")
+	lines = slices.Insert(lines, len(lines)-1, own)
 	journal(t, home, "a", lines...)
 	got := count(t, home, time.Now())
 	assertRows(t, rowMap(got.All), map[string]string{
 		"scan.skipped":               "0",
-		"main.calls_with_tools":      "10",
-		"main.multi_tool_calls_pct":  "50",
-		"main.calls_only_todos":      "2",
+		"main.calls_with_tools":      "11",
+		"main.multi_tool_calls_pct":  "45",
+		"main.calls_only_todos":      "3",
 		"main.calls_only_read_agent": "1",
 	})
 	assertExcludes(t, text(got), "secret")

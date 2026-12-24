@@ -35,6 +35,7 @@ type journalEvent struct {
 	AgentID   string `json:"agentId"`
 	Data      struct {
 		ToolCallID string          `json:"toolCallId"`
+		TurnID     string          `json:"turnId"`
 		ToolName   string          `json:"toolName"`
 		Arguments  json.RawMessage `json:"arguments"`
 		// Content is a user.message's prompt; only its size is kept.
@@ -333,7 +334,9 @@ func (t *tally) addToolStart(e *journalEvent, js *journalScan) {
 	}
 	js.tools[e.Data.ToolCallID] = e.Data.ToolName
 	t.Tools[e.Data.ToolName]++
-	if turn := js.turns[e.AgentID]; turn != nil {
+	// Without a turnId the CLI made the call itself: it reads the result of a
+	// subagent that ended.
+	if turn := js.turns[e.AgentID]; turn != nil && e.Data.TurnID != "" {
 		turn.tools++
 		turn.todos += b2i(e.Data.ToolName == "sql" && keepsTodos(e.Data.Arguments))
 		turn.reads += b2i(e.Data.ToolName == "read_agent")
