@@ -17,9 +17,15 @@ The [theme](web/packages/ui/src/index.css) and its
 
 ## Sidebar
 
-A Thread is one line, 31px high and 44px for a finger. Its state is coloured
-text at the right without a fill, and the title gives way to it. No state,
-hover or action moves the text of a row.
+A Thread has two lines and is 52px high. The first line holds its title and the
+time of its last activity. The second line holds its Project and its state, in
+coloured text without a fill. The title gives way first. No state, hover or
+action moves the text of a row.
+
+A Thread and the Threads it started are one raised card. Its head has the bar
+with one part for each child, and each child is one line of 32px. Pinned Threads
+lie in a tray of their own tone, one line of 34px each. A line is 44px high for
+a finger.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
 

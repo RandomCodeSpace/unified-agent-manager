@@ -1,14 +1,12 @@
-import { Check, CheckCheck, CircleCheck, GitBranch, Pause, Repeat } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, CheckCheck, GitBranch } from 'lucide-react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { readOnly, taskName, type CustomModel, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { formatCredits, lineCountsText } from '../../lib/cost';
-import { MARKS } from '../../lib/modelMarks';
-import { brandUses, type BrandUse } from '../../lib/models';
-import { BUDGET_REACHED, needsYouNow, putAwayWork, taskStatus, WAITING } from '../../lib/tasks';
-import { InlineName, dateTime, relTime, useOffScreen } from '../common/primitives';
-import { ProjectBadge, Sep, StateLabel, TaskTitle, WorkingMark } from '../common/status';
-import type { StatusWord } from '../common/status';
+import type { BrandUse } from '../../lib/models';
+import { putAwayWork, taskStatus } from '../../lib/tasks';
+import { InlineName, dateTime } from '../common/primitives';
+import { ProjectBadge, TaskTitle } from '../common/status';
 import { ModelIcon } from '../ModelIcon';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button, rowClass as baseRowClass } from '../ui/button';
@@ -16,6 +14,17 @@ import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
 import { DraftMark } from './draftMark';
 import { NAV, navRows } from './keys';
+import {
+  brandName,
+  CARD_BRANDS,
+  MORE_PILL,
+  rowBrands,
+  RowState,
+  rowState,
+  TaskRowContent,
+  threadRowClass,
+  type RowLine,
+} from './rowContent';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /** A shelf row's tip: the full title, its Project with the directory (none for No Project), and when the Task was created and settled. */
@@ -93,47 +102,6 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
   );
 }
 
-/** The +N pill after the marks; the main list lays a button of the same look over it for its tip. */
-const MORE_PILL =
-  'ml-[3px] inline-flex h-[15px] shrink-0 items-center rounded-full px-1 text-stamp font-semibold tabular-nums';
-
-function brandName(use: BrandUse) {
-  return use.brand ? MARKS[use.brand].name : use.model;
-}
-
-/**
- * The brands of the models a Thread used most, as 11px marks in overlapping 15px discs, then +N for the rest. A
- * model no brand matches has no mark and counts in +N under its ID.
- */
-function ProviderStack({
-  use,
-  selected,
-}: Readonly<{ use: NonNullable<ReturnType<typeof brandUses>>; selected: boolean }>) {
-  const names = [...use.shown, ...use.more].map(brandName);
-  return (
-    <span data-providers="" className="flex shrink-0 items-center">
-      {use.shown.map((b) => (
-        <span
-          key={b.brand}
-          data-brand={b.brand}
-          className={cn(
-            'flex size-[15px] shrink-0 items-center justify-center rounded-full bg-canvas text-ink ring-[1.5px] not-first:-ml-1 dark:bg-surface',
-            selected ? 'ring-tint-selected' : 'ring-rail',
-          )}
-        >
-          <ModelIcon model={b.model} className="size-[11px]" />
-        </span>
-      ))}
-      {use.more.length > 0 && (
-        <span aria-hidden="true" className={cn(MORE_PILL, 'bg-fill text-muted')}>
-          +{use.more.length}
-        </span>
-      )}
-      <span className="sr-only">, used {names.join(', ')}</span>
-    </span>
-  );
-}
-
 /** What a brand used, for the +N tip: AI credits, or requests while it reports none. */
 function brandUseText(use: BrandUse) {
   if (use.ai_units > 0) return `${formatCredits(use.ai_units)} AI credits`;
@@ -156,170 +124,6 @@ function AlsoUsed({ more, alone }: Readonly<{ more: readonly BrandUse[]; alone: 
   );
 }
 
-/** One line of the list: 31px, 44px for a finger. Its text starts at the same place whatever its state. */
-export const threadRowClass = cn(
-  baseRowClass,
-  'h-[31px] rounded-xs px-2.5 py-0 focus-visible:-outline-offset-2 pointer-coarse:h-11',
-);
-
-/** What a row shows of a state that waits on the owner; its name and its tip have the whole of it. */
-const SHORT: Partial<Record<StatusWord, string>> = { 'Needs answer': 'Answer', 'Needs permission': 'Permission' };
-
-/** The states with nothing left to do: a read row with one has a muted title. */
-const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
-
-/** A working row's ring, paused while the row is scrolled out of the sidebar or the sidebar is collapsed (index.css). */
-function RowWorkingMark() {
-  const [el, setEl] = useState<HTMLSpanElement | null>(null);
-  const off = useOffScreen(el);
-  return (
-    <span
-      ref={setEl}
-      data-row-mark=""
-      className={cn('inline-flex shrink-0', off && '[&_*]:[animation-play-state:paused]')}
-    >
-      <WorkingMark className="text-activity" />
-    </span>
-  );
-}
-
-/**
- * The state at the row's right edge, in coloured text without a fill: an icon and a word, the ring alone while it works,
- * the time alone once it rests (then the word is for screen readers).
- */
-function RowState({ session, unread }: Readonly<{ session: SessionSummary; unread: boolean }>) {
-  const { label } = taskStatus(session, unread);
-  const when = relTime(session.updated_at);
-  const live = label === 'Working' || label === 'Starting';
-  // A queue that waits for the owner's Resume says so in place of the resting state. After a retry it goes on by itself.
-  const paused = !live && !SHORT[label] && !['Error', 'Retrying', WAITING].includes(label) && !!session.queue_paused;
-  // A Thread held at its budget says so in place of Finished.
-  const held = label === 'Finished' && !paused && !!session.budget?.reached;
-  const rested = !paused && !held && (label === 'Finished' || label === 'Idle');
-  if (rested)
-    return (
-      <>
-        <span data-rung="done" className="sr-only">
-          {label === 'Finished' && session.settle_suggestion ? 'Can settle' : label}
-        </span>
-        <Sep />
-        <time dateTime={session.updated_at} className="text-state font-normal text-muted tabular-nums">
-          {when}
-        </time>
-      </>
-    );
-  let text: string = label;
-  let icon: ReactNode;
-  if (live) icon = <RowWorkingMark />;
-  else if (paused) {
-    text = 'Queue paused';
-    icon = <Pause aria-hidden="true" className="size-3.5 shrink-0" />;
-  } else if (held) {
-    text = BUDGET_REACHED;
-    icon = <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />;
-  }
-  return (
-    <>
-      <StateLabel
-        status={label}
-        text={text}
-        short={SHORT[label]}
-        plain
-        bare={live}
-        icon={icon}
-        className={cn('text-state font-medium', paused && 'text-warning', held && 'text-muted')}
-      />
-      <span className="sr-only">, {when}</span>
-    </>
-  );
-}
-
-/**
- * Shared task presentation, one line; owner-specific actions stay with each caller: the Project's badge, the title, then
- * the state at the right edge. The title gives way first and is cut at its end. `named` adds the Project's name after it
- * where the badge does not tell the Project apart, while the title keeps 120px; else the name is in the tip alone.
- */
-export function TaskRowContent({
-  session,
-  project,
-  selected,
-  unread,
-  named = false,
-  childCount = 0,
-  settleable = false,
-  providerIcons = false,
-}: Readonly<{
-  session: SessionSummary;
-  project?: Project;
-  selected: boolean;
-  unread: boolean;
-  named?: boolean;
-  childCount?: number;
-  /** Settle takes the state's place under the pointer. */
-  settleable?: boolean;
-  /** Settings' Show provider icons on Threads: the brands of the models the Thread used follow its title. */
-  providerIcons?: boolean;
-}>) {
-  const providers = providerIcons ? brandUses(session.models_used) : null;
-  const strong = selected || unread || needsYouNow(session);
-  const quiet = QUIET.has(taskStatus(session, unread).label) && !strong;
-  return (
-    <>
-      {project && <ProjectBadge badge={project.badge} className="size-4 rounded-[3px] text-ui" />}
-      {session.routine_id && (
-        <>
-          <Repeat aria-hidden="true" className="size-3 shrink-0 text-muted" />
-          <span className="sr-only">Started by a routine: </span>
-        </>
-      )}
-      {/* The name wraps to a second line, which this one hides, unless the title keeps 120px or all of itself beside it. */}
-      <span
-        data-title=""
-        className="flex h-lh min-w-0 flex-1 flex-wrap content-start items-baseline gap-x-2 overflow-hidden text-ui"
-      >
-        <TaskTitle
-          session={session}
-          className={cn(
-            'max-w-max min-w-0 flex-[1_1_120px] truncate',
-            strong ? 'font-semibold' : 'font-normal',
-            quiet && 'text-muted',
-          )}
-        />
-        {named && project && (
-          <span
-            aria-hidden="true"
-            data-project-name=""
-            className="shrink-0 text-meta leading-[inherit] font-normal text-muted"
-          >
-            {project.name}
-          </span>
-        )}
-      </span>
-      {project && <span className="sr-only">, {project.name}</span>}
-      {childCount > 0 && (
-        <span className="rounded-xs bg-fill px-1 text-meta font-normal text-muted tabular-nums">
-          <Sep />
-          {childCount}
-          <span className="sr-only"> child {childCount === 1 ? 'thread' : 'threads'}</span>
-        </span>
-      )}
-      {providers && <ProviderStack use={providers} selected={selected} />}
-      {/* Beside the state, never in its place; the open Thread shows its box, and an archived one has none. */}
-      {!selected && session.stage !== 'archived' && <DraftMark id={session.id} />}
-      <span
-        data-slot=""
-        className={cn(
-          'flex min-w-6 shrink-0 items-center justify-end',
-          settleable && 'group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
-        )}
-      >
-        <Sep />
-        <RowState session={session} unread={unread} />
-      </span>
-    </>
-  );
-}
-
 /**
  * `compact`: a Settled shelf row, the Project badge and title alone, faded until hovered, focused or selected.
  * The tip holds the rest: the full title, the Project, the branch and the changed files.
@@ -333,7 +137,11 @@ export const TaskRow = memo(function TaskRow({
   attention,
   named,
   compact = false,
-  childCount,
+  place,
+  foreign = false,
+  parts,
+  waiting = 0,
+  closed = false,
   tabStop,
   customModels,
   providerIcons,
@@ -347,7 +155,12 @@ export const TaskRow = memo(function TaskRow({
   named: boolean;
   /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number;
   compact?: boolean;
-  childCount: number;
+  /** Its place in the list, and as the head of a card its children (RowLine), each a plain value for the memo. */
+  place: RowLine['place'];
+  foreign?: boolean;
+  parts?: string;
+  waiting?: number;
+  closed?: boolean;
   tabStop: boolean;
   /** Settings' custom models: a failed turn on one names its cause in that provider's words. */
   customModels: readonly CustomModel[];
@@ -355,6 +168,8 @@ export const TaskRow = memo(function TaskRow({
   providerIcons: boolean;
 }>) {
   const a = useTaskActions();
+  const line: RowLine = { place, foreign, group: parts === undefined ? undefined : { parts, waiting, closed } };
+  const twoLines = place === 'list' || !!line.group;
   // A touch release after opening the context menu must not select the Task and close the drawer.
   const contextOpen = useRef(false);
   const context = useLazyContextMenu((open) => {
@@ -397,7 +212,7 @@ export const TaskRow = memo(function TaskRow({
     [],
   );
   const status = taskStatus(s, unread, undefined, customModels);
-  const providers = providerIcons ? brandUses(s.models_used) : null;
+  const providers = providerIcons && !compact ? rowBrands(s, line, rowState(s, unread)) : null;
   const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
@@ -417,7 +232,7 @@ export const TaskRow = memo(function TaskRow({
     );
   } else {
     rowClass = cn(
-      threadRowClass,
+      threadRowClass(line),
       selected ? selectedRow : 'group-hover/row:bg-fill-hover',
       readOnly(s) && !selected ? 'text-muted' : 'text-ink',
     );
@@ -432,8 +247,11 @@ export const TaskRow = memo(function TaskRow({
     >
       {renaming ? (
         // Not a button while the input is inside: interactive content cannot nest in one.
-        <div className={rowClass}>
-          <ProjectBadge badge={project.badge} className={compact ? undefined : 'size-4 rounded-[3px] text-ui'} />
+        <div className={cn(rowClass, line.group && 'pr-10 pointer-coarse:pr-12')}>
+          <ProjectBadge
+            badge={project.badge}
+            className={!compact && twoLines ? 'size-6.5 rounded-xs text-display-sm' : undefined}
+          />
           <InlineName
             initial={taskName(s)}
             onSave={(v) => {
@@ -486,8 +304,8 @@ export const TaskRow = memo(function TaskRow({
                 project={project}
                 selected={selected}
                 unread={unread}
+                line={line}
                 named={named}
-                childCount={childCount}
                 settleable={!!settle}
                 providerIcons={providerIcons}
               />
@@ -506,17 +324,28 @@ export const TaskRow = memo(function TaskRow({
             tabIndex={-1}
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
-            className="pointer-events-none absolute inset-y-0 right-1.5 my-auto text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
+            className={cn(
+              'pointer-events-none absolute right-1.5 text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0',
+              // Over the time; on a card beside its chevron.
+              line.group ? 'top-4 right-9 pointer-coarse:right-11' : twoLines ? 'top-1' : 'inset-y-0 my-auto',
+            )}
             onClick={settle.onSelect}
           >
             <SettleIcon aria-hidden="true" />
           </Button>
         </Tip>
       )}
-      {providers && providers.more.length > 0 && !compact && !renaming && (
+      {providers && providers.more.length > 0 && !renaming && (
         // A sibling of the row button, laid over the row's own +N: the same line with nothing but it to see, so its tip
         // opens on hover, a tap, or focus from Right, without opening the Thread.
-        <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-2.5">
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 flex items-center gap-2 px-2.5',
+            // The marks end the second line of a row that has two.
+            twoLines ? 'top-[27px] h-[18px]' : 'inset-y-0',
+            line.group && ['top-7 pr-14.5 pointer-coarse:pr-17.5', CARD_BRANDS],
+          )}
+        >
           <span className="flex-1" />
           <Tip label={<AlsoUsed more={providers.more} alone={!providers.shown.length} />} side="right" openOnClick>
             <button
@@ -533,9 +362,11 @@ export const TaskRow = memo(function TaskRow({
               +{providers.more.length}
             </button>
           </Tip>
-          <span aria-hidden="true" className="invisible flex min-w-6 shrink-0 items-center justify-end">
-            <RowState session={s} unread={unread} />
-          </span>
+          {!twoLines && (
+            <span aria-hidden="true" className="invisible flex min-w-6 shrink-0 items-center justify-end">
+              <RowState session={s} state={rowState(s, unread)} glyphs={place !== 'child'} />
+            </span>
+          )}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
@@ -15,7 +15,7 @@ import { CommandDialog } from '../ui/dialog';
 import { uamText } from '../ui/uam';
 import type { WorkspaceActions } from './controls';
 import { NAV, onListKeyDown } from './keys';
-import { ThreadLists } from './tree';
+import { ThreadLists, type RenderRow } from './tree';
 
 /** The pages of Settings name what can be found, and are read with the first word typed here; without them the search goes on. */
 const loadHits = () => import('./settingHits');
@@ -135,7 +135,7 @@ export function SearchDialog({
   /** The Project the sidebar is filtered to. */
   chosen: Project | null;
   /** The list's own row, so a match looks and acts as it does there. */
-  renderThread: (task: SessionSummary, count: number) => ReactNode;
+  renderThread: RenderRow;
 }>) {
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);

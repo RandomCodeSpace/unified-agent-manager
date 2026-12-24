@@ -2,7 +2,14 @@ import { FolderPlus } from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CustomModel, Project, SessionSummary } from '../api';
 import { cn } from '../lib/cn';
-import { filteredProject, needsYouNow, sidebarTasks, threadTree, type ThreadActivity } from '../lib/tasks';
+import {
+  filteredProject,
+  needsYouNow,
+  settledChildren,
+  sidebarTasks,
+  threadTree,
+  type ThreadActivity,
+} from '../lib/tasks';
 import type { Connection } from '../state';
 import { BAR_ROW, Dot, unclearBadges } from './common/status';
 import { Skeleton, useMinuteTick } from './common/primitives';
@@ -19,10 +26,11 @@ import {
 import { onListKeyDown } from './sidebar/keys';
 import { useSidebarGroups, type ListRow } from './sidebar/order';
 import { TaskRow } from './sidebar/row';
+import type { RowLine } from './sidebar/rowContent';
 import type { SearchDialog as Search } from './sidebar/search';
 import { Shelf, shelfKeys } from './sidebar/shelf';
 import { SidebarToggle } from './sidebar/toggle';
-import { ThreadLists } from './sidebar/tree';
+import { ThreadLists, type RenderRow } from './sidebar/tree';
 import { Button } from './ui/button';
 import { FLASH_MS } from './ui/collapse';
 import { UsageButton } from './UsageButton';
@@ -98,6 +106,8 @@ export const Sidebar = memo(function Sidebar({
     () => sessions.filter((s) => activity.projectOf.has(s.project_id)),
     [sessions, activity.projectOf],
   );
+  // Of the Threads this Project filter lists, as the cards' other children are.
+  const settledKids = settledChildren(settled.map((row) => row.task));
   const sections = threadTree(
     active.map((row) => row.task),
     chosen ? context : undefined,
@@ -145,7 +155,7 @@ export const Sidebar = memo(function Sidebar({
   const keys = [...listed, ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
   const tabStop = [focused, selectedRow].find((key) => key && keys.includes(key)) ?? keys[0];
   const anyProject = projects.length > 0;
-  const renderRow = (r: ListRow, compact = false, count = 0) => (
+  const renderRow = (r: ListRow, compact = false, { place, foreign, group }: RowLine = { place: 'list' }) => (
     <TaskRow
       project={r.project}
       key={r.key}
@@ -156,14 +166,18 @@ export const Sidebar = memo(function Sidebar({
       named={unclear.has(r.project.id)}
       minute={minute}
       compact={compact}
-      childCount={count}
+      place={place}
+      foreign={foreign}
+      parts={group?.parts}
+      waiting={group?.waiting}
+      closed={group?.closed}
       tabStop={r.key === tabStop}
       customModels={customModels}
       providerIcons={providerIcons}
     />
   );
-  const renderThread = (task: SessionSummary, count: number) =>
-    renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, count);
+  const renderThread: RenderRow = (task, line) =>
+    renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, line);
   const toggleShelf = (key: string) =>
     setShelves((s) => {
       const next = { ...s };
@@ -228,7 +242,7 @@ export const Sidebar = memo(function Sidebar({
           label="Unsettled threads"
           mounted={moreRows ? new Set(listed.slice(0, mountedRows)) : undefined}
           selectedId={selectedId}
-          fold={{ closed, toggle: (id) => toggleShelf(closedKey(id)), roving: true }}
+          fold={{ closed, toggle: (id) => toggleShelf(closedKey(id)), roving: true, settled: settledKids }}
           render={renderThread}
         />
         {active.length === 0 && <p className="px-2 py-3 text-caption text-muted">No active threads.</p>}

@@ -214,7 +214,7 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
   await expect(page.getByRole('heading', { level: 1, name: 'Kbd beta header' })).toBeVisible();
 });
 
-test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at 1280x600; the Project name shows only where the badge does not tell and there is room', async ({
+test('a Thread has two lines, 52px high, that no state, hover or long name moves: its title and time, then its Project and state; 8 fit at 1280x600', async ({
   page,
   uam,
   project,
@@ -233,64 +233,55 @@ test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at
     name: rowName({ project: project.name, state: 'Needs answer' }),
   });
   await idleThread(uam.api, project, long);
-  for (let i = 0; i < 18; i++) await idleThread(uam.api, project, `Row ${i}`);
-  await expect(rowOf(page, 'Row 17')).toBeVisible();
+  for (let i = 0; i < 12; i++) await idleThread(uam.api, project, `Row ${i}`);
+  await expect(rowOf(page, 'Row 11')).toBeVisible();
 
   // Every row has one height and the next starts where it ends.
   const boxes = await page.evaluate(() => {
     const list = document.querySelector('ul[aria-label="Unsettled threads"]')!;
     const view = list.closest('.overflow-y-auto')!.getBoundingClientRect();
-    const rows = [...list.querySelectorAll('[data-task-row]')].map((r) => r.getBoundingClientRect());
+    const rows = [...list.querySelectorAll(':scope > li:not([data-branch]) [data-task-row]')].map((r) =>
+      r.getBoundingClientRect(),
+    );
     return {
       heights: [...new Set(rows.map((r) => r.height))],
       pitch: rows[1].top - rows[0].top,
       whole: rows.filter((r) => r.top >= view.top && r.bottom <= view.bottom + 0.5).length,
     };
   });
-  expect(boxes).toMatchObject({ heights: [31], pitch: 31 });
-  expect(boxes.whole).toBeGreaterThanOrEqual(14);
+  expect(boxes).toMatchObject({ heights: [52], pitch: 52 });
+  expect(boxes.whole).toBeGreaterThanOrEqual(8);
 
-  // A state is whole: the title gives way.
-  await expect(asking).toContainText('Answer');
+  // The state is whole, on the line under the title; the title gives way to the time.
+  await expect(asking).toContainText('Needs answer');
   const parts = (row: Locator) =>
     row.evaluate((el) => {
       const x = (s: string) => el.querySelector(s)!.getBoundingClientRect();
-      const slot = x('[data-slot]');
-      const title = x('[data-title] > :first-child');
-      const line = x('[data-title]');
-      const name = el.querySelector('[data-project-name]')?.getBoundingClientRect();
+      const [title, line, time, slot] = [
+        x('[data-title] > :first-child'),
+        x('[data-line]'),
+        x('time'),
+        x('[data-slot]'),
+      ];
       return {
         title: { left: title.left, top: title.top, width: title.width },
-        apart: title.right <= slot.left,
-        slotIn: slot.right <= el.getBoundingClientRect().right,
-        // A name without room wraps under the line, which hides it.
-        name: !!name && name.top < line.bottom,
+        name: el.querySelector('[data-project-name]')!.textContent,
+        apart: title.right <= time.left,
+        under: line.top >= title.bottom - 1,
+        inside: slot.right <= el.getBoundingClientRect().right,
       };
     });
-  expect(await parts(asking)).toMatchObject({ apart: true, slotIn: true });
-
-  // A badge of its own tells the Project. With one that looks the same as another's, the name follows a short title
-  // and leaves a long one its 120px.
-  const short = rowOf(page, 'Row 17');
-  // The planet: UAM gives it to no project by itself, so no project of another case looks the same.
-  const badge = (id: string) => uam.api('PATCH', `/api/projects/${id}`, { badge: { icon: '🪐', color: 'lime' } });
-  await badge(project.id);
-  await expect.poll(async () => (await parts(short)).name).toBe(false);
-  const dir = path.join(uam.home, 'projects', `twin-${Math.random().toString(36).slice(2, 8)}`);
-  fs.mkdirSync(dir, { recursive: true });
-  const twin = (await uam.api('POST', '/api/projects', { dir })) as Project;
-  await badge(twin.id);
-  await idleThread(uam.api, twin, 'Row of the twin');
-  await expect.poll(async () => (await parts(short)).name).toBe(true);
+  expect(await parts(asking)).toMatchObject({ name: project.name, apart: true, under: true, inside: true });
   const cut = rowOf(page, long);
   await cut.scrollIntoViewIfNeeded();
-  const { title, name } = await parts(cut);
-  expect(title.width).toBeGreaterThanOrEqual(name ? 120 : 200);
+  const before = await parts(cut);
+  expect(before).toMatchObject({ apart: true, under: true, inside: true });
+  expect(before.title.width).toBeGreaterThanOrEqual(190);
 
   // Settle takes the time's place under the pointer: the text stays.
-  const before = await parts(cut);
   await cut.hover();
   await expect(page.getByRole('button', { name: `Settle ${long}` })).toHaveCSS('opacity', '1');
+  await expect(cut.locator('time').locator('..')).toHaveCSS('opacity', '0');
   expect(await parts(cut)).toEqual(before);
 
   // A state that changes moves no row and no title.
@@ -307,11 +298,37 @@ test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at
   const done = await parts(page.locator(`button[data-nav="${id}"]`));
   expect(done.title.left).toBe(waiting.title.left);
   expect(done.title.top).toBe(waiting.title.top);
+  expect(await tipOf(page, 'Row 11')).toContain(project.name);
+});
 
-  // The Project's own badge tells it apart: the name leaves the row and stays in the tip.
-  await uam.api('PATCH', `/api/projects/${project.id}`, { badge: { icon: '🚀', color: 'teal' } });
-  await expect(short.locator('[data-project-name]')).toHaveCount(0);
-  expect(await tipOf(page, 'Row 17')).toContain(project.name);
+test('pinned threads lie in a tray of their own, one line each, and name their Project where the badge does not tell', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const badge = (id: string) => uam.api('PATCH', `/api/projects/${id}`, { badge: { icon: '🪐', color: 'lime' } });
+  const kept = await idleThread(uam.api, project, 'Kept on top');
+  await uam.api('POST', `/api/sessions/${kept}/pin`);
+  await idleThread(uam.api, project, 'Below the tray');
+  await page.goto('/');
+  const pinned = page.getByRole('list', { name: 'Pinned threads' });
+  const row = pinned.getByRole('button', { name: rowName({ title: 'Kept on top', project: project.name }) });
+  await expect(row).toBeVisible();
+  expect((await row.boundingBox())!.height).toBe(34);
+  await expect(row.locator('[data-project-name]')).toHaveCount(0);
+  // The tray has its own tone, and the other Threads start under it.
+  const tray = pinned.locator('..');
+  await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const [box, below] = [(await tray.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
+  expect(below.y).toBeGreaterThanOrEqual(box.y + box.height + 8);
+  // Another Project with the same badge: the row names its own.
+  await badge(project.id);
+  const dir = path.join(uam.home, 'projects', `twin-${Math.random().toString(36).slice(2, 8)}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const twin = (await uam.api('POST', '/api/projects', { dir })) as Project;
+  await badge(twin.id);
+  await idleThread(uam.api, twin, 'Row of the twin');
+  await expect(row.locator('[data-project-name]')).toHaveText(project.name);
 });
 
 /** The row's tip, which spells out its status ("Finished, unread"). */

@@ -533,6 +533,47 @@ export function threadTree(threads: SessionSummary[], context: readonly SessionS
   return { pinned, others };
 }
 
+/** The order of the parts in a card's bar: done, working, needs you, failed, the rest. */
+const PART_ORDER = 'dwyer';
+
+/**
+ * The state of each child of a Thread as one letter, in the order of the card's bar: `d` done, `w` working, `y` needs
+ * you, `e` failed, `r` waiting, held at its budget or a paused queue, stopped or interrupted. `settled` children left the
+ * list, and are done.
+ */
+export function childParts(children: readonly SessionSummary[], settled = 0): string {
+  const part = (s: SessionSummary) => {
+    switch (taskStatus(s, false).label) {
+      case 'Finished':
+        return s.queue_paused || s.budget?.reached ? 'r' : 'd';
+      case 'Idle':
+        return s.not_started || s.queue_paused ? 'r' : 'd';
+      case 'Starting':
+      case 'Working':
+      case 'Retrying':
+        return 'w';
+      case 'Needs answer':
+      case 'Needs permission':
+      case SHIP_STUCK:
+        return 'y';
+      case 'Error':
+        return 'e';
+      default:
+        return 'r';
+    }
+  };
+  const parts = [...children.map(part), ...Array<string>(settled).fill('d')];
+  return parts.sort((a, b) => PART_ORDER.indexOf(a) - PART_ORDER.indexOf(b)).join('');
+}
+
+/** How many settled Threads each Thread started. */
+export function settledChildren(sessions: readonly SessionSummary[]): ReadonlyMap<string, number> {
+  const count = new Map<string, number>();
+  for (const s of sessions)
+    if (s.spawned_by && s.stage === 'settled') count.set(s.spawned_by, (count.get(s.spawned_by) ?? 0) + 1);
+  return count;
+}
+
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */
 export const byActivity = (a: SessionSummary, b: SessionSummary): number =>
   b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at);

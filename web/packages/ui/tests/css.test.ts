@@ -80,9 +80,12 @@ test('a pane that holds much has an opaque background and nothing in it that com
   assert.match(source('index.css'), /\.diff \.slice:not\(\.painted\) \{\s*content-visibility: auto;/);
 });
 
-test('a Thread row has one height, and a collapsed sidebar stops its rings', () => {
-  const sidebar = source('components/sidebar/row.tsx');
-  assert.match(sidebar, /'h-\[31px\] rounded-xs px-2\.5 py-0 [^']*pointer-coarse:h-11'/);
+test('a Thread row has one height in each place, and a collapsed sidebar stops its rings', () => {
+  const sidebar = source('components/sidebar/rowContent.tsx');
+  assert.match(sidebar, /place === 'list' && !group && 'h-\[52px\] /);
+  assert.match(sidebar, /group && 'h-\[62px\] /);
+  assert.match(sidebar, /place === 'pinned' && 'h-\[34px\] pointer-coarse:h-11'/);
+  assert.match(sidebar, /place === 'child' && 'h-8 pointer-coarse:h-11'/);
   assert.match(sidebar, /<span\s+ref=\{setEl\}\s+data-row-mark=""/);
   // SidebarColumn.tsx marks the collapsed sidebar aria-hidden; the rule pauses the rings under it.
   assert.match(source('components/app/SidebarColumn.tsx'), /aria-hidden=\{!sidebarOpen\}/);
@@ -210,7 +213,7 @@ test('the parent Thread crumb shrinks in a narrow header instead of spilling ove
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
   [
-    'components/sidebar/row.tsx',
+    'components/sidebar/rowContent.tsx',
     /'flex size-\[15px\] shrink-0 items-center justify-center rounded-full bg-canvas text-ink ring-\[1\.5px\] not-first:-ml-1 dark:bg-surface',[^<]*<ModelIcon model=\{b\.model\} className="size-\[11px\]" \/>/,
     "a Thread row's provider marks are 11px in 15px discs that overlap, on the surface tone in dark, and the OpenAI mark takes the text colour",
   ],
@@ -319,17 +322,17 @@ const LOOKS = [
     'the place on the composer row shrinks and never grows to fill it',
   ],
   [
-    'components/sidebar/row.tsx',
+    'components/sidebar/rowContent.tsx',
     /<TaskTitle\s+session=\{session\}\s+className=\{cn\(\s*'max-w-max min-w-0 flex-\[1_1_120px\] truncate'/,
-    "a Thread row's title stays on its one line",
+    "a one-line Thread row's title stays on its line",
   ],
   [
-    'components/sidebar/row.tsx',
+    'components/sidebar/rowContent.tsx',
     /<TaskTitle\s+session=\{session\}\s+className=\{cn\((?![^)]*line-clamp)[^)]*\)\}/,
     "a Thread row's title never wraps to a second line",
   ],
   [
-    'components/sidebar/row.tsx',
+    'components/sidebar/rowContent.tsx',
     /<StateLabel(?:(?!\/>)[\s\S])*\bplain\b/,
     'a state on a Thread row is coloured text without a fill',
   ],
@@ -356,9 +359,19 @@ const LOOKS = [
   ],
   [
     'components/sidebar/row.tsx',
-    /rowClass = cn\(\s*threadRowClass,(?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
+    /rowClass = cn\(\s*threadRowClass\(line\),(?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
     'a Thread row is flat on the rail: no elevation shadow, ring or raised surface',
     false,
+  ],
+  [
+    'components/sidebar/tree.tsx',
+    /data-branch=\{thread\.id\} className="my-1\.5 rounded-md bg-raised p-1 shadow-raised"/,
+    'a Thread and those it started are one raised card',
+  ],
+  [
+    'components/sidebar/tree.tsx',
+    /pinned\.length > 0 && \(\s*<div className="mb-2\.5 rounded-md bg-fill p-1 pt-0">/,
+    'the pinned Threads lie in a tray of their own tone',
   ],
   [
     'components/Todos.tsx',
