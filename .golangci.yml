@@ -54,7 +54,6 @@ linters:
       - { path: 'internal/web/queue\.go$', linters: [revive] }
       - { path: 'internal/web/routines\.go$', linters: [revive] }
       - { path: 'internal/web/ship\.go$', linters: [revive] }
-      - { path: 'internal/web/worktree_cleanup\.go$', linters: [revive] }
 
 formatters:
   enable:
