@@ -1126,6 +1126,28 @@ func TestShipWithoutChecksAndRefusedMerge(t *testing.T) {
 	})
 }
 
+// The host has the merge of one head. A new head whose checks passed at once is asked
+// for on its own, and first the agent is asked for changed files.
+func TestShipMergesANewHeadOnItsOwn(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.set(func(h *shipHost) { h.slow = true })
+	h.ship(true)
+	h.openRequest()
+	h.want(shipMerging, "")
+	h.push("work.txt", "more work\n")
+	h.want(shipMerging, "")
+	if n := h.ran("mr merge"); n != 2 {
+		t.Fatalf("%d merges", n)
+	}
+	h.push("work.txt", "still more work\n")
+	writeRepoFile(t, h.wt, "work.txt", "not committed\n")
+	h.want(shipFixing, shipFiles)
+	if n := h.ran("mr merge"); n != 2 {
+		t.Fatalf("%d merges after a change that is not committed", n)
+	}
+}
+
 // An agent that opens no request, or one into another branch, and a host that
 // cannot be read need the owner.
 func TestShipNeedsYou(t *testing.T) {

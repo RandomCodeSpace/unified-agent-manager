@@ -52,6 +52,9 @@ func (m *Manager) shipStep(ctx context.Context, id string, was *store.WebShip, a
 		w.Number, w.Ref, w.URL = req.Number, req.Ref, req.URL
 		if w.Head != v.Head {
 			w.Head, w.HeadAt, w.MergeTries = v.Head, m.now(), 0
+			if w.State == shipMerging { // that merge was of the head before
+				w.State, w.Reason = shipChecks, ""
+			}
 		}
 	}) {
 		return nil
