@@ -179,7 +179,8 @@ export function ModelRows({
   const other = remainder.length ? rows.length - 1 : -1;
   return (
     <figure aria-label="Token proportions by model, with total tokens and estimated cost in USD" className="pb-1 pt-1">
-      <div className="space-y-1">
+      {/* To a finger the rows stand 44px apart: the tip of one takes no taps meant for the next. */}
+      <div className="space-y-1 pointer-coarse:space-y-2">
         {rows.map((model, i) => (
           <div key={i === other ? 'other' : model.model}>
             <div className="relative z-[1] mb-1 flex min-w-0 items-center gap-2 text-caption">
