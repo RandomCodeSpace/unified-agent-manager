@@ -23,6 +23,10 @@ const stallRetrySource = "uam-stall-retry"
 // ShellPoll matches a shell command that waits: a sleep, or a while/until loop.
 var ShellPoll = regexp.MustCompile(`(?s)\bsleep\b|\b(while|until)\b.*\bdo\b`)
 
+// todoTable matches a query of the session's todo list (the Copilot adapter's
+// taskSystem).
+var todoTable = regexp.MustCompile(`(?i)\btodo(s|_deps)\b`)
+
 // journalEvent is the part of an events.jsonl line the counts read. Command
 // texts are only hashed in memory; no text read here reaches the summary.
 type journalEvent struct {
@@ -69,7 +73,6 @@ type journalEvent struct {
 			ReasoningTokens    float64 `json:"reasoningTokens"`
 			Cost               float64 `json:"cost"`
 			TimeToFirstTokenMs float64 `json:"timeToFirstTokenMs"`
-			NumToolCalls       float64 `json:"numToolCalls"`
 			ToolTokenCount     float64 `json:"toolTokenCount"`
 			AvailableToolCount float64 `json:"availableToolCount"`
 			CopilotUsage       struct {
@@ -122,7 +125,9 @@ type tally struct {
 	MainPerPrompt            []float64
 	MainWithTools, MainMulti int
 	MainTools                map[string]int
-	Spend                    map[string]*modelSpend
+	// Those whose only tool calls kept the todo list, or read a subagent.
+	MainOnlyTodos, MainOnlyReads int
+	Spend                        map[string]*modelSpend
 	// web_fetch: calls, failures by class, fetches of a host already
 	// blocked (blockedFetch) in the same session, and each blocked host's
 	// session count.
@@ -172,9 +177,11 @@ type journalScan struct {
 	called map[string]bool
 }
 
+// openTurn is a model step: how many tools it called, and how many of these
+// calls kept the todo list or read a subagent.
 type openTurn struct {
-	at    time.Time
-	tools int
+	at                  time.Time
+	tools, todos, reads int
 }
 
 func newTally() tally {
@@ -283,6 +290,12 @@ func (t *tally) add(e *journalEvent, js *journalScan) bool {
 			delete(js.turns, e.AgentID)
 			t.TurnTools = append(t.TurnTools, float64(turn.tools))
 			t.NoTools += b2i(turn.tools == 0)
+			if e.AgentID == "" && turn.tools > 0 {
+				t.MainWithTools++
+				t.MainMulti += b2i(turn.tools >= 2)
+				t.MainOnlyTodos += b2i(turn.todos == turn.tools)
+				t.MainOnlyReads += b2i(turn.reads == turn.tools)
+			}
 			if !turn.at.IsZero() && !at.IsZero() {
 				t.TurnSecs = append(t.TurnSecs, max(at.Sub(turn.at).Seconds(), 0))
 			}
@@ -322,6 +335,8 @@ func (t *tally) addToolStart(e *journalEvent, js *journalScan) {
 	t.Tools[e.Data.ToolName]++
 	if turn := js.turns[e.AgentID]; turn != nil {
 		turn.tools++
+		turn.todos += b2i(e.Data.ToolName == "sql" && keepsTodos(e.Data.Arguments))
+		turn.reads += b2i(e.Data.ToolName == "read_agent")
 	}
 	if e.AgentID == "" {
 		t.MainTools[e.Data.ToolName]++
@@ -337,6 +352,14 @@ func (t *tally) addToolStart(e *journalEvent, js *journalScan) {
 		}
 		t.addShell(e.Data.Arguments, seen)
 	}
+}
+
+// keepsTodos reports whether an sql call's query names a table of the todo list.
+func keepsTodos(raw json.RawMessage) bool {
+	var args struct {
+		Query string `json:"query"`
+	}
+	return json.Unmarshal(raw, &args) == nil && todoTable.MatchString(args.Query)
 }
 
 func (t *tally) addToolFailure(e *journalEvent, js *journalScan) {
@@ -500,8 +523,6 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 		if js.mainSince >= 0 {
 			js.mainSince++
 		}
-		t.MainWithTools += b2i(u.NumToolCalls >= 1)
-		t.MainMulti += b2i(u.NumToolCalls >= 2)
 	}
 	// A record without a tool count is an older CLI's: it says nothing here.
 	if u.AvailableToolCount > 0 {

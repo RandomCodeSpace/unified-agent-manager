@@ -149,7 +149,10 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		`Write each option's title as a short label, then " — " and what picking it changes`,
 		"When several options may apply together, make the field an array.",
 		"\n\nFor work with more than two steps, keep a todo list in the session's `todos` table with the sql tool",
-		"UAM shows it to the owner: do not repeat it in replies or cards.",
+		// A call that only keeps the list sends the whole context again for it.
+		"One sql call sets a finished step to done (blocked, with the reason in description, when stuck) and the next to in_progress.",
+		"Send each sql call together with the next tool call of the work, alone only when none is left.",
+		"UAM shows it to the owner: do not repeat it in replies.",
 		// uam keeps these rows itself (subagentTodo).
 		"uam adds a row for each subagent and keeps it current.",
 		"not in Markdown files in the project, unless the owner asks for a file.",

@@ -602,6 +602,92 @@ func TestAimockHostTools(t *testing.T) {
 	}
 }
 
+// The way taskSystem asks for: one sql call finishes a step and starts the
+// next, beside the next tool call of the work. The list is right while that
+// tool still runs, and as the turn left it before the turn ends, also when
+// the reply follows the last update at once.
+func TestAimockTodosInOneCallBesideWork(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	sql := func(id, query string) map[string]any {
+		return toolCall(id, "sql", map[string]any{"description": "Keep the todos", "query": query})
+	}
+	work := func(id string) map[string]any { return toolCall(id, "uam_work", map[string]any{"step": id}) }
+	answer := func(after string, calls ...map[string]any) mockFixture {
+		return mockFixture{"match": map[string]any{"toolCallId": after}, "response": map[string]any{"toolCalls": calls}}
+	}
+	mock := startAimock(t, []mockFixture{
+		{"match": map[string]any{"toolCallId": "sql_d"}, "response": map[string]any{"content": "All done."}},
+		answer("work_c", sql("sql_d", "UPDATE todos SET status = 'done' WHERE id = 'c'")),
+		answer("work_b", sql("sql_c", "UPDATE todos SET status = 'done' WHERE id = 'b'; UPDATE todos SET status = 'in_progress' WHERE id = 'c'"), work("work_c")),
+		answer("work_a", sql("sql_b", "UPDATE todos SET status = 'done' WHERE id = 'a'; UPDATE todos SET status = 'in_progress' WHERE id = 'b'"), work("work_b")),
+		{"match": map[string]any{"userMessage": "work in steps"}, "response": map[string]any{"toolCalls": []map[string]any{
+			sql("sql_a", "INSERT INTO todos (id, title, status) VALUES ('a', 'Read', 'in_progress'), ('b', 'Write', 'pending'), ('c', 'Check', 'pending'); INSERT INTO todo_deps (todo_id, depends_on) VALUES ('b', 'a'), ('c', 'b')"),
+			work("work_a"),
+		}}},
+	})
+	// Each uam_work runs until the test lets it end.
+	started, finish := make(chan string, 3), make(chan struct{})
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{
+		Tools: []agentapi.HostTool{{Name: "uam_work", Description: "Do one step.", Parameters: map[string]any{
+			"type": "object", "properties": map[string]any{"step": map[string]any{"type": "string"}}, "required": []string{"step"},
+		}}},
+		CallTool: func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
+			started <- call.CallID
+			select {
+			case <-finish:
+			case <-ctx.Done():
+			}
+			return agentapi.HostToolResult{Text: "step finished"}
+		},
+	})
+	// list words the todos of an event, each with what it depends on; "" for another event.
+	list := func(e agentapi.Event) string {
+		if e.Kind != agentapi.EventTodos {
+			return ""
+		}
+		var rows []string
+		for _, todo := range e.Todos.Todos {
+			rows = append(rows, strings.Join(append([]string{todo.ID, todo.Status}, todo.DependsOn...), " "))
+		}
+		return strings.Join(rows, ", ")
+	}
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "work in steps"}))
+	want := []string{"a in_progress, b pending a, c pending b", "a done, b in_progress a, c pending b", "a done, b done a, c in_progress b", "a done, b done a, c done b"}
+	for i, id := range []string{"work_a", "work_b", "work_c"} {
+		select {
+		case got := <-started:
+			if got != id {
+				t.Fatalf("%s started, want %s", got, id)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%s did not start", id)
+		}
+		awaitEvent(t, ctx, th.sink, 0, "the list while "+id+" runs", func(e agentapi.Event) bool { return list(e) == want[i] })
+		select {
+		case finish <- struct{}{}:
+		case <-ctx.Done():
+			t.Fatalf("%s did not end", id)
+		}
+	}
+	// The reply follows the last update at once, so the turn ends inside the reads' delay.
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	var got []string
+	for _, e := range th.sink.all() {
+		if e.Kind == agentapi.EventTodos {
+			got = append(got, list(e))
+		} else if e.Kind == agentapi.EventTurn && e.Turn.State != agentapi.TurnWorking {
+			got = append(got, "turn end")
+		}
+	}
+	if want := append(want, "turn end"); !slices.Equal(got, want) {
+		t.Fatalf("lists and turn end = %q, want %q", got, want)
+	}
+}
+
 // A direct shell call whose output is over the cap is saved by the CLI
 // before the post-tool hook runs. The hook is given the exit code and the
 // file, so the host's digest reads the whole output, and its answer is what
