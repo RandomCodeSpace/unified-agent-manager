@@ -116,7 +116,7 @@ test("a background shell is a row of the work column's Agents, streams into the 
   await expect(threadState(page, 'Finished')).toBeVisible();
   // The turn ended and the shell runs on: Agents counts it, and its row opens its output.
   const agents = agentsSection(page);
-  await expect(agents.getByRole('button', { name: /^Agents 1 running ?\. Show the subagents$/ })).toBeVisible();
+  await expect(agents.getByRole('button', { name: /^Agents 1 command running ?\. Show the subagents$/ })).toBeVisible();
   const live = agents.getByRole('button', { name: /^Ticker .*background command, running\. Show its output$/ });
   await expect(live).toContainText(ticker);
   await live.click();
@@ -130,7 +130,7 @@ test("a background shell is a row of the work column's Agents, streams into the 
   await agents.getByRole('button', { name: 'Stop background command: Ticker' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await expect(live).toHaveCount(0);
-  await expect(agents.getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
+  await expect(agents.getByRole('button', { name: /^Agents 1 command ?\. Show the subagents$/ })).toBeVisible();
   await agents.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
   await expect(
     agents.getByRole('button', { name: /^Ticker .*background command, (stopped|failed)\. Show its output$/ }),
@@ -181,7 +181,7 @@ test('the command an agent waits on is not a background command: Agents neither 
     .toEqual(['sleep 12 sync', 'sleep 40']);
 
   const agents = agentsSection(page);
-  await expect(agents.getByRole('button', { name: /^Agents 1 running ?\. Show the subagents$/ })).toBeVisible();
+  await expect(agents.getByRole('button', { name: /^Agents 1 command running ?\. Show the subagents$/ })).toBeVisible();
   await expect(agents.getByRole('button', { name: / background command, / })).toHaveCount(1);
   await expect(
     agents.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),

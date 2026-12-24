@@ -8,11 +8,14 @@ import { formatMs, uamCallText } from '../../lib/transcript';
 import {
   backgroundCommands,
   commandRunning,
+  agentCounts,
+  agentCountText,
   countParts,
   countSubagents,
   subagentName,
   type BackgroundCommand,
 } from '../../lib/subagents';
+import { plural } from '../../lib/plural';
 import { firstLine } from '../../lib/todos';
 import { useApp, useOffScreen, useSecond } from '../common';
 import { rowSummary, STATUS_WORD, useActions, useScope } from '../Subagents';
@@ -42,6 +45,14 @@ function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: strin
 type Agent = { kind: 'subagent'; s: Subagent } | { kind: 'command'; c: BackgroundCommand };
 const agentStatus = (a: Agent) =>
   a.kind === 'subagent' ? a.s.status : commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
+
+/** "2 finished · 1 stopped", and the commands named beside subagents ("2 finished · 1 command"). */
+function endedWords(ended: readonly Agent[]) {
+  const agents = ended.filter((a) => a.kind === 'subagent');
+  const words = countParts(countSubagents((agents.length ? agents : ended).map((a) => ({ status: agentStatus(a) }))));
+  const commands = agents.length ? ended.length - agents.length : 0;
+  return [...words.map((p) => p.text), commands > 0 && plural(commands, 'command')].filter(Boolean).join(' · ');
+}
 
 /** What a running subagent does now, from the scope; the row renders again only when it changes. */
 function SubagentLine({ s }: Readonly<{ s: Subagent }>) {
@@ -181,7 +192,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
 }
 
 /**
- * Agents: "3 running" in the head, which opens the agents sheet (every run, its tokens and follow-ups, Fusion). One row
+ * Agents: "3 running · 1 command" in the head, which opens the agents sheet (every run, its tokens and follow-ups, Fusion). One row
  * per subagent and background command: its name, a quiet line of what it does now, and its time at the right. Running
  * first, failed next (its reason under it), then the finished ones folded. A subagent opens in the Conversation pane, a
  * command its output; a running command has its Stop on the row, a subagent on its view and in the sheet. While a turn runs on several Fusion models, its
@@ -248,7 +259,7 @@ export const AgentsSection = memo(function AgentsSection({
     <section data-work-section="agents" aria-label="Agents" className={SECTION}>
       <Head
         label="Agents"
-        right={running.length ? `${running.length} running` : agents.length || undefined}
+        right={agentCountText(agentCounts(subagents ?? [], commands ?? [])) || undefined}
         title="Show every agent and command"
         action={agents.length ? 'Show the subagents' : 'Show the Fusion steps'}
         popup="dialog"
@@ -296,12 +307,7 @@ export const AgentsSection = memo(function AgentsSection({
         <ul className="flex flex-col">{[...running, ...failed].map(row)}</ul>
       )}
       {finished.length > 0 && (
-        <KeptFold
-          label={countParts(countSubagents(finished.map((a) => ({ status: agentStatus(a) }))))
-            .map((p) => p.text)
-            .join(' · ')}
-          storageKey={`${sessionId}:agents`}
-        >
+        <KeptFold label={endedWords(finished)} storageKey={`${sessionId}:agents`}>
           <ul className="flex flex-col">{finished.map(row)}</ul>
         </KeptFold>
       )}

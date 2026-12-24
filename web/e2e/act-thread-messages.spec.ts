@@ -386,7 +386,7 @@ test('Stop ends a background shell after the foreground turn finishes', async ({
     agents.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Stop thread' }).click();
-  await expect(agents.getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
+  await expect(agents.getByRole('button', { name: /^Agents 1 command ?\. Show the subagents$/ })).toBeVisible();
   await agents.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
   await expect(
     agents.getByRole('button', { name: /^Sleeper .*background command, (stopped|failed|finished)\. Show its output$/ }),

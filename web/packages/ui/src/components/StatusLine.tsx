@@ -25,7 +25,7 @@ import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDe
 import { cn } from '../lib/cn';
 import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
-import { backgroundCommands, commandRunning, subagentName } from '../lib/subagents';
+import { agentCountText, backgroundCommands, commandRunning, subagentName, type AgentCounts } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import { todoCue, type TodoCue } from '../lib/todos';
 import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } from '../lib/transcript';
@@ -257,8 +257,7 @@ export type WorkSection = 'todos' | 'agents' | 'spec' | 'changes' | 'links';
 /** What the count line counts, each only when the column holds it: the current todo list, the agents, the changes, and that it has checks and links. */
 export interface WorkCounts {
   todos?: { done: number; total: number };
-  /** Running agents and commands, else all of them. */
-  agents?: { running: number; total: number };
+  agents?: AgentCounts;
   /** The Spec Kit feature, with its tasks once they are written. */
   spec?: SpecFeature;
   changes?: { files: number; additions: number; deletions: number; known: boolean };
@@ -310,6 +309,7 @@ export const CountLine = memo(
     const row = useRef<HTMLDivElement>(null);
     const { todos, agents, spec, changes, links } = showCounts && !hidden ? counts : NO_COUNTS;
     const any = !!(todos || agents || spec || changes || links);
+    const agentWords = agents && agentCountText(agents);
     const rowShown = any || !!shown;
     const arrow = (
       <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
@@ -370,14 +370,13 @@ export const CountLine = memo(
                       type="button"
                       className={COUNT}
                       // Fusion turns alone: the sheet has their steps, and there is no agent to count.
-                      aria-label={
-                        agents.total
-                          ? `Agents, ${agents.running ? `${agents.running} running` : agents.total}. Show them`
-                          : 'Agents. Show the Fusion steps'
-                      }
+                      aria-label={agentWords ? `Agents, ${agentWords}. Show them` : 'Agents. Show the Fusion steps'}
                       onClick={(e) => onOpen('agents', e.currentTarget)}
                     >
-                      Agents {agents.total > 0 && <span className={NUM}>{agents.running || agents.total}</span>}
+                      Agents{' '}
+                      {agentWords && (
+                        <span className={NUM}>{agents.subagents || plural(agents.commands, 'command')}</span>
+                      )}
                     </button>
                   )}
                   {spec && (

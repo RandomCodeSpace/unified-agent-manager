@@ -689,6 +689,22 @@ test('the fold of the ended agents says how each ended, as the agents sheet does
   expect(await screen.findByRole('group', { name: 'State: Finished' })).toBeTruthy();
 });
 
+test('a command beside subagents is named, and not counted as one more agent', async () => {
+  wide();
+  const state = mockData.seed();
+  const task = state.tasks.find((t) => t.id === 't8')!;
+  const command = (id: string, status: 'running' | 'completed') => ({ id, command: 'sleep 40', status });
+  task.background_tasks = { known: true, tasks: [command('on', 'running'), command('done', 'completed')] };
+  vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  await openTask('t8');
+  const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+  expect(agents.getByRole('button', { name: /Show the subagents$/ }).textContent).toBe(
+    'Agents 3 running · 1 command. Show the subagents',
+  );
+  expect(agents.getByRole('button', { name: '1 finished · 1 command' })).toBeTruthy();
+});
+
 describe('a folder without git', () => {
   const noGit = (evidence: () => Promise<TurnEvidence>) => {
     const state = mockData.seed();
