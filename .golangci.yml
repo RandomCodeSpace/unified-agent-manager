@@ -52,7 +52,6 @@ linters:
       - { path: 'internal/web/gitlab_monitor\.go$', linters: [revive] }
       - { path: 'internal/web/items\.go$', linters: [revive] }
       - { path: 'internal/web/queue\.go$', linters: [revive] }
-      - { path: 'internal/web/routines\.go$', linters: [revive] }
       - { path: 'internal/web/ship\.go$', linters: [revive] }
 
 formatters:

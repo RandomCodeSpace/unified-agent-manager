@@ -13,6 +13,10 @@ covers:
   - internal/web/artifact_bundle.go
   - internal/web/whole_page.go
   - internal/web/routines.go
+  - internal/web/autopilot_start.go
+  - internal/web/routine_edit.go
+  - internal/web/routine_runs.go
+  - internal/web/routine_schedule.go
   - internal/web/ci_loop.go
   - internal/web/review_loop.go
   - internal/web/routine_events.go
