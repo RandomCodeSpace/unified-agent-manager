@@ -39,8 +39,22 @@ func (c *conversation) preToolUse(in copilot.PreToolUseHookInput, _ copilot.Hook
 		// call through: a refusal (a reached budget) says why first.
 		if err == nil && (out == nil || out.PermissionDecision != "deny") {
 			if note := c.sendBareFormBack(in); note != "" {
-				out = &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: note}
+				back := &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: note}
+				if out != nil {
+					back.AdditionalContext = out.AdditionalContext // given once, so it goes with the refusal
+				}
+				out = back
 			}
+		}
+	}
+	// The model gets the context of every call, a refused one too, but no
+	// more after the close: the notes wait for the next conversation.
+	if err == nil && in.AgentID == "" && !c.isClosed() && c.notesWait.CompareAndSwap(true, false) {
+		if note := c.promptNotes(); note != "" {
+			if out == nil {
+				out = &copilot.PreToolUseHookOutput{}
+			}
+			out.AdditionalContext = strings.TrimSpace(note + "\n\n" + out.AdditionalContext)
 		}
 	}
 	// The last decision for a call ID wins: a deny drops the record an
@@ -174,8 +188,34 @@ func (c *conversation) logNotice(text string) {
 	}
 }
 
-// userPromptSubmitted adds uam's notes for the turn a prompt starts.
-func (c *conversation) userPromptSubmitted(copilot.UserPromptSubmittedHookInput, copilot.HookInvocation) (*copilot.UserPromptSubmittedHookOutput, error) {
+// cliNotePrefix starts a prompt of the CLI's own: a subagent or a background
+// shell ended. The CLI runs the prompt hook for the one that starts a turn,
+// but the model does not get the hook's context (probed on CLI 1.0.129).
+const cliNotePrefix = "<system_notification>"
+
+// userPromptSubmitted adds uam's notes for the main agent to its prompt. They
+// are given once, so a prompt that cannot bring them to it takes none: a
+// subagent's, and the CLI's own note. In the turn that such a note starts,
+// the main agent's first tool call takes them (preToolUse).
+func (c *conversation) userPromptSubmitted(in copilot.UserPromptSubmittedHookInput, _ copilot.HookInvocation) (*copilot.UserPromptSubmittedHookOutput, error) {
+	if in.AgentID != "" {
+		return nil, nil
+	}
+	waits := strings.HasPrefix(in.Prompt, cliNotePrefix)
+	c.notesWait.Store(waits)
+	if waits {
+		return nil, nil
+	}
+	note := c.promptNotes()
+	if note == "" {
+		return nil, nil
+	}
+	return &copilot.UserPromptSubmittedHookOutput{AdditionalContext: note}, nil
+}
+
+// promptNotes takes the host's notes for the main agent, and records those
+// that are not quiet in the conversation.
+func (c *conversation) promptNotes() string {
 	note, quiet := "", ""
 	if c.hooks.Prompt != nil {
 		note = c.hooks.Prompt(context.Background())
@@ -186,10 +226,7 @@ func (c *conversation) userPromptSubmitted(copilot.UserPromptSubmittedHookInput,
 	if note != "" {
 		c.logNotice(note)
 	}
-	if note = strings.TrimSpace(note + "\n\n" + quiet); note == "" {
-		return nil, nil
-	}
-	return &copilot.UserPromptSubmittedHookOutput{AdditionalContext: note}, nil
+	return strings.TrimSpace(note + "\n\n" + quiet)
 }
 
 // hookAnswer is a hook answer that replaces the call's arguments with args,

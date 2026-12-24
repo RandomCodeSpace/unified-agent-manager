@@ -166,3 +166,80 @@ func TestPromptNoteAndSubagentCalls(t *testing.T) {
 		t.Fatalf("use=%+v error=%v", got, err)
 	}
 }
+
+// uam's notes are for the main agent, and a note is given once: the first
+// prompt of a subagent and the CLI's own note, whose context the model never
+// gets, take none. In a turn that such a note starts, the main agent's first
+// tool call takes them.
+func TestPromptNotesWaitForTheMainAgent(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	var given int
+	c.hooks.Prompt = func(context.Context) string { given++; return "uam thread: done" }
+	c.hooks.PromptQuiet = func(context.Context) string { return "uam budget: 1 of 4" }
+	c.hooks.Pre = func(context.Context, agentapi.ToolUse) agentapi.ToolVerdict {
+		return agentapi.ToolVerdict{Context: "uam trail: sibling", Deny: "no"}
+	}
+	prompt := func(agent, text string) string {
+		t.Helper()
+		out, err := c.userPromptSubmitted(copilot.UserPromptSubmittedHookInput{AgentID: agent, Prompt: text}, copilot.HookInvocation{})
+		mustOK(t, err)
+		if out == nil {
+			return ""
+		}
+		return out.AdditionalContext
+	}
+	call := func(agent string) string {
+		t.Helper()
+		out, err := c.preToolUse(copilot.PreToolUseHookInput{ToolName: "view", AgentID: agent}, copilot.HookInvocation{})
+		mustOK(t, err)
+		if out.PermissionDecision != "deny" {
+			t.Fatalf("the call's verdict is lost: %+v", out)
+		}
+		return out.AdditionalContext
+	}
+	const cliNote = "<system_notification>\nAgent \"a\" (explore) has finished processing and is now idle.\n</system_notification>"
+	const both = "uam thread: done\n\nuam budget: 1 of 4"
+	if got := prompt("sub-1", "look") + prompt("", cliNote); got != "" || given != 0 || len(h.fs.events) != 0 {
+		t.Fatalf("given to a subagent or the CLI's note: %q, %d times, shown %+v", got, given, h.fs.events)
+	}
+	if got := call("sub-1"); got != "uam trail: sibling" || given != 0 {
+		t.Fatalf("a subagent's call took the notes: %q, %d times", got, given)
+	}
+	if got := call(""); got != both+"\n\nuam trail: sibling" || given != 1 {
+		t.Fatalf("the main agent's first call = %q, %d times", got, given)
+	}
+	if got := call(""); got != "uam trail: sibling" || given != 1 {
+		t.Fatalf("the next call = %q, %d times", got, given)
+	}
+	// A turn the CLI's note starts and that calls no tool leaves them to the next prompt.
+	if got := prompt("", cliNote) + prompt("", "go on"); got != both || given != 2 {
+		t.Fatalf("the next prompt = %q, %d times", got, given)
+	}
+	if got := call(""); got != "uam trail: sibling" || given != 2 {
+		t.Fatalf("a call after a prompt with the notes = %q, %d times", got, given)
+	}
+	// What a closed conversation is told reaches nobody.
+	prompt("", cliNote)
+	mustOK(t, c.Close(t.Context()))
+	if got := call(""); got != "uam trail: sibling" || given != 2 {
+		t.Fatalf("a call after the close = %q, %d times", got, given)
+	}
+}
+
+// A form that goes back to the agent keeps what the call's notes say: they
+// are given once.
+func TestBareFormKeepsTheCallsNotes(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	c.hooks.Pre = func(context.Context, agentapi.ToolUse) agentapi.ToolVerdict {
+		return agentapi.ToolVerdict{Context: "uam memory: pinned"}
+	}
+	form := map[string]any{"message": "Which one?", "requestedSchema": map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string"}}}}
+	out, err := c.preToolUse(copilot.PreToolUseHookInput{ToolName: "ask_user", ToolArgs: form}, copilot.HookInvocation{})
+	if err != nil || out == nil || out.PermissionDecision != "deny" || out.PermissionDecisionReason != bareQuestionNote || out.AdditionalContext != "uam memory: pinned" {
+		t.Fatalf("a bare form = %+v, %v", out, err)
+	}
+}

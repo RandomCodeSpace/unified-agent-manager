@@ -744,3 +744,25 @@ func TestSharedFolderThreadsAfterSubfolderBecameRepository(t *testing.T) {
 		t.Fatalf("a sibling git cannot read = %v, want an error", shared)
 	}
 }
+
+// A turn that the owner stops can still ask for the notes: they wait for the
+// owner's next turn, all of them.
+func TestNotesWaitWhileTheOwnersStopHolds(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	hooks := conv.Request().Hooks
+	setSession(m, sum.ID, func(s *webSession) {
+		s.resume.note, s.decideTold, s.stop.ownerSeq = "uam place: a restart cut the turn.", true, 1
+	})
+	if got := hooks.Prompt(t.Context()) + hooks.PromptQuiet(t.Context()); got != "" {
+		t.Fatalf("a stopped turn took %q", got)
+	}
+	setSession(m, sum.ID, func(s *webSession) { s.stop.ownerSeq = 0 })
+	if got := hooks.Prompt(t.Context()); got != "uam place: a restart cut the turn." {
+		t.Errorf("the owner's next turn = %q", got)
+	}
+	if got := hooks.PromptQuiet(t.Context()); got != allowAllDecideOff {
+		t.Errorf("its quiet note = %q", got)
+	}
+}

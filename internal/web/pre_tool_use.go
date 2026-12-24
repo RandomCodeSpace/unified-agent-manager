@@ -111,7 +111,7 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) age
 		// First, so the adapter records it as a notice (uam thread:).
 		out.Context = strings.TrimSpace(m.takeChildNotesLocked(s) + "\n" + s.memory.takePinLocked() + "\n" + out.Context)
 	}
-	deny, note := m.budgetToolLocked(s)
+	deny, note := m.budgetToolLocked(s, use.AgentID)
 	out.Context = strings.TrimSpace(out.Context + "\n" + note)
 	if deny != "" {
 		out.Deny = deny

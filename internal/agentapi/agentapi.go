@@ -767,7 +767,9 @@ type ToolHooks struct {
 	// none. exit is the command's exit code, nil when unknown; output reads
 	// the saved output and is only called when a digest is wanted.
 	Digest func(ctx context.Context, use ToolUse, exit *int, output func() string) string
-	// Prompt adds host context to a prompt as its turn starts.
+	// Prompt adds host context to a prompt of the main agent as its turn
+	// starts. A turn the provider starts with a note of its own, which cannot
+	// carry the context, takes it with the main agent's first tool call.
 	Prompt func(context.Context) string
 	// PromptQuiet adds host context the same way, without a notice in the
 	// conversation: for what the owner already sees elsewhere.
