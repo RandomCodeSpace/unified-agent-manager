@@ -508,6 +508,7 @@ func TestGitLabClientTraceRedactsCredentials(t *testing.T) {
 		{"using Bearer abcdefgh123456 now", "using Bearer [redacted] now"},
 		{"cloning with glpat-AbCdEf1234567890xyz done", "cloning with [redacted] done"},
 		{"tokens glptt-0123456789abcdef gldt-0123456789abcdef glrt-0123456789abcdef glcbt-64_0123456789abcdef", "tokens [redacted] [redacted] [redacted] [redacted]"},
+		{"tokens gljsrt-0123456789abcdef glhcat-0123456789abcdef", "tokens [redacted] [redacted]"},
 		{"register GR1348941AbCdEf123456", "register [redacted]"},
 		{"git clone https://gitlab-ci-token:abc123@gitlab.example.com/g/p.git", "git clone https://gitlab-ci-token:[redacted]@gitlab.example.com/g/p.git"},
 		{"a\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\nxyz\n-----END RSA PRIVATE KEY-----\nb", "a\n-----BEGIN RSA PRIVATE KEY-----[redacted]\nb"},
