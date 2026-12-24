@@ -469,10 +469,11 @@ export interface CheckCommandFound {
   found_in: string;
 }
 
-/** An issue of the Project's own repository on GitHub or GitLab: its number there and its web address. */
+/** The issue on GitHub or GitLab a Thread works on: its number in its project and its web address. `project` is that project when it is another one on GitLab than the Thread's own. */
 export interface IssueRef {
   iid: number;
   url: string;
+  project?: string;
 }
 
 /** GET /api/projects/{id}/issues, newest activity first. No `host` while the switch is off or the Project has neither remote. */
@@ -481,13 +482,21 @@ export interface OpenIssues {
   issues: OpenIssue[];
 }
 
-/** One open issue of the Project's repository. Its words come from the host. */
+/** One open issue. Its words come from the host. `project` is its own project on GitLab, in a list of more than one project; `other` when that is not the Project's own. */
 export interface OpenIssue {
   number: number;
   title: string;
   url: string;
   labels?: string[];
   updated_at?: string;
+  project?: string;
+  other?: boolean;
+}
+
+/** GET /api/projects/{id}/issues/find: the one issue a link names. `not_mine` when it is not assigned to the account. */
+export interface FoundIssue {
+  issue: OpenIssue;
+  not_mine?: boolean;
 }
 
 /** What a Thread that works on an issue starts with, as the service wrote it from the issue and the owner's instruction. */

@@ -854,11 +854,13 @@ type WebWorkItem struct {
 	Own  string `json:"own,omitempty"`
 }
 
-// WebIssue is an issue of the Thread's Project on GitHub or GitLab: its
-// number in the project and its web address.
+// WebIssue is the issue on GitHub or GitLab that a Thread works on: its number
+// in its project and its web address. Project is the path of that project when
+// it is another one of the same GitLab than the Thread's own.
 type WebIssue struct {
-	IID int64  `json:"iid"`
-	URL string `json:"url"`
+	IID     int64  `json:"iid"`
+	URL     string `json:"url"`
+	Project string `json:"project,omitempty"`
 }
 
 // WebNativePaths is a native session diff read: the files it listed, with a

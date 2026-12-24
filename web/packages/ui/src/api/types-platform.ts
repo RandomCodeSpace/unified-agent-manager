@@ -995,7 +995,7 @@ export interface Settings {
   threads_in_folder?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
   routine_events?: boolean;
-  /** Whether the new thread page lists the open issues of the Project's GitHub or GitLab repository, read with gh or glab; absent while off, the default. */
+  /** Whether the new thread page lists the open issues of the Project's GitHub or GitLab repository, and on GitLab those assigned to the account; absent while off, the default. */
   open_issues?: boolean;
   /** Whether Settings → Backups makes, lists and imports backups; absent while off, the default. Off, every /api/backups route answers 404. */
   backups?: boolean;

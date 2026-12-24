@@ -1314,7 +1314,7 @@ export function install(): {
       });
     const specced = specKit.route(method, url);
     if (specced) return specced;
-    const listed = issues.route(method, path, body);
+    const listed = issues.route(method, url, body);
     if (listed) return listed;
     const worktreed = worktrees.route(method, path, body);
     if (worktreed) return worktreed;

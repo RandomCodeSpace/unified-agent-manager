@@ -23,6 +23,7 @@ covers:
   - internal/web/ship_step.go
   - internal/web/gitlab_*.go
   - internal/web/open_issues.go
+  - internal/web/assigned_issues.go
   - web/e2e/workspace-worktrees.spec.ts
   - web/e2e/workspace-worktree-setup.spec.ts
   - web/e2e/workspace-changes*.spec.ts
@@ -430,7 +431,8 @@ and one port: UAM does not send it to another port of the same host.
 rights of the token and its end date. It does not test a Project.
 
 Ship and **Merge when green** merge with `glab`. It must be on the PATH of the
-service and signed in to the host. Threads from open issues need it too.
+service and signed in to the host. The list of the Project's own issues needs it
+too, and so does the agent to read the comments of an issue.
 
 **The address of your GitLab.** UAM reads it from `origin`. Groups in groups, a port
 and a GitLab in a subfolder, such as `https://example.com/gitlab/`, need no setting
@@ -481,6 +483,7 @@ it: a Ship, failed pipelines, investigations, review comments or **Merge when gr
 | GitLab refuses the answer, as after a Project was deleted | Once an hour |
 | GitLab does not show the Project | Again after 1, 5 and 30 minutes, then not until you select **Refresh**, check access or change the GitLab settings. If the host is not a GitLab, once |
 | Merged branches | Each hour, one question for all Threads of a Project, and one for each branch whose request changed |
+| You open the new thread page with the [[#Threads from open issues|issues assigned to you]], or give the link of an issue | Once, but not again within a minute |
 | [[guide/agents-and-automation#Routines|Routines]] that wait for GitLab | Every five minutes, one question for each kind of event of a Project |
 
 What UAM asks by itself has a limit for each GitLab host: 120 requests an hour, one at a
@@ -493,10 +496,13 @@ error and how long UAM waits. Commands of `glab` and `git` are not in these numb
 ## Threads from open issues
 
 **Settings → Threads → New threads → Open issues on the new thread page**,
-off by default, lists the open issues of the Project's repository when you
-open a new Thread. The Project's `origin` must
-be on GitHub or GitLab. The list has at most 30 issues, with the newest
-activity first. A list of more than eight has a search field.
+off by default, lists open issues when you open a new Thread. The Project's
+`origin` must be on GitHub or GitLab. A list has at most 30 issues, with the
+newest activity first.
+
+On GitHub the list has the issues of the Project's repository. A list of more
+than eight has a search field. On GitLab there is more: see
+[[#Issues of other GitLab projects]].
 
 1. Tick the issues to work on, up to 10.
 2. Type what to do with each one, for example "Fix this. Open a pull
@@ -512,7 +518,7 @@ page, with the new Threads in the sidebar. With a limit of working Threads, a li
 above the message box tells how many
 [[guide/threads#Threads that wait to start|wait to start]].
 
-The Thread's name is the issue's number and title. **Issue #12** opens the
+The Thread's name has the issue's number and title. **Issue #12** opens the
 issue, in the work column and in the Thread's menu under **Open on the web**. While a
 Thread with the issue is open, the list shows **In a thread** in place of a
 check box, and UAM starts no second one in that Project. Settle or archive
@@ -529,10 +535,35 @@ issue from the public before you start it in Allow all.** UAM cuts a
 description at 8,000 characters and leaves the comments out. The message
 names the command that reads the rest.
 
-UAM runs `gh` for `github.com` and `glab` for other hosts, each with its own
-sign-in on the server. Each call has a limit of 20 seconds and 1 MiB. `glab`
+For the issues of the Project's repository UAM runs `gh` for `github.com` and
+`glab` for other hosts, each with its own sign-in on the server. Each call has a limit of 20 seconds and 1 MiB. `glab`
 gets `GITLAB_TOKEN` or `GL_TOKEN` only for the hosts named in
-[[#GitLab authentication and settings]]. UAM reads the list when you open
-the page and keeps it for one minute. It reads each issue once more when its
+[[#GitLab authentication and settings]]. UAM reads a list when it shows and keeps it for one minute. It reads each issue once more when its
 Thread starts, and never writes to an issue. If a command is not installed,
 is not signed in or fails, the page says why and what to do.
+
+### Issues of other GitLab projects
+
+If `origin` is on GitLab, the page has two lists and one field:
+
+- **Assigned to me** has the open issues that are assigned to you in all projects of
+  that GitLab. Each row names the project of the issue.
+- **This project** has the open issues of the Project's repository.
+- **Find, or paste an issue link** finds words in the list that shows. If you give the
+  link of an issue, `group/project#12`, or `#12` for this Project, UAM reads that
+  issue and ticks it. It stays ticked while the field names it. The link must be on the
+  same GitLab as the Project. The issue does not have to be assigned to you.
+
+**The Thread always starts in the Project that is open**, also when the issue is from
+another project. A line above the message box tells it. To work in another repository,
+open a new Thread in that Project.
+
+The name of such a Thread, its first message and **Issue shop/warehouse#57** in its menu
+have the project of the issue, because `#57` alone is an issue of the Project's own
+repository. The first message and [[#Ship]] tell the agent to use the full name in
+commits and in the merge request, and the first message tells it to write nothing to
+the issue. The permission mode decides on the commands of the agent, as in each Thread.
+
+UAM reads these issues as it reads pipelines, with the account of
+[[#GitLab authentication and settings]], and counts the requests in **Health**. Epics are
+not in the lists.

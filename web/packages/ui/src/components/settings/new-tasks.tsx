@@ -89,7 +89,7 @@ export function searchNewTasks(add: AddSetting, { settings, meta }: SearchSource
     'new-tasks',
     'open-issues',
     'Open issues on the new thread page',
-    'github gitlab gh glab issue list start several threads',
+    'github gitlab gh glab issue list story assigned to me link start several threads',
     !!settings.open_issues,
   );
 }
@@ -175,7 +175,7 @@ export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'savi
       <SwitchRow
         id="open-issues"
         label="Open issues on the new thread page"
-        help="A new thread in a Project with a GitHub or GitLab remote lists the repository's open issues. Tick one or more to start a thread from each. UAM reads the list with gh or glab when the page opens, and never writes to an issue."
+        help="A new thread in a Project with a GitHub or GitLab remote lists the repository's open issues. On GitLab it also lists those assigned to you in all projects, and takes the link of an issue. Tick one or more to start a thread from each. UAM reads a list only when it shows, with your account, and never writes to an issue."
         checked={!!settings.open_issues}
         disabled={saving}
         onChange={(open_issues) => void save({ open_issues })}

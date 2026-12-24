@@ -26,6 +26,7 @@ import {
 import { PHONE_LINES, cn } from '../../lib/cn';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { failureWords } from '../../lib/failure';
+import { threadIssueName } from '../../lib/issues';
 import { plural } from '../../lib/plural';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
@@ -342,7 +343,14 @@ export const TaskHeader = memo(
         mr.web_url,
       );
     const { issue } = session;
-    if (issue) page('issue', `Issue #${issue.iid}`, `Open issue #${issue.iid}`, <CircleDot />, issue.url);
+    if (issue)
+      page(
+        'issue',
+        `Issue ${threadIssueName(issue)}`,
+        `Open issue ${threadIssueName(issue)}`,
+        <CircleDot />,
+        issue.url,
+      );
     const projectWeb = project?.web_url;
     if (projectWeb)
       page(

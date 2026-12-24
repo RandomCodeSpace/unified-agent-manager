@@ -58,7 +58,10 @@ test('ticked issues each start a Thread with the title and link, one that fails 
     ).toBe(true);
     await openHome(page);
     await newThread(page, project);
-    const list = page.getByRole('region', { name: 'Open issues' });
+    const list = page.getByRole('region', { name: 'Issues' });
+    // The issues assigned to the account come first (workspace-gitlab.spec.ts); these are the repository's.
+    const ofProject = () => list.getByRole('radio', { name: 'This project' }).click();
+    await ofProject();
     for (const name of ['#12 Login fails after an hour', '#15 Export as CSV', '#9 Add a feed'])
       await list.getByRole('checkbox', { name }).click();
     await expect(page.getByText('Each thread gets its own worktree.')).toBeVisible();
@@ -106,6 +109,8 @@ test('ticked issues each start a Thread with the title and link, one that fails 
     // After a reload the list still knows them, and opens the Thread.
     await openHome(page);
     await newThread(page, project);
+    await ofProject();
+    await expect(list.getByRole('button', { name: /^In a thread, open/ })).toHaveCount(3);
     await expect(list.getByRole('checkbox')).toHaveCount(0);
     await list.getByRole('button', { name: 'In a thread, open #9' }).click();
     await expect(page.getByRole('heading', { level: 1, name: /^#9 Add a feed/ })).toBeVisible();

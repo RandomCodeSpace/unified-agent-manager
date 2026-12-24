@@ -159,6 +159,7 @@ export function NewTaskPane({
   const send = useRef<NewTask['send']>(async () => false);
   useLayoutEffect(() => {
     send.current = async (first) => {
+      if (issues.reading) throw new Error('UAM still reads the issue. Send again when it shows.');
       if (ticked) return issues.start(first);
       await onSend(project.id, placeIn(first));
       return true;

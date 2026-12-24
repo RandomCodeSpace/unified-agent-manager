@@ -40,6 +40,7 @@ import type {
   SearchResults,
   SpecKitStatus,
   SkillOption,
+  FoundIssue,
   IssueStart,
   OpenIssues,
 } from './types-workspace.ts';
@@ -253,11 +254,23 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     /** Whether Spec Kit can be put in the Project's folder, or is there. */
     specKitStatus: (projectId = '', signal?: AbortSignal) =>
       call<SpecKitStatus>('GET', `/api/spec-kit?project=${enc(projectId)}`, undefined, false, signal),
-    /** The open issues of the Project's repository; the service keeps its answer for a minute. */
-    openIssues: (id: string, signal?: AbortSignal) =>
-      call<OpenIssues>('GET', `/api/projects/${enc(id)}/issues`, undefined, false, signal),
-    /** Reads one open issue, for a new Thread that does `instruction` with it. */
-    readIssue: (id: string, number: number, instruction: string) =>
-      call<IssueStart>('POST', `/api/projects/${enc(id)}/issues/${number}`, { instruction }),
+    /** The open issues of the Project's repository, or with `assigned`, on GitLab, those of each project that are assigned to the account; the service keeps its answer for a minute. */
+    openIssues: (id: string, signal?: AbortSignal, assigned = false) =>
+      call<OpenIssues>(
+        'GET',
+        `/api/projects/${enc(id)}/issues${assigned ? '?assigned=1' : ''}`,
+        undefined,
+        false,
+        signal,
+      ),
+    /** Reads the one open issue on GitLab that `ref` names: a link, `group/project#12` or `#12`. */
+    findIssue: (id: string, ref: string, signal?: AbortSignal) =>
+      call<FoundIssue>('GET', `/api/projects/${enc(id)}/issues/find?ref=${enc(ref)}`, undefined, false, signal),
+    /** Reads one open issue, for a new Thread that does `instruction` with it. `project` is the issue's own, as its row names it. */
+    readIssue: (id: string, number: number, instruction: string, project?: string) =>
+      call<IssueStart>('POST', `/api/projects/${enc(id)}/issues/${number}`, {
+        instruction,
+        ...(project && { project }),
+      }),
   };
 }

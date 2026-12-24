@@ -3,6 +3,7 @@ import { useApi } from '../ApiContext';
 import {
   describeError,
   offers,
+  type FoundIssue,
   type OpenIssue,
   type OpenIssues as Answer,
   type Project,
@@ -14,9 +15,13 @@ import { newWorktree } from '../lib/places';
 import {
   findIssues,
   issueFailureText,
+  issueName,
+  issuesPlaceText,
   issuesWaitText,
   issueThreads,
   MAX_ISSUES,
+  namesIssue,
+  shortProject,
   type IssueFailure,
 } from '../lib/issues';
 import { COMPOSER_FORM, type FirstMessage } from './composer/shared';
@@ -25,13 +30,49 @@ import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
+import { Segmented } from './ui/segmented';
 
-/** Starts a new Thread from issue `number`; `stay` leaves the page as it is. Resolves with why its first message was not sent, '' once it was; throws when no Thread was made. */
-export type StartIssue = (first: FirstMessage, issue: { number: number; stay: boolean }) => Promise<string>;
+/** Starts a new Thread from `issue`; `stay` leaves the page as it is. Resolves with why its first message was not sent, '' once it was; throws when no Thread was made. */
+export type StartIssue = (
+  first: FirstMessage,
+  issue: Pick<OpenIssue, 'number' | 'url' | 'project'> & { stay: boolean },
+) => Promise<string>;
+
+/** A GitLab Project's two lists; on GitHub there is only the repository's, whichever is asked for. */
+type Tab = 'assigned' | 'project';
+
+const NO_ISSUES: readonly OpenIssue[] = [];
+
+/** How long the field rests before the issue that it names is read. */
+const TYPING_ENDS = 500;
+
+/** The issue that `ref` names, '' for none, read once the owner has stopped typing. */
+function useFoundIssue(projectId: string, ref: string) {
+  const api = useApi();
+  const [found, setFound] = useState<{ ref: string; answer?: FoundIssue; error?: string }>();
+  useEffect(() => {
+    if (!ref) return;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      api.findIssue(projectId, ref, ctl.signal).then(
+        (answer) => !ctl.signal.aborted && setFound({ ref, answer }),
+        (e) => !ctl.signal.aborted && setFound({ ref, error: describeError(e) }),
+      );
+    }, TYPING_ENDS);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+      // The same text entered once more is read once more.
+      setFound(undefined);
+    };
+  }, [api, projectId, ref]);
+  return ref && found?.ref === ref ? found : undefined;
+}
 
 /**
- * The new thread page's open issues (Settings: Open issues on the new thread page): read once when the page opens, then
- * ticked and started from the composer. `shown` is false with the switch off or without a GitHub or GitLab remote.
+ * The new thread page's open issues (Settings: Open issues on the new thread page): a list is read when it shows, then
+ * ticked and started from the composer. An issue is known by its address: two projects can have the same number.
+ * `shown` is false with the switch off or without a GitHub or GitLab remote.
  */
 export function useOpenIssues({
   project,
@@ -54,29 +95,46 @@ export function useOpenIssues({
   const settings = useSettings();
   const { sessions } = useContext(TaskList);
   const on = !!settings.open_issues && !project.scratch && !project.no_git && offers(project, 'detect_link');
+  const [tab, setTab] = useState<Tab>('assigned');
   const [round, setRound] = useState(0);
-  const [read, setRead] = useState<{ round: number; answer?: Answer; error?: string }>();
+  // Each list keeps its last answer, so that it shows at once when its tab does and is read again.
+  const [reads, setReads] = useState<Partial<Record<Tab, { answer?: Answer; error?: string }>>>({});
   useEffect(() => {
     if (!on) return;
     const ctl = new AbortController();
-    api.openIssues(project.id, ctl.signal).then(
-      (answer) => setRead({ round, answer }),
-      (e) => !ctl.signal.aborted && setRead({ round, error: describeError(e) }),
+    api.openIssues(project.id, ctl.signal, tab === 'assigned').then(
+      (answer) => !ctl.signal.aborted && setReads((r) => ({ ...r, [tab]: { answer } })),
+      (e) => !ctl.signal.aborted && setReads((r) => ({ ...r, [tab]: { error: describeError(e) } })),
     );
     return () => ctl.abort();
-  }, [api, on, project.id, round]);
-  const { answer, error } = (read?.round === round && read) || {};
-  const issues = useMemo(() => answer?.issues ?? [], [answer]);
+  }, [api, on, project.id, tab, round]);
+  const { answer, error } = reads[tab] ?? {};
+  // Until the service says it, the Project's address does. Without one, nothing shows that only GitLab has.
+  const host = (answer ?? reads.assigned?.answer ?? reads.project?.answer)?.host;
+  const gitlab = host ? host === 'gitlab' : !!project.web_url && !project.web_url.startsWith('https://github.com/');
+
+  const [query, setQuery] = useState('');
+  const ref = on && gitlab && namesIssue(query.trim()) ? query.trim() : '';
+  const found = useFoundIssue(project.id, ref);
+  const foundIssue = found?.answer?.issue;
+  const issues = answer?.issues ?? NO_ISSUES;
+  const known = useMemo(() => {
+    const all = new Map<string, OpenIssue>();
+    for (const i of [...(reads.assigned?.answer?.issues ?? []), ...(reads.project?.answer?.issues ?? [])])
+      if (!all.has(i.url)) all.set(i.url, i);
+    if (foundIssue) all.set(foundIssue.url, foundIssue);
+    return [...all.values()];
+  }, [reads, foundIssue]);
   const threads = useMemo(() => issueThreads(sessions, project.id), [sessions, project.id]);
 
-  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // An issue that got a Thread meanwhile, here or in another browser, is not started again.
-  const chosen = issues.filter((i) => ticked.has(i.number) && !threads.has(i.url));
+  const chosen = known.filter((i) => ticked.has(i.url) && !threads.has(i.url));
   /** The owner's place, while UAM picked a worktree for each of several issues; null otherwise. */
   const [ownPlace, setOwnPlace] = useState<ThreadPlace | null>(null);
   const [failed, setFailed] = useState<IssueFailure[]>([]);
   // One that got a Thread since is no failure any more; one whose own Thread lacks its message still is.
-  const failures = failed.filter((f) => f.started || !issues.some((i) => i.number === f.number && threads.has(i.url)));
+  const failures = failed.filter((f) => f.started || !threads.has(f.url));
   const [starting, setStarting] = useState<{ at: number; of: number } | null>(null);
   const alive = useRef(false);
   useEffect(() => {
@@ -87,7 +145,7 @@ export function useOpenIssues({
   }, []);
 
   /** Ticks `next`. Several issues in one checkout would mix their changes: the second tick picks a worktree for each, and one alone gets the owner's place back. */
-  const tick = (next: ReadonlySet<number>) => {
+  const tick = (next: ReadonlySet<string>) => {
     const own = place.mode === 'worktree' && !place.branch;
     if (chosen.length < 2 && next.size > 1 && !own && offers(project, 'worktree')) {
       setOwnPlace(place);
@@ -100,11 +158,22 @@ export function useOpenIssues({
   };
   // Every ticked issue got its Thread elsewhere: nothing is ticked any more.
   if (ticked.size && !chosen.length && !starting) tick(new Set());
-  const toggle = (number: number, checked: boolean) => {
-    const next = new Set(chosen.map((i) => i.number));
-    if (checked) next.add(number);
-    else next.delete(number);
-    setFailed((f) => f.filter((x) => x.number !== number));
+  // The issue that the field names is ticked for as long as the field names it, unless the owner ticked it before.
+  const [named, setNamed] = useState({ url: '', ticked: false });
+  const namedUrl = foundIssue && !threads.has(foundIssue.url) ? foundIssue.url : '';
+  if (namedUrl !== named.url && !starting) {
+    const next = new Set(chosen.map((i) => i.url));
+    if (named.ticked) next.delete(named.url);
+    const add = !!namedUrl && !next.has(namedUrl) && next.size < MAX_ISSUES;
+    if (add) next.add(namedUrl);
+    setNamed({ url: namedUrl, ticked: add });
+    tick(next);
+  }
+  const toggle = (url: string, checked: boolean) => {
+    const next = new Set(chosen.map((i) => i.url));
+    if (checked) next.add(url);
+    else next.delete(url);
+    setFailed((f) => f.filter((x) => x.url !== url));
     tick(next);
   };
 
@@ -113,13 +182,15 @@ export function useOpenIssues({
     const several = chosen.length > 1;
     const missed: IssueFailure[] = [];
     setFailed([]);
-    for (const [i, { number }] of chosen.entries()) {
+    for (const [i, issue] of chosen.entries()) {
+      const { url } = issue;
+      const name = issueName(issue);
       if (several) setStarting({ at: i + 1, of: chosen.length });
       try {
-        const unsent = await onStart(first, { number, stay: several });
-        if (unsent) missed.push({ number, reason: unsent, started: true });
+        const unsent = await onStart(first, { ...issue, stay: several });
+        if (unsent) missed.push({ url, name, reason: unsent, started: true });
       } catch (e) {
-        missed.push({ number, reason: describeError(e) });
+        missed.push({ url, name, reason: describeError(e) });
       }
     }
     setStarting(null);
@@ -130,27 +201,48 @@ export function useOpenIssues({
     setFailed(missed);
     const again = missed.filter((f) => !f.started);
     // One left to try again keeps the worktree it was to get.
-    if (again.length) setTicked(new Set(again.map((f) => f.number)));
+    if (again.length) setTicked(new Set(again.map((f) => f.url)));
     else tick(new Set());
     return !again.length;
   };
 
+  const rows = ref ? (foundIssue ? [foundIssue] : NO_ISSUES) : findIssues(issues, query);
   return {
     shown: on && (!answer || !!answer.host),
-    loading: !answer && !error,
-    error,
-    retry: () => setRound((n) => n + 1),
+    gitlab,
+    tab,
+    setTab,
+    query,
+    setQuery,
+    /** The issue that the field names is on its way: a message sent now would go without it. */
+    reading: !!ref && !found,
+    loading: ref ? !found : !answer && !error,
+    /** Why a list was not read; the reason of the one issue is `refused`. */
+    error: ref ? undefined : error,
+    refused: found?.error,
+    /** What the page says of the issue that the field names. */
+    foundNote: found?.answer?.not_mine
+      ? `${/^http/i.test(ref) ? 'Found from the link. ' : ''}It is not assigned to you.`
+      : '',
+    retry: () => {
+      setReads((r) => ({ ...r, [tab]: undefined }));
+      setRound((n) => n + 1);
+    },
     issues,
+    rows,
     threads,
     chosen,
     toggle,
     start,
     failures,
     /** An issue that did not start is still ticked. */
-    again: failures.some((f) => !f.started && chosen.some((i) => i.number === f.number)),
+    again: failures.some((f) => !f.started && chosen.some((i) => i.url === f.url)),
     starting,
     /** UAM picked the worktree each of several issues gets. */
     worktreeEach: !!ownPlace && chosen.length > 1,
+    /** On GitLab, where the ticked issues are from, and the ones that the page does not show now. */
+    from: issuesPlaceText(chosen, project.name),
+    unseen: gitlab ? chosen.filter((i) => !rows.some((r) => r.url === i.url)).map(issueName) : [],
     waits: after ? '' : issuesWaitText(chosen.length, settings.thread_limit ?? 0, sessions),
     /** The owner picks the place: it stays as picked. */
     keepPlace: () => setOwnPlace(null),
@@ -162,6 +254,9 @@ type Control = ReturnType<typeof useOpenIssues>;
 /** Shown past this many issues: a shorter list is read at a glance. */
 const SEARCH_FROM = 8;
 
+const AGE = 'shrink-0 tabular-nums sm:w-20 sm:text-right';
+
+/** A row of a list with more than one project names the issue's own: in a column, and on a phone below the title. */
 function IssueRow({
   issue,
   thread,
@@ -178,6 +273,19 @@ function IssueRow({
 }>) {
   const actions = useTaskActions();
   const Box = thread ? 'div' : 'label';
+  const { project } = issue;
+  const name = issueName(issue);
+  const link = (text: string, className: string) => (
+    <a
+      href={issue.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open on the web"
+      className={cn('items-center text-muted tabular-nums hover:underline', className)}
+    >
+      <span className="truncate">{text}</span>
+    </a>
+  );
   return (
     <li>
       <Box
@@ -190,28 +298,42 @@ function IssueRow({
           <span aria-hidden="true" className="size-4 shrink-0" />
         ) : (
           <Checkbox
-            aria-label={`#${issue.number} ${issue.title}`}
+            aria-label={`${project ?? ''}#${issue.number} ${issue.title}`}
             checked={checked}
             disabled={disabled}
             onCheckedChange={onToggle}
           />
         )}
-        <a
-          href={issue.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Open on the web"
-          className="inline-flex min-w-11 shrink-0 items-center text-muted tabular-nums hover:underline pointer-coarse:min-h-11"
-        >
-          #{issue.number}
-        </a>
+        {project && (
+          <span
+            title={project}
+            className={cn(
+              'w-33 shrink-0 truncate text-caption max-sm:hidden',
+              issue.other ? 'text-muted' : 'text-body',
+            )}
+          >
+            {shortProject(project)}
+          </span>
+        )}
+        {link(
+          `#${issue.number}`,
+          cn('inline-flex min-w-11 shrink-0 pointer-coarse:min-h-11', project && 'max-sm:hidden sm:min-w-12'),
+        )}
         <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0">
           <span className={cn('max-w-full min-w-0 truncate', thread ? 'text-muted' : 'text-ink')} title={issue.title}>
             {issue.title}
           </span>
           <span className="flex h-5 max-w-full min-w-0 shrink-0 items-center sm:max-w-1/2 gap-1.5 text-caption text-muted sm:ml-auto">
-            {!!issue.labels?.length && <span className="truncate">{issue.labels.slice(0, 2).join(' · ')}</span>}
+            {project &&
+              link(
+                `${shortProject(project)}#${issue.number}`,
+                // Its area for a finger goes down only: above it is the title, which ticks the issue.
+                "relative inline-flex min-w-0 sm:hidden after:absolute after:inset-x-0 after:top-0 after:-bottom-3 after:content-['']",
+              )}
             {!!issue.labels?.length && (
+              <span className={cn('truncate', project && 'max-sm:hidden')}>{issue.labels.slice(0, 2).join(' · ')}</span>
+            )}
+            {(!!project || !!issue.labels?.length) && (
               <span aria-hidden="true" className="sm:hidden">
                 ·
               </span>
@@ -221,18 +343,14 @@ function IssueRow({
               <Button
                 variant="link"
                 className="shrink-0 sm:w-20 sm:justify-end"
-                aria-label={`In a thread, open #${issue.number}`}
+                aria-label={`In a thread, open ${name}`}
                 onClick={() => actions.select(thread.id)}
               >
                 In a thread
               </Button>
             ) : (
               issue.updated_at && (
-                <time
-                  dateTime={issue.updated_at}
-                  title={`Last activity ${dateTime(issue.updated_at)}`}
-                  className="shrink-0 tabular-nums sm:w-20 sm:text-right"
-                >
+                <time dateTime={issue.updated_at} title={`Last activity ${dateTime(issue.updated_at)}`} className={AGE}>
                   {timeAgo(issue.updated_at)}
                 </time>
               )
@@ -244,30 +362,78 @@ function IssueRow({
   );
 }
 
-/** The open issues of the Project's repository in the new thread page's empty area. */
+const TABS = [
+  { value: 'assigned', label: 'Assigned to me' },
+  { value: 'project', label: 'This project' },
+];
+const FIND_OR_PASTE = 'Find, or paste an issue link';
+
+/** The head over the rows. On GitLab: which list, and the field that finds in it or takes the link of any issue there. */
+function IssuesHead({ control }: Readonly<{ control: Control }>) {
+  const { gitlab, issues, query, setQuery } = control;
+  if (gitlab)
+    return (
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 px-2">
+        <h2 id="open-issues" className="text-title text-ink max-sm:sr-only">
+          Issues
+        </h2>
+        <Segmented
+          aria-label="Which issues"
+          value={control.tab}
+          items={TABS}
+          onValueChange={(v) => control.setTab(v as Tab)}
+          className="max-sm:w-full"
+        />
+        <Input
+          type="search"
+          aria-label={FIND_OR_PASTE}
+          placeholder={FIND_OR_PASTE}
+          className="w-75 max-sm:w-full sm:ml-auto"
+          disabled={!!control.starting}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+    );
+  return (
+    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 px-2">
+      <h2 id="open-issues" className="text-title text-ink">
+        Open issues
+      </h2>
+      {issues.length > SEARCH_FROM && (
+        <Input
+          type="search"
+          aria-label="Find an issue"
+          placeholder="Find an issue"
+          className="w-60 max-sm:w-full"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** What the page says in place of rows. */
+function emptyText({ issues, query, gitlab, tab }: Control): string {
+  if (issues.length) return `No issue matches “${query.trim()}”.`;
+  return gitlab && tab === 'assigned' ? 'No open issue is assigned to you.' : 'No open issues.';
+}
+
+/** The open issues in the new thread page's empty area. */
 export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
-  const { issues, threads, chosen, error, loading, starting } = control;
-  const [query, setQuery] = useState('');
-  const found = findIssues(issues, query);
+  const { rows, threads, chosen, error, refused, loading, reading, starting } = control;
   const full = chosen.length >= MAX_ISSUES;
   return (
     <section aria-labelledby="open-issues" aria-busy={loading || undefined} className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 px-2">
-        <h2 id="open-issues" className="text-title text-ink">
-          Open issues
-        </h2>
-        {issues.length > SEARCH_FROM && (
-          <Input
-            type="search"
-            aria-label="Find an issue"
-            placeholder="Find an issue"
-            className="w-60 max-sm:w-full"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        )}
-      </div>
-      {loading && <Skeleton label="Reading the open issues…" rows={5} className="px-2" />}
+      <IssuesHead control={control} />
+      {loading && (
+        <Skeleton
+          label={reading ? 'Reading the issue…' : 'Reading the open issues…'}
+          rows={reading ? 1 : 5}
+          className="px-2"
+        />
+      )}
       {error && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-ui text-muted">
           <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
@@ -276,25 +442,33 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
           </Button>
         </p>
       )}
-      {!loading && !error && !found.length && (
-        <Note className="px-2">{issues.length ? `No issue matches “${query.trim()}”.` : 'No open issues.'}</Note>
+      {refused && (
+        <Note role="status" className="px-2">
+          {refused}
+        </Note>
       )}
-      {found.length > 0 && (
+      {!loading && !error && !refused && !rows.length && <Note className="px-2">{emptyText(control)}</Note>}
+      {rows.length > 0 && (
         <ul className="flex flex-col">
-          {found.map((issue) => {
-            const checked = chosen.includes(issue);
+          {rows.map((issue) => {
+            const checked = chosen.some((i) => i.url === issue.url);
             return (
               <IssueRow
-                key={issue.number}
+                key={issue.url}
                 issue={issue}
                 thread={threads.get(issue.url)}
                 checked={checked}
                 disabled={!!starting || (full && !checked)}
-                onToggle={(on) => control.toggle(issue.number, on)}
+                onToggle={(on) => control.toggle(issue.url, on)}
               />
             );
           })}
         </ul>
+      )}
+      {control.foundNote && (
+        <Note role="status" className="px-2">
+          {control.foundNote}
+        </Note>
       )}
     </section>
   );
@@ -305,6 +479,8 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
   const { chosen, failures, starting } = control;
   const lines = [
     control.worktreeEach && 'Each thread gets its own worktree.',
+    control.from,
+    control.unseen.length > 0 && `Also ticked: ${control.unseen.join(', ')}.`,
     control.waits,
     chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
   ].filter(Boolean);
@@ -320,7 +496,7 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
         <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1.5 text-caption text-error">
           <ul className="flex max-h-28 min-w-0 flex-1 basis-60 flex-col gap-0.5 overflow-y-auto [overflow-wrap:anywhere]">
             {failures.map((f) => (
-              <li key={f.number}>{issueFailureText(f)}</li>
+              <li key={f.url}>{issueFailureText(f)}</li>
             ))}
           </ul>
           {control.again && (
