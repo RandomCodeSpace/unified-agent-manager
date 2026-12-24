@@ -330,6 +330,18 @@ func (c *conversation) ReadPlanDraft(ctx context.Context) (agentapi.PlanDraft, e
 	return draft, nil
 }
 
+// planChangedLocked reports that the plan has a new version, once for the
+// event id, and reads which file has it.
+func (c *conversation) planChangedLocked(id string) {
+	if id != "" && id == c.lastPlanChange {
+		return
+	}
+	c.lastPlanChange = id
+	c.planVersion++
+	c.emitLocked(agentapi.Event{Kind: agentapi.EventPlanPath, PlanVersion: c.planVersion})
+	c.checkPlanLocked()
+}
+
 // checkPlanLocked keeps only the scratch file's exact identity. The body is
 // read with its review, not retained in session summaries or progress state.
 func (c *conversation) checkPlanLocked() {

@@ -32,11 +32,6 @@ linters:
       - { path: '(_test\.go$|internal/agentapi/agenttest/)', linters: [funlen, revive] }
       # Longer than the limits when these came (2026-12-24). Split one, then
       # remove its line. Add no line: split the new code.
-      - { path: 'internal/adapter/copilot/commands\.go$', linters: [funlen], text: "'ExecuteCommand'" }
-      - { path: 'internal/adapter/copilot/events\.go$', linters: [funlen], text: "'onEvent'" }
-      - { path: 'internal/adapter/copilot/open\.go$', linters: [funlen], text: "'Open'" }
-      - { path: 'internal/adapter/copilot/transcript\.go$', linters: [funlen], text: "'item'" }
-      - { path: 'internal/adapter/copilot/utility\.go$', linters: [funlen], text: "'RunUtility'" }
       - { path: 'internal/repodocs/search\.go$', linters: [funlen], text: "'Query'" }
       - { path: 'internal/repodocs/site\.go$', linters: [funlen], text: "'BuildSite'" }
       - { path: 'internal/web/cards/cards\.go$', linters: [funlen], text: "'press'" }

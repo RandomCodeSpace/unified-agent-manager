@@ -88,14 +88,10 @@ func (p *webProvider) RunUtility(ctx context.Context, req agentapi.UtilityReques
 		return "", err
 	}
 	defer done()
-	model, purpose := req.Model, req.Purpose
+	purpose := req.Purpose
 	gate, tools, err := sessionTools("", nil, req.Tools, req.CallTool)
 	if err != nil {
 		return "", err
-	}
-	available := make([]string, 0, len(tools))
-	for _, tool := range tools {
-		available = append(available, tool.Name)
 	}
 	var observe copilot.SessionEventHandler
 	if gate != nil {
@@ -112,16 +108,55 @@ func (p *webProvider) RunUtility(ctx context.Context, req agentapi.UtilityReques
 		}
 		defer usage.report(req.OnUsage)
 	}
+	options := p.utilityOptions(req, tools, observe)
+	options.Inference.ReasoningEffort = titleEffort(ctx, client, req.Model, req.Effort)
+	sess, err := client.CreateSession(ctx, options)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("the Copilot CLI did not open the Utility session within %s: %w", seconds(time.Since(start)), ctx.Err())
+		}
+		return "", fmt.Errorf("create copilot %s session: %s", purpose, errText(err))
+	}
+	ready := time.Since(start)
+	if err := p.recordUsageSession(client, sess.ID(), true); err != nil {
+		p.disconnectBounded(ctx, sess)
+		return "", fmt.Errorf("record copilot %s usage ownership: %w", purpose, err)
+	}
+	defer p.endUtility(ctx, client, sess, purpose)
+	if gate != nil {
+		if err := gate.catalog(ctx, sess, tools...); err != nil {
+			return "", fmt.Errorf("copilot %s: %w", purpose, err)
+		}
+	}
+	schema := req.ResponseSchema
+	if _, ok := p.customModel(req.Model); ok {
+		// shortcut: BYOM endpoints were not probed for json_schema in the 2026-10 probe; probe them on a CLI bump
+		schema = nil
+	}
+	reply, err := sess.SendAndWait(ctx, copilot.MessageOptions{Prompt: req.Prompt, Attachments: attachments(agentapi.Prompt{Attachments: req.Attachments}), ResponseSchema: schema})
+	if err != nil {
+		if ctx.Err() != nil {
+			abortUtility(ctx, sess, purpose)
+			return "", fmt.Errorf("the Utility model did not answer within %s (its session was open after %s): %w", seconds(time.Since(start)), seconds(ready), ctx.Err())
+		}
+		return "", fmt.Errorf("copilot %s: %s", purpose, errText(err))
+	}
+	return reply, nil
+}
+
+// utilityOptions is what the CLI is told about a Utility session: the system
+// message and the tools of req, and nothing the owner or a repository
+// configured but the custom models. The caller adds the reasoning effort.
+func (p *webProvider) utilityOptions(req agentapi.UtilityRequest, tools []copilot.Tool, observe copilot.SessionEventHandler) *copilot.CreateSessionOptions {
+	available := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		available = append(available, tool.Name)
+	}
 	providers, models := byom(p.customModels())
-	sess, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
-		ClientName: "uam-" + purpose,
-		Inference: copilot.SessionInferenceOptions{
-			Providers:        providers,
-			Models:           models,
-			ReasoningEffort:  titleEffort(ctx, client, model, req.Effort),
-			ReasoningSummary: copilot.ReasoningSummaryNone,
-		},
-		Model:                 model,
+	return &copilot.CreateSessionOptions{
+		ClientName:            "uam-" + req.Purpose,
+		Inference:             copilot.SessionInferenceOptions{Providers: providers, Models: models, ReasoningSummary: copilot.ReasoningSummaryNone},
+		Model:                 req.Model,
 		WorkingDirectory:      req.Workdir,
 		Tools:                 copilot.SessionToolOptions{AvailableTools: available, Definitions: tools},
 		Events:                copilot.SessionEventOptions{OnEvent: observe, Streaming: copilot.Bool(false)},
@@ -141,68 +176,44 @@ func (p *webProvider) RunUtility(ctx context.Context, req agentapi.UtilityReques
 		Permissions: copilot.SessionPermissionOptions{OnRequest: func(copilot.PermissionRequest, copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
 			return &rpc.PermissionDecisionReject{}, nil
 		}},
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", fmt.Errorf("the Copilot CLI did not open the Utility session within %s: %w", seconds(time.Since(start)), ctx.Err())
-		}
-		return "", fmt.Errorf("create copilot %s session: %s", purpose, errText(err))
 	}
-	ready := time.Since(start)
-	if err := p.recordUsageSession(client, sess.ID(), true); err != nil {
-		p.disconnectBounded(ctx, sess)
-		return "", fmt.Errorf("record copilot %s usage ownership: %w", purpose, err)
+}
+
+// abortUtility stops the model request before the session goes, so it does
+// not run on in the CLI beside the conversations.
+func abortUtility(ctx context.Context, sess sdkSession, purpose string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), titleDeleteTimeout)
+	defer cancel()
+	if err := sess.Abort(ctx); err != nil {
+		log.Info("abort copilot utility session failed", "purpose", purpose, "conversation", sess.ID(), "error", err)
 	}
-	defer func() {
-		id := sess.ID()
-		// The SDK's detach has no deadline: a CLI that never answers it must
-		// not hold the call, its slot and the CLI restart forever.
-		detached := make(chan error, 1)
-		go func() {
-			defer log.Recover("copilot utility disconnect", &p.mu)
-			detached <- sess.Disconnect()
-		}()
-		select {
-		case err := <-detached:
-			if err != nil {
-				log.Info("disconnect copilot utility session failed", "purpose", purpose, "conversation", id, "error", err)
-			} else if err := p.recordUsageSession(client, id, false); err != nil {
-				log.Warn("release copilot utility usage ownership failed", "purpose", purpose, "conversation", id, "error", err)
-			}
-		case <-time.After(titleDeleteTimeout):
-			log.Info("disconnect copilot utility session timed out", "purpose", purpose, "conversation", id)
-		}
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), titleDeleteTimeout)
-		defer cancel()
-		if err := client.DeleteSession(dctx, id); err != nil {
-			log.Warn("delete copilot utility session failed", "purpose", purpose, "conversation", id, "error", err)
-		}
+}
+
+// endUtility detaches and deletes a Utility session, whatever ended it.
+func (p *webProvider) endUtility(ctx context.Context, client sdkClient, sess sdkSession, purpose string) {
+	id := sess.ID()
+	// The SDK's detach has no deadline: a CLI that never answers it must
+	// not hold the call, its slot and the CLI restart forever.
+	detached := make(chan error, 1)
+	go func() {
+		defer log.Recover("copilot utility disconnect", &p.mu)
+		detached <- sess.Disconnect()
 	}()
-	if gate != nil {
-		if err := gate.catalog(ctx, sess, tools...); err != nil {
-			return "", fmt.Errorf("copilot %s: %w", purpose, err)
+	select {
+	case err := <-detached:
+		if err != nil {
+			log.Info("disconnect copilot utility session failed", "purpose", purpose, "conversation", id, "error", err)
+		} else if err := p.recordUsageSession(client, id, false); err != nil {
+			log.Warn("release copilot utility usage ownership failed", "purpose", purpose, "conversation", id, "error", err)
 		}
+	case <-time.After(titleDeleteTimeout):
+		log.Info("disconnect copilot utility session timed out", "purpose", purpose, "conversation", id)
 	}
-	schema := req.ResponseSchema
-	if _, ok := p.customModel(model); ok {
-		// shortcut: BYOM endpoints were not probed for json_schema in the 2026-10 probe; probe them on a CLI bump
-		schema = nil
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), titleDeleteTimeout)
+	defer cancel()
+	if err := client.DeleteSession(dctx, id); err != nil {
+		log.Warn("delete copilot utility session failed", "purpose", purpose, "conversation", id, "error", err)
 	}
-	reply, err := sess.SendAndWait(ctx, copilot.MessageOptions{Prompt: req.Prompt, Attachments: attachments(agentapi.Prompt{Attachments: req.Attachments}), ResponseSchema: schema})
-	if err != nil {
-		if ctx.Err() != nil {
-			// Stop the model request before the session goes, so it does
-			// not run on in the CLI beside the conversations.
-			actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), titleDeleteTimeout)
-			if aerr := sess.Abort(actx); aerr != nil {
-				log.Info("abort copilot utility session failed", "purpose", purpose, "conversation", sess.ID(), "error", aerr)
-			}
-			cancel()
-			return "", fmt.Errorf("the Utility model did not answer within %s (its session was open after %s): %w", seconds(time.Since(start)), seconds(ready), ctx.Err())
-		}
-		return "", fmt.Errorf("copilot %s: %s", purpose, errText(err))
-	}
-	return reply, nil
 }
 
 // utilityUsage sums a Utility session's assistant.usage events. Events
