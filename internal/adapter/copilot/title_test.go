@@ -337,7 +337,7 @@ func TestUtilityCleanupDoesNotWaitOnAHungDetach(t *testing.T) {
 
 func TestSecondsReadsAsTimeTaken(t *testing.T) {
 	t.Parallel()
-	for d, want := range map[time.Duration]string{1500 * time.Millisecond: "1.5 s", 45*time.Second + 200*time.Millisecond: "45 s"} {
+	for d, want := range map[time.Duration]string{1500 * time.Millisecond: "1.5 s", 45*time.Second + 200*time.Millisecond: "45 s", 90 * time.Second: "90 s", 15 * time.Minute: "15 min"} {
 		if got := seconds(d); got != want {
 			t.Errorf("seconds(%v) = %q, want %q", d, got, want)
 		}

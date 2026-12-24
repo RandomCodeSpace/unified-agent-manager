@@ -359,7 +359,10 @@ on Fusion can be different. This is a preview feature of Copilot. Open Threads g
 it when they reopen.
 
 If the model does not answer for three minutes and nothing else runs, UAM asks
-again once in the same turn. After a second silence, it stops the turn.
+again once in the same turn. When the answer has begun, and after that second
+request, UAM waits 15 minutes: some models send nothing while they write a big file.
+After a second silence, it stops the turn. A subagent also gets 15 minutes. Then UAM
+stops it, and the main agent goes on.
 
 ## Suggested reply
 

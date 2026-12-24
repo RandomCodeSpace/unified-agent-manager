@@ -44,10 +44,14 @@ func clip(s string, n int) string {
 	return s[:n]
 }
 
-// seconds is d for a reader: tenths below 10 s, whole seconds above.
+// seconds is d for a reader: tenths below 10 s, then whole seconds, and
+// minutes from 2 minutes.
 func seconds(d time.Duration) string {
 	if d < 10*time.Second {
 		return fmt.Sprintf("%.1f s", d.Seconds())
+	}
+	if d >= 2*time.Minute {
+		return fmt.Sprintf("%d min", int(d.Round(time.Minute).Minutes()))
 	}
 	return fmt.Sprintf("%d s", int(d.Round(time.Second).Seconds()))
 }
