@@ -1,13 +1,16 @@
 // The turn a Thread opens at: a search hit's, as the Copilot CLI's own index has it (GET /api/search). The index knows
 // no message ID, so the page finds the message by when its turn ended and how it starts.
-import type { Item, SearchTurn } from '../api';
+import type { Item, SearchResults, SearchTurn } from '../api';
 import { isRealUserTurn } from './turnState.ts';
+
+/** What a search shows of a hit: a piece of the conversation as plain text, with its own words marked. */
+export type Passage = SearchResults['hits'][number]['snippet'];
 
 /** The search for a turn: which way the pages are read, once one was, and how many were. */
 export interface TurnSearch {
   turn: SearchTurn;
-  /** The words that the search found in it. */
-  found: readonly string[];
+  /** What the search found in it. */
+  found: Passage;
   way?: 'older' | 'newer';
   pages: number;
 }
@@ -19,9 +22,8 @@ function set(id: string, search: TurnSearch) {
   listeners.forEach((l) => l());
 }
 
-/** Has the Thread `id` open at `turn`, where the search `found` these words, also when it is on screen already. */
-export const openAtTurn = (id: string, turn: SearchTurn, found: readonly string[] = []) =>
-  set(id, { turn, found, pages: 0 });
+/** Has the Thread `id` open at `turn`, where the search `found` this, also when it is on screen already. */
+export const openAtTurn = (id: string, turn: SearchTurn, found: Passage = []) => set(id, { turn, found, pages: 0 });
 export const turnTarget = (id: string): TurnSearch | undefined => targets.get(id);
 /** A page is read for it, in the direction `way`. */
 export function turnPage(id: string, way: 'older' | 'newer') {
@@ -49,16 +51,29 @@ const words = (text = '') => text.replace(/\s+/g, ' ').trim();
 const isMessage = (text: string, message: string) =>
   message.length > KEPT && message.endsWith('…') ? text.startsWith(message.slice(0, -1)) : text === message;
 
-/** The message `id` and what the main agent and others said in its turn, that hold all the words that a search `found`. */
-export function foundIn(items: readonly Item[], id: string, found: readonly string[]): Item[] {
-  if (!found.length) return [];
+/** Only the words of a text: the index has it without the marks of its Markdown. */
+const bare = (text = '') => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+
+/**
+ * Where in the turn of message `id` the search `found` its passage: the message, or what the main agent or another said,
+ * that has the passage as it is, else the one with the most of its words. It has all words of the search.
+ */
+export function foundIn(items: readonly Item[], id: string, found: Passage): Item | undefined {
+  const marked = found.flatMap((part) => (part.match ? [bare(part.text)] : []));
+  if (!marked.length) return undefined;
+  const passage = bare(found.map((part) => part.text).join(''));
   const main = items.filter((i) => !i.agent_id);
   const at = main.findIndex((i) => i.id === id);
   const next = main.findIndex((i, n) => n > at && isRealUserTurn(i));
-  return main.slice(at, next < 0 ? undefined : next).filter((i) => {
-    const text = i.kind === 'tool' || i.kind === 'reasoning' ? '' : (i.text ?? '').toLowerCase();
-    return found.every((word) => text.includes(word.toLowerCase()));
-  });
+  let best: { item: Item; words: number } | undefined;
+  for (const item of main.slice(at, next < 0 ? undefined : next)) {
+    const text = item.kind === 'tool' || item.kind === 'reasoning' ? '' : bare(item.text);
+    if (!marked.every((words) => text.includes(words))) continue;
+    if (text.includes(passage)) return item;
+    const words = passage.split(' ').filter((word) => text.includes(word)).length;
+    if (!best || words > best.words) best = { item, words };
+  }
+  return best?.item;
 }
 
 /**

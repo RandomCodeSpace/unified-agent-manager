@@ -40,12 +40,13 @@ test('the notes are one line with their number, and the page around them is as i
   expect(lines()).toHaveLength(0);
   openDetails();
   expect(lines().map((line) => line.textContent)).toEqual([
-    // A subagent ended between the second and the third.
-    expect.stringMatching(/^UAM kept the cache active, 3 times · last \d{1,2}:\d\d [AP]M$/),
+    expect.stringMatching(/^UAM kept the cache active, 2 times · last \d{1,2}:\d\d [AP]M$/),
+    // A subagent ended before the third, so its time is not told above that.
+    'UAM kept the cache active',
     'UAM kept the cache active',
   ]);
   // Each is a step of its turn, at its time: also of the one that still waits.
-  const [first, second] = lines();
+  const [first, , second] = lines();
   expect(first.closest('[data-reply]')?.textContent).toContain('Both are back');
   expect(second.closest('[data-reply]')?.textContent).toContain('One more subagent looks at the test helpers.');
   expect(second.closest('[role="listitem"]')?.textContent).toMatch(/^\d{1,2}:\d\d/);
@@ -75,8 +76,8 @@ test('a note that arrives is no news: the last reply stays the one with a sugges
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(words()).toBe(before);
   openDetails();
-  expect(lines()).toHaveLength(2);
-  expect(lines()[1].textContent).toMatch(/^UAM kept the cache active, 2 times · last /);
+  expect(lines()).toHaveLength(3);
+  expect(lines()[2].textContent).toMatch(/^UAM kept the cache active, 2 times · last /);
   expect(composer().getAttribute('aria-describedby')).toContain('composer-suggestion');
   expect(fetched.mock.calls.filter(([url]) => String(url).includes('/suggestions'))).toHaveLength(0);
   expect(said).toEqual([]);
@@ -112,7 +113,7 @@ const show = (items: Item[], working = false) => {
 const turn = [item('user', 'u', 0), item('assistant', 'a', 4)];
 const end = (id: string, s: number) => item('notice', id, s, { subagent_end: { id, name: id } });
 
-test("a reply, a tool call and the owner's message each begin a new line; ends of subagents do not, and stay one line", () => {
+test("a reply, a tool call, the owner's message and the end of a subagent each begin a new line, and so does a note between two ends", () => {
   const call = item('tool', 'c', 40, { tool: { name: 'bash', status: 'completed', input: '{"command":"ls"}' } });
   const { container } = show([
     ...turn,
@@ -120,6 +121,7 @@ test("a reply, a tool call and the owner's message each begin a new line; ends o
     kept(10),
     end('two', 15),
     kept(20),
+    kept(25),
     item('assistant', 'b', 30),
     kept(35),
     call,
@@ -129,12 +131,13 @@ test("a reply, a tool call and the owner's message each begin a new line; ends o
   ]);
   openDetails();
   expect(lines(container).map((line) => line.textContent.replace(/ · .*/, ''))).toEqual([
+    'UAM kept the cache active',
     'UAM kept the cache active, 2 times',
     'UAM kept the cache active',
     'UAM kept the cache active',
     'UAM kept the cache active',
   ]);
-  expect(container.querySelectorAll('[data-arrival]')).toHaveLength(1);
+  expect(container.querySelectorAll('[data-arrival]')).toHaveLength(2);
 });
 
 test('the line does not make the turn before it look at work while the next one starts', () => {

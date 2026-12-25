@@ -154,9 +154,12 @@ export function NewsStep({
   under?: ReactNode;
 }>) {
   const [Icon, lines] = step(item, peers, began);
+  // Ends that came together each have a line of their own under it.
+  const ids = endsOf(item).map((one) => one.id);
   return (
     <StepFrame
-      data-history-anchor={item.id}
+      data-history-anchor={ids.length > 1 ? undefined : item.id}
+      data-history-items={ids.length > 1 ? JSON.stringify(ids) : undefined}
       at={item.time}
       icon={Icon ? <Icon aria-hidden="true" /> : <UamMark mono />}
       iconClass="text-muted"

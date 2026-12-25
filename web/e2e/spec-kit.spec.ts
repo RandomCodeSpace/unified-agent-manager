@@ -92,7 +92,7 @@ test('one message builds a feature: the constitution first, a stop after the tas
     await expect(chat.getByText('The constitution has five principles.')).toBeVisible();
     await expect(chat.getByText('This is the plan.')).toBeVisible();
     // UAM's own prompt is in the details of the turn that it began, before the owner's.
-    await toggleDetails(chat.getByRole('button', { name: /Show this turn's details$/ }).first());
+    await toggleDetails(chat.getByRole('button', { name: /this turn's details$/ }).first());
     await expect(chat.getByText('asked the agent for the constitution first')).toBeVisible();
     // The message shows the owner's words; what UAM added is folded.
     await expect(chat.getByText('Export the report as CSV', { exact: true })).toBeVisible();

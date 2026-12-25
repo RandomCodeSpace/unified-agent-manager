@@ -145,7 +145,7 @@ test('parallel UAM calls of a subagent move independently into Activity, with a 
   view.rerender(show([project, running(repo)], true));
   expect(tools()).toEqual(['uam_repo']);
   // The running turn's live line opens its steps; their counts carry the UAM mark for the finished UAM call.
-  const activity = view.getByRole('button', { name: /Show the steps so far$/ });
+  const activity = view.getByRole('button', { name: /the steps so far$/ });
   fireEvent.click(activity);
   expect(view.container.querySelector('[data-turn-details] svg[fill="currentColor"]')).toBeTruthy();
   // An open timeline should not draw the still-running call a second time.

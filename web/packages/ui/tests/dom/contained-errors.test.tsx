@@ -49,7 +49,7 @@ test('a transcript row that throws is one muted line; the rest of the transcript
   expect(await log().findByText('This message could not be shown.')).toBeTruthy();
   for (const text of kept)
     expect(log().getAllByText((_, node) => node?.textContent === text).length).toBeGreaterThan(0);
-  expect(log().getAllByRole('button', { name: /Show this turn's details$/ }).length).toBeGreaterThan(0);
+  expect(log().getAllByRole('button', { name: /this turn's details$/ }).length).toBeGreaterThan(0);
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(composer().disabled).toBe(false);
   await sidebar();

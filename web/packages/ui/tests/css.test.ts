@@ -572,7 +572,7 @@ const LOOKS = [
   ],
   [
     'components/transcript/turnHead.tsx',
-    /opacity-0 transition-opacity duration-100 group-hover\/turn:opacity-100 focus-within:opacity-100 has-\[\[aria-expanded=true\]\]:opacity-100 pointer-coarse:opacity-100/,
+    /const ACTIONS =\s*'flex shrink-0 opacity-0 transition-opacity duration-100 has-\[\[aria-expanded=true\]\]:opacity-100 pointer-coarse:opacity-100';\s*const BLOCK_ACTIONS = cn\(ACTIONS, 'group-hover\/turn:opacity-100 focus-within:opacity-100'\)/,
     "a turn's copy and menu end its line on hover, on focus and on touch",
   ],
   [

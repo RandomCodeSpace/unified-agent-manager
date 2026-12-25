@@ -247,7 +247,9 @@ export function SubagentEnds({
     >
       <div className={cn('flex flex-col', step ? 'ml-3' : 'ml-5')}>
         {items.map((it) => (
-          <SubagentLine key={it.id} item={it} step={step} />
+          <div key={it.id} data-history-anchor={it.id}>
+            <SubagentLine item={it} step={step} />
+          </div>
         ))}
       </div>
     </ArrivalLine>

@@ -17,7 +17,15 @@ function withFailed(change: (task: ReturnType<typeof data.seed>['tasks'][number]
 
 const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-task-row="t4"]')!;
 /** The failed turn's end line: its details hold what the provider said. */
-const endLine = () => log().getByRole('button', { name: /^Failed: .*Show this turn's details$/ });
+const endLine = (word = 'Failed') => {
+  const line = log().getByText(
+    (_, el) => !!el?.matches('[data-turn-end] span') && el.textContent.startsWith(`${word}: `),
+    {
+      ignore: '[data-turn-end] > *',
+    },
+  );
+  return within(line.closest<HTMLElement>('[data-turn-end]')!).getByRole('button', { name: /this turn's details$/ });
+};
 
 test('a rate limit reads as one plain sentence, folds raw detail into Details, and keeps Resend only', async () => {
   withFailed((t) => {
@@ -205,9 +213,7 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
   expect(within(row()).getByText('Retrying').className).toContain('text-warning');
   // Red is for what is lost.
   for (const el of [line, head, row()]) expect(el.querySelector('.text-error')).toBeNull();
-  await user.click(
-    within(line).getByRole('button', { name: /^Retrying: Rate limit reached\..*Show this turn's details$/ }),
-  );
+  await user.click(within(line).getByRole('button', { name: /this turn's details$/ }));
   const details = line.parentElement!.querySelector<HTMLElement>('[data-turn-details]')!;
   expect(within(details).getByText(/^Rate limit reached\. Retrying in/).className).toContain('text-warning');
   expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
@@ -331,8 +337,8 @@ test.each([
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t4');
   // Once, on the last turn's end line, and whole in that turn's details.
-  const line = await log().findByRole('button', { name: /^Interrupted: UAM stopped .*Show this turn's details$/ });
-  await user.click(line);
+  await log().findByText(/^UAM stopped/);
+  await user.click(endLine('Interrupted'));
   expect(log().getAllByText(sentence).length).toBeGreaterThan(0);
   expect(screen.queryByText(/the uam web service stopped/)).toBeNull();
 });

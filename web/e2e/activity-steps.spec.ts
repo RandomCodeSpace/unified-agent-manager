@@ -23,7 +23,7 @@ test('a command runs as the live line, which opens its output, then shows as a f
   const conv = conversation(page);
   // The turn's one live line names the command; it opens the steps so far, the running one with its newest lines.
   const live = conv.locator('[data-live-line]');
-  await expect(live).toHaveAccessibleName(/^Running .*Show the steps so far$/);
+  await expect(live).toHaveAccessibleName(/^Running .*the steps so far$/);
   await expect(live).toContainText(COUNT);
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
@@ -36,7 +36,7 @@ test('a command runs as the live line, which opens its output, then shows as a f
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByRole('button', { name: /, running$/ })).toHaveCount(0);
   // The command that exited 3 counts as failed, as its step reads. The details the live line opened stay open.
-  const details = conv.getByRole('button', { name: /Show this turn's details$/ });
+  const details = conv.getByRole('button', { name: /this turn's details$/ });
   if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click({ position: { x: 4, y: 8 } });
   const steps = conv.getByRole('list', { name: 'Steps' });
   await expect(steps.getByRole('button', { name: `Ran ${COUNT} , ok` })).toBeVisible();

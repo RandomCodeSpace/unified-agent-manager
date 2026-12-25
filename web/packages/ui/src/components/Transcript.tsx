@@ -327,12 +327,6 @@ export const Transcript = memo(function Transcript({
     const begunSince = ({ item }: Entry) => !!item && !item.kept_cache && !(Date.parse(item.time) < endedAt);
     return { record, timing, turn, endedAt, begunSince };
   };
-  /** Where `group` has its last row of this kind, with only quiet rows after it; -1 without one. */
-  const quietRow = (kind: 'subagent_end' | 'kept_cache') => {
-    let at = group.length - 1;
-    while (at >= 0 && !group[at].item?.[kind] && (group[at].item?.subagent_end || group[at].item?.kept_cache)) at--;
-    return group[at]?.item?.[kind] ? at : -1;
-  };
   /** Adds the turn that ends here to its block; `noise`: all it had went with the restart that asked again, so nothing tells of it. */
   const flush = (last = false, noise = false) => {
     const { record, timing, turn, endedAt, begunSince } = turnNow();
@@ -476,10 +470,10 @@ export const Transcript = memo(function Transcript({
           )
         )
           return;
-        // Ends with nothing of the agent's between them came together: one line. So have the times UAM kept the cache.
-        const at = quietRow(entry.item.subagent_end ? 'subagent_end' : 'kept_cache');
-        if (at >= 0) {
-          group[at] = { item: joinEnds(group[at].item!, entry.item) };
+        // Ends that follow each other directly came together: one line. So have the times UAM kept the cache.
+        const before = group.at(-1)?.item;
+        if (before?.[entry.item.subagent_end ? 'subagent_end' : 'kept_cache']) {
+          group[group.length - 1] = { item: joinEnds(before, entry.item) };
           return;
         }
       }

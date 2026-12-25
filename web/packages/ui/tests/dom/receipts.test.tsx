@@ -147,7 +147,9 @@ describe('receipts', () => {
         workdir="/w"
       />,
     );
-    const line = await screen.findByRole('button', { name: /1 claim contradicted\. Show this turn's details$/ });
+    const line = await screen.findByRole('button', {
+      name: /1 claim contradicted\. (?:Show|Hide) this turn's details$/,
+    });
     // The count is on the line in the error tone; the stamps wait in the details.
     expect(screen.getByText('1 claim contradicted').className).toContain('text-error');
     expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull();

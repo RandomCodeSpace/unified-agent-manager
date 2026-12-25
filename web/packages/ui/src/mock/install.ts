@@ -1724,27 +1724,26 @@ export function install(): {
         words.length === 0
           ? []
           : st.tasks.flatMap((t) => {
-              const found = t.items.find(
+              const main = t.items.filter((i) => !i.agent_id);
+              const here = main.findIndex(
                 (i) =>
                   (i.kind === 'user' || i.kind === 'assistant') &&
                   words.every((w) => i.text?.toLowerCase().includes(w)),
-              )?.text;
-              if (!found) return [];
+              );
+              if (here < 0) return [];
               // A passage is text, as the service sends it: no Markdown marks, on one line.
-              const text = stripInlineMarkdown(found)
+              const text = stripInlineMarkdown(main[here].text!)
                 .replace(/^\s*(?:#{1,6}|[-*+>|]|\d+[.)])\s+/gm, '')
                 .replace(/\s+/g, ' ');
               const at = Math.max(0, text.toLowerCase().indexOf(words[0]));
               const start = Math.max(0, at - 40);
               // The turn it is in: from its message to the last item before the next one.
-              const main = t.items.filter((i) => !i.agent_id);
-              const here = main.findIndex((i) => i.text === text);
               const own = main
                 .slice(0, here + 1)
                 .map((i) => i.kind)
                 .lastIndexOf('user');
               const next = main.findIndex((i, n) => n > here && i.kind === 'user');
-              const asked = main[own]?.text ?? '';
+              const asked = (main[own]?.text ?? '').replace(/\s+/g, ' ').trim();
               return [
                 {
                   thread_id: t.id,

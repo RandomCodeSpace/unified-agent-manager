@@ -29,7 +29,7 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
 
   // The changes button sits on the same line: press the details at its left edge.
   await conversation(page)
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .click({ position: { x: 4, y: 8 } });
   // The step opens onto the output. Its own label names the command, and so does the answered card while it closes.
   const step = conversation(page)
@@ -219,7 +219,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   await page.setViewportSize(desktop);
   // The full text is in the turn's details.
   await conversation(page)
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click({ position: { x: 4, y: 8 } });
   await expect(

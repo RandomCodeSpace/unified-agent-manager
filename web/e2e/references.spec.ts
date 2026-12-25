@@ -30,7 +30,7 @@ test("the turn's details list the numbered issues a reply cites and each jumps t
 
   // One disclosure in the turn's details: 7 cited; 4, 5, 8, 9 and 17 recorded Open, 6 Closed; 31 is nowhere in the Thread.
   await conversation(page)
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click();
   const ledger = conversation(page).getByRole('button', {

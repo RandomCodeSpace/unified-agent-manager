@@ -242,7 +242,8 @@ export function CopyButton({
   label,
   copied,
   onClick,
-}: Readonly<{ label: string; copied: boolean; onClick: () => void }>) {
+  className,
+}: Readonly<{ label: string; copied: boolean; onClick: () => void; className?: string }>) {
   return (
     <Button
       size="icon-sm"
@@ -251,6 +252,7 @@ export function CopyButton({
       className={cn(
         'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @5xl:w-18 @5xl:gap-1 @5xl:text-stamp',
         copied && 'text-success',
+        className,
       )}
       onClick={onClick}
     >

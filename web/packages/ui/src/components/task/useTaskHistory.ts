@@ -536,9 +536,9 @@ export function useTaskHistory({
   /**
    * Scroll the transcript to the row of the subagent a `task` call spawned (else the chip or turn line holding it), flash it and focus it.
    * Any other item lands the same way: its own row or message (a reply the references ledger names), else the turn's activity holding it, opened.
-   * With the words that a search `found` in it, a row that shows only its first line opens to show them.
+   * For a search (`body`) a row that shows only its first line opens too: the words can be in all of its text.
    */
-  async function locate(toolCallId: string, found: readonly string[] = []) {
+  async function locate(toolCallId: string, body = false) {
     setLocateError('');
     // One another subagent spawned is listed in its top-level ancestor's reply: bring that call in.
     const subagents = latestSession.current.subagents;
@@ -591,13 +591,12 @@ export function useTaskHistory({
       }
     }
     if (!own() && !fold) return;
-    const says = () => found.every((word) => own()?.textContent.toLowerCase().includes(word.toLowerCase()));
-    const lines = says()
-      ? []
-      : (own()?.querySelectorAll<HTMLElement>(
-          ':is([data-arrival], [role="note"]) button[aria-controls][aria-expanded="false"]',
-        ) ?? []);
-    flushSync(() => lines.forEach((line) => line.click()));
+    if (body) {
+      const lines = own()?.querySelectorAll<HTMLElement>(
+        ':is([data-arrival], [role="note"]) button[aria-controls][aria-expanded="false"]',
+      );
+      flushSync(() => lines?.forEach((line) => line.click()));
+    }
     // The folds open over EXIT_MS; the row lands where it ends up.
     await settle(EXIT_MS);
     const el = own() ?? (fold?.isConnected ? fold : null);
@@ -676,13 +675,10 @@ export function useTaskHistory({
       if (page || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
-    // The words that were found can be in a text that is only in the turn's details: it goes there.
-    const hits = sought?.id && target ? foundIn(session.items, sought.id, target.found) : [];
-    const stands = ({ id }: Item) => {
-      const row = log.current && historyRow(log.current, id);
-      return !!row && !(row.closest('[data-reply]') && !row.closest('[data-turn-part]'));
-    };
-    if (hits.length && !hits.some(stands)) await locate(hits[0].id, target!.found);
+    // What the search found can be only in the turn's details: it goes there.
+    const hit = sought?.id && target ? foundIn(session.items, sought.id, target.found) : undefined;
+    const row = hit && log.current && historyRow(log.current, hit.id);
+    if (hit && (!row || (row.closest('[data-reply]') && !row.closest('[data-turn-part]')))) await locate(hit.id, true);
     else if (sought?.id) await jumpToReply(sought.id);
     else if (sought?.near) await locate(sought.near);
   });

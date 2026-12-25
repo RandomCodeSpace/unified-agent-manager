@@ -626,7 +626,7 @@ export const conversation = (page: Page) => page.getByRole('region', { name: 'Co
 /** The end line of the open Thread's newest finished turn: it opens the turn's details. */
 export const turnDetails = (page: Page) =>
   conversation(page)
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last();
 
 /** Presses the end line at its start: its changed files, in the middle of a short line, are a button of their own. */

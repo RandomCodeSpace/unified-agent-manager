@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Item } from '../src/api/types-session.ts';
-import { findTurn, MAX_PAGES } from '../src/lib/turnTarget.ts';
+import { findTurn, foundIn, MAX_PAGES } from '../src/lib/turnTarget.ts';
 
 const at = (min: number, s = 0) => new Date(Date.UTC(2026, 11, 1, 8, min, s)).toISOString();
 const user = (id: string, min: number, text: string, over: Partial<Item> = {}): Item => ({
@@ -138,4 +138,27 @@ test('a turn a rewind took is not in the conversation', () => {
     {},
   );
   assert.deepEqual(findTurn(items, { turn: { message: 'again', ended_at: 'not a time' }, pages: 0 }, both), {});
+});
+
+test('what a search found is in the item that has its passage, whatever else has the words', () => {
+  const said = (id: string, text: string): Item => ({ id, kind: 'assistant', text, time: at(1, 10) });
+  const turn = [
+    user('u', 1, 'Move the preview. Tell me what is in the guide.'),
+    said('a', 'One link in the **preview** `guide` is broken.\n\nI correct it.'),
+    said('b', 'The preview has its own port, and the guide names it.'),
+    user('next', 5, 'One link in the preview guide is broken.'),
+  ];
+  const mark = (text: string) => ({ text, match: true });
+  const found = [{ text: '…link in the ' }, mark('preview'), { text: ' ' }, mark('guide'), { text: ' is broken. I…' }];
+  assert.equal(foundIn(turn, 'u', found)?.id, 'a');
+  // A passage over the end of one text and the start of the next: the one with the most of it.
+  const over = [
+    { text: 'I correct it. The ' },
+    mark('preview'),
+    { text: ' has its own port, and the ' },
+    mark('guide'),
+  ];
+  assert.equal(foundIn(turn, 'u', over)?.id, 'b');
+  assert.equal(foundIn(turn, 'u', [mark('zebra')]), undefined);
+  assert.equal(foundIn(turn, 'u', []), undefined);
 });

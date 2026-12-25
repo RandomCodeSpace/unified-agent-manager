@@ -112,12 +112,7 @@ export const LiveLine = forwardRef<
           {now.detail}
         </span>
       )}
-      {clock && (
-        // Out of the button's name: a screen reader would read the button in focus again each second.
-        <span aria-hidden={!!onToggle || undefined} className="shrink-0 tabular-nums text-muted">
-          {clock}
-        </span>
-      )}
+      {clock && <span className="shrink-0 tabular-nums text-muted">{clock}</span>}
     </>
   );
   const className =
@@ -136,11 +131,12 @@ export const LiveLine = forwardRef<
       data-turn-steps=""
       aria-expanded={open}
       aria-controls={controls}
+      // Without the clock: a screen reader would read the button in focus again each second.
+      aria-label={`${[verb, now?.detail].filter(Boolean).join(' ')}. ${open ? 'Hide' : 'Show'} the steps so far`}
       className={cn(className, 'relative -mx-1 rounded-sm px-1 text-left hover:bg-fill')}
       onClick={onToggle}
     >
       {body}
-      <span className="sr-only">. Show the steps so far</span>
     </button>
   );
 });

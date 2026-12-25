@@ -840,6 +840,10 @@ export function budgetTasks(dir: string): MockTask[] {
           ].join('\n'),
         },
       ],
+      turn_timings: [
+        { id: 'tt1', user_item_id: 'i1', started_at: ago(40), ended_at: ago(7), state: 'completed' },
+        { id: 'tt2', user_item_id: 'i4', started_at: ago(5), ended_at: ago(4), state: 'completed', uam_prompt: 'wrap' },
+      ],
     }),
     // Under its budget, idle: the provider's estimate of a prompt is more than what is left.
     task({

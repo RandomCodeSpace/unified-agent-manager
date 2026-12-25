@@ -7,7 +7,7 @@ import { Transcript } from '../../src/components/Transcript';
 import { openAtTurn } from '../../src/lib/turnTarget';
 import * as data from '../../src/mock/data';
 import { openDetails } from './details';
-import { renderApp } from './render';
+import { openSearch, renderApp } from './render';
 
 beforeEach(() => void vi.spyOn(api, 'receipts').mockResolvedValue({}));
 afterEach(() => vi.restoreAllMocks());
@@ -573,7 +573,9 @@ test.each([
   const timing = task.turn_timings!.find((t) => t.user_item_id === message)!;
   expect(screen.queryByText(new RegExp(words))).toBeNull();
   act(() =>
-    openAtTurn('t-talk', { message: prompt.text, ended_at: timing.ended_at ?? ended_at } as never, words.split(' ')),
+    openAtTurn('t-talk', { message: prompt.text, ended_at: timing.ended_at ?? ended_at } as never, [
+      { text: words, match: true },
+    ]),
   );
   await waitFor(() => expect(document.querySelector('.animate-flash')?.textContent).toContain(words));
   expect(document.querySelector('.animate-flash')!.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe(
@@ -586,7 +588,7 @@ async function find(id: string, words: string) {
   const { items, turn_timings } = data.talkTasks('/w')[0];
   const message = items.find((i) => i.id === id)!.text;
   const { ended_at } = turn_timings!.find((t) => t.user_item_id === id)!;
-  act(() => openAtTurn('t-talk', { message, ended_at } as never, words.split(' ')));
+  act(() => openAtTurn('t-talk', { message, ended_at } as never, [{ text: words, match: true }]));
   await waitFor(() => expect(document.querySelector('.animate-flash')?.textContent).toContain(words));
   return document.querySelector<HTMLElement>('.animate-flash')!;
 }
@@ -642,4 +644,104 @@ test('a streamed token reads neither the records of the turns nor the calls of t
   expect(screen.getByText('One more word.')).toBeTruthy();
   // Once or twice each, not once for each other one.
   expect(reads).toBeLessThan(600);
+});
+
+/** Searches for `words` as the owner does, goes to the hit in the thread of `?mock&talk`, and gives the row it lands on. */
+async function pick(words: string) {
+  const { user } = renderApp('?talk#task=t1');
+  const { box, dialog } = await openSearch(user);
+  await user.type(box, words);
+  const hits = within(await dialog.findByRole('region', { name: 'In conversations' }));
+  await user.click(await hits.findByRole('button', { name: /Move the preview to its own port/ }));
+  return waitFor(() => {
+    const row = document.querySelector<HTMLElement>('.animate-flash');
+    expect(row).toBeTruthy();
+    return row!;
+  });
+}
+
+test('a search hit in the details opens them, also when a visible text of the turn has the same word', async () => {
+  // The owner's message has "preview" too.
+  const row = await pick('preview guide');
+  expect(row.textContent).toContain('One link in the preview guide is broken.');
+  expect(row.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe('u1');
+});
+
+test("a search hit in another thread's question opens all of its text", async () => {
+  const row = await pick('Which port does the API');
+  expect(row.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe('u2');
+  expect(row.textContent).toContain('I write it into');
+});
+
+/** What a screen reader hears of a line: the names of its buttons, and the words beside them. */
+function heard(line: HTMLElement): string {
+  const copy = line.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((el) => el.remove());
+  copy.querySelectorAll('[aria-label]').forEach((el) => el.replaceWith(` ${el.getAttribute('aria-label')} `));
+  return copy.textContent;
+}
+
+test.each(['t4', 't5', 't14', 't20'])('each word of the line is heard once: %s', async (id) => {
+  renderApp(`#task=${id}`);
+  const line = await waitFor(() => {
+    const last = [...document.querySelectorAll<HTMLElement>('[data-turn-end]')].at(-1)!;
+    expect(last.textContent).toMatch(/\S/);
+    return last;
+  });
+  const words = heard(line);
+  expect(words).toContain(`this turn's details`);
+  for (const said of ['Failed', 'Interrupted', 'No reply', 'Changed', ' files', 'send your message'])
+    expect(words.split(said).length - 1, `"${said}" in "${words}"`).toBeLessThanOrEqual(1);
+  expect(words).not.toMatch(/\.\.|Steps/);
+  // How it ended says enough.
+  if (id === 't5') expect(line.textContent).not.toContain('No reply');
+});
+
+test('the name of the line says what a press does', () => {
+  const items = [user('u', 0), call('c', 1), said('a', 9)];
+  const { redraw } = show(items, [turn('u', 0)], { live: true, working: true });
+  const line = () => document.querySelector<HTMLElement>('[data-turn-steps]')!;
+  expect(line().getAttribute('aria-label')).toBe('Thinking. Show the steps so far');
+  fireEvent.click(line());
+  expect(line().getAttribute('aria-label')).toBe('Thinking. Hide the steps so far');
+  redraw(items, [turn('u', 0, 10)]);
+  expect(line().getAttribute('aria-label')).toBe("10s. Hide this turn's details");
+  fireEvent.click(line());
+  expect(line().getAttribute('aria-label')).toBe("10s. Show this turn's details");
+});
+
+test('a turn in the details shows its copy with its own row, beside the words and not over them', async () => {
+  await talk();
+  openDetails();
+  const actions = (id: string) =>
+    within(details(id)).getAllByRole('button', { name: 'Copy message' })[0].closest<HTMLElement>('.opacity-0')!;
+  for (const id of ['u1', 'u2', 'u3', 'u4', 'u5']) {
+    expect(actions(id).className).toContain('group-hover/step:opacity-100');
+    expect(actions(id).className).toContain('group-focus-within/step:opacity-100');
+    expect(actions(id).className).not.toMatch(/group-hover\/turn|absolute/);
+    // Its row, not one that holds other turns.
+    expect(actions(id).closest('.group\\/step')!.closest('[data-turn-inner]')).toBe(details(id));
+  }
+  // On a phone the row of another thread has its words and its time alone.
+  expect(within(actions('u2')).getByRole('button').className).toContain('max-sm:hidden');
+  expect(within(actions('u1')).getByRole('button').className).not.toContain('max-sm:hidden');
+});
+
+test('the end of a budget is no message of the owner, also in a record without its mark', async () => {
+  const wrap = 'uam: this Thread reached the spending limit its owner set. Stop here: do not call tools.';
+  const view = show(
+    [user('u', 0), said('a', 9), user('w', 100, wrap), said('b', 109)],
+    [turn('u', 0, 10), turn('w', 100, 110)],
+  );
+  expect(texts()).toEqual(['Text a.', 'Text b.']);
+  expect(lines()).toEqual(['20s']);
+  expect(screen.queryByText(/spending limit/)).toBeNull();
+  openDetails();
+  expect(within(details('w')).getByText(/stopped the work at the budget/)).toBeTruthy();
+  view.unmount();
+  // The mock has the mark, as a real thread has.
+  renderApp('?budget#task=t-handoff');
+  await screen.findByText(/Success and error tones moved to/);
+  expect(document.querySelectorAll('[data-reply]')).toHaveLength(1);
+  expect(screen.queryByText(/spending limit its owner set/)).toBeNull();
 });

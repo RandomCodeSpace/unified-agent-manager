@@ -25,7 +25,7 @@ const props = {
   liveCard: true,
 };
 /** The control that opens a turn's steps: its live line while it runs, else its end line. */
-const activity = /Show the steps so far$|Show this turn's details$/;
+const activity = /the steps so far$|this turn's details$/;
 
 test('the live line keeps its place through parallel events and replay, and its steps hold each open call once', () => {
   const build = run('build', 1, 'build project');

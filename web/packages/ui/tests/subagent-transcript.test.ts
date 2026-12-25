@@ -313,7 +313,7 @@ test('a running turn ends in its live line, never in rows: the running call and 
   assert.doesNotMatch(pending, /Waiting for your approval/);
   // Running, the turn's last row is its live line, which opens the steps so far; the call has no row of its own.
   const running = draw([]);
-  assert.match(running, /data-live-line=""[^>]*>.*Thinking<.*\. Show the steps so far</);
+  assert.match(running, /data-live-line=""[^>]*aria-label="Thinking\. Show the steps so far"/);
   assert.doesNotMatch(running, />bash<[\s\S]*, running/);
 });
 

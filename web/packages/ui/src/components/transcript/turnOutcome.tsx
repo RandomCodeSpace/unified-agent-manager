@@ -3,6 +3,7 @@ import { Suspense, lazy, useContext, useState, type RefObject } from 'react';
 import type { Item, TurnTiming } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { lineCountsText } from '../../lib/cost';
+import { plural } from '../../lib/plural';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { LineCounts, SessionContext } from '../common';
 import { useDetailVisibility, useWholeText } from '../Details';
@@ -13,10 +14,6 @@ import { Menu, type ActionItem } from '../ui/menu';
 import { CopyButton, type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
 
 const TurnChangesReader = lazy(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
-
-/** "Changed 2 files +52 −3": the end line's files part, as its tip and accessible name. */
-const filesLabel = (files: number, additions?: number, deletions?: number) =>
-  `Changed ${files} ${files === 1 ? 'file' : 'files'}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
 
 /** The end line's files part: "2 files +52 −3" (the counts when known), never a file's name; it opens the turn's changes. */
 function FilesPart({
@@ -32,7 +29,8 @@ function FilesPart({
   expanded?: boolean;
   onClick?: (button: HTMLButtonElement) => void;
 }>) {
-  const label = filesLabel(files, additions, deletions);
+  // "Changed 2 files +52 −3"
+  const label = `Changed ${plural(files, 'file')}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
   const body = (
     <>
       {files} {files === 1 ? 'file' : 'files'}
@@ -71,14 +69,14 @@ function FilesPart({
 }
 
 /** Copies a turn's reply from its card's head; a clipped reply is read whole first. */
-function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
+function ReplyCopy({ reply, className }: Readonly<{ reply: Item; className?: string }>) {
   const [copied, copy] = useCopied();
   const whole = useWholeText(reply);
   const run = () => {
     if (reply.clipped) void whole.read().then(copy, () => {});
     else copy(reply.text ?? '');
   };
-  return <CopyButton label="Copy message" copied={copied} onClick={run} />;
+  return <CopyButton label="Copy message" copied={copied} onClick={run} className={className} />;
 }
 
 /**
@@ -94,6 +92,7 @@ export function useTurnOutcome({
   gitlab,
   replyActions,
   anchorRef,
+  copyClass,
 }: Readonly<{
   reply?: Item;
   end?: ReplyEnd;
@@ -102,6 +101,7 @@ export function useTurnOutcome({
   gitlab?: Item[];
   replyActions?: ReplyActions;
   anchorRef: RefObject<HTMLElement | null>;
+  copyClass?: string;
 }>) {
   const task = useContext(SessionContext) ?? '';
   const asides = useTurnHasAsides(task, end?.turn);
@@ -197,7 +197,7 @@ export function useTurnOutcome({
   // Its row shows only when something is in it; the GitLab chips may still be loading, so an empty row hides itself.
   const actions = end && (
     <span className="-mr-1.5 flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
-      {reply?.text && <ReplyCopy reply={reply} />}
+      {reply?.text && <ReplyCopy reply={reply} className={copyClass} />}
       {hasMenu && (
         <Menu.Root>
           <Menu.Trigger
@@ -227,12 +227,6 @@ export function useTurnOutcome({
         {asides && <AsideChip task={task} turn={end!.turn} sep={false} />}
       </>
     ) : null;
-  const label =
-    changes?.status === 'available'
-      ? filesLabel(changes.files ?? 0, changes.additions ?? 0, changes.deletions ?? 0)
-      : edits
-        ? filesLabel(edits.count ?? edits.files.length, edits.counts?.additions, edits.counts?.deletions)
-        : '';
   const reader = changesReader && timing && (
     <Suspense fallback={null}>
       <TurnChangesReader
@@ -246,5 +240,5 @@ export function useTurnOutcome({
       />
     </Suspense>
   );
-  return { actions, chips, reader, files, filesLabel: label };
+  return { actions, chips, reader, files };
 }

@@ -79,7 +79,7 @@ test("the end line's time opens the turn's details, which hold its waybill; noth
 test('a priced turn opens and closes by keyboard: weight, carrier, postage with its premium multiplier sum, route with paused time', async () => {
   const user = userEvent.setup();
   show(luna);
-  const button = screen.getByRole('button', { name: /^48s\. Show this turn's details$/ });
+  const button = screen.getByRole('button', { name: /^48s\. (?:Show|Hide) this turn's details$/ });
   button.focus();
   await user.keyboard('{Enter}');
   expect(sections(await waybill())).toEqual({
@@ -97,7 +97,7 @@ test('a priced turn opens and closes by keyboard: weight, carrier, postage with 
 test('a turn without credits reads Unpriced, with no premium line and no paused time', async () => {
   const user = userEvent.setup();
   show(flash);
-  await user.click(screen.getByRole('button', { name: /^6s\. Show this turn's details$/ }));
+  await user.click(screen.getByRole('button', { name: /^6s\. (?:Show|Hide) this turn's details$/ }));
   const list = await waybill();
   const read = sections(list);
   expect(read.Cost).toBe('Unpriced · the provider reported no cost for this turn');
@@ -108,7 +108,7 @@ test('a turn without credits reads Unpriced, with no premium line and no paused 
 test('credits with no premium cost show no premium line', async () => {
   const user = userEvent.setup();
   show({ ...luna, premium_cost: 0 });
-  await user.click(screen.getByRole('button', { name: /^48s\. Show this turn's details$/ }));
+  await user.click(screen.getByRole('button', { name: /^48s\. (?:Show|Hide) this turn's details$/ }));
   expect(sections(await waybill()).Cost).toBe('0.42 AI credits');
 });
 

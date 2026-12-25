@@ -268,7 +268,10 @@ describe('a turn with follow-ups', () => {
       { id: 'f', started_at: at(30), ended_at: at(40), state: 'completed' },
     ]);
     // The end line counts the contradicted claim; its stamp is in the details the line opens.
-    await view.findByRole('button', { name: /1 claim contradicted\. Show this turn's details$/, expanded: true });
+    await view.findByRole('button', {
+      name: /1 claim contradicted\. (?:Show|Hide) this turn's details$/,
+      expanded: true,
+    });
     expect(within(await view.findByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();
   });
 });

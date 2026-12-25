@@ -30,7 +30,7 @@ test('an interrupted turn opens its whole reason, which the one line may cut', a
   const line = (await log().findByText(/^UAM stopped while this turn was running/)).closest<HTMLElement>(
     '[data-turn-end]',
   )!;
-  await user.click(within(line).getByRole('button', { name: /Show this turn's details$/ }));
+  await user.click(within(line).getByRole('button', { name: /this turn's details$/ }));
   expect(log().getAllByText(/^UAM stopped while this turn was running/)).toHaveLength(2);
 });
 

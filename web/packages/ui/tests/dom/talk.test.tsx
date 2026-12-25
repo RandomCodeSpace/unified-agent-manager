@@ -92,6 +92,6 @@ test('a message to a subagent that is gone counts as a failed step of the turn',
     Object.assign(task.turn_timings!.at(-1)!, { state: 'completed', ended_at: new Date().toISOString() });
   });
   await screen.findByText('I told it.');
-  await user.click(screen.getAllByRole('button', { name: /Show this turn's details$/ }).at(-1)!);
+  await user.click(screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!);
   expect(screen.getByText(/^1 failed/)).toBeTruthy();
 });

@@ -18,13 +18,14 @@ export interface OwnMessages {
   place: ReadonlyMap<string, number>;
 }
 
-/** What UAM sent on its own, by its first words: its note after a restart in every wording it has had, the failures of the check gate, and the next try of a failed turn. */
+/** What UAM sent on its own, by its first words: its note after a restart in every wording it has had, the failures of the check gate, the next try of a failed turn, and the end of a budget. */
 const UAM_SAID: [RegExp, NonNullable<TurnTiming['uam_prompt']> | 'check' | 'retry'][] = [
   [/^UAM restarted while you were waiting for my answer\./, 'resume_answer'],
   [/^UAM restarted while you were waiting for permission\./, 'resume_permission'],
   [/^UAM restarted during your last turn\./, 'resume'],
   [/^UAM restarted while your background work was running\./, 'resume'],
   [/^\[uam\] check gate: /, 'check'],
+  [/^uam: this Thread reached the spending limit its owner set\./, 'wrap'],
   [/^Continue where you stopped; the last turn hit (?:a rate|the context) limit\.$/, 'retry'],
 ];
 /** What a message is for that UAM sent on its own, when its turn is not marked (`uam_prompt`). */
