@@ -375,7 +375,10 @@ export const CountLine = memo(
                     >
                       Agents{' '}
                       {agentWords && (
-                        <span className={NUM}>{agents.subagents || plural(agents.commands, 'command')}</span>
+                        <span className={NUM}>
+                          {agents.subagents ||
+                            (agents.commands ? plural(agents.commands, 'command') : plural(agents.threads, 'thread'))}
+                        </span>
                       )}
                     </button>
                   )}
