@@ -218,6 +218,26 @@ func TestPromptSizesAndBackgroundShells(t *testing.T) {
 	assertExcludes(t, text(got), "secret", "npm")
 }
 
+// uam's message that keeps the prompt cache active is no prompt of the owner's:
+// not in the counts, the sizes and the days, nor for the pause it ends.
+func TestAKeptCacheIsNoPrompt(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	usage := func(at, initiator string) string {
+		return `{"type":"session.usage_record","timestamp":"` + at + `","data":{"usage":{"model":"m","initiator":"` + initiator + `","inputTokens":1000,"cacheReadTokens":990}}}`
+	}
+	journal(t, home, "k",
+		`{"type":"user.message","timestamp":"2026-12-24T23:50:00Z","data":{"content":"go"}}`,
+		usage("2026-12-24T23:50:05Z", "user"),
+		usage("2026-12-24T23:55:00Z", "sub-agent"),
+		`{"type":"user.message","timestamp":"2026-12-25T00:15:00Z","data":{"content":"UAM kept the cache active","source":"uam-keep-cache"}}`,
+		usage("2026-12-25T00:15:01Z", "user"),
+	)
+	got := count(t, home, time.Now())
+	assertRows(t, rowMap(got.All), map[string]string{"work.prompts": "1", "work.prompt_bytes_p90": "2", "activity.stall_retries": "0",
+		"pauses.main_after_subagents_calls": "1", "pauses.main_after_prompt_calls": "0", "activity.owner_prompts": "1", "activity.active_days": "1"})
+}
+
 // The cost counts: each model's cost and AI units, the main agent's model
 // calls per prompt (prompts with none recorded left out),
 // and web_fetch failures by class with retries of a blocked host (not one

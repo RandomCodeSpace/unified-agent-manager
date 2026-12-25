@@ -44,6 +44,20 @@ func sessionStore(t *testing.T, rows ...[2]string) string {
 	return home
 }
 
+// The turns in which uam only kept the prompt cache active are none of a
+// conversation's.
+func TestFindLeavesKeptCachesOut(t *testing.T) {
+	t.Parallel()
+	home := sessionStore(t, [2]string{"conv-a", "UAM kept the cache active\nok"}, [2]string{"conv-a", "Why did the cache stay active, ok?"})
+	f := New(fakeCore{home, []feature.Thread{{ID: "a", ConversationID: "conv-a"}}})
+	for _, conv := range []string{"", "conv-a"} {
+		got, err := f.Find(t.Context(), "cache active ok", conv)
+		if err != nil || len(got.Hits) != 1 || got.Hits[0].Snippet[0].Text != "Why did the " {
+			t.Fatalf("search in %q = %+v, %v", conv, got, err)
+		}
+	}
+}
+
 func TestFind(t *testing.T) {
 	t.Parallel()
 	home := sessionStore(t,

@@ -492,13 +492,22 @@ func TestWakeUpBeforeTheSilentMessage(t *testing.T) {
 // Race 2: a subagent ends while the silent turn runs. The thread works from
 // then on, the end of the silent turn does not end that, and it finishes once.
 func TestSubagentEndsDuringTheSilentTurn(t *testing.T) {
-	for _, slow := range []time.Duration{0, 30 * time.Second} {
-		t.Run(slow.String(), func(t *testing.T) {
+	for _, tc := range []struct {
+		early bool // before Copilot took the message
+		slow  time.Duration
+	}{{false, 0}, {true, 0}, {false, 30 * time.Second}} {
+		slow := tc.slow
+		t.Run(fmt.Sprintf("early %v, %v", tc.early, slow), func(t *testing.T) {
 			waits(t, func(t *testing.T, w *waiting) {
 				w.due()
+				if tc.early {
+					w.subagentEnds()
+				}
 				w.taken(rpc.UserMessageDeliveryIdle)
 				w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-				w.subagentEnds()
+				if !tc.early {
+					w.subagentEnds()
+				}
 				w.wants("working")
 				sleep(slow) // longer than wakeGrace: the silent turn comes first
 				w.message("ok")
@@ -759,6 +768,29 @@ func TestStopDuringTheSilentTurn(t *testing.T) {
 		if w.silent() != nil || w.sent() != 1 {
 			t.Fatalf("messages = %d", w.sent())
 		}
+	})
+}
+
+// The owner's Stop of a message that waits for the end of the silent turn
+// stops the turn that the message starts, as ever.
+func TestStopOfAMessageThatWaitsForTheSilentTurn(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.due()
+		w.taken(rpc.UserMessageDeliveryIdle)
+		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
+		done := make(chan error, 1)
+		go func() { done <- w.conv.Send(context.Background(), agentapi.Prompt{Text: "hello"}) }()
+		synctest.Wait()
+		mustOK(t, w.conv.Cancel(context.Background()))
+		w.on(&rpc.AbortData{Reason: "user_initiated"})
+		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
+		mustOK(t, <-done)
+		synctest.Wait()
+		if w.fs.abortCount() != 2 {
+			t.Fatalf("aborts = %d, want the silent turn's and the message's", w.fs.abortCount())
+		}
+		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
+		w.wants("working", "cancelled")
 	})
 }
 

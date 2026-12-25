@@ -51,11 +51,8 @@ func (c *conversation) keepOutOfAutopilot(ctx context.Context, prompt agentapi.P
 }
 
 func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) error {
-	if err := c.lockIdle(ctx); err != nil {
-		return err
-	}
-	closed, running, idles := c.closed, c.turnRunning, c.idles
-	generation := c.tr.completions.generation
+	c.mu.Lock()
+	closed, running := c.closed, c.turnRunning
 	if !closed && !running {
 		c.sending++
 	}
@@ -79,6 +76,18 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) err
 	}()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if err := c.lockIdle(ctx); err != nil {
+		return err
+	}
+	closed, running = c.closed, c.turnRunning // the silent turn became a real one
+	idles, generation := c.idles, c.tr.completions.generation
+	c.mu.Unlock()
+	if closed {
+		return agentapi.ErrClosed
+	}
+	if running {
+		return agentapi.ErrBusy
 	}
 	if err := c.refreshCustomVision(ctx); err != nil {
 		return err
