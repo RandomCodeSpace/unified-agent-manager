@@ -2,7 +2,7 @@
 // section in the work column.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { api, type BrowserStatus } from '../../src/api';
+import { api, type BrowserStatus, type ServerBrowserStatus } from '../../src/api';
 import { inspectAddresses } from '../../src/components/CopyRow';
 import { composer, renderApp, wide } from './render';
 
@@ -127,4 +127,62 @@ test('the work column shows the browser and the tab, with Disconnect', async () 
   await user.click(section.getByRole('button', { name: 'Disconnect' }));
   await waitFor(() => expect(section.queryByRole('alert')).toBeNull());
   expect(cut).toHaveBeenCalledTimes(2);
+});
+
+test('the Chrome on the server has its own switch, says what it is and does, and Close it ends it', async () => {
+  const save = vi.spyOn(api, 'updateWebSettings');
+  const { user } = renderApp('#settings');
+  const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
+  await user.click(rail.getByRole('button', { name: 'Features' }));
+  await user.click(await screen.findByRole('switch', { name: 'Browser on the server' }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ server_browser: true }));
+  await user.click(await rail.findByRole('button', { name: 'My browser' }));
+  const page = within(await screen.findByRole('region', { name: 'Browser on the server' }));
+  expect(screen.queryByRole('region', { name: 'My browser' })).toBeNull();
+  expect(await page.findByText('Chrome 149 at /usr/bin/google-chrome')).toBeTruthy();
+  expect(page.getByText('Runs, 3 tabs')).toBeTruthy();
+  vi.spyOn(api, 'closeServerBrowser').mockRejectedValueOnce(new Error('offline'));
+  await user.click(page.getByRole('button', { name: 'Close it' }));
+  expect((await page.findByRole('alert')).textContent).toBe('Could not close it: offline');
+  await user.click(page.getByRole('button', { name: 'Close it' }));
+  await waitFor(() => expect(page.queryByRole('button', { name: 'Close it' })).toBeNull());
+  expect(page.queryByRole('alert')).toBeNull();
+});
+
+test.each<[ServerBrowserStatus, string]>([
+  [{ runs: false, tabs: 0 }, 'No Chrome or Chromium found'],
+  [{ program: '/bin/chrome', runs: false, tabs: 0, problem: 'sandbox' }, 'Chrome cannot make its sandbox'],
+  [{ program: '/bin/chrome', runs: false, tabs: 0, problem: 'start', detail: 'no libnss3' }, 'no libnss3'],
+  [{ program: '/bin/chrome', runs: true, tabs: 1 }, 'Runs, 1 tab'],
+])('the Chrome on the server: %o has its own words', async (state, text) => {
+  vi.spyOn(api, 'serverBrowserStatus').mockResolvedValue(state);
+  await openPage(status());
+  const page = within(await screen.findByRole('region', { name: 'Browser on the server' }));
+  expect(await page.findByText(text)).toBeTruthy();
+});
+
+test('the switch for a Chrome without its sandbox is there only when it can be necessary, or while it is on', async () => {
+  const state = { program: '/bin/chrome', version: 'Chrome 149', runs: false, tabs: 0 };
+  const read = vi.spyOn(api, 'serverBrowserStatus').mockResolvedValue(state);
+  const save = vi.spyOn(api, 'updateWebSettings');
+  const { user } = await openPage(status());
+  const page = within(await screen.findByRole('region', { name: 'Browser on the server' }));
+  const name = 'Start Chrome without its sandbox';
+  expect(await page.findByText('Chrome 149 at /bin/chrome')).toBeTruthy();
+  expect(page.queryByRole('switch', { name })).toBeNull();
+  read.mockResolvedValue({ ...state, problem: 'sandbox' });
+  await user.click(await page.findByRole('switch', { name }, { timeout: 4000 }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ server_browser_no_sandbox: true }));
+  read.mockResolvedValue(state);
+  await waitFor(() => expect(page.queryByText('Chrome cannot make its sandbox')).toBeNull(), { timeout: 4000 });
+  expect(page.getByRole('switch', { name }).getAttribute('aria-checked')).toBe('true');
+});
+
+test('the work column shows the tab in the Chrome on the server', async () => {
+  wide();
+  await openThread('server');
+  const section = within(await screen.findByRole('region', { name: 'Browser on the server' }));
+  expect(section.getByText('Chrome on the server')).toBeTruthy();
+  expect(section.getByText('Tab: Oven repair: prices')).toBeTruthy();
+  expect(section.queryByRole('button')).toBeNull();
 });

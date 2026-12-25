@@ -24,7 +24,7 @@ const maxWindow = 30
 // closeTab closes a tab of the owner as its own button does: a page with text
 // that was not saved can object, and then the tab stays.
 func (r *run) closeTab(on string) error {
-	found, err := r.ownersTab(on)
+	found, err := r.listedTab(on)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (r *run) forget(id target.ID) {
 
 // showTab brings a tab of the owner to the front of its window.
 func (r *run) showTab(on string) error {
-	found, err := r.ownersTab(on)
+	found, err := r.listedTab(on)
 	if err != nil {
 		return err
 	}

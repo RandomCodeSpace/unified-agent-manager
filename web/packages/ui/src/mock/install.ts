@@ -43,7 +43,7 @@ import { serviceMock } from './service';
 import { backupsMock } from './backups';
 import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
-import { mockBrowser } from './browser';
+import { mockBrowser, mockServerBrowser } from './browser';
 import { mockComputer } from './computer';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
@@ -1189,6 +1189,7 @@ export function install(): {
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
     if (path.startsWith('/api/browser')) return mockBrowser(path, st.settings);
+    if (path.startsWith('/api/server-browser')) return mockServerBrowser(path, st.settings);
     if (path.startsWith('/api/computer')) return mockComputer(method, url, body, st.settings);
     if (path === '/api/alerts') return mockAlerts(method, body);
     if (path === '/api/alerts/test') return json(200, { ok: true, text: 'The address took the test alert.' });

@@ -308,7 +308,7 @@ func TestBadAnswersOfThePort(t *testing.T) {
 
 	// A tree that goes round.
 	text := func(s string) *accessibility.Value { return &accessibility.Value{Value: []byte(`"` + s + `"`)} }
-	r := &reader{tab: &tab{refs: map[element]int{}}, refs: new(int)}
+	r := &reader{tab: &tab{refs: map[element]string{}}, refs: &counter{letter: refOwner}}
 	r.document(r.tab, "", []*accessibility.Node{
 		{NodeID: "1", Role: text("RootWebArea"), Name: text("x"), ChildIDs: []accessibility.NodeID{"2", "2", "9"}},
 		{NodeID: "2", Role: text("button"), Name: text("Go"), ChildIDs: []accessibility.NodeID{"1", "3"}},
@@ -390,16 +390,16 @@ func TestOnlyWhatWasInAnAnswerIsKnown(t *testing.T) {
 	wants(t, do(t, f, "one", "wait||Hello"), false, "Hello")
 
 	// A part of a long page was shown: the rest is counted, and not called new.
-	r := &run{tab: &tab{told: map[int]string{}}}
+	r := &run{tab: &tab{told: map[string]string{}}}
 	p := &pageText{url: "https://example.com/"}
 	for i := range 900 {
-		p.items = append(p.items, item{ref: i + 1, kind: control, role: "button", name: fmt.Sprintf("Open letter %d", i), line: i})
-		p.lines = append(p.lines, label(i+1, "button", p.items[i].name, ""))
+		p.items = append(p.items, item{ref: fmt.Sprint("e", i+1), kind: control, role: "button", name: fmt.Sprintf("Open letter %d", i), line: i})
+		p.lines = append(p.lines, label(p.items[i].ref, "button", p.items[i].name, ""))
 	}
 	r.tab.page = p
 	first := r.answer(false, maxAnswer)
-	if len(first) > maxAnswer || !strings.Contains(first, "more lines. To see them") || r.given[1] == "" || r.given[900] != "" {
-		t.Fatalf("%d bytes, told e1 %q and e900 %q", len(first), r.given[1], r.given[900])
+	if len(first) > maxAnswer || !strings.Contains(first, "more lines. To see them") || r.given["e1"] == "" || r.given["e900"] != "" {
+		t.Fatalf("%d bytes, told e1 %q and e900 %q", len(first), r.given["e1"], r.given["e900"])
 	}
 	if next := r.answer(false, maxAnswer); !strings.Contains(next, "Nothing new on the page.\n") || !strings.Contains(next, "other lines were not shown yet") {
 		t.Errorf("the next answer is %q", next)
@@ -699,7 +699,7 @@ func TestAClosedTabIsSaidLater(t *testing.T) {
 			}
 		}
 	})
-	wants(t, do(t, f, "one", "tabs"), true, "the connection to the owner's browser ended")
+	wants(t, do(t, f, "one", "tabs"), true, "the connection to the browser ended")
 	b.set(func() { b.hook = nil })
 	eventually(t, "the end", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.link == nil })
 	wants(t, do(t, f, "one", "press||Enter"), true, "your tab was closed, so this step did not run", "You are in your earlier tab now: Tab of tab1")
@@ -755,7 +755,7 @@ func TestANumberIsOfTheListThatTheModelHas(t *testing.T) {
 }
 
 func TestASecondEqualLineIsNew(t *testing.T) {
-	r := &run{tab: &tab{told: map[int]string{}}}
+	r := &run{tab: &tab{told: map[string]string{}}}
 	r.tab.page = &pageText{lines: []string{"Ana", "Paid", "Bo", "Unpaid"}}
 	r.answer(false, maxAnswer)
 	r.tab.page = &pageText{lines: []string{"Ana", "Paid", "Bo", "Paid"}}
@@ -768,12 +768,13 @@ func TestASecondEqualLineIsNew(t *testing.T) {
 }
 
 func TestRefsThatAreGoneAreDropped(t *testing.T) {
-	tb := &tab{refs: map[element]int{}, told: map[int]string{}}
+	tb := &tab{refs: map[element]string{}, told: map[string]string{}}
 	for i := range maxRefs + 1 {
-		tb.refs[element{node: cdp.BackendNodeID(i)}], tb.told[i] = i, "x"
+		ref := fmt.Sprint("e", i+1)
+		tb.refs[element{node: cdp.BackendNodeID(i)}], tb.told[ref] = ref, "x"
 	}
-	tb.dropGone([]item{{ref: 7}, {kind: plain}, {ref: 9}})
-	if len(tb.refs) != 3 || len(tb.told) != 3 || tb.told[7] == "" { // 0, 7 and 9
+	tb.dropGone([]item{{ref: "e7"}, {kind: plain}, {ref: "e9"}})
+	if len(tb.refs) != 2 || len(tb.told) != 2 || tb.told["e7"] == "" {
 		t.Errorf("%d refs and %d told are left", len(tb.refs), len(tb.told))
 	}
 }

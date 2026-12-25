@@ -401,7 +401,7 @@ func (m *Manager) removeProject(id string) error {
 	}
 	for _, s := range tasks {
 		removeUploads(m.taskUploadDir(s.id))
-		m.features.browser.ThreadEnded(s.id)
+		m.features.browserEnded(s.id)
 	}
 	log.Info("web project removed", "project", id, "tasks", len(tasks))
 	return nil

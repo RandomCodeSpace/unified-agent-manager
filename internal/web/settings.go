@@ -155,6 +155,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	defer func() {
 		m.features.terminal.SettingsChanged(c.next.Terminal)
 		m.features.browser.SettingsChanged(c.next.MyBrowser, c.next.browserPort() == c.current.browserPort())
+		m.features.serverBrowser.SettingsChanged(c.next.ServerBrowser, c.next.ServerBrowserNoSandbox == c.current.ServerBrowserNoSandbox)
 		m.features.computer.SettingsChanged(c.next.MyComputer)
 	}()
 	m.mu.Lock()

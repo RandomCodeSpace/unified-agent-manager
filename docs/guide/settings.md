@@ -34,6 +34,7 @@ hides its controls and keeps your choices.
 | Feature | At first | What it does |
 |---|---|---|
 | **My browser** | Off | Lets agents use the [[guide/my-browser|Edge or Chrome on your own computer]], with your sign-ins. **High risk.** |
+| **Browser on the server** | Off | Lets agents use [[guide/my-browser#Browser on the server|one Chrome on the server]], without your sign-ins. |
 | **My computer** | Off | Lets agents run [[guide/my-computer|PowerShell commands on your own Windows computer]]. UAM asks you before each command that is not on your list. **High risk.** |
 | **Spec Kit** | Off | Offers new Threads to [[guide/spec-tools|write a specification and a plan]] before the code. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
@@ -108,7 +109,7 @@ hides its controls and keeps your choices.
 
 - **UAM and access** restarts UAM, signs out browsers and
   [[guide/running-the-service#Replace the access token|makes a new access token]].
-- **My browser** checks the [[guide/my-browser|connection to the browser on your computer]], when the feature is on.
+- **My browser** checks the [[guide/my-browser|connection to the browser on your computer]] and shows the Chrome on the server, when one of the two features is on.
 - **My computer** has the [[guide/my-computer|script and the key of your Windows computer]], the list of allowed commands and the history, when the feature is on.
 - **Health** shows [[guide/running-the-service#Health|what works and what does not]].
 - **Alerts to a web address** sends notices to

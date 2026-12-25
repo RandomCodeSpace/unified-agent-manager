@@ -23,6 +23,7 @@ import type {
   ComputerChange,
   ComputerCommand,
   ComputerStatus,
+  ServerBrowserStatus,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -186,6 +187,11 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     checkBrowser: () => call<BrowserStatus>('POST', '/api/browser/check', {}),
     /** Ends the connection of all threads; the tabs stay open. */
     disconnectBrowser: () => call<void>('POST', '/api/browser/disconnect', {}),
+    /** The Chrome on the server. */
+    serverBrowserStatus: (signal?: AbortSignal) =>
+      call<ServerBrowserStatus>('GET', '/api/server-browser', undefined, false, signal),
+    /** Closes it with the tabs of all threads; the next use starts it again. */
+    closeServerBrowser: () => call<void>('POST', '/api/server-browser/close', {}),
     /** Settings → My computer: looks at the port, and gives the list. */
     computer: (signal?: AbortSignal) => call<ComputerStatus>('GET', '/api/computer', undefined, false, signal),
     changeComputer: (body: ComputerChange) => call<ComputerStatus>('PATCH', '/api/computer', body),

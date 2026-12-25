@@ -88,7 +88,7 @@ still loads. Send waits until it has loaded.
 ## Work column
 
 The column at the right of the conversation shows the Thread's **Todos**,
-**Agents**, **Changes**, the tab that it uses in [[guide/my-browser|your browser]],
+**Agents**, **Changes**, the tab that it uses in [[guide/my-browser|a browser]],
 the commands that it ran on [[guide/my-computer|your computer]], and its checks and links. A section is there only when it has something.
 
 - Select an item to open it. Select **Agents** to see all agents and commands.

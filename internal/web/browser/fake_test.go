@@ -32,6 +32,8 @@ type testCore struct {
 	counts map[string]int
 	end    context.CancelCauseFunc // of the last call
 	goOn   chan struct{}           // presses the button of a card
+	ended  func()                  // runs at the end of a call
+	noBox  bool                    // starts Chrome without its sandbox
 }
 
 func newCore(port int) *testCore {
@@ -41,12 +43,22 @@ func newCore(port int) *testCore {
 func (c *testCore) BrowserOn() bool  { c.mu.Lock(); defer c.mu.Unlock(); return !c.off }
 func (c *testCore) BrowserPort() int { c.mu.Lock(); defer c.mu.Unlock(); return c.port }
 
+func (c *testCore) ServerBrowserOn() bool                   { return c.BrowserOn() }
+func (c *testCore) SetServerBrowser(id, name, title string) { c.SetBrowser(id, name, title) }
+
+func (c *testCore) ServerBrowserNoSandbox() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.noBox }
+
 func (c *testCore) StartTurnCall(ctx context.Context, _ string) (context.Context, func(), error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.end = cancel
-	return ctx, func() { cancel(nil) }, nil
+	return ctx, func() {
+		cancel(nil)
+		if c.ended != nil {
+			c.ended()
+		}
+	}, nil
 }
 
 func (c *testCore) AskOwner(ctx context.Context, _, _, _, text, choice string) error {
@@ -163,10 +175,14 @@ type fakeBrowser struct {
 	info   string
 	silent string // the method that gets no answer
 	broken string // the method that fails, with "broken" or why
+	late   string // the method whose next answer waits for goOn
+	goOn   chan struct{}
 	why    string
 	tabs   []string
 	urls   map[string]string   // what a tab shows, if not its first page
 	opener map[string]string   // the tab that a tab came from
+	places map[string]string   // the browser context of a tab, if not the first one
+	spaces []string            // the browser contexts that were made
 	hook   func(method string) // runs before the answer
 	name   string              // of the button
 	made   int
@@ -178,7 +194,7 @@ type fakeBrowser struct {
 
 func startFake(t *testing.T) *fakeBrowser {
 	t.Helper()
-	b := &fakeBrowser{tabs: []string{"owner"}}
+	b := &fakeBrowser{tabs: []string{"owner"}, places: map[string]string{}, spaces: []string{}}
 	s := httptest.NewServer(b)
 	b.port = s.Listener.Addr().(*net.TCPAddr).Port
 	t.Cleanup(func() { b.cut(); s.Close() })
@@ -290,13 +306,25 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 	case "Target.getTargets":
 		infos := []any{}
 		for _, t := range b.tabs {
-			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": b.url(t), "attached": false, "canAccessOpener": false, "openerId": b.opener[t]})
+			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": b.url(t), "attached": false, "canAccessOpener": false, "openerId": b.opener[t], "browserContextId": cmp.Or(b.places[t], "first")})
 		}
 		result["targetInfos"] = infos
 	case "Target.createTarget":
 		b.made++
 		b.tabs = append(b.tabs, fmt.Sprintf("tab%d", b.made))
 		result["targetId"] = b.tabs[len(b.tabs)-1]
+		if place, _ := in.Params["browserContextId"].(string); place != "" {
+			b.places[b.tabs[len(b.tabs)-1]] = place
+		}
+	case "Target.createBrowserContext":
+		b.spaces = append(b.spaces, fmt.Sprintf("space%d", len(b.calls)))
+		result["browserContextId"] = b.spaces[len(b.spaces)-1]
+	case "Target.getBrowserContexts":
+		result["browserContextIds"] = b.spaces
+	case "Target.disposeBrowserContext":
+		place, _ := in.Params["browserContextId"].(string)
+		b.spaces = slices.DeleteFunc(b.spaces, func(s string) bool { return s == place })
+		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return b.places[t] == place })
 	case "Target.closeTarget":
 		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return t == id })
 		result["success"] = true
@@ -324,8 +352,17 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 		}
 	}
 	why := cmp.Or(b.why, "broken")
+	late := b.late == in.Method
+	if late {
+		b.late = ""
+	}
 	b.mu.Unlock()
 	switch {
+	case late:
+		go func() {
+			<-b.goOn
+			send(map[string]any{"id": in.ID, "result": result})
+		}()
 	case silent:
 	case broken:
 		send(map[string]any{"id": in.ID, "error": map[string]any{"code": -32000, "message": why}})

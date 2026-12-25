@@ -2,6 +2,7 @@ import {
   AppWindow,
   ChevronRight,
   DatabaseBackup,
+  Globe,
   Laptop,
   ListChecks,
   ListTree,
@@ -22,6 +23,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import { BACKUPS_SUBTITLE } from './backups';
+import { SERVER_BROWSER_HELP } from './my-browser';
 import {
   PendingSection,
   Section,
@@ -39,6 +41,7 @@ const FEATURE_KEYS = [
   'thread_messages',
   'autopilot',
   'my_browser',
+  'server_browser',
   'my_computer',
   'routine_events',
   'terminal',
@@ -51,7 +54,7 @@ export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE
 export function featureHidden(id: SettingsPage, settings: Settings): boolean {
   return (
     (id === 'backups' && !settings.backups) ||
-    (id === 'my-browser' && !settings.my_browser) ||
+    (id === 'my-browser' && !settings.my_browser && !settings.server_browser) ||
     (id === 'my-computer' && !settings.my_computer)
   );
 }
@@ -101,6 +104,13 @@ export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
     'My browser',
     'edge chrome computer sign-in web page uam_browser',
     !!settings.my_browser,
+  );
+  add(
+    'features',
+    'server-browser',
+    'Browser on the server',
+    'chrome chromium headless web page playwright uam_browser',
+    !!settings.server_browser,
   );
   add(
     'features',
@@ -309,6 +319,27 @@ export function FeaturesPage({
             checked={!!settings.my_browser}
             disabled={saving}
             onChange={(my_browser) => void save({ my_browser })}
+          />
+        </FeatureRow>
+        <FeatureRow
+          icon={Globe}
+          more={
+            settings.server_browser && (
+              <Button size="sm" variant="link" onClick={() => open('my-browser')}>
+                See its state
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            )
+          }
+        >
+          <SwitchRow
+            id="server-browser"
+            label="Browser on the server"
+            helpVisible
+            help={SERVER_BROWSER_HELP}
+            checked={!!settings.server_browser}
+            disabled={saving}
+            onChange={(server_browser) => void save({ server_browser })}
           />
         </FeatureRow>
         <FeatureRow

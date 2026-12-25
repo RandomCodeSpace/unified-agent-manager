@@ -83,3 +83,54 @@ test('a thread asks for the browser, goes on once it is there, works in its own 
     await restore();
   }
 });
+
+test('threads use the Chrome on the server, each in its own tab, and get the way for playwright-cli; Close it ends it', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  const state = async () => (await uam.api('GET', '/api/server-browser')) as { program?: string; runs: boolean };
+  test.skip(!(await state()).program, 'no Chrome or Chromium here');
+  const site = http
+    .createServer((_, res) => res.setHeader('Content-Type', 'text/html').end(mail))
+    .listen(0, '127.0.0.1');
+  const restore = await keepSettings(uam, ['server_browser']);
+  try {
+    await uam.api('PATCH', '/api/settings', { server_browser: true });
+    const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+    const steps = [
+      { do: 'open', text: address },
+      { do: 'fill', on: 'Reply', text: 'Yes' },
+      { do: 'click', on: 'Send' },
+    ];
+    model.toolRound('try the page', [{ id: 'call_try', name: 'uam_browser', arguments: { steps } }], 'It works.');
+    model.toolRound(
+      'a different tool',
+      [{ id: 'call_cli', name: 'uam_browser', arguments: { steps: [{ do: 'cli' }] } }],
+      'It is the same.',
+    );
+    await startThread(page, project, 'try the page');
+    await expect(conversation(page).getByText('It works.', { exact: true })).toBeVisible();
+    const said = toolResult(model, 'call_try') ?? '';
+    test.skip(said.includes('cannot make its sandbox'), 'Chrome has no sandbox here');
+    expect(said).toContain('Sent: Yes');
+    const section = page.getByRole('region', { name: 'Browser on the server' });
+    await expect(section.getByText('Chrome on the server')).toBeVisible();
+    await expect(section.getByText('Tab: Mail')).toBeVisible();
+
+    await send(page, 'a different tool');
+    await expect(conversation(page).getByText('It is the same.', { exact: true })).toBeVisible();
+    const at = /PLAYWRIGHT_MCP_CDP_ENDPOINT=(\S+)/.exec(toolResult(model, 'call_cli') ?? '')?.[1];
+    expect(await (await fetch(`${at}/json/version`)).text()).toContain('webSocketDebuggerUrl');
+
+    await openSettings(page, 'My browser');
+    await expect(page.getByText('Runs, 1 tab')).toBeVisible();
+    await page.getByRole('button', { name: 'Close it' }).click();
+    await expect(page.getByRole('button', { name: 'Close it' })).toHaveCount(0);
+    expect((await state()).runs).toBe(false);
+  } finally {
+    site.close();
+    await restore();
+  }
+});

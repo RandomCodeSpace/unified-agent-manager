@@ -76,6 +76,12 @@ type WebSwitches struct {
 	// MyBrowser gives Threads the uam_browser tool, which uses the browser on
 	// the owner's own computer (browser).
 	MyBrowser bool `json:"my_browser,omitempty"`
+	// ServerBrowser gives Threads the same tool for a Chrome that uam runs on
+	// this server.
+	ServerBrowser bool `json:"server_browser,omitempty"`
+	// ServerBrowserNoSandbox starts that Chrome without its sandbox, for a server
+	// on which it cannot make one, as in many containers.
+	ServerBrowserNoSandbox bool `json:"server_browser_no_sandbox,omitempty"`
 	// MyComputer gives Threads the uam_powershell tool, which runs commands on
 	// the owner's own Windows computer (computer).
 	MyComputer bool `json:"my_computer,omitempty"`

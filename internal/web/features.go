@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -31,12 +32,15 @@ type features struct {
 	terminal *terminal.Feature
 	routines *routines.Feature
 	browser  *browser.Feature
-	computer *computer.Feature
+	// serverBrowser is the same for the Chrome on this server.
+	serverBrowser *browser.Feature
+	computer      *computer.Feature
 }
 
 func newFeatures(c core) features {
 	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c),
-		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c), computer: computer.New(c, c.m.configDir())}
+		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c),
+		serverBrowser: browser.NewServer(c, filepath.Join(c.m.configDir(), "server-browser")), computer: computer.New(c, c.m.configDir())}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -56,6 +60,7 @@ func (f features) routes(mux *http.ServeMux) {
 	f.terminal.Routes(mux)
 	f.routines.Routes(mux)
 	f.browser.Routes(mux)
+	f.serverBrowser.Routes(mux)
 	f.computer.Routes(mux)
 }
 
@@ -64,9 +69,15 @@ func (m *Manager) chartCall(ctx context.Context, taskID string, call agentapi.Ho
 	return m.features.charts.Call(ctx, taskID, call)
 }
 
-// browserCall runs a uam_browser call of the Thread id.
-func (m *Manager) browserCall(ctx context.Context, id string, call agentapi.HostToolCall) agentapi.HostToolResult {
-	return m.features.browser.Call(ctx, id, call)
+// browserCall runs a uam_browser call of the Thread id, which was offered offer.
+func (m *Manager) browserCall(ctx context.Context, offer browser.Offer, id string, call agentapi.HostToolCall) agentapi.HostToolResult {
+	return offer.Call(ctx, m.features.browser, m.features.serverBrowser, id, call)
+}
+
+// browserEnded closes the tabs of the Thread id, which was put away.
+func (f features) browserEnded(id string) {
+	f.browser.ThreadEnded(id)
+	f.serverBrowser.ThreadEnded(id)
 }
 
 // alert hands n to the alerts. The caller holds mu, which keeps the notices in
@@ -196,13 +207,28 @@ func (c core) BrowserOn() bool { return c.m.Settings().MyBrowser }
 
 func (c core) BrowserPort() int { return c.m.Settings().browserPort() }
 
+// ServerBrowserOn is the setting of the browser on the server.
+func (c core) ServerBrowserOn() bool { return c.m.Settings().ServerBrowser }
+
+// ServerBrowserNoSandbox is the setting that starts it without its sandbox.
+func (c core) ServerBrowserNoSandbox() bool { return c.m.Settings().ServerBrowserNoSandbox }
+
 // SetBrowser shows the tab that the Thread id uses; an empty name shows none.
 func (c core) SetBrowser(id, name, title string) {
+	c.setBrowser(id, func(s *webSession) { s.browser = ThreadBrowser{Name: name, Title: title} })
+}
+
+// SetServerBrowser is SetBrowser for the browser on the server.
+func (c core) SetServerBrowser(id, name, title string) {
+	c.setBrowser(id, func(s *webSession) { s.serverBrowser = ThreadBrowser{Name: name, Title: title} })
+}
+
+func (c core) setBrowser(id string, set func(*webSession)) {
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
 	if s := c.m.sessions[id]; s != nil {
 		before := c.m.summaryLocked(s)
-		s.browser = ThreadBrowser{Name: name, Title: title}
+		set(s)
 		c.m.changedLocked(s, before)
 	}
 }

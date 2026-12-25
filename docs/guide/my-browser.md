@@ -1,9 +1,9 @@
 ---
 id: guide/my-browser
 kind: guide
-summary: Let agents use the Edge or Chrome on your own computer, with your sign-ins, through a port that you forward.
+summary: Let agents use the Edge or Chrome on your own computer, with your sign-ins, or one Chrome on the server without them.
 status: current
-topics: [browser, edge, chrome, ssh, sign-in, settings, safety]
+topics: [browser, edge, chrome, ssh, sign-in, settings, safety, playwright]
 covers:
   - internal/web/browser/
   - web/e2e/my-browser.spec.ts
@@ -22,6 +22,9 @@ UAM runs on a server. The browser with your sign-ins is on your own computer. Wi
 Edge or Chrome, reads the page, fills in fields and presses buttons.
 
 **Off by default. Read [[#Risks]] before you turn it on.**
+
+For pages that do not need your sign-ins, agents can use a Chrome on the server. See
+[[#Browser on the server]].
 
 ## Set it up
 
@@ -173,3 +176,57 @@ thread. If the browser is not connected at that time, the tabs stay open.
 
 To keep the risk small, use a browser or a browser profile that is signed in only to
 what the agents need.
+
+## Browser on the server
+
+UAM can also run a Chrome on its own server. Use it for public pages and for the pages of
+your project, for example `http://localhost:3000`. It has none of your sign-ins, and you
+do not see a window. **Off by default.**
+
+1. Install Google Chrome or Chromium on the server, if it is not there. UAM uses the one
+   on `PATH`, or else the newest one that Playwright downloaded. UAM downloads nothing.
+2. Turn on **Settings → Features → Browser on the server**.
+
+The steps are the same as in [[#Use it]], and there is no question to you. When both
+browsers are on, the agent uses the one on the server, and yours only for a page that needs
+your sign-in.
+
+- **There is one Chrome for all threads.** Each thread has its own tabs, sign-ins and
+  storage in it. UAM starts it when an agent needs it. It ends after 10 minutes without
+  use, and with UAM.
+- The tabs of a thread close when you settle, archive or delete the thread, and after 30
+  minutes without use.
+- The profile is empty at each start. `uam_browser` puts no files on the server;
+  `playwright-cli` can.
+- **Settings → Server → My browser** shows the program and the number of tabs. **Close it**
+  ends Chrome and the work in it for all threads. The next use starts it again.
+
+### playwright-cli
+
+For a step that UAM does not have, for example the upload of a file, an agent can use the
+command `playwright-cli`, if it is installed. UAM tells the agent how: a session with the
+name of the thread, in the same Chrome, with a tab and sign-ins of its own. The agent runs
+the command in its shell, with the permission mode of the thread.
+
+UAM does not close this session. If its tab is open, Chrome ends 60 minutes after the last
+use of `uam_browser`. Your test suites start their own browsers, as before.
+
+### If Chrome does not start
+
+| UAM says | What to do |
+|---|---|
+| No Chrome or Chromium found | Install the package of Google Chrome or Chromium. |
+| Chrome cannot make its sandbox | Do not run UAM as root. Install the package of Google Chrome, or ask the administrator to permit user namespaces for the program. If this is not possible, as in many containers, turn on **Start Chrome without its sandbox**. The switch is below the message, in **Settings → Server → My browser**. Read the risk first. |
+| Chrome did not start | Read the text below it. A library can be missing. |
+
+### Risks of the browser on the server
+
+- An agent can open each address that the server can reach, also in the network of your
+  company. Its shell can do this too.
+- A page can try to give the agent instructions here too.
+- Chrome opens a port on 127.0.0.1. Other users of the same server can possibly reach it,
+  use the open tabs and read files of the user that runs UAM. Do not turn it on when you
+  share the server with people that you do not trust.
+- The sandbox keeps a page away from the server. With **Start Chrome without its sandbox**,
+  a page that breaks out of Chrome has the rights of the user that runs UAM. UAM and the
+  agents do not turn this on.

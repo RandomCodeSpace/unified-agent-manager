@@ -66,7 +66,7 @@ var (
 	errNoAllow     = errors.New("nobody pressed Allow within 3 minutes, or the browser did not answer. Continue without the browser, and say what you could not do")
 	errConnectFail = errors.New("the browser did not accept the connection")
 	errStaysCut    = errors.New("the owner disconnected the browser. Only the owner can connect it again, in Settings, My browser. Continue without the browser")
-	errLost        = errors.New("the connection to the owner's browser ended. The next call connects again")
+	errLost        = errors.New("the connection to the browser ended. The next call connects again")
 	errCut         = errors.New("the owner disconnected the browser. Do not connect again unless the owner asks for it")
 )
 
@@ -141,8 +141,8 @@ func (f *Feature) connect(gen context.Context, path string, port int) (*link, *d
 		return nil, nil, context.Cause(gen)
 	case f.stopped:
 		return nil, nil, feature.ErrShuttingDown
-	case !f.core.BrowserOn() || f.core.BrowserPort() != port:
-		return nil, nil, errOff
+	case !f.on() || f.server == nil && f.core.BrowserPort() != port:
+		return nil, nil, f.off
 	case f.link != nil:
 		return f.link, nil, nil
 	case f.dial != nil:
@@ -155,21 +155,31 @@ func (f *Feature) connect(gen context.Context, path string, port int) (*link, *d
 	f.dial, f.permission = d, permissionWaiting
 	f.work.Go(func() {
 		defer log.Recover("browser connection")
-		f.run(ctx, d, "ws://"+address(port)+path)
+		f.run(ctx, d, func() (*link, error) {
+			if f.server != nil {
+				return f.server.open(ctx)
+			}
+			return open(ctx, f.allow, func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return remote.NewAllocator(ctx, "ws://"+address(port)+path, remote.WithDialTimeout(f.allow))
+			})
+		})
 	})
 	return nil, d, nil
 }
 
 // run makes d's connection and keeps it until it ends.
-func (f *Feature) run(ctx context.Context, d *dial, addr string) {
+func (f *Feature) run(ctx context.Context, d *dial, open func() (*link, error)) {
 	defer d.cancel(nil)
-	l, err := open(ctx, addr, f.allow)
+	l, err := open()
+	if err == nil {
+		defer l.cancel()
+	}
 	f.mu.Lock()
+	if f.server != nil && ctx.Err() == nil {
+		f.server.problem = err
+	}
 	switch {
 	case f.dial != d: // it was ended meanwhile, perhaps while the owner pressed Allow
-		if err == nil {
-			defer l.cancel()
-		}
 		err = cmp.Or(context.Cause(ctx), errLost)
 	case err == nil:
 		d.l, f.link, f.dial, f.permission, f.cut = l, l, nil, permissionAllowed, false
@@ -180,6 +190,10 @@ func (f *Feature) run(ctx context.Context, d *dial, addr string) {
 	close(d.done)
 	f.mu.Unlock()
 	if err != nil {
+		if f.server != nil {
+			log.Warn("browser on the server not started", "error", err)
+			return
+		}
 		log.Info("browser not connected", "reason", permissionOf(err))
 		return
 	}
@@ -199,14 +213,14 @@ func permissionOf(err error) string {
 	return permissionUnknown
 }
 
-// open connects to the browser at addr and asks for its name, both within
-// allow. ctx ends the dial and, later, the connection.
-func open(ctx context.Context, addr string, allow time.Duration) (*link, error) {
+// open connects to the browser of the allocator that find makes and asks for its
+// name, both within allow. ctx ends the dial and, later, the connection.
+func open(ctx context.Context, allow time.Duration, find func(context.Context) (context.Context, context.CancelFunc)) (*link, error) {
 	ctx, end := context.WithCancelCause(ctx)
 	// Not a context with a time limit: the connection lives on in this one.
 	limit := time.AfterFunc(allow, func() { end(errNoAllow) })
 	quiet := func(string, ...any) {} // what the browser says can name the owner's pages
-	alloc, stop := remote.NewAllocator(ctx, addr, remote.WithDialTimeout(allow))
+	alloc, stop := find(ctx)
 	root, stopRoot := chromedp.NewContext(alloc, chromedp.WithLogf(quiet), chromedp.WithErrorf(quiet))
 	l := &link{root: root, cancel: func() { stopRoot(); stop(); end(errLost) }}
 	started := time.Now()
@@ -260,6 +274,9 @@ func (f *Feature) keep(l *link) {
 				return
 			}
 			f.forget(tabs)
+			if f.server != nil && f.rest(l) {
+				return
+			}
 		}
 	}
 }
@@ -271,7 +288,7 @@ func (f *Feature) forget(open []*target.Info) {
 	for id, t := range f.threads {
 		// A call that runs says it itself, and can have a newer tab.
 		if len(t.turn) == 0 && !slices.ContainsFunc(open, func(i *target.Info) bool { return i.TargetID == t.current }) {
-			f.core.SetBrowser(id, "", "")
+			f.show(id, "", "")
 		}
 	}
 }
@@ -303,7 +320,10 @@ func (f *Feature) endLocked(why error) (closeAll func()) {
 	for id, t := range f.threads {
 		t.end(why)
 		t.cut = t.cut || errors.Is(why, errCut)
-		f.core.SetBrowser(id, "", "")
+		if f.server != nil { // they ended with Chrome
+			t.context, t.own = "", nil
+		}
+		f.show(id, "", "")
 	}
 	return func() {
 		if d != nil {
@@ -347,8 +367,8 @@ func (f *Feature) status(ctx context.Context) (status, string) {
 }
 
 func (f *Feature) handleStatus(w http.ResponseWriter, r *http.Request) {
-	if !f.core.BrowserOn() {
-		feature.WriteFailure(w, errOff)
+	if !f.on() {
+		feature.WriteFailure(w, f.off)
 		return
 	}
 	s, _ := f.status(r.Context())
@@ -358,8 +378,8 @@ func (f *Feature) handleStatus(w http.ResponseWriter, r *http.Request) {
 // handleCheck looks at the port and, when a browser is there, connects. It does
 // not wait for Allow: the page asks for the status again.
 func (f *Feature) handleCheck(w http.ResponseWriter, r *http.Request) {
-	if !f.core.BrowserOn() {
-		feature.WriteFailure(w, errOff)
+	if !f.on() {
+		feature.WriteFailure(w, f.off)
 		return
 	}
 	f.mu.Lock()

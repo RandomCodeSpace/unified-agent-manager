@@ -29,9 +29,9 @@ func (r *run) show() {
 	switch {
 	case r.f.link != r.l || r.f.threads[r.t.id] != r.t:
 	case r.t.current == "":
-		r.f.core.SetBrowser(r.t.id, "", "")
+		r.f.show(r.t.id, "", "")
 	default:
-		r.f.core.SetBrowser(r.t.id, r.l.name, cmp.Or(r.t.title, "New tab"))
+		r.f.show(r.t.id, r.l.name, cmp.Or(r.t.title, "New tab"))
 	}
 }
 
@@ -43,7 +43,8 @@ func (r *run) browser() (context.Context, context.CancelFunc) {
 	return ctx, func() { stop(); cancel() }
 }
 
-// pages are the open tabs.
+// pages are the open tabs. In the browser on the server they are those of the
+// Thread, which UAM can close: other Threads have a browser context of their own.
 func (r *run) pages() ([]*target.Info, error) {
 	ctx, cancel := r.browser()
 	defer cancel()
@@ -51,7 +52,23 @@ func (r *run) pages() ([]*target.Info, error) {
 	if err != nil {
 		return nil, cmp.Or(r.ended(), err)
 	}
-	return slices.DeleteFunc(all, func(i *target.Info) bool { return i == nil || i.Type != "page" }), nil
+	all = slices.DeleteFunc(all, func(i *target.Info) bool { return i == nil || i.Type != "page" })
+	if r.f.server == nil {
+		return all, nil
+	}
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+	all = slices.DeleteFunc(all, func(i *target.Info) bool {
+		// A tab that no page opened and that is not known is one that a call which
+		// was stopped left behind: it closes just now.
+		return r.t.context == "" || i.BrowserContextID != r.t.context || i.OpenerID == "" && !slices.Contains(r.t.own, i.TargetID)
+	})
+	for _, p := range all {
+		if !slices.Contains(r.t.own, p.TargetID) {
+			r.t.own = append(r.t.own, p.TargetID)
+		}
+	}
+	return all, nil
 }
 
 func pageOf(pages []*target.Info, id target.ID) *target.Info {
@@ -166,13 +183,15 @@ func (r *run) place(s step) error {
 	return nil
 }
 
+const leftNone = "Your tab was closed. You have no tab now: use open or tab."
+
 // leaveLocked goes from a tab that was closed to the newest one that UAM opened
 // for the Thread. An answer must say so. The caller holds mu.
 func (r *run) leaveLocked(pages []*target.Info) {
 	r.t.end(errNoTab)
 	r.tab, r.t.current, r.t.address, r.t.title, r.moved = nil, "", "", "", true
 	if len(r.t.own) == 0 {
-		r.t.left = "Your tab was closed. You have no tab now: use open or tab."
+		r.t.left = leftNone
 		return
 	}
 	r.t.current = r.t.own[len(r.t.own)-1]
@@ -194,9 +213,14 @@ func (r *run) newTab() error {
 		// It does not end with the call: nobody would close a tab that nobody knows.
 		ctx, cancel := context.WithTimeout(r.l.root, stepTimeout)
 		defer cancel()
-		res, err := chromedp.CallBrowser(ctx, target.CreateTarget, target.CreateTargetParams{URL: "about:blank", Background: new(true)})
+		where, err := r.ownContext(ctx)
+		if err != nil {
+			m.err = err
+			return
+		}
+		res, err := chromedp.CallBrowser(ctx, target.CreateTarget, target.CreateTargetParams{URL: "about:blank", BrowserContextID: where, Background: new(true)})
 		if err != nil && r.ended() == nil { // a browser that runs without a window
-			res, err = chromedp.CallBrowser(ctx, target.CreateTarget, target.CreateTargetParams{URL: "about:blank", NewWindow: new(true)})
+			res, err = chromedp.CallBrowser(ctx, target.CreateTarget, target.CreateTargetParams{URL: "about:blank", BrowserContextID: where, NewWindow: new(true)})
 		}
 		m = made{res.TargetID, err}
 	})
@@ -281,7 +305,7 @@ func (r *run) settled() error {
 	r.f.mu.Lock()
 	defer r.f.mu.Unlock()
 	if p := pageOf(pages, r.tab.id); p != nil {
-		if r.do == "tab" && p.URL != r.t.address {
+		if r.do == "tab" && r.f.server == nil && p.URL != r.t.address {
 			r.tab.page = nil
 			return errChanged
 		}
@@ -317,9 +341,12 @@ func (r *run) ownPlace() error {
 }
 
 // offered are the open tabs that the Thread can use: the owner's web pages that
-// no other Thread uses.
+// no other Thread uses, or on the server its own tabs.
 func (r *run) offered() ([]*target.Info, error) {
 	pages, err := r.pages()
+	if r.f.server != nil {
+		return pages, err
+	}
 	r.f.mu.Lock()
 	defer r.f.mu.Unlock()
 	others := r.f.othersLocked(r.t)
@@ -339,6 +366,9 @@ func (r *run) listTabs() error {
 	r.quietly = true
 	r.listed = []target.Info{}
 	text := "Open tabs of the owner:\n"
+	if r.f.server != nil {
+		text = "Your open tabs:\n"
+	}
 	for i, p := range pages {
 		here := ""
 		if p.TargetID == current {
@@ -363,9 +393,9 @@ func (r *run) listTabs() error {
 	return nil
 }
 
-// ownersTab is the tab of the owner that on names: its number in the list of an
-// earlier answer, or a part of its title or address that no other tab has.
-func (r *run) ownersTab(on string) (*target.Info, error) {
+// listedTab is one of the tabs that listTabs lists: on is its number in the list
+// of an earlier answer, or a part of its title or address that no other tab has.
+func (r *run) listedTab(on string) (*target.Info, error) {
 	pages, err := r.offered()
 	if err != nil {
 		return nil, err
@@ -397,15 +427,15 @@ func (r *run) ownersTab(on string) (*target.Info, error) {
 	return nil, fmt.Errorf("%d open tabs match. Use tabs, then the number", len(pages))
 }
 
-// takeTab goes to a tab of the owner.
+// takeTab goes to one of the tabs that listTabs lists.
 func (r *run) takeTab(on string) error {
-	found, err := r.ownersTab(on)
+	found, err := r.listedTab(on)
 	if err != nil {
 		return err
 	}
 	r.moved = false
 	if r.tab == nil || r.tab.id != found.TargetID || r.tab.ctx.Err() != nil {
-		if err := r.use(found.TargetID, false, found.URL); err != nil {
+		if err := r.use(found.TargetID, r.f.server != nil, found.URL); err != nil {
 			return err
 		}
 	}

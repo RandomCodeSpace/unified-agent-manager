@@ -276,7 +276,8 @@ export function secretTask(dir: string, kind: string): MockTask {
 
 /**
  * A Thread that uses the browser on the owner's computer (`?mock&browser=…`): it waits for the forwarding (`port`), the
- * browser (`start`) or Allow (`allow`), or it is at work in a tab (`on`).
+ * browser (`start`) or Allow (`allow`), or it is at work in a tab (`on`),
+ * or in one of the Chrome on the server (`server`).
  */
 export function browserTask(dir: string, kind: string): MockTask {
   const texts: Record<string, string> = {
@@ -295,7 +296,8 @@ export function browserTask(dir: string, kind: string): MockTask {
     title: '',
     state: text ? 'awaiting_answer' : 'working',
     pending: text ? 1 : 0,
-    browser: text ? undefined : { name: 'Edge', title: 'Inbox: Oven repair' },
+    browser: text || kind === 'server' ? undefined : { name: 'Edge', title: 'Inbox: Oven repair' },
+    server_browser: kind === 'server' ? { name: 'Chrome', title: 'Oven repair: prices' } : undefined,
     created_at: ago(6),
     updated_at: ago(1),
     items: [

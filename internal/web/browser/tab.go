@@ -69,12 +69,12 @@ type tab struct {
 	coming          bool
 	came, documents int
 	requests        map[network.RequestID]bool
-	refs            map[element]int
+	refs            map[element]string
 	// focus is the frame that has the keyboard.
 	focus *tab
 
 	// told are the refs that earlier answers gave (run.given).
-	told map[int]string
+	told map[string]string
 	// The lines of the page at the last answer, and those of them that an answer
 	// gave; nil after a new document. before counts equal lines.
 	before map[string]int
@@ -92,7 +92,7 @@ type element struct {
 // attach connects to the tab id. parent is the tab for a frame, else nil.
 func attach(ctx, root context.Context, id target.ID, parent *tab) (*tab, error) {
 	base, cancel := context.WithCancelCause(root)
-	t := &tab{id: id, frames: map[cdp.FrameID]*tab{}, requests: map[network.RequestID]bool{}, refs: map[element]int{}, told: map[int]string{}}
+	t := &tab{id: id, frames: map[cdp.FrameID]*tab{}, requests: map[network.RequestID]bool{}, refs: map[element]string{}, told: map[string]string{}}
 	if t.top = parent; parent == nil {
 		t.top = t
 	}
@@ -353,7 +353,7 @@ func (t *tab) node(c context.Context, el cdp.BackendNodeID) (*chromedp.Node, err
 }
 
 // read reads the page with all its frames. refs gives the next number of a control.
-func (t *tab) read(ctx context.Context, refs *int) (*pageText, error) {
+func (t *tab) read(ctx context.Context, refs *counter) (*pageText, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	nodes, err := t.tree(ctx, t, "")
@@ -387,12 +387,12 @@ func (t *tab) dropGone(items []item) {
 	if len(t.refs) <= maxRefs {
 		return
 	}
-	there := make(map[int]bool, len(items))
+	there := make(map[string]bool, len(items))
 	for _, x := range items {
 		there[x.ref] = true
 	}
-	maps.DeleteFunc(t.refs, func(_ element, ref int) bool { return !there[ref] })
-	maps.DeleteFunc(t.told, func(ref int, _ string) bool { return !there[ref] })
+	maps.DeleteFunc(t.refs, func(_ element, ref string) bool { return !there[ref] })
+	maps.DeleteFunc(t.told, func(ref, _ string) bool { return !there[ref] })
 }
 
 // tree is the accessibility tree of the frame id in the connection in; "" is
@@ -455,7 +455,7 @@ func (t *tab) frameOf(ctx context.Context, in *tab, iframe cdp.BackendNodeID) (*
 
 // quiet waits until the page has loaded and its text does not change any more,
 // and keeps that text.
-func (t *tab) quiet(ctx context.Context, refs *int) error {
+func (t *tab) quiet(ctx context.Context, refs *counter) error {
 	started := time.Now()
 	var last *pageText
 	for {

@@ -17,7 +17,7 @@ import (
 // taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts), uam_browser and uam_powershell while their settings are on (browser, computer), uam_publish (artifacts.go) and the uam read tool.
+// (charts), uam_browser while one of its settings is on (browser), uam_powershell while its setting is on (computer), uam_publish (artifacts.go) and the uam read tool.
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -30,8 +30,9 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
 	}
-	if m.settings.MyBrowser {
-		tools = append(tools, browser.Tool)
+	browsers := browser.Offer{Owner: m.settings.MyBrowser, Server: m.settings.ServerBrowser}
+	if browsers.Owner || browsers.Server {
+		tools = append(tools, browsers.Tool())
 	}
 	if m.settings.MyComputer {
 		tools = append(tools, computer.Tool)
@@ -54,7 +55,7 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 		case call.Name == createTaskToolName && !spawned:
 			return m.createTask(ctx, taskID, call)
 		case call.Name == browser.ToolName:
-			return m.browserCall(ctx, taskID, call)
+			return m.browserCall(ctx, browsers, taskID, call)
 		case call.Name == computer.ToolName:
 			return m.features.computer.Call(ctx, taskID, call)
 		case call.Name == sendToolName:
@@ -136,8 +137,8 @@ func (m *Manager) tieCall(ctx context.Context, id string, turn bool) (context.Co
 }
 
 // endCalls cancels the host tool calls of the Task id in progress and
-// returns once they have all returned. It also closes its tabs in the owner's
-// browser. The caller has moved the Task out of
+// returns once they have all returned. It also closes its tabs in the
+// browsers. The caller has moved the Task out of
 // the active stage, so no new call starts.
 func (m *Manager) endCalls(id string) {
 	m.mu.Lock()
@@ -150,7 +151,7 @@ func (m *Manager) endCalls(id string) {
 	for call := range calls {
 		<-call.done
 	}
-	m.features.browser.ThreadEnded(id)
+	m.features.browserEnded(id)
 }
 
 // endTurnCallsLocked ends the calls of the Thread id that belong to the turn
