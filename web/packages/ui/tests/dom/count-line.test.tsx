@@ -104,6 +104,10 @@ test('the counts are plain text buttons, each only for what the column holds, an
   view.rerender(draw(task(), { counts: { agents: { running: true, subagents: 0, commands: 1 } } }));
   expect(names()).toEqual(['Agents, 1 command running. Show them']);
   expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 1 command');
+  // So are the threads that this one started.
+  view.rerender(draw(task(), { counts: { agents: { running: true, subagents: 0, commands: 0, threads: 2 } } }));
+  expect(names()).toEqual(['Agents, 2 threads running. Show them']);
+  expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 2 threads');
   // While the column is open it holds the counts: the line repeats none of them.
   view.rerender(draw(task(), { counts, showCounts: false }));
   expect(names()).toEqual([]);

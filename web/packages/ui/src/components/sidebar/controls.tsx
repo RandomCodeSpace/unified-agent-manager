@@ -304,7 +304,7 @@ export function VersionMeta({ version }: Readonly<{ version: string }>) {
         </>
       }
     >
-      <span data-version className="min-w-0 truncate text-meta text-muted tabular-nums">
+      <span data-version className="ml-auto min-w-0 truncate text-meta text-muted tabular-nums">
         {short}
       </span>
     </Tip>

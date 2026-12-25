@@ -13,6 +13,7 @@ import {
   turnDetails,
   rowName,
 } from './harness';
+import { stopThreads } from './settings-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -100,6 +101,8 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   uam,
   project,
 }) => {
+  // The rail counts the threads at work in the whole service, and has a button for them only then.
+  await stopThreads(uam);
   const id = await idleThread(uam.api, project, 'Rail kept thread');
   await page.goto(`/#task=${id}`);
   const title = page.getByRole('heading', { level: 1, name: 'Rail kept thread' });

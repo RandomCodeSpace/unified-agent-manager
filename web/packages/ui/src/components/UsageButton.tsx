@@ -1,11 +1,9 @@
 import { Gauge } from 'lucide-react';
-import { lazy, Suspense, useContext, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
 import { Skeleton, useUsage } from './common/primitives';
-import { callsInFlight, ModelCallsContext } from './ModelPhase';
-import { plural } from '../lib/plural';
 import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { AnchoredReader } from './ui/reader';
@@ -98,14 +96,13 @@ function useUsageReader(side: UsageSide, onAddPrices?: () => void) {
   return { opener, panel, open, now };
 }
 
-/** Account allowance and live activity share one Usage reader. */
+/** What is left of the account's allowance; it opens Usage. The Threads at work have their own button (sidebar/working.tsx). */
 export function UsageButton({
   variant = 'chip',
   side = variant === 'rail' ? 'right' : 'bottom',
   onAddPrices,
 }: Readonly<{ side?: UsageSide; variant?: 'chip' | 'rail'; onAddPrices?: () => void }>) {
   const usage = useUsage();
-  const calls = useContext(ModelCallsContext);
   const rail = variant === 'rail';
   const { opener, panel, open, now } = useUsageReader(side, onAddPrices);
   const descriptionId = useId();
@@ -127,25 +124,12 @@ export function UsageButton({
   const reset =
     available && !quota.unlimited && pace.daysUntilReset !== null ? `. Resets in ${daysText(pace.daysUntilReset)}` : '';
   const assessment = available ? pace.label + reset : '';
-  const ai = calls ? callsInFlight(calls) : null;
-  const local = calls?.local;
-  const breakdown =
-    calls && ai
-      ? `${plural(calls.threads, 'thread')} · ${plural(calls.subagents, 'subagent')} · ${calls.background} background`
-      : '';
-  const activity = calls ? `Active AI calls · ${ai}` : 'Activity unavailable';
-  const tools = calls ? `Local tools · ${plural(calls.local, 'thread')}` : '';
   const hint = (
     <span className="flex flex-col gap-1 py-0.5 tabular-nums">
       <span>
         <span className="block font-medium">{allowance}</span>
         {assessment && <span className="block text-on-primary/80">{assessment}</span>}
       </span>
-      <span>
-        <span className="block font-medium">{activity}</span>
-        {breakdown && <span className="block text-on-primary/80">{breakdown}</span>}
-      </span>
-      {tools && <span className="font-medium">{tools}</span>}
     </span>
   );
   return (
@@ -168,18 +152,12 @@ export function UsageButton({
           <span className="sr-only">Usage</span>
           <span className={cn('flex items-center', QUOTA_TONES[pace.tone], rail ? 'flex-col gap-0.5' : 'gap-1.5')}>
             <Gauge aria-hidden="true" />
-            <span>
-              {remaining}
-              {!rail && available && !quota.unlimited ? ' left' : ''}
-            </span>
+            <span>{remaining}</span>
           </span>
-          {!rail && <span className="h-3 w-px bg-hairline-strong" aria-hidden="true" />}
-          <span className={ai ? 'text-activity' : 'text-muted'}>AI {ai ?? '?'}</span>
-          <span className={local ? 'text-success' : 'text-muted'}>Local {local ?? '?'}</span>
         </Button>
       </Tip>
       <span id={descriptionId} className="sr-only">
-        {[allowance, assessment, activity, breakdown, tools].filter(Boolean).join('. ')}
+        {[allowance, assessment].filter(Boolean).join('. ')}
       </span>
       {panel}
     </>

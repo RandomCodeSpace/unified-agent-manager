@@ -138,8 +138,8 @@ The live line tells what the turn waits for.
 - **In the background: 2 subagents**: the agent ended its turn, and its subagents
   still work. The line stays at the end of the conversation until the last one ends.
 
-**AI** and **Local** on the [[guide/usage-and-budgets|Usage]] button count both
-for all Threads.
+**4 working** at the bottom of the [[guide/threads#Sidebar|sidebar]] says the same for
+all Threads that work now.
 
 ## Each turn's todo list
 

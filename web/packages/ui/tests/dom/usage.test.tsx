@@ -64,7 +64,7 @@ describe('Usage popover', () => {
     const nav = await sidebar();
     const button = nav.getByRole('button', { name: /^Usage/ });
     // The gauge shows the remaining percentage. Its description carries the allowance, pace and reset.
-    await within(button).findByText('96% left');
+    await within(button).findByText('96%');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain(
       'AI credits: 96% left',
     );
@@ -102,12 +102,12 @@ describe('Usage popover', () => {
     );
     const view = render(renderQuota(false));
     const button = screen.getByRole('button', { name: /^Usage/ });
-    expect(within(button).getByText('100% left')).toBeTruthy();
+    expect(within(button).getByText('100%')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('100% left');
     expect(button.getAttribute('data-tone')).toBe('healthy');
     view.rerender(renderQuota(true));
     expect(button.getAttribute('data-tone')).toBe('muted');
-    expect(within(button).getByText('100% left')).toBeTruthy();
+    expect(within(button).getByText('100%')).toBeTruthy();
     await user.click(button);
     expect(await screen.findByText('Previous quota; refresh failed')).toBeTruthy();
     expect(screen.queryByText('Under pace')).toBeNull();
@@ -156,19 +156,19 @@ describe('Usage popover', () => {
     );
     const view = render(row([quota]));
     const button = screen.getByRole('button', { name: /^Usage/ });
-    expect(within(button).getByText('0% left')).toBeTruthy();
+    expect(within(button).getByText('0%')).toBeTruthy();
     expect(button.getAttribute('data-tone')).toBe('danger');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /^Premium requests: 0% left\. Allowance exhausted\. Resets in /,
     );
     view.rerender(row([{ ...quota, remaining_percent: 8 }]));
-    expect(within(button).getByText('8% left')).toBeTruthy();
+    expect(within(button).getByText('8%')).toBeTruthy();
     view.rerender(row([{ ...quota, unlimited: true, remaining_percent: 100 }]));
     expect(within(button).getByText('∞')).toBeTruthy();
     view.rerender(row([]));
     expect(within(button).getByText('N/A')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'Account usage unavailable. Activity unavailable',
+      'Account usage unavailable',
     );
   });
 

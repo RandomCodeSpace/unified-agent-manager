@@ -1,7 +1,7 @@
 // When the LLM is engaged and when work runs locally: the open Thread's phase as its live line (r13 A; the transcript
 // draws it), background work that ended on the count line, and
 // the counts of model calls in flight across the service (the sidebar's Usage and AI button shows them:
-// usage-ai.test.tsx). Mock: t1 runs a tool locally, t8 waits on the model with one subagent, t6 waits on you, t7
+// sidebar-foot.test.tsx). Mock: t1 runs a tool locally, t8 waits on the model with one subagent, t6 waits on you, t7
 // compacts, and t22's audits run on after its turn ended.
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';

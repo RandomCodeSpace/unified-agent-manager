@@ -20,6 +20,7 @@ import {
 } from './controls';
 import { TaskRowContent, threadRowClass } from './rowContent';
 import { SidebarToggle } from './toggle';
+import { WorkingButton } from './working';
 import { ThreadLists } from './tree';
 
 /** This list keeps the settled Threads as rows, and a settled child stands alone. */
@@ -145,7 +146,6 @@ export function SidebarRail({
       <div className="flex shrink-0 flex-col items-center gap-[inherit]">
         <SidebarToggle
           id="sidebar-show"
-          activity={activity}
           open={false}
           onToggle={actions.onToggleSidebar}
           side="right"
@@ -159,6 +159,7 @@ export function SidebarRail({
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
+        <WorkingButton activity={activity} rail />
         <UsageButton variant="rail" onAddPrices={() => actions.onSettings('token-prices')} />
         <SettingsButton actions={actions} side="right" />
       </div>

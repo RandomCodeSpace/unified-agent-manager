@@ -181,6 +181,9 @@ branch and the changed files.
 - **3 can settle**, above **Settled**, counts the Threads that you can put away. See
   [[#Settle suggestion]].
 - **Settled** shows the ten Threads settled last. **Show all** shows the rest.
+- **4 working**, at the bottom, is there while Threads work. Select it to see what each
+  one does now: **Thinking**, **Running a tool** or **Subagents at work**. Select a Thread
+  there to open it. In a narrow or hidden sidebar, only the ring with the number stays.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
 - **Provider marks.** With **Settings → Threads → Conversation → Show provider

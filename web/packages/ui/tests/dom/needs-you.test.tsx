@@ -235,21 +235,23 @@ describe('the Task list', () => {
     expect(quietNeeds.querySelector('svg')).toBeTruthy();
   });
 
-  test('the last working thread finishing clears the logo count, list and title together', async () => {
+  test('the last working thread finishing clears the foot, its list and the title together', async () => {
     const state = data.seed();
     state.tasks = state.tasks.filter((t) => t.id === 't1');
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { mock, user } = renderApp();
-    const logo = (await sidebar()).getByRole('button', { name: 'Hide sidebar' });
-    logo.focus();
-    await user.keyboard('{ArrowDown}');
-    await screen.findByRole('dialog', { name: '1 working' });
+    const nav = await sidebar();
+    await user.click(nav.getByRole('button', { name: '1 working' }));
+    await screen.findByRole('dialog', { name: 'Working now' });
     expect(document.title).toBe('UAM · 1 working');
     mock.broadcast('session', { session: { ...state.tasks[0], state: 'completed', queued: 0 } });
     await waitFor(() => expect(document.title).toBe('UAM'));
-    expect(logo.querySelector('svg')).toBeTruthy();
-    expect(logo.querySelector('[data-badge="working"]')).toBeNull();
-    expect(screen.queryByRole('dialog', { name: '1 working' })).toBeNull();
+    expect(nav.queryByRole('button', { name: /working$/ })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Working now' })).toBeNull());
+    // The next working thread brings the count, not the list that was open.
+    mock.broadcast('session', { session: { ...state.tasks[0], state: 'working' } });
+    await nav.findByRole('button', { name: '1 working' });
+    expect(screen.queryByRole('dialog', { name: 'Working now' })).toBeNull();
   });
 
   test('the header combines project filtering with Search and creation in one button', async () => {
@@ -443,16 +445,16 @@ describe('the Task list', () => {
     expect(pins().querySelector('[data-project-name]')!.getAttribute('aria-hidden')).toBe('true');
   });
 
-  test('the logo carries the working count only on the collapsed rail: open, each row says it', async () => {
+  test('the logo only hides and shows the sidebar: the working count is in the foot, and on the rail', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const logo = side.getByRole('button', { name: 'Hide sidebar' });
-    expect(logo.querySelector('[data-badge="working"]')).toBeNull();
-    expect(logo.getAttribute('aria-description')).toBe('4 working. Down arrow to view working threads.');
+    expect(logo.textContent).toBe('');
+    expect(side.getByRole('button', { name: '4 working' }).closest('footer')).toBeTruthy();
     await user.click(logo);
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    const show = await rail.findByRole('button', { name: 'Show sidebar' });
-    expect(show.querySelector('[data-badge="working"]')!.getAttribute('data-count')).toBe('4');
+    expect((await rail.findByRole('button', { name: 'Show sidebar' })).textContent).toBe('');
+    expect(rail.getByRole('button', { name: '4 working' })).toBeTruthy();
   });
 
   test('only the open thread has the selected background', async () => {

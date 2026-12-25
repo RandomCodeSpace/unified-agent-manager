@@ -94,9 +94,9 @@ that matters: say the rule again.
 
 ## Usage and credits
 
-The **Usage** button shows what is left on your Copilot account. Other programs
-use the same account. **Tools → Usage** shows what this Thread spent, with its
-subagents.
+The **Usage** button at the bottom of the sidebar shows how much is left on your Copilot
+account, in percent. Other programs use the same account. **Tools → Usage** shows what
+this Thread spent, with its subagents.
 
 The estimate in the model menu is the price of the input of **one request**. One
 message can make many requests, and the output costs too. Without a known price,
