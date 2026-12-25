@@ -452,6 +452,58 @@ func TestExchangeFolders(t *testing.T) {
 		if got, err := os.ReadFile(filepath.Join(b, "of")); err != nil || string(got) != "a" {
 			t.Errorf("%s: b has %q, %v after a failed exchange", name, got, err)
 		}
+		// Without an installed one the successor stays where it is.
+		if err := swap(a, filepath.Join(dir, "none")); err == nil {
+			t.Errorf("%s: a took the place of nothing", name)
+		}
+		if got, err := os.ReadFile(filepath.Join(a, "of")); err != nil || string(got) != "b" {
+			t.Errorf("%s: a has %q, %v after a failed exchange", name, got, err)
+		}
+	}
+}
+
+// A release without the file that the installed command starts does not take
+// the place of one that has it.
+func TestReplacePackageWantsTheCommand(t *testing.T) {
+	t.Parallel()
+	pkg, dir := filepath.Join(t.TempDir(), "copilot"), t.TempDir()
+	for _, at := range []string{pkg, stagedPackage(dir)} {
+		mustOK(t, os.MkdirAll(at, 0o755))
+	}
+	target := filepath.Join(pkg, "npm-loader.js")
+	writeFile(t, target, "", 0o755)
+	err := replacePackage(cliInstall{pkg: pkg, target: target}, dir, func() error {
+		t.Error("the release without the command was installed")
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "the release has no npm-loader.js") {
+		t.Errorf("replacePackage = %v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("the installed command is gone: %v", err)
+	}
+}
+
+// Without a copilot on PATH there is no version, and a package whose manifest
+// does not say its programs does not miss one.
+func TestCLIInstalledAndMissingPlatform(t *testing.T) {
+	f := fakeNPMInstall(t, "1.1.80", "1.1.92")
+	p, _ := cliProvider(t)
+	if got, err := p.CLIInstalled(t.Context()); err != nil || got != "1.1.80" {
+		t.Errorf("CLIInstalled = %q, %v", got, err)
+	}
+	mustOK(t, os.Remove(filepath.Join(f.bin, "copilot")))
+	if got, err := p.CLIInstalled(t.Context()); err == nil {
+		t.Errorf("CLIInstalled without a copilot = %q", got)
+	}
+	pkg := t.TempDir()
+	for _, manifest := range []string{"", "{", `{"optionalDependencies":{"other":"1"}}`} {
+		if manifest != "" {
+			writeFile(t, filepath.Join(pkg, "package.json"), manifest, 0o644)
+		}
+		if name, missing := missingPlatform(pkg); name != "" || missing {
+			t.Errorf("missingPlatform with the manifest %q = %q, %t", manifest, name, missing)
+		}
 	}
 }
 
