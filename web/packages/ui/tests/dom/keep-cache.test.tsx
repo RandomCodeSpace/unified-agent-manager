@@ -150,7 +150,7 @@ test('Keep the cache while subagents work is off by default, saves on, and is fo
   const toggle = await screen.findByRole('switch', { name: 'Keep the cache while subagents work' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /^Shortly before the prompt cache expires, UAM sends a very small message/,
+    /^Before the prompt cache expires, sends a waiting thread a very small message/,
   );
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(toggle);
@@ -159,4 +159,14 @@ test('Keep the cache while subagents work is off by default, saves on, and is fo
   expect(saves.map(([, init]) => init!.body)).toEqual(['{"keep_cache":true}']);
   await user.type(screen.getByRole('searchbox', { name: 'Find a setting' }), 'prompt cache');
   expect(await screen.findByRole('option', { name: /Keep the cache while subagents work/ })).toBeTruthy();
+});
+
+test('a text the agent repeats shows once, also with a line between', () => {
+  const call = item('tool', 'c', 20, { tool: { name: 'bash', status: 'completed', input: '{"command":"ls"}' } });
+  const says = (id: string, s: number) => item('assistant', id, s, { text: 'I wait for the subagents.' });
+  for (const notes of [[], [kept(10)]]) {
+    const { unmount } = show([turn[0], says('a', 4), ...notes, call, says('b', 30)]);
+    expect(screen.getAllByText('I wait for the subagents.')).toHaveLength(1);
+    unmount();
+  }
 });

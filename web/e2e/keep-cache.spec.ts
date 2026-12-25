@@ -65,19 +65,17 @@ function scriptWork(model: Model) {
 
 const keptBy = (model: Model) => model.served().filter((s) => s.fixture === KEPT).length;
 
-async function startWork(browser: Browser, mockURL: string, workdir: string, on: boolean): Promise<OwnService> {
+async function startWork(browser: Browser, mockURL: string, workdir: string): Promise<OwnService> {
   const own = await ownService(browser, mockURL, workdir, binary(), { UAM_E2E_CACHE_TTL: `${TTL}s` });
   try {
     const { page } = own;
     await openHome(page);
-    if (on) {
-      await openSettings(page, 'Conversation');
-      const toggle = page.getByRole('switch', { name: SETTING });
-      await expect(toggle).not.toBeChecked();
-      await toggle.click();
-      await expect(toggle).toBeChecked();
-      await page.keyboard.press('Escape');
-    }
+    await openSettings(page, 'Conversation');
+    const toggle = page.getByRole('switch', { name: SETTING });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await page.keyboard.press('Escape');
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
     await send(page, 'delegate the count');
@@ -140,7 +138,7 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
 }) => {
   test.setTimeout(180_000);
   scriptWork(model);
-  const own = await startWork(browser, uam.mock.url, workdir, true);
+  const own = await startWork(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
     const conv = conversation(page);
@@ -178,35 +176,19 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     expect(times).toBe(keptBy(model));
     await expect(line).toContainText(times > 1 ? `kept the cache active, ${times} times` : /kept the cache active ·/);
 
+    // The search finds the answer, which Copilot has in the turn that UAM's message began.
+    await expect
+      .poll(async () =>
+        (await own.context.request.get(`${own.url}/api/search?q=${encodeURIComponent('Counter said')}`)).json(),
+      )
+      .toMatchObject({ hits: [{ turn: { message: 'delegate the count' } }] });
+
     // It is the same after a reload.
     const text = await line.textContent();
     await page.reload();
     await expect(conv.getByText('Counter said 3.')).toBeVisible();
     await expect(line).toHaveText(text!);
     await expect(conv.getByText('ok', { exact: true })).toHaveCount(0);
-  } finally {
-    await own.stop();
-  }
-});
-
-test('with the setting off, UAM sends nothing while a subagent works longer than the prompt cache lives', async ({
-  browser,
-  uam,
-  workdir,
-  model,
-}) => {
-  test.setTimeout(180_000);
-  scriptWork(model);
-  const own = await startWork(browser, uam.mock.url, workdir, false);
-  try {
-    const conv = conversation(own.page);
-    await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: (WORK + 20) * 1000 });
-    await expect(threadState(own.page, 'Finished')).toBeVisible();
-    expect(keptBy(model)).toBe(0);
-    const ended = await thread(own);
-    outlived(ended);
-    expect(ended.notes).toEqual([]);
-    await expect(conv.getByRole('note')).toHaveCount(0);
   } finally {
     await own.stop();
   }

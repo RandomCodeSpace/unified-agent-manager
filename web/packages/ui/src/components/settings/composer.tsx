@@ -83,7 +83,7 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
     'composer',
     'keep-cache',
     'Keep the cache while subagents work',
-    'prompt cache expire keep alive warm cost credits subagent wait',
+    'prompt cache expires expiry kept active keep alive warm cost credits subagent wait',
     !!settings.keep_cache,
   );
   add(
@@ -268,7 +268,7 @@ export function ComposerPage({
         <SwitchRow
           id="keep-cache"
           label="Keep the cache while subagents work"
-          help="Shortly before the prompt cache expires, UAM sends a very small message to a thread that waits for its subagents. This costs a little and avoids paying for the whole context again."
+          help="Before the prompt cache expires, sends a waiting thread a very small message, which costs less than paying for the whole context again."
           checked={!!settings.keep_cache}
           disabled={saving}
           onChange={(keep_cache) => void save({ keep_cache })}

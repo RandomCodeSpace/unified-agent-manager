@@ -105,6 +105,7 @@ function progressNotes(entries: Entry[], final?: string): Set<Item> {
   let followed = false;
   for (let i = entries.length - 1; i >= 0; i--) {
     const { item } = entries[i];
+    if (item?.kept_cache) continue;
     if (!item || item.kind === 'user' || item.kind === 'notice') {
       later.clear();
       followed = false;

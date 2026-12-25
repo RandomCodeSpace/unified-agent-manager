@@ -71,9 +71,14 @@ send without it, open **More send options**, the arrow beside Send, and choose
 The main agent waits while its subagents work. When they work longer than the cache
 lives, 5 minutes for Claude models, its next request costs the full price again.
 
-**Settings → Threads → Conversation → Keep the cache while subagents work** avoids
-this. It is off by default. Shortly before the cache expires, UAM sends the waiting
-agent a very small message, and the agent answers "ok". Each message costs a little.
+**Settings → Threads → Conversation → Keep the cache while subagents work** can
+avoid this. It is off by default. Shortly before the cache expires, UAM sends the
+waiting agent a very small message, and the agent answers "ok". Each message costs a
+little. UAM sends at most 20 in one wait, about 85 minutes with a Claude model: after
+that, more messages cost more than they save.
+
+UAM sends none when the context is smaller than 40,000 tokens, in Autopilot, with
+Fusion, or with a model that does not report when its cache expires, such as your own.
 
 You do not see the message or the answer. One line in the conversation says how often:
 **UAM kept the cache active, 3 times**. The Thread goes on waiting for its subagents.
