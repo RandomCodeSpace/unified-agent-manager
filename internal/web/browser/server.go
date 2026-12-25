@@ -38,6 +38,7 @@ type chrome struct {
 	stop        context.CancelFunc
 	ready, gone chan struct{}
 	port        int
+	path        string // of the address where it takes a connection
 	err         error
 }
 
@@ -60,7 +61,11 @@ func (f *Feature) openTab(ctx context.Context, open func(context.Context, []stri
 	if c.err != nil {
 		return c.err
 	}
-	err := open(ctx, []string{"PLAYWRIGHT_MCP_CDP_ENDPOINT=http://" + address(c.port), "PLAYWRIGHT_MCP_ISOLATED=true"},
+	bound, end := context.WithTimeout(ctx, connectTimeout)
+	defer end()
+	// The full address: playwright-cli would ask an http one for it, through the
+	// proxy of the server.
+	err := open(bound, []string{"PLAYWRIGHT_MCP_CDP_ENDPOINT=ws://" + address(c.port) + c.path, "PLAYWRIGHT_MCP_ISOLATED=true"},
 		"open", fmt.Sprintf("--idle-timeout=%d", f.serverRest.Milliseconds()))
 	if err != nil && ctx.Err() == nil {
 		return fmt.Errorf("the browser on the server made no tab: %s", clip(err.Error(), 300))
@@ -145,7 +150,7 @@ func (c *chrome) start(ctx context.Context, program, profile string, noSandbox b
 			log.Warn("profile of the browser on the server not removed", "error", err)
 		}
 	}
-	if c.port, err = portIn(ctx, profile, ended); err == nil {
+	if c.port, c.path, err = portIn(ctx, profile, ended); err == nil {
 		return end, nil
 	}
 	kill()
@@ -158,22 +163,22 @@ func (c *chrome) start(ctx context.Context, program, profile string, noSandbox b
 	}
 }
 
-// portIn reads the port that Chrome writes in its profile.
-func portIn(ctx context.Context, profile string, ended <-chan struct{}) (int, error) {
+// portIn reads the port and the path that Chrome writes in its profile.
+func portIn(ctx context.Context, profile string, ended <-chan struct{}) (port int, path string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	for {
 		text, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort")) // #nosec G304 -- the profile that UAM made.
-		line, _, more := strings.Cut(string(text), "\n")
-		if port, bad := strconv.Atoi(line); err == nil && bad == nil && more {
-			return port, nil
+		line, path, _ := strings.Cut(string(text), "\n")
+		if port, bad := strconv.Atoi(line); err == nil && bad == nil && ownPath.MatchString(path) {
+			return port, path, nil
 		}
 		select {
 		case <-time.After(20 * time.Millisecond):
 		case <-ended:
-			return 0, errExited
+			return 0, "", errExited
 		case <-ctx.Done():
-			return 0, errors.New("it gave no answer")
+			return 0, "", errors.New("it gave no answer")
 		}
 	}
 }

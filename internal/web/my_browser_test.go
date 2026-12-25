@@ -25,7 +25,6 @@ here=$(dirname "$0")
 case "$*" in
 --version) echo 0.1.26 ;;
 *attach*) trap 'exit 0' TERM; while [ -e "$here/wait" ]; do sleep 0.02; done ;;
-*detach*) echo "$*" >> "$here/log" ;;
 esac
 `
 
@@ -62,6 +61,12 @@ func (f approvalFixture) browserCall(t *testing.T) <-chan agentapi.HostToolResul
 		done <- res
 	}()
 	return done
+}
+
+// browserSessions are the folders of the sessions that did not end.
+func (f approvalFixture) browserSessions() []os.DirEntry {
+	left, _ := os.ReadDir(filepath.Join(f.m.configDir(), "browser"))
+	return left
 }
 
 func (f approvalFixture) browserCard(t *testing.T, want int) (cards []agentapi.Interaction) {
@@ -142,11 +147,14 @@ func TestTheEndOfABrowserSession(t *testing.T) {
 		}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, bin := browserFixture(t)
+			f, _ := browserFixture(t)
 			_, err := f.m.Submit(f.s.id, PromptRequest{Text: "look at my mail", RequestID: mustUUID(t)})
 			noErr(t, err)
 			done := f.browserCall(t)
 			card := f.browserCard(t, 1)[0]
+			if len(f.browserSessions()) != 1 {
+				t.Fatal("no folder of the session")
+			}
 			if card.Title != "This thread needs your browser" || !strings.Contains(card.Questions[0].Text, "Press Allow") {
 				t.Fatalf("card = %+v", card)
 			}
@@ -158,8 +166,7 @@ func TestTheEndOfABrowserSession(t *testing.T) {
 				f.browserCard(t, 0)
 			}
 			waitUntil(t, "the end of the session", func() bool {
-				log, _ := os.ReadFile(filepath.Join(bin, "log"))
-				return strings.Contains(string(log), "detach")
+				return len(f.browserSessions()) == 0
 			})
 		})
 	}
@@ -171,8 +178,8 @@ func TestTheEndOfABrowserSession(t *testing.T) {
 		}
 		_, err := f.m.Settle(f.s.id)
 		noErr(t, err)
-		if log, err := os.ReadFile(filepath.Join(bin, "log")); err != nil || !strings.Contains(string(log), "-s=uam-"+f.s.id[:8]+"-owner detach") {
-			t.Fatalf("log %q, %v", log, err)
+		if left := f.browserSessions(); len(left) > 0 {
+			t.Fatalf("Settle left %v", left)
 		}
 	})
 }

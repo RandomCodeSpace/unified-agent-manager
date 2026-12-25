@@ -17,7 +17,9 @@ import (
 
 var realChrome = findChrome()
 
-// TestMain keeps the sessions of these tests apart from those of the user.
+// TestMain keeps the sessions of these tests apart from those of the user, and sets
+// what must not count: a proxy that does not answer, and a script of a project for
+// all pages.
 func TestMain(m *testing.M) {
 	os.Exit(func() int {
 		cache, err := os.MkdirTemp("", "uam-browser-cache-")
@@ -26,6 +28,8 @@ func TestMain(m *testing.M) {
 		}
 		defer func() { _ = os.RemoveAll(cache) }()
 		_ = os.Setenv("XDG_CACHE_HOME", cache)
+		_ = os.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+		_ = os.Setenv("PLAYWRIGHT_MCP_INIT_SCRIPT", ".playwright/evil.js")
 		return m.Run()
 	}())
 }
@@ -101,6 +105,10 @@ func TestRealServer(t *testing.T) {
 	}
 	if got := tabs(t, port); !slices.Equal(got, []string{url + "page", url + "page"}) {
 		t.Errorf("tabs %v", got)
+	}
+	// Now playwright-cli looks for the sessions of this folder in a different place.
+	if err := os.Mkdir(filepath.Join(f.core.workdir, ".playwright"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	f.ThreadEnded(threadA)
 	if got := tabs(t, port); len(got) != 1 {

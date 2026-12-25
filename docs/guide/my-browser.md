@@ -110,14 +110,16 @@ Ask for the page in your message, for example: "Look in my mail when the enginee
 - If a part of the setup is missing, the agent tells you and goes on without the browser.
 
 The agent gets a tab of its own, and your browser shows it in front. UAM tells the agent to
-use your tabs only if you ask for it, and to close its own tabs at the end.
+use your tabs only if you ask for it, and to close its own tabs at the end. Do not close
+the agent's tab while it works: its next page can then load in one of your tabs.
 
 Only the main agent of a thread can connect a browser.
 
 ## Stop it
 
 - **Disconnect** in **Settings → Server → My browser** takes the browser from all threads.
-  A browser that does not ask connects again only after **Check again**.
+  They get it again only after **Check again**, or after a new start of UAM. To keep it
+  away, turn off the feature.
 - Settle, archive or delete the thread, or turn off the feature.
 - Close the browser, or stop the forwarding.
 - After 1 hour without a command, the connection of a thread ends by itself.

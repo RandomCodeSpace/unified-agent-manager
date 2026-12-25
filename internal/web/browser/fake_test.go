@@ -81,14 +81,15 @@ func (c *testCore) cardsNow() (open, all int) {
 	return c.open, len(c.cards)
 }
 
-// fakeCLI is a playwright-cli that logs what it is asked and keeps its sessions as
-// files beside it. While the file ask is there, a connection waits for allow.
+// fakeCLI is a playwright-cli that logs what it is asked. Like the real one, it
+// leaves a process with its arguments for each session, which here ends with the file
+// of the session beside it. While the file ask is there, a connection waits for allow.
 const fakeCLI = `#!/bin/sh
 here=$(dirname "$0")
 if [ "$1" = --version ]; then echo asked >> "$here/versions"; cat "$here/version"; exit; fi
 name= verb=
-for a; do case $a in -s=*) name=${a#-s=} ;; attach|open|detach|close|list|tab-new) verb=$a ;; esac; done
-[ $verb = list ] || echo "$*" >> "$here/log"
+for a; do case $a in -s=*) name=${a#-s=} ;; attach|open|tab-list|tab-new) verb=$a ;; esac; done
+[ $verb = tab-list ] || echo "$*" >> "$here/log"
 case $verb in
 attach|open)
   trap 'echo "stopped $name" >> "$here/log"; exit 0' TERM
@@ -98,13 +99,14 @@ attach|open)
   fi
   if [ -e "$here/fail" ]; then cat "$here/fail"; exit 1; fi
   echo 'the page of the owner' > "$PLAYWRIGHT_MCP_OUTPUT_DIR/page.yml"
-  : > "$here/session-$name" ;;
-detach|close) rm -f "$here/session-$name" ;;
-list)
-  comma=; printf '{"browsers":['
-  for s in "$here"/session-*; do [ -e "$s" ] && printf '%s{"name":"%s"}' "$comma" "${s##*/session-}" && comma=,; done
-  printf ']}' ;;
+  : > "$here/session-$name"
+  "$here/session" "$here/session-$name" "$@" >/dev/null 2>&1 & ;;
+tab-list) [ ! -e "$here/deaf" ] && [ -e "$here/session-$name" ] ;;
 esac
+`
+
+const fakeSession = `#!/bin/sh
+while [ -e "$1" ]; do sleep 0.02; done
 `
 
 // fakeChrome writes its port in the profile, and ends at a signal.
@@ -131,6 +133,7 @@ func newFixture(t *testing.T, port int) *fixture {
 	core := &testCore{owner: true, server: true, port: port, workdir: t.TempDir(), goOn: make(chan struct{}), stops: map[string]context.CancelCauseFunc{}, counts: map[string]int{}}
 	f := &fixture{New(core, filepath.Join(t.TempDir(), "browser")), t, core, bin}
 	f.write(cliName, fakeCLI)
+	f.write("session", fakeSession)
 	f.write("chrome", fakeChrome)
 	f.write("version", minCLI)
 	f.find = func(name string) (string, error) { return exec.LookPath(filepath.Join(bin, name)) }
@@ -140,8 +143,8 @@ func newFixture(t *testing.T, port int) *fixture {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		f.Wait(ctx)
-		if left, _ := os.ReadDir(f.dir); len(left) > 0 || ctx.Err() != nil {
-			t.Errorf("left after the stop: %v, %v", left, ctx.Err())
+		if left, _ := os.ReadDir(f.dir); len(left) > 0 || f.sessionsRun() > 0 || ctx.Err() != nil {
+			t.Errorf("left after the stop: %v, %d sessions, %v", left, f.sessionsRun(), ctx.Err())
 		}
 	})
 	return f
@@ -158,6 +161,9 @@ func (f *fixture) write(name, text string) {
 		f.t.Fatal(err)
 	}
 }
+
+// sessionsRun is how many processes of sessions run.
+func (f *fixture) sessionsRun() int { return len(processes(configArg + f.dir)) }
 
 func (f *fixture) remove(name string) { _ = os.Remove(filepath.Join(f.bin, name)) }
 

@@ -54,7 +54,7 @@ func TestABrowserThatDoesNotAsk(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, quiet(t))
 	res := f.use(threadA, onOwner)
-	f.must(res, false, "playwright-cli -s=uam-aaaaaaaa-owner <command>", "the owner's: use one only if the owner asked", f.core.workdir, "then detach")
+	f.must(res, false, "\nplaywright-cli -s=uam-aaaaaaaa-owner <command>", "the owner's: use one only if the owner asked", "use the program "+filepath.Join(f.bin, cliName)+" in "+f.core.workdir, "then detach")
 	out := filepath.Join(f.dir, "uam-aaaaaaaa-owner")
 	want := fmt.Sprintf("-s=uam-aaaaaaaa-owner --config=%s/config.json attach --cdp=ws://127.0.0.1:%d/devtools/browser/12-ab --idle-timeout=3600000\n-s=uam-aaaaaaaa-owner tab-new about:blank\n", out, f.core.port)
 	if log := f.read("log"); log != want {
@@ -87,8 +87,8 @@ func TestABrowserThatDoesNotAsk(t *testing.T) {
 		t.Errorf("connected %d times", n)
 	}
 	f.ThreadEnded(threadA)
-	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) || !strings.Contains(f.read("log"), "-s=uam-aaaaaaaa-owner detach") {
-		t.Errorf("after the end of the Thread: %v\n%s", err, f.read("log"))
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) || f.sessionsRun() != 1 {
+		t.Errorf("after the end of the Thread: %v, %d sessions", err, f.sessionsRun())
 	}
 	if f.core.counts["browser_calls"] != 4 {
 		t.Errorf("counts %v", f.core.counts)
@@ -199,19 +199,26 @@ func TestDisconnect(t *testing.T) {
 	f := newFixture(t, quiet(t))
 	f.must(f.use(threadA, onOwner), false)
 	f.http(http.MethodPost, "/api/browser/disconnect")
-	if s := f.http(http.MethodGet, "/api/browser").Owner; !s.Cut || s.Threads != 0 || !strings.Contains(f.read("log"), "detach") {
-		t.Errorf("status %+v", s)
+	if s := f.http(http.MethodGet, "/api/browser").Owner; !s.Cut || s.Threads != 0 || f.sessionsRun() != 0 {
+		t.Errorf("status %+v, %d sessions", s, f.sessionsRun())
 	}
 	f.must(f.use(threadA, onOwner), true, "Only the owner can connect it again")
 	if s := f.http(http.MethodPost, "/api/browser/check").Owner; s.Cut {
 		t.Error("a check does not permit a connection")
 	}
 	f.must(f.use(threadA, onOwner), false)
+	f.remove(cliName) // it must also end without the program
 	f.http(http.MethodPost, "/api/browser/disconnect")
-	// One that asks connects again with Allow.
+	if f.sessionsRun() != 0 {
+		t.Error("Disconnect left a session")
+	}
+	f.write(cliName, fakeCLI)
+	// It is the same for a browser that asks.
 	f.core.mu.Lock()
 	f.core.port = asks(t)
 	f.core.mu.Unlock()
+	f.must(f.use(threadA, onOwner), true, "Only the owner can connect it again")
+	f.http(http.MethodPost, "/api/browser/check")
 	f.must(f.use(threadA, onOwner), false)
 
 	f.write("ask", "")
@@ -250,6 +257,15 @@ func TestSettingsEndTheSessions(t *testing.T) {
 	if o, s := threads(); o != 1 || s != 0 {
 		t.Errorf("%d and %d Threads after a new way to start Chrome", o, s)
 	}
+	// A call that comes before the old Chrome is gone must not get it.
+	both()
+	old := f.chrome
+	f.SettingsChanged(true, false)
+	f.must(f.use(threadB, onServer), false)
+	if f.chrome == old {
+		t.Error("the Chrome of the old setting is still in use")
+	}
+	f.ThreadEnded(threadB)
 	both()
 	f.core.mu.Lock()
 	f.core.owner, f.core.server = false, false
@@ -283,7 +299,7 @@ func TestOneChromeForAllThreads(t *testing.T) {
 	if n := strings.Count(f.read("chromes"), "--headless"); n != 1 || strings.Contains(f.read("chromes"), "--no-sandbox") {
 		t.Errorf("started %d times:\n%s", n, f.read("chromes"))
 	}
-	if env := f.read("env-uam-aaaaaaaa"); !strings.Contains(env, "ENDPOINT=http://127.0.0.1:4567\n") || !strings.Contains(env, "ISOLATED=true\n") || !strings.Contains(f.read("log"), "open --idle-timeout=600000") {
+	if env := f.read("env-uam-aaaaaaaa"); !strings.Contains(env, "ENDPOINT=ws://127.0.0.1:4567/devtools/browser/x\n") || !strings.Contains(env, "ISOLATED=true\n") || !strings.Contains(f.read("log"), "open --idle-timeout=600000") {
 		t.Errorf("environment:\n%s%s", env, f.read("log"))
 	}
 	if s := f.http(http.MethodGet, "/api/browser").Server; !s.Runs || s.Threads != 2 || s.Version != "Chrome 149" {
@@ -330,13 +346,27 @@ func TestChromeDoesNotStart(t *testing.T) {
 func TestTheStartEndsWhatAKilledServiceLeft(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, 1)
-	if err := os.MkdirAll(filepath.Join(f.dir, "uam-aaaaaaaa-owner"), 0o700); err != nil {
-		t.Fatal(err)
+	other := newFixture(t, quiet(t))
+	f.core.port = quiet(t)
+	f.must(f.use(threadA, onOwner), false)
+	other.must(other.use(threadA, onOwner), false)
+	f.remove(cliName)
+	next := New(f.core, f.dir)
+	next.Start()
+	if _, err := os.Stat(f.dir); !errors.Is(err, os.ErrNotExist) || f.sessionsRun() != 0 || other.sessionsRun() != 1 {
+		t.Errorf("%v, %d sessions, %d of another service", err, f.sessionsRun(), other.sessionsRun())
 	}
-	f.write("session-uam-aaaaaaaa-owner", "")
-	f.Start()
-	if _, err := os.Stat(f.dir); !errors.Is(err, os.ErrNotExist) || f.read("log") != "-s=uam-aaaaaaaa-owner close\n" {
-		t.Errorf("%v\n%s", err, f.read("log"))
+}
+
+// The agent can have ended its session, or changed where playwright-cli looks for it.
+func TestASessionThatNoCommandReaches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, quiet(t))
+	f.must(f.use(threadA, onOwner), false)
+	f.write("deaf", "")
+	f.must(f.use(threadA, onOwner), false, "is ready")
+	if f.sessionsRun() != 1 {
+		t.Errorf("%d sessions", f.sessionsRun())
 	}
 }
 

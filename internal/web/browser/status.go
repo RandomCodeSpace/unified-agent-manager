@@ -23,8 +23,8 @@ type ownerStatus struct {
 	Port int `json:"port"`
 	// PortState is ready, closed, no_answer or other.
 	PortState string `json:"port_state"`
-	// Asks is whether the browser asks for Allow, and Cut whether one that does
-	// not ask waits for a check, after Disconnect.
+	// Asks is whether the browser asks for Allow, and Cut whether it waits for a
+	// check, after Disconnect.
 	Asks bool `json:"asks"`
 	Cut  bool `json:"cut"`
 	// Threads are those that are connected.
@@ -95,7 +95,7 @@ func (f *Feature) status(ctx context.Context) status {
 		}
 	}
 	if o := s.Owner; o != nil {
-		o.Cut, o.Threads = f.cut && !o.Asks, connected[true]
+		o.Cut, o.Threads = f.cut, connected[true]
 	}
 	s.Server.Runs, s.Server.Threads = f.chrome != nil, connected[false]
 	switch {

@@ -16,7 +16,6 @@ const STUB = `#!/bin/sh
 case "$*" in
 --version) echo 0.1.26 ;;
 *attach*) trap 'exit 0' TERM; until [ -e "$HOME/allow" ]; do sleep 0.1; done; echo "$1" > "$HOME/session" ;;
-*list*) printf '{"browsers":[]}' ;;
 esac
 `;
 

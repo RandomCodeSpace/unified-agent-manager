@@ -8,7 +8,6 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,8 +32,8 @@ const (
 
 	// lookEvery is how often UAM looks for sessions that ended by themselves.
 	lookEvery = time.Minute
-	// endWait bounds the command that ends a session.
-	endWait = 10 * time.Second
+	// answerWait bounds a command that does not wait for a page or a person.
+	answerWait = 10 * time.Second
 )
 
 var (
@@ -126,8 +125,8 @@ type Feature struct {
 	mu       sync.Mutex
 	stopped  bool
 	sessions map[key]*session
-	// cut is set from Disconnect until a check in Settings: a browser that does not
-	// ask would connect again with the next call.
+	// cut is set from Disconnect until a check in Settings: the agent would connect
+	// again with its next call.
 	cut bool
 	// chrome is nil while none runs, and problem why the last start failed.
 	chrome  *chrome
@@ -152,8 +151,10 @@ func (k key) name() string {
 // session is a session of playwright-cli, from the first call to its end.
 type session struct {
 	key
-	// dir is the folder of the Thread, and out what the session writes.
-	dir, out string
+	// dir is the folder of the Thread, and out what the session writes. config is
+	// the argument that names the settings in out: only the processes of this
+	// session have it.
+	dir, out, config string
 	// ctx ends with the session, and its cause says why.
 	ctx context.Context
 	end context.CancelCauseFunc
@@ -173,16 +174,8 @@ func New(core Core, dir string) *Feature {
 // Start ends the sessions that a service that was killed left behind, and removes
 // what they wrote.
 func (f *Feature) Start() {
-	left, _ := os.ReadDir(f.dir)
-	for _, folder := range left {
-		if cli, err := f.program(); err == nil && strings.HasPrefix(folder.Name(), "uam-") {
-			ctx, cancel := context.WithTimeout(context.Background(), endWait)
-			_, _ = run(ctx, cli, f.dir, nil, "-s="+folder.Name(), "close")
-			cancel()
-		}
-	}
-	if err := os.RemoveAll(f.dir); err != nil {
-		log.Warn("folder of the browser sessions not removed", "error", err)
+	if err := errors.Join(endProcesses(configArg+f.dir+string(filepath.Separator)), os.RemoveAll(f.dir)); err != nil {
+		log.Warn("browser sessions of the last run not removed", "error", err)
 	}
 }
 
@@ -226,11 +219,14 @@ func (f *Feature) call(ctx context.Context, offer Offer, id string, call agentap
 		return "", err
 	}
 	defer func() { <-s.turn }()
-	again := f.opened(s) && f.isOpen(ctx, cli, s)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(s.ctx, func() { cancel(context.Cause(s.ctx)) })()
+	again := f.opened(s) && reaches(ctx, cli, s)
+	if ctx.Err() != nil {
+		return "", context.Cause(ctx)
+	}
 	if !again {
-		ctx, cancel := context.WithCancelCause(ctx)
-		defer cancel(nil)
-		defer context.AfterFunc(s.ctx, func() { cancel(context.Cause(s.ctx)) })()
 		if err := f.connect(ctx, cli, s, call); err != nil {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -272,7 +268,8 @@ func (f *Feature) take(ctx context.Context, k key) (*session, error) {
 				f.mu.Unlock()
 				return nil, feature.ErrShuttingDown
 			}
-			s = &session{key: k, dir: thread.Workdir, out: filepath.Join(f.dir, k.name()), turn: make(chan struct{}, 1), gone: make(chan struct{})}
+			out := filepath.Join(f.dir, k.name())
+			s = &session{key: k, dir: thread.Workdir, out: out, config: configArg + filepath.Join(out, "config.json"), turn: make(chan struct{}, 1), gone: make(chan struct{})}
 			s.ctx, s.end = context.WithCancelCause(context.Background())
 			f.sessions[k] = s
 			f.work.Go(func() { f.watch(s) })
@@ -313,12 +310,11 @@ func (f *Feature) connect(ctx context.Context, cli string, s *session, call agen
 	// playwright-cli also reads its settings in the project's folder. They can put
 	// a script in each page, so also in those with the owner's sign-ins. A file of
 	// UAM takes their place.
-	config := filepath.Join(s.out, "config.json")
-	if err := errors.Join(os.RemoveAll(s.out), os.MkdirAll(s.out, 0o700), os.WriteFile(config, []byte("{}"), 0o600)); err != nil {
-		return fmt.Errorf("the folder of the session cannot be made: %w", err)
+	if err := errors.Join(s.clear(), os.MkdirAll(s.out, 0o700), os.WriteFile(strings.TrimPrefix(s.config, configArg), []byte("{}"), 0o600)); err != nil {
+		return fmt.Errorf("the session cannot be made: %w", err)
 	}
 	open := func(ctx context.Context, env []string, args ...string) error {
-		_, err := run(ctx, cli, s.dir, append(env, "PLAYWRIGHT_MCP_OUTPUT_DIR="+s.out), append([]string{"-s=" + s.name(), "--config=" + config}, args...)...)
+		_, err := run(ctx, cli, s.dir, append(env, "PLAYWRIGHT_MCP_OUTPUT_DIR="+s.out), append([]string{"-s=" + s.name(), s.config}, args...)...)
 		return err
 	}
 	var err error
@@ -341,35 +337,20 @@ func (f *Feature) setOpen(s *session, open bool) {
 	s.open = open
 }
 
-// isOpen asks playwright-cli whether it still has s. It ends a session after the
-// time without a command, with the browser, and when the agent says so. Without an
-// answer, s stays.
-func (f *Feature) isOpen(ctx context.Context, cli string, s *session) bool {
-	ctx, cancel := context.WithTimeout(ctx, endWait)
+// reaches reports whether a command still reaches s. The agent can have ended it,
+// and so does the time without a command, or the end of the browser.
+func reaches(ctx context.Context, cli string, s *session) bool {
+	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
-	text, err := run(ctx, cli, f.folder(s), nil, "--json", "list")
-	var has struct {
-		Browsers []struct {
-			Name string `json:"name"`
-		} `json:"browsers"`
-	}
-	if err != nil || json.Unmarshal([]byte(text), &has) != nil {
-		return true
-	}
-	for _, b := range has.Browsers {
-		if b.Name == s.name() {
-			return true
-		}
-	}
-	return false
+	_, err := run(ctx, cli, s.dir, nil, "-s="+s.name(), "tab-list")
+	return err == nil
 }
 
-// folder is where playwright-cli finds s: it looks by the folder that it runs in.
-func (f *Feature) folder(s *session) string {
-	if feature.IsDir(s.dir) {
-		return s.dir
-	}
-	return f.dir
+// clear ends the processes of s and removes what it wrote. The connection to the
+// browser ends with them, also when playwright-cli is gone or looks for its
+// sessions in a different place now. The tabs in the owner's browser stay open.
+func (s *session) clear() error {
+	return errors.Join(endProcesses(s.config), os.RemoveAll(s.out))
 }
 
 // watch ends s when playwright-cli ended it, so that its folder does not stay.
@@ -383,13 +364,12 @@ func (f *Feature) watch(s *session) {
 			return
 		case <-tick.C:
 		}
-		cli, err := f.program()
 		select {
 		case s.turn <- struct{}{}:
 		default: // a call connects it
 			continue
 		}
-		if err == nil && f.opened(s) && !f.isOpen(s.ctx, cli, s) {
+		if f.opened(s) && len(processes(s.config)) == 0 {
 			f.mu.Lock()
 			f.endLocked(s, errEnded)
 			f.mu.Unlock()
@@ -409,7 +389,9 @@ func (f *Feature) endLocked(s *session, why error) {
 	f.work.Go(func() {
 		defer log.Recover("end of a browser session", &f.mu)
 		s.turn <- struct{}{}
-		f.close(s)
+		if err := s.clear(); err != nil {
+			log.Warn("browser session not ended", "session", s.name(), "error", err)
+		}
 		f.mu.Lock()
 		delete(f.sessions, s.key)
 		var unused *chrome
@@ -435,26 +417,9 @@ func (f *Feature) anyLocked(owner bool) bool {
 	return false
 }
 
-// close ends the session of playwright-cli and removes what it wrote. The tabs in
-// the owner's browser stay open.
-func (f *Feature) close(s *session) {
-	ctx, cancel := context.WithTimeout(context.Background(), endWait)
-	defer cancel()
-	verb := "close"
-	if s.owner {
-		verb = "detach"
-	}
-	cli, err := f.program()
-	if err == nil {
-		_, err = run(ctx, cli, f.folder(s), nil, "-s="+s.name(), verb)
-	}
-	if err = errors.Join(err, os.RemoveAll(s.out)); err != nil {
-		log.Warn("browser session not ended", "session", s.name(), "error", err)
-	}
-}
-
-// endAll ends the sessions in one of the browsers. wait returns when nothing of
-// them is left.
+// endAll ends the sessions in one of the browsers, and the Chrome on this server
+// with its last ones: the next call must not get one that was started in a way that
+// the owner changed. wait returns when nothing of them is left.
 func (f *Feature) endAll(owner bool, why error) (wait func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -464,6 +429,11 @@ func (f *Feature) endAll(owner bool, why error) (wait func()) {
 			f.endLocked(s, why)
 			gone = append(gone, s.gone)
 		}
+	}
+	if c := f.chrome; !owner && c != nil {
+		f.chrome = nil
+		c.stop()
+		gone = append(gone, c.gone)
 	}
 	return func() {
 		for _, g := range gone {

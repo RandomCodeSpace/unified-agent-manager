@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -119,7 +118,7 @@ func (f *Feature) attach(ctx context.Context, cli string, s *session, call agent
 	f.mu.Lock()
 	cut := f.cut
 	f.mu.Unlock()
-	if cut && path != askPath {
+	if cut {
 		return errStaysCut
 	}
 	limit := connectTimeout
@@ -140,7 +139,10 @@ func (f *Feature) attach(ctx context.Context, cli string, s *session, call agent
 	} else {
 		close(answered)
 	}
-	err := open(wait, []string{fmt.Sprintf("PLAYWRIGHT_MCP_CDP_TIMEOUT=%d", limit.Milliseconds())},
+	// playwright-cli has the same limit, and says more when it ends.
+	bound, end := context.WithTimeout(wait, limit+answerWait)
+	defer end()
+	err := open(bound, []string{fmt.Sprintf("PLAYWRIGHT_MCP_CDP_TIMEOUT=%d", limit.Milliseconds())},
 		"attach", "--cdp=ws://"+address(port)+path, fmt.Sprintf("--idle-timeout=%d", f.ownerRest.Milliseconds()))
 	stop(errAttached)
 	<-answered
@@ -154,14 +156,15 @@ func (f *Feature) attach(ctx context.Context, cli string, s *session, call agent
 	}
 	// Without a tab of its own, the first page would load in the owner's current
 	// tab. The attach has also written the text of that tab.
-	if _, err := run(ctx, cli, s.dir, nil, "-s="+s.name(), "tab-new", "about:blank"); ctx.Err() != nil {
+	bound, end = context.WithTimeout(ctx, connectTimeout)
+	defer end()
+	if _, err := run(bound, cli, s.dir, nil, "-s="+s.name(), "tab-new", "about:blank"); ctx.Err() != nil {
 		return context.Cause(ctx)
 	} else if err != nil {
 		return fmt.Errorf("the browser made no tab: %s", clip(err.Error(), 300))
 	}
-	files, _ := filepath.Glob(filepath.Join(s.out, "*"))
-	for _, file := range files {
-		_ = os.RemoveAll(file)
+	if err := errors.Join(os.RemoveAll(s.out), os.Mkdir(s.out, 0o700)); err != nil {
+		return fmt.Errorf("the folder of the session cannot be emptied: %w", err)
 	}
 	log.Info("browser connected", "session", s.name())
 	return nil
@@ -171,7 +174,7 @@ func attachError(err error, asks bool) error {
 	switch text := err.Error(); {
 	case strings.Contains(text, "403 Forbidden"):
 		return errRefused
-	case asks && strings.Contains(text, "TimeoutError"):
+	case asks && (strings.Contains(text, "TimeoutError") || errors.Is(err, context.DeadlineExceeded)):
 		return errNoAllow
 	default:
 		return fmt.Errorf("the browser did not accept the connection. Tell the owner, and continue without it. It said: %s", clip(text, 300))

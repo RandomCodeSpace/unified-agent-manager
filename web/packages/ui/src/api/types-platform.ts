@@ -804,7 +804,7 @@ export interface OwnerBrowser {
   port_state: 'ready' | 'closed' | 'no_answer' | 'other';
   /** Whether it asks for Allow, for each thread. */
   asks: boolean;
-  /** After Disconnect, a browser that does not ask waits for Check again. */
+  /** After Disconnect, it waits for Check again. */
   cut: boolean;
   /** How many threads are connected. */
   threads: number;
