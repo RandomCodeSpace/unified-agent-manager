@@ -170,15 +170,16 @@ func (t *tally) modelRows(out *rows) {
 		out.add("subagent_kinds."+kv.k, kv.n)
 	}
 	out.spendRows("subagent_model", t.SubModels, t.SubSpend)
-	for _, who := range []string{"main", "continued_subagent", "working_subagent"} {
-		p := t.Pauses[who]
+	for _, name := range pauses {
+		p := t.Pauses[name]
 		if p == nil {
 			p = &pauseSum{}
 		}
-		out.add("pauses."+who+"_calls", p.Calls)
-		out.add("pauses."+who+"_cold_calls", p.Cold)
-		out.addF("pauses."+who+"_cold_input", p.ColdInput, 0)
-		out.addF("pauses."+who+"_cold_ai_units", p.ColdAiu, 2)
+		out.add("pauses."+name+"_calls", len(p.Minutes))
+		out.addF("pauses."+name+"_minutes_median", quantile(p.Minutes, 0.5), 0)
+		out.add("pauses."+name+"_cold_calls", p.Cold)
+		out.addF("pauses."+name+"_cold_input", p.ColdInput, 0)
+		out.addF("pauses."+name+"_cold_ai_units", p.ColdAiu, 2)
 	}
 }
 

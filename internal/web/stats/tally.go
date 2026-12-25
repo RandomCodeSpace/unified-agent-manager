@@ -96,20 +96,21 @@ type modelSpend struct{ Aiu float64 }
 // pause: no provider drops a prompt cache sooner.
 const cachePause = 5 * time.Minute
 
-// pauseSum is the model calls after a pause, and those of them that found their
-// context gone from the prompt cache: the input that was sent again at full
-// price, and the AI units of these calls.
+// pauseSum is the model calls after a pause: how long each pause was, and those
+// calls that found their context gone from the prompt cache, with the input that
+// was charged again and the AI units of these calls.
 type pauseSum struct {
-	Calls, Cold        int
+	Minutes            []float64
+	Cold               int
 	ColdInput, ColdAiu float64
 }
 
-// lastCall is an agent's last model call, and whether the main agent wrote to
-// the agent after it.
+// lastCall is an agent's last model call and what came after it: a prompt or a
+// message to that agent, and for the main agent a subagent that worked.
 type lastCall struct {
-	at      time.Time
-	input   float64
-	written bool
+	at                  time.Time
+	input               float64
+	prompted, subagents bool
 }
 
 // fetchStatus is the HTTP status in the error of a failed web_fetch.
@@ -153,7 +154,7 @@ type tally struct {
 	// each kind.
 	SubModels, SubKinds map[string]int
 	SubSpend            map[string]*modelSpend
-	// The model calls after a pause, by who paused (pauseOf).
+	// The model calls after a pause, by who paused and why (addPause).
 	Pauses map[string]*pauseSum
 	// web_fetch: calls, failures by class, fetches of a host already
 	// blocked (blockedFetch) in the same session, and each blocked host's
@@ -380,7 +381,7 @@ func (t *tally) addToolStart(e *journalEvent, js *journalScan) {
 			AgentID string `json:"agent_id"`
 		}
 		if json.Unmarshal(e.Data.Arguments, &args) == nil && js.last[args.AgentID] != nil {
-			js.last[args.AgentID].written = true
+			js.last[args.AgentID].prompted = true
 		}
 	}
 	if e.Data.ToolName == "bash" || e.Data.ToolName == "shell" {
@@ -440,6 +441,9 @@ func (t *tally) addPrompt(e *journalEvent, js *journalScan) {
 			t.MainPerPrompt = append(t.MainPerPrompt, float64(js.mainSince))
 		}
 		js.mainSince = 0
+		if last := js.last[""]; last != nil {
+			last.prompted = true
+		}
 	}
 }
 
@@ -569,23 +573,29 @@ func subagentKind(name string) string {
 	return "custom"
 }
 
-// addPause counts a call of agent after a pause since last. A subagent that the
-// main agent wrote to was continued; any other one waited for a long command.
-// The cache was gone when it held less than half of the context both calls have.
-func (t *tally) addPause(agent string, last *lastCall, input, cached, aiu float64) {
-	who := "main"
+// pauses are the names of the pauses that the rows show.
+var pauses = []string{"main_after_prompt", "main_after_subagents", "main_after_command", "subagent_after_message", "subagent_after_command"}
+
+// addPause counts a call of agent after a pause since last. The cache was gone
+// when it held less than half of the context that both calls have.
+func (t *tally) addPause(agent string, last *lastCall, at time.Time, input, cached, aiu float64) {
+	name := "main_after_command"
 	switch {
-	case agent != "" && last.written:
-		who = "continued_subagent"
+	case agent != "" && last.prompted:
+		name = "subagent_after_message"
 	case agent != "":
-		who = "working_subagent"
+		name = "subagent_after_command"
+	case last.prompted:
+		name = "main_after_prompt"
+	case last.subagents:
+		name = "main_after_subagents"
 	}
-	p := t.Pauses[who]
+	p := t.Pauses[name]
 	if p == nil {
 		p = &pauseSum{}
-		t.Pauses[who] = p
+		t.Pauses[name] = p
 	}
-	p.Calls++
+	p.Minutes = append(p.Minutes, at.Sub(last.at).Minutes())
 	if cached < min(input, last.input)/2 {
 		p.Cold++
 		p.ColdInput += input - cached
@@ -615,9 +625,12 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 	if last := js.last[agent]; last == nil {
 		*first = append(*first, u.InputTokens)
 	} else if at.Sub(last.at) >= cachePause {
-		t.addPause(agent, last, u.InputTokens, u.CacheReadTokens, aiu)
+		t.addPause(agent, last, at, u.InputTokens, u.CacheReadTokens, aiu)
 	}
 	js.last[agent] = &lastCall{at: at, input: u.InputTokens}
+	if main := js.last[""]; agent != "" && main != nil {
+		main.subagents = true
+	}
 	addSpend(t.Models, t.Spend, model, aiu)
 	if u.Initiator == "sub-agent" {
 		addSpend(t.SubModels, t.SubSpend, model, aiu)

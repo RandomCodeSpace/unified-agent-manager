@@ -136,8 +136,9 @@ Three groups tell how subagents work:
 - `subagent_model_calls.` and `subagent_model_ai_units.` show which models they used and
   what these cost;
 - `pauses.` counts model calls after a pause of 5 minutes or more. `cold` means that the
-  prompt cache had lost the context, so Copilot charged it again. `continued_subagent` is
-  a subagent that got a new message, `working_subagent` one that waited for a command.
+  prompt cache had lost the context, so Copilot charged it again. `main_after_subagents`
+  is the main agent that waited for its subagents, and `subagent_after_message` a subagent
+  that got a new message.
 
 The other names tell which features are used:
 

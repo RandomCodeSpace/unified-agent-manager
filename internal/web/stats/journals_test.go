@@ -361,7 +361,8 @@ func TestSubagentsAndPausesAreCounted(t *testing.T) {
 		call("10:00:00", "", "opus", 1000, 0),
 		call("10:00:00", "s1", "luna", 1000, 0),
 		call("10:00:00", "s2", "opus", 1000, 0),
-		// Within the pause, and after it with the cache still there.
+		// No pause yet. Then the main agent waited for a command, for the
+		// subagents below and for the owner.
 		call("10:04:00", "", "opus", 1000, 0),
 		call("10:10:00", "", "opus", 1200, 1000),
 		// Cold: a subagent after a long command, then one that is continued.
@@ -370,25 +371,34 @@ func TestSubagentsAndPausesAreCounted(t *testing.T) {
 		call("10:20:01", "s1", "luna", 1200, 0),
 		write("10:20:00", "unknown"),
 		call("10:20:01", "s2", "opus", 1200, 1000),
+		call("10:41:00", "", "opus", 1300, 0),
+		`{"type":"user.message","timestamp":"2026-10-01T10:50:00Z","data":{}}`,
+		call("10:50:01", "", "opus", 1400, 1300),
 	)
 	got := count(t, home, time.Now())
 	assertRows(t, rowMap(got.All), map[string]string{
-		"subagent_kinds.explore":                  "2",
-		"subagent_kinds.custom":                   "1",
-		"subagent_model_calls.luna":               "3",
-		"subagent_model_calls.opus":               "2",
-		"subagent_model_ai_units.luna":            "6.00",
-		"model_calls.opus":                        "5",
-		"model_ai_units.opus":                     "10.00",
-		"pauses.main_calls":                       "1",
-		"pauses.main_cold_calls":                  "0",
-		"pauses.working_subagent_calls":           "2",
-		"pauses.working_subagent_cold_calls":      "1",
-		"pauses.working_subagent_cold_input":      "1000",
-		"pauses.continued_subagent_calls":         "1",
-		"pauses.continued_subagent_cold_calls":    "1",
-		"pauses.continued_subagent_cold_input":    "1200",
-		"pauses.continued_subagent_cold_ai_units": "2.00",
+		"subagent_kinds.explore":                      "2",
+		"subagent_kinds.custom":                       "1",
+		"subagent_model_calls.luna":                   "3",
+		"subagent_model_calls.opus":                   "2",
+		"subagent_model_ai_units.luna":                "6.00",
+		"model_calls.opus":                            "7",
+		"model_ai_units.opus":                         "14.00",
+		"pauses.main_after_command_calls":             "1",
+		"pauses.main_after_command_cold_calls":        "0",
+		"pauses.main_after_subagents_calls":           "1",
+		"pauses.main_after_subagents_minutes_median":  "31",
+		"pauses.main_after_subagents_cold_calls":      "1",
+		"pauses.main_after_subagents_cold_input":      "1300",
+		"pauses.main_after_prompt_calls":              "1",
+		"pauses.main_after_prompt_cold_calls":         "0",
+		"pauses.subagent_after_command_calls":         "2",
+		"pauses.subagent_after_command_cold_calls":    "1",
+		"pauses.subagent_after_command_cold_input":    "1000",
+		"pauses.subagent_after_message_calls":         "1",
+		"pauses.subagent_after_message_cold_calls":    "1",
+		"pauses.subagent_after_message_cold_input":    "1200",
+		"pauses.subagent_after_message_cold_ai_units": "2.00",
 	})
 	assertExcludes(t, text(got), "the-owners-own")
 }
