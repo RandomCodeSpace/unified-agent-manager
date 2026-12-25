@@ -371,7 +371,7 @@ func TestSubagentsAndPausesAreCounted(t *testing.T) {
 		call("10:20:01", "s1", "luna", 1200, 0),
 		write("10:20:00", "unknown"),
 		call("10:20:01", "s2", "opus", 1200, 1000),
-		call("10:41:00", "", "opus", 1300, 0),
+		call("10:41:00", "", "opus", 1300, 700),
 		`{"type":"user.message","timestamp":"2026-10-01T10:50:00Z","data":{}}`,
 		call("10:50:01", "", "opus", 1400, 1300),
 	)
@@ -389,7 +389,7 @@ func TestSubagentsAndPausesAreCounted(t *testing.T) {
 		"pauses.main_after_subagents_calls":           "1",
 		"pauses.main_after_subagents_minutes_median":  "31",
 		"pauses.main_after_subagents_cold_calls":      "1",
-		"pauses.main_after_subagents_cold_input":      "1300",
+		"pauses.main_after_subagents_cold_input":      "600",
 		"pauses.main_after_prompt_calls":              "1",
 		"pauses.main_after_prompt_cold_calls":         "0",
 		"pauses.subagent_after_command_calls":         "2",

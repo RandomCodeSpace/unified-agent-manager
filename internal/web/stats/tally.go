@@ -577,7 +577,8 @@ func subagentKind(name string) string {
 var pauses = []string{"main_after_prompt", "main_after_subagents", "main_after_command", "subagent_after_message", "subagent_after_command"}
 
 // addPause counts a call of agent after a pause since last. The cache was gone
-// when it held less than half of the context that both calls have.
+// when it held less than four fifths of the context that both calls have: the
+// first part, tools and system text, is often still there from other threads.
 func (t *tally) addPause(agent string, last *lastCall, at time.Time, input, cached, aiu float64) {
 	name := "main_after_command"
 	switch {
@@ -596,7 +597,7 @@ func (t *tally) addPause(agent string, last *lastCall, at time.Time, input, cach
 		t.Pauses[name] = p
 	}
 	p.Minutes = append(p.Minutes, at.Sub(last.at).Minutes())
-	if cached < min(input, last.input)/2 {
+	if cached < min(input, last.input)*0.8 {
 		p.Cold++
 		p.ColdInput += input - cached
 		p.ColdAiu += aiu
