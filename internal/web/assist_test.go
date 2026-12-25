@@ -146,6 +146,14 @@ func TestSuggestedRepliesAreAskedForOncePerState(t *testing.T) {
 	if m2.Settings().suggestReplies() {
 		t.Fatal("the setting stayed on")
 	}
+
+	// Sent as it is, a suggestion counts as used.
+	if _, err := m2.Submit(sum.ID, PromptRequest{Text: want[0], RequestID: mustUUID(t)}); err != nil {
+		t.Fatal(err)
+	}
+	if before, n := m.counted("suggested_replies_used"), m2.counted("suggested_replies_used"); before != 0 || n != 1 {
+		t.Fatalf("suggested_replies_used = %d, then %d; want 0, then 1", before, n)
+	}
 }
 
 func TestSuggestionPromptQuotesOnlyLastUserAndFinalReply(t *testing.T) {

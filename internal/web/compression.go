@@ -14,7 +14,7 @@ var responseGzipPool = sync.Pool{New: func() any {
 	return writer
 }}
 
-func serveCompressed(w http.ResponseWriter, r *http.Request, next http.Handler) {
+func serveCompressed(w http.ResponseWriter, r *http.Request, next http.Handler) (status int) {
 	writer := &compressedResponse{
 		ResponseWriter: w,
 		acceptsGzip:    acceptsCoding(r.Header.Values(headerAcceptEncoding), "gzip"),
@@ -23,6 +23,7 @@ func serveCompressed(w http.ResponseWriter, r *http.Request, next http.Handler) 
 	}
 	defer writer.close()
 	next.ServeHTTP(writer, r)
+	return writer.status
 }
 
 // acceptsCoding reports whether Accept-Encoding allows coding (lower case). An
@@ -105,6 +106,7 @@ type compressedResponse struct {
 	head        bool
 	ranged      bool
 	wroteHeader bool
+	status      int
 }
 
 // ResponseController unwraps this writer to preserve deadlines and cancellation.
@@ -118,7 +120,7 @@ func (w *compressedResponse) WriteHeader(status int) {
 		w.ResponseWriter.WriteHeader(status)
 		return
 	}
-	w.wroteHeader = true
+	w.wroteHeader, w.status = true, status
 	h := w.Header()
 	varyAcceptEncoding(h)
 	if w.acceptsGzip && !w.ranged && status >= 200 && status != http.StatusNoContent &&

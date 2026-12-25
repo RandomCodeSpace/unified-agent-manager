@@ -72,7 +72,6 @@ type journalEvent struct {
 			CacheReadTokens    float64 `json:"cacheReadTokens"`
 			CacheWriteTokens   float64 `json:"cacheWriteTokens"`
 			ReasoningTokens    float64 `json:"reasoningTokens"`
-			Cost               float64 `json:"cost"`
 			TimeToFirstTokenMs float64 `json:"timeToFirstTokenMs"`
 			ToolTokenCount     float64 `json:"toolTokenCount"`
 			AvailableToolCount float64 `json:"availableToolCount"`
@@ -85,12 +84,12 @@ type journalEvent struct {
 
 // usageSum totals the session.usage_record calls of one initiator.
 type usageSum struct {
-	Calls                                                      int
-	Input, Output, CacheRead, CacheWrite, Reasoning, Cost, Aiu float64
+	Calls                                                int
+	Input, Output, CacheRead, CacheWrite, Reasoning, Aiu float64
 }
 
-// modelSpend is one model's calls' cost units and AI units.
-type modelSpend struct{ Cost, Aiu float64 }
+// modelSpend is what one model's calls cost.
+type modelSpend struct{ Aiu float64 }
 
 // fetchStatus is the HTTP status in the error of a failed web_fetch.
 var fetchStatus = regexp.MustCompile(`status code (\d{3})\b`)
@@ -541,7 +540,6 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 		spend = &modelSpend{}
 		t.Spend[model] = spend
 	}
-	spend.Cost += u.Cost
 	spend.Aiu += u.CopilotUsage.TotalNanoAiu / 1e9
 	group := map[string]string{"user": "user", "sub-agent": "subagent"}[u.Initiator]
 	for _, g := range []string{"total", cmp.Or(group, "other")} {
@@ -556,7 +554,6 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 		sum.CacheRead += u.CacheReadTokens
 		sum.CacheWrite += u.CacheWriteTokens
 		sum.Reasoning += u.ReasoningTokens
-		sum.Cost += u.Cost
 		sum.Aiu += u.CopilotUsage.TotalNanoAiu / 1e9
 	}
 	t.Models[cmp.Or(u.Model, "unknown")]++

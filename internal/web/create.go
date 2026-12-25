@@ -300,6 +300,9 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		return SessionSummary{}, err
 	}
 	registered = true
+	if req.Issue != nil {
+		m.count("threads_from_issue")
+	}
 	m.announceNewThread(n)
 	if req.autopilot {
 		if err := m.startAutopilot(n.s, n.stopMark); err != nil {

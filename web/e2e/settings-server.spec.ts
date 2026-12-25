@@ -203,7 +203,17 @@ test.describe('session stats', () => {
       // Every counter opens over the whole screen with the page's controls: its columns fill the height and run sideways.
       const sheet = page.getByRole('dialog', { name: 'Session stats' });
       // One section per key prefix; a count is the value beside its name.
-      for (const group of ['sessions', 'work', 'friction', 'approvals', 'turns', 'tokens', 'prefix'])
+      for (const group of [
+        'sessions',
+        'work',
+        'friction',
+        'approvals',
+        'turns',
+        'tokens',
+        'prefix',
+        'actions',
+        'config',
+      ])
         await expect(sheet.getByRole('region', { name: group, exact: true })).toBeAttached();
       const columns = sheet.getByRole('region', { name: 'sessions', exact: true }).locator('xpath=..');
       expect(

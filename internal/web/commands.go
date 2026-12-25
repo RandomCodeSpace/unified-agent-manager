@@ -264,7 +264,8 @@ func (m *Manager) runProviderCommand(s *webSession, c providerCommand) (*agentap
 		}
 		return nil
 	}
-	if c.name == agentapi.AutopilotCommand && strings.TrimSpace(c.prompt.Text) != "" && agentapi.EntersAutopilot(c.prompt.Text) {
+	autopilot := c.name == agentapi.AutopilotCommand && strings.TrimSpace(c.prompt.Text) != "" && agentapi.EntersAutopilot(c.prompt.Text)
+	if autopilot {
 		// In autopilot the provider starts turns by itself, with no prompt of
 		// the command's to tell by. Bare /autopilot shows a menu.
 		if err := startTurn(); err != nil {
@@ -280,6 +281,9 @@ func (m *Manager) runProviderCommand(s *webSession, c providerCommand) (*agentap
 	c.prompt.BeforeTurn = startTurn
 	result, err := c.executor.ExecuteCommand(ctx, c.name, c.prompt)
 	cancel()
+	if err == nil && autopilot {
+		m.count("autopilot_started")
+	}
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		// The command was refused, so the owner's Stop still stands.
 		m.mu.Lock()

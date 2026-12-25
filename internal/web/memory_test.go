@@ -188,4 +188,7 @@ func TestUAMSearchOneThread(t *testing.T) {
 	if res := uamReadCall(t, conv, `{"op":"search","args":{"query":"redraw","id":"nope"}}`); !res.Failed {
 		t.Fatalf("unknown thread: %+v", res)
 	}
+	if n := m.counted("agent_op_search"); n != 2 {
+		t.Fatalf("agent_op_search = %d, want 2", n)
+	}
 }

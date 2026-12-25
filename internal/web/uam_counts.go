@@ -117,6 +117,70 @@ func (c *uamCounts) close() {
 	c.save()
 }
 
+// actionsGroup starts the counts of the owner's actions in the web UI, which are
+// a group of their own.
+const actionsGroup = "actions."
+
+// automaticRoutes are the requests that change something and that a page sends on
+// its own: they say nothing about what the owner uses.
+var automaticRoutes = map[string]bool{
+	"POST /api/events/watch":                 true,
+	"POST /api/push/subscribe":               true,
+	"POST /api/read":                         true,
+	"POST /api/sessions/{id}/files/resolve":  true,
+	"POST /api/sessions/{id}/gitlab/refresh": true,
+	"POST /api/sessions/{id}/suggestions":    true,
+	"POST /api/viewing":                      true,
+}
+
+// openedViews are the requests that only read, and that a page sends only when
+// the owner opens that view.
+var openedViews = map[string]bool{
+	"GET /api/projects/{id}/previous":                   true,
+	"GET /api/search":                                   true,
+	"GET /api/sessions/{id}/changes/file":               true,
+	"GET /api/sessions/{id}/context/heaviest":           true,
+	"GET /api/sessions/{id}/export":                     true,
+	"GET /api/sessions/{id}/files/tree":                 true,
+	"GET /api/sessions/{id}/gitlab/jobs/{job_id}/trace": true,
+	"GET /api/sessions/{id}/turns/{timing_id}/changes":  true,
+	"GET /api/sessions/{id}/turns/{timing_id}/todos":    true,
+	"GET /api/usage/tokens":                             true,
+}
+
+// countAction counts what the owner did in the web UI by the route of the
+// request, so each action has a count without its own code. A route has names
+// only: never an ID, a path or text.
+func (m *Manager) countAction(route string) {
+	if name := actionName(route); name != "" {
+		m.count(actionsGroup + name)
+	}
+}
+
+// actionName is the name that route counts under: "POST /api/sessions/{id}/pin"
+// is sessions_pin. It is "" for a route that is no action of the owner.
+func actionName(route string) string {
+	method, path, _ := strings.Cut(route, " ")
+	var name []string
+	switch {
+	case automaticRoutes[route]:
+		return ""
+	case openedViews[route]:
+		name = append(name, "open")
+	case method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE":
+		return ""
+	}
+	for part := range strings.SplitSeq(strings.TrimPrefix(path, "/api/"), "/") {
+		if !strings.HasPrefix(part, "{") {
+			name = append(name, strings.ReplaceAll(part, "-", "_"))
+		}
+	}
+	if method != "GET" && method != "POST" {
+		name = append(name, strings.ToLower(method))
+	}
+	return strings.Join(name, "_")
+}
+
 // countTurn counts what the provider reported of an ended turn.
 func (m *Manager) countTurn(t agentapi.Turn) {
 	if t.StallGaveUp {
@@ -209,7 +273,11 @@ func (m *Manager) uamStats() []SessionStat {
 	}
 	out := make([]SessionStat, 0, len(counts))
 	for _, k := range slices.Sorted(maps.Keys(counts)) {
-		out = append(out, SessionStat{"uam." + k, strconv.Itoa(counts[k])})
+		key := k
+		if !strings.HasPrefix(k, actionsGroup) {
+			key = "uam." + k
+		}
+		out = append(out, SessionStat{key, strconv.Itoa(counts[k])})
 	}
 	return out
 }
@@ -217,7 +285,7 @@ func (m *Manager) uamStats() []SessionStat {
 // configStats is a snapshot of uam's configuration: counts and switches only.
 func (m *Manager) configStats() []SessionStat {
 	modes := map[store.Mode]int{}
-	total, worktrees, active := 0, 0, 0
+	total, worktrees, active, pinned, styled, agents := 0, 0, 0, 0, 0, 0
 	m.mu.Lock()
 	for _, s := range m.sessions {
 		if s.removed {
@@ -227,7 +295,11 @@ func (m *Manager) configStats() []SessionStat {
 		modes[s.mode]++
 		worktrees += b2i(s.folder.place != nil && s.folder.place.Worktree != "")
 		active += b2i(s.stage == StageActive)
+		pinned += b2i(s.pinned)
+		styled += b2i(s.style != "" && s.style != providerOutputStyle)
+		agents += b2i(s.agent != "")
 	}
+	projects := len(m.projects)
 	st := m.settings
 	daily, unlimited := m.utilityLimitLocked()
 	providers := m.cliProvidersLocked()
@@ -244,32 +316,27 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.threads_yolo", strconv.Itoa(modes[store.ModeYolo])},
 		{"config.threads_in_worktrees", strconv.Itoa(worktrees)},
 		{"config.threads_active", strconv.Itoa(active)},
+		{"config.threads_pinned", strconv.Itoa(pinned)},
+		{"config.threads_with_output_style", strconv.Itoa(styled)},
+		{"config.threads_with_custom_agent", strconv.Itoa(agents)},
+		{"config.projects", strconv.Itoa(projects)},
 		{"config.custom_models", strconv.Itoa(len(st.CustomModels))},
 		{"config.utility_daily_limit", limit},
 		{"config.compaction_threshold", strconv.Itoa(st.compactionThreshold())},
 		{"config.suggest_replies", onOff(st.SuggestReplies == nil || *st.SuggestReplies)},
 		{"config.suggest_settle", onOff(st.suggestSettle())},
-		{"config.check_gate", onOff(st.CheckGate)},
 		{"config.failure_retry", onOff(st.retriesFailures())},
 		{"config.resume_turns", cmp.Or(st.ResumeTurns, resumeAllowAll)},
-		{"config.retitle_threads", onOff(st.RetitleThreads)},
-		{"config.auto_mode_recovery", onOff(st.AutoModeRecovery)},
-		// Not "secret": the tests search this file for that word to prove no private text is in it.
-		{"config.hidden_input", onOff(st.SecretInput)},
-		{"config.my_browser", onOff(st.MyBrowser)},
-		{"config.server_browser", onOff(st.ServerBrowser)},
-		{"config.server_browser_no_sandbox", onOff(st.ServerBrowserNoSandbox)},
-		{"config.my_computer", onOff(st.MyComputer)},
-		{"config.ci_fix_loop", onOff(st.CIFixLoop)},
-		{"config.merge_when_green", onOff(st.MergeWhenGreen)},
-		{"config.review_feedback", onOff(st.ReviewFeedback)},
-		{"config.ship", onOff(st.Ship)},
-		{"config.ship_review", onOff(st.ShipReview)},
-		{"config.routine_events", onOff(st.RoutineEvents)},
-		{"config.open_issues", onOff(st.OpenIssues)},
-		{"config.handoff_evidence", onOff(st.HandoffEvidence)},
 		{"config.allow_all_launch", onOff(st.AllowAllLaunch)},
-		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
+	}
+	// Every switch, so a new one is never forgotten here.
+	switches := st.All()
+	for _, key := range slices.Sorted(maps.Keys(switches)) {
+		name := key
+		if key == "secret_input" {
+			name = "hidden_input" // the tests prove with that word that no private text is in the file
+		}
+		out = append(out, SessionStat{"config." + name, onOff(switches[key])})
 	}
 	m.cli.mu.Lock()
 	for _, name := range providers {

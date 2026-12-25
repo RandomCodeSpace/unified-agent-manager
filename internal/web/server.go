@@ -272,7 +272,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logRequest(r, "allowed", 0)
-	serveCompressed(w, r, s.mux)
+	if status := serveCompressed(w, r, s.mux); status < http.StatusBadRequest {
+		s.m.countAction(r.Pattern) // the mux has set it
+	}
 }
 
 // fileKeyRequest reports whether r is for the file key route, whose handler

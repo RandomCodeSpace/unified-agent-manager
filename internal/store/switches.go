@@ -110,6 +110,15 @@ func IsWebSwitch(key string) bool {
 	return ok
 }
 
+// All is every switch by its JSON key.
+func (w WebSwitches) All() map[string]bool {
+	all := make(map[string]bool, len(webSwitchFields))
+	for key, field := range webSwitchFields {
+		all[key] = reflect.ValueOf(w).Field(field).Bool()
+	}
+	return all
+}
+
 // Set turns the switch with the JSON key on or off, and reports whether there
 // is one.
 func (w *WebSwitches) Set(key string, on bool) bool {

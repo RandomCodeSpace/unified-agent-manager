@@ -159,7 +159,6 @@ func (t *tally) modelRows(out *rows) {
 		out.addF("tokens."+g+"_cache_read", u.CacheRead, 0)
 		out.addF("tokens."+g+"_cache_write", u.CacheWrite, 0)
 		out.addF("tokens."+g+"_reasoning", u.Reasoning, 0)
-		out.addF("tokens."+g+"_cost", u.Cost, 2)
 		out.addF("tokens."+g+"_ai_units", u.Aiu, 2)
 	}
 
@@ -174,9 +173,6 @@ func (t *tally) modelRows(out *rows) {
 			return *s
 		}
 		return modelSpend{}
-	}
-	for _, kv := range ranked(t.Models, topModels) {
-		out.addF("model_cost."+kv.k, spend(kv.k).Cost, 2)
 	}
 	for _, kv := range ranked(t.Models, topModels) {
 		out.addF("model_ai_units."+kv.k, spend(kv.k).Aiu, 2)

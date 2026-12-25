@@ -314,17 +314,17 @@ const WHO = [
   { group: 'other', label: 'other', fill: 'fill-badge-amber', bg: 'bg-badge-amber' },
 ] as const;
 
-/** Cost units added up by who started the call: user, subagent, other, then the total. */
+/** AI credits added up by who started the call: user, subagent, other, then the total. */
 function CostSteps({ c }: Readonly<{ c: Counts }>) {
   const [ref, w] = useWidth(260);
-  const total = num(c, 'tokens.total_cost');
+  const total = num(c, 'tokens.total_ai_units');
   const h = 150,
     top = 18,
     base = h - 20,
     colGap = 10,
     bw = Math.max(24, (w - colGap * 3) / 4);
   const scale = total ? (base - top) / total : 0;
-  const costs = WHO.map((who) => num(c, `tokens.${who.group}_cost`));
+  const costs = WHO.map((who) => num(c, `tokens.${who.group}_ai_units`));
   const steps = WHO.map((who, i) => ({
     ...who,
     v: costs[i],
@@ -332,12 +332,12 @@ function CostSteps({ c }: Readonly<{ c: Counts }>) {
     y: base - costs.slice(0, i + 1).reduce((a, v) => a + v, 0) * scale,
   }));
   return (
-    <Card title="Cost units, by who started the call">
+    <Card title="AI credits, by who started the call">
       <div ref={ref} className="min-w-0">
-        <svg width={w} height={h} role="img" aria-label={`${fmt(total)} cost units`} className="block">
+        <svg width={w} height={h} role="img" aria-label={`${fmt(total)} AI credits`} className="block">
           {steps.map(({ v, x, y, ...who }) => (
             <g key={who.group}>
-              <title>{`${who.label}: ${fmt(v)} cost units over ${fmt(num(c, `tokens.${who.group}_calls`))} calls`}</title>
+              <title>{`${who.label}: ${fmt(v)} AI credits over ${fmt(num(c, `tokens.${who.group}_calls`))} calls`}</title>
               <rect x={x} y={y} width={bw} height={Math.max(1, v * scale)} rx={3} className={who.fill} />
               <line
                 x1={x + bw}
@@ -376,10 +376,10 @@ function CostSteps({ c }: Readonly<{ c: Counts }>) {
         </svg>
       </div>
       <p className="text-caption text-muted">
-        Cost units add up Copilot’s price factor of each call’s model. They are not AI credits. Per call:{' '}
+        As Copilot reports them. Calls of your own models use none. Per call:{' '}
         {WHO.map(
           (who) =>
-            `${who.label} ${fmt(num(c, `tokens.${who.group}_cost`) / Math.max(1, num(c, `tokens.${who.group}_calls`)), 2)}`,
+            `${who.label} ${fmt(num(c, `tokens.${who.group}_ai_units`) / Math.max(1, num(c, `tokens.${who.group}_calls`)), 2)}`,
         ).join(' · ')}
         .
       </p>
@@ -431,17 +431,17 @@ function CacheMosaic({ c }: Readonly<{ c: Counts }>) {
 
 const MODEL_TONES = ['bg-badge-blue', 'bg-badge-pink', 'bg-badge-amber'];
 
-/** Model calls, or their cost units, as one strip: the three biggest models of all time in colour, the rest grey. */
+/** Model calls, or their AI credits, as one strip: the three biggest models of all time in colour, the rest grey. */
 function ModelStrip({ c, all, cost = false }: Readonly<{ c: Counts; all: Counts; cost?: boolean }>) {
-  const models = entries(c, cost ? 'model_cost' : 'model_calls').filter(([, v]) => v > 0);
+  const models = entries(c, cost ? 'model_ai_units' : 'model_calls').filter(([, v]) => v > 0);
   // Colour by the all-time rank, so a model keeps its colour when the window changes.
   const ranked = entries(all, 'model_calls').map(([name]) => name);
   const tone = (name: string) => MODEL_TONES[ranked.indexOf(name)] ?? 'bg-hairline-strong';
   const total = models.reduce((a, [, v]) => a + v, 0);
   if (!total) return null;
   return (
-    <Card title={cost ? `${fmt(total)} cost units, by model` : `${fmt(total)} model calls, by model`}>
-      <div className="flex h-7 gap-0.5" role="img" aria-label={cost ? 'Cost units by model' : 'Model calls by model'}>
+    <Card title={cost ? `${fmt(total)} AI credits, by model` : `${fmt(total)} model calls, by model`}>
+      <div className="flex h-7 gap-0.5" role="img" aria-label={cost ? 'AI credits by model' : 'Model calls by model'}>
         {models.map(([name, v]) => (
           <span
             key={name}
@@ -603,7 +603,7 @@ export function SessionStatsSettings() {
   const recent = range === 'recent' && stats.recent ? stats.recent : null;
   const c: Counts = recent ? new Map(recent.map((s) => [s.key, s.value])) : all;
   // uam's counts and the configuration have no window: Every counter keeps their all-time rows.
-  const allTime = new Set(['uam', 'config']);
+  const allTime = new Set(['uam', 'actions', 'config']);
   const list = recent
     ? [
         ...recent.filter((s) => !s.key.startsWith('scan.')),

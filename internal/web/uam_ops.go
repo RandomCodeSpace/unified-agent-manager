@@ -158,6 +158,7 @@ func (m *Manager) uamRead(ctx context.Context, taskID string, call agentapi.Host
 	if !ok {
 		return "", errors.New("op must be one of: " + uamHelp)
 	}
+	m.count("agent_op_" + in.Op)
 	ctx, end, err := m.startCall(ctx, taskID)
 	if err != nil {
 		return "", err

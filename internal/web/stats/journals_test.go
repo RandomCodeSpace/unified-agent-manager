@@ -173,7 +173,6 @@ func TestRoadmapCounts(t *testing.T) {
 		"turns.per_prompt_median":        "1",
 		"tokens.total_calls":             "2",
 		"tokens.total_input":             "140",
-		"tokens.total_cost":              "1.50",
 		"tokens.user_input":              "100",
 		"tokens.user_cache_read":         "50",
 		"tokens.user_cache_write":        "5",
@@ -262,8 +261,6 @@ func TestCostCounts(t *testing.T) {
 	)
 	got := count(t, home, time.Now())
 	assertRows(t, rowMap(got.All), map[string]string{
-		"model_cost.opus":                           "40.00",
-		"model_cost.sol":                            "1.00",
 		"model_ai_units.opus":                       "7.00",
 		"tokens.total_ai_units":                     "7.50",
 		"tokens.subagent_ai_units":                  "0.50",
@@ -428,7 +425,7 @@ func TestReadsOnlyChangedJournals(t *testing.T) {
 	}
 
 	first := scan()
-	if first["scan.journals"] != "2" || first["scan.journals_read"] != "2" || first["sessions.first"] != "2025-12-01" || first["tokens.total_cost"] != "3.00" {
+	if first["scan.journals"] != "2" || first["scan.journals_read"] != "2" || first["sessions.first"] != "2025-12-01" || first["tokens.total_input"] != "15" {
 		t.Fatalf("first scan = %v", first)
 	}
 	again := scan()
