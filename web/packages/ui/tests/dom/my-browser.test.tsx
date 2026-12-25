@@ -2,8 +2,9 @@
 // section in the work column.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { api, type BrowserStatus, type ServerBrowserStatus } from '../../src/api';
+import { api, type BrowserStatus, type Interaction, type ServerBrowserStatus, type ToolCall } from '../../src/api';
 import { inspectAddresses } from '../../src/components/CopyRow';
+import { questionOf } from '../../src/lib/transcript';
 import { composer, renderApp, wide } from './render';
 
 afterEach(() => void vi.restoreAllMocks());
@@ -104,6 +105,15 @@ test('the card says what is missing, has the text to copy, and its one button go
   await waitFor(() => expect(mock.received).toHaveLength(1));
   expect(mock.received[0]).toMatchObject({ route: 'answer', session: 't-browser' });
   await waitFor(() => expect(composer()).not.toBeNull());
+});
+
+test('a call that waited for the browser stays a call in the conversation, not a question', () => {
+  const tool = { name: 'uam_browser', status: 'completed' } as ToolCall;
+  for (const state of ['expired', 'rejected'] as const) {
+    const ix = { id: 'uam-browser-1', kind: 'question', state, title: 'This thread needs your browser' } as Interaction;
+    expect(questionOf(tool, ix, false)).toBeNull();
+    expect(questionOf(tool, { ...ix, id: 'other' }, false)).not.toBeNull();
+  }
 });
 
 test('the card for a browser that is not started has both addresses', async () => {
