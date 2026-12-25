@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
@@ -15,7 +16,7 @@ import (
 // taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts), uam_publish (artifacts.go) and the uam read tool.
+// (charts), uam_browser while its setting is on (browser), uam_publish (artifacts.go) and the uam read tool.
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -27,6 +28,9 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	}
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
+	}
+	if m.settings.MyBrowser {
+		tools = append(tools, browser.Tool)
 	}
 	tools = append(tools, charts.Tool, publishTool, uamTool)
 	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
@@ -45,6 +49,8 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 			return m.addProjectCall(ctx, taskID, call)
 		case call.Name == createTaskToolName && !spawned:
 			return m.createTask(ctx, taskID, call)
+		case call.Name == browser.ToolName:
+			return m.browserCall(ctx, taskID, call)
 		case call.Name == sendToolName:
 			return m.sendCall(ctx, taskID, call)
 		}
@@ -55,6 +61,9 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 // errTaskEnded ends a host tool call whose Task was settled or archived
 // while it ran.
 var errTaskEnded = errors.New("the thread was settled or archived, so this call was discarded")
+
+// errTurnStopped ends a host tool call whose turn the owner stopped.
+var errTurnStopped = errors.New("the turn was stopped")
 
 func decodeToolArgs(raw json.RawMessage, v any) error { return feature.DecodeToolArgs(raw, v) }
 
@@ -69,10 +78,12 @@ func enumProp(desc string, values ...string) map[string]any {
 }
 
 // taskCall is one host tool call of a Task in progress: cancel ends it, and
-// done is closed once it has returned.
+// done is closed once it has returned. One with turn set also ends with a Stop
+// of the turn (endTurnCallsLocked).
 type taskCall struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+	turn   bool
 }
 
 // startCall ties a host tool call of the Task id to the Task. It refuses
@@ -80,6 +91,10 @@ type taskCall struct {
 // change the stage; the returned context ends with errTaskEnded once the
 // Task leaves the active stage. end must run when the call returns.
 func (m *Manager) startCall(ctx context.Context, id string) (context.Context, func(), error) {
+	return m.tieCall(ctx, id, false)
+}
+
+func (m *Manager) tieCall(ctx context.Context, id string, turn bool) (context.Context, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch s := m.sessions[id]; {
@@ -89,7 +104,7 @@ func (m *Manager) startCall(ctx context.Context, id string) (context.Context, fu
 		return nil, nil, newError(http.StatusConflict, "the thread is %s, so it can no longer use uam tools", stageName(s.stage))
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	call := &taskCall{cancel: cancel, done: make(chan struct{})}
+	call := &taskCall{cancel: cancel, done: make(chan struct{}), turn: turn}
 	if m.calls == nil {
 		m.calls = map[string]map[*taskCall]struct{}{}
 	}
@@ -110,7 +125,8 @@ func (m *Manager) startCall(ctx context.Context, id string) (context.Context, fu
 }
 
 // endCalls cancels the host tool calls of the Task id in progress and
-// returns once they have all returned. The caller has moved the Task out of
+// returns once they have all returned. It also closes its tabs in the owner's
+// browser. The caller has moved the Task out of
 // the active stage, so no new call starts.
 func (m *Manager) endCalls(id string) {
 	m.mu.Lock()
@@ -122,5 +138,16 @@ func (m *Manager) endCalls(id string) {
 	}
 	for call := range calls {
 		<-call.done
+	}
+	m.features.browser.ThreadEnded(id)
+}
+
+// endTurnCallsLocked ends the calls of the Thread id that belong to the turn
+// the owner stopped. The caller holds mu.
+func (m *Manager) endTurnCallsLocked(id string) {
+	for call := range m.calls[id] {
+		if call.turn {
+			call.cancel(errTurnStopped)
+		}
 	}
 }

@@ -18,6 +18,7 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/charts.md` covers comparisons with `uam_chart`.
 - `references/publish.md` covers versioned pages with `uam_publish`.
 - `references/forms.md` covers decisions with `ask_user` and commands that need a password or token (`uam_run_with_secret`).
+- `uam_browser`, if it is offered, uses pages in the owner's own browser that need the owner's sign-in. Use other web tools for public pages.
 - `references/uam-tool.md` covers state, history and actions with `uam`.
 - `references/git.md` covers shared folders, branches, pushes and `uam_request_approval`.
 - `references/threads.md` covers `uam_add_project` to register a folder and `uam_create_task` to start a Thread.

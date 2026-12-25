@@ -1,0 +1,134 @@
+---
+id: guide/my-browser
+kind: guide
+summary: Let agents use the Edge or Chrome on your own computer, with your sign-ins, through a port that you forward.
+status: current
+topics: [browser, edge, chrome, ssh, sign-in, settings, safety]
+covers:
+  - internal/web/browser/
+  - web/e2e/my-browser.spec.ts
+  - web/packages/ui/src/components/ComposerBrowser.tsx
+  - web/packages/ui/src/components/CopyRow.tsx
+  - web/packages/ui/src/components/settings/my-browser.tsx
+  - web/packages/ui/src/components/workColumn/browser.tsx
+---
+
+# My browser
+
+Part of [[guide/index]].
+
+UAM runs on a server. The browser with your sign-ins is on your own computer. With
+**My browser**, an agent can use pages that need your account: it opens a tab in your
+Edge or Chrome, reads the page, fills in fields and presses buttons.
+
+**Off by default. Read [[#Risks]] before you turn it on.**
+
+## Set it up
+
+You need Edge or Chrome, version 144 or later, and an SSH connection from your computer
+to the server.
+
+1. Turn on **Settings → Features → My browser**.
+2. On your computer, open this page in the browser that the agents must use. Copy the
+   address and paste it in the address bar. A link to it does not work.
+   - Edge: `edge://inspect/#remote-debugging`
+   - Chrome: `chrome://inspect/#remote-debugging`
+3. Select the box **Allow remote debugging for this browser instance**. The browser
+   remembers this. If the box is not there, your company does not permit it.
+4. Forward the port to the server. Add one of these to the SSH connection that you have:
+   - in the command: `-R 9222:localhost:9222`
+   - in the SSH config, below the host: `RemoteForward 9222 localhost:9222`
+5. Open **Settings → Server → My browser** and press **Check again**.
+6. The browser asks **Allow remote debugging?**. Press **Allow**.
+
+The page then shows the name and the version of the browser.
+
+You can use one browser for the agents and a different one for yourself. Select the box
+only in the browser for the agents. For example, use Edge for the agents and Chrome for
+your own work.
+
+If port 9222 is not free on the server, use a different first number, for example
+`-R 9333:localhost:9222`. Set the same number in **Settings → Server → My browser → Port**.
+
+### What the checks mean
+
+| UAM says | What to do |
+|---|---|
+| Port 9222 does not answer | Start the SSH connection with the forwarding. |
+| Port 9222 is open, but no browser answers | Start the browser. Make sure that the box is selected. |
+| A different program answers on port 9222 | Stop that program on the server, or use a different port. |
+| Nobody pressed Allow | Press **Cancel** in the old question in the browser. Then press **Check again**. |
+
+## Start the forwarding with Windows
+
+This script is only an example. Change `you@server`. It starts Edge and connects again
+when the connection stops.
+
+```powershell
+Start-Process msedge
+while ($true) {
+  ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 9222:localhost:9222 you@server
+  Start-Sleep -Seconds 5
+}
+```
+
+Save it as `my-browser.ps1`. To start it when you sign in, press Windows+R, type
+`shell:startup`, and put a shortcut with this target in the folder that opens:
+
+```text
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\path\to\my-browser.ps1"
+```
+
+## Use it
+
+Ask for the page in your message, for example: "Look in my mail when the engineer
+comes." The agent opens its own tab in the background. Your tabs stay as they are.
+
+If a part is missing, the thread shows **This thread needs your browser** and what to
+do. UAM looks again every few seconds and continues when the browser is there. To
+continue without the browser, press **Continue without it**. After 3 minutes the agent
+continues without it.
+
+One **Allow** is for all threads. It is valid until the connection ends.
+
+| The agent can | The agent cannot |
+|---|---|
+| Open web addresses, go back, load a page again | Open files or the pages of the browser itself |
+| Read a page, also frames and long lists | Run its own scripts in a page |
+| Click, type, press keys, choose from a list, scroll | Read cookies, saved passwords or network traffic |
+| Answer the questions that a page shows | Choose a file to upload |
+| Look at a screenshot, if its model can read images | |
+| Use a tab that you have open, if you ask for it | Close or leave a tab that it did not open |
+
+Only the main agent of a thread can use the browser. Subagents cannot. UAM does not ask
+you before each click, in no permission mode.
+
+A click can open a new tab. Your browser can then show this tab in front.
+
+## Stop it
+
+- **Disconnect** in the work column of the thread or in **Settings → Server → My
+  browser** ends the connection for all threads. The tabs stay open.
+- Close the browser, or stop the forwarding. This also ends the connection.
+- **Stop** ends the work of the agent. The connection stays.
+- Turn off **Settings → Features → My browser**.
+
+When you settle, archive or delete a thread, UAM closes the tabs that it opened for the
+thread. If the browser is not connected at that time, the tabs stay open.
+
+## Risks
+
+- **After Allow, the agents can use everything that this browser is signed in to**: your
+  mail, your chats and the systems of your company. They act with your name.
+- **A page can try to give the agent instructions.** UAM tells the agent that text on a
+  page is not an instruction, but this is not a guarantee. Do not send an agent to pages
+  that you do not trust.
+- The agent sends the text of the pages that it reads to the model.
+- Other programs on the server can also reach the forwarded port. The browser asks you
+  for each new connection. Press **Allow** only when UAM waits for it. A browser that you
+  start with `--remote-debugging-port` does not ask: do not use that on a server that you
+  share.
+- Follow the rules of your company.
+
+To keep the risk small, use a browser or a browser profile that is signed in only to
+what the agents need.

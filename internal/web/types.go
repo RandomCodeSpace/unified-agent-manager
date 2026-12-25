@@ -263,6 +263,9 @@ type Settings struct {
 	// a Task's conversation starts compacting; omitted for the provider
 	// default, store.DefaultCompactionThreshold.
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
+	// BrowserPort is the port on this server that leads to the browser on the
+	// owner's computer; omitted for the default, store.DefaultBrowserPort.
+	BrowserPort *int `json:"browser_port,omitempty"`
 	// FailureRetry is false when a turn that failed on a rate limit or a full
 	// context is not continued by itself (failure_retry.go); omitted while
 	// it is, the default.
@@ -621,6 +624,16 @@ type SessionSummary struct {
 	// Waiting says why the Thread waits to start its next turn
 	// (thread_limit.go); omitted while it does not.
 	Waiting WaitingToStart `json:"waiting,omitzero"`
+	// Browser is the tab in the owner's browser that the Thread uses; omitted
+	// while it has none. Live only, never persisted.
+	Browser ThreadBrowser `json:"browser,omitzero"`
+}
+
+// ThreadBrowser is a Thread's tab in the owner's browser: Name is Edge or
+// Chrome, and Title the title of the page after the agent's last call.
+type ThreadBrowser struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
 }
 
 // WaitingToStart is why a Thread waits to start: Reason is "limit" while as

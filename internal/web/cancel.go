@@ -268,9 +268,10 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	if !foreground {
 		s.stop.reason, s.stop.by = "", ""
 	}
+	m.endTurnCallsLocked(s.id) // before the withdrawal of their questions, so that they give the Stop as the reason
 	m.expireOwnLocked(s, "the turn was stopped")
 	if s.asks.secretRun != nil {
-		s.asks.secretRun(errSecretStopped)
+		s.asks.secretRun(errTurnStopped)
 	}
 	m.pauseQueueLocked(s)
 	m.changedLocked(s, before)

@@ -73,6 +73,9 @@ type WebSwitches struct {
 	// ProviderIcons shows on each Thread's sidebar row the brands of the
 	// models it used (SessionSummary.Usage).
 	ProviderIcons bool `json:"provider_icons,omitempty"`
+	// MyBrowser gives Threads the uam_browser tool, which uses the browser on
+	// the owner's own computer (browser).
+	MyBrowser bool `json:"my_browser,omitempty"`
 	// Autopilot lets the owner turn autopilot on in a Thread (autopilot.go);
 	// a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`

@@ -1,8 +1,9 @@
+import { ComposerBrowser } from '../ComposerBrowser';
 import { ComposerSecret } from '../ComposerSecret';
 import { ComposerPlan, ComposerQuestion } from '../Interactions';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import type { Answering, ComposerTask } from './shared';
+import { asksBrowser, type Answering, type ComposerTask } from './shared';
 import type { ComposerAnswer } from './useAnswer';
 import type { KeptDraft } from './useKeptDraft';
 import type { AnswerPicks } from './usePicks';
@@ -46,6 +47,13 @@ export function AnswerCard({
           if (choices.length) onClearText();
         }}
       />
+    );
+  if (asksBrowser(answering))
+    return (
+      <>
+        <ComposerBrowser interaction={answering.interaction} />
+        <KeptDraftLine kept={kept} busy={busy} disabled={disabled} />
+      </>
     );
   return (
     <>

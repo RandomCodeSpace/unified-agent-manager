@@ -52,6 +52,12 @@ export interface WaitingToStart {
   retry?: boolean;
 }
 
+/** A Thread's tab in the browser on the owner's computer: the browser's name and the title of the page. */
+export interface ThreadBrowser {
+  name: string;
+  title: string;
+}
+
 /** A Thread's Ship (ship.go): its work on the way to a merged pull or merge request, until it is merged, closed or stopped. */
 export interface Ship {
   state: 'opening' | 'checks' | 'fixing' | 'conflict' | 'waiting' | 'ready' | 'merging' | 'merged' | 'needs_you';
@@ -230,6 +236,8 @@ export interface SessionSummary {
   sending?: boolean;
   /** Why the Thread waits to start its next turn; absent while it does not. */
   waiting?: WaitingToStart;
+  /** The tab in the owner's browser that the Thread uses; absent while it has none. */
+  browser?: ThreadBrowser;
   state: SessionState;
   state_detail: string;
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */

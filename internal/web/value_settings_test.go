@@ -16,7 +16,7 @@ import (
 // as the settings file has it. Saved files have these keys and forms, so none
 // may change; a new row need not be here.
 const savedValues = `{"token_prices":{"fake":{"m":{"input":1,"output":2,"cache_read":0.5}}},"send_default":"queue","default_project_dir":"/srv/code","terminal":true,
-	"utility_daily_limit":7,"suggest_replies":false,"suggest_settle":false,"settle_check_minutes":30,"compact_threshold":60,"gitlab_mr_prompt":"Two lines.","commit_prompt":"One line.",
+	"utility_daily_limit":7,"suggest_replies":false,"suggest_settle":false,"settle_check_minutes":30,"compact_threshold":60,"browser_port":9333,"gitlab_mr_prompt":"Two lines.","commit_prompt":"One line.",
 	"output_styles":[{"name":"A","text":"t"}],"coauthor":{"enabled":true,"name":"Ada"},"branch_prefix":"team/","trusted_domains":["a.example"],
 	"thread_limit":3,"resume_turns":"never","failure_retry":false}`
 

@@ -13,6 +13,7 @@ covers:
   - internal/web/search/
   - internal/web/alerts/
   - internal/web/terminal/
+  - internal/web/browser/
   - internal/web/routines/
   - internal/web/shell/
   - internal/web/ship/

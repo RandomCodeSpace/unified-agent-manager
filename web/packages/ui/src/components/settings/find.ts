@@ -9,6 +9,7 @@ import { searchComposer } from './composer';
 import { accountProviders } from './copilot';
 import { featureHidden, searchFeatures } from './features';
 import { searchGit } from './git';
+import { searchMyBrowser } from './my-browser';
 import { searchModels } from './models';
 import { searchNewTasks } from './new-tasks';
 import { searchOutputStyles } from './output-styles';
@@ -30,6 +31,7 @@ const SEARCHES = [
   searchOutputStyles,
   searchUam,
   searchAlerts,
+  searchMyBrowser,
   searchBackups,
   searchBrowser,
 ];

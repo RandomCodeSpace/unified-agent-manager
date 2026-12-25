@@ -275,6 +275,49 @@ export function secretTask(dir: string, kind: string): MockTask {
 }
 
 /**
+ * A Thread that uses the browser on the owner's computer (`?mock&browser=…`): it waits for the forwarding (`port`), the
+ * browser (`start`) or Allow (`allow`), or it is at work in a tab (`on`).
+ */
+export function browserTask(dir: string, kind: string): MockTask {
+  const texts: Record<string, string> = {
+    port: 'Port 9222 on this server does not answer. Add this to the ssh command of your tunnel, and keep the tunnel running:\n\n`-R 9222:localhost:9222`',
+    start:
+      'Port 9222 is open, but no browser answers there. Start Edge or Chrome on your computer. Then select the box "Allow remote debugging for this browser instance" on the page with this address. Paste the address in the address bar:\n\n`edge://inspect/#remote-debugging`\n\n`chrome://inspect/#remote-debugging`',
+    allow: 'Press Allow in Edge or Chrome. The browser asks: "Allow remote debugging?"',
+  };
+  const text = texts[kind];
+  return task({
+    id: 't-browser',
+    project_id: 'p1',
+    workdir: dir,
+    model: 'gpt-6-luna',
+    name: 'Answer the engineer',
+    title: '',
+    state: text ? 'awaiting_answer' : 'working',
+    pending: text ? 1 : 0,
+    browser: text ? undefined : { name: 'Edge', title: 'Inbox: Oven repair' },
+    created_at: ago(6),
+    updated_at: ago(1),
+    items: [
+      { id: 'i1', kind: 'user', time: ago(6), text: 'Look at my mail and confirm the visit of the engineer.' },
+      { id: 'i2', kind: 'assistant', time: ago(1), text: 'I open your mail in your browser and read the last letter.' },
+    ],
+    interactions: text
+      ? [
+          {
+            id: 'uam-browser-1',
+            kind: 'question',
+            title: 'This thread needs your browser',
+            state: 'pending',
+            time: ago(1),
+            questions: [{ text, choices: ['Continue without it'], custom: false }],
+          },
+        ]
+      : [],
+  });
+}
+
+/**
  * `?mock&talk`: Thread `t-talk`, where news of other agents arrives: subagents that ended by themselves (one, three
  * together, one failed, one stopped), another Thread's message and answer, a Thread it started that ended, a message
  * without an answer, and a message to a subagent that has not read it yet.

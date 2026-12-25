@@ -9,6 +9,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/alerts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
@@ -28,11 +29,12 @@ type features struct {
 	alerts   *alerts.Feature
 	terminal *terminal.Feature
 	routines *routines.Feature
+	browser  *browser.Feature
 }
 
 func newFeatures(c core) features {
 	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c),
-		routines: routines.New(c.m.ctx, c.m.routineWake, c)}
+		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c)}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -51,11 +53,17 @@ func (f features) routes(mux *http.ServeMux) {
 	f.alerts.Routes(mux)
 	f.terminal.Routes(mux)
 	f.routines.Routes(mux)
+	f.browser.Routes(mux)
 }
 
 // chartCall runs a uam_chart call of the Task taskID.
 func (m *Manager) chartCall(ctx context.Context, taskID string, call agentapi.HostToolCall) agentapi.HostToolResult {
 	return m.features.charts.Call(ctx, taskID, call)
+}
+
+// browserCall runs a uam_browser call of the Thread id.
+func (m *Manager) browserCall(ctx context.Context, id string, call agentapi.HostToolCall) agentapi.HostToolResult {
+	return m.features.browser.Call(ctx, id, call)
 }
 
 // alert hands n to the alerts. The caller holds mu, which keeps the notices in
@@ -110,6 +118,54 @@ func (c core) ThreadDir(id string) string { return c.m.taskUploadDir(id) }
 // StartCall ties a tool call to the active Thread id (startCall).
 func (c core) StartCall(ctx context.Context, id string) (context.Context, func(), error) {
 	return c.m.startCall(ctx, id)
+}
+
+// StartTurnCall is StartCall for a call that a Stop of the turn ends too.
+func (c core) StartTurnCall(ctx context.Context, id string) (context.Context, func(), error) {
+	return c.m.tieCall(ctx, id, true)
+}
+
+// AskOwner shows a question with one choice on the Thread id and returns once
+// the owner chose it or closed the question.
+func (c core) AskOwner(ctx context.Context, id, callID, title, text, choice string) error {
+	_, err := c.m.askIf(ctx, id, "uam-browser-", agentapi.Interaction{
+		ToolCallID: callID, Title: title, Questions: []agentapi.Question{{Text: text, Choices: []string{choice}}},
+	}, func(s *webSession) error {
+		if s.stage != StageActive {
+			return errTaskEnded
+		}
+		return context.Cause(ctx) // a Stop since the call started
+	})
+	return err
+}
+
+// BrowserOn and BrowserPort are the settings of the owner's browser.
+func (c core) BrowserOn() bool { return c.m.Settings().MyBrowser }
+
+func (c core) BrowserPort() int { return c.m.Settings().browserPort() }
+
+// SetBrowser shows the tab that the Thread id uses; an empty name shows none.
+func (c core) SetBrowser(id, name, title string) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	if s := c.m.sessions[id]; s != nil {
+		before := c.m.summaryLocked(s)
+		s.browser = ThreadBrowser{Name: name, Title: title}
+		c.m.changedLocked(s, before)
+	}
+}
+
+// SeesImages reports whether the model of the Thread id takes images; one that
+// does not say counts as yes.
+func (c core) SeesImages(id string) bool {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	s := c.m.sessions[id]
+	if s == nil {
+		return false
+	}
+	media := c.m.modelLocked(s.provider, s.model).Media
+	return media == nil || media.Images
 }
 
 // ThreadWritten ends a feature's write to the Thread id's directory. When the

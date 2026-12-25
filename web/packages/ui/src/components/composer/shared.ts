@@ -230,6 +230,10 @@ export type Answering = ({ kind: 'question'; questions: Question[] } | { kind: '
 export const secretOf = (answering: Answering | null) =>
   answering?.kind === 'question' ? answering.interaction.secret : undefined;
 
+/** The card that waits for the owner's browser (`ComposerBrowser`), which UAM itself asks for. */
+export const asksBrowser = (answering: Answering | null) =>
+  answering?.kind === 'question' && answering.interaction.id.startsWith('uam-browser-');
+
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */

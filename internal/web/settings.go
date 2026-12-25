@@ -40,6 +40,7 @@ func (m *Manager) Settings() Settings {
 // store.MaxCompactionThreshold; pointing at nil puts the default back, which
 // is stored as nil.
 // SettleCheckMinutes too, one of store.SettleCheckMinutes.
+// BrowserPort too, store.MinBrowserPort to store.MaxBrowserPort.
 // ThreadLimit is 1 to store.MaxThreadLimit, or 0 for no limit.
 type SettingsPatch struct {
 	// Switches turns settings of store.WebSwitches on or off, by JSON key.
@@ -60,6 +61,7 @@ type SettingsPatch struct {
 	SuggestSettle       *bool `json:"suggest_settle"`
 	CompactionThreshold **int `json:"compact_threshold"`
 	SettleCheckMinutes  **int `json:"settle_check_minutes"`
+	BrowserPort         **int `json:"browser_port"`
 	ThreadLimit         *int  `json:"thread_limit"`
 	FailureRetry        *bool `json:"failure_retry"`
 	// SpecKitConstitution and SpecKitExtensions are the company's settings of
@@ -150,7 +152,10 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	m.askGitLabAgain(&c)
 	// Last, once mu is free again; settingsMu keeps the changes in their order.
-	defer func() { m.features.terminal.SettingsChanged(c.next.Terminal) }()
+	defer func() {
+		m.features.terminal.SettingsChanged(c.next.Terminal)
+		m.features.browser.SettingsChanged(c.next.MyBrowser, c.next.browserPort() == c.current.browserPort())
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.useSettingsLocked(&c)

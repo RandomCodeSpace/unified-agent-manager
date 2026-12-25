@@ -33,6 +33,7 @@ hides its controls and keeps your choices.
 
 | Feature | At first | What it does |
 |---|---|---|
+| **My browser** | Off | Lets agents use the [[guide/my-browser|Edge or Chrome on your own computer]], with your sign-ins. **High risk.** |
 | **Spec Kit** | Off | Offers new Threads to [[guide/spec-tools|write a specification and a plan]] before the code. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
 | **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one with the same or fewer permissions. |
@@ -106,6 +107,7 @@ hides its controls and keeps your choices.
 
 - **UAM and access** restarts UAM, signs out browsers and
   [[guide/running-the-service#Replace the access token|makes a new access token]].
+- **My browser** checks the [[guide/my-browser|connection to the browser on your computer]], when the feature is on.
 - **Health** shows [[guide/running-the-service#Health|what works and what does not]].
 - **Alerts to a web address** sends notices to
   [[guide/running-the-service#Alerts to a web address|ntfy, Slack, Teams or a script]].

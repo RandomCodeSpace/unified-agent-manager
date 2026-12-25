@@ -19,6 +19,7 @@ import type {
   KeptBranch,
   Alerts,
   AlertsChange,
+  BrowserStatus,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -176,6 +177,12 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */
     healthReport: () => download('/api/health/report'),
+    /** Settings → My browser: the state of the setup. */
+    browserStatus: (signal?: AbortSignal) => call<BrowserStatus>('GET', '/api/browser', undefined, false, signal),
+    /** Looks at the port again and connects: the browser asks its owner. */
+    checkBrowser: () => call<BrowserStatus>('POST', '/api/browser/check', {}),
+    /** Ends the connection of all threads; the tabs stay open. */
+    disconnectBrowser: () => call<void>('POST', '/api/browser/disconnect', {}),
     /** Settings → Alerts: the notices sent to a web address. */
     alerts: () => call<Alerts>('GET', '/api/alerts'),
     changeAlerts: (body: AlertsChange) => call<Alerts>('PATCH', '/api/alerts', body),

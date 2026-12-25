@@ -1,7 +1,7 @@
 // The work column (DESIGN.md Work column): at the right of the conversation, the one home of what the Thread's
 // agents keep beside the words. Its sections, each only when it has something: Todos (the current list, open work
 // first, done rows and earlier turns folded), Agents (subagents and background commands, running first), Changes
-// (the Thread's files with their line counts) and, without a head, the checks and links (the finished turn's
+// (the Thread's files with their line counts), Browser (the owner's browser and the Thread's tab in it) and, without a head, the checks and links (the finished turn's
 // checks, the merge request, pipeline, issue, published pages and linked
 // threads; the branch is on the composer, and its page on the web in the header's menu). A row opens what it names: a todo's detail, a subagent in the Conversation pane,
 // a command's output, a file's change. Flat: sections are parted by space alone, and one hairline parts the
