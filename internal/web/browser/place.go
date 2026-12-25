@@ -130,7 +130,8 @@ func (f *Feature) othersLocked(t *thread) map[target.ID]bool {
 
 // place makes sure that the step s runs in the tab that the Thread was in, and
 // on the page that it left there. Any doubt is an error: the steps were made for
-// that page. Only open, tab and tabs as the first step do not depend on it.
+// that page. Only the steps that are not for a page do not depend on it, as
+// the first step.
 func (r *run) place(s step) error {
 	pages, err := r.look()
 	if err != nil {
@@ -144,7 +145,7 @@ func (r *run) place(s step) error {
 	}
 	current, address, own := r.t.current, r.t.address, slices.Contains(r.t.own, r.t.current)
 	r.f.mu.Unlock()
-	free := s.Do == "open" || s.Do == "tab" || s.Do == "tabs"
+	free := slices.Contains([]string{"open", "tab", "tabs", "close", "show", "window"}, s.Do)
 	switch {
 	case r.moved && (!free || !r.first):
 		return errors.New("your tab was closed, so this step did not run")
@@ -362,38 +363,45 @@ func (r *run) listTabs() error {
 	return nil
 }
 
-// takeTab goes to a tab of the owner: on is its number in the list of an earlier
-// answer, or a part of its title or address that no other tab has.
-func (r *run) takeTab(on string) error {
+// ownersTab is the tab of the owner that on names: its number in the list of an
+// earlier answer, or a part of its title or address that no other tab has.
+func (r *run) ownersTab(on string) (*target.Info, error) {
 	pages, err := r.offered()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	r.f.mu.Lock()
 	listed := r.t.listed
 	r.f.mu.Unlock()
-	var found *target.Info
 	if number, err := strconv.Atoi(strings.TrimSuffix(on, ".")); err == nil {
 		if number < 1 || number > len(listed) {
-			return errors.New("the last list that you got has no tab with this number. Use tabs, then a number of its list in the next call")
+			return nil, errors.New("the last list that you got has no tab with this number. Use tabs, then a number of its list in the next call")
 		}
 		was := listed[number-1]
-		if found = pageOf(pages, was.TargetID); found == nil || found.URL != was.URL {
-			return errors.New("this tab was closed, or it shows a different page than in the list. Use tabs again")
+		found := pageOf(pages, was.TargetID)
+		if found == nil || found.URL != was.URL {
+			return nil, errors.New("this tab was closed, or it shows a different page than in the list. Use tabs again")
 		}
-	} else {
-		want := strings.ToLower(squash(on))
-		pages = slices.DeleteFunc(pages, func(p *target.Info) bool {
-			return !strings.Contains(strings.ToLower(squash(p.Title)+" "+p.URL), want)
-		})
-		switch len(pages) {
-		case 0:
-			return errors.New("no open tab has this title or address. The step tabs lists them")
-		case 1:
-			found = pages[0]
-		default:
-			return fmt.Errorf("%d open tabs match. Use tabs, then the number", len(pages))
-		}
+		return found, nil
+	}
+	want := strings.ToLower(squash(on))
+	pages = slices.DeleteFunc(pages, func(p *target.Info) bool {
+		return !strings.Contains(strings.ToLower(squash(p.Title)+" "+p.URL), want)
+	})
+	switch len(pages) {
+	case 0:
+		return nil, errors.New("no open tab has this title or address. The step tabs lists them")
+	case 1:
+		return pages[0], nil
+	}
+	return nil, fmt.Errorf("%d open tabs match. Use tabs, then the number", len(pages))
+}
+
+// takeTab goes to a tab of the owner.
+func (r *run) takeTab(on string) error {
+	found, err := r.ownersTab(on)
+	if err != nil {
+		return err
 	}
 	r.moved = false
 	if r.tab == nil || r.tab.id != found.TargetID || r.tab.ctx.Err() != nil {

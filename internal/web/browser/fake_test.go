@@ -300,6 +300,8 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 	case "Target.closeTarget":
 		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return t == id })
 		result["success"] = true
+	case "Page.close":
+		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return t == tab })
 	case "Target.attachToTarget":
 		result["sessionId"] = "on-" + id
 	case "Page.getFrameTree":
