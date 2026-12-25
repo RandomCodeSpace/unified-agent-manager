@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -163,6 +164,8 @@ type fakeBrowser struct {
 	silent string // the method that gets no answer
 	broken string // the method that fails
 	tabs   []string
+	urls   map[string]string // what a tab shows, if not its first page
+	name   string            // of the button
 	made   int
 	dials  int
 	path   string
@@ -190,6 +193,10 @@ func (b *fakeBrowser) cut() {
 }
 
 func (b *fakeBrowser) set(change func()) { b.mu.Lock(); defer b.mu.Unlock(); change() }
+
+func (b *fakeBrowser) url(tab string) string {
+	return cmp.Or(b.urls[tab], "https://example.com/"+tab)
+}
 
 func (b *fakeBrowser) open() []string {
 	b.mu.Lock()
@@ -274,7 +281,7 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 	case "Target.getTargets":
 		infos := []any{}
 		for _, t := range b.tabs {
-			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": "https://example.com/" + t, "attached": false, "canAccessOpener": false})
+			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": b.url(t), "attached": false, "canAccessOpener": false})
 		}
 		result["targetInfos"] = infos
 	case "Target.createTarget":
@@ -300,8 +307,8 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 		text := func(s string) map[string]any { return map[string]any{"type": "string", "value": s} }
 		result["nodes"] = []any{
 			map[string]any{"nodeId": "1", "ignored": false, "role": text("RootWebArea"), "name": text("Page of " + tab), "childIds": []string{"2", "3"}, "backendDOMNodeId": 1,
-				"properties": []any{map[string]any{"name": "url", "value": text("https://example.com/" + tab)}}},
-			map[string]any{"nodeId": "2", "ignored": false, "role": text("button"), "name": text("Send"), "childIds": []string{}, "backendDOMNodeId": 7},
+				"properties": []any{map[string]any{"name": "url", "value": text(b.url(tab))}}},
+			map[string]any{"nodeId": "2", "ignored": false, "role": text("button"), "name": text(cmp.Or(b.name, "Send")), "childIds": []string{}, "backendDOMNodeId": 7},
 			map[string]any{"nodeId": "3", "ignored": false, "role": text("StaticText"), "name": text("Hello"), "childIds": []string{}, "backendDOMNodeId": 8},
 		}
 	}

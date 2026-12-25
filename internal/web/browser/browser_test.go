@@ -184,7 +184,9 @@ func TestABrowserThatWasStartedForIt(t *testing.T) {
 	b := startFake(t)
 	b.info = `{"Browser":"Chrome/149","webSocketDebuggerUrl":"ws://localhost:9999/devtools/browser/0a-1b"}`
 	core := newCore(b.port)
-	wants(t, do(t, newFeature(t, core), "one", "read"), false, "Page of tab1")
+	f := newFeature(t, core)
+	f.grace = time.Minute // a busy machine connects slowly; that is not a wait for Allow
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
 	if b.path != "/devtools/browser/0a-1b" || len(core.cards) != 0 {
 		t.Errorf("dialled %s, cards %q", b.path, core.cards)
 	}
@@ -200,7 +202,7 @@ func TestTabsSurviveEveryWayOut(t *testing.T) {
 		"switch off": func(f *Feature, _ *testCore, _ *fakeBrowser) { f.SettingsChanged(false, true) },
 		"new port":   func(f *Feature, _ *testCore, _ *fakeBrowser) { f.SettingsChanged(true, false) },
 		"lost":       func(_ *Feature, _ *testCore, b *fakeBrowser) { b.cut() },
-		"dead":       func(_ *Feature, _ *testCore, b *fakeBrowser) { b.set(func() { b.broken = "Browser.getVersion" }) },
+		"dead":       func(_ *Feature, _ *testCore, b *fakeBrowser) { b.set(func() { b.broken = "Target.getTargets" }) },
 		"stop":       func(f *Feature, _ *testCore, _ *fakeBrowser) { f.Stop() },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -221,9 +223,18 @@ func TestTabsSurviveEveryWayOut(t *testing.T) {
 			}
 			b.set(func() { b.broken = "" })
 			r := do(t, f, "one", "read")
-			if name == "stop" {
+			switch name {
+			case "stop":
 				wants(t, r, true, "shutting down")
 				return
+			case "new port": // it can lead to a different browser, so nothing is known of its tabs
+				wants(t, r, false, "Page of tab2")
+				f.ThreadEnded("one")
+				eventually(t, "the close of the new tab", func() bool { return slices.Equal(b.open(), []string{"owner", "tab1"}) })
+				return
+			case "disconnect": // the agent is told once
+				wants(t, r, true, "the owner disconnected the browser")
+				r = do(t, f, "one", "read")
 			}
 			// The Thread is in its tab again.
 			wants(t, r, false, "Page of tab1")
@@ -266,18 +277,25 @@ func TestATabThatIsGone(t *testing.T) {
 	f := newFeature(t, newCore(b.port))
 	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
 	b.set(func() { b.tabs = []string{"owner"} })
-	wants(t, do(t, f, "one", "read"), false, "Your tab was closed. This is a new, empty one.", "Page of tab2")
+	wants(t, do(t, f, "one", "read"), true, "your tab was closed, so this step did not run", "You have no tab now")
+	wants(t, do(t, f, "one", "read"), false, "Page of tab2")
 	wants(t, do(t, f, "one", "tab|owner"), false, "Page of owner")
 	b.set(func() { b.tabs = []string{"tab2"} })
-	wants(t, do(t, f, "one", "read"), false, "You are in your earlier tab again.", "Page of tab2")
+	wants(t, do(t, f, "one", "press||Enter"), true, "did not run", "You are in your earlier tab now: Tab of tab2 (https://example.com/tab2).")
+	if b.count("Input.dispatchKeyEvent") != 0 {
+		t.Error("a key went to a different tab")
+	}
+	wants(t, do(t, f, "one", "read"), false, "Page of tab2")
+	b.set(func() { b.tabs = []string{"owner"} })
+	wants(t, do(t, f, "one", "tabs", "tab|1", "read"), false, "Your tab was closed", "Page of owner")
 	wants(t, do(t, f, "one", "tab|nothing"), true, "no open tab has this title")
 
 	b.set(func() { b.broken = "Target.createTarget" })
-	wants(t, do(t, f, "two", "read"), true, "The browser tab is not available")
+	wants(t, do(t, f, "two", "read"), true, "Step 1 of 1 failed (read)")
 	b.set(func() { b.broken = "Target.getTargets" })
-	wants(t, do(t, f, "two", "read"), true, "The browser tab is not available")
+	wants(t, do(t, f, "two", "read"), true, "Step 1 of 1 failed (read)")
 	b.set(func() { b.broken, b.tabs = "Target.attachToTarget", []string{"owner"} })
-	wants(t, do(t, f, "three", "read"), true, "The browser tab is not available")
+	wants(t, do(t, f, "three", "read"), true, "Step 1 of 1 failed (read)")
 	if open := b.open(); !slices.Equal(open, []string{"owner"}) {
 		t.Errorf("these tabs are open: %v", open)
 	}

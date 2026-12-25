@@ -97,11 +97,16 @@ func (m *Manager) startCall(ctx context.Context, id string) (context.Context, fu
 func (m *Manager) tieCall(ctx context.Context, id string, turn bool) (context.Context, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch s := m.sessions[id]; {
+	s := m.sessions[id]
+	switch {
 	case s == nil:
 		return nil, nil, newError(http.StatusNotFound, msgSessionNotFound)
 	case s.stage != StageActive:
 		return nil, nil, newError(http.StatusConflict, "the thread is %s, so it can no longer use uam tools", stageName(s.stage))
+	case turn && m.closed:
+		return nil, nil, errShuttingDown
+	case turn && s.stop.ownerSeq != 0: // it is a call of the turn the owner stopped
+		return nil, nil, errTurnStopped
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	call := &taskCall{cancel: cancel, done: make(chan struct{}), turn: turn}

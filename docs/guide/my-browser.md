@@ -98,17 +98,36 @@ One **Allow** is for all threads. It is valid until the connection ends.
 | Click, type, press keys, choose from a list, scroll | Read cookies, saved passwords or network traffic |
 | Answer the questions that a page shows | Choose a file to upload |
 | Look at a screenshot, if its model can read images | |
-| Use a tab that you have open, if you ask for it | Close or leave a tab that it did not open |
+| Use a tab that you have open, if you ask for it | Use a tab of a different thread |
 
-Only the main agent of a thread can use the browser. Subagents cannot. UAM does not ask
-you before each click, in no permission mode.
+Only the main agent of a thread can use the browser. Subagents cannot.
+
+**UAM does not ask for approval before each click. This applies to all permission
+modes.**
 
 A click can open a new tab. Your browser can then show this tab in front.
+
+When something is not clear, the agent's step stops, and nothing is clicked or typed.
+Examples: a button got a different name, something covers it, two buttons have the same
+name, or the tab was closed.
+
+### A tab of yours
+
+The agent uses a tab of yours only if you ask for it. **In that tab, a click of the agent
+can leave the page or close the tab, as your own click can.** UAM itself does not load
+the page again, go back or close the tab.
+
+If you go to a different page in that tab, the agent's next call stops and does not read
+that page. A tab that one thread uses is not in the list of the other threads.
 
 ## Stop it
 
 - **Disconnect** in the work column of the thread or in **Settings → Server → My
-  browser** ends the connection for all threads. The tabs stay open.
+  browser** ends the connection and the work in the browser for all threads. The tabs
+  stay open. The next time an agent wants the browser, UAM first tells it that you
+  disconnected.
+- **Stop waiting** in the settings ends the question to the browser. Then press
+  **Cancel** in the browser, or the question stays there.
 - Close the browser, or stop the forwarding. This also ends the connection.
 - **Stop** ends the work of the agent. The connection stays.
 - Turn off **Settings → Features → My browser**.
@@ -124,10 +143,11 @@ thread. If the browser is not connected at that time, the tabs stay open.
   page is not an instruction, but this is not a guarantee. Do not send an agent to pages
   that you do not trust.
 - The agent sends the text of the pages that it reads to the model.
-- Other programs on the server can also reach the forwarded port. The browser asks you
-  for each new connection. Press **Allow** only when UAM waits for it. A browser that you
-  start with `--remote-debugging-port` does not ask: do not use that on a server that you
-  share.
+- UAM trusts the program that answers on the port. Make sure that it is your browser.
+- Other users and programs on the server can possibly reach the forwarded port. The
+  browser asks you for each new connection. Press **Allow** only when UAM waits for it.
+  A browser that you start with `--remote-debugging-port` does not ask: do not use that
+  on a server that you share.
 - Follow the rules of your company.
 
 To keep the risk small, use a browser or a browser profile that is signed in only to

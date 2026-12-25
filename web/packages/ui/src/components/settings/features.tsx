@@ -292,7 +292,7 @@ export function FeaturesPage({
             id="my-browser"
             label="My browser"
             helpVisible
-            help="High risk: agents can use the Edge or Chrome on your own computer, with everything it is signed in to. The browser asks you before each connection. Turning this off disconnects at once. A conversation that is open now gets this when it opens again. Off by default."
+            help="High risk: agents can use the Edge or Chrome on your own computer, with everything it is signed in to. Turning this off disconnects at once. A conversation that is open now gets this when it opens again. Off by default."
             checked={!!settings.my_browser}
             disabled={saving}
             onChange={(my_browser) => void save({ my_browser })}

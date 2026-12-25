@@ -86,7 +86,8 @@ function PermissionRow({ status: { permission, browser, version } }: Readonly<{ 
     case 'waiting':
       return (
         <CheckRow mark="waiting" title="Press Allow in Edge or Chrome">
-          The browser asks “Allow remote debugging?”. This page waits up to 3 minutes.
+          The browser asks “Allow remote debugging?”. UAM waits up to 3 minutes. If you stop waiting, close the question
+          in the browser with Cancel.
         </CheckRow>
       );
     case 'refused':
@@ -168,6 +169,7 @@ export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving'
   }
 
   const connected = status?.permission === 'allowed';
+  const waiting = status?.permission === 'waiting';
   return (
     <div className="flex flex-col gap-4">
       {status ? (
@@ -184,22 +186,17 @@ export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving'
         </Note>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {connected ? (
+        {connected || waiting ? (
           <Button
             variant="secondary"
             loading={busy === 'disconnect'}
             disabled={!!busy}
             onClick={() => void run('disconnect')}
           >
-            Disconnect
+            {connected ? 'Disconnect' : 'Stop waiting'}
           </Button>
         ) : (
-          <Button
-            variant="secondary"
-            loading={busy === 'check'}
-            disabled={!!busy || status?.permission === 'waiting'}
-            onClick={() => void run('check')}
-          >
+          <Button variant="secondary" loading={busy === 'check'} disabled={!!busy} onClick={() => void run('check')}>
             Check again
           </Button>
         )}
@@ -208,7 +205,7 @@ export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving'
         id="browser-port"
         name="Port"
         label="Port"
-        help="The port on this server that your forwarding opens, 1024 to 65535. Only programs on this server can reach it. A change disconnects the browser."
+        help="The port on this server that your forwarding opens, 1024 to 65535. Other users and programs on this server can possibly reach it too. A change disconnects the browser."
         empty={String(DEFAULT_PORT)}
         value={port}
         disabled={saving}

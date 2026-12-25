@@ -50,7 +50,7 @@ var Tool = agentapi.HostTool{
 		"steps": feature.ListProp(fmt.Sprintf("1 to %d steps.", maxSteps), feature.ToolSchema([]string{"do"}, map[string]any{
 			"do": feature.EnumProp("open (text: address), back, reload, read (text: words to find, or on: a part of the page), click, fill (replaces the text), press (text: a key such as Enter or Control+Enter), select (text: the choice), "+
 				"scroll (on: bring into view, or text: up or down), wait (text: words that must appear, up to 30 s), screenshot, tabs (lists the owner's open tabs), tab (on: number or title; use that tab), accept or dismiss (an open dialog; text: the answer to a prompt).", stepNames...),
-			"on":   feature.StringProp("The control: its ref (e12), or its name as the page shows it (Send)."),
+			"on":   feature.StringProp("The control: its ref (e12), or its whole name as the page shows it (Send)."),
 			"text": feature.StringProp("What to type, find, press or select."),
 		})),
 	}),
@@ -82,15 +82,20 @@ type Core interface {
 type Feature struct {
 	core Core
 	// What the tests shorten.
-	allow, heartbeat, look, grace time.Duration
+	allow, heartbeat, look, grace, load, text time.Duration
 
-	// work counts the connection and the closes of tabs, for Wait.
+	// work counts the calls, the connection and the closes of tabs, for Wait.
 	work sync.WaitGroup
 
 	// mu guards what follows. It can be held across a call of core that does not
 	// wait for anybody. Nothing waits for the browser under it.
-	mu         sync.Mutex
-	stopped    bool
+	mu      sync.Mutex
+	stopped bool
+	// gen is the generation that calls belong to from their start. Its end, by
+	// Disconnect, the setting, a lost connection or Stop, ends all of them,
+	// also those that wait for the browser, for the card or for their turn.
+	gen        context.Context
+	endGen     context.CancelCauseFunc
 	link       *link
 	dial       *dial
 	permission string
@@ -111,8 +116,13 @@ type thread struct {
 	// are ever closed. current is the tab it uses. Feature.mu guards both.
 	own     []target.ID
 	current target.ID
+	// address is what current shows, if it is a tab of the owner, as the last
+	// step of the Thread left it.
+	address string
 	// listed numbers the owner's tabs as the step tabs showed them.
-	listed []target.ID
+	listed []target.Info
+	// cut is set after Disconnect until the agent has been told of it.
+	cut bool
 	// title is that of the page in the tab, as the last call read it.
 	title string
 
@@ -130,8 +140,10 @@ func (t *thread) end(why error) {
 
 // New builds the feature over core.
 func New(core Core) *Feature {
-	return &Feature{core: core, allow: allowTimeout, heartbeat: heartbeat, look: lookAgain, grace: time.Second,
+	f := &Feature{core: core, allow: allowTimeout, heartbeat: heartbeat, look: lookAgain, grace: time.Second, load: openTimeout, text: waitText,
 		permission: permissionUnknown, threads: map[string]*thread{}}
+	f.gen, f.endGen = context.WithCancelCause(context.Background())
+	return f
 }
 
 // Routes registers the routes of the settings page and the work column.
@@ -147,10 +159,17 @@ func (f *Feature) SettingsChanged(on, samePort bool) {
 	if !on || !samePort {
 		f.disconnect(errOff)
 	}
+	if !samePort { // it can lead to a different browser
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, t := range f.threads {
+			t.own, t.current, t.listed = nil, "", nil
+		}
+	}
 }
 
-// Stop ends the connection for the stop of the service. It does not wait
-// (Wait). The tabs stay open.
+// Stop ends the calls and the connection for the stop of the service. It does
+// not wait (Wait). The tabs stay open.
 func (f *Feature) Stop() {
 	f.mu.Lock()
 	f.stopped = true
@@ -158,7 +177,7 @@ func (f *Feature) Stop() {
 	f.disconnect(feature.ErrShuttingDown)
 }
 
-// Wait waits, after Stop, until the connection has ended or ctx does.
+// Wait waits, after Stop, until the calls and the connection have ended or ctx does.
 func (f *Feature) Wait(ctx context.Context) {
 	ended := make(chan struct{})
 	go func() { f.work.Wait(); close(ended) }()
@@ -264,6 +283,23 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 	if !f.core.BrowserOn() {
 		return none, errOff
 	}
+	gen, err := f.join(id)
+	if err != nil {
+		return none, err
+	}
+	defer f.work.Done()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(gen, func() { cancel(context.Cause(gen)) })()
+	defer func() {
+		if errors.Is(context.Cause(gen), errCut) { // this answer says it
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if t := f.threads[id]; t != nil {
+				t.cut = false
+			}
+		}
+	}()
 	ctx, end, err := f.core.StartTurnCall(ctx, id)
 	if err != nil {
 		return none, err
@@ -274,13 +310,31 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 		return none, err
 	}
 	defer func() { <-t.turn }()
-	l, err := f.await(ctx, id, call)
+	l, err := f.await(ctx, gen, id, call)
 	if err != nil {
-		return none, cmp.Or(context.Cause(ctx), err)
+		return none, cmp.Or(context.Cause(gen), context.Cause(ctx), err)
 	}
 	f.core.Count("browser_calls")
-	r := &run{f: f, l: l, t: t, ctx: ctx, call: call}
+	r := &run{f: f, l: l, t: t, ctx: ctx, gen: gen, call: call}
 	return r.steps(in.Steps), nil
+}
+
+// join starts a call of the Thread id: it gives the generation that the call
+// belongs to. The caller ends the call with work.Done. After a Disconnect it
+// refuses one call of the agent, unless a call that ran then has told it: an
+// agent that did not know of it must not connect again.
+func (f *Feature) join(id string) (context.Context, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stopped {
+		return nil, feature.ErrShuttingDown
+	}
+	if t := f.threads[id]; t != nil && t.cut {
+		t.cut = false
+		return nil, errCut
+	}
+	f.work.Add(1)
+	return f.gen, nil
 }
 
 // take waits for the Thread's earlier calls. The caller gives the turn back.
@@ -301,96 +355,136 @@ func (f *Feature) take(ctx context.Context, id string) (*thread, error) {
 		f.mu.Lock()
 		same := f.threads[id] == t
 		f.mu.Unlock()
-		if same {
+		if same && ctx.Err() == nil {
 			return t, nil
 		}
 		<-t.turn
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
 	}
 }
 
 // await gives the connection. While a part of the setup is missing, the owner
 // has a card that says which, and the call goes on by itself once it works.
-func (f *Feature) await(ctx context.Context, id string, call agentapi.HostToolCall) (*link, error) {
+func (f *Feature) await(ctx, gen context.Context, id string, call agentapi.HostToolCall) (*link, error) {
 	ctx, cancel := context.WithTimeout(ctx, f.allow+f.look)
 	defer cancel()
-	var card <-chan error
-	shown, closeCard := "", func() {}
-	defer func() { closeCard() }()
-	var last string // what was missing
+	var c *card
+	// over takes the card away. What the owner answered counts more than all
+	// that came at the same time.
+	over := func(l *link, err error) (*link, error) {
+		if c == nil {
+			return l, err
+		}
+		c.cancel()
+		<-c.done
+		switch answer := c.err; {
+		case answer == nil:
+			f.core.Count("browser_declined")
+			return nil, errWithout
+		case err == nil && !errors.Is(answer, context.Canceled) && !errors.Is(answer, context.DeadlineExceeded):
+			return nil, answer
+		}
+		return l, err
+	}
+	// ended is the end of the wait: the card is gone, or ctx ended.
+	ended := func(state string, port int) (*link, error) {
+		switch cause := context.Cause(ctx); {
+		case cause == nil:
+			_, err := over(nil, nil)
+			return nil, cmp.Or(err, errors.New("the question to the owner was closed"))
+		case !errors.Is(cause, context.DeadlineExceeded):
+			return over(nil, cause)
+		case state == portReady:
+			return over(nil, errNoAllow)
+		}
+		return over(nil, fmt.Errorf("the owner's browser is not connected, and nobody made the connection within 3 minutes. Continue without the browser, and say what you could not do. What is missing: %s", missing(state, port)))
+	}
+	answered := func() <-chan struct{} {
+		if c == nil {
+			return nil
+		}
+		return c.done
+	}
 	for {
+		if !f.core.BrowserOn() {
+			return over(nil, errOff)
+		}
+		port, state := f.core.BrowserPort(), portReady
 		f.mu.Lock()
 		l, d := f.link, f.dial
 		f.mu.Unlock()
-		if l != nil {
-			return l, nil
-		}
-		if !f.core.BrowserOn() {
-			return nil, errOff
-		}
-		port, state := f.core.BrowserPort(), portReady
-		if d == nil {
+		if l == nil && d == nil {
 			var path string
-			if state, path = f.probe(ctx, port); state == portReady {
+			state, path = f.probe(ctx, port)
+			select {
+			case <-answered():
+				return ended(state, port)
+			default:
+			}
+			if state == portReady {
 				var err error
-				if l, d, err = f.connect(path, port); err != nil || l != nil {
-					return l, err
+				if l, d, err = f.connect(gen, path, port); err != nil {
+					return over(nil, err)
 				}
 			}
 		}
-		last = state
+		if gen.Err() != nil {
+			return over(nil, context.Cause(gen))
+		}
+		if l != nil {
+			return over(l, nil)
+		}
 		var done chan struct{}
 		if d != nil {
 			done = d.done
 			// A browser that does not ask is there before a card would be.
 			select {
 			case <-done:
-				if d.err != nil {
-					return nil, d.err
-				}
-				return d.l, nil
+				return over(d.l, d.err)
+			case <-answered():
+				return ended(state, port)
 			case <-ctx.Done():
+				return ended(state, port)
 			case <-time.After(f.grace):
 			}
 		}
-		if text := missing(state, port); text != shown && ctx.Err() == nil {
-			closeCard()
-			card, closeCard = f.ask(ctx, id, call.CallID, text)
-			shown = text
+		if text := missing(state, port); c == nil || c.text != text {
+			if _, err := over(nil, nil); err != nil {
+				return nil, err
+			}
+			c = f.ask(ctx, id, call.CallID, text)
 			call.ReportProgress("Waiting for your browser")
 		}
 		select {
 		case <-done:
-			if d.err != nil {
-				return nil, d.err
-			}
-			return d.l, nil
-		case err := <-card:
-			if err != nil {
-				return nil, err
-			}
-			f.core.Count("browser_declined")
-			return nil, errors.New("the owner chose to continue without the browser. Do not ask for it again: go on without it, and say what you could not do")
+			return over(d.l, d.err)
+		case <-answered():
+			return ended(state, port)
 		case <-ctx.Done():
-			if context.Cause(ctx) != context.DeadlineExceeded {
-				return nil, context.Cause(ctx)
-			}
-			if last == portReady {
-				return nil, errNoAllow
-			}
-			return nil, fmt.Errorf("the owner's browser is not connected, and nobody made the connection within 3 minutes. Continue without the browser, and say what you could not do. What is missing: %s", missing(last, port))
+			return ended(state, port)
 		case <-time.After(f.look):
 		}
 	}
 }
 
-// ask shows the card with text. close takes it away and waits until it is gone.
-func (f *Feature) ask(ctx context.Context, id, callID, text string) (answer <-chan error, closeCard func()) {
+// card is a question on the Thread. done is closed once it is gone; err is nil
+// when the owner chose to go on without the browser.
+type card struct {
+	text   string
+	cancel context.CancelFunc
+	done   chan struct{}
+	err    error
+}
+
+func (f *Feature) ask(ctx context.Context, id, callID, text string) *card {
 	ctx, cancel := context.WithCancel(ctx)
-	card, gone := make(chan error, 1), make(chan struct{})
+	c := &card{text: text, cancel: cancel, done: make(chan struct{}), err: errors.New("the question to the owner failed")}
 	go func() {
-		defer close(gone)
+		defer close(c.done)
 		defer log.Recover("browser card")
-		card <- f.core.AskOwner(ctx, id, callID, "This thread needs your browser", text, goOn)
+		c.err = f.core.AskOwner(ctx, id, callID, "This thread needs your browser", text, goOn)
 	}()
-	return card, func() { cancel(); <-gone }
+	return c
 }

@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ const (
 	attachTimeout = 15 * time.Second
 	stepTimeout   = 10 * time.Second
 	readTimeout   = 15 * time.Second
+	frameTimeout  = 3 * time.Second
 	// quietTime is how long a page has to come to rest after an action, and
 	// loadTime how long when the action loads a new page.
 	quietTime = 2 * time.Second
@@ -36,6 +36,9 @@ const (
 var (
 	errDialog = errors.New("a dialog of the page is open")
 	errNoTab  = errors.New("the tab does not answer. A dialog of the browser can be open in it, or it was closed")
+	// errNoAnswer is the end of a time limit.
+	errNoAnswer = errors.New("the page did not answer in time")
+	errSlow     = errors.New("a new page was asked for, and it did not come in time")
 )
 
 // tab is a tab, or a frame of another site in it, which the browser gives a
@@ -57,17 +60,23 @@ type tab struct {
 	dialogIn  *tab
 	interrupt context.CancelCauseFunc
 	loading   bool
-	requests  map[network.RequestID]bool
-	refs      map[element]int
+	// coming is set while the browser goes to a new page that did not come yet;
+	// came counts those that did.
+	coming   bool
+	came     int
+	requests map[network.RequestID]bool
+	refs     map[element]int
 	// focus is the frame that has the keyboard.
 	focus *tab
 
-	// Only the call that has the Thread's turn uses these.
-	page *pageText
-	seen map[string]bool // the lines the model has; nil after a new document
-	// told are those lines without their refs, on the page of the site toldBy.
-	told   map[string]bool
-	toldBy string
+	// told are the refs that an answer gave, with what it said of them
+	// (pageText.identity).
+	told map[int]string
+	// The lines of the page at the last answer, and those of them that an answer
+	// gave; nil after a new document.
+	before, seen map[string]bool
+
+	page *pageText // only the call that has the Thread's turn uses it
 }
 
 // element is an element of a page, the same as long as its document lives.
@@ -79,7 +88,7 @@ type element struct {
 // attach connects to the tab id. parent is the tab for a frame, else nil.
 func attach(ctx, root context.Context, id target.ID, parent *tab) (*tab, error) {
 	base, cancel := context.WithCancelCause(root)
-	t := &tab{id: id, frames: map[cdp.FrameID]*tab{}, requests: map[network.RequestID]bool{}, refs: map[element]int{}}
+	t := &tab{id: id, frames: map[cdp.FrameID]*tab{}, requests: map[network.RequestID]bool{}, refs: map[element]int{}, told: map[int]string{}}
 	if t.top = parent; parent == nil {
 		t.top = t
 	}
@@ -120,6 +129,7 @@ func attach(ctx, root context.Context, id target.ID, parent *tab) (*tab, error) 
 
 // event notes what the page does. It runs in chromedp's loop: it sends nothing.
 func (t *tab) event(ev any) {
+	defer log.Recover("browser event")
 	top := t.top
 	top.mu.Lock()
 	defer top.mu.Unlock()
@@ -134,23 +144,34 @@ func (t *tab) event(ev any) {
 	case *page.EventFrameStartedLoading:
 		top.loading = top.loading || string(ev.FrameID) == string(top.id)
 	case *page.EventFrameStoppedLoading:
-		top.loading = top.loading && string(ev.FrameID) != string(top.id)
+		if string(ev.FrameID) == string(top.id) {
+			top.loading, top.coming = false, false
+		}
+	case *page.EventFrameStartedNavigating:
+		if string(ev.FrameID) == string(top.id) && ev.NavigationType != page.FrameStartedNavigatingNavigationTypeSameDocument && ev.NavigationType != page.FrameStartedNavigatingNavigationTypeHistorySameDocument {
+			top.coming = true
+		}
+	case *page.EventNavigatedWithinDocument:
+		if string(ev.FrameID) == string(top.id) {
+			top.came++
+		}
 	case *page.EventFrameNavigated:
-		if string(ev.Frame.ID) == string(top.id) {
-			clear(top.refs)
-			clear(top.requests)
-			for id, f := range top.frames {
-				f.cancel(errNoTab)
-				delete(top.frames, id)
-			}
-			top.focus, top.seen = nil, nil
+		if ev.Frame == nil {
 			return
 		}
-		for e := range top.refs {
-			if e.frame == ev.Frame.ID {
-				delete(top.refs, e)
-			}
+		if string(ev.Frame.ID) != string(top.id) {
+			top.dropRefs(ev.Frame.ID)
+			return
 		}
+		top.coming = false
+		top.came++
+		clear(top.refs)
+		clear(top.told)
+		clear(top.requests)
+		top.keepFrames(nil)
+		top.before, top.seen = nil, nil
+	case *page.EventFrameDetached:
+		top.dropRefs(ev.FrameID)
 	case *network.EventRequestWillBeSent:
 		// What stays open says nothing about the page being ready. A document has
 		// events of its own, and that of a frame ends in another connection.
@@ -162,6 +183,52 @@ func (t *tab) event(ev any) {
 	case *network.EventLoadingFailed:
 		delete(top.requests, ev.RequestID)
 	}
+}
+
+// stopLoading ends the way to a page that does not come. Until then the browser
+// holds back everything else for the tab.
+func (t *tab) stopLoading(ctx context.Context) {
+	if !t.isComing() {
+		return
+	}
+	if t.do(ctx, t, time.Second, func(c context.Context) error {
+		_, err := chromedp.Call(c, page.StopLoading, cdp.Empty{})
+		return err
+	}) == nil {
+		t.mu.Lock()
+		t.coming, t.loading = false, false
+		t.mu.Unlock()
+	}
+}
+
+// dropRefs forgets the elements of the frame id. The caller holds mu.
+func (t *tab) dropRefs(id cdp.FrameID) {
+	for e := range t.refs {
+		if e.frame == id {
+			delete(t.refs, e)
+		}
+	}
+}
+
+// keepFrames lets go of the frames that are not in shown. The caller holds mu.
+func (t *tab) keepFrames(shown map[cdp.FrameID]bool) {
+	for id, f := range t.frames {
+		if shown[id] {
+			continue
+		}
+		f.cancel(errNoTab)
+		delete(t.frames, id)
+		t.dropRefs(id)
+		if t.focus == f {
+			t.focus = nil
+		}
+	}
+}
+
+func (t *tab) isComing() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.coming
 }
 
 // openDialog is the dialog that holds up the page, or nil.
@@ -201,8 +268,11 @@ func (t *tab) do(ctx context.Context, in *tab, limit time.Duration, act func(con
 		return errNoTab
 	case cause != nil && !errors.Is(cause, context.DeadlineExceeded):
 		return cause
-	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("the page did not answer within %d seconds", int(limit.Seconds()))
+	case cause != nil, errors.Is(err, context.DeadlineExceeded):
+		if t.isComing() {
+			return errSlow
+		}
+		return errNoAnswer
 	}
 	return err
 }
@@ -211,21 +281,30 @@ func (t *tab) do(ctx context.Context, in *tab, limit time.Duration, act func(con
 func (t *tab) answer(ctx context.Context, accept bool, text string) error {
 	t.mu.Lock()
 	in, open := t.dialogIn, t.dialog != nil
+	asked := t.dialog
 	t.dialog, t.dialogIn = nil, nil
 	t.mu.Unlock()
 	if !open {
 		return errors.New("no dialog is open")
 	}
-	return t.do(ctx, in, stepTimeout, func(c context.Context) error {
+	err := t.do(ctx, in, stepTimeout, func(c context.Context) error {
 		_, err := chromedp.Call(c, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept, PromptText: text})
 		return err
 	})
+	if err != nil && !errors.Is(err, errDialog) { // it got no answer, so it is still there
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.dialog == nil {
+			t.dialog, t.dialogIn = asked, in
+		}
+	}
+	return err
 }
 
-// node is e as chromedp's actions take it.
-func (t *tab) node(c context.Context, e item) (*chromedp.Node, error) {
+// node is an element of the page as chromedp's actions take it.
+func (t *tab) node(c context.Context, el cdp.BackendNodeID) (*chromedp.Node, error) {
 	push := func() (cdp.NodeID, error) {
-		r, err := chromedp.Call(c, dom.PushNodesByBackendIDsToFrontend, dom.PushNodesByBackendIDsToFrontendParams{BackendNodeIDs: []cdp.BackendNodeID{e.el.node}})
+		r, err := chromedp.Call(c, dom.PushNodesByBackendIDsToFrontend, dom.PushNodesByBackendIDsToFrontendParams{BackendNodeIDs: []cdp.BackendNodeID{el}})
 		if err != nil || len(r.NodeIDs) == 0 {
 			return 0, err
 		}
@@ -247,12 +326,31 @@ func (t *tab) node(c context.Context, e item) (*chromedp.Node, error) {
 	return &chromedp.Node{Node: &cdp.Node{NodeID: id}}, nil
 }
 
-// read reads the page. refs gives the next number of a control.
+// read reads the page with all its frames. refs gives the next number of a control.
 func (t *tab) read(ctx context.Context, refs *int) (*pageText, error) {
-	r := &reader{tab: t, ctx: ctx, refs: refs}
-	if err := r.frame(t, "", 0); err != nil {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	nodes, err := t.tree(ctx, t, "")
+	if err != nil {
 		return nil, err
 	}
+	if len(nodes) == 0 || nodes[0] == nil {
+		return nil, errors.New("the page is empty")
+	}
+	r := &reader{tab: t, ctx: ctx, refs: refs, shown: map[cdp.FrameID]bool{},
+		page: pageText{title: squash(valueText(nodes[0].Name)), url: property(nodes[0], "url")}}
+	r.document(t, cdp.FrameID(t.id), nodes, 0)
+	switch cause := context.Cause(ctx); {
+	case t.openDialog() != nil:
+		return nil, errDialog
+	case errors.Is(cause, context.DeadlineExceeded):
+		return nil, errNoAnswer
+	case cause != nil:
+		return nil, cause
+	}
+	t.mu.Lock()
+	t.keepFrames(r.shown)
+	t.mu.Unlock()
 	return r.finish(), nil
 }
 
@@ -270,6 +368,8 @@ func (t *tab) tree(ctx context.Context, in *tab, id cdp.FrameID) (nodes []*acces
 // frameOf gives the frame that the element iframe shows and its tree. A frame
 // of another site has a connection of its own.
 func (t *tab) frameOf(ctx context.Context, in *tab, iframe cdp.BackendNodeID) (*tab, []*accessibility.Node, error) {
+	ctx, cancel := context.WithTimeout(ctx, frameTimeout)
+	defer cancel()
 	var id cdp.FrameID
 	if err := t.do(ctx, in, stepTimeout, func(c context.Context) error {
 		r, err := chromedp.Call(c, dom.DescribeNode, dom.DescribeNodeParams{BackendNodeID: iframe})
@@ -290,10 +390,7 @@ func (t *tab) frameOf(ctx context.Context, in *tab, iframe cdp.BackendNodeID) (*
 		if nodes, err := t.tree(ctx, f, ""); err == nil {
 			return f, nodes, nil
 		}
-		t.mu.Lock()
-		delete(t.frames, id)
-		t.mu.Unlock()
-		f.cancel(errNoTab)
+		// It is let go at the end of the read, or replaced here.
 	}
 	if nodes, err := t.tree(ctx, in, id); err == nil && len(nodes) > 0 {
 		return in, nodes, nil
@@ -303,6 +400,12 @@ func (t *tab) frameOf(ctx context.Context, in *tab, iframe cdp.BackendNodeID) (*
 		return nil, nil, err
 	}
 	t.mu.Lock()
+	if old := t.frames[id]; old != nil {
+		old.cancel(errNoTab)
+		if t.focus == old {
+			t.focus = nil
+		}
+	}
 	t.frames[id] = f
 	t.mu.Unlock()
 	nodes, err := t.tree(ctx, f, "")
@@ -323,7 +426,7 @@ func (t *tab) quiet(ctx context.Context, refs *int) error {
 		case <-time.After(quietStep):
 		}
 		t.mu.Lock()
-		dialog, loading, busy := t.dialog != nil, t.loading, len(t.requests) > 0
+		dialog, loading, coming, busy := t.dialog != nil, t.loading || t.coming, t.coming, len(t.requests) > 0
 		t.mu.Unlock()
 		spent := time.Since(started)
 		switch {
@@ -331,6 +434,8 @@ func (t *tab) quiet(ctx context.Context, refs *int) error {
 			return errDialog
 		case loading && spent < loadTime, busy && spent < quietTime:
 			continue
+		case coming:
+			return errSlow // the text would be that of the page before
 		}
 		p, err := t.read(ctx, refs)
 		switch {

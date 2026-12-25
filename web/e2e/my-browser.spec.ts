@@ -45,6 +45,7 @@ test('a thread asks for the browser, goes on once it is there, works in its own 
       { do: 'click', on: 'Send' },
     ];
     model.toolRound('answer the mail', [call('call_mail', ...reply)], 'I sent it.');
+    model.toolRound('is there more', [call('call_told', { do: 'read' })], 'You disconnected it.');
     model.toolRound('look again', [call('call_again', { do: 'read' })], 'I go on without it.');
     await startThread(page, project, 'answer the mail');
 
@@ -63,6 +64,11 @@ test('a thread asks for the browser, goes on once it is there, works in its own 
     await expect(section).toHaveCount(0);
     await owner.close();
     owner = undefined;
+
+    // The agent hears of it before UAM asks for the browser again.
+    await send(page, 'is there more');
+    await expect(conversation(page).getByText('You disconnected it.', { exact: true })).toBeVisible();
+    expect(toolResult(model, 'call_told')).toContain('the owner disconnected the browser');
 
     await send(page, 'look again');
     await page.getByRole('button', { name: 'Continue without it' }).click();

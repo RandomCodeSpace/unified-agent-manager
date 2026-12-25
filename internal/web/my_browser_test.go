@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -145,6 +146,43 @@ func TestStopAndSettingEndABrowserCall(t *testing.T) {
 				f.browserCard(t, 0)
 			}
 		})
+	}
+}
+
+// TestNoBrowserCallAfterAStop: a call that comes late from the turn that the
+// owner stopped does not start, and the owner's next message lets calls start.
+func TestNoBrowserCallAfterAStop(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	c := core{m: f.m}
+	_, err := f.m.Submit(f.s.id, PromptRequest{Text: "look at my mail", RequestID: mustUUID(t)})
+	noErr(t, err)
+	_, err = f.m.Cancel(f.s.id)
+	noErr(t, err)
+	if _, _, err := c.StartTurnCall(t.Context(), f.s.id); !errors.Is(err, errTurnStopped) {
+		t.Fatalf("after Stop: %v", err)
+	}
+	f.browserCard(t, 0)
+	f.m.mu.Lock()
+	f.m.releaseStopLocked(f.s) // as the owner's next message does
+	f.m.mu.Unlock()
+	_, end, err := c.StartTurnCall(t.Context(), f.s.id)
+	noErr(t, err)
+	end()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	noErr(t, f.m.Shutdown(ctx))
+	if _, _, err := c.StartTurnCall(t.Context(), f.s.id); err == nil {
+		t.Fatal("a call started after the stop of the service")
+	}
+}
+
+func TestSettingsSnapshotCopiesTheBrowserPort(t *testing.T) {
+	t.Parallel()
+	port := new(9333)
+	*snapshotSettings(Settings{BrowserPort: port}).BrowserPort = 1
+	if *port != 9333 {
+		t.Fatal("a snapshot shares the port with the settings")
 	}
 }
 

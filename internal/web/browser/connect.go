@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
 
@@ -57,7 +59,8 @@ const (
 var (
 	errOff         = feature.Errorf(http.StatusConflict, "My browser is turned off in Settings")
 	errRefused     = errors.New("the owner refused the connection in the browser. Do not ask again: continue without the browser")
-	errNoAllow     = errors.New("nobody pressed Allow in the browser within 3 minutes. Continue without the browser, and say what you could not do")
+	errWithout     = errors.New("the owner chose to continue without the browser. Do not ask for it again: go on without it, and say what you could not do")
+	errNoAllow     = errors.New("nobody pressed Allow within 3 minutes, or the browser did not answer. Continue without the browser, and say what you could not do")
 	errConnectFail = errors.New("the browser did not accept the connection")
 	errLost        = errors.New("the connection to the owner's browser ended. The next call connects again")
 	errCut         = errors.New("the owner disconnected the browser. Do not connect again unless the owner asks for it")
@@ -100,8 +103,10 @@ func (f *Feature) probe(ctx context.Context, port int) (state, path string) {
 		return portNoAnswer, ""
 	}
 	defer func() { _ = res.Body.Close() }()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	switch {
+	case err != nil:
+		return portNoAnswer, ""
 	case res.StatusCode == http.StatusNotFound && len(body) == 0:
 		// The browser's own switch: no path answers, and the owner is asked.
 		return portReady, "/devtools/browser"
@@ -122,11 +127,14 @@ func (f *Feature) probe(ctx context.Context, port int) (state, path string) {
 
 func address(port int) string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) }
 
-// connect gives the connection, or starts the one dial for all callers.
-func (f *Feature) connect(path string, port int) (*link, *dial, error) {
+// connect gives the connection, or starts the one dial for all callers of the
+// generation gen.
+func (f *Feature) connect(gen context.Context, path string, port int) (*link, *dial, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case gen.Err() != nil:
+		return nil, nil, context.Cause(gen)
 	case f.stopped:
 		return nil, nil, feature.ErrShuttingDown
 	case !f.core.BrowserOn() || f.core.BrowserPort() != port:
@@ -151,19 +159,18 @@ func (f *Feature) run(ctx context.Context, d *dial, addr string) {
 	defer d.cancel(nil)
 	l, err := open(ctx, addr, f.allow)
 	f.mu.Lock()
-	if cause := context.Cause(ctx); cause != nil && err == nil {
-		// It was ended while the owner pressed Allow.
-		err = cause
-		defer l.cancel()
+	switch {
+	case f.dial != d: // it was ended meanwhile, perhaps while the owner pressed Allow
+		if err == nil {
+			defer l.cancel()
+		}
+		err = cmp.Or(context.Cause(ctx), errLost)
+	case err == nil:
+		d.l, f.link, f.dial, f.permission = l, l, nil, permissionAllowed
+	default:
+		f.dial, f.permission = nil, permissionOf(err)
 	}
-	if f.dial == d {
-		f.dial = nil
-	}
-	if d.err = err; err == nil {
-		d.l, f.link, f.permission = l, l, permissionAllowed
-	} else {
-		f.permission = permissionOf(err)
-	}
+	d.err = err
 	close(d.done)
 	f.mu.Unlock()
 	if err != nil {
@@ -186,23 +193,27 @@ func permissionOf(err error) string {
 	return permissionUnknown
 }
 
-// open connects to the browser at addr and asks for its name. ctx ends the
-// dial and, later, the connection.
+// open connects to the browser at addr and asks for its name, both within
+// allow. ctx ends the dial and, later, the connection.
 func open(ctx context.Context, addr string, allow time.Duration) (*link, error) {
+	ctx, end := context.WithCancelCause(ctx)
+	// Not a context with a time limit: the connection lives on in this one.
+	limit := time.AfterFunc(allow, func() { end(errNoAllow) })
 	quiet := func(string, ...any) {} // what the browser says can name the owner's pages
 	alloc, stop := remote.NewAllocator(ctx, addr, remote.WithDialTimeout(allow))
-	root, end := chromedp.NewContext(alloc, chromedp.WithLogf(quiet), chromedp.WithErrorf(quiet))
-	l := &link{root: root, cancel: func() { end(); stop() }}
+	root, stopRoot := chromedp.NewContext(alloc, chromedp.WithLogf(quiet), chromedp.WithErrorf(quiet))
+	l := &link{root: root, cancel: func() { stopRoot(); stop(); end(errLost) }}
 	started := time.Now()
 	v, err := chromedp.CallBrowser(root, cdpbrowser.GetVersion, cdp.Empty{})
-	if err == nil {
+	if limit.Stop() && err == nil {
 		l.name, l.version = browserName(v.Product, v.UserAgent)
 		return l, nil
 	}
+	cause := context.Cause(ctx)
 	l.cancel()
 	switch {
-	case context.Cause(ctx) != nil:
-		return nil, context.Cause(ctx)
+	case cause != nil:
+		return nil, cause
 	case strings.Contains(err.Error(), "403 Forbidden"):
 		return nil, errRefused
 	case time.Since(started) >= allow:
@@ -225,55 +236,68 @@ func browserName(product, agent string) (name, version string) {
 }
 
 // keep holds l until it ends: a question every 30 s finds a forwarding that
-// went away without a word.
+// went away without a word, and the tabs that were closed.
 func (f *Feature) keep(l *link) {
 	tick := time.NewTicker(f.heartbeat)
 	defer tick.Stop()
 	for {
 		select {
 		case <-l.root.Done():
-			f.drop(l, errLost)
+			f.end(l, errLost)
 			return
 		case <-tick.C:
 			ctx, cancel := context.WithTimeout(l.root, heartbeatWait)
-			_, err := chromedp.CallBrowser(ctx, cdpbrowser.GetVersion, cdp.Empty{})
+			tabs, err := chromedp.Targets(ctx)
 			cancel()
 			if err != nil {
-				f.drop(l, errLost)
+				f.end(l, errLost)
 				return
 			}
+			f.forget(tabs)
 		}
 	}
 }
 
-// drop ends the connection l. The tabs stay open in the browser, those of the
-// owner and those of the Threads: they can hold work.
-func (f *Feature) drop(l *link, why error) {
+// forget takes the tabs that are not in open from the work column.
+func (f *Feature) forget(open []*target.Info) {
 	f.mu.Lock()
-	if f.link != l {
+	defer f.mu.Unlock()
+	for id, t := range f.threads {
+		// A call that runs says it itself, and can have a newer tab.
+		if len(t.turn) == 0 && !slices.ContainsFunc(open, func(i *target.Info) bool { return i.TargetID == t.current }) {
+			f.core.SetBrowser(id, "", "")
+		}
+	}
+}
+
+// disconnect ends the generation: its calls, the dial and the connection.
+func (f *Feature) disconnect(why error) { f.end(nil, why) }
+
+// end is disconnect. With only, it does so while that is the connection. The
+// tabs stay open in the browser, those of the owner and those of the Threads:
+// they can hold work.
+func (f *Feature) end(only *link, why error) {
+	f.mu.Lock()
+	if only != nil && f.link != only {
 		f.mu.Unlock()
 		return
 	}
-	f.link, f.permission = nil, permissionUnknown
+	l, d := f.link, f.dial
+	f.endGen(why)
+	f.gen, f.endGen = context.WithCancelCause(context.Background())
+	f.link, f.dial, f.permission = nil, nil, permissionUnknown
 	for id, t := range f.threads {
 		t.end(why)
+		t.cut = t.cut || errors.Is(why, errCut)
 		f.core.SetBrowser(id, "", "")
 	}
-	f.mu.Unlock()
-	l.cancel()
-	log.Info("browser disconnected")
-}
-
-// disconnect ends the dial and the connection.
-func (f *Feature) disconnect(why error) {
-	f.mu.Lock()
-	l, d := f.link, f.dial
 	f.mu.Unlock()
 	if d != nil {
 		d.cancel(why)
 	}
 	if l != nil {
-		f.drop(l, why)
+		l.cancel()
+		log.Info("browser disconnected")
 	}
 }
 
@@ -323,9 +347,12 @@ func (f *Feature) handleCheck(w http.ResponseWriter, r *http.Request) {
 		feature.WriteFailure(w, errOff)
 		return
 	}
+	f.mu.Lock()
+	gen := f.gen
+	f.mu.Unlock()
 	s, path := f.status(r.Context())
 	if path != "" {
-		_, d, err := f.connect(path, s.Port)
+		_, d, err := f.connect(gen, path, s.Port)
 		if err != nil {
 			feature.WriteFailure(w, err)
 			return

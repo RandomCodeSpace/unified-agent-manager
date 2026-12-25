@@ -42,12 +42,16 @@ test('the page looks at the port only; Check again makes the browser ask, and Di
 
   await user.click(page.getByRole('button', { name: 'Check again' }));
   expect(await page.findByText('Press Allow in Edge or Chrome')).toBeTruthy();
+  expect(page.queryByRole('button', { name: 'Check again' })).toBeNull();
+  await user.click(page.getByRole('button', { name: 'Stop waiting' }));
+  expect(cut).toHaveBeenCalledOnce();
+  await user.click(await page.findByRole('button', { name: 'Check again' }));
   read.mockResolvedValue(status({ permission: 'allowed', browser: 'Edge', version: '149.0.1' }));
   expect(await page.findByText('Edge is connected', undefined, { timeout: 4000 })).toBeTruthy();
   expect(page.queryByRole('button', { name: 'Check again' })).toBeNull();
   read.mockResolvedValue(status());
   await user.click(page.getByRole('button', { name: 'Disconnect' }));
-  expect(cut).toHaveBeenCalledOnce();
+  expect(cut).toHaveBeenCalledTimes(2);
   expect(await page.findByRole('button', { name: 'Check again' })).toBeTruthy();
 });
 

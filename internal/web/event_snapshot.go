@@ -44,6 +44,7 @@ func snapshotSettings(settings Settings) Settings {
 	settings.SuggestSettle = snapshotValue(settings.SuggestSettle)
 	settings.CompactionThreshold = snapshotValue(settings.CompactionThreshold)
 	settings.SettleCheckMinutes = snapshotValue(settings.SettleCheckMinutes)
+	settings.BrowserPort = snapshotValue(settings.BrowserPort)
 	settings.FailureRetry = snapshotValue(settings.FailureRetry)
 	return settings
 }

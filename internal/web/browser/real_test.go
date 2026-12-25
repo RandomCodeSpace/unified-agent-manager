@@ -126,6 +126,7 @@ func startChrome(t *testing.T) int {
 }
 
 func TestRealBrowser(t *testing.T) {
+	t.Parallel()
 	site, port := startSite(t), startChrome(t)
 	core := newCore(port)
 	f := newFeature(t, core)
@@ -157,7 +158,7 @@ func TestRealBrowser(t *testing.T) {
 	check(false, "click|Agree", "Agreed")
 	check(false, "click|Count up; fill|Note|héllo", "Count 1", "Note is héllo")
 	check(false, "press||End; press||!", "Note is héllo!")
-	check(true, "click|Buy", "2 controls have this name. Use a ref: [e")
+	check(true, "click|Buy", "2 places have this name. Use a ref: Beans | 12 euros [e")
 	check(true, "click|e999", "e999 is not on the page any more")
 	check(true, "fill|Delete|x", "no control on the page has this name")
 	check(false, "read|Shadow", "## Shadow", "Inside pressed")
@@ -193,7 +194,8 @@ func TestRealBrowser(t *testing.T) {
 	check(false, "fill|Text|; reload", "Second (")
 	check(true, "back", "there is no page before this one")
 	check(false, "open||SITE/; click|Sign in", "Sign in here")
-	check(false, "click|Finish", "Your tab was closed. You are in your earlier tab again.", "Kit (")
+	check(false, "click|Finish", "Your tab was closed. You are in your earlier tab now: Kit (")
+	check(true, "open||SITE/; click|Sign in; click|Finish; click|Delete", "Step 4 of 4 failed", "your tab was closed, so this step did not run")
 	check(true, "open||http://127.0.0.1:"+strconv.Itoa(freePort(t))+"/", "page load error")
 	check(true, "click|Colour", "no control on the page has this name")
 
@@ -201,7 +203,7 @@ func TestRealBrowser(t *testing.T) {
 	// page of the same site gives what is new.
 	check(false, "open||SITE/long", "# Letters\nThere are 200 letters", "more lines. To see them, use read with text", "Last part")
 	check(false, "read|Last part", "The end of it.")
-	check(false, "reload", "lines are the same as on the page before")
+	check(false, "reload", "There are 200 letters")
 
 	// The owner's own tab: used, never left, never closed.
 	owner := ownersTab(t, f, site+"/second")
@@ -211,7 +213,7 @@ func TestRealBrowser(t *testing.T) {
 	check(false, "tabs", "(you are here)")
 	check(false, "open||SITE/", "Kit (")
 	check(false, "tab|second", "textbox Text = mine]")
-	f.disconnect(errCut)
+	f.disconnect(errLost)
 	check(false, "read", "textbox Text = mine]")
 	f.mu.Lock()
 	l := f.link

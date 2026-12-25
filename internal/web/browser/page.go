@@ -3,9 +3,10 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/chromedp/cdproto/accessibility"
@@ -18,11 +19,16 @@ import (
 // part of the page as [e3 main], and a frame in its place.
 
 const (
-	// maxAnswer bounds the text of one answer. It stays below the size at which
-	// the provider puts a tool's output in a file (toolOutputCap).
-	maxAnswer = 7 << 10
-	maxName   = 160
-	maxValue  = 400
+	// maxAnswer bounds the text of one answer, all steps together. It stays below
+	// the size at which the provider puts a tool's output in a file
+	// (toolOutputCap). maxStepsText bounds what the steps themselves say, and leaves
+	// room for the reason of a failure.
+	maxAnswer    = 8000
+	maxStepsText = 6000
+	// maxLine is the part of a long line that an answer gives.
+	maxLine  = 1500
+	maxName  = 160
+	maxValue = 400
 	// maxChoices is how many choices of a list the text names.
 	maxChoices = 12
 )
@@ -34,10 +40,19 @@ type item struct {
 	kind       itemKind
 	role, name string
 	el         element
-	in         *tab // the connection of its frame
+	in         *tab   // the connection of its frame
+	at         *place // the frame it is in; nil in the document of the tab
 	// The lines from line to end, which is not in it, belong to it.
 	line, end int
 	level     int // of a heading
+}
+
+// place is a frame in the page: the element that shows it, in the connection
+// and the frame around it.
+type place struct {
+	in     *tab
+	iframe cdp.BackendNodeID
+	up     *place
 }
 
 type itemKind int
@@ -60,8 +75,6 @@ var (
 	parts    = []string{"main", "navigation", "banner", "contentinfo", "complementary", "search", "region", "dialog", "alertdialog", "article", "form"}
 	// fields take text.
 	fields = []string{"textbox", "searchbox", "combobox", "spinbutton", "Date", "DateTime", "InputTime", "slider"}
-	// flows are controls that stand in the text; all others get a line.
-	flows = []string{"link"}
 )
 
 type reader struct {
@@ -73,6 +86,9 @@ type reader struct {
 	line   strings.Builder
 	inline int // above 0 in a row, a paragraph or a heading: all goes on one line
 	frames int
+	at     *place
+	// shown are the frames with a connection of their own that the page has now.
+	shown map[cdp.FrameID]bool
 }
 
 // treeWalk reads one document.
@@ -84,31 +100,38 @@ type treeWalk struct {
 	names map[string]bool // of the controls, to leave out their labels
 }
 
-// frame reads the document of the connection in.
-func (r *reader) frame(in *tab, id cdp.FrameID, depth int) error {
-	nodes, err := r.tab.tree(r.ctx, in, id)
-	if err != nil {
-		return err
-	}
-	if len(nodes) == 0 {
-		return errors.New("the page is empty")
-	}
-	r.page.title = squash(valueText(nodes[0].Name))
-	r.page.url = property(nodes[0], "url")
-	r.document(in, cdp.FrameID(in.id), nodes, depth)
-	return nil
-}
-
 func (r *reader) document(in *tab, frame cdp.FrameID, nodes []*accessibility.Node, depth int) {
 	w := &treeWalk{reader: r, in: in, frame: frame, nodes: make(map[accessibility.NodeID]*accessibility.Node, len(nodes)), names: map[string]bool{}}
 	for _, n := range nodes {
+		if n == nil {
+			continue
+		}
 		w.nodes[n.NodeID] = n
 		if slices.Contains(controls, valueText(n.Role)) {
 			w.names[squash(valueText(n.Name))] = true
 		}
 	}
+	w.prune(nodes[0])
 	w.walk(nodes[0], "", depth)
 	r.flush()
+}
+
+// prune leaves each node below root one parent, so that no walk goes round.
+func (w *treeWalk) prune(root *accessibility.Node) {
+	saw := map[accessibility.NodeID]bool{root.NodeID: true}
+	for todo := []*accessibility.Node{root}; len(todo) > 0; {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		n.ChildIDs = slices.DeleteFunc(n.ChildIDs, func(id accessibility.NodeID) bool {
+			c := w.nodes[id]
+			if c == nil || saw[id] {
+				return true
+			}
+			saw[id] = true
+			todo = append(todo, c)
+			return false
+		})
+	}
 }
 
 // children visits the elements below n.
@@ -169,7 +192,7 @@ func (w *treeWalk) text(n *accessibility.Node, inName string) {
 	if inName != "" && strings.Contains(inName, name) {
 		return
 	}
-	w.page.items = append(w.page.items, item{kind: plain, role: "text", name: name, el: w.element(n), in: w.in, line: len(w.page.lines), end: len(w.page.lines) + 1})
+	w.page.items = append(w.page.items, item{kind: plain, role: "text", name: name, el: w.element(n), in: w.in, at: w.at, line: len(w.page.lines), end: len(w.page.lines) + 1})
 	w.write(text)
 }
 
@@ -220,7 +243,7 @@ func (w *treeWalk) heading(n *accessibility.Node, name, inName string, depth int
 		return
 	}
 	w.flush()
-	w.page.items = append(w.page.items, item{kind: heading, role: "heading", name: name, el: w.element(n), in: w.in, line: len(w.page.lines), level: level})
+	w.page.items = append(w.page.items, item{kind: heading, role: "heading", name: name, el: w.element(n), in: w.in, at: w.at, line: len(w.page.lines), level: level})
 	w.write(strings.Repeat("#", max(1, min(level, 6))) + " ")
 	w.inline++
 	w.children(n, "", depth)
@@ -247,6 +270,9 @@ func (w *treeWalk) iframe(n *accessibility.Node, name string, depth int) {
 	if err != nil || len(nodes) < 2 {
 		return // often an advertisement or a frame that is not shown
 	}
+	if in != w.in {
+		w.shown[cdp.FrameID(in.id)] = true
+	}
 	w.flush()
 	i, before := w.item(n, part, "frame", name), len(w.page.lines)
 	inline := w.inline
@@ -257,7 +283,9 @@ func (w *treeWalk) iframe(n *accessibility.Node, name string, depth int) {
 	if in == w.in {
 		frame = nodes[0].FrameID
 	}
+	w.at = &place{in: w.in, iframe: n.BackendDOMNodeID, up: w.at}
 	w.document(in, frame, nodes, depth+1)
+	w.at = w.at.up
 	w.inline = inline
 	if len(w.page.lines) == before+1 { // nothing in it
 		w.page.lines, w.page.items = w.page.lines[:before], w.page.items[:i]
@@ -273,7 +301,7 @@ func (w *treeWalk) control(n *accessibility.Node, role, name, inName string, dep
 		w.children(n, inName, depth)
 		return
 	}
-	flow := slices.Contains(flows, role)
+	flow := role == "link" // it stands in the text; all others get a line
 	if !flow {
 		w.brk()
 	}
@@ -375,7 +403,7 @@ func (w *treeWalk) item(n *accessibility.Node, kind itemKind, role, name string)
 		w.tab.refs[el] = ref
 	}
 	w.tab.mu.Unlock()
-	w.page.items = append(w.page.items, item{ref: ref, kind: kind, role: role, name: name, el: el, in: w.in, line: len(w.page.lines), end: len(w.page.lines) + 1})
+	w.page.items = append(w.page.items, item{ref: ref, kind: kind, role: role, name: name, el: el, in: w.in, at: w.at, line: len(w.page.lines), end: len(w.page.lines) + 1})
 	return len(w.page.items) - 1
 }
 
@@ -398,25 +426,28 @@ func (r *reader) flush() {
 }
 
 // finish gives the page. A heading has the lines up to the next one of its
-// level, or up to the end of its part.
+// level, or up to the end of its part. The items are in the order of the page.
 func (r *reader) finish() *pageText {
 	p := &r.page
+	var parts, open []*item // around the item that is looked at
 	for i := range p.items {
-		h := &p.items[i]
-		if h.kind != heading {
-			continue
+		x := &p.items[i]
+		for len(parts) > 0 && parts[len(parts)-1].end <= x.line {
+			parts = parts[:len(parts)-1]
 		}
-		h.end = len(p.lines)
-		for _, x := range p.items[:i] {
-			if x.kind == part && x.end > h.line {
-				h.end = min(h.end, x.end)
+		switch x.kind {
+		case part:
+			parts = append(parts, x)
+		case heading:
+			for len(open) > 0 && open[len(open)-1].level >= x.level {
+				last := open[len(open)-1]
+				last.end = min(last.end, x.line)
+				open = open[:len(open)-1]
 			}
-		}
-		for _, x := range p.items[i+1:] {
-			if x.kind == heading && x.level <= h.level {
-				h.end = min(h.end, x.line)
-				break
+			if x.end = len(p.lines); len(parts) > 0 {
+				x.end = parts[len(parts)-1].end
 			}
+			open = append(open, x)
 		}
 	}
 	return p
@@ -468,11 +499,16 @@ func valueText(v *accessibility.Value) string {
 		return ""
 	}
 	var s string
-	if json.Unmarshal(v.Value, &s) == nil {
-		return s
+	if json.Unmarshal(v.Value, &s) != nil {
+		return string(v.Value)
 	}
-	return string(v.Value)
+	if strings.Contains(s, "[e") { // only UAM writes refs
+		s = aRef.ReplaceAllString(s, "(e$1 ")
+	}
+	return s
 }
+
+var aRef = regexp.MustCompile(`\[e(\d+)\s`)
 
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
@@ -483,126 +519,184 @@ func clip(s string, limit int) string {
 	return s
 }
 
-// find gives the item that on names: its ref, its name, or its role and name.
-// Among fits, those that the step can use, it must be the only one.
-func (p *pageText) find(on string, fits func(item) bool) (item, error) {
-	var ref int
-	if n, err := fmt.Sscanf(strings.Trim(on, "[]"), "e%d", &ref); n == 1 && err == nil && strings.Trim(on, "[]") == fmt.Sprintf("e%d", ref) {
-		for _, x := range p.items {
-			if x.ref == ref {
-				return x, nil
-			}
-		}
-		return item{}, fmt.Errorf("%s is not on the page any more", on)
+// label is x as the lines show it, without its state.
+func (x item) label() string {
+	if x.ref == 0 {
+		return strings.TrimSpace(x.role + " " + clip(x.name, maxName))
 	}
+	return label(x.ref, x.role, x.name, "")
+}
+
+// refOf reads a ref as a step gives it: e12, or [e12].
+func refOf(on string) (int, bool) {
+	digits, ok := strings.CutPrefix(strings.Trim(on, "[]"), "e")
+	ref, err := strconv.Atoi(digits)
+	return ref, ok && err == nil && strconv.Itoa(ref) == digits
+}
+
+// named gives the items with the name on, among fits. The whole name counts, or
+// the role and the name. near has those with on as a part of their name.
+func (p *pageText) named(on string, fits func(item) bool) (found, near []item) {
 	want := strings.ToLower(squash(on))
-	// The best match counts: the name, role and name, then a part of the name.
+	whole := func(name string) bool {
+		return strings.ToLower(name) == want || strings.ToLower(clip(name, maxName)) == want
+	}
 	for _, match := range []func(item) bool{
-		func(x item) bool { return x.kind != plain && strings.ToLower(x.name) == want },
-		func(x item) bool { return x.kind != plain && strings.ToLower(x.role+" "+x.name) == want },
-		func(x item) bool { return x.kind != plain && strings.Contains(strings.ToLower(x.name), want) },
-		func(x item) bool { return strings.Contains(strings.ToLower(x.name), want) },
+		func(x item) bool { return x.kind != plain && whole(x.name) },
+		func(x item) bool {
+			return x.kind != plain && strings.ToLower(strings.TrimSpace(x.role+" "+x.name)) == want
+		},
+		func(x item) bool { return x.kind == plain && whole(x.name) },
 	} {
-		var found []item
 		for _, x := range p.items {
 			if fits(x) && match(x) {
 				found = append(found, x)
 			}
 		}
-		switch len(found) {
-		case 0:
-			continue
-		case 1:
-			return found[0], nil
+		if len(found) > 0 {
+			return found, nil
 		}
-		var refs []string
-		for _, x := range found[:min(len(found), 12)] {
-			if x.ref > 0 {
-				refs = append(refs, label(x.ref, x.role, x.name, ""))
-			}
-		}
-		if len(refs) == 0 {
-			return item{}, fmt.Errorf("%d pieces of text have this name. Read the page and use a ref", len(found))
-		}
-		return item{}, fmt.Errorf("%d controls have this name. Use a ref: %s", len(found), strings.Join(refs, " "))
 	}
-	return item{}, errNoControl
+	for _, x := range p.items {
+		if fits(x) && want != "" && strings.Contains(strings.ToLower(x.name), want) {
+			near = append(near, x)
+		}
+	}
+	return nil, near
 }
 
-var errNoControl = errors.New("no control on the page has this name")
+// identity is what the model was told about x: its role, its name, and the names
+// of all on its line. A list can use the same button again for another row.
+func (p *pageText) identity(x item) string {
+	i, _ := slices.BinarySearchFunc(p.items, x.line, func(i item, line int) int { return i.line - line })
+	var b strings.Builder
+	b.WriteString(x.role + "\n" + x.name)
+	for ; i < len(p.items) && p.items[i].line == x.line; i++ {
+		b.WriteString("\n" + p.items[i].name)
+	}
+	return b.String()
+}
 
-// about gives the lines with words, each with its neighbours.
-func (p *pageText) about(words string) (lines []string, hits int) {
+// piece is a line of an answer. line is its number on the page, -1 for a mark
+// that something is left out.
+type piece struct {
+	line int
+	text string
+}
+
+func (p *pageText) pieces(from, to int) []piece {
+	out := make([]piece, 0, max(0, to-from))
+	for i := max(from, 0); i < min(to, len(p.lines)); i++ {
+		out = append(out, piece{i, p.lines[i]})
+	}
+	return out
+}
+
+// about gives the lines from from to to with words, each with its neighbours. Of
+// a long line it gives the text around the words.
+func (p *pageText) about(words string, from, to int) (out []piece, hits int) {
 	words = strings.ToLower(squash(words))
-	last := -1
-	for i, line := range p.lines {
-		if !strings.Contains(strings.ToLower(line), words) {
+	last := from - 1
+	for i := from; i < min(to, len(p.lines)); i++ {
+		if !strings.Contains(strings.ToLower(p.lines[i]), words) {
 			continue
 		}
 		hits++
-		from, to := max(last+1, i-2), min(len(p.lines), i+3)
-		if from > last+1 && last >= 0 {
-			lines = append(lines, "…")
+		start, end := max(last+1, i-2), min(to, len(p.lines), i+3)
+		if start > last+1 && len(out) > 0 {
+			out = append(out, piece{-1, "…"})
 		}
-		if from < to {
-			lines = append(lines, p.lines[from:to]...)
-			last = to - 1
+		if start < end {
+			out = append(out, p.pieces(start, end)...)
+			last = end - 1
 		}
 	}
-	return lines, hits
+	for i := range out {
+		if len(out[i].text) > maxLine {
+			out[i].text = around(out[i].text, words)
+		}
+	}
+	return out, hits
+}
+
+// around gives the first words in the long line text and what stands next to them.
+func around(text, words string) string {
+	const beside = maxLine / 8 // runes
+	low, r := []rune(strings.ToLower(text)), []rune(text)
+	at := strings.Index(string(low), words)
+	if at < 0 || len(low) != len(r) {
+		return clip(text, 2*beside)
+	}
+	at = len([]rune(string(low)[:at]))
+	from, to := max(0, at-beside), min(len(r), at+len([]rune(words))+beside)
+	out := string(r[from:to])
+	if from > 0 {
+		out = "…" + out
+	}
+	if to < len(r) {
+		out += "…"
+	}
+	return out
 }
 
 // first gives the lines of the page from its most important part on, so that a
 // long menu does not hide the content when not all of them fit.
-func (p *pageText) first() []string {
+func (p *pageText) first() []piece {
 	size := 0
 	for _, line := range p.lines {
 		size += len(line) + 1
 	}
-	if size <= maxAnswer {
-		return p.lines
-	}
-	for _, role := range []string{"dialog", "alertdialog", "main"} {
-		for _, x := range p.items {
-			if x.kind == part && x.role == role && x.line > 0 {
-				return slices.Concat(p.lines[x.line:x.end], p.lines[:x.line], p.lines[x.end:])
+	if size > maxStepsText {
+		for _, role := range []string{"dialog", "alertdialog", "main"} {
+			for _, x := range p.items {
+				if x.kind == part && x.role == role && x.line > 0 {
+					return slices.Concat(p.pieces(x.line, x.end), p.pieces(0, x.line), p.pieces(x.end, len(p.lines)))
+				}
 			}
 		}
 	}
-	return p.lines
+	return p.pieces(0, len(p.lines))
 }
 
-// cut gives as many lines as fit, and says what is left.
-func (p *pageText) cut(lines []string) string {
+// cut gives as many lines as fit in room bytes, and says what is left. shown is
+// how many there are.
+func (p *pageText) cut(lines []piece, room int) (text string, shown int) {
+	const rest = 700 // for the words about what is left
+	size := 0
+	for i := range lines {
+		if len(lines[i].text) > maxLine {
+			lines[i].text = clip(lines[i].text, maxLine/4)
+		}
+		size += len(lines[i].text) + 1
+	}
+	if size > room {
+		room -= rest
+	}
 	var b strings.Builder
 	for i, line := range lines {
-		if len(line) > maxAnswer/2 {
-			line = clip(line, maxAnswer/4)
-		}
-		if b.Len()+len(line) > maxAnswer {
+		if b.Len()+len(line.text)+1 > room {
 			fmt.Fprintf(&b, "… %d more lines. To see them, use read with text (words to find) or on (a part or a heading)", len(lines)-i)
 			if names := p.parts(lines[i:]); names != "" {
 				b.WriteString(": " + names)
 			}
 			b.WriteString(".\n")
-			break
+			return b.String(), i
 		}
-		b.WriteString(line + "\n")
+		b.WriteString(line.text + "\n")
 	}
-	return b.String()
+	return b.String(), len(lines)
 }
 
 // parts names what is in the lines that did not fit.
-func (p *pageText) parts(rest []string) string {
+func (p *pageText) parts(rest []piece) string {
+	in := make(map[int]bool, len(rest))
+	for _, l := range rest {
+		in[l.line] = true
+	}
 	var names []string
 	for _, x := range p.items {
-		if x.kind != part && x.kind != heading || x.line >= len(p.lines) || len(names) == 10 || !slices.Contains(rest, p.lines[x.line]) {
-			continue
-		}
-		if x.kind == part {
-			names = append(names, fmt.Sprintf("e%d %s", x.ref, clip(strings.TrimSpace(x.role+" "+x.name), 40)))
-		} else {
-			names = append(names, clip(x.name, 40))
+		if (x.kind == part || x.kind == heading) && in[x.line] && len(names) < 10 {
+			names = append(names, strings.TrimSpace(clip(strings.TrimPrefix(x.role+" ", "heading ")+x.name, 40)))
 		}
 	}
 	return strings.Join(names, "; ")
