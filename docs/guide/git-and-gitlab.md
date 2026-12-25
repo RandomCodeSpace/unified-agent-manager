@@ -452,6 +452,9 @@ this:
   subfolder gitlab --host example.com`. If the sign-in of `glab` has no port, tell it
   the port in the same way: `api_host example.com:8443`.
 
+A link to a GitLab with an `http` origin keeps `http` and the port. UAM itself asks such a
+GitLab without `https` only on this computer.
+
 **Check access** makes UAM read the settings of `glab` again.
 
 ## GitLab links and pipelines
@@ -469,6 +472,15 @@ by themselves. Both are off by default and cost credits.
   does not start one when only the runner failed.
 - **Send failed pipelines back to the thread** sends the failed jobs to the
   Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
+
+**Links in a reply.** A link to the GitLab of the Project has the mark of GitLab, also
+when it is to another project there. A short name becomes a link too: `!12`, `MR !12`,
+`issue #57`, `job #501`, `pipeline #91`, `commit 1a2b3c4` and `group/project!12`. A short
+name without a project is one of the Project's own repository. If the text says that it
+is from another project, such as "issue #57 in shop/warehouse", it stays text.
+`group/project#57` can be on GitHub too, so it is a link only when its first group is that
+of the Project. The state of an item shows only for the pipeline of the Thread, its jobs
+and its merge requests.
 
 ### When UAM asks GitLab
 
