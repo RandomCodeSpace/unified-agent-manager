@@ -52,7 +52,8 @@ While a turn runs, the line shows what happens now, for example `Running tests g
 **Short remarks go into the details.** While it works, the agent says things such as "I
 look at the tests now". When the turn ends, its short remarks before the last text go
 into the details. The last text of each turn stays, and so does a text that is long or has
-a list, a table, code, a picture or a link.
+a list, a table, code, a picture or a link. Only a short "I wait for the results" goes there
+too, when the subagents that the agent waited for are done.
 
 **What happens between agents is in the details**: the ends of subagents, the messages of
 other Threads, the Threads that the agent started, and what UAM did, such as a restart. The

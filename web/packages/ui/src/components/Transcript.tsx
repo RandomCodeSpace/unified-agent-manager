@@ -4,6 +4,7 @@ import { groupIdentities } from '../lib/historyState';
 import { othersMessages, uamSaid } from '../lib/ownMessages';
 import { parentMap, replyIndex } from '../lib/subagents';
 import {
+  answersBefore,
   blockTiming,
   blockTurns,
   completedDuration,
@@ -205,6 +206,11 @@ export const Transcript = memo(function Transcript({
     [agentId, turnTimings, forkWakes, said],
   );
   const blockIds = useGroupIdentities(groupItems, others);
+  const owners = useCallback((t: TurnTiming) => !!t.user_item_id && !others.has(t.user_item_id), [others]);
+  const answers = useMemo(
+    () => (agentId ? undefined : answersBefore(identityItems, turnTimings, owners, subagents)),
+    [agentId, identityItems, turnTimings, owners, subagents],
+  );
   const replyActions = useMemo(
     () => ({
       threadChanges: onOpenThreadChanges,
@@ -367,6 +373,7 @@ export const Transcript = memo(function Transcript({
       lastReply,
       end: groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id),
       final: groupLive ? undefined : replied.get(userItemId ?? before ?? ''),
+      answers: group.flatMap(({ item }) => (item && answers?.has(item.id) ? [item] : [])),
       began,
       spawned: reply?.subagents ?? NO_SUBAGENTS,
       calls: reply?.calls.length,
@@ -400,9 +407,7 @@ export const Transcript = memo(function Transcript({
     } else {
       const id = blockId ?? latest.key;
       const own = turns.map((t) => timingForTurn(turnTimings, t.prompt)).filter((t) => !!t);
-      const all = agentId
-        ? []
-        : blockTurns(turnTimings, own.at(-1), (t) => !!t.user_item_id && !others.has(t.user_item_id));
+      const all = agentId ? [] : blockTurns(turnTimings, own.at(-1), owners);
       out.push(
         <SettledTurn
           key={`turn-${id}`}

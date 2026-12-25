@@ -284,6 +284,8 @@ export interface BlockTurn {
   end?: ReplyEnd;
   /** The reply that ends the turn, once it has ended. */
   final?: string;
+  /** Texts before that one that answered too: the turn was over, and the provider went on by itself later. */
+  answers: Item[];
   /** What began the turn, when the owner did not. */
   began?: Began;
   spawned: Subagent[];
@@ -349,7 +351,7 @@ function foldsOf(turn: BlockTurn, { agentId, peers }: Shared, runs: boolean, end
   if (answers) return { texts, folds: texts, answers };
   const done = goesOn ? entries.filter(({ item }) => item && Date.parse(item.time) < turn.liveSince) : entries;
   const folds = [...progressNotes(entries, final), ...(over && (goesOn || final) ? remarks(done, final) : [])];
-  return { texts, folds, answers };
+  return { texts, folds: folds.filter((text) => !turn.answers.includes(text)), answers };
 }
 
 /** What stands only in the details of a turn: news, always, and the texts that fold. */
@@ -411,6 +413,7 @@ function filesOf(turns: { turn: BlockTurn; edits?: TurnChange }[]): { edits?: Tu
 
 const SAME_TURN: SameRules<BlockTurn> = {
   entries: sameEntries,
+  answers: sameList,
   began: sameData,
   // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
   spawned: sameList,

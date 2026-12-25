@@ -166,6 +166,43 @@ export function blockTurns(
   return turns;
 }
 
+/** Whether a subagent that the agent started since `from` was at work at `at`. What is not recorded does not count. */
+const waitedOn = (agents: readonly Subagent[], from: number, at: number) =>
+  agents.some((s) =>
+    (s.runs?.length ? s.runs : [{ ...s, trigger: 'spawn' }]).some((run) => {
+      const [start, end] = [Date.parse(run.started_at ?? ''), Date.parse(run.ended_at ?? '')];
+      return run.trigger !== 'user' && start >= from && start <= at && (run.status === 'running' || end > at);
+    }),
+  );
+
+/**
+ * The last text of each turn that was over when the provider later went on by itself after it (`followUp`), by ID: an
+ * answer, also when a background command that ends brings another text. While a subagent that the block started was
+ * still at work, the agent only waited for it, and the turn goes on. `items` are in order; `owners`: as in `blockTurns`.
+ */
+export function answersBefore(
+  items: readonly Item[],
+  timings: readonly TurnTiming[],
+  owners: (t: TurnTiming) => boolean,
+  agents: readonly Subagent[],
+): Set<string> {
+  const answers = new Set<string>();
+  if (!timings.some(followUp)) return answers;
+  const texts = items.flatMap((item) =>
+    item.kind === 'assistant' && !item.agent_id ? [{ id: item.id, time: Date.parse(item.time) }] : [],
+  );
+  let [at, block] = [0, Number.NaN];
+  timings.forEach((t, i) => {
+    if (!i || owners(t)) block = Date.parse(t.started_at);
+    const end = Date.parse(t.ended_at ?? '');
+    const first = at;
+    while (at < texts.length && texts[at].time < end) at++;
+    if (at > first && i + 1 < timings.length && followUp(timings[i + 1]) && !waitedOn(agents, block, end))
+      answers.add(texts[at - 1].id);
+  });
+  return answers;
+}
+
 const asOne = joiner((ends) => {
   const worked = ends.reduce((ms, t) => ms + (workedMs(t) ?? 0), 0);
   const last = ends.at(-1)!;

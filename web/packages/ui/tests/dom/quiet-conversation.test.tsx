@@ -265,6 +265,68 @@ test('short remarks go into the details once the turn ended with an answer; long
   expect(inConversation()).toContain('remark');
 });
 
+test('the text that ended a turn stays when the provider goes on later, unless the agent waited for a subagent of the block', () => {
+  const followUp = (from: number, to: number): TurnTiming => ({
+    id: `f-${from}`,
+    started_at: at(from),
+    ended_at: at(to),
+    state: 'completed',
+  });
+  const items = [
+    user('old', 0),
+    call('c-old', 1),
+    said('old-answer', 9),
+    user('u', 100),
+    said('remark', 101),
+    call('c', 102),
+    said('answer', 109),
+    said('later', 301),
+  ];
+  const timings = [turn('old', 0, 10), turn('u', 100, 110), followUp(300, 302)];
+  const agent = (rest: Partial<Subagent>): Subagent =>
+    ({ id: 's', name: 's', status: 'completed', ...rest }) as Subagent;
+  const both = ['Text old-answer.', 'Text answer.', 'Text later.'];
+  // A background command that ends later has no record of a subagent. The remark between the steps folds.
+  const { redraw } = show(items, timings);
+  expect(texts()).toEqual(both);
+  // While the later turn runs nothing changes above it.
+  redraw(items, [...timings.slice(0, 2), { ...followUp(300, 302), ended_at: undefined, state: 'working' }], {
+    live: true,
+    working: true,
+  });
+  expect(texts()).toEqual(both);
+  const wait = ['Text old-answer.', 'Text later.'];
+  for (const [subagent, expected] of [
+    // Work of an earlier block.
+    [agent({ started_at: at(5), ended_at: at(299) }), both],
+    // It had ended before the text.
+    [agent({ started_at: at(103), ended_at: at(108) }), both],
+    // The block started it, and it was still at work: "I wait for the results".
+    [agent({ started_at: at(103), ended_at: at(299) }), wait],
+    [agent({ started_at: at(103), status: 'running' }), wait],
+    // One of an earlier block that the agent started again.
+    [
+      agent({
+        started_at: at(5),
+        ended_at: at(299),
+        runs: [
+          { started_at: at(5), ended_at: at(8), status: 'completed', trigger: 'spawn' },
+          { started_at: at(103), ended_at: at(299), status: 'completed', trigger: 'agent' },
+        ],
+      }),
+      wait,
+    ],
+    // Nobody knows when it worked.
+    [agent({}), both],
+  ] as const) {
+    redraw(items, timings, { subagents: [subagent] });
+    expect(texts()).toEqual(expected);
+  }
+  // With the later text on another page of the history the first one is no remark either.
+  redraw(items.slice(0, -1), timings, { identityItems: items });
+  expect(texts()).toEqual(both.slice(0, 2));
+});
+
 test('a question of another thread and its answer are only in the details, and count as one thread', () => {
   const asked = [user('q', 100, '[uam] A message.\n\n> Which port?'), said('answer', 108, 'Port 8080.')];
   const timing = turn('q', 100, 118, peer('t-docs', 'Write the preview docs'));
