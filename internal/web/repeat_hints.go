@@ -26,7 +26,7 @@ var lookTools = map[string]bool{"view": true, "read_file": true, "grep": true, "
 // same way: how long something took, and the shell tool's own last line.
 var runDetails = regexp.MustCompile(`(?m)\b(?:\d+(?:\.\d+)?(?:h|m|s|ms|µs))+\b|^<[^>\n]*exit code \d+>\s*$`)
 
-// threadHints is what the hints to a Thread's agent know of its turn.
+// threadHints is what the hints to a Thread's agent know.
 type threadHints struct {
 	// reads are the files the reads of the turn that began at readsTurn found.
 	readsTurn time.Time
@@ -35,6 +35,9 @@ type threadHints struct {
 	// an agent was told of another Thread's edit (trails.go).
 	trailTurn  time.Time
 	trailPaths map[[2]string]bool // agent ID ("" is the main agent), path
+	// failedHosts counts the failed web fetches of all its agents, whatever
+	// the turn, by host (fetchHint).
+	failedHosts map[string]int
 }
 
 // repeatHint is one line for the agent on a call that will tell it nothing new:

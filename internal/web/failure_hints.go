@@ -4,9 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,13 +28,21 @@ const (
 	viewHintTime = 2 * time.Second
 )
 
+// maxFailedHosts bounds the hosts a Thread keeps a count of failed fetches of.
+const maxFailedHosts = 256
+
+// noPageRE matches a web_fetch error of a host that answers and has no such
+// page: "Error: Failed to fetch <url> - status code 404".
+var noPageRE = regexp.MustCompile(`status code (?:404|410)\b`)
+
 // failureHint is one line for the agent after a view of a missing path or a
 // patch whose lines no longer match: the one file the path most likely meant,
 // else the files of that name or the names in the nearest folder that exists,
 // or that another Thread edited the file this turn. It says only what uam can show, never file
 // content, and "" otherwise. The CLI texts matched are "Path does not exist"
 // and "Failed to apply patch: Error: Failed to find expected lines in
-// <path>:"; a reworded text gives no hint.
+// <path>:"; a reworded text gives no hint. A web_fetch of a host that failed
+// before gets the count (fetchHint).
 func (m *Manager) failureHint(ctx context.Context, s *webSession, use agentapi.ToolUse, failure string) string {
 	switch use.Tool {
 	case "view":
@@ -42,8 +53,44 @@ func (m *Manager) failureHint(ctx context.Context, s *webSession, use agentapi.T
 		if strings.Contains(failure, "expected lines") {
 			return m.patchHint(s, use, failure)
 		}
+	case "web_fetch":
+		return m.fetchHint(s, use, failure)
 	}
 	return ""
+}
+
+// fetchHint counts a failed web_fetch by its host, for the main agent and the
+// subagents of the Thread together, and says from the second one how many
+// failed. The counts are in memory only. A server of this computer gets none:
+// an agent asks its own again until it is up.
+func (m *Manager) fetchHint(s *webSession, use agentapi.ToolUse, failure string) string {
+	raw, _ := use.Args["url"].(string)
+	page, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(page.Host)
+	if name := strings.ToLower(page.Hostname()); name == "" || len(host) > 255 || hintName(host) != host || name == "localhost" || net.ParseIP(name).IsLoopback() {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.hintableLocked(s) {
+		return ""
+	}
+	if s.hints.failedHosts == nil || s.hints.failedHosts[host] == 0 && len(s.hints.failedHosts) >= maxFailedHosts {
+		s.hints.failedHosts = map[string]int{}
+	}
+	s.hints.failedHosts[host]++
+	n := s.hints.failedHosts[host]
+	if n < 2 {
+		return ""
+	}
+	m.count("hints_web_fetch")
+	if noPageRE.MatchString(failure) {
+		return fmt.Sprintf("uam: this page does not exist. %s failed %d times in this thread: guessing other addresses of this host did not work so far.", host, n)
+	}
+	return fmt.Sprintf("uam: %s failed %d times in this thread. Use another source.", host, n)
 }
 
 func (m *Manager) hintableLocked(s *webSession) bool {

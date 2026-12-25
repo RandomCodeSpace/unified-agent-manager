@@ -267,3 +267,47 @@ func TestFailureHintPatch(t *testing.T) {
 		})
 	}
 }
+
+// From the second failed web fetch of a host in the Thread its agents get the
+// count, the main agent's and the subagents' together. The page of a 404 is
+// what is missing, not the host. A server of this computer gets no hint.
+func TestFailureHintFetch(t *testing.T) {
+	t.Parallel()
+	m, s := hintManager(t, t.TempDir())
+	fetch := func(agent, url, failure string) string {
+		return m.failedToolUse(t.Context(), s, agentapi.ToolUse{Tool: "web_fetch", AgentID: agent, Args: map[string]any{"url": url}}, "Error: Failed to fetch "+url+" - "+failure)
+	}
+	for _, tc := range []struct{ agent, url, failure, want string }{
+		{"", "https://example.com/a", "status code 403", ""},
+		{"sub-1", "https://Example.com/b", "status code 403", "uam: example.com failed 2 times in this thread. Use another source."},
+		{"", "https://example.com/c", "status code 404", "uam: this page does not exist. example.com failed 3 times in this thread: guessing other addresses of this host did not work so far."},
+		{"", "https://docs.example.com/a", "status code 404", ""},
+		{"", "https://example.com:8443/a", "timed out", ""},
+		{"", "http://localhost:3000/", "connection refused", ""},
+		{"", "http://localhost:3000/", "connection refused", ""},
+		{"", "http://[::1]:3000/", "connection refused", ""},
+		{"", "http://[::1]:3000/", "connection refused", ""},
+		{"", "::not a url", "invalid", ""},
+		{"", "::not a url", "invalid", ""},
+	} {
+		if got := fetch(tc.agent, tc.url, tc.failure); got != tc.want {
+			t.Errorf("%s %s: hint %q, want %q", tc.url, tc.failure, got, tc.want)
+		}
+	}
+	if n := hintCount(m, "hints_web_fetch"); n != 2 {
+		t.Errorf("hints_web_fetch = %d, want 2", n)
+	}
+	other := &webSession{id: "other"}
+	m.sessions["other"] = other
+	if got := m.failureHint(t.Context(), other, agentapi.ToolUse{Tool: "web_fetch", Args: map[string]any{"url": "https://example.com/a"}}, "status code 403"); got != "" {
+		t.Errorf("another thread gets the count: %q", got)
+	}
+	for i := range 2 * maxFailedHosts {
+		fetch("", fmt.Sprintf("https://h%d.example.com/", i), "status code 500")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if n := len(s.hints.failedHosts); n > maxFailedHosts {
+		t.Errorf("%d hosts kept, want at most %d", n, maxFailedHosts)
+	}
+}
