@@ -152,6 +152,27 @@ func TestAPromptThatJoinedTheKeptCacheIsNotLost(t *testing.T) {
 		t.Errorf("Copilot used it: queue %q", queueTexts(d))
 	}
 
+	// The turn fails, and Copilot answers the message a moment later.
+	for _, edited := range []bool{false, true} {
+		m, _, sum, conv = start()
+		conv.EmitItem(agentapi.Item{ID: "m-B", Kind: agentapi.ItemUser, Text: "B", Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+		conv.EmitTurn(agentapi.TurnFailed, "")
+		d := detail(t, m, sum.ID)
+		if queueTexts(d) != "B" {
+			t.Fatalf("after a failure: queue %q", queueTexts(d))
+		}
+		if edited {
+			noErr(t, m.EditQueued(sum.ID, d.Queue[0].RequestID, "B2"))
+		}
+		conv.EmitItem(agentapi.Item{ID: "m-B", Kind: agentapi.ItemUser, Text: "B"})
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		quiet(m, sum.ID)
+		if d = detail(t, m, sum.ID); (queueTexts(d) == "B2") != edited || d.QueuePaused != edited || len(conv.Sends()) != 2 {
+			t.Errorf("answered after all, edited %t: queue %q, paused %t, sends %q", edited, queueTexts(d), d.QueuePaused, conv.Sends())
+		}
+	}
+
 	m, st, sum, _ := start()
 	noErr(t, m.flush())
 	p := agenttest.NewProvider("fake", allCaps)

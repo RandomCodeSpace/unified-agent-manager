@@ -1092,6 +1092,21 @@ func TestSilentTurnFailsUnderASteeredWakeUp(t *testing.T) {
 	})
 }
 
+// Copilot refuses uam's message while the wake-up shows and the owner's message
+// waits: no call failed, so nothing says that the owner's did not arrive.
+func TestRefusedSilentMessageDropsNoSteer(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.due()
+		w.subagentEnds()
+		mustOK(t, w.conv.Steer(context.Background(), agentapi.Prompt{Text: "stop the second one"}))
+		w.fs.sendErr = errors.New("refused")
+		w.c.sendKeep(context.Background(), w.fs, w.silent(), false)
+		w.fs.sendErr = nil
+		w.answers("I stop it.", w.news)
+		w.wants("working", "user:stop the second one", "assistant:I stop it.", "completed")
+	})
+}
+
 // told wants the notice that the owner's message text did not arrive.
 func (w *waiting) told(text string) {
 	w.t.Helper()

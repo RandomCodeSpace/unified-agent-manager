@@ -269,11 +269,12 @@ func (c *conversation) leaveSilentLocked() {
 // had begun came to its end before the message, and Copilot went on from it with
 // no idle.
 func (c *conversation) endSilentLocked(answered bool, at time.Time) {
+	called := c.silentRunsLocked()
 	c.leaveSilentLocked()
 	c.tr.kept = nil
 	c.assistantIdleSeen = true // the session.idle that follows ends no turn
 	if c.wake != nil {
-		if !answered {
+		if called && !answered {
 			c.undeliveredLocked(agentapi.TurnFailed, at) // Copilot drops the steers with the call
 		}
 		c.awaitWakeLocked()
