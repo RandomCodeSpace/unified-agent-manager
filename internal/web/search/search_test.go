@@ -44,17 +44,54 @@ func sessionStore(t *testing.T, rows ...[2]string) string {
 	return home
 }
 
-// The turns in which uam only kept the prompt cache active are none of a
-// conversation's.
+// A turn in which uam only kept the prompt cache active is none of a
+// conversation's. What the agent says after it is in a turn that begins with
+// uam's message: a search finds the words, not the message, and the turn goes
+// by the owner's message before it.
 func TestFindLeavesKeptCachesOut(t *testing.T) {
 	t.Parallel()
-	home := sessionStore(t, [2]string{"conv-a", "UAM kept the cache active\nok"}, [2]string{"conv-a", "Why did the cache stay active, ok?"})
+	said := [][2]string{
+		{"Delegate the count.", "Counter is at work."},
+		{"UAM kept the cache active", "ok"},
+		{"UAM kept the cache active", "Ok."},
+		{"UAM kept the cache active", "Ok, the counter said 3, and the cache of the parser has a leak."},
+		{"UAM kept the cache active, 3 times. What is this line?", "It is a note."},
+	}
+	home := turnStore(t, []string{"conv-a"}, len(said), func(_ string, turn int) (string, string) { return said[turn][0], said[turn][1] })
 	f := New(fakeCore{home, []feature.Thread{{ID: "a", ConversationID: "conv-a"}}})
-	for _, conv := range []string{"", "conv-a"} {
-		got, err := f.Find(t.Context(), "cache active ok", conv)
-		if err != nil || len(got.Hits) != 1 || got.Hits[0].Snippet[0].Text != "Why did the " {
-			t.Fatalf("search in %q = %+v, %v", conv, got, err)
+	for q, want := range map[string]struct{ text, message string }{
+		"counter said":  {"Ok, the counter said 3, and the cache of the parser has a leak.", "Delegate the count."},
+		"cache parser":  {"Ok, the counter said 3, and the cache of the parser has a leak.", "Delegate the count."},
+		"active times":  {"UAM kept the cache active, 3 times. What is this line? It is a note.", "UAM kept the cache active, 3 times. What is this line?"},
+		"kept active":   {"UAM kept the cache active, 3 times. What is this line? It is a note.", "UAM kept the cache active, 3 times. What is this line?"},
+		"cache ok":      {"Ok, the counter said 3, and the cache of the parser has a leak.", "Delegate the count."},
+		"uam kept leak": {"Ok, the counter said 3, and the cache of the parser has a leak.", "Delegate the count."},
+	} {
+		for _, conv := range []string{"", "conv-a"} {
+			got, err := f.Find(t.Context(), q, conv)
+			if err != nil || len(got.Hits) != 1 {
+				t.Errorf("search for %q in %q = %+v, %v", q, conv, got, err)
+				continue
+			}
+			var text strings.Builder
+			for _, p := range got.Hits[0].Snippet {
+				text.WriteString(p.Text)
+			}
+			if text.String() != want.text {
+				t.Errorf("search for %q in %q shows %q", q, conv, text.String())
+			}
+			if turn := got.Hits[0].Turn; conv == "" && (turn == nil || turn.Message != want.message) {
+				t.Errorf("search for %q opens %+v", q, turn)
+			}
 		}
+	}
+	home = turnStore(t, []string{"conv-a"}, 1, func(string, int) (string, string) { return "UAM kept the cache active", "The counter said 3." })
+	f = New(fakeCore{home, []feature.Thread{{ID: "a", ConversationID: "conv-a"}}})
+	if got, err := f.Find(t.Context(), "kept cache", ""); err != nil || len(got.Hits) != 0 {
+		t.Errorf("search for uam's own words = %+v, %v", got, err)
+	}
+	if got, err := f.Find(t.Context(), "said", ""); err != nil || len(got.Hits) != 1 || got.Hits[0].Turn == nil || got.Hits[0].Turn.Message != "" {
+		t.Errorf("search without an owner's message = %+v, %v", got, err)
 	}
 }
 
