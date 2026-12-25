@@ -14,8 +14,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -29,24 +31,37 @@ type npmFake struct{ dir, bin, root string }
 
 // npmScript logs each call, answers `root -g` and `view` (with the file
 // latest), stages a copilot for `install --prefix`, and for `install -g`
-// waits while the file hold exists, then records the version installed.
+// waits while the file hold exists, then records the version installed. The
+// file offered is what it says it would install, and the file refuse the
+// error of the package it does not get: "main" or "platform", then the code.
+// Without the platform package it still reports success, as npm does.
 const npmScript = `#!/bin/sh
 d='%[1]s'
 echo "$*" >> "$d/npm.log"
 for a; do last=$a; done
 v=${last##*@}
+what= code=
+[ -e "$d/refuse" ] && read -r what code < "$d/refuse"
+refused() { echo "npm error code $code" >&2; echo "npm error a long log with http://host.example/" >&2; exit 1; }
 case "$1" in
 root) echo "$d/prefix/lib/node_modules" ;;
-view) read -r latest < "$d/latest"; echo "$latest" ;;
+view) [ "$what" = view ] && refused; read -r latest < "$d/latest"; echo "$latest" ;;
 install)
-	if [ "$2" = -g ]; then
+	if [ "$2" = --dry-run ]; then
+		[ -e "$d/offered" ] || exit 1
+		read -r offered < "$d/offered"
+		printf '{"add":[{"name":"@github/copilot-linux-x64","version":"0.0.1"},{\n"name": "@github/copilot",\n"version": "%%s"}]}' "$offered"
+	elif [ "$2" = -g ]; then
 		if [ -e "$d/hold" ]; then
 			: > "$d/installing"
 			while [ -e "$d/hold" ]; do /bin/sleep 0.01; done
 		fi
 		echo "$v" > "$d/installed"
 	else
-		/bin/mkdir -p "$3/node_modules/.bin"
+		[ "$what" = main ] && refused
+		case "$*" in *@github/copilot-*) [ "$what" = platform ] && refused ;; esac
+		/bin/mkdir -p "$3/node_modules/.bin" "$3/node_modules/@github/copilot"
+		[ "$what" = platform ] && echo '{"optionalDependencies":{"%[2]s":"1"}}' > "$3/node_modules/@github/copilot/package.json"
 		printf '#!/bin/sh\necho "GitHub Copilot CLI %%s."\n' "$v" > "$3/node_modules/.bin/copilot"
 		/bin/chmod +x "$3/node_modules/.bin/copilot"
 	fi ;;
@@ -61,6 +76,10 @@ read -r v < '%[1]s/installed'
 if [ "$1" = --no-auto-update ]; then echo "GitHub Copilot CLI $v."; else echo "GitHub Copilot CLI 9.9.9."; fi
 `
 
+func npmBody(dir string) string {
+	return fmt.Sprintf(npmScript, dir, append(platformPackages(), "none")[0])
+}
+
 func fakeNPMInstall(t *testing.T, installed, latest string) npmFake {
 	t.Helper()
 	dir := t.TempDir()
@@ -71,7 +90,7 @@ func fakeNPMInstall(t *testing.T, installed, latest string) npmFake {
 	}
 	writeFile(t, filepath.Join(pkg, "npm-loader.js"), fmt.Sprintf(loaderScript, dir), 0o755)
 	mustOK(t, os.Symlink("../lib/node_modules/@github/copilot/npm-loader.js", filepath.Join(f.bin, "copilot")))
-	writeFile(t, filepath.Join(f.bin, "npm"), fmt.Sprintf(npmScript, dir), 0o755)
+	writeFile(t, filepath.Join(f.bin, "npm"), npmBody(dir), 0o755)
 	writeFile(t, filepath.Join(dir, "installed"), installed+"\n", 0o644)
 	writeFile(t, filepath.Join(dir, "latest"), latest+"\n", 0o644)
 	t.Setenv("PATH", f.bin)
@@ -163,7 +182,7 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 			t.Fatalf("UpdateCLI = %v", err)
 		}
 		for _, c := range f.calls(t) {
-			if strings.HasPrefix(c, "install") {
+			if strings.HasPrefix(c, "install") && !strings.HasPrefix(c, "install --dry-run") {
 				t.Fatalf("npm %s ran for a copilot npm does not manage", c)
 			}
 		}
@@ -172,7 +191,7 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 	t.Run("npm that fails", func(t *testing.T) {
 		npm := filepath.Join(f.bin, "npm")
 		writeFile(t, npm, "#!/bin/sh\necho 'npm is broken' >&2\nexit 1\n", 0o755)
-		t.Cleanup(func() { writeFile(t, npm, fmt.Sprintf(npmScript, f.dir), 0o755) })
+		t.Cleanup(func() { writeFile(t, npm, npmBody(f.dir), 0o755) })
 		rel, err := p.CLIRelease(ctx)
 		if err == nil || !strings.Contains(err.Error(), "npm root -g: npm is broken") || rel.Installed != "1.1.93-1" {
 			t.Fatalf("CLIRelease = %+v, %v; want the installed version, and why there is no newest one", rel, err)
@@ -557,6 +576,14 @@ func fakeBinaryInstall(t *testing.T, installed string) string {
 // reporting version, listed in a checksum list that corrupt makes wrong.
 func fakeReleases(t *testing.T, version string, corrupt bool) {
 	t.Helper()
+	fakeReleasesServing(t, version, corrupt, func(archive []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(archive) }
+	})
+}
+
+// fakeReleasesServing is fakeReleases with serve's answer for the archive.
+func fakeReleasesServing(t *testing.T, version string, corrupt bool, serve func(archive []byte) http.HandlerFunc) {
+	t.Helper()
 	asset := releaseAsset()
 	if asset == "" {
 		t.Skip("no release archive for this platform")
@@ -574,9 +601,7 @@ func fakeReleases(t *testing.T, version string, corrupt bool) {
 	mux.HandleFunc("GET /releases/download/v"+version+"/SHA256SUMS.txt", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintf(w, "%s  copilot-other.tar.gz\n%s  %s\n", strings.Repeat("1", 64), sums, asset)
 	})
-	mux.HandleFunc("GET /releases/download/v"+version+"/"+asset, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(archive)
-	})
+	mux.HandleFunc("GET /releases/download/v"+version+"/"+asset, serve(archive))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	old := releaseBase
@@ -762,5 +787,173 @@ func TestReplaceBinarySyncsItsFolder(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	if err := replaceBinary(staged, filepath.Join(dir, "copilot")); !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("replaceBinary = %v, want the folder's sync to fail", err)
+	}
+}
+
+// A release the package source refuses, or that does not arrive, fails with
+// its cause and a sentence for the owner, not npm's log. That goes for the
+// platform package too: npm leaves it out and reports success. The installed
+// CLI stays.
+func TestUpdateCLISaysWhyNPMCouldNotDownload(t *testing.T) {
+	for refuse, want := range map[string][2]string{
+		"main E403":               {agentapi.CLIRefused, "does not give out this version yet"},
+		"main E404":               {agentapi.CLIRefused, "does not give out this version yet"},
+		"main ETARGET":            {agentapi.CLIRefused, "does not give out this version yet"},
+		"main ECONNRESET":         {agentapi.CLINetwork, "connection to the package source failed"},
+		"main E502":               {agentapi.CLINetwork, "connection to the package source failed"},
+		"main ERR_SOCKET_TIMEOUT": {agentapi.CLITime, "did not answer in time"},
+		"platform EIDLETIMEOUT":   {agentapi.CLITime, "did not answer in time"},
+		"main ENOSPC":             {agentapi.CLIRoomOrRights, ""},
+		"main EINTEGRITY":         {agentapi.CLIOther, ""},
+		"platform E403":           {agentapi.CLIRefused, "does not give out this version yet"},
+		"platform ETARGET":        {agentapi.CLIRefused, "does not give out this version yet"},
+		"platform ECONNRESET":     {agentapi.CLINetwork, "connection to the package source failed"},
+	} {
+		t.Run(refuse, func(t *testing.T) {
+			f := fakeNPMInstall(t, "1.1.89", "1.1.92")
+			writeFile(t, filepath.Join(f.dir, "refuse"), refuse+"\n", 0o644)
+			p, _ := cliProvider(t)
+			probed := fakeProbe(t, &fakeClient{})
+			failed := updateError(t, p.UpdateCLI(context.Background(), "1.1.92"))
+			if failed.Cause != want[0] || (want[1] == "") != (failed.Text == "") || !strings.Contains(failed.Text, want[1]) || strings.Contains(failed.Text, "host.example") {
+				t.Errorf("failure = %+v", failed)
+			}
+			if probed.Load() != nil || f.installedGlobally(t) {
+				t.Error("went on with a release that did not arrive")
+			}
+		})
+	}
+}
+
+func updateError(t *testing.T, err error) *agentapi.CLIUpdateError {
+	t.Helper()
+	var failed *agentapi.CLIUpdateError
+	if !errors.As(err, &failed) {
+		t.Fatalf("UpdateCLI = %v, want a CLIUpdateError", err)
+	}
+	return failed
+}
+
+// npm is offered the version its source gives out: not a latest one that it
+// names and refuses. An npm that does not say leaves the latest one.
+func TestCLIReleaseOffersWhatTheSourceGivesOut(t *testing.T) {
+	for _, tc := range []struct{ name, offered, refuse, want string }{
+		{"held back", "1.1.90", "", "1.1.90"},
+		{"latest is not listed", "1.1.90", "view E404", "1.1.90"},
+		{"npm does not say", "", "", "1.1.92"},
+		{"nothing newer", "1.1.89", "", "1.1.89"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fakeNPMInstall(t, "1.1.89", "1.1.92")
+			if tc.offered != "" {
+				writeFile(t, filepath.Join(f.dir, "offered"), tc.offered+"\n", 0o644)
+			}
+			if tc.refuse != "" {
+				writeFile(t, filepath.Join(f.dir, "refuse"), tc.refuse+"\n", 0o644)
+			}
+			p, _ := cliProvider(t)
+			rel, err := p.CLIRelease(context.Background())
+			if err != nil || rel.Latest != tc.want || rel.Newer != (tc.want != "1.1.89") {
+				t.Fatalf("CLIRelease = %+v, %v; want %s", rel, err, tc.want)
+			}
+		})
+	}
+	f := fakeNPMInstall(t, "1.1.89", "1.1.92")
+	writeFile(t, filepath.Join(f.dir, "refuse"), "view ECONNRESET\n", 0o644)
+	p, _ := cliProvider(t)
+	if _, err := p.CLIRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "ECONNRESET") {
+		t.Fatalf("CLIRelease without a network = %v", err)
+	}
+}
+
+// The archive of a standalone CLI: refused, broken off and standing still each
+// have their cause; one that is slow and moves arrives.
+func TestUpdateCLISaysWhyTheArchiveDidNotArrive(t *testing.T) {
+	old := cliStallTimeout
+	cliStallTimeout = 400 * time.Millisecond
+	t.Cleanup(func() { cliStallTimeout = old })
+	status := func(code int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+	}
+	for _, tc := range []struct {
+		name, cause string
+		serve       func(archive []byte) http.HandlerFunc
+	}{
+		{"403", agentapi.CLIRefused, func([]byte) http.HandlerFunc { return status(http.StatusForbidden) }},
+		{"404", agentapi.CLIRefused, func([]byte) http.HandlerFunc { return status(http.StatusNotFound) }},
+		{"502", agentapi.CLINetwork, func([]byte) http.HandlerFunc { return status(http.StatusBadGateway) }},
+		{"broken off", agentapi.CLINetwork, func(archive []byte) http.HandlerFunc {
+			return func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", fmt.Sprint(len(archive)))
+				_, _ = w.Write(archive[:len(archive)/2])
+				panic(http.ErrAbortHandler)
+			}
+		}},
+		{"stands still", agentapi.CLITime, func(archive []byte) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Length", fmt.Sprint(len(archive)))
+				_, _ = w.Write(archive[:len(archive)/2])
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+			}
+		}},
+		{"never starts", agentapi.CLITime, func([]byte) http.HandlerFunc {
+			return func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+		}},
+		{"slow and moving", "", func(archive []byte) http.HandlerFunc {
+			return func(w http.ResponseWriter, _ *http.Request) {
+				for part := range slices.Chunk(archive, len(archive)/9+1) {
+					time.Sleep(100 * time.Millisecond)
+					_, _ = w.Write(part)
+					_ = http.NewResponseController(w).Flush()
+				}
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := fakeBinaryInstall(t, "1.1.89")
+			fakeReleasesServing(t, "1.1.92", false, tc.serve)
+			p, _ := cliProvider(t)
+			fakeProbe(t, &fakeClient{})
+			err := p.UpdateCLI(context.Background(), "1.1.92")
+			want := "1.1.89"
+			if tc.cause == "" {
+				want = "1.1.92"
+				mustOK(t, err)
+			} else if failed := updateError(t, err); failed.Cause != tc.cause || !strings.Contains(failed.Text, "The installed version stays in use.") {
+				t.Errorf("failure = %+v", failed)
+			}
+			if v, err := cliVersion(context.Background(), path); err != nil || v != want {
+				t.Errorf("installed copilot reports %q, %v; want %s", v, err, want)
+			}
+		})
+	}
+}
+
+// What fails after the download names its cause and keeps its own words.
+func TestUpdateFailureCause(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"npm error code FETCH_ERROR npm error network timeout at: http://127.0.0.1/": agentapi.CLITime,
+		"npm error code FETCH_ERROR npm error request failed":                        agentapi.CLINetwork,
+		"npm ERR! code E404 npm ERR! 404 Not Found":                                  agentapi.CLIRefused,
+	} {
+		if got := updateCause(errors.New(text)); got != want {
+			t.Errorf("updateCause(%q) = %s, want %s", text, got, want)
+		}
+	}
+	for want, err := range map[string]error{
+		agentapi.CLIRoomOrRights: &fs.PathError{Op: "write", Path: "/x", Err: syscall.ENOSPC},
+		agentapi.CLIIncompatible: fmt.Errorf("%w: protocol", agentapi.ErrCLIIncompatible),
+		agentapi.CLITime:         fmt.Errorf("start: %w", context.DeadlineExceeded),
+		agentapi.CLIOther:        context.Canceled,
+	} {
+		var failed *agentapi.CLIUpdateError
+		if got := updateFailure(err, false); !errors.As(got, &failed) || failed.Cause != want || failed.Text != "" || !errors.Is(got, err) {
+			t.Errorf("updateFailure(%v) = %+v, want %s", err, failed, want)
+		}
+	}
+	if updateFailure(nil, true) != nil {
+		t.Error("no error is a failure")
 	}
 }

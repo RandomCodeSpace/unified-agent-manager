@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,9 +33,12 @@ import (
 const (
 	// cliCommandTimeout bounds each version, release and npm folder read.
 	cliCommandTimeout = 30 * time.Second
-	// cliUpdateTimeout bounds a whole update, download and installs included.
-	cliUpdateTimeout = 10 * time.Minute
-	copilotPackage   = "@github/copilot"
+	// cliDownloadTimeout bounds the download of a release, which can be slow
+	// behind a proxy: npm and movingBody end one that stands still long before.
+	// cliUpdateTimeout bounds the rest of the update, the install included.
+	cliDownloadTimeout = time.Hour
+	cliUpdateTimeout   = 10 * time.Minute
+	copilotPackage     = "@github/copilot"
 	// maxReleaseBytes bounds a release archive download; maxSumsBytes its
 	// checksum list.
 	maxReleaseBytes = 512 << 20
@@ -42,6 +46,11 @@ const (
 	// minCLIVersion is the Copilot CLI release paired with SDK v2.0.16.
 	minCLIVersion = "1.0.129"
 )
+
+// cliStallTimeout is how long a download can stand still, as npm's own limit
+// (fetch-timeout). A proxy can check the whole archive before it sends the
+// first byte. Tests shorten it.
+var cliStallTimeout = 5 * time.Minute
 
 var (
 	// installedVersionExpr finds the version `copilot --version` prints,
@@ -116,7 +125,7 @@ func (p *webProvider) CLIRelease(ctx context.Context) (agentapi.CLIRelease, erro
 	if err != nil {
 		return rel, err
 	}
-	latest, err := latestRelease(ctx, inst.npm)
+	latest, err := latestRelease(ctx, inst, rel.Installed)
 	if err != nil {
 		return rel, err
 	}
@@ -165,18 +174,55 @@ func tooOldError(ctx context.Context, startErr error) error {
 	return cliTooOld{installed}
 }
 
-func latestRelease(ctx context.Context, npm string) (string, error) {
-	if npm == "" {
+// latestRelease is the newest stable release that the source gives out, as far
+// as the source says so.
+func latestRelease(ctx context.Context, inst cliInstall, installed string) (string, error) {
+	if inst.npm == "" {
 		return latestPublished(ctx)
 	}
-	latest, err := runCLI(ctx, cliCommandTimeout, npm, "view", copilotPackage+"@latest", "version")
+	latest, err := runCLI(ctx, cliCommandTimeout, inst.npm, "view", copilotPackage+"@latest", "version")
 	if err != nil {
-		return "", fmt.Errorf("npm view %s: %w", copilotPackage, err)
+		err = fmt.Errorf("npm view %s: %w", copilotPackage, err)
+		if updateCause(err) != agentapi.CLIRefused {
+			return "", err
+		}
+	}
+	// A source can name a latest version that it does not give out yet, or
+	// npm's own settings can hold it back. npm then says which one it takes.
+	if inst.manual == "" && (err != nil || newerRelease(latest, installed)) {
+		if offered := offeredRelease(ctx, inst.npm); offered != "" {
+			return offered, nil
+		}
+	}
+	if err != nil {
+		return "", err
 	}
 	if !releaseExpr.MatchString(latest) {
 		return "", fmt.Errorf("npm reported no stable release of %s: %s", copilotPackage, cleanText(latest))
 	}
 	return latest, nil
+}
+
+// offeredRE is the copilot package in npm's list of what it would install.
+var offeredRE = regexp.MustCompile(`"name":\s*"` + copilotPackage + `",\s*"version":\s*"(\d+\.\d+\.\d+)"`)
+
+// offeredRelease is the newest stable release npm would install, "" when it
+// does not say. Nothing is installed.
+func offeredRelease(ctx context.Context, npm string) string {
+	dir, err := os.MkdirTemp("", "uam-copilot-")
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	out, err := runCLI(ctx, cliCommandTimeout, npm, "install", "--dry-run", "--json", "--prefix", dir, "--no-save", "--no-audit", "--no-fund", copilotPackage+"@>=1.0.0")
+	if err != nil {
+		log.Debug("npm did not say which copilot release it takes", "error", err)
+		return ""
+	}
+	if found := offeredRE.FindStringSubmatch(out); found != nil {
+		return found[1]
+	}
+	return ""
 }
 
 // latestPublished reads the newest stable release from where /latest
@@ -214,8 +260,6 @@ func (p *webProvider) UpdateCLI(ctx context.Context, version string) error {
 	if belowMinimum(version) {
 		return fmt.Errorf("the Copilot CLI %s release is older than %s, the oldest this uam drives", version, minCLIVersion)
 	}
-	ctx, cancel := context.WithTimeout(ctx, cliUpdateTimeout)
-	defer cancel()
 	inst, err := locateCLI(ctx)
 	if err != nil {
 		return err
@@ -225,22 +269,25 @@ func (p *webProvider) UpdateCLI(ctx context.Context, version string) error {
 	}
 	dir, err := os.MkdirTemp("", "uam-copilot-")
 	if err != nil {
-		return fmt.Errorf("create the Copilot CLI staging folder: %w", err)
+		return updateFailure(fmt.Errorf("create the Copilot CLI staging folder: %w", err), false)
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
 			log.Warn("remove the copilot staging folder failed", "dir", dir, "error", err)
 		}
 	}()
-	var staged string
-	if inst.npm != "" {
-		staged, err = stageNPM(ctx, inst.npm, dir, version)
-	} else {
-		staged, err = stageBinary(ctx, dir, version)
-	}
+	staged, err := stageRelease(ctx, inst.npm, dir, version)
 	if err != nil {
-		return err
+		return updateFailure(err, true)
 	}
+	ctx, cancel := context.WithTimeout(ctx, cliUpdateTimeout)
+	defer cancel()
+	return updateFailure(p.installStaged(ctx, inst, staged, version), false)
+}
+
+// installStaged starts an SDK client on the staged release, then puts it in
+// place of inst.
+func (p *webProvider) installStaged(ctx context.Context, inst cliInstall, staged, version string) error {
 	if err := probeRelease(ctx, staged, version); err != nil {
 		return err
 	}
@@ -276,13 +323,67 @@ func (p *webProvider) UpdateCLI(ctx context.Context, version string) error {
 	return nil
 }
 
+// stageRelease downloads version into dir, with npm unless it is empty, and
+// returns the copilot in it.
+func stageRelease(ctx context.Context, npm, dir, version string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, cliDownloadTimeout)
+	defer cancel()
+	if npm != "" {
+		return stageNPM(ctx, npm, dir, version)
+	}
+	return stageBinary(ctx, dir, version)
+}
+
 // stageNPM installs version into dir with npm and returns the copilot in it.
 func stageNPM(ctx context.Context, npm, dir, version string) (string, error) {
+	install := func(pkgs ...string) error {
+		args := append([]string{"install", "--prefix", dir, "--no-save", "--no-audit", "--no-fund"}, pkgs...)
+		if _, err := runCLI(ctx, cliDownloadTimeout, npm, args...); err != nil {
+			return fmt.Errorf("npm install %s: %w", strings.Join(pkgs, " "), err)
+		}
+		return nil
+	}
 	pkg := copilotPackage + "@" + version
-	if _, err := runCLI(ctx, cliUpdateTimeout, npm, "install", "--prefix", dir, "--no-save", "--no-audit", "--no-fund", pkg); err != nil {
-		return "", fmt.Errorf("npm install %s: %w", pkg, err)
+	if err := install(pkg); err != nil {
+		return "", err
+	}
+	// The program itself is in an optional package. npm leaves out one it
+	// cannot get, refused or broken off, and still reports success. Asked for
+	// by its name, npm tries again and says what is wrong.
+	if platform := missingPlatform(dir); platform != "" {
+		if err := install(platform+"@"+version, pkg); err != nil {
+			return "", err
+		}
 	}
 	return filepath.Join(dir, "node_modules", ".bin", "copilot"), nil
+}
+
+// missingPlatform is the package with the program for this platform when the
+// copilot package staged in dir names one and npm installed none; else "".
+func missingPlatform(dir string) string {
+	modules := filepath.Join(dir, "node_modules")
+	own := filepath.Join(modules, "@github", "copilot")
+	for _, in := range []string{modules, filepath.Join(own, "node_modules")} {
+		if found, _ := filepath.Glob(filepath.Join(in, "@github", "copilot-*")); len(found) > 0 {
+			return ""
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(own, "package.json")) // #nosec G304 -- inside the staging folder uam just created.
+	if err != nil {
+		return ""
+	}
+	var manifest struct {
+		OptionalDependencies map[string]string `json:"optionalDependencies"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return ""
+	}
+	for _, name := range platformPackages() {
+		if manifest.OptionalDependencies[name] != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // stageBinary downloads version's archive for this platform into dir,
@@ -398,19 +499,33 @@ func fetchFile(ctx context.Context, url, path string, limit int64) (string, erro
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
+// fetch requests url. The caller closes the body, which ends a download that
+// stands still (movingBody).
 func fetch(ctx context.Context, url string) (*http.Response, error) {
+	ctx, end := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(cliStallTimeout, func() { end(errStalled) })
+	fail := func(err error) (*http.Response, error) {
+		timer.Stop()
+		if errors.Is(context.Cause(ctx), errStalled) {
+			err = errStalled
+		}
+		end(nil)
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return fail(httpStatus(resp.StatusCode))
 	}
+	timer.Reset(cliStallTimeout)
+	resp.Body = &movingBody{ReadCloser: resp.Body, timer: timer, ctx: ctx, end: end}
 	return resp, nil
 }
 

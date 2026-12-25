@@ -311,6 +311,7 @@ func (m *Manager) runCLIUpdate(p agentapi.Provider, u agentapi.CLIUpdater, targe
 	} else {
 		log.Warn("update web provider CLI failed", "provider", name, "version", target, "error", err)
 		m.count("cli_update_failures")
+		m.count("cli_update_failures_" + cliFailureCause(err))
 	}
 	// Read again, so the installed version is the one now in place.
 	m.checkCLI(m.ctx, name, u)
@@ -341,6 +342,9 @@ func (m *Manager) runCLIUpdate(p agentapi.Provider, u agentapi.CLIUpdater, targe
 		st.Error = shortError(fmt.Errorf("%s CLI %s needs a newer uam: %s", p.DisplayName(), target, reason))
 	default:
 		st.State, st.Error = cliFailed, shortError(err)
+		if failed := (*agentapi.CLIUpdateError)(nil); errors.As(err, &failed) && failed.Text != "" {
+			st.Error = failed.Text
+		}
 	}
 	wait := pending && !st.restarting
 	st.restarting = st.restarting || wait
@@ -348,6 +352,17 @@ func (m *Manager) runCLIUpdate(p agentapi.Provider, u agentapi.CLIUpdater, targe
 	if wait {
 		m.restartCLIWhenIdle(p, u)
 	}
+}
+
+// cliFailureCause is the class an update's failure is counted in.
+func cliFailureCause(err error) string {
+	if failed := (*agentapi.CLIUpdateError)(nil); errors.As(err, &failed) {
+		return failed.Cause
+	}
+	if errors.Is(err, agentapi.ErrCLIIncompatible) {
+		return agentapi.CLIIncompatible
+	}
+	return agentapi.CLIOther
 }
 
 // restartCLIWhenIdle tries the pending restart of p's CLI each time a Task

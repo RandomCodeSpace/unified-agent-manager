@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -574,5 +575,38 @@ func TestCanceledCLICheckIsNotLogged(t *testing.T) {
 	cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1")
 	if !strings.Contains(logs.String(), msg) {
 		t.Fatalf("a failed check was not logged: %s", logs)
+	}
+}
+
+// A failed update is counted by its cause, and the page says what the provider
+// has for the owner in place of its log. A refused release can be tried again.
+func TestCLIUpdateFailureIsCountedByCause(t *testing.T) {
+	t.Parallel()
+	const text = "The package source does not give out this version yet. The installed version stays in use."
+	for _, tc := range []struct {
+		err         error
+		cause, want string
+	}{
+		{&agentapi.CLIUpdateError{Cause: agentapi.CLIRefused, Text: text, Err: errors.New("npm error code E403 host.example")}, "refused", text},
+		{&agentapi.CLIUpdateError{Cause: agentapi.CLIRoomOrRights, Err: errors.New("no space left on device")}, "room_or_rights", "no space left on device"},
+		{fmt.Errorf("%w: too new", agentapi.ErrCLIIncompatible), "incompatible", "Fake fake CLI 1.0.92 needs a newer uam: too new"},
+		{errors.New("copilot reports 1.0.80"), "other", "copilot reports 1.0.80"},
+	} {
+		prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
+		prov.setUpdate(func(context.Context, string) error { return tc.err })
+		m, ts, auth := cliServer(t, prov)
+		if code, _, body := cliCall(t, ts, auth, http.MethodPost, "/api/providers/fake/cli/update"); code != http.StatusOK {
+			t.Fatalf("POST = %d %s", code, body)
+		}
+		cli := waitCLI(t, m, cliFailed)
+		if cli.Error != tc.want || cli.Installed != "1.0.80" || cli.UpdateAvailable == (tc.cause == "incompatible") {
+			t.Errorf("%s: %+v", tc.cause, cli)
+		}
+		stats := m.uamStats()
+		for _, key := range []string{"uam.cli_update_failures", "uam.cli_update_failures_" + tc.cause} {
+			if !slices.Contains(stats, SessionStat{key, "1"}) {
+				t.Errorf("%s: no count %s in %v", tc.cause, key, stats)
+			}
+		}
 	}
 }
