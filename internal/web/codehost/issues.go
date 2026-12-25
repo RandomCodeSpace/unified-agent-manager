@@ -529,7 +529,8 @@ var (
 
 // named is the project and the number of the issue that ref names.
 func (r Repo) named(ref string) (path string, number int64, err error) {
-	ref = strings.TrimSpace(ref)
+	// What was copied from a sentence can end with its point.
+	ref = strings.TrimRight(strings.TrimSpace(ref), ".,;:!?)>")
 	if len(ref) > maxIssueLink {
 		return "", 0, errNoIssueLink
 	}

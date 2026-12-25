@@ -262,6 +262,8 @@ func TestFindIssueForms(t *testing.T) {
 		"open beside a list":   {ref: site + "/shop/checkout/-/issues/?sort=due_date&show=" + show("57", "shop/warehouse"), path: "shop/warehouse"},
 		"open beside a board":  {ref: site + "/groups/shop/-/boards/3?show=" + show(57, "shop/warehouse"), path: "shop/warehouse"},
 		"reference":            {ref: "shop/warehouse#57", path: "shop/warehouse"},
+		"end of a sentence":    {ref: site + "/shop/warehouse/-/issues/57).", path: "shop/warehouse"},
+		"reference and a stop": {ref: "shop/warehouse#57,", path: "shop/warehouse"},
 		"own number":           {ref: "#57", path: "group/sub/repo"},
 		"own project":          {ref: "Group/Sub/Repo#57", path: "group/sub/repo"},
 
@@ -324,6 +326,7 @@ func TestFindIssueAnswers(t *testing.T) {
 		"no right":          {answer: codehosttest.Answer{Status: http.StatusForbidden}, code: http.StatusConflict, want: "The GitLab account has no right to read shop/warehouse#57."},
 		"not found":         {answer: codehosttest.Answer{Status: http.StatusNotFound}, code: http.StatusConflict, want: "GitLab shows no issue shop/warehouse#57 to this account."},
 		"signed out":        {answer: codehosttest.Answer{Status: http.StatusUnauthorized}, code: http.StatusBadGateway, want: "GitLab authentication expired."},
+		"host in trouble":   {answer: codehosttest.Answer{Status: http.StatusBadGateway}, code: http.StatusBadGateway, want: "GitLab could not complete the request (status 502). Try again later."},
 		"another issue":     {answer: codehosttest.Answer{Body: codehosttest.Issue("shop/warehouse", 5, 58, "Packing", nil)}, code: http.StatusBadGateway, want: "GitLab gave an answer UAM cannot read."},
 	} {
 		t.Run(name, func(t *testing.T) {
