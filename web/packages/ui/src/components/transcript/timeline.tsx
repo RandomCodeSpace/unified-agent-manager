@@ -20,7 +20,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Interaction, Item } from '../../api';
 import { cn } from '../../lib/cn';
 import {
@@ -52,8 +52,10 @@ import { Button, rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { Menu } from '../ui/menu';
 import { UamTool } from '../ui/uam';
+import { ChildCard } from './childThread';
 import { Turn, useThinkingOpen } from './messages';
-import { Copyable, contained, isDiff, type StepContext } from './shared';
+import { NewsStep } from './news';
+import { Copyable, StartedThreads, contained, isDiff, type StepContext } from './shared';
 import { STEP_LINE, StepButton, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
 import { NativeEdits, ToolImages, ToolMark, toolProgress, useToolActions } from './tools';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
@@ -148,6 +150,16 @@ function StepRaw({ item, onCopy }: Readonly<{ item: Item; onCopy?: () => void }>
   );
 }
 
+/** The card of the Thread that a call started. */
+function StartedCard({ call }: Readonly<{ call: string }>) {
+  const thread = useContext(StartedThreads).get(call);
+  return thread ? (
+    <div className="py-1">
+      <ChildCard thread={thread} />
+    </div>
+  ) : null;
+}
+
 /**
  * One call as a step (DESIGN.md steps): its glyph on the rail, "Ran go test ./..." and its result
  * words, its duration; while it runs the spinner and its newest output line. It opens onto its
@@ -208,6 +220,7 @@ const StepCall = memo(function StepCall({
           {full && <StepRaw item={full} onCopy={actions.copyRaw} />}
         </Collapse>
       )}
+      <StartedCard call={item.id} />
     </>
   );
   // "Read redraw.go": the name is the file's link.
@@ -351,6 +364,7 @@ function StepFold({
   );
   return (
     <StepFrame
+      data-history-items={JSON.stringify(row.items.map((item) => item.id))}
       at={row.items[0].time}
       icon={<Icon aria-hidden="true" />}
       iconClass="text-muted"
@@ -424,7 +438,8 @@ function StepDecided({
   at = interaction.time,
   dur,
   edge,
-}: Readonly<{ interaction: Interaction; at?: string; dur?: string | null; edge: Edge }>) {
+  under,
+}: Readonly<{ interaction: Interaction; at?: string; dur?: string | null; edge: Edge; under?: ReactNode }>) {
   const { word, full, tone } = approvalMark(interaction);
   const Icon =
     interaction.kind === 'question' ? MessageCircleQuestion : tone === 'ok' ? ShieldQuestionMark : APPROVAL_ICONS[tone];
@@ -433,7 +448,15 @@ function StepDecided({
     .map((l) => l.trim())
     .find(Boolean);
   return (
-    <StepFrame at={at} icon={<Icon aria-hidden="true" />} iconClass="text-muted" edge={edge} dur={dur} title={full}>
+    <StepFrame
+      at={at}
+      icon={<Icon aria-hidden="true" />}
+      iconClass="text-muted"
+      edge={edge}
+      dur={dur}
+      title={full}
+      under={under}
+    >
       <div className="flex min-h-6 min-w-0 items-center text-caption max-sm:flex-col max-sm:items-start pointer-coarse:min-h-11">
         <span className="min-w-0 truncate text-body">{interaction.title}</span>
         <span className="min-w-0 truncate pl-[0.3em] max-sm:pl-0">
@@ -466,7 +489,15 @@ export function Timeline({
   entries,
   ctx,
   agentId,
-}: Readonly<{ id: string; entries: Entry[]; ctx: StepContext; agentId?: string }>) {
+  head,
+}: Readonly<{
+  id: string;
+  entries: Entry[];
+  ctx: StepContext;
+  agentId?: string;
+  /** The first step tells why the turn began and is its head: what stands at its end and under it. */
+  head?: { end: ReactNode; under: ReactNode };
+}>) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const reveal = useRef(-1);
@@ -475,26 +506,22 @@ export function Timeline({
     list.current?.children[reveal.current]?.querySelector<HTMLElement>('button')?.focus();
     reveal.current = -1;
   }, [all]);
-  const showAll = () => {
-    // The first step the cap hid: the row after the first step and any gap after it.
-    reveal.current = timelineRows(entries, {
+  const rowsOf = (all: boolean) =>
+    timelineRows(entries, {
       live: ctx.live,
       liveSince: ctx.liveSince,
       approvals: ctx.approvals,
       skip: (item) => !!ctx.subagentOf?.(item),
-      all: true,
+      all,
       notes: ctx.notes,
-    }).findIndex((r, i) => i > 0 && r.type !== 'gap');
+      agent: ctx.agent,
+    });
+  const showAll = () => {
+    // The first step the cap hid: the row after the first step and any gap after it.
+    reveal.current = rowsOf(true).findIndex((r, i) => i > 0 && r.type !== 'gap');
     setAll(true);
   };
-  const rows = timelineRows(entries, {
-    live: ctx.live,
-    liveSince: ctx.liveSince,
-    approvals: ctx.approvals,
-    skip: (item) => !!ctx.subagentOf?.(item),
-    all,
-    notes: ctx.notes,
-  });
+  const rows = rowsOf(all);
   const out = rows.map((row, i) => {
     const edge = edgeOf(i === 0, i === rows.length - 1);
     switch (row.type) {
@@ -509,6 +536,7 @@ export function Timeline({
           <StepGap key={row.key}>
             <button
               type="button"
+              data-steps-more=""
               className={cn(
                 rowClass,
                 '-mx-1.5 inline-block w-auto px-1.5 py-0 text-meta text-muted pointer-coarse:min-h-11',
@@ -535,6 +563,17 @@ export function Timeline({
     const { entry } = row;
     if (entry.interaction) return <StepDecided key={row.key} interaction={entry.interaction} edge={edge} />;
     const item = entry.item;
+    if (item.kind === 'user' || item.kind === 'notice')
+      return (
+        <NewsStep
+          key={row.key}
+          item={item}
+          peers={ctx.peers}
+          began={ctx.began}
+          edge={edge}
+          {...(item.id === ctx.began?.id && head)}
+        />
+      );
     if (item.kind === 'assistant')
       return (
         <StepFrame
@@ -557,7 +596,16 @@ export function Timeline({
         ? ctx.approvals.get(item.id)?.find((ix) => ix.kind === 'question')
         : undefined;
     if (question)
-      return <StepDecided key={row.key} interaction={question} at={item.time} dur={itemTook(item)} edge={edge} />;
+      return (
+        <StepDecided
+          key={row.key}
+          interaction={question}
+          at={item.time}
+          dur={itemTook(item)}
+          edge={edge}
+          under={<StartedCard call={item.id} />}
+        />
+      );
     return (
       <StepCall
         key={row.key}

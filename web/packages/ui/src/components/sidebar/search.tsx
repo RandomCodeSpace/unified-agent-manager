@@ -86,7 +86,7 @@ function ConversationHits({
                   type="button"
                   data-hit=""
                   onClick={() => {
-                    if (h.turn) openAtTurn(s.id, h.turn);
+                    if (h.turn) openAtTurn(s.id, h.turn, h.snippet);
                     a.select(s.id);
                   }}
                   className={cn(

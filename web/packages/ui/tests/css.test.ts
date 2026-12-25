@@ -572,7 +572,7 @@ const LOOKS = [
   ],
   [
     'components/transcript/turnHead.tsx',
-    /opacity-0 transition-opacity duration-100 group-hover\/turn:opacity-100 focus-within:opacity-100 has-\[\[aria-expanded=true\]\]:opacity-100 pointer-coarse:opacity-100/,
+    /const ACTIONS =\s*'flex shrink-0 opacity-0 transition-opacity duration-100 has-\[\[aria-expanded=true\]\]:opacity-100 pointer-coarse:opacity-100';\s*const BLOCK_ACTIONS = cn\(ACTIONS, 'group-hover\/turn:opacity-100 focus-within:opacity-100'\)/,
     "a turn's copy and menu end its line on hover, on focus and on touch",
   ],
   [
@@ -606,7 +606,7 @@ const LOOKS = [
     'a note is 14px and muted, never faint; a whole reply keeps the chat size',
   ],
   [
-    'components/transcript/turnHead.tsx',
+    'components/transcript/turnFacts.tsx',
     /p\.tone === 'error' && 'text-error'/,
     "a turn's failures in its details are in the error tone",
   ],

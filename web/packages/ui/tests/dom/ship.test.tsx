@@ -218,18 +218,15 @@ test("a Ship's round says what keeps the request from merging", () => {
   render(
     <CICaption
       text="[uam] Pull request #12 cannot merge yet."
-      timing={
+      ci={
         {
-          id: 'x',
-          ci: {
-            branch: 'b',
-            ref: 'pull request #12',
-            url: 'https://x.example/12',
-            round: 1,
-            of: 2,
-            why: 'conflicts with main',
-          },
-        } as Parameters<typeof CICaption>[0]['timing']
+          branch: 'b',
+          ref: 'pull request #12',
+          url: 'https://x.example/12',
+          round: 1,
+          of: 2,
+          why: 'conflicts with main',
+        } as Parameters<typeof CICaption>[0]['ci']
       }
     />,
   );

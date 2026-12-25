@@ -10,6 +10,7 @@ import { unified } from 'unified';
 import { fileKind } from './fileIcons';
 import { looksLikePath } from './filePaths';
 import { displayMath, MATH_OPTIONS, texDelimiters } from './math';
+import { namesPage } from './plainPaths';
 import { fileLabel } from './preview';
 
 interface MdNode {
@@ -672,6 +673,19 @@ export function proseOnly(text: string): boolean {
   return (
     !!tree.children?.length && tree.children.every((node) => node.type === 'paragraph' && !node.data && !hasImage(node))
   );
+}
+
+const LINKS = new Set(['link', 'linkReference', 'image', 'imageReference']);
+const hasLink = ({ type, value, children }: MdNode): boolean =>
+  LINKS.has(type) || (!!value && namesPage(value, type === 'inlineCode')) || !!children?.some(hasLink);
+
+/**
+ * Whether a text is plain paragraphs, also with a lead or a tally, but without a link, an image, or the path of a file to
+ * look at (a page, a PDF, a table). A path to source only names what the agent works on.
+ */
+export function plainWords(text: string): boolean {
+  const { children = [] } = parsed.runSync(parsed.parse(texDelimiters(text))) as MdNode;
+  return children.length > 0 && children.every((node) => node.type === 'paragraph' && !hasLink(node));
 }
 
 /** One command of a shell fence and the output lines under it. */

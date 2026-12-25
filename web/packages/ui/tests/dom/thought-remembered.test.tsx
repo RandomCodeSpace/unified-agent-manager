@@ -8,7 +8,7 @@ const thought = () => log().getByRole('button', { name: /^Thought/ });
 
 /** Opens the first turn's steps on t3 when they are closed, and returns its Thought row. */
 async function thoughtRow(user: User) {
-  const head = (await log().findAllByRole('button', { name: /Show this turn's details$/ }))[0];
+  const head = (await log().findAllByRole('button', { name: /this turn's details$/ }))[0];
   if (head.getAttribute('aria-expanded') !== 'true') await user.click(head);
   await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'));
   return thought();

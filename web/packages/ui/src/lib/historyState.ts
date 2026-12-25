@@ -135,7 +135,11 @@ export function liveWindow(
 }
 
 /** Keep each turn's disclosure identity stable while older history extends it. */
-export function groupIdentities(items: Item[], previous?: Map<string, string>): Map<string, string> {
+export function groupIdentities(
+  items: Item[],
+  previous?: Map<string, string>,
+  starts: (item: Item) => boolean = isRealUserTurn,
+): Map<string, string> {
   const identities = new Map<string, string>();
   const used = new Set<string>();
   const known = new Set(items.map((item) => item.id));
@@ -151,7 +155,7 @@ export function groupIdentities(items: Item[], previous?: Map<string, string>): 
     group = [];
   };
   for (const item of items) {
-    if (isRealUserTurn(item)) flush();
+    if (starts(item)) flush();
     else group.push(item.id);
   }
   flush();

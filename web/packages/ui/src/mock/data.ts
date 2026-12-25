@@ -472,6 +472,13 @@ export function talkTasks(dir: string): MockTask[] {
         said('a4', 53.8, 'Three places name the old port. I change them.'),
         call('s-perf', 'Start time', 53),
         call('s-old', 'Old releases', 53),
+        tool('c-notes', 52.95, {
+          name: 'uam_create_task',
+          title: 'uam_create_task',
+          status: 'completed',
+          input: JSON.stringify({ prompt: 'Write the release notes', name: 'Write the release notes', wake: true }),
+          output: 'Started the thread "Write the release notes" (t-notes).',
+        }),
         said('a5', 52.9, 'Two more checks run while I write the tests.'),
         ended('s-perf', 'Start time', 51, '', true),
         said('a6', 50.9, 'The start time was not measured. The change does not need it.'),
@@ -548,6 +555,17 @@ export function talkTasks(dir: string): MockTask[] {
           ),
         ],
       },
+      child_threads: [
+        {
+          id: 't-notes',
+          name: 'Write the release notes',
+          call_id: 'c-notes',
+          events: [
+            { at: ago(52.9), kind: 'started' },
+            { at: ago(20), kind: 'end', end: 'completed', files: 1 },
+          ],
+        },
+      ],
       queued: 1,
       queue: [
         {
@@ -821,6 +839,10 @@ export function budgetTasks(dir: string): MockTask[] {
             'Read `internal/tui/tone.go` first, then run `go test ./internal/tui/ -run ToneTable`.',
           ].join('\n'),
         },
+      ],
+      turn_timings: [
+        { id: 'tt1', user_item_id: 'i1', started_at: ago(40), ended_at: ago(7), state: 'completed' },
+        { id: 'tt2', user_item_id: 'i4', started_at: ago(5), ended_at: ago(4), state: 'completed', uam_prompt: 'wrap' },
       ],
     }),
     // Under its budget, idle: the provider's estimate of a prompt is more than what is left.

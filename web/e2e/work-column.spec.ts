@@ -172,7 +172,7 @@ test("a turn's details link to its todos: the closed column opens with the turn 
   await page.getByRole('button', { name: 'Work column' }).click();
   await expect(column).toBeHidden();
   const details = conversation(page)
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .first();
   await details.click();
   await expect(link).toHaveText('Todos 1 of 4');
@@ -183,7 +183,7 @@ test("a turn's details link to its todos: the closed column opens with the turn 
 
   // The last turn's link unfolds what that turn changed.
   await conversation(page)
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click();
   await page.getByRole('button', { name: 'Todos 1 of 1 done in this turn. Show them' }).click();

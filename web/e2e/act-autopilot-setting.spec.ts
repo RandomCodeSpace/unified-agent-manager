@@ -509,7 +509,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     const progress = log.getByText('First pass done.');
     await expect(progress).toBeHidden();
     await log
-      .getByRole('button', { name: /Show this turn's details$/ })
+      .getByRole('button', { name: /this turn's details$/ })
       .last()
       .click();
     await expect(progress).toBeVisible();

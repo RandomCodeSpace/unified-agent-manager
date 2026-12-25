@@ -1,8 +1,20 @@
 // "Keep the cache while subagents work": while the main agent waits for its subagents, UAM sends a very small message
-// shortly before the prompt cache expires. The page shows one quiet line for it, and the thread goes on waiting.
+// shortly before the prompt cache expires. The details have one line for it, and the thread goes on waiting.
 import type { Browser, Page } from '@playwright/test';
 import { agentRow, delegate, pickMode, script, subagentAsked } from './activity-helpers';
-import { binary, conversation, expect, newThread, openHome, send, test, threadState, type Model } from './harness';
+import {
+  binary,
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+  type Model,
+} from './harness';
 import { openSettings, threadId } from './settings-helpers';
 import { ownService, type OwnService } from './shell-helpers';
 
@@ -130,7 +142,7 @@ const seenOnPage = (page: Page) =>
     () => (window as unknown as { seenOfCache: { states: string[]; lines: string[]; texts: string[] } }).seenOfCache,
   );
 
-test('while a subagent works longer than the prompt cache lives, UAM keeps it with one quiet line, and the answer comes as ever', async ({
+test('while a subagent works longer than the prompt cache lives, UAM keeps it with one line in the details, and the answer comes as ever', async ({
   browser,
   uam,
   workdir,
@@ -143,8 +155,7 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     const { page } = own;
     const conv = conversation(page);
     await watchPage(page);
-    const line = conv.getByRole('note').filter({ hasText: /kept the cache active/ });
-    await expect(line).toHaveCount(1, { timeout: TTL * 1000 });
+    await expect.poll(async () => (await thread(own)).notes.length, { timeout: TTL * 1000 }).toBeGreaterThan(0);
     expect(keptBy(model)).toBeGreaterThan(0);
     // The message went before the cache expired: counted from the end of the turn, which is after its last model call.
     const waits = await thread(own);
@@ -162,6 +173,10 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     expect(seen.states.toSorted()).toEqual(['State: Working', 'Stop thread']);
     expect(seen.lines).toEqual(['In the background: 1 subagent']);
     expect(seen.texts).toEqual(['delegate the count', 'Counter is at work.']);
+    const line = conv.getByRole('note').filter({ hasText: /kept the cache active/ });
+    await expect(line).toHaveCount(0);
+    await toggleDetails(turnDetails(page));
+    await expect(line).toHaveCount(1);
 
     // The subagent ends, and the agent goes on as it does without the setting: one turn, with one end line.
     await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: WORK * 1000 });
@@ -187,6 +202,8 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     const text = await line.textContent();
     await page.reload();
     await expect(conv.getByText('Counter said 3.')).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await toggleDetails(turnDetails(page));
     await expect(line).toHaveText(text!);
     await expect(conv.getByText('ok', { exact: true })).toHaveCount(0);
   } finally {

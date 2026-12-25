@@ -71,14 +71,14 @@ export function StepFrame({
     icon: ReactNode;
     iconClass?: string;
     edge: Edge;
-    dur?: string | null;
+    dur?: ReactNode;
     under?: ReactNode;
     children: ReactNode;
     ref?: Ref<HTMLDivElement>;
   } & Omit<HTMLAttributes<HTMLDivElement>, 'children'>
 >) {
   return (
-    <div ref={ref} role="listitem" className={STEP_GRID} {...rest}>
+    <div ref={ref} role="listitem" className={cn(STEP_GRID, 'group/step')} {...rest}>
       <span
         className={cn(STEP_LINE, 'text-caption whitespace-nowrap tabular-nums text-muted')}
         title={at ? dateTime(at) : undefined}

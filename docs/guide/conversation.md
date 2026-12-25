@@ -29,17 +29,39 @@ This page tells how to write to Copilot, follow its work and check the result.
 
 ## Conversation
 
-A **turn** starts with your message and ends with one line, such as
-`28m · 2 files +52 −3 ›`. It shows how long the turn took and what it changed.
+The conversation shows your messages and what the agent says to you. One message of
+yours can start more than one **turn**: a subagent that finishes, a Thread that has news
+or UAM can wake the agent again. All that follows your message ends with one line, such
+as `28m · 2 files +52 −3 · 2 subagents ›`. It shows how long the agent worked, what it
+changed, and how many subagents and other Threads took part.
 
-- Select the files to see the changes of this turn.
-- Select the rest of the line for the details: each command with its output,
-  the permissions, what failed, the tests, the todos and the subagents.
-- The line also tells if the turn failed or stopped, and what to do.
-- Point at the line for **Copy message** and the turn's menu.
+- Select the files to see the changes.
+- Select the rest of the line for the details of all these turns, in their order: why
+  each one began, each command with its output, the permissions, what failed, the tests,
+  the todos and the subagents.
+- The line also tells if the last turn failed or stopped, and what to do. An earlier turn
+  that failed or stopped keeps a short line at its place, but not if UAM tried it again
+  and that went well.
+- Point at the line for **Copy message** and the turn's menu. In the details, each turn
+  has its own.
+- A turn that a routine or another Thread started, with no message of yours before it,
+  has its own line.
 
-While a turn runs, its last line shows what happens now, for example `Running
-tests go test ./... 12s`. Select it to see the steps so far.
+While a turn runs, the line shows what happens now, for example `Running tests go test
+./... 12s`. Select it to see the steps so far.
+
+**Short remarks go into the details.** While it works, the agent says things such as "I
+look at the tests now". When the turn ends, its short remarks before the last text go
+into the details. The last text of each turn stays, and so does a text that is long, that
+has a list, a table, code, a picture or a link, or that names a file to look at, such as a
+page, a PDF or a sheet. Only a short "I wait for the results" goes there too, when the
+subagents that the agent waited for are done.
+
+**What happens between agents is in the details**: the ends of subagents, the messages of
+other Threads, the Threads that the agent started, and what UAM did, such as a restart. The
+line gives their number, or the name if it is only one Thread. What you must act on stays in
+the conversation. The search, the marks at the left edge and links open the details when the
+place that you look for is there.
 
 You can scroll up while Copilot writes. **Jump to bottom** follows the reply
 again. A very long reply shows only its start until it is complete. **Show full
@@ -92,6 +114,8 @@ The column at the right of the conversation shows the Thread's **Todos**,
 the commands that it ran on [[guide/my-computer|your computer]], and its checks and links. A section is there only when it has something.
 
 - Select an item to open it. Select **Agents** to see all agents and commands.
+- **Agents** also has the Threads that this one started, with their state. If one asks
+  you something, its question is there with **Answer**.
 - The square on a running command stops it, after a question.
 
 The panel button in the header closes and opens the column. When the column is
@@ -313,11 +337,12 @@ sends the failures back to the agent. It works only in Threads in **Allow all**.
 **Use it only for Projects you trust.** The check runs as your user without
 approval, also scripts that the agent just changed.
 
-A check can run for ten minutes. **Show output** shows a part of its output. A
-failure can start a turn that costs credits, at most twice for each message you
-send. Then it waits for you. UAM runs no check when the turn failed or stopped,
-when a message waits, or when the budget is reached. A new message ends a
-running check.
+A check can run for ten minutes. Its result is in the details of the turn, where **Show
+output** shows a part of its output. When the check still fails and UAM does not send it
+back again, the conversation says so. A failure can start a turn that costs credits, at
+most twice for each message you send. Then it waits for you. UAM runs no check when the
+turn failed or stopped, when a message waits, or when the budget is reached. A new
+message ends a running check.
 
 ## Failure recovery
 
@@ -379,7 +404,7 @@ replies**.
 ## Outcome line
 
 **Finished** means only that the turn ended. The tests can still have failed.
-Read the tests and the failed commands in the turn's line.
+Read the tests and the failed commands in the details of the turn's line.
 
 ## Branch from here
 

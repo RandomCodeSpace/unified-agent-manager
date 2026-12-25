@@ -23,7 +23,7 @@ import { editing } from '../../lib/overlays';
 import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
-import { findTurn, onTurnTarget, takeTurnTarget, turnPage, turnTarget } from '../../lib/turnTarget';
+import { findTurn, foundIn, onTurnTarget, takeTurnTarget, turnPage, turnTarget } from '../../lib/turnTarget';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
 import { EXIT_MS, FLASH_MS } from '../ui/collapse';
@@ -536,8 +536,9 @@ export function useTaskHistory({
   /**
    * Scroll the transcript to the row of the subagent a `task` call spawned (else the chip or turn line holding it), flash it and focus it.
    * Any other item lands the same way: its own row or message (a reply the references ledger names), else the turn's activity holding it, opened.
+   * For a search (`body`) a row that shows only its first line opens too: the words can be in all of its text.
    */
-  async function locate(toolCallId: string) {
+  async function locate(toolCallId: string, body = false) {
     setLocateError('');
     // One another subagent spawned is listed in its top-level ancestor's reply: bring that call in.
     const subagents = latestSession.current.subagents;
@@ -545,9 +546,9 @@ export function useTaskHistory({
     const call = (spawned && mainCall(spawned, subagents)) ?? toolCallId;
     const mine = ++jumps.current;
     const wanted = () => jumps.current === mine;
-    const found = await bring(call, wanted);
-    if (found === undefined) return;
-    if (!found) {
+    const brought = await bring(call, wanted);
+    if (brought === undefined) return;
+    if (!brought) {
       setLocateError(
         spawned
           ? 'Where this subagent was spawned is not in the retained history. Open it from the Subagents list on the status strip.'
@@ -565,22 +566,37 @@ export function useTaskHistory({
     // Its row, else what folds the call: the reply's subagent chip, else the turn's activity, opened.
     let fold: HTMLElement | undefined;
     if (!own()) {
-      const root = log.current;
-      const folds = root
-        ? [
-            ...root.querySelectorAll<HTMLElement>('[data-subagent-items]'),
-            ...root.querySelectorAll<HTMLElement>('[data-history-items]'),
-          ]
-        : [];
-      fold = folds.find((node) =>
-        (JSON.parse(node.dataset.subagentItems ?? node.dataset.historyItems ?? '[]') as string[]).includes(toolCallId),
-      );
+      const folds = () =>
+        ['subagent', 'history']
+          .flatMap((kind) => [...(log.current?.querySelectorAll<HTMLElement>(`[data-${kind}-items]`) ?? [])])
+          .filter((node) =>
+            (JSON.parse(node.dataset.subagentItems ?? node.dataset.historyItems ?? '[]') as string[]).includes(
+              toolCallId,
+            ),
+          );
+      fold = folds()[0];
       const toggle = fold?.matches('button')
         ? fold
         : (fold?.querySelector<HTMLElement>('[data-turn-steps]') ?? fold?.querySelector('button'));
       if (toggle?.getAttribute('aria-expanded') === 'false') flushSync(() => toggle.click());
+      // The details of a block hold each of its turns, a long turn shows its last steps first, and a run of calls of one
+      // kind is one step.
+      while (!own() && !fold?.dataset.subagentItems) {
+        fold = folds().at(-1);
+        const next = fold?.matches('[role="listitem"]')
+          ? fold.querySelector<HTMLElement>('button[aria-expanded="false"]')
+          : fold?.closest('[data-turn-inner], [data-reply]')?.querySelector<HTMLElement>('[data-steps-more]');
+        if (!next) break;
+        flushSync(() => next.click());
+      }
     }
     if (!own() && !fold) return;
+    if (body) {
+      const lines = own()?.querySelectorAll<HTMLElement>(
+        ':is([data-arrival], [role="note"]) button[aria-controls][aria-expanded="false"]',
+      );
+      flushSync(() => lines?.forEach((line) => line.click()));
+    }
     // The folds open over EXIT_MS; the row lands where it ends up.
     await settle(EXIT_MS);
     const el = own() ?? (fold?.isConnected ? fold : null);
@@ -605,13 +621,21 @@ export function useTaskHistory({
       return;
     }
     const root = log.current;
-    const turn =
-      root?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(key)}"]`) ??
-      root?.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(id)}"]`);
-    if (!turn) return;
+    const find = (name: string, value = key) =>
+      root?.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`) ?? null;
+    const turn = find('turn-part');
+    // Nothing of the turn stands in the conversation: what its block folds opens.
+    const line = turn?.childElementCount
+      ? null
+      : turn?.closest('[data-reply]')?.querySelector<HTMLElement>('[data-turn-steps]');
+    if (line?.getAttribute('aria-expanded') === 'false') flushSync(() => line.click());
+    const row = line
+      ? (find('turn-inner') ?? turn!.closest<HTMLElement>('[data-reply]')!)
+      : ((turn?.firstElementChild as HTMLElement | null) ?? find('reply') ?? find('history-anchor', id));
+    if (!row) return;
     atBottom.current = false;
-    await settle(0);
-    land(turn.firstElementChild instanceof HTMLElement ? turn.firstElementChild : turn);
+    await settle(line ? EXIT_MS : 0);
+    land(row);
   }
 
   /** Scroll to the user's message `id`, reading the pages up to it, and flash it; false when it is not there. */
@@ -651,7 +675,11 @@ export function useTaskHistory({
       if (page || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
-    if (sought?.id) await jumpToReply(sought.id);
+    // What the search found can be only in the turn's details: it goes there.
+    const hit = sought?.id && target ? foundIn(session.items, sought.id, target.found) : undefined;
+    const row = hit && log.current && historyRow(log.current, hit.id);
+    if (hit && (!row || (row.closest('[data-reply]') && !row.closest('[data-turn-part]')))) await locate(hit.id, true);
+    else if (sought?.id) await jumpToReply(sought.id);
     else if (sought?.near) await locate(sought.near);
   });
   const ready = active && hydrated && session.history !== 'loading' && !historyRequest?.loading;
@@ -685,12 +713,7 @@ export function useTaskHistory({
     if (!hydrated) flushSync(() => setHydrated(true));
     const root = log.current;
     if (!root) return;
-    const folds = [...root.querySelectorAll<HTMLElement>('[data-history-items]')];
-    const find = (id: string) =>
-      root.querySelector<HTMLElement>(
-        `[id="${CSS.escape(`item-${id}`)}"], [data-history-anchor="${CSS.escape(id)}"]`,
-      ) ?? folds.find((node) => (JSON.parse(node.dataset.historyItems ?? '[]') as string[]).includes(id));
-    const target = ids.map(find).find(Boolean);
+    const target = ids.map((id) => historyRow(root, id)).find(Boolean);
     if (!target) return;
     await settle(0);
     land(target, 0);

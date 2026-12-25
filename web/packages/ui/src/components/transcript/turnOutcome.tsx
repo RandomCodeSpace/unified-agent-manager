@@ -1,8 +1,9 @@
 import { Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { Suspense, lazy, useContext, useState, type RefObject } from 'react';
-import type { Item } from '../../api';
+import type { Item, TurnTiming } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { lineCountsText } from '../../lib/cost';
+import { plural } from '../../lib/plural';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { LineCounts, SessionContext } from '../common';
 import { useDetailVisibility, useWholeText } from '../Details';
@@ -13,10 +14,6 @@ import { Menu, type ActionItem } from '../ui/menu';
 import { CopyButton, type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
 
 const TurnChangesReader = lazy(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
-
-/** "Changed 2 files +52 −3": the end line's files part, as its tip and accessible name. */
-const filesLabel = (files: number, additions?: number, deletions?: number) =>
-  `Changed ${files} ${files === 1 ? 'file' : 'files'}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
 
 /** The end line's files part: "2 files +52 −3" (the counts when known), never a file's name; it opens the turn's changes. */
 function FilesPart({
@@ -32,7 +29,8 @@ function FilesPart({
   expanded?: boolean;
   onClick?: (button: HTMLButtonElement) => void;
 }>) {
-  const label = filesLabel(files, additions, deletions);
+  // "Changed 2 files +52 −3"
+  const label = `Changed ${plural(files, 'file')}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
   const body = (
     <>
       {files} {files === 1 ? 'file' : 'files'}
@@ -71,14 +69,14 @@ function FilesPart({
 }
 
 /** Copies a turn's reply from its card's head; a clipped reply is read whole first. */
-function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
+function ReplyCopy({ reply, className }: Readonly<{ reply: Item; className?: string }>) {
   const [copied, copy] = useCopied();
   const whole = useWholeText(reply);
   const run = () => {
     if (reply.clipped) void whole.read().then(copy, () => {});
     else copy(reply.text ?? '');
   };
-  return <CopyButton label="Copy message" copied={copied} onClick={run} />;
+  return <CopyButton label="Copy message" copied={copied} onClick={run} className={className} />;
 }
 
 /**
@@ -90,16 +88,20 @@ export function useTurnOutcome({
   reply,
   end,
   edits,
+  changed = end?.timing,
   gitlab,
   replyActions,
   anchorRef,
+  copyClass,
 }: Readonly<{
   reply?: Item;
   end?: ReplyEnd;
   edits?: TurnChange;
+  /** The turn whose captured changes the files part tells of; null for none. */ changed?: TurnTiming | null;
   gitlab?: Item[];
   replyActions?: ReplyActions;
   anchorRef: RefObject<HTMLElement | null>;
+  copyClass?: string;
 }>) {
   const task = useContext(SessionContext) ?? '';
   const asides = useTurnHasAsides(task, end?.turn);
@@ -115,7 +117,7 @@ export function useTurnOutcome({
     (!visible || replyActions?.active === false || changesReader.generation !== (replyActions?.generation ?? ''))
   )
     setChangesReader(null);
-  const timing = end?.timing;
+  const timing = changed ?? undefined;
   // Only captured changes with something in them make a chip; "unavailable" or none says nothing.
   const changes =
     timing?.changes && !(timing.changes.status === 'available' && !timing.changes.files && !timing.changes.omitted)
@@ -130,9 +132,11 @@ export function useTurnOutcome({
     });
   const openEdits = edits?.onOpen && (() => edits.onOpen!({ files: edits.files, latest: edits.latest }));
   const forkAnchor = () => anchorRef.current?.querySelector<HTMLElement>('[data-fork-anchor]') ?? anchorRef.current;
+  // The menu is the ended turn's own.
+  const own = changes && changed === end?.timing;
   const menu: ActionItem[] = end
     ? [
-        ...(changes
+        ...(own
           ? [
               {
                 key: 'turn-changes',
@@ -144,7 +148,7 @@ export function useTurnOutcome({
             ]
           : []),
         // The chip opens the captured changes; the files the turn's calls named stay one step away in Changes.
-        ...(changes && openEdits
+        ...(own && openEdits
           ? [{ key: 'turn-files', label: 'Show these files in Changes', icon: <FileDiff />, onSelect: openEdits }]
           : []),
         ...(end.userItemId && replyActions?.branch
@@ -183,17 +187,17 @@ export function useTurnOutcome({
       />
     ) : edits ? (
       <FilesPart
-        files={edits.files.length}
+        files={edits.count ?? edits.files.length}
         additions={edits.counts?.additions}
         deletions={edits.counts?.deletions}
         onClick={openEdits}
       />
     ) : null;
-  const hasMenu = !!(end && (changes || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
+  const hasMenu = !!(end && (own || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
   // Its row shows only when something is in it; the GitLab chips may still be loading, so an empty row hides itself.
   const actions = end && (
     <span className="-mr-1.5 flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
-      {reply?.text && <ReplyCopy reply={reply} />}
+      {reply?.text && <ReplyCopy reply={reply} className={copyClass} />}
       {hasMenu && (
         <Menu.Root>
           <Menu.Trigger
@@ -223,12 +227,6 @@ export function useTurnOutcome({
         {asides && <AsideChip task={task} turn={end!.turn} sep={false} />}
       </>
     ) : null;
-  const label =
-    changes?.status === 'available'
-      ? filesLabel(changes.files ?? 0, changes.additions ?? 0, changes.deletions ?? 0)
-      : edits
-        ? filesLabel(edits.files.length, edits.counts?.additions, edits.counts?.deletions)
-        : '';
   const reader = changesReader && timing && (
     <Suspense fallback={null}>
       <TurnChangesReader
@@ -242,5 +240,5 @@ export function useTurnOutcome({
       />
     </Suspense>
   );
-  return { actions, chips, reader, files, filesLabel: label };
+  return { actions, chips, reader, files };
 }

@@ -1,31 +1,25 @@
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, useCallback, useId, useRef, useState, type ReactNode } from 'react';
-import { retryText } from '../../lib/failure';
+import { memo, use, useCallback, useId, useRef, useState, type ReactNode, type ComponentProps } from 'react';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
-import {
-  completedDuration,
-  formatMs,
-  isUamCall,
-  localToolMs,
-  type Entry,
-  type SummaryPart,
-  type TurnSummary,
-} from '../../lib/transcript';
-import { openCall } from '../../lib/turnState';
+import { endsOf, type Entry, type TurnSummary } from '../../lib/transcript';
 import { sameData, sameProps } from '../../lib/sameProps';
 import { plural } from '../../lib/plural';
-import { dateTime, useSecond } from '../common';
+import { dateTime } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
 import { useReferenceLedger } from '../References';
 import { SubagentChip, useActions, useFusionRoute, useLocateItem } from '../Subagents';
+import { TaskList } from '../taskActions';
 import { TurnWaybill } from '../TurnWaybill';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
-import { UamMark } from '../ui/uam';
+import { uamText } from '../ui/uam';
+import { threadName } from './arrivals';
+import { EARLY_TONE, Early, RetryIn, earlyEnd } from './earlyEnd';
 import { LiveLine } from './liveLine';
+import { beganWords, threadWords, type ThreadNews } from './news';
 import {
   NO_SUBAGENTS,
   sameEntries,
@@ -37,11 +31,12 @@ import {
   type TurnEnding,
 } from './shared';
 import { Timeline } from './timeline';
+import { TurnFacts, lineDuration } from './turnFacts';
 import { useTurnOutcome } from './turnOutcome';
 
 /**
- * One turn: what stands in the answer, then its end line (or, while it runs, its live line). The words and the line
- * are one group: the shell's 12px gap holds them together.
+ * One block: what of its turns stands in the answer, then its end line (or, while it runs, its live line). The words
+ * and the line are one group: the shell's 12px gap holds them together.
  */
 export function TurnShell({
   replyKey,
@@ -69,61 +64,66 @@ const END =
 const LINE_BUTTON =
   '-mx-1 h-5 min-w-0 gap-1 px-1 font-normal text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
 
+/** Copy and the turn's menu: on hover, on focus and on touch. Those of a turn in the details show with its own row. */
+const ACTIONS =
+  'flex shrink-0 opacity-0 transition-opacity duration-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100';
+const BLOCK_ACTIONS = cn(ACTIONS, 'group-hover/turn:opacity-100 focus-within:opacity-100');
+const ROW_ACTIONS = cn(ACTIONS, 'group-hover/step:opacity-100 group-focus-within/step:opacity-100');
+
 /** The button over the end line's words; on a coarse pointer 44px high, and out to the pane's edge, so a line of only "<1s" is wide enough. */
 const LINE_HIT =
   'absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:inset-y-[calc(50%-22px)] pointer-coarse:-left-3';
 
-/** A turn's length for its end line: "12s", "4m 10s", then whole minutes from ten minutes on ("28m"). */
-export function lineDuration(timing: TurnTiming | undefined): string | null {
-  const full = completedDuration(timing);
-  if (!full) return null;
-  return /^[1-9]\d+m \d+s$/.test(full) ? full.replace(/ \d+s$/, '') : full.replace(/m 0s$/, 'm');
+/** The name of that button: the words of the line that are not read beside it, then what a press does. */
+const lineName = (said: string[], open: boolean) =>
+  `${said.length ? `${said.join(', ').replace(/\.$/, '')}. ` : ''}${open ? 'Hide' : 'Show'} this turn's details`;
+
+/** The words of an end line with a dot between them. `press`: the button that lies over them and opens the details. */
+function LineWords({
+  parts,
+  title,
+  press,
+}: Readonly<{ parts: ReactNode[]; title?: string; press: false | ComponentProps<'button'> }>) {
+  return (
+    <span className="group/line relative flex min-w-0 items-center gap-1.5" title={title}>
+      {press && <button type="button" data-turn-steps="" className={LINE_HIT} {...press} />}
+      {parts.flatMap((part, i) => [
+        i > 0 && (
+          <span key={`dot-${i}`} aria-hidden="true" className="pointer-events-none text-faint">
+            ·
+          </span>
+        ),
+        part,
+      ])}
+      {press && (
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none size-3 shrink-0 text-faint transition-transform duration-120 ease-app group-hover/line:text-ink',
+            press['aria-expanded'] && 'rotate-z-90',
+          )}
+        />
+      )}
+    </span>
+  );
 }
 
-/** The word for a turn that ended early, and its tone: the owner's stop, uam's restart, the provider's failure. */
-function earlyEnd(timing: TurnTiming | undefined, ending: TurnEnding | undefined) {
-  if (ending) return ending;
-  if (timing?.state === 'cancelled') return { word: 'Stopped' as const };
-  if (timing?.state === 'failed') return { word: 'Failed' as const };
-  return undefined;
-}
-const EARLY_TONE = {
-  Stopped: 'text-ink',
-  Interrupted: 'text-warning',
-  Retrying: 'text-warning',
-  Failed: 'text-error',
-} as const;
+const NO_THREADS: readonly ThreadNews[] = [];
+const NO_REPLIES: readonly string[] = [];
 
-/**
- * Text uam writes for the agent ("uam budget: …") is not an error of the owner's: say what happened in plain words, or
- * nothing.
- */
-export function ownerReason(reason: string | undefined): string | undefined {
-  if (!reason) return undefined;
-  if (/^uam budget:/i.test(reason)) return 'the thread reached its budget, so uam held the call';
-  return /^uam [\w-]+:/i.test(reason) ? undefined : reason;
-}
-
-/** The ended turn's time split, "model 41s · local 3s · waiting on you 5m", each part only when recorded. */
-function timeSplit(timing: TurnTiming, entries: Entry[]): string {
-  const paused = timing.paused_ms ?? 0;
-  const local = localToolMs(entries, paused);
-  return [
-    timing.generation_ms ? `model ${formatMs(timing.generation_ms)}` : '',
-    local > 0 ? `local ${formatMs(local)}` : '',
-    paused > 0 ? `waiting on you ${formatMs(paused)}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
+/** The items the turn's line stands for: its folded rows are found by them. */
+const itemIds = (entries: Entry[]) =>
+  JSON.stringify(entries.flatMap(({ item }) => (item ? endsOf(item).map((one) => one.id) : [])));
 
 /**
- * A turn's end (DESIGN.md turn end), or while it runs its live line (`LiveLine`). Ended, one row: "28m · 2 files +52 −3 ›".
- * The time, without "Took"; the files only when the turn changed files, opening the turn's changes; then, only because
- * the owner must know, the claims the record contradicts and an early end ("Stopped", "Interrupted", "Failed"). The rest
- * of the line opens the details under it: the activity counts and timeline, the time and token split, the test result,
- * the todos the turn left, the claims, the side questions, the subagents and the links. Copy and the turn's menu end the row on hover, on
- * focus and on touch.
+ * A block's end (DESIGN.md turn end), or while it runs its live line (`LiveLine`). Ended, one row: "28m · 2 files +52 −3 ›".
+ * The time its turns worked, without "Took"; the files only when they changed files, opening the changes; then, only because
+ * the owner must know, the claims the record contradicts and an early end ("Stopped", "Interrupted", "Failed"); last, cut
+ * where it does not fit, what news the details have: "6 subagents, 1 failed · 4 threads". An answer to another Thread is this
+ * line alone: "Answered Write the preview docs · 18s ›". The rest of the line opens the details under it: the activity counts
+ * and timeline, the time and token split, the test result, the todos the turn left, the claims, the side questions, the
+ * subagents and the links. A block of several turns has a head of its own there for each (`inner`), which says when and why
+ * it began, with its details open. Copy and the turn's menu end the row on hover, on focus and on touch.
  */
 export const TurnHead = memo(
   function TurnHead({
@@ -143,16 +143,34 @@ export const TurnHead = memo(
     caption,
     end,
     edits,
+    changed,
     gitlab,
+    early,
     ending,
+    answered = false,
+    threads = NO_THREADS,
+    subagentsEnded = '',
+    replies,
+    away = 0,
+    inner = false,
+    children,
   }: Readonly<{
     /** The reply that ends the turn: the line copies it. */ reply?: Item;
     /** The turn ended without a reply of the main agent's. */ noReply?: boolean;
     /** A visual's short caption stays available in the turn's activity. */ caption?: boolean;
     /** The turn's end, once a reply ends it: its outcome and menu. */ end?: ReplyEnd;
     /** The files the turn's edit calls named. */ edits?: TurnChange;
+    /** The turn whose captured changes the line tells of, when it is not the one of `end`; null for none. */ changed?: TurnTiming | null;
     /** The turn's items that can name GitLab items. */ gitlab?: Item[];
-    /** How the Thread's last turn ended early, said once: on this line. */ ending?: TurnEnding;
+    /** How it ended early, said on this line. */ early?: TurnEnding;
+    /** How the Thread's last turn ended early: the cause is in the details. */ ending?: TurnEnding;
+    /** It answered other Threads, and nothing of it stands in the conversation. */ answered?: boolean;
+    /** The other Threads that had news in it. */ threads?: readonly ThreadNews[];
+    /** How many subagents ended in it, in words. */ subagentsEnded?: string;
+    /** The replies whose claims it counts: that of `end`, without them. */ replies?: readonly string[];
+    /** How many of its turns are on pages that are not loaded. */ away?: number;
+    /** One turn in the details of its block: its details are open. */ inner?: boolean;
+    /** The heads of its turns, when it has several: they are its details. */ children?: ReactNode;
     id: string;
     agentId?: string;
     working: boolean;
@@ -166,7 +184,7 @@ export const TurnHead = memo(
     /** The reply's key (its message's id, "start" before any): the chip opens the sheet's list filtered to it. */ replyKey?: string;
   }>) {
     // Item IDs are local to their agent; main-turn identities stay unchanged.
-    const scope = agentId ? 'agent-turn' : 'turn';
+    const scope = agentId ? 'agent-turn' : inner ? 'block-turn' : 'turn';
     const scopedId = agentId ? encodeURIComponent(JSON.stringify([agentId, id])) : id;
     const [open, setOpen] = useDisclosure(`${scope}:${scopedId}`);
     const [opened, setOpened] = useState(open);
@@ -177,11 +195,25 @@ export const TurnHead = memo(
       reply,
       end: end?.at,
     });
-    const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: lineRef });
+    // In the details of a block the step that tells why a turn began is the head of that turn. Without one, words are.
+    const first = !inner
+      ? undefined
+      : entries.find(({ item }) => item && item.id === ctx.began?.id && ctx.notes?.has(item));
+    const outcome = useTurnOutcome({
+      reply,
+      end,
+      edits,
+      changed,
+      gitlab,
+      replyActions: ctx.replyActions,
+      anchorRef: lineRef,
+      // On a phone that row has only place for its words: an open text has its own copy.
+      copyClass: first && 'max-sm:hidden',
+    });
     // Judged again when the turn's end moves or a subagent of it ends: its calls are part of the record.
     const { contradicted, unrecorded } = useReceipts(
       ctx.sessionId,
-      !working && !agentId && end && reply?.text ? reply.id : undefined,
+      working || agentId ? NO_REPLIES : (replies ?? (end && reply?.text ? [reply.id] : NO_REPLIES)),
       `${at}:${entries.length}:${subagents.map((s) => s.status).join()}`,
     );
     const locate = useLocateItem();
@@ -227,8 +259,16 @@ export const TurnHead = memo(
     }, []);
 
     const elapsed = working ? null : lineDuration(timing);
-    const early = working ? undefined : earlyEnd(timing, ending);
+    // Only a line that names another Thread follows the names in the list.
+    const [thread, ...more] = threads;
+    const sessions = (thread && !more.length) || (inner && ctx.began) ? use(TaskList).sessions : [];
+    const counted = thread && more.length > 0 && `${threads.length} threads`;
+    const asked = answered && thread && (counted || threadName(sessions, thread.id, thread.name));
+    const reason =
+      inner && !first && (ctx.began ? beganWords(ctx.began, sessions) : replyKey !== 'start' && 'Your message');
+    const news = !asked && thread && (counted || threadWords(thread, sessions));
     const details =
+      !!children ||
       summary.count > 0 ||
       subagents.length > 0 ||
       !!check ||
@@ -241,13 +281,21 @@ export const TurnHead = memo(
       !!ending?.detail ||
       // The line cuts a long sentence: its details have all of it.
       !!ending?.sentence;
+    // An early end says enough.
+    const silent = noReply && !early;
+    // The button that opens the details says these words, so they are not read beside it (`once`). An early end, which is
+    // announced, and the files, which have a button of their own, are read there.
     const said = [
-      early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`,
+      asked && `Answered ${asked}`,
       elapsed,
-      outcome.files && outcome.filesLabel,
       contradicted.length > 0 && `${plural(contradicted.length, 'claim')} contradicted`,
-      noReply && 'No reply',
+      silent && 'No reply',
+      subagentsEnded,
+      news,
     ].filter(Boolean) as string[];
+    // Its own details are always open: no button.
+    const opens = details && !inner;
+    const once = opens || undefined;
 
     let line: ReactNode = null;
     if (working) {
@@ -255,7 +303,7 @@ export const TurnHead = memo(
         <div
           id={domId}
           data-history-anchor={`turn-head-${id}`}
-          data-history-items={JSON.stringify(entries.flatMap((entry) => (entry.item ? [entry.item.id] : [])))}
+          data-history-items={itemIds(entries)}
           className="flex min-w-0"
         >
           <LiveLine
@@ -268,13 +316,27 @@ export const TurnHead = memo(
           />
         </div>
       );
-    } else if (said.length > 0 || details || outcome.actions) {
+    } else if (
+      first
+        ? early || outcome.files || contradicted.length || silent
+        : said.length || early || reason || outcome.files || details || outcome.actions
+    ) {
       // A turn with nothing to say still ends in its row when it has actions: copy and the menu show there on hover.
       const parts: ReactNode[] = [
         early && <Early key="early" early={early} />,
+        asked && (
+          <span key="answered" aria-hidden={once} className="min-w-0 truncate">
+            Answered <span className="text-body">{asked}</span>
+          </span>
+        ),
+        reason && (
+          <span key="reason" className="min-w-0 truncate text-body">
+            {uamText(reason)}
+          </span>
+        ),
         // A finger needs room for the details beside the files' own press, also after a turn of one second.
-        elapsed && (
-          <span key="time" className="shrink-0 pointer-coarse:min-w-6">
+        !first && elapsed && (
+          <span key="time" aria-hidden={once} className="shrink-0 pointer-coarse:min-w-6">
             {elapsed}
           </span>
         ),
@@ -286,158 +348,208 @@ export const TurnHead = memo(
         contradicted.length > 0 && (
           <span
             key="claims"
+            aria-hidden={once}
             className="shrink-0 text-error"
           >{`${plural(contradicted.length, 'claim')} contradicted`}</span>
         ),
-        noReply && (
-          <span key="none" className="shrink-0">
+        silent && (
+          <span key="none" aria-hidden={once} className="shrink-0">
             No reply
+          </span>
+        ),
+        subagentsEnded && (
+          <span key="subagents" data-turn-news="" aria-hidden={once} className="min-w-0 truncate">
+            {subagentsEnded}
+          </span>
+        ),
+        // Cut before the rest of the line is.
+        news && (
+          <span key="threads" data-turn-news="" aria-hidden={once} className="min-w-0 shrink-1000 truncate">
+            {news}
           </span>
         ),
       ].filter(Boolean);
       // Nothing to say, but steps to open: a chevron alone would not say what it opens.
-      if (!parts.length && details) parts.push(<span key="steps">Steps</span>);
+      if (!parts.length && opens)
+        parts.push(
+          <span key="steps" aria-hidden="true">
+            Steps
+          </span>,
+        );
       line = (
         <div
           ref={lineRef}
           id={domId}
-          data-turn-end=""
-          data-history-anchor={`turn-head-${id}`}
-          data-history-items={JSON.stringify(entries.flatMap((entry) => (entry.item ? [entry.item.id] : [])))}
-          className={END}
+          data-turn-end={inner ? undefined : ''}
+          data-history-anchor={inner ? undefined : `turn-head-${id}`}
+          data-history-items={inner ? undefined : itemIds(entries)}
+          className={cn(END, inner && 'group/step')}
         >
-          <span className="group/line relative flex min-w-0 items-center gap-1.5">
-            {details && (
-              <button
-                ref={attach}
-                type="button"
-                data-turn-steps=""
-                aria-expanded={open}
-                aria-controls={opened ? timelineId : undefined}
-                aria-label={`${said.join(', ')}${said.length ? '. ' : ''}Show this turn's details`}
-                // It lies over the line, so the line's tips are its own.
-                title={[early?.sentence, at && `Ended ${dateTime(at)}`].filter(Boolean).join('\n') || undefined}
-                className={LINE_HIT}
-                onClick={toggle}
-              />
-            )}
-            {parts.flatMap((part, i) => [
-              i > 0 && (
-                <span key={`dot-${i}`} aria-hidden="true" className="pointer-events-none text-faint">
-                  ·
-                </span>
-              ),
-              part,
-            ])}
-            {details && (
-              <ChevronRight
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none size-3 shrink-0 text-faint transition-transform duration-120 ease-app group-hover/line:text-ink',
-                  open && 'rotate-z-90',
-                )}
-              />
-            )}
-          </span>
-          {outcome.actions && (
-            <span className="flex shrink-0 opacity-0 transition-opacity duration-100 group-hover/turn:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
-              {outcome.actions}
-            </span>
-          )}
+          <LineWords
+            parts={parts}
+            title={[early?.sentence, opens && at && `Ended ${dateTime(at)}`].filter(Boolean).join('\n') || undefined}
+            press={
+              opens && {
+                ref: attach,
+                'aria-expanded': open,
+                'aria-controls': opened ? timelineId : undefined,
+                'aria-label': lineName(said, open),
+                onClick: toggle,
+              }
+            }
+          />
+          {!first && outcome.actions && <span className={inner ? ROW_ACTIONS : BLOCK_ACTIONS}>{outcome.actions}</span>}
         </div>
       );
     }
-    // The open call's step is the timeline's while it runs; the details mount on the first open only.
-    const mountSteps = opened;
+    const facts = (
+      <div data-turn-details="" className="flex flex-col gap-2 pb-2 text-caption text-muted empty:hidden">
+        {route && <p title={route.hint}>{route.text}</p>}
+        {/* While the turn runs its files are not on a line yet: they open from here. */}
+        {working && !children && outcome.files && <p className="flex items-center gap-1.5">{outcome.files}</p>}
+        {ending && (ending.sentence || ending.detail) && (
+          <div className="flex flex-col gap-1">
+            {ending.sentence && (
+              <p className={EARLY_TONE[ending.word]}>
+                {ending.sentence}
+                {ending.retry && <RetryIn retry={ending.retry} />}
+              </p>
+            )}
+            {ending.detail && <p className="m-0 break-words whitespace-pre-wrap">{ending.detail}</p>}
+          </div>
+        )}
+        {children ? (
+          <>
+            {!working && timing?.output_tokens ? <TurnWaybill timing={timing} /> : null}
+            {away > 0 && <p>{`${plural(away, 'more turn')} not loaded yet.`}</p>}
+          </>
+        ) : (
+          <>
+            <TurnFacts
+              summary={summary}
+              timing={working ? undefined : timing}
+              at={working || inner ? undefined : at}
+              entries={entries}
+              agent={!!agentId}
+            />
+            {(check || todo || ledger.summary || subagents.length > 0 || outcome.chips) && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                {check && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className={cn(LINE_BUTTON, {
+                      'text-success': check.tone === 'success',
+                      'text-error': check.tone === 'error',
+                      'text-warning': check.tone === 'warning',
+                    })}
+                    onClick={locate ? () => void locate(check.id) : undefined}
+                    aria-label={`${check.text}. Show the command`}
+                  >
+                    {check.text}
+                  </Button>
+                )}
+                {todo && showTodos && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className={LINE_BUTTON}
+                    onClick={() => showTodos(timing!.id)}
+                    aria-label={`Todos ${todo.done ?? 0} of ${todo.total} done in this turn. Show them`}
+                  >
+                    {`Todos ${todo.done ?? 0} of ${todo.total}`}
+                  </Button>
+                )}
+                {subagents.length > 0 && <SubagentChip subagents={subagents} calls={calls} reply={replyKey} />}
+                {ledger.summary && (
+                  <Button
+                    data-turn-references=""
+                    variant="ghost"
+                    size="xs"
+                    aria-expanded={ledger.open}
+                    aria-controls={ledger.opened ? ledger.listId : undefined}
+                    title={ledger.summary}
+                    aria-label={`${ledger.summary.replaceAll(' · ', ', ')}. Show the references this reply cites`}
+                    className={LINE_BUTTON}
+                    onClick={ledger.toggle}
+                  >
+                    <span className="min-w-0 truncate">{ledger.summary}</span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className={cn('size-3 shrink-0 text-faint', ledger.open && 'rotate-z-90')}
+                    />
+                  </Button>
+                )}
+                {outcome.chips}
+              </div>
+            )}
+            {ledger.list}
+            <Receipts stamps={contradicted} />
+            {unrecorded.length > 0 && <NoRecord stamps={unrecorded} />}
+          </>
+        )}
+      </div>
+    );
+    const steps = !children && (
+      <>
+        <Timeline
+          id={timelineId}
+          entries={first ? [first, ...entries.filter((entry) => entry !== first)] : entries}
+          ctx={ctx}
+          agentId={agentId}
+          head={
+            first && {
+              end: (
+                <span className="flex items-center sm:gap-2">
+                  <span className={ROW_ACTIONS}>{outcome.actions}</span>
+                  {elapsed}
+                </span>
+              ),
+              under: (
+                <>
+                  {line}
+                  {facts}
+                </>
+              ),
+            }
+          }
+        />
+        {caption && reply && (
+          <p data-history-anchor={reply.id} className="pb-2 text-caption text-muted">
+            {reply.text}
+          </p>
+        )}
+      </>
+    );
+    if (inner)
+      return (
+        <div
+          ref={first ? lineRef : undefined}
+          data-turn-inner={replyKey}
+          data-history-anchor={`turn-part-${id}`}
+          data-history-items={itemIds(entries)}
+          className="group/turn flex flex-col gap-1"
+        >
+          {!first && line}
+          {outcome.reader}
+          {!first && facts}
+          {steps}
+        </div>
+      );
     return (
       <>
         {line}
         {outcome.reader}
-        {mountSteps && (
+        {/* The open call's step is the timeline's while it runs; the details mount on the first open only. */}
+        {opened && (
           <Collapse open={open} appear className="-mt-3" inner="pt-2">
             <DetailVisibility open={open}>
-              <div data-turn-details="" className="flex flex-col gap-2 pb-2 text-caption text-muted">
-                {route && <p title={route.hint}>{route.text}</p>}
-                {/* While the turn runs its files are not on a line yet: they open from here. */}
-                {working && outcome.files && <p className="flex items-center gap-1.5">{outcome.files}</p>}
-                {ending && (ending.sentence || ending.detail) && (
-                  <div className="flex flex-col gap-1">
-                    {ending.sentence && (
-                      <p className={EARLY_TONE[ending.word]}>
-                        {ending.sentence}
-                        {ending.retry && <RetryIn retry={ending.retry} />}
-                      </p>
-                    )}
-                    {ending.detail && <p className="m-0 break-words whitespace-pre-wrap">{ending.detail}</p>}
-                  </div>
-                )}
-                <TurnFacts
-                  summary={summary}
-                  timing={working ? undefined : timing}
-                  at={working ? undefined : at}
-                  entries={entries}
-                  agent={!!agentId}
-                />
-                {(check || todo || ledger.summary || subagents.length > 0 || outcome.chips) && (
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    {check && (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className={cn(LINE_BUTTON, {
-                          'text-success': check.tone === 'success',
-                          'text-error': check.tone === 'error',
-                          'text-warning': check.tone === 'warning',
-                        })}
-                        onClick={locate ? () => void locate(check.id) : undefined}
-                        aria-label={`${check.text}. Show the command`}
-                      >
-                        {check.text}
-                      </Button>
-                    )}
-                    {todo && showTodos && (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className={LINE_BUTTON}
-                        onClick={() => showTodos(timing!.id)}
-                        aria-label={`Todos ${todo.done ?? 0} of ${todo.total} done in this turn. Show them`}
-                      >
-                        {`Todos ${todo.done ?? 0} of ${todo.total}`}
-                      </Button>
-                    )}
-                    {subagents.length > 0 && <SubagentChip subagents={subagents} calls={calls} reply={replyKey} />}
-                    {ledger.summary && (
-                      <Button
-                        data-turn-references=""
-                        variant="ghost"
-                        size="xs"
-                        aria-expanded={ledger.open}
-                        aria-controls={ledger.opened ? ledger.listId : undefined}
-                        title={ledger.summary}
-                        aria-label={`${ledger.summary.replaceAll(' · ', ', ')}. Show the references this reply cites`}
-                        className={LINE_BUTTON}
-                        onClick={ledger.toggle}
-                      >
-                        <span className="min-w-0 truncate">{ledger.summary}</span>
-                        <ChevronRight
-                          aria-hidden="true"
-                          className={cn('size-3 shrink-0 text-faint', ledger.open && 'rotate-z-90')}
-                        />
-                      </Button>
-                    )}
-                    {outcome.chips}
-                  </div>
-                )}
-                {ledger.list}
-                <Receipts stamps={contradicted} />
-                {unrecorded.length > 0 && <NoRecord stamps={unrecorded} />}
-              </div>
-              <Timeline id={timelineId} entries={entries} ctx={ctx} agentId={agentId} />
-              {caption && reply && (
-                <p data-history-anchor={reply.id} className="pb-2 text-caption text-muted">
-                  {reply.text}
-                </p>
+              {facts}
+              {steps}
+              {children && (
+                <div id={timelineId} className="flex flex-col">
+                  {children}
+                </div>
               )}
             </DetailVisibility>
             <Button
@@ -461,91 +573,18 @@ export const TurnHead = memo(
       // What it says, whatever it was counted from.
       summary: sameData,
       subagents: (x = NO_SUBAGENTS, y = NO_SUBAGENTS) => sameList(x, y),
+      early: sameData,
+      threads: sameData,
       ctx: (x, y) =>
         sameProps(x, y, {
+          began: sameData,
+          peers: (m, n) => a.entries.every(({ item }) => item?.kind !== 'user' || m?.get(item.id) === n?.get(item.id)),
           streamingId: (m, n) => streamingIn(a.entries, m) === streamingIn(b.entries, n),
           subagentOf: (m, n) => a.entries.every((e) => !e.item || m?.(e.item) === n?.(e.item)),
           notes: (m, n) => sameList([...(m ?? [])], [...(n ?? [])]),
         }),
     }),
 );
-
-/**
- * The details' facts: what the turn did ("1 thought · 4 commands · 1 question answered", the failures in plain words),
- * then its time split and its waybill (tokens, model, cost, steps).
- */
-function TurnFacts({
-  summary,
-  timing,
-  at,
-  entries,
-  agent,
-}: Readonly<{ summary: TurnSummary; timing?: TurnTiming; at?: string; entries: Entry[]; agent: boolean }>) {
-  const uam = entries.some(({ item }) => item?.tool && !openCall(item.tool.status) && isUamCall(item.tool));
-  const split = timing && completedDuration(timing) ? timeSplit(timing, entries) : '';
-  const time = [split, at ? `ended ${dateTime(at)}` : ''].filter(Boolean).join(' · ');
-  return (
-    <>
-      {summary.parts.length > 0 && (
-        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-          {uam && <UamMark mono className="size-3.5" />}
-          {summary.parts.map((p: SummaryPart, k) => {
-            const reason = p.tone === 'error' ? ownerReason(p.reason) : undefined;
-            return (
-              <span key={k} className={cn(p.tone === 'error' && 'text-error')}>
-                {reason ? `${p.text}: ${reason}` : p.text}
-                {/* After a part, not before the next: a wrapped line starts with its words. */}
-                {k < summary.parts.length - 1 && (
-                  <span aria-hidden="true" className="ml-1.5 text-faint">
-                    ·
-                  </span>
-                )}
-              </span>
-            );
-          })}
-        </p>
-      )}
-      {time && <p className="tabular-nums">{time[0].toUpperCase() + time.slice(1)}</p>}
-      {/* The agent was told to wrap up near the budget: the reply's early stop has its reason here. */}
-      {!agent && timing?.budget_wrap_at && (
-        <p
-          className="text-warning"
-          title="UAM told the agent to wrap up near the thread's budget. Change it in Tools > Usage."
-        >
-          {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
-        </p>
-      )}
-      {!agent && timing?.output_tokens ? <TurnWaybill timing={timing} /> : null}
-    </>
-  );
-}
-
-/**
- * An early end on the end line, in its tone: "Failed: <the cause and what to do>", on a phone over more than one line. A
- * failure that is not retried is announced; one that is says "<the cause>. Retrying in 28s (1 of 3)." alone.
- */
-function Early({ early }: Readonly<{ early: TurnEnding }>) {
-  return (
-    <span
-      className={cn('min-w-0 truncate max-sm:line-clamp-4 max-sm:whitespace-normal', EARLY_TONE[early.word])}
-      title={early.sentence}
-    >
-      {!early.retry && early.word}
-      {early.sentence && (
-        <>
-          {!early.retry && ': '}
-          <span role={early.alert ? 'alert' : undefined}>{early.sentence}</span>
-          {early.retry && <RetryIn retry={early.retry} />}
-        </>
-      )}
-    </span>
-  );
-}
-
-/** " Retrying in 28s (1 of 3).", counted down each second on its own, so nothing around it draws again. */
-function RetryIn({ retry }: Readonly<{ retry: NonNullable<TurnEnding['retry']> }>) {
-  return ` ${retryText(retry, useSecond())}.`;
-}
 
 /**
  * The line of a turn with nothing in it (DESIGN.md turn end): while it runs its live line ("Working" for a subagent);
@@ -570,57 +609,35 @@ export function TurnStatus({
   if (working) return <LiveLine timing={timing} agent={!main} open={false} />;
   const elapsed = lineDuration(timing);
   const early = earlyEnd(timing, ending);
+  const detail = [ending?.sentence, ending?.detail].filter(Boolean).join('\n');
   const parts = [
     early && <Early key="early" early={early} />,
     elapsed && (
-      <span key="time" className="shrink-0">
+      <span key="time" aria-hidden={!!detail || undefined} className="shrink-0">
         {elapsed}
       </span>
     ),
-    empty && (
+    empty && !early && (
       <span key="none" className="shrink-0">
         No reply
       </span>
     ),
   ].filter(Boolean);
   if (!parts.length) return null;
-  const said = [early && `${early.word}${early.sentence ? `: ${early.sentence}` : ''}`, elapsed, empty && 'No reply']
-    .filter(Boolean)
-    .join(', ');
-  const detail = [ending?.sentence, ending?.detail].filter(Boolean).join('\n');
   return (
     <div className="flex min-w-0 flex-col">
       <div data-turn-end="" className={cn(END, 'animate-fade-in')}>
-        <span className="group/line relative flex min-w-0 items-center gap-1.5">
-          {detail && (
-            <button
-              type="button"
-              data-turn-steps=""
-              aria-expanded={open}
-              aria-controls={open ? id : undefined}
-              aria-label={`${said}. Show this turn's details`}
-              className={LINE_HIT}
-              onClick={() => setOpen((o) => !o)}
-            />
-          )}
-          {parts.flatMap((part, i) => [
-            i > 0 && (
-              <span key={`dot-${i}`} aria-hidden="true" className="pointer-events-none text-faint">
-                ·
-              </span>
-            ),
-            part,
-          ])}
-          {detail && (
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'pointer-events-none size-3 shrink-0 text-faint transition-transform duration-120 ease-app group-hover/line:text-ink',
-                open && 'rotate-z-90',
-              )}
-            />
-          )}
-        </span>
+        <LineWords
+          parts={parts}
+          press={
+            !!detail && {
+              'aria-expanded': open,
+              'aria-controls': open ? id : undefined,
+              'aria-label': lineName(elapsed ? [elapsed] : [], open),
+              onClick: () => setOpen((o) => !o),
+            }
+          }
+        />
       </div>
       {open && (
         <p id={id} className="m-0 pt-1 text-caption break-words whitespace-pre-wrap text-muted">

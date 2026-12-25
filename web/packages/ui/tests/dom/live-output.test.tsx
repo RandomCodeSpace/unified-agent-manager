@@ -36,7 +36,7 @@ test('a running call is the live line alone, with no row and no output; the line
   );
   expect(view.queryByRole('button', { name: /^bash make/ })).toBeNull();
   expect(view.container.textContent).not.toContain('out-1');
-  const line = view.getByRole('button', { name: /Show the steps so far$/ });
+  const line = view.getByRole('button', { name: /the steps so far$/ });
   expect(line.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(line);
   expect(line.getAttribute('aria-expanded')).toBe('true');

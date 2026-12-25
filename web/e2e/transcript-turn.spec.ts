@@ -44,7 +44,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(working).toHaveCount(0);
   // The time alone, without "Took"; the line opens the turn's details.
-  const took = conv.getByRole('button', { name: /^\d+s\. Show this turn's details$/ });
+  const took = conv.getByRole('button', { name: /^\d+s\. (?:Show|Hide) this turn's details$/ });
   await expect(took).toHaveCount(1);
   // The end line is the turn's last row, under the reply's last words, on screen and in the DOM.
   const last = conv.getByText('end line 20', { exact: true });
@@ -97,7 +97,7 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   expect(fs.readFileSync(path.join(workdir, 'a.py'), 'utf8')).toBe('x=1\n');
 
   // The line counts the contradicted claims in the error tone; the stamps are in the details it opens.
-  const line = conv.getByRole('button', { name: /2 claims contradicted\. Show this turn's details$/ });
+  const line = conv.getByRole('button', { name: /2 claims contradicted\. (?:Show|Hide) this turn's details$/ });
   await expect(conv.getByText('2 claims contradicted')).toBeVisible();
   await toggleDetails(line);
   // The failed test run is said once, by its stamp, which opens it; no test-result button repeats it.

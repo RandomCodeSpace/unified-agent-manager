@@ -12,6 +12,8 @@ import {
   startThread,
   test,
   threadState,
+  toggleDetails,
+  turnDetails,
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
@@ -87,7 +89,7 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   // The reply itself: while it streams, the live line says its words too.
   await expect(transcript.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toBeVisible();
   // Its own turn's details hold its command.
-  await transcript.getByRole('button', { name: /Show this turn's details$/ }).click({ position: { x: 4, y: 8 } });
+  await transcript.getByRole('button', { name: /this turn's details$/ }).click({ position: { x: 4, y: 8 } });
   await expect(transcript.getByRole('button', { name: /^Ran sleep 4; echo 3/ })).toBeVisible();
   const subUrl = page.url();
 
@@ -96,10 +98,13 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   const conv = conversation(page);
   await expect(conv.getByText('Subagent said 3.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // Its end is one quiet line before the words that follow from it; its reply opens there, and nothing else of it shows.
+  // Its end is one step of the details, before the words that follow from it; its reply opens there, and nothing else of
+  // it shows.
   const line = conv.locator('[data-arrival]');
+  await expect(line).toHaveCount(0);
+  await expect(turnDetails(page)).toHaveAccessibleName(/, 1 subagent\b/);
+  await toggleDetails(turnDetails(page));
   await expect(line).toHaveText(/^Count files\s*finished: There are 3 files\.\s*\d/);
-  expect((await line.boundingBox())!.y).toBeLessThan((await conv.getByText('Subagent said 3.').boundingBox())!.y);
   await expect(conv.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toHaveCount(0);
   await line.getByRole('button', { name: /^Count files finished: / }).click();
   await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
@@ -428,7 +433,7 @@ test('autopilot keeps working without a new message until the agent marks the ta
   const progress = log.getByText('Step one done.', { exact: true });
   await expect(progress).toBeHidden();
   await log
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click();
   await expect(progress).toBeVisible();

@@ -1,6 +1,7 @@
 // What the work column has to show, each part kept while what it shows is unchanged, so a change in one renders neither
 // the transcript nor the other sections; and the counts of it that the line over the composer says.
 
+import { use } from 'react';
 import type { Changes, GitLabPipelineState, Project, SessionDetail } from '../../api';
 import { agentCounts, backgroundCommands } from '../../lib/subagents';
 import { changedTurns } from '../../lib/todos';
@@ -8,6 +9,8 @@ import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
 import { hasGitLab } from '../GitLabStrip';
 import type { WorkCounts } from '../StatusLine';
 import { useSpecFeature } from '../task/useSpecFeature';
+import { TaskList } from '../taskActions';
+import { childRow } from '../transcript/childThread';
 import { hasAgents } from './agents';
 import { changeTotals } from './changes';
 import { hasLinks, type WorkLinks } from './links';
@@ -32,6 +35,9 @@ export function useWorkContent({
   const todoTurns = changedTurns(todos.timings);
   const todoCounts = todos.view?.counts ?? todoTurns.at(-1)?.todo;
   const agentsShown = hasAgents(session);
+  // Only a thread that started others follows the list for them.
+  const sessions = session.child_threads?.length ? use(TaskList).sessions : [];
+  const threads = session.child_threads?.map((t) => childRow(t, sessions));
   const totals = noGit ? null : changeTotals(changes);
   const spec = useSpecFeature(session, live, changes);
   // Without git no Changes section leads to the evidence: its row stands for claims, files and a failed read too.
@@ -46,7 +52,9 @@ export function useWorkContent({
   const linksShown = hasLinks(links, hasGitLab(gitlabState));
   const counts: WorkCounts = {
     todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
-    agents: agentsShown ? agentCounts(session.subagents, backgroundCommands(session.background_tasks)) : undefined,
+    agents: agentsShown
+      ? agentCounts(session.subagents, backgroundCommands(session.background_tasks), threads)
+      : undefined,
     spec: spec ?? undefined,
     changes: totals ?? undefined,
     links: linksShown,

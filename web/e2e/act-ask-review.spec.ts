@@ -173,7 +173,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   await expect(conv.getByText('All done.')).toBeVisible();
   // The changes button sits on the same line: press the details at its left edge.
   await conv
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click({ position: { x: 4, y: 8 } });
   // The turn's details keep the wait apart from its time.
@@ -225,7 +225,7 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   await expect(conv.getByText('Stopped: you denied')).toBeVisible();
   // The denied call is a decided request, not a failure: the turn's details count it.
   await conv
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click({ position: { x: 4, y: 8 } });
   await expect(conv).toContainText('1 request decided');

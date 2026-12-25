@@ -4,7 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { pickMode } from './activity-helpers';
-import { conversation, expect, newThread, openHome, send, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  toggleDetails,
+  type Project,
+} from './harness';
 import { keepSettings } from './settings-helpers';
 import { bash, chain, worktrees } from './workspace-helpers';
 
@@ -79,9 +89,11 @@ test('one message builds a feature: the constitution first, a stop after the tas
     await start(page, project, 'Export the report as CSV', 'Stop after the tasks');
     const chat = conversation(page);
     await expect(chat.locator('[data-live-line]')).toContainText('Preparing Spec Kit');
-    await expect(chat.getByText('asked the agent for the constitution first')).toBeVisible();
     await expect(chat.getByText('The constitution has five principles.')).toBeVisible();
     await expect(chat.getByText('This is the plan.')).toBeVisible();
+    // UAM's own prompt is in the details of the turn that it began, before the owner's.
+    await toggleDetails(chat.getByRole('button', { name: /this turn's details$/ }).first());
+    await expect(chat.getByText('asked the agent for the constitution first')).toBeVisible();
     // The message shows the owner's words; what UAM added is folded.
     await expect(chat.getByText('Export the report as CSV', { exact: true })).toBeVisible();
     await expect(chat.getByText('Spec Kit: stop after the tasks')).toBeVisible();

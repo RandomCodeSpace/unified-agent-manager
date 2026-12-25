@@ -1,7 +1,7 @@
 import { CircleX, History, Square } from 'lucide-react';
-import { memo, useContext, useId, useRef, useState } from 'react';
+import { memo, use, useContext, useId, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, modelName, type SessionDetail, type Subagent } from '../../api';
+import { describeError, modelName, type ChildThread, type SessionDetail, type Subagent } from '../../api';
 import { cn } from '../../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../../lib/fusion';
 import { formatMs, uamCallText } from '../../lib/transcript';
@@ -19,6 +19,8 @@ import { plural } from '../../lib/plural';
 import { firstLine } from '../../lib/todos';
 import { useApp, useOffScreen, useSecond } from '../common';
 import { rowSummary, STATUS_WORD, useActions, useScope } from '../Subagents';
+import { TaskList, useTaskActions } from '../taskActions';
+import { childRow, type ChildRow } from '../transcript/childThread';
 import { Button } from '../ui/button';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { CoveredContext } from '../ui/reader';
@@ -42,16 +44,68 @@ function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: strin
   );
 }
 
-type Agent = { kind: 'subagent'; s: Subagent } | { kind: 'command'; c: BackgroundCommand };
-const agentStatus = (a: Agent) =>
-  a.kind === 'subagent' ? a.s.status : commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
+type Agent =
+  | { kind: 'subagent'; s: Subagent }
+  | { kind: 'command'; c: BackgroundCommand }
+  | { kind: 'thread'; t: ChildRow };
+function agentStatus(a: Agent): Subagent['status'] {
+  if (a.kind === 'subagent') return a.s.status;
+  if (a.kind === 'command') return commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
+  if (a.t.running) return 'running';
+  if (a.t.failed) return 'failed';
+  return a.t.stopped ? 'cancelled' : 'completed';
+}
 
-/** "2 finished · 1 stopped", and the commands named beside subagents ("2 finished · 1 command"). */
+/** "2 finished · 1 stopped", and the commands and threads named beside subagents ("2 finished · 1 command · 1 thread"). */
 function endedWords(ended: readonly Agent[]) {
-  const agents = ended.filter((a) => a.kind === 'subagent');
+  const of = (kind: Agent['kind']) => ended.filter((a) => a.kind === kind);
+  const agents = of('subagent');
   const words = countParts(countSubagents((agents.length ? agents : ended).map((a) => ({ status: agentStatus(a) }))));
-  const commands = agents.length ? ended.length - agents.length : 0;
-  return [...words.map((p) => p.text), commands > 0 && plural(commands, 'command')].filter(Boolean).join(' · ');
+  const [commands, threads] = agents.length ? [of('command').length, of('thread').length] : [0, 0];
+  return [
+    ...words.map((p) => p.text),
+    commands > 0 && plural(commands, 'command'),
+    threads > 0 && plural(threads, 'thread'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * The row of a thread that this one started: its name over its state, or the question it waits on with Answer, and its
+ * time. A press opens it, here or on its instance.
+ */
+function ThreadRow({ t }: Readonly<{ t: ChildRow }>) {
+  const actions = useTaskActions();
+  return (
+    <li className="relative">
+      <button type="button" className={ROW} onClick={() => actions.select(t.id)}>
+        {t.failed && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={cn('truncate', t.running ? 'text-ink' : 'text-body')}>{t.name}</span>{' '}
+          <span
+            className={cn('truncate text-meta', t.question ? 'pr-16 text-attention' : 'text-muted')}
+            title={t.question || undefined}
+          >
+            {t.question || `Thread · ${t.state}`}
+          </span>
+        </span>{' '}
+        <Elapsed start={t.started_at} end={t.ended_at} running={t.running} />
+        <span className="sr-only">{t.question && `, thread, ${t.state}`}. Open it</span>
+      </button>
+      {t.question && (
+        <Button
+          variant="subtle"
+          size="xs"
+          aria-label={`Answer in ${t.name}`}
+          className="absolute right-0 bottom-0.5"
+          onClick={() => actions.select(t.id)}
+        >
+          Answer
+        </Button>
+      )}
+    </li>
+  );
 }
 
 /** What a running subagent does now, from the scope; the row renders again only when it changes. */
@@ -197,14 +251,16 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
  * first, failed next (its reason under it), then the finished ones folded. A subagent opens in the Conversation pane, a
  * command its output; a running command has its Stop on the row, a subagent on its view and in the sheet. While a turn runs on several Fusion models, its
  * steps come first, in their order: the step, its model and what it does or found; a step to come is faint. They open
- * nothing here, and the sheet keeps them once the turn ended.
+ * nothing here, and the sheet keeps them once the turn ended. The threads that this one started have a row each, too.
  */
 export const AgentsSection = memo(function AgentsSection({
   sessionId,
+  threads = NO_THREADS,
   fusion,
   locked = false,
 }: Readonly<{
   sessionId: string;
+  threads?: readonly ChildThread[];
   /** The Thread runs on Copilot Fusion: the sheet lists its turns even with no row here. */
   fusion: boolean;
   /** A read-only Thread stops nothing. */
@@ -218,11 +274,16 @@ export const AgentsSection = memo(function AgentsSection({
   const steps = route && route.pattern !== 'single' ? route.phases : [];
   const subagents = useScope((d) => d.subagents);
   const commands = useScope((d) => d.background);
+  // Only a thread that started others follows the list for them.
+  const sessions = threads.length ? use(TaskList).sessions : [];
   const agents: Agent[] = [
     ...(subagents ?? []).map((s) => ({ kind: 'subagent' as const, s })),
     ...(commands ?? []).map((c) => ({ kind: 'command' as const, c })),
+    ...threads.map((t) => ({ kind: 'thread' as const, t: childRow(t, sessions) })),
   ];
   if (!actions || (!agents.length && !fusion)) return null;
+  // The sheet lists no threads.
+  const sheet = fusion || agents.length > threads.length;
   const running = agents.filter((a) => agentStatus(a) === 'running');
   const failed = agents.filter((a) => agentStatus(a) === 'failed');
   const finished = agents.filter((a) => !['running', 'failed'].includes(agentStatus(a)));
@@ -253,17 +314,26 @@ export const AgentsSection = memo(function AgentsSection({
         </li>
       );
     }
+    if (a.kind === 'thread') return <ThreadRow key={`t:${a.t.id}`} t={a.t} />;
     return <ShellRow key={`c:${a.c.id}`} sessionId={sessionId} c={a.c} locked={locked} />;
   };
   return (
     <section data-work-section="agents" aria-label="Agents" className={SECTION}>
       <Head
         label="Agents"
-        right={agentCountText(agentCounts(subagents ?? [], commands ?? [])) || undefined}
-        title="Show every agent and command"
+        right={
+          agentCountText(
+            agentCounts(
+              subagents ?? [],
+              commands ?? [],
+              agents.flatMap((a) => (a.kind === 'thread' ? [a.t] : [])),
+            ),
+          ) || undefined
+        }
+        title={sheet ? 'Show every agent and command' : undefined}
         action={agents.length ? 'Show the subagents' : 'Show the Fusion steps'}
         popup="dialog"
-        onOpen={() => actions.open({})}
+        onOpen={sheet ? () => actions.open({}) : undefined}
       />
       {steps.length > 0 && (
         <ul aria-label="Fusion steps" className="flex flex-col">
@@ -315,12 +385,18 @@ export const AgentsSection = memo(function AgentsSection({
   );
 });
 
-/** Whether the column has agents to show: subagents, background commands, or Copilot Fusion turns. */
+const NO_THREADS: readonly ChildThread[] = [];
+
+/** Whether the column has agents to show: subagents, background commands, started threads, or Copilot Fusion turns. */
 export function hasAgents(
-  session: Pick<SessionDetail, 'subagents' | 'background_tasks' | 'turn_activity' | 'model' | 'turn_timings'>,
+  session: Pick<
+    SessionDetail,
+    'subagents' | 'background_tasks' | 'child_threads' | 'turn_activity' | 'model' | 'turn_timings'
+  >,
 ) {
   return (
     session.subagents.length > 0 ||
+    !!session.child_threads?.length ||
     backgroundCommands(session.background_tasks).length > 0 ||
     !!session.turn_activity?.fusion ||
     (session.model === 'auto' && !!session.turn_timings?.length)

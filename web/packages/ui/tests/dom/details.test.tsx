@@ -240,7 +240,7 @@ test.each([
 const CONNECTION_TEXT = 'Details load when the connection returns…';
 const SCROLL_TEXT = 'Details load as you scroll here…';
 /** The end line of the Thread's last turn, which holds the added step: its details button. */
-const lastDetails = () => screen.getAllByRole('button', { name: /Show this turn's details$/ }).at(-1)!;
+const lastDetails = () => screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!;
 function appWithStep() {
   const original = mockData.seed;
   const seed = vi.spyOn(mockData, 'seed').mockImplementation(() => {
@@ -278,7 +278,7 @@ const shownThread = () => document.querySelector<HTMLElement>('main h1')?.textCo
 test('in the app, an unloaded step opened while the connection is lost says it loads when it returns', async () => {
   const { openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
-  await screen.findAllByRole('button', { name: /Show this turn's details$/ });
+  await screen.findAllByRole('button', { name: /this turn's details$/ });
   // The reconnect never answers, so the connection stays lost.
   window.EventSource = Object.assign(
     function Held() {
@@ -295,7 +295,7 @@ test('in the app, an unloaded step opened while the connection is lost says it l
 test('in the app, an unloaded step on the cached copy shown during a Thread switch keeps the scroll wording', async () => {
   const { user, openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
-  await screen.findAllByRole('button', { name: /Show this turn's details$/ });
+  await screen.findAllByRole('button', { name: /this turn's details$/ });
   await user.click(
     (await sidebar()).getByRole('button', { name: /^Fix re-attach redraw regression.*unified-agent-manager/ }),
   );

@@ -32,7 +32,7 @@ test('an old card is a line in the steps of its turn, without an error', async (
   const { user } = await openTask(task.id);
   await log().findByText('Set the load and press Run.');
   expect(log().queryByText('Card')).toBeNull();
-  await user.click(log().getByRole('button', { name: /Show this turn's details$/ }));
+  await user.click(log().getByRole('button', { name: /this turn's details$/ }));
   const row = (await log().findByText('Card')).closest('button')!;
   expect(row.textContent).toBe('UAM Card');
   expect(screen.queryByRole('alert')).toBeNull();

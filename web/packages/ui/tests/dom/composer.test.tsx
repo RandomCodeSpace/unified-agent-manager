@@ -421,7 +421,7 @@ describe('sending', () => {
   test('after a failed turn the last prompt can be put back to edit', async () => {
     const { user } = await openTask('t4');
     // The provider's words are in the failed turn's details.
-    await user.click(screen.getByRole('button', { name: /^Failed: .*Show this turn's details$/ }));
+    await user.click(screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!);
     expect(screen.getByText('Error: provider process exited (code 1).')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Resend last prompt' }));
     expect(composer().value).toBe(

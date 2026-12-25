@@ -1,6 +1,6 @@
 import { ChevronRight, Pencil } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
-import type { Item, TurnPeer } from '../../api';
+import type { Item } from '../../api';
 import { parseCardPress } from '../../lib/cardPress';
 import { cn } from '../../lib/cn';
 import { duration, endsOf, rerunShown } from '../../lib/transcript';
@@ -16,7 +16,7 @@ import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
-import { PeerLine, SubagentEnds } from './arrivals';
+import { SubagentEnds } from './arrivals';
 import { KeptCacheCaption } from './captions';
 import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
 import { Copyable, type BranchReply } from './shared';
@@ -28,7 +28,6 @@ export const UserBubble = memo(function UserBubble({
   sessionId,
   className,
   asideTurn,
-  peer,
   onEdit,
   editBlocked = '',
 }: {
@@ -36,14 +35,12 @@ export const UserBubble = memo(function UserBubble({
   sessionId?: string;
   className?: string;
   /** Set while the message's turn has no reply foot: its asides chip goes in this one. */ asideTurn?: string;
-  /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer;
   /** Set on a message of the owner's that started a turn: its Edit. */ onEdit?: BranchReply;
   editBlocked?: string;
 }) {
   // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
   if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
     return noticeRow({ item, text: 'Autopilot continued.', className });
-  if (peer) return <PeerLine peer={peer} item={item} className={className} asideTurn={asideTurn} />;
   // An interrupted card's Run again: the card again, marked as run, in place of the request it sent.
   const rerun = item.clipped ? null : rerunShown(item.text ?? '');
   if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
@@ -360,7 +357,7 @@ export const Turn = memo(function Turn({
             replied={replied}
           />
         );
-      if (isUamNotice(item)) return <UamNotes text={item.text ?? ''} at={item.time} className={className} />;
+      if (isUamNotice(item)) return <UamNotes text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && CHECK_GATE.test(item.text ?? ''))
         return <CheckGateNote text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))

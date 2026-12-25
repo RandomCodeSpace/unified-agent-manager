@@ -1,8 +1,12 @@
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../api';
 import { groupIdentities } from '../lib/historyState';
+import { othersMessages, uamSaid } from '../lib/ownMessages';
 import { parentMap, replyIndex } from '../lib/subagents';
 import {
+  answersBefore,
+  blockOwners,
+  completedDuration,
   duration,
   foregroundItems,
   linkInteractions,
@@ -10,30 +14,25 @@ import {
   scratchPlan,
   showTurnEnd,
   promptBefore,
-  timingForTurn,
+  endedSubagents,
+  endsOf,
   joinEnds,
   readBefore,
-  turnWithFollowUps,
+  turnMarks,
+  turnRecords,
   type Entry,
+  type ThreadArrival,
 } from '../lib/transcript';
 import { cn } from '../lib/cn';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { useSubagentReplies } from './Subagents';
-import { WakeLines } from './transcript/arrivals';
-import { CICaption, UamPromptCaption, type UamPromptTurn } from './transcript/captions';
-import { ChildCard } from './transcript/childThread';
-import {
-  CHECK_GATE,
-  CHECK_GATE_PROMPT,
-  RESUME_WARNING,
-  isUamNotice,
-  leadingNotes,
-  onCards,
-  wakeNews,
-} from './transcript/notes';
+import type { UamPromptTurn } from './transcript/captions';
+import type { Began } from './transcript/news';
+import { CHECK_GATE, RESUME_WARNING, isUamNotice, leadingNotes, onCards, wakeNews, wokeAs } from './transcript/notes';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
+import type { BlockTurn } from './transcript/folds';
 import { SettledTurn } from './transcript/settledTurn';
 import {
   CardedThreads,
@@ -43,6 +42,7 @@ import {
   NO_SUBAGENTS,
   NO_TIMINGS,
   NO_WAKES,
+  StartedThreads,
   contained,
   replyEnds,
   thoughtEnds,
@@ -66,10 +66,10 @@ interface Props {
   liveItems?: Item[];
   historyItemSeq?: Record<string, number>;
   turnTimings?: TurnTiming[];
-  /** The wake turns a branch inherited: their prompts are captions here too. */
+  /** The wake turns a branch inherited: their prompts are no message of the owner's here too. */
   forkWakes?: ForkWake[];
   steeredPeers?: { id: string; peer: TurnPeer }[];
-  /** The Threads this one started: each has a card after the turn that started it. */
+  /** The Threads this one started: each has a card in the details of the turn that started it. */
   childThreads?: ChildThread[];
   planVersion?: number;
   planAvailable?: boolean;
@@ -91,6 +91,8 @@ interface Props {
   workdir: string;
   /** The window ends at the live tail: its last turn is the Thread's latest. */
   liveCard?: boolean;
+  /** The reader is at the end of the conversation. Further up, nothing that stands in the last turn folds. */
+  atEnd?: boolean;
   /** How the Thread's last turn ended early: said once, on that turn's end line. */
   ending?: TurnEnding;
   /** Open the Changes sheet on a turn's edits, from its "Changed n files" line; `latest` when it is the Task's latest turn. */
@@ -132,10 +134,12 @@ function useArrivals(ids: string[], historyItemSeq?: Record<string, number>) {
 }
 
 /**
- * Main transcript. User items are bubbles on the right; everything between two user items
- * is one flat assistant turn: a head row opens the timeline of thinking and tool calls,
- * while prose and answered questions stay in the answer. A decided request without a
- * tool row joins the timeline at its time. The subagents a reply spawned
+ * Main transcript. The owner's messages are bubbles on the right; everything between two of them
+ * is one block (`SettledTurn`): the turn the message started and those that UAM or other agents
+ * started after it. Its one line opens the timeline of thinking and tool calls of each turn,
+ * while prose and answered questions stay in the answer. What UAM and other agents did, and once
+ * a turn ended with an answer the short remarks before it, are only in that timeline. A decided
+ * request without a tool row joins it at its time. The subagents a reply spawned
  * are a chip on its turn line, and plain rows at the foot while one runs;
  * the chip and each row open the agents sheet.
  */
@@ -165,6 +169,7 @@ export const Transcript = memo(function Transcript({
   readerGeneration = '',
   changedLine = true,
   liveCard = false,
+  atEnd = true,
   ending,
   onBranch,
   onRewind,
@@ -185,7 +190,28 @@ export const Transcript = memo(function Transcript({
   const replies = scoped ?? unscoped;
   const { linked, loose, questions } = linkInteractions(items, interactions, agentId);
   const groupItems = useIdentityEntries(identityItems, loose, questions);
-  const turnIds = useGroupIdentities(groupItems);
+  // The messages that are not the owner's: their turns belong to the block of the message before them.
+  const said = items.flatMap((item) => (isRealUserTurn(item) && uamSaid(item.text) ? [item.id] : [])).join('\n');
+  const others = useMemo(
+    () =>
+      new Set(
+        agentId
+          ? []
+          : [
+              ...othersMessages(turnTimings),
+              ...forkWakes.map((w) => w.user_item_id),
+              ...said.split('\n').filter(Boolean),
+            ],
+      ),
+    [agentId, turnTimings, forkWakes, said],
+  );
+  const blockIds = useGroupIdentities(groupItems, others);
+  const owners = useMemo(() => blockOwners(identityItems, turnTimings, others), [identityItems, turnTimings, others]);
+  const records = useMemo(() => turnRecords(turnTimings, owners), [turnTimings, owners]);
+  const answers = useMemo(
+    () => (agentId ? undefined : answersBefore(identityItems, turnTimings, owners, subagents)),
+    [agentId, identityItems, turnTimings, owners, subagents],
+  );
   const replyActions = useMemo(
     () => ({
       threadChanges: onOpenThreadChanges,
@@ -203,17 +229,18 @@ export const Transcript = memo(function Transcript({
     for (const { id, peer } of steeredPeers) byItem.set(id, peer);
     return byItem;
   }, [turnTimings, steeredPeers]);
-  // A card stands after its uam_create_task call. A subagent's transcript has none; an older instance sends none;
+  const started = useMemo(
+    () => new Map(childThreads.flatMap((t) => (t.call_id ? [[t.call_id, t] as const] : []))),
+    [childThreads],
+  );
+  // A card stands under the step of its uam_create_task call. A subagent's transcript has none; an older instance sends none;
   // a Thread whose call is not among the loaded items has none either: its notes stay lines.
   const calls = new Set(
     agentId ? [] : items.flatMap((item) => (item.kind === 'tool' && !item.agent_id ? [item.id] : [])),
   );
-  const cardsByCall = new Map(
-    childThreads.flatMap((t) => (t.call_id && calls.has(t.call_id) ? [[t.call_id, t] as const] : [])),
-  );
   // The lines of uam's own commands count too: a note says the same of a setup that failed.
   const cardedIds = [
-    ...[...cardsByCall.values()].map((t) => t.id),
+    ...childThreads.flatMap((t) => (t.call_id && calls.has(t.call_id) ? [t.id] : [])),
     ...items.flatMap((item) => (item.kind === 'notice' && CHECK_GATE.exec(item.text ?? '')?.[0]) || []),
   ].join('\n');
   const carded = useMemo(() => (cardedIds ? new Set(cardedIds.split('\n')) : NO_CARDS), [cardedIds]);
@@ -230,11 +257,6 @@ export const Transcript = memo(function Transcript({
     agentId ? [] : turnTimings.flatMap((t) => (t.ci && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
   );
   // The turns uam started with a prompt of its own (a restart's note, the budget's wrap-up), by their prompt's item.
-  const uamTurns = new Map<string, TurnTiming>(
-    agentId ? [] : turnTimings.flatMap((t) => (t.uam_prompt && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
-  );
-  // Restarts in a row fold into one caption: the one last drawn, while nothing was drawn after it.
-  let restarts: { at: number; turns: UamPromptTurn[]; className: string } | undefined;
   const streamingId = working ? liveItems.at(-1)?.id : undefined;
   // A long turn opens at its end, its prompt on an earlier page: its record still says how long it took.
   const before = useMemo(() => promptBefore(turnTimings, identityItems), [turnTimings, identityItems]);
@@ -242,14 +264,24 @@ export const Transcript = memo(function Transcript({
     () => replyEnds(identityItems, turnTimings, working, before),
     [identityItems, turnTimings, working, before],
   );
+  const marks = useMemo(() => turnMarks(identityItems, peers, before), [identityItems, peers, before]);
   const subagentOf = useCallback((item: Item) => (inline ? byParent.get(item.id) : undefined), [inline, byParent]);
   const scratch = useMemo(() => scratchPlan(planPath, workdir), [planPath, workdir]);
+  // The turn that was the last one when the reader left the end of the conversation: it and those after it hold still
+  // until the end is in view again.
+  const [leftAt, setLeftAt] = useState<string>();
+  if (atEnd ? leftAt : !leftAt) setLeftAt(atEnd ? undefined : marks.last);
+  let holding = false;
 
   const foreground = new Set(foregroundItems(items).map((item) => item.id));
+  const drawn = new Set(items.filter(isRealUserTurn).map((item) => item.id));
   // A turn's asides chip sits in its reply's foot once it ended with one, else in its message's foot.
   // The reply that ends each ended turn, by the turn's key: known from the index, also while that reply is outside the window.
   const replied = new Map(replyEnd ? [...replyEnd].map(([reply, end]) => [end.turn, reply]) : []);
   const out: ReactNode[] = [];
+  // The turns since the last message of the owner, and what names them while earlier pages load.
+  let block: BlockTurn[] = [];
+  let blockId: string | undefined;
   let group: Entry[] = [];
   // How many bare automatic continuations in a row the group's last entry stands for.
   let continued = 0;
@@ -259,17 +291,32 @@ export const Transcript = memo(function Transcript({
     .slice(0, Math.max(0, firstIndex))
     .reverse()
     .find(isRealUserTurn)?.id;
+  // What goes before the turn's own rows, in its details: uam's notes recorded before its prompt, and that prompt when
+  // the owner did not write it.
+  let lead: Entry[] = [];
+  /** What began the turn of the prompt `id`, when the owner did not. Its `item` and the `lines` of news are known once its page is loaded. */
+  const beganBy = (id: string | undefined, item?: Item, lines: ThreadArrival[] = []): Began | undefined => {
+    if (!id || agentId) return undefined;
+    const uam = uamPrompt(id, records.get(id)?.own, item);
+    const woke = wakes.get(id)?.woke;
+    const ci = ciTurns.get(id)?.ci;
+    const peer = peers.get(id);
+    if (uam) return { id, uam: [uam] };
+    if (woke) return { id, woke: lines.length ? lines : woke.map(wokeAs), lines };
+    if (ci) return { id, ci };
+    return peer && { id, peer, asides: !replied.has(id) };
+  };
+  let began = beganBy(userItemId ?? before);
   // The turn's message is in this window, so all of its reply would be too (the last one only when the window reaches the live tail).
   let ownMessage = false;
-  // The space over the next turn's first row.
-  let turnStart = TURN_START;
   // The owner's last bubble and where it stands in `out`.
   let bubble: { at: number; item: Item } | undefined;
   /** The turn that `group` holds, by its record: how it stands, when it ended, and which rows began after that. */
   const turnNow = () => {
-    const own = timingForTurn(turnTimings, userItemId ?? before);
+    const record = records.get(userItemId ?? before ?? '');
+    const own = record?.own;
     // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
-    const timing = agentId ? own : turnWithFollowUps(turnTimings, own);
+    const timing = agentId ? own : record?.timing;
     // A turn that ended is over, also while the next one starts before its message lands: it keeps its
     // end, and a call it left running is not the running step. A row begun after its end is a turn's that came without one.
     // So is a turn the service cut off (unknown without an end) while the stream is up, up to the next turn's start.
@@ -278,112 +325,131 @@ export const Transcript = memo(function Transcript({
     const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
     const endedAt = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
     const begunSince = ({ item }: Entry) => !!item && !item.kept_cache && !(Date.parse(item.time) < endedAt);
-    return { timing, turn, endedAt, begunSince };
+    return { record, timing, turn, endedAt, begunSince };
   };
-  /** Where `group` has its last row of this kind, with only quiet rows after it; -1 without one. */
-  const quietRow = (kind: 'subagent_end' | 'kept_cache') => {
-    let at = group.length - 1;
-    while (at >= 0 && !group[at].item?.[kind] && (group[at].item?.subagent_end || group[at].item?.kept_cache)) at--;
-    return group[at]?.item?.[kind] ? at : -1;
-  };
-  const flush = (last = false, boundary = true) => {
-    const { timing, turn, endedAt, begunSince } = turnNow();
-    // Copilot records the notes of a prompt before the prompt: those from after this turn's end are the next one's, and
-    // stand between the two. While that prompt is on its way they wait for it: their place depends on what it is.
-    const ahead: Item[] = [];
-    while (Number.isFinite(endedAt) && isUamNotice(group.at(-1)?.item) && begunSince(group.at(-1)!))
-      ahead.unshift(group.pop()!.item!);
-    turnStart = TURN_START;
-    const drawAhead = () => {
-      if (kept)
-        out.push(
-          contained(kept, <Turn item={kept} sessionId={sessionId} streaming={false} className={arrival(kept.id)} />),
-        );
-      if (last && working) return;
-      for (const item of ahead) {
-        const className = cn(arrival(item.id), turnStart);
-        out.push(contained(item, <Turn item={item} sessionId={sessionId} streaming={false} className={className} />));
-        turnStart = '';
-      }
-    };
+  /** Adds the turn that ends here to its block; `noise`: all it had went with the restart that asked again, so nothing tells of it. */
+  const flush = (last = false, noise = false) => {
+    const { record, timing, turn, endedAt, begunSince } = turnNow();
+    // Copilot records the notes of a prompt before the prompt: those from after this turn's end, or from before the
+    // first turn, are the next one's. While that prompt is on its way they wait for it.
+    const ahead: Entry[] = [];
+    const next = (entry: Entry) => (Number.isFinite(endedAt) ? begunSince(entry) : !agentId && !(userItemId ?? before));
+    while (isUamNotice(group.at(-1)?.item) && next(group.at(-1)!)) ahead.unshift(group.pop()!);
     const open = turn === 'idle' || turn === 'running' || group.some(begunSince);
-    const runs = last && working && open;
-    // UAM kept the cache since the turn ended: that stands under its end line, until the agent goes on.
-    const keptAt = runs ? -1 : quietRow('kept_cache');
-    const kept = keptAt < 0 ? undefined : group.splice(keptAt, 1)[0].item;
-    const showEnd = showTurnEnd(timing, { hasContent: group.length > 0, boundary, last, live: live && open });
-    if (runs) showedWorking = true;
-    // The Thread's last turn carries how it ended early; an earlier one says so from its own timing.
-    const ended = last && liveCard && !runs ? ending : undefined;
-    if (!group.length) {
-      if (runs && !agentId) out.push(<TurnStatus key={`live-${userItemId ?? 'start'}`} working timing={timing} main />);
-      else if (showEnd || ended)
-        out.push(
-          <TurnStatus
-            key={`end-${timing?.id ?? userItemId ?? 'start'}`}
-            timing={timing}
-            empty={ownMessage && (!last || liveCard)}
-            ending={ended}
-          />,
-        );
-      drawAhead();
+    const entries = [...lead, ...group, ...(last && !working ? ahead : [])];
+    const showEnd =
+      !noise && showTurnEnd(timing, { hasContent: group.length > 0 || !!began, last, live: live && open });
+    // A message with no turn of its own: its notes are the next one's.
+    if (!group.length && !began && !showEnd && !last) {
+      lead.push(...ahead);
       return;
     }
     const groupLive = live && group.some((entry) => entry.item && foreground.has(entry.item.id) && begunSince(entry));
-    // What the turn left sits on its end line: the reply that ends it brings copy, the turn's
+    // What the turn left is in its details: the reply that ends it brings copy, the turn's
     // menu and its outcome; a turn without one (still working, or ended without a reply) has its files alone.
     const lastReply = group
       .map((e) => e.item)
       .filter((i): i is Item => !!i && !i.agent_id && i.kind === 'assistant')
       .at(-1);
-    const first = (group[0].item ?? group[0].interaction).id;
-    const id = (first && turnIds.get(first)) ?? userItemId ?? 'start';
     const reply = inline ? replies?.byKey.get(userItemId ?? 'start') : undefined;
-    const spawned = reply?.subagents ?? NO_SUBAGENTS;
-    out.push(
-      <SettledTurn
-        key={`turn-${id}`}
-        id={id}
-        entries={group}
-        agentId={agentId}
-        sessionId={sessionId}
-        planVersion={planVersion}
-        planAvailable={planAvailable}
-        timing={timing}
-        open={open}
-        runs={runs}
-        showEnd={showEnd}
-        live={groupLive}
-        liveSince={endedAt}
-        streamingId={groupLive ? streamingId : undefined}
-        replyKey={userItemId ?? 'start'}
-        lastReply={lastReply}
-        end={groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id)}
-        latest={last && liveCard}
-        final={groupLive ? undefined : userItemId && replied.get(userItemId)}
-        approvals={linked}
-        peers={agentId ? undefined : peers}
-        arrival={arrival}
-        replyActions={replyActions}
-        subagentOf={subagentOf}
-        scratch={scratch}
-        changedLine={changedLine}
-        onOpenChanges={onOpenChanges}
-        spawned={spawned}
-        calls={reply?.calls.length}
-        ending={ended}
-      />,
-    );
-    // The Threads the turn started, at the "Started …" point.
-    for (const { item } of group) {
-      const child = item && cardsByCall.get(item.id);
-      if (child) out.push(<ChildCard key={`child-${child.id}`} thread={child} />);
-    }
-    drawAhead();
+    const key = userItemId ?? before ?? 'start';
+    holding ||= !atEnd && key === leftAt;
+    block.push({
+      key: userItemId ?? 'start',
+      record,
+      entries,
+      timing,
+      open,
+      showEnd,
+      live: groupLive,
+      liveSince: endedAt,
+      streamingId: groupLive ? streamingId : undefined,
+      lastReply,
+      end: groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id),
+      final: groupLive ? undefined : replied.get(key),
+      acted: marks.acted.has(key),
+      steered: marks.steered.has(key),
+      answers: group.flatMap(({ item }) => (item && answers?.has(item.id) ? [item] : [])),
+      began,
+      spawned: reply?.subagents ?? NO_SUBAGENTS,
+      calls: reply?.calls.length,
+    });
+    blockId ??= blockIds.get((group[0]?.item ?? group[0]?.interaction)?.id ?? began?.id ?? '');
+    lead = ahead;
+    began = undefined;
     group = [];
   };
+  /** Draws the block that ends here: the turns between a message of the owner and the next. */
+  const close = (last = false) => {
+    const turns = block;
+    const latest = turns.at(-1);
+    if (!latest) return;
+    const runs = last && working && latest.open;
+    // The Thread's last turn carries how it ended early; an earlier one says so from its own timing.
+    const ended = last && liveCard && !runs ? ending : undefined;
+    if (runs) showedWorking = true;
+    if (turns.length === 1 && !latest.entries.length) {
+      const { timing } = latest;
+      if (runs && !agentId) out.push(<TurnStatus key={`live-${latest.key}`} working timing={timing} main />);
+      else if (latest.showEnd || ended)
+        out.push(
+          <TurnStatus
+            key={`end-${timing?.id ?? latest.key}`}
+            timing={timing}
+            empty={ownMessage && (!last || liveCard)}
+            ending={ended}
+          />,
+        );
+    } else {
+      const id = blockId ?? latest.key;
+      const whole = agentId ? undefined : turns.filter((t) => t.record).at(-1)?.record!.block;
+      out.push(
+        <SettledTurn
+          key={`turn-${id}`}
+          id={id}
+          turns={turns}
+          // Those on other pages count too: their records tell of them.
+          away={(whole?.turns ?? []).flatMap(({ own }) =>
+            own.user_item_id && !drawn.has(own.user_item_id) && own.user_item_id !== before ? [own] : [],
+          )}
+          timing={
+            runs || turnState(latest.timing, connected) === 'running' ? latest.timing : (whole?.timing ?? latest.timing)
+          }
+          agentId={agentId}
+          carded={carded}
+          sessionId={sessionId}
+          planVersion={planVersion}
+          planAvailable={planAvailable}
+          runs={runs}
+          latest={last && liveCard}
+          approvals={linked}
+          peers={agentId ? undefined : peers}
+          subagentsEnded={
+            agentId || runs
+              ? ''
+              : endedSubagents(
+                  turns.flatMap((t) => t.entries.flatMap(({ item }) => (item?.subagent_end ? endsOf(item) : []))),
+                  turns.flatMap((t) => t.spawned),
+                  subagents,
+                  latest.timing?.ended_at,
+                )
+          }
+          hold={holding}
+          arrival={arrival}
+          replyActions={replyActions}
+          subagentOf={subagentOf}
+          scratch={scratch}
+          changedLine={changedLine}
+          onOpenChanges={onOpenChanges}
+          ending={ended}
+        />,
+      );
+    }
+    block = [];
+    blockId = undefined;
+  };
   const flow = mergeByTime(items, [...loose, ...questions]);
-  // What is left of a notice whose news stands at the head of its turn (WakeLines), by its item; null for nothing.
+  // What is left of a notice whose news began its turn (`began`), by its item; null for nothing.
   let lifted = new Map<string, Item | null>();
   const without = (entry: Entry): Entry | null => {
     const left = entry.item && lifted.get(entry.item.id);
@@ -404,10 +470,10 @@ export const Transcript = memo(function Transcript({
           )
         )
           return;
-        // Ends with nothing of the agent's between them came together: one line. So have the times UAM kept the cache.
-        const at = quietRow(entry.item.subagent_end ? 'subagent_end' : 'kept_cache');
-        if (at >= 0) {
-          group[at] = { item: joinEnds(group[at].item!, entry.item) };
+        // Ends that follow each other directly came together: one line. So have the times UAM kept the cache.
+        const before = group.at(-1)?.item;
+        if (before?.[entry.item.subagent_end ? 'subagent_end' : 'kept_cache']) {
+          group[group.length - 1] = { item: joinEnds(before, entry.item) };
           return;
         }
       }
@@ -429,13 +495,22 @@ export const Transcript = memo(function Transcript({
       return;
     }
     continued = 0;
-    const uam = uamTurns.get(entry.item.id) ?? (agentId ? undefined : storedRestart(entry.item));
+    const { id } = entry.item;
+    const uam = agentId ? undefined : uamPrompt(id, records.get(id)?.own, entry.item);
     // A question or a permission a restart cut off is asked again: the calls it cut and the CLI's warning about them go.
-    const again = uam?.uam_prompt === 'resume_answer' || uam?.uam_prompt === 'resume_permission';
+    const again = uam?.kind === 'resume_answer' || uam?.kind === 'resume_permission';
     const noise = again && group.length > 0 && group.every(restartNoise);
     if (again) group = group.filter((e) => !restartNoise(e));
-    const woke = wakes.get(entry.item.id);
-    let news: ReturnType<typeof wakeNews>['lines'] = [];
+    // Restarts in a row, with nothing of the agent's between them, are one caption that counts them.
+    const restarts = began && 'uam' in began && isRestart(began.uam[0]) ? began.uam : [];
+    if (uam && isRestart(uam) && restarts.length && !group.length && (noise || !completedDuration(turnNow().timing))) {
+      lead = [...lead.filter((e) => e.item?.id !== began!.id), { item: entry.item }];
+      began = { id, uam: [...restarts, uam] };
+      userItemId = id;
+      return;
+    }
+    const woke = wakes.get(id)?.woke;
+    let news: ThreadArrival[] = [];
     if (woke) {
       const next = flow.findIndex((e, i) => i > at && !!e.item && isRealUserTurn(e.item));
       const turn = flow.slice(at + 1, next < 0 ? undefined : next);
@@ -443,63 +518,26 @@ export const Transcript = memo(function Transcript({
       const past = turnNow();
       const [before] = leadingNotes(group.filter((e) => past.turn === 'cut' || past.begunSince(e)).reverse());
       const [after, rest] = leadingNotes(turn);
-      const taken = wakeNews(woke.woke!, [...before, ...after], rest);
+      const taken = wakeNews(woke, [...before, ...after], rest);
       news = taken.lines;
       lifted = taken.left;
       group = group.flatMap((e) => without(e) ?? []);
     }
-    flush(false, !noise);
-    userItemId = entry.item.id;
+    flush(false, noise);
+    began = beganBy(id, entry.item, news);
+    if (!began) close();
+    userItemId = id;
     ownMessage = true;
-    if (uam) {
-      const turn = { timing: uam, text: entry.item.text };
-      const restart = uam.uam_prompt?.startsWith('resume');
-      if (restart && restarts?.at === out.length - 1) {
-        restarts.turns = [...restarts.turns, turn];
-        out[restarts.at] = (
-          <UamPromptCaption
-            key={`uam-${restarts.turns[0].timing.id}`}
-            turns={restarts.turns}
-            className={restarts.className}
-          />
-        );
-        return;
-      }
-      const className = cn(arrival(entry.item.id), turnStart);
-      out.push(<UamPromptCaption key={`uam-${uam.id}`} turns={[turn]} className={className} />);
-      restarts = restart ? { at: out.length - 1, turns: [turn], className } : undefined;
+    if (began) {
+      // Without news it says nothing: the note comes later, with its line there.
+      if (!('lines' in began) || began.lines.length) lead.push({ item: entry.item });
       return;
     }
-    if (woke) {
-      out.push(
-        <WakeLines
-          key={`wake-${entry.item.id}`}
-          lines={news}
-          at={woke.started_at}
-          className={cn(arrival(entry.item.id), turnStart)}
-        />,
-      );
-      return;
-    }
-    const ci = ciTurns.get(entry.item.id);
-    if (ci) {
-      out.push(
-        <CICaption
-          key={`ci-${entry.item.id}`}
-          timing={ci}
-          text={entry.item.text}
-          className={cn(arrival(entry.item.id), turnStart)}
-        />,
-      );
-      return;
-    }
-    // The check gate's prompt: its note in the turn before says it was sent.
-    if (entry.item.text?.startsWith(CHECK_GATE_PROMPT)) return;
     // A message of attachments alone and the owner's message next to it, with nothing between them, are one bubble:
     // the first one's (its Edit rewinds to before both).
     const prev = bubble?.at === out.length - 1 ? bubble.item : undefined;
     const item =
-      prev && (attachmentsOnly(prev) || attachmentsOnly(entry.item)) && !peers.has(prev.id) && !peers.has(entry.item.id)
+      prev && (attachmentsOnly(prev) || attachmentsOnly(entry.item))
         ? {
             ...prev,
             text: prev.text || entry.item.text,
@@ -512,9 +550,8 @@ export const Transcript = memo(function Transcript({
       <UserBubble
         item={item}
         sessionId={sessionId}
-        className={cn(arrival(item.id), turnStart)}
-        asideTurn={!agentId && !replied.has(entry.item.id) ? entry.item.id : undefined}
-        peer={agentId ? undefined : peers.get(item.id)}
+        className={cn(arrival(item.id), TURN_START)}
+        asideTurn={!agentId && !replied.has(id) ? id : undefined}
         onEdit={agentId ? undefined : onEdit}
         editBlocked={editBlocked}
       />,
@@ -524,10 +561,13 @@ export const Transcript = memo(function Transcript({
     bubble = { at: out.length - 1, item };
   });
   flush(true);
+  close(true);
   return (
     <SessionContext.Provider value={sessionId}>
       <WorkdirContext.Provider value={workdir}>
-        <CardedThreads.Provider value={carded}>{out}</CardedThreads.Provider>
+        <CardedThreads.Provider value={carded}>
+          <StartedThreads.Provider value={started}>{out}</StartedThreads.Provider>
+        </CardedThreads.Provider>
         {agentId && working && !showedWorking && (
           <TurnStatus working timing={turnTimings.at(-1)?.state === 'working' ? turnTimings.at(-1) : undefined} />
         )}
@@ -547,21 +587,16 @@ function bareContinuation(item: Item): boolean {
   );
 }
 
-/** UAM's note after a restart, by its first sentence in every wording it has had, and what it asked of the agent. */
-const RESTART_NOTES: [RegExp, NonNullable<TurnTiming['uam_prompt']>][] = [
-  [/^UAM restarted while you were waiting for my answer\./, 'resume_answer'],
-  [/^UAM restarted while you were waiting for permission\./, 'resume_permission'],
-  [/^UAM restarted during your last turn\./, 'resume'],
-  [/^UAM restarted while your background work was running\./, 'resume'],
-];
-/**
- * A restart note stored before its turn was marked as UAM's (`uam_prompt`): the same caption as a marked one, never the
- * owner's bubble.
- */
-function storedRestart(item: Item): TurnTiming | undefined {
-  const kind = RESTART_NOTES.find(([note]) => note.test(item.text ?? ''))?.[1];
-  return kind && { id: item.id, user_item_id: item.id, started_at: item.time, state: 'completed', uam_prompt: kind };
+/** The prompt that uam sent on its own: its turn is marked (`uam_prompt`), or its words tell (`uamSaid`). */
+function uamPrompt(
+  id: string,
+  timing?: TurnTiming,
+  { text = '', time = '' }: Partial<Item> = {},
+): UamPromptTurn | undefined {
+  const kind = timing?.uam_prompt ?? uamSaid(text);
+  return kind && { id, at: timing?.started_at ?? time, kind, text };
 }
+const isRestart = ({ kind }: UamPromptTurn) => kind.startsWith('resume');
 
 /** A tool call a restart cut before its result, as the CLI records it, and the CLI's warning about such calls. */
 const INTERRUPTED = 'interrupted before a result was recorded';
@@ -611,11 +646,13 @@ export function AgentItems({
   );
 }
 
-/** Keep group IDs across backward extension without retaining any row content. */
-function useGroupIdentities(items: Item[]) {
-  const [saved, setSaved] = useState(() => ({ items, ids: groupIdentities(items) }));
-  if (saved.items !== items) {
-    const next = { items, ids: groupIdentities(items, saved.ids) };
+/** Keep the blocks' IDs across backward extension without retaining any row content. `others`: the messages that start none. */
+function useGroupIdentities(items: Item[], others: ReadonlySet<string>) {
+  const identities = (previous?: Map<string, string>) =>
+    groupIdentities(items, previous, (item) => isRealUserTurn(item) && !others.has(item.id));
+  const [saved, setSaved] = useState(() => ({ items, others, ids: identities() }));
+  if (saved.items !== items || saved.others !== others) {
+    const next = { items, others, ids: identities(saved.ids) };
     setSaved(next);
     return next.ids;
   }

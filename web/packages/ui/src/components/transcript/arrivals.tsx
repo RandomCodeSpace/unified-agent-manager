@@ -1,8 +1,8 @@
-// The quiet line where something from another agent arrives, before the words that follow from it: a subagent that
-// ended, a Thread this one started that ended, another Thread's message or answer, or that no answer comes.
-import { ChevronRight, MessageSquare, Reply, Workflow } from 'lucide-react';
+// The quiet line where something from another agent arrives, in the details of the turn: a subagent that ended, a Thread
+// this one started that ended, another Thread's message or answer, or that no answer comes.
+import { ChevronRight, Workflow, type LucideIcon } from 'lucide-react';
 import { useContext, useId, useState, type ReactNode } from 'react';
-import type { Item, Subagent, TurnPeer } from '../../api';
+import type { Item, SessionSummary, Subagent, TurnPeer } from '../../api';
 import { cn } from '../../lib/cn';
 import { subagentName } from '../../lib/subagents';
 import { duration, firstLine, peerText, runBefore, type ThreadArrival } from '../../lib/transcript';
@@ -25,12 +25,12 @@ function ArrivalLine({
   failed = false,
   note,
   end,
-  anchor,
   asideTurn,
   className,
   children,
 }: Readonly<{
-  icon: typeof Reply;
+  /** Its glyph, where no step of the turn's details has it. */
+  icon?: LucideIcon;
   name: string;
   onName?: () => void;
   did: string;
@@ -40,8 +40,7 @@ function ArrivalLine({
   failed?: boolean;
   /** A word before the time (a steer that waits or did not arrive). */
   note?: ReactNode;
-  end: ReactNode;
-  anchor?: string;
+  end?: ReactNode;
   asideTurn?: string;
   className?: string;
   /** What the line opens in place of its text. */
@@ -64,14 +63,20 @@ function ArrivalLine({
           className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
         />
       )}
-      {note && <> {note}</>} <span className="shrink-0 text-stamp tabular-nums">{end}</span>
+      {note && <> {note}</>}
+      {end && (
+        <>
+          {' '}
+          <span className="shrink-0 text-stamp tabular-nums">{end}</span>
+        </>
+      )}
     </>
   );
   const REST = 'flex min-w-0 flex-1 items-center gap-1.5 pointer-coarse:min-h-11';
   return (
-    <div data-arrival="" data-history-anchor={anchor} className={cn('min-w-0 text-caption text-muted', className)}>
-      <div className="flex min-h-7 min-w-0 items-center gap-1.5">
-        <Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+    <div data-arrival="" className={cn('min-w-0 text-caption text-muted', className)}>
+      <div className={cn('flex min-w-0 items-center gap-1.5', Icon ? 'min-h-7' : 'min-h-6')}>
+        {Icon && <Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />}
         {onName ? (
           <button
             type="button"
@@ -107,7 +112,7 @@ function ArrivalLine({
       {open && (
         <div id={bodyId}>
           {children ?? (
-            <Copyable text={text} label="Copy message" asideTurn={asideTurn} className="ml-5 mb-4">
+            <Copyable text={text} label="Copy message" asideTurn={asideTurn} className={cn('mb-4', Icon && 'ml-5')}>
               <Markdown
                 text={text}
                 className="border-l border-hairline-strong pl-3 text-ui text-body"
@@ -130,21 +135,22 @@ const Clock = ({ at }: Readonly<{ at: string }>) => (
   </time>
 );
 
+/** The name of another Thread: its own while the list has it, else the one that was recorded. */
+export function threadName(sessions: readonly SessionSummary[], id: string, recorded = ''): string {
+  const live = sessions.find((s) => s.id === id);
+  return live?.name || live?.title || recorded || 'New thread';
+}
+
 /** Another Thread's message, or its answer to this Thread's. The name of a deleted Thread opens nothing. */
-export function PeerLine({
-  peer,
-  item,
-  className,
-  asideTurn,
-}: Readonly<{ peer: TurnPeer; item: Item; className?: string; asideTurn?: string }>) {
+export function PeerLine({ peer, item, asideTurn }: Readonly<{ peer: TurnPeer; item: Item; asideTurn?: string }>) {
   const actions = useTaskActions();
-  const live = useContext(TaskList).sessions.find((s) => s.id === peer.from);
+  const { sessions } = useContext(TaskList);
+  const listed = sessions.some((s) => s.id === peer.from);
   const steer = item.steer_status;
   return (
     <ArrivalLine
-      icon={peer.reply ? Reply : MessageSquare}
-      name={live?.name || live?.title || peer.from_name || 'New thread'}
-      onName={live && (() => actions.select(live.id))}
+      name={threadName(sessions, peer.from, peer.from_name)}
+      onName={listed ? () => actions.select(peer.from) : undefined}
       did={peer.reply ? 'answered' : 'asked'}
       text={peerText(item.text ?? '')}
       quote
@@ -155,48 +161,24 @@ export function PeerLine({
           steer === 'accepted' && <span className="shrink-0">Accepted</span>
         )
       }
-      end={<Clock at={item.time} />}
-      anchor={item.id}
       asideTurn={asideTurn}
-      className={className}
     />
   );
 }
 
 /** What came from a Thread this one started or wrote to: its end, or that it gave no answer. */
-export function ThreadLine({
-  arrival: a,
-  at,
-  className,
-}: Readonly<{ arrival: ThreadArrival; at: string; className?: string }>) {
+export function ThreadLine({ arrival: a }: Readonly<{ arrival: ThreadArrival }>) {
   const actions = useTaskActions();
-  const live = useContext(TaskList).sessions.find((s) => s.id === a.id);
+  const { sessions } = useContext(TaskList);
+  const listed = sessions.some((s) => s.id === a.id);
   return (
     <ArrivalLine
-      icon={MessageSquare}
-      name={live?.name || live?.title || a.name || 'New thread'}
-      onName={live && (() => actions.select(live.id))}
+      name={threadName(sessions, a.id, a.name)}
+      onName={listed ? () => actions.select(a.id) : undefined}
       did={a.did}
       text={a.text}
       failed={a.failed}
-      end={<Clock at={at} />}
-      className={className}
     />
-  );
-}
-
-/** The news of other Threads that started a turn, at its head. */
-export function WakeLines({
-  lines,
-  at,
-  className,
-}: Readonly<{ lines: ThreadArrival[]; at: string; className?: string }>) {
-  return (
-    <div className={cn('flex flex-col', className)}>
-      {lines.map((arrival, i) => (
-        <ThreadLine key={i} arrival={arrival} at={at} />
-      ))}
-    </div>
   );
 }
 
@@ -210,29 +192,36 @@ function endOf(item: Item, agent: Subagent | undefined) {
   };
 }
 
-function SubagentLine({ item, className }: Readonly<{ item: Item; className?: string }>) {
+function SubagentLine({ item, step, className }: Readonly<{ item: Item; step?: boolean; className?: string }>) {
   const id = item.subagent_end!.id;
   const agent = useScope((d) => d.subagents.find((s) => s.id === id));
   const actions = useActions();
   const { did, took } = endOf(item, agent);
   return (
     <ArrivalLine
-      icon={Workflow}
+      icon={step ? undefined : Workflow}
       name={agent ? subagentName(agent) : item.subagent_end!.name || 'Subagent'}
       onName={actions && (() => actions.show(id))}
       did={did}
       text={(did === 'failed' && agent?.error) || item.text}
       failed={did === 'failed'}
-      end={took ?? <Clock at={item.time} />}
+      end={took ?? (!step && <Clock at={item.time} />)}
       className={className}
     />
   );
 }
 
-/** The subagents whose end the main agent took here (`subagent_end`): one line, or one for several that came together. */
-export function SubagentEnds({ items, className }: Readonly<{ items: Item[]; className?: string }>) {
+/**
+ * The subagents whose end an agent took here (`subagent_end`): one line, or one for several that came together. As a
+ * `step` of the turn's details its glyph and its clock are the step's.
+ */
+export function SubagentEnds({
+  items,
+  step,
+  className,
+}: Readonly<{ items: Item[]; step?: boolean; className?: string }>) {
   const agents = useScope((d) => d.subagents);
-  if (items.length === 1) return <SubagentLine item={items[0]} className={className} />;
+  if (items.length === 1) return <SubagentLine item={items[0]} step={step} className={className} />;
   const ends = items.map(
     (it) =>
       endOf(
@@ -245,7 +234,7 @@ export function SubagentEnds({ items, className }: Readonly<{ items: Item[]; cla
     .filter((p) => p.n > 0);
   return (
     <ArrivalLine
-      icon={Workflow}
+      icon={step ? undefined : Workflow}
       name=""
       did={
         parts.length === 1
@@ -253,12 +242,14 @@ export function SubagentEnds({ items, className }: Readonly<{ items: Item[]; cla
           : `${items.length} subagents: ${parts.map((p) => `${p.n} ${p.did}`).join(', ')}`
       }
       failed={parts.length === 1 && parts[0].did === 'failed'}
-      end={<Clock at={items.at(-1)!.time} />}
+      end={!step && <Clock at={items.at(-1)!.time} />}
       className={className}
     >
-      <div className="ml-5 flex flex-col">
+      <div className={cn('flex flex-col', step ? 'ml-3' : 'ml-5')}>
         {items.map((it) => (
-          <SubagentLine key={it.id} item={it} />
+          <div key={it.id} data-history-anchor={it.id}>
+            <SubagentLine item={it} step={step} />
+          </div>
         ))}
       </div>
     </ArrivalLine>

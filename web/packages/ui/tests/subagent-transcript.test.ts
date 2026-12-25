@@ -18,6 +18,7 @@ import * as gitlabRefsLib from '../src/lib/gitlabRefs.ts';
 import * as turnStateLib from '../src/lib/turnState.ts';
 import * as tasksLib from '../src/lib/tasks.ts';
 import * as pluralLib from '../src/lib/plural.ts';
+import * as ownMessagesLib from '../src/lib/ownMessages.ts';
 
 // Render the real transcript component with local UI shells and no browser or data reads.
 const require = createRequire(import.meta.url);
@@ -66,6 +67,7 @@ const modules = {
   '../lib/turnState': turnStateLib,
   '../lib/tasks': tasksLib,
   '../lib/plural': pluralLib,
+  '../lib/ownMessages': ownMessagesLib,
   '../lib/subagents': subagentsLib,
   '../lib/filePaths': filePathsLib,
   '../lib/receipts': receiptsLib,
@@ -120,7 +122,7 @@ const modules = {
   './ui/spinner': { StepDots: () => null },
   '../lib/todos': { todoTally: () => ({ done: 0, total: 0, stages: [], open: 0 }) },
   // Process notes have their own DOM tests; here every reply stays whole.
-  '../lib/richMarkdown': { proseOnly: () => false },
+  '../lib/richMarkdown': { proseOnly: () => false, plainWords: () => false },
   './TurnWaybill': { TurnWaybill: () => null },
   './VisualBoundary': { VisualBoundary: ({ children }) => children, Contained: ({ children }) => children },
   './Plan': { PlanNotice: () => null },
@@ -148,7 +150,7 @@ const modules = {
   './ui/menu': { Menu: menu },
   './ui/contextMenu': { ContextActions: () => null, useLazyContextMenu: () => ({ shell: {}, menu: () => null }) },
   './ui/tooltip': { Tip: shell },
-  './ui/uam': { Uam: () => 'UAM', UamMark: () => null },
+  './ui/uam': { Uam: () => 'UAM', UamMark: () => null, uamText: (text) => text },
   './taskActions': {
     useTaskActions: () => ({ select: () => {} }),
     TaskList: React.createContext({ sessions: [] }),
@@ -165,10 +167,14 @@ const transcriptParts = [
   'childThread',
   'captions',
   'messages',
+  'news',
   'timeline',
   'turnOutcome',
   'liveLine',
+  'earlyEnd',
+  'turnFacts',
   'turnHead',
+  'folds',
   'settledTurn',
 ];
 const loadFromPart = (name) => {
@@ -307,7 +313,7 @@ test('a running turn ends in its live line, never in rows: the running call and 
   assert.doesNotMatch(pending, /Waiting for your approval/);
   // Running, the turn's last row is its live line, which opens the steps so far; the call has no row of its own.
   const running = draw([]);
-  assert.match(running, /data-live-line=""[^>]*>.*Thinking<.*\. Show the steps so far</);
+  assert.match(running, /data-live-line=""[^>]*aria-label="Thinking\. Show the steps so far"/);
   assert.doesNotMatch(running, />bash<[\s\S]*, running/);
 });
 

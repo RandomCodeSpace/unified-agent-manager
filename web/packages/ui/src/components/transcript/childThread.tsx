@@ -63,6 +63,27 @@ function childNow(events: ChildEvent[], live?: SessionSummary) {
   return { waiting, working, end, lastEnd, question: asks.at(-1)?.ask || need?.text || 'It waits for your answer' };
 }
 
+/** A started Thread as its row in the work column says it: its name, what it does now, and how long it is or was at work. */
+export function childRow(thread: ChildThread, sessions: readonly SessionSummary[]) {
+  const live = sessions.find((s) => s.id === thread.id);
+  const events = thread.events.filter(notReport);
+  const { waiting, working, end, question } = childNow(events, live);
+  return {
+    id: thread.id,
+    name: live?.name || live?.title || thread.name || 'New thread',
+    /** The question it waits on. */
+    question: waiting ? question : '',
+    /** It is not at rest. */
+    running: waiting || working || end === 'waiting' || end === 'retrying',
+    failed: end === 'failed',
+    stopped: end === 'owner' || end === 'cancelled',
+    state: waiting ? 'Waiting for you' : end ? childEnd(end).state : 'Working',
+    started_at: events[0]?.at,
+    ended_at: events.filter(turnEnd).at(-1)?.at,
+  };
+}
+export type ChildRow = ReturnType<typeof childRow>;
+
 const CONVERSATION = '[aria-label="Conversation"]';
 /** Desktop Chromium and Firefox keep the reader's place when content above it changes height; WebKit does not. */
 const anchorsScroll = () => !!globalThis.CSS?.supports?.('overflow-anchor', 'auto');

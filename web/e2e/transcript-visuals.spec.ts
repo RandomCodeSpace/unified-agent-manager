@@ -254,7 +254,7 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText(readings)).toHaveCount(0);
-  await expect(conv.getByRole('button', { name: /^\S+\. Show this turn's details$/ }).last()).toBeVisible();
+  await expect(conv.getByRole('button', { name: /^\S+\. (?:Show|Hide) this turn's details$/ }).last()).toBeVisible();
 
   await page.reload();
   await expect(conv.getByRole('row', { name: /alpha\s*1/ })).toBeVisible();
@@ -266,12 +266,12 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expect(conv.getByRole('button', { name: 'Copy code' })).toHaveCount(2);
   await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
   await expect(conv.getByText(readings)).toHaveCount(0);
-  await expect(conv.getByRole('button', { name: /^\S+\. Show this turn's details$/ }).last()).toBeVisible();
+  await expect(conv.getByRole('button', { name: /^\S+\. (?:Show|Hide) this turn's details$/ }).last()).toBeVisible();
   for (const prompt of ['rich turn one', 'rich turn two'])
     await expect(conv.getByText(prompt, { exact: true })).toHaveCount(1);
   await expectPinned(page);
   await conv
-    .getByRole('button', { name: /Show this turn's details$/ })
+    .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click();
   await expect(conv.getByText(readings)).toBeVisible();

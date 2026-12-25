@@ -44,7 +44,7 @@ test('a published site opens from its card, republishing adds a version, and the
   await expect(threadState(page, 'Finished')).toBeVisible();
   const receipt = conv.getByText('Published the site.');
   await expect(receipt).toHaveCount(0);
-  const activity = conv.getByRole('button', { name: /Show this turn's details$/ });
+  const activity = conv.getByRole('button', { name: /this turn's details$/ });
   await expect(conv.locator('[data-uam-tool="uam_publish"]')).toHaveCount(0);
   await activity.click();
   await expect(receipt).toBeVisible();

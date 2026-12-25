@@ -2,7 +2,19 @@
 // And of the subagents that outlived their turn: which stopped, and the agent told so that it can start them again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, openHome, rowName, send, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  rowName,
+  send,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { sendBy } from './composer-helpers';
 import { ownService } from './shell-helpers';
@@ -182,9 +194,9 @@ test('subagents still running after their turn: a restart names them and marks t
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
     // Named in the order they started, which the CLI chooses for calls of one step.
     await expect(
-      conv.getByRole('button', {
-        name: /^Interrupted: UAM stopped while 2 subagents were running: (Run writer, Run tester|Run tester, Run writer)\. They were not started again\./,
-      }),
+      conv.getByText(
+        /^Interrupted: UAM stopped while 2 subagents were running: (Run writer, Run tester|Run tester, Run writer)\. They were not started again\./,
+      ),
     ).toBeVisible();
     await expect(row).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(0);
@@ -204,7 +216,8 @@ test('subagents still running after their turn: a restart names them and marks t
     await own.crash();
     await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
     await expect(threadState(page, 'Finished')).toBeVisible();
-    // It is uam's own prompt: a caption that opens to what the agent was told, once.
+    // It is uam's own prompt: a caption in the details that opens to what the agent was told, once.
+    await toggleDetails(turnDetails(page));
     await conv.getByRole('button', { name: /restarted.*asked the agent to continue the unfinished work/ }).click();
     await expect(conv.getByText(`${told} The restart stopped your subagent "second".`)).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(1);
@@ -265,9 +278,7 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     // The journal has it: the turn was cut, nothing waits.
     await own.restart(cut('11111111-1111-4111-8111-111111111111', before));
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
-    await expect(
-      conv.getByRole('button', { name: /^Interrupted: UAM stopped while this turn was running/ }),
-    ).toBeVisible();
+    await expect(conv.getByText(/^Interrupted: UAM stopped while this turn was running/)).toBeVisible();
     await expect(resume).toHaveCount(0);
     await expect
       .poll(async () => (await detail()).last_submission)
@@ -276,9 +287,7 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     // The same words sent again at once are not behind the first ones: that message waits for the owner.
     await own.restart(cut('22222222-2222-4222-8222-222222222222', before, known));
     await expect(resume).toBeVisible({ timeout: 30_000 });
-    await expect(
-      conv.getByRole('button', { name: /^Interrupted: UAM stopped before your last message reached the agent/ }),
-    ).toBeVisible();
+    await expect(conv.getByText(/^Interrupted: UAM stopped before your last message reached the agent/)).toBeVisible();
     expect(answered()).toBe(1);
     await resume.click();
     await expect(conv.getByText('Answered the message.')).toHaveCount(2);

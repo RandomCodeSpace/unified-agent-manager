@@ -128,10 +128,10 @@ default, the note waits for the creator's next step. If the agent asked for it,
 the result starts a new turn. A child that waits for an answer of its creator is not
 finished: UAM sends no note until it is.
 
-The conversation shows the end of a child in one line: its name, how it ended and the
-first words of its last reply. Select the name to open the child. Select the rest of the
-line to read the reply. Open the child's entry in the conversation to follow it or to
-answer it.
+**Agents** in the work column has each child with its state. Select it to open the child.
+If the child asks you something, its question is there with **Answer**. The end of a child
+is in the details of the turn: its name, how it ended and the first words of its last
+reply. Select the name to open the child. Select the rest of the line to read the reply.
 
 **Settings → Threads → Conversation → Report child threads' checks and merge
 conflicts** adds failed checks, conflicting files and a merge order to that note.
@@ -174,7 +174,8 @@ What to know:
 - **Pairs that you declined** in an earlier version stay refused. This ends when you
   settle, archive or delete one of the two Threads.
 
-In the conversation, a message and an answer are one line each: the name of the other
+The turn's line in the conversation names the other Thread, or gives the number of
+Threads. In the details, a message and an answer are one line each: the name of the other
 Thread, **asked** or **answered**, and the first words. Select the name to open that
 Thread. Select the rest of the line to read all of it. A message that waits is above the
 message box, with the name of its sender. You can cancel it there.
@@ -187,7 +188,7 @@ talk to the main agent while they work.
 - Open **Agents** in the work column to see each one: its task, its steps, its
   permissions and its result.
 - **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
-  your next message, or with its next step if it works. The conversation shows this note.
+  your next message, or with its next step if it works. The details of the turn show this note.
 - To change its task, tell the main agent. What the main agent writes to the subagent
   shows in the subagent's view at once. It has the note **waits for its next step** until
   the subagent reads it.
@@ -195,12 +196,12 @@ talk to the main agent while they work.
 When a subagent finishes, the main agent can start a new turn. So a Thread can
 work again after its reply.
 
-Where the main agent gets the result, the conversation shows one line: the name of the
-subagent, **finished**, **failed** or **stopped**, the first words of the result, and how
-long it worked. Select the name to open the subagent's view. Select the rest of the line
-to read the result. If more than one ended at the same time, the line gives their number
-and opens to one line for each. There is no line for a result that the main agent waited
-for.
+The turn's line in the conversation gives the number of subagents. Where the main agent
+gets the result, the details show one line: the name of the subagent, **finished**,
+**failed** or **stopped**, the first words of the result, and how long it worked. Select
+the name to open the subagent's view. Select the rest of the line to read the result. If
+more than one ended at the same time, the line gives their number and opens to one line
+for each. There is no line for a result that the main agent waited for.
 
 ## Background tasks
 

@@ -80,7 +80,7 @@ that, more messages cost more than they save.
 UAM sends none when the context is smaller than 40,000 tokens, in Autopilot, with
 Fusion, or with a model that does not report when its cache expires, such as your own.
 
-You do not see the message or the answer. One line in the conversation says how often:
+You do not see the message or the answer. The details of the turn say how often:
 **UAM kept the cache active, 3 times**. The Thread goes on waiting for its subagents.
 
 ## Memory across compactions

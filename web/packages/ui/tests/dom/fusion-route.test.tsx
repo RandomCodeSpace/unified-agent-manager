@@ -61,7 +61,7 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   expect(rows[2].textContent).toContain('Runs only if the review asks for changes');
   expect(rows[2].className).toContain('opacity-70');
   expect(rows[0].textContent).toMatch(/1m 10s$/);
-  await user.click(await waitFor(() => log().getByRole('button', { name: /Show the steps so far$/ })));
+  await user.click(await waitFor(() => log().getByRole('button', { name: /the steps so far$/ })));
   const route = await waitFor(() => log().getByText('Fusion High · Critique · 2 models'));
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);
   expect(screen.queryByRole('region', { name: /at work$/ })).toBeNull();
@@ -103,7 +103,7 @@ test('a Fusion Standard turn names the model it picked and why in its details, w
   // One model draws no step rows: its route is said in the turn's details alone.
   await screen.findByRole('region', { name: 'Agents' });
   expect(screen.queryByRole('list', { name: 'Fusion steps' })).toBeNull();
-  await user.click(await waitFor(() => log().getByRole('button', { name: /Show the steps so far$/ })));
+  await user.click(await waitFor(() => log().getByRole('button', { name: /the steps so far$/ })));
   const route = await waitFor(() => log().getByText('Fusion Standard · Kimi K3'));
   expect(route.getAttribute('title')).toMatch(/^Copilot Fusion selected Kimi K3/);
   expect(screen.queryByRole('region', { name: 'Fusion at work' })).toBeNull();

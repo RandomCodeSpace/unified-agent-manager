@@ -1,109 +1,107 @@
-// The captions of what uam does on its own: the turns it starts (a restart or the budget, a pipeline or a review), and the prompt cache it kept.
-import { ChevronRight, Gauge, ListTree, RotateCw, Ship, Timer } from 'lucide-react';
+// The captions of what uam does on its own, in the details of the turn: the turns it starts (a restart or the budget, a
+// failed check, a pipeline or a review), and the prompt cache it kept.
+import { ChevronRight, Gauge, ListChecks, ListTree, RotateCw, Ship, type LucideIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { Item, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { clockTime, dateTime } from '../common';
 import { Uam } from '../ui/uam';
 
-/** A prompt uam sent on its own, and when: its turn's timing and the text the agent got. */
+/** A prompt uam sent on its own, and when: what it is for and the text the agent got. */
 export interface UamPromptTurn {
-  timing: TurnTiming;
+  id: string;
+  at: string;
+  kind: NonNullable<TurnTiming['uam_prompt']> | 'check' | 'retry';
   text?: string;
 }
 
-/** What each prompt uam sends on its own asked the agent: one caption, several folded, and a row of the opened list. */
-const UAM_PROMPTS: Record<NonNullable<TurnTiming['uam_prompt']>, { one: string; fold: string; row: string }> = {
+/** What uam did before it sent the prompt, after its name; then what it asked the agent: one caption, several folded, and a row of the opened list. */
+const RESTARTED = { icon: RotateCw, did: 'restarted' };
+export const UAM_PROMPTS: Record<
+  UamPromptTurn['kind'],
+  { icon: LucideIcon; did: string; one: string; fold?: string; row?: string }
+> = {
   resume_answer: {
+    ...RESTARTED,
     one: 'asked the agent to repeat its question',
     fold: 'while this question waited · asked again each time',
     row: 'The question was asked again.',
   },
   resume_permission: {
+    ...RESTARTED,
     one: 'asked the agent to retry the action that needed permission',
     fold: 'while this permission waited · asked again each time',
     row: 'The action that needed permission was tried again.',
   },
   resume: {
+    ...RESTARTED,
     one: 'asked the agent to continue the unfinished work',
     fold: '· asked the agent to continue each time',
     row: 'The agent was asked to continue.',
   },
-  wrap: { one: 'asked the agent for a handoff', fold: '', row: '' },
-  ship: { one: 'asked the agent to commit, push and open the request', fold: '', row: '' },
-  constitution: { one: 'asked the agent for the constitution first', fold: '', row: '' },
+  wrap: { icon: Gauge, did: 'stopped the work at the budget', one: 'asked the agent for a handoff' },
+  ship: { icon: Ship, did: 'ships this thread', one: 'asked the agent to commit, push and open the request' },
+  constitution: { icon: ListTree, did: 'prepared Spec Kit', one: 'asked the agent for the constitution first' },
+  check: { icon: ListChecks, did: 'ran the check, and it failed', one: 'sent the failures back' },
+  retry: { icon: RotateCw, did: 'tried again', one: 'asked the agent to continue where it stopped' },
 };
 
 /**
- * The prompts uam sent on its own: the note after a restart, the budget's wrap-up and a Ship's. A muted caption,
- * never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a row fold
- * into one caption with their count, which opens to one row per restart.
+ * The prompts uam sent on its own: the note after a restart, the budget's wrap-up, a failed check and a Ship's. A muted
+ * caption, never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a
+ * row fold into one caption with their count, which opens to one row per restart.
  */
-export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamPromptTurn[]; className?: string }>) {
+export function UamPromptCaption({ turns }: Readonly<{ turns: UamPromptTurn[] }>) {
   const [open, setOpen] = useState(false);
   const textId = useId();
   const last = turns.at(-1)!;
-  const kind = last.timing.uam_prompt ?? 'resume';
-  const [Icon, did] =
-    kind === 'wrap'
-      ? [Gauge, ' stopped the work at the budget']
-      : kind === 'ship'
-        ? [Ship, ' ships this thread']
-        : kind === 'constitution'
-          ? [ListTree, ' prepared Spec Kit']
-          : [RotateCw, ' restarted'];
+  const { did, one, fold } = UAM_PROMPTS[last.kind];
   const dot = <span className="text-faint"> · </span>;
-  const same = turns.every((t) => t.timing.uam_prompt === kind);
-  const at = last.timing.started_at;
+  const same = turns.every((t) => t.kind === last.kind);
   return (
-    <div role="note" className={cn('flex flex-col gap-1 text-caption text-muted', className)}>
-      <div className="flex min-h-7 items-start gap-1.5">
-        <Icon aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={textId}
-          className="py-1 text-left hover:text-body pointer-coarse:min-h-11"
-          onClick={() => setOpen(!open)}
-        >
-          <Uam />
-          {did}
-          {turns.length > 1 ? (
-            <>
-              {` ${turns.length} times `}
-              {same ? UAM_PROMPTS[kind].fold : '· asked the agent to pick up each time'}
-              {dot}
-              {'last '}
-            </>
-          ) : (
-            <>
-              {dot}
-              {UAM_PROMPTS[kind].one}
-              {dot}
-            </>
+    <div role="note" className="flex flex-col gap-1 text-caption text-muted">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={textId}
+        className="min-h-6 w-fit py-0.5 text-left hover:text-body pointer-coarse:min-h-11"
+        onClick={() => setOpen(!open)}
+      >
+        <Uam /> {did}
+        {turns.length > 1 ? (
+          <>
+            {` ${turns.length} times `}
+            {same ? fold : '· asked the agent to pick up each time'}
+            {dot}
+            {'last '}
+            <time dateTime={last.at} title={dateTime(last.at)} className="text-meta">
+              {clockTime(last.at)}
+            </time>
+          </>
+        ) : (
+          <>
+            {dot}
+            {one}
+          </>
+        )}
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'ml-1 inline size-3 align-[-0.1em] text-faint transition-transform duration-120 ease-app',
+            open && 'rotate-z-90',
           )}
-          <time dateTime={at} title={dateTime(at)} className="text-meta">
-            {clockTime(at)}
-          </time>
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'ml-1 inline size-3 align-[-0.1em] text-faint transition-transform duration-120 ease-app',
-              open && 'rotate-z-90',
-            )}
-          />
-        </button>
-      </div>
+        />
+      </button>
       {open && (
-        <div id={textId} className="ml-4.5 flex flex-col gap-1 border-l border-hairline pl-3">
+        <div id={textId} className="flex flex-col gap-1 border-l border-hairline pl-3">
           {turns.length > 1 && (
             <ol aria-label="Restarts" className="m-0 flex list-none flex-col p-0">
               {turns.map((t) => (
-                <li key={t.timing.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-                  <time dateTime={t.timing.started_at} className="text-meta tabular-nums">
-                    {clockTime(t.timing.started_at, true)}
+                <li key={t.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+                  <time dateTime={t.at} className="text-meta tabular-nums">
+                    {clockTime(t.at, true)}
                   </time>
-                  <span>Restarted. {UAM_PROMPTS[t.timing.uam_prompt ?? 'resume'].row}</span>
+                  <span>Restarted. {UAM_PROMPTS[t.kind].row}</span>
                 </li>
               ))}
             </ol>
@@ -123,30 +121,30 @@ export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamProm
 export function KeptCacheCaption({ notes, className }: Readonly<{ notes: Item[]; className?: string }>) {
   const at = notes.at(-1)!.time;
   return (
-    <div role="note" className={cn('flex min-h-7 items-start gap-1.5 text-caption text-muted', className)}>
-      <Timer aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
-      <span className="py-1">
-        <Uam /> kept the cache active
-        {notes.length > 1 && `, ${notes.length} times`}
-        <span className="text-faint"> · </span>
-        {notes.length > 1 && 'last '}
-        <time dateTime={at} title={dateTime(at)} className="text-meta">
-          {clockTime(at)}
-        </time>
-      </span>
+    <div role="note" className={cn('min-h-6 py-0.5 text-caption text-muted', className)}>
+      <Uam /> kept the cache active
+      {notes.length > 1 && (
+        <>
+          , {notes.length} times<span className="text-faint"> · </span>last{' '}
+          <time dateTime={at} title={dateTime(at)} className="text-meta">
+            {clockTime(at)}
+          </time>
+        </>
+      )}
     </div>
   );
 }
 
+/** What a turn that uam started for a merge request or a pipeline tells, in short: "Pipeline #4182 failed". */
+export function ciWords(ci: NonNullable<TurnTiming['ci']>): string {
+  if (ci.comments) return `${ci.comments} new review ${ci.comments === 1 ? 'comment' : 'comments'}`;
+  return ci.why ? `${ci.ref} ${ci.why}` : `Pipeline ${ci.pipeline} failed`;
+}
+
 /** The turn uam started to send a failed pipeline or new review comments back (process note): a caption, not the owner's message, so it has no Edit; Show log or Show comments reveals what was sent. */
-export function CICaption({
-  timing,
-  text,
-  className,
-}: Readonly<{ timing: TurnTiming; text?: string; className?: string }>) {
+export function CICaption({ ci, text }: Readonly<{ ci: NonNullable<TurnTiming['ci']>; text?: string }>) {
   const [open, setOpen] = useState(false);
   const logId = useId();
-  const ci = timing.ci!;
   const review = !!ci.comments;
   const label = review || ci.why ? ci.ref : ci.pipeline;
   const link = ci.url ? (
@@ -162,7 +160,7 @@ export function CICaption({
     label
   );
   return (
-    <div role="note" className={cn('flex flex-col gap-1 text-caption text-muted', className)}>
+    <div role="note" className="flex flex-col gap-1 text-caption text-muted">
       <span className={cn('border-l-2 py-0.5 pl-2', review ? 'border-hairline-strong' : 'border-error')}>
         {review ? (
           <>

@@ -257,7 +257,7 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   await expect(conv.getByText(/I should count first/)).toHaveCount(0);
 
   // ls of a missing folder exits 2: the turn line counts it failed, as its step reads.
-  const counts = conv.getByRole('button', { name: /Show this turn's details$/ });
+  const counts = conv.getByRole('button', { name: /this turn's details$/ });
   await expect(counts).toHaveAttribute('aria-expanded', 'false');
   await counts.click();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');

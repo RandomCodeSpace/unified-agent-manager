@@ -45,7 +45,7 @@ test('a compaction between two turns has its own live line at the end, and the t
   expect(line.closest('[data-live-line]')).not.toBeNull();
   expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
   const end = within(conversation)
-    .getAllByRole('button', { name: /Show this turn's details$/ })
+    .getAllByRole('button', { name: /this turn's details$/ })
     .at(-1)!;
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
@@ -64,7 +64,7 @@ test('subagents that outlive the turn have a live line of their own at the end',
   expect(line.querySelector('[data-step-mark]')).not.toBeNull();
   expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
   const end = within(conversation)
-    .getAllByRole('button', { name: /Show this turn's details$/ })
+    .getAllByRole('button', { name: /this turn's details$/ })
     .at(-1)!;
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

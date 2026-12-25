@@ -67,6 +67,10 @@ function setupLine(part: string): string | null {
 export const cardedNote = (part: string, carded: ReadonlySet<string>) =>
   !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? setupLine(part)?.split('\n')[0] ?? '');
 
+/** A notice that says a worktree's setup failed, which has no line of its own here: the owner must correct it. */
+export const tellsFailedSetup = (item: Item, carded: ReadonlySet<string>) =>
+  noteParts(item.text ?? '').some((part) => !!setupLine(part) && !cardedNote(part, carded));
+
 /** A notice with notes of uam. One with an agent's words (a subagent's last text, a plan, a summary) is none, however it starts. */
 export const isUamNotice = (item: Item | undefined): item is Item & { kind: 'notice' } =>
   item?.kind === 'notice' && !item.subagent_end && !item.plan && !item.completion && UAM_NOTES.test(item.text ?? '');
@@ -89,7 +93,7 @@ function leave(item: Item, text: string): Item {
 }
 
 /** How a Thread whose note is not loaded woke the turn, as the turn's own record has it. */
-function wokeAs({ thread, name = '', end, why }: TurnWoke): ThreadArrival {
+export function wokeAs({ thread, name = '', end, why }: TurnWoke): ThreadArrival {
   const did = end === 'finished' ? 'finished' : end === 'no answer' ? 'did not answer' : `was ${end}`;
   return { id: thread, name, did: why ? `${did}: ${why}` : did };
 }
@@ -132,7 +136,7 @@ export const RESUME_WARNING = /^Warning: (\d+) tool call\(s\) had no recorded re
 export function ResumeWarning({ text, className }: Readonly<{ text: string; className?: string }>) {
   const calls = RESUME_WARNING.exec(text)?.[1] ?? '';
   return (
-    <div className={cn('flex min-h-8 flex-col justify-center text-caption text-muted', className)}>
+    <div className={cn('flex min-h-6 flex-col justify-center text-caption text-muted', className)}>
       <details>
         <Summary>
           {calls} tool {calls === '1' ? 'call' : 'calls'} had no result at resume
@@ -145,9 +149,6 @@ export function ResumeWarning({ text, className }: Readonly<{ text: string; clas
 
 /** The check gate's note after a turn's sign-off (check_gate.go): "UAM ran `make test` · 2 failed · …", then the output fenced. */
 export const CHECK_GATE = /^UAM ran `([^`\n]+)` · ([^\n]+)/;
-
-/** The prompt the check gate sent: the note before it says so, so it has no bubble. */
-export const CHECK_GATE_PROMPT = '[uam] check gate: ';
 
 /**
  * The check gate's note (mock 2B): one line on a 2px rule, `error` for a failure and `success` for a pass, the result
@@ -211,7 +212,7 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
  * the drawings' change lists; the transcript does not repeat them. A Thread's end has its line
  * (ThreadLine); what else a started Thread with a card (ChildCard) says is on the card alone. A failed setup is one line, as the owner's own. Other notes show as other notices do.
  */
-export function UamNotes({ text, at, className }: Readonly<{ text: string; at: string; className?: string }>) {
+export function UamNotes({ text, className }: Readonly<{ text: string; className?: string }>) {
   const actions = useTaskActions();
   const carded = useContext(CardedThreads);
   const thread = (name: string, id: string) => (
@@ -224,12 +225,12 @@ export function UamNotes({ text, at, className }: Readonly<{ text: string; at: s
     </button>
   );
   return (
-    <div className={cn('flex min-h-8 flex-col justify-center text-caption text-muted', className)}>
+    <div className={cn('flex min-h-6 flex-col justify-center text-caption text-muted', className)}>
       {noteParts(text)
         .filter((part) => !cardedNote(part, carded))
         .map((part, index) => {
           const arrival = threadArrival(part);
-          if (arrival) return <ThreadLine key={index} arrival={arrival} at={at} />;
+          if (arrival) return <ThreadLine key={index} arrival={arrival} />;
           const ended = THREAD_NOTE.exec(part);
           if (ended)
             return (

@@ -611,6 +611,44 @@ test('a window that begins inside a turn finds its prompt from the record, never
   assert.equal(promptBefore(timings, []), undefined);
 });
 
+test('the turns between two messages of the owner are one block, and its time is the time they worked', async () => {
+  const { completedDuration, turnRecords } = await import('../src/lib/transcript.ts');
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 25) + s * 1000).toISOString();
+  const turn = (id: string, from: number, to: number, rest = {}) => ({
+    id,
+    user_item_id: id,
+    started_at: at(from),
+    ended_at: at(to),
+    state: 'completed' as const,
+    output_tokens: 10,
+    ...rest,
+  });
+  const peer = { peer: { message: 'm', from: 'a' } };
+  const timings = [
+    turn('a', 0, 10),
+    turn('b', 100, 110),
+    turn('w', 200, 220, { ...peer, paused_ms: 5000 }),
+    // The provider went on by itself: a part of the turn before it.
+    turn('f', 230, 240, { user_item_id: undefined }),
+    turn('cut', 300, 310, { ...peer, state: 'unknown', ended_at: undefined }),
+    turn('c', 400, 410),
+  ];
+  const owners = (t: { user_item_id?: string; peer?: unknown }) => !!t.user_item_id && !t.peer;
+  const records = turnRecords(timings, owners);
+  const ids = (id: string) => records.get(id)!.block.turns.map((t) => t.own.id);
+  assert.deepEqual(ids('a'), ['a']);
+  for (const id of ['b', 'w', 'cut']) assert.deepEqual(ids(id), ['b', 'w', 'cut']);
+  assert.deepEqual(ids('c'), ['c']);
+  const block = records.get('w')!.block.timing!;
+  // 10s, and 40s with the 5s of a wait for the owner taken off; nothing for the turn whose end nobody knows.
+  assert.equal(completedDuration(block), '45s');
+  assert.equal(block.output_tokens, 40);
+  // The same object while nothing changed, so what is drawn of it holds.
+  assert.equal(turnRecords(timings, owners).get('b')!.block.timing, block);
+  assert.equal(records.get('a')!.block.timing, timings[0]);
+  assert.equal(turnRecords([], owners).size, 0);
+});
+
 test('a turn and its thoughts are timed alike, so a part never reads longer than its whole', async () => {
   const { completedDuration, formatMs, itemTook } = await import('../src/lib/transcript.ts');
   const at = (ms) => new Date(Date.parse('2026-10-06T00:41:32Z') + ms).toISOString();
@@ -694,10 +732,9 @@ test('an empty response keeps its recorded duration after the next ordinary prom
     ended_at: '2026-09-24T12:00:02Z',
     state: 'cancelled',
   };
-  const latestEmpty = { hasContent: false, boundary: true, last: true, live: false };
+  const latestEmpty = { hasContent: false, last: true, live: false };
   assert.equal(showTurnEnd(cancelled, latestEmpty), true);
   assert.equal(showTurnEnd(cancelled, { ...latestEmpty, last: false, live: true }), true);
-  assert.equal(showTurnEnd(cancelled, { ...latestEmpty, last: false, boundary: false }), false);
   assert.equal(showTurnEnd(undefined, latestEmpty), false);
   assert.equal(
     showTurnEnd({ ...cancelled, ended_at: undefined, state: 'working' }, { ...latestEmpty, live: true }),

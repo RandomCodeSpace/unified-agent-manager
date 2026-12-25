@@ -88,15 +88,23 @@ export {
   scratchPlan,
   showTurnEnd,
   summarizeTurn,
-  promptBefore,
   timingForTurn,
   turnElapsed,
-  turnWithFollowUps,
   type ActivityContext,
   type Step,
   type SummaryPart,
   type TurnSummary,
 } from './transcript/activity.ts';
+
+export {
+  answersBefore,
+  blockOwners,
+  promptBefore,
+  turnMarks,
+  turnRecords,
+  turnWithFollowUps,
+  type TurnRecord,
+} from './transcript/blocks.ts';
 
 export {
   GAP_MS,
@@ -111,6 +119,7 @@ export {
   type WordTone,
 } from './transcript/timeline.ts';
 export {
+  endedSubagents,
   endsOf,
   joinEnds,
   readBefore,

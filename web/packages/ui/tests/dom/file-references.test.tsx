@@ -1033,7 +1033,7 @@ test('a finished step names its file with the same chip: a click on it opens the
   const user = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
   const steps = [step('made', 'create', 'src/step.go'), step('none', 'view', 'src/none.go', 'failed')];
   render(<Conversation entries={[user, ...steps, { ...items[1], text: 'Done.' }]} />);
-  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /this turn's details$/ }));
   const row = await screen.findByRole('button', { name: /^Created ?src\/step\.go/ });
   const chip = row.querySelector<HTMLElement>('[data-row-file]')!;
   expect([chip.title, within(chip).getByText('step.go').textContent]).toEqual(['src/step.go', 'step.go']);
@@ -1067,7 +1067,7 @@ test("the row's menu opens each file with a recorded edit, which has no key of i
       : Response.json({ files: [] }),
   );
   render(<Conversation entries={[user, call, { ...items[1], text: 'Done.' }]} />);
-  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /this turn's details$/ }));
   fireEvent.click(await screen.findByRole('button', { name: /^Actions for bash/ }));
   const menu = await screen.findByRole('menu');
   const opens = within(menu)
@@ -1191,7 +1191,7 @@ test('the row of a command says the command, whatever it changed, and that of Sh
   } as Item;
   const ask = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
   render(<Conversation entries={[ask, show, { ...items[1], text: 'Done.' }]} />);
-  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /this turn's details$/ }));
   const seen = screen.getByRole('button', { name: /Show file/ }).cloneNode(true) as HTMLElement;
   for (const hidden of seen.querySelectorAll('.sr-only')) hidden.remove();
   expect(seen.textContent?.match(/report\.md/g)).toHaveLength(1);

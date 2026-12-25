@@ -181,7 +181,8 @@ export const foldLabel = (fold: NonNullable<StepWords['fold']>, n: number) => FO
  * (`skip` leaves some out: a subagent's call is its row in the reply's list) and each decided
  * request; consecutive completed calls of one kind fold; a gap over 30s between one step's end and
  * the next one's start is its own row, "waiting on you" when the turn asked the person within it (or right after a decided request). Over
- * `STEP_CAP` steps, unless `all`, the first, a "N earlier steps" row and the last 12.
+ * `STEP_CAP` steps, unless `all`, the first, a "N earlier steps" row and the last 12. What stands only here (`notes`) has
+ * its row too; no gap leads to news, which the model did not work on.
  */
 export function timelineRows(
   entries: readonly Entry[],
@@ -192,6 +193,7 @@ export function timelineRows(
     skip,
     all = false,
     notes,
+    agent = false,
   }: {
     live: boolean;
     liveSince?: number;
@@ -199,6 +201,7 @@ export function timelineRows(
     skip?: (item: Item) => boolean;
     all?: boolean;
     notes?: ReadonlySet<Item>;
+    agent?: boolean;
   },
 ): TimelineRow[] {
   type Step = Extract<TimelineRow, { type: 'entry' | 'fold' }>;
@@ -218,8 +221,8 @@ export function timelineRows(
     }
     const item = entry.item;
     if ((item.kind === 'reasoning' && !item.text?.trim() && !item.compact?.has_reasoning) || skip?.(item)) continue;
-    // Live UAM calls already have a conversation row or approval card.
-    if (itemLive(item, { live, liveSince }) && openCall(item.tool?.status) && isUamCall(item.tool)) continue;
+    // A subagent's live UAM calls have a row in its transcript or an approval card.
+    if (agent && itemLive(item, { live, liveSince }) && openCall(item.tool?.status) && isUamCall(item.tool)) continue;
     const start = Date.parse(item.time);
     // No recorded end, no gap after it: nothing is inferred from what followed.
     const end = item.ended_at ? Date.parse(item.ended_at) : Number.NaN;
@@ -248,7 +251,9 @@ export function timelineRows(
   steps.forEach((step, i) => {
     rows.push(step);
     const next = steps[i + 1];
-    const ms = next ? next.start - step.end : 0;
+    const news =
+      next?.type === 'entry' && !!next.entry.item && !isWork(next.entry) && next.entry.item.kind !== 'assistant';
+    const ms = next && !news ? next.start - step.end : 0;
     if (Number.isFinite(ms) && ms > GAP_MS)
       rows.push({
         type: 'gap',

@@ -6,6 +6,7 @@ import { SubagentScope } from '../../src/components/Subagents';
 import { Transcript } from '../../src/components/Transcript';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { peerText } from '../../src/lib/transcript';
+import { openDetails } from './details';
 import { joinedWords } from './look';
 
 beforeEach(() => {
@@ -57,6 +58,7 @@ test.each([
       </TaskList.Provider>
     </TaskActionsContext.Provider>,
   );
+  openDetails();
   // The words of its first line, without Markdown marks.
   const rest = screen.getByRole('button', { name: new RegExp(`^Sender ${line.replace('?', '\\?')}`) });
   expect(rest.getAttribute('aria-expanded')).toBe('false');
@@ -72,7 +74,7 @@ test.each([
   expect(select).toHaveBeenCalledWith('a');
 });
 
-test('the answer to another thread shows as each other reply', () => {
+test('the answer to another thread is in the details with its question, and is no reply to the owner', () => {
   render(
     show(
       [
@@ -91,8 +93,12 @@ test('the answer to another thread shows as each other reply', () => {
       ],
     ),
   );
-  expect(screen.getByText('Finished the review.').closest('details')).toBeNull();
-  expect(screen.queryByText('Reply to Sender')).toBeNull();
+  expect(screen.queryByText('Finished the review.')).toBeNull();
+  const line = screen.getByRole('button', { name: "Answered Sender, 2s. Show this turn's details" });
+  expect(line.parentElement!.textContent).toBe('Answered Sender·2s');
+  openDetails();
+  expect(screen.getByText('Finished the review.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Sender asked: “status\?”/ })).toBeTruthy();
 });
 
 const agent = (id: string, name: string, rest: Partial<Subagent> = {}): Subagent => ({
@@ -148,13 +154,16 @@ test('a subagent that ended by itself gets a line before the words that follow',
   ];
   const agents = [agent('s1', 'Link check')];
   const { container } = render(withAgents(items, agents, onShow));
+  expect(lines()).toHaveLength(0);
+  openDetails();
   const [line] = lines();
   expect(lines()).toHaveLength(1);
   const rest = within(line).getByRole('button', { name: 'Link check finished: 63 links, one is broken 1m 40s' });
   expect(joinedWords(rest)).toEqual([]);
   const text = container.textContent;
+  // At its place among the steps: after the remark before it. The answer stays in the conversation.
   expect(text.indexOf('I started the check.')).toBeLessThan(text.indexOf('Link check'));
-  expect(text.indexOf('Link check')).toBeLessThan(text.indexOf('One link is broken.'));
+  expect(text.indexOf('One link is broken.')).toBeLessThan(text.indexOf('I started the check.'));
   await userEvent.click(rest);
   expect(within(line).getByText('The broken one is in the README.')).toBeTruthy();
   await userEvent.click(within(line).getByRole('button', { name: 'Link check' }));
@@ -174,6 +183,7 @@ test('a failed subagent says so in the error colour, and a stopped one says stop
     news('n2', 's2', 104, ''),
   ];
   render(withAgents(items, agents));
+  openDetails();
   const [failed, stopped] = lines();
   expect(within(failed).getByText('failed: the model gave no answer').className).toContain('text-error');
   // Nothing to open: no control that does nothing.
@@ -187,6 +197,7 @@ test('several subagents that ended together are one line, which opens to one eac
   const view = (status: Subagent['status']) =>
     withAgents([prompt, said, ...ends], [...agents.slice(0, 2), { ...agents[2], status }]);
   const { rerender } = render(view('completed'));
+  openDetails();
   expect(lines()).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: /^3 subagents finished/ }));
   expect(lines()).toHaveLength(4);
@@ -206,6 +217,7 @@ test('a subagent whose result the main agent waited for gets no line', () => {
   });
   const agents = [agent('s1', 'Link check')];
   const { rerender } = render(show([prompt, said, read(101), news('n1', 's1', 102, 'done')], [], agents));
+  openDetails();
   expect(lines()).toHaveLength(0);
   // Read while it still worked: its end came later and by itself.
   rerender(show([prompt, said, read(50), news('n1', 's1', 102, 'done')], [], agents));
@@ -214,5 +226,6 @@ test('a subagent whose result the main agent waited for gets no line', () => {
 
 test('a subagent the page does not know keeps the name of the news', () => {
   render(show([prompt, said, news('n1', 'gone', 102, 'done')]));
+  openDetails();
   expect(within(lines()[0]).getByText('explore')).toBeTruthy();
 });

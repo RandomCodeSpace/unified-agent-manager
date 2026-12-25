@@ -32,7 +32,7 @@ test('a narrow header folds no GitLab item into the menu either', async () => {
 test("a reply's GitLab items are direct links to GitLab in a new tab; no side panel opens", async () => {
   const { user } = await openTask('t20');
   // The turn's GitLab items are in the details its end line opens.
-  await user.click(await screen.findByRole('button', { name: /Show this turn's details$/ }));
+  await user.click(await screen.findByRole('button', { name: /this turn's details$/ }));
   const strip = within(await screen.findByRole('group', { name: 'GitLab items in this turn' }));
   const link = strip.getByRole('link', { name: '!42' });
   expect(link.getAttribute('href')).toBe('https://gitlab.example.com/group/repo/-/merge_requests/42');

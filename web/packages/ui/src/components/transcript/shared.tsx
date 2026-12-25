@@ -20,6 +20,7 @@ import { SessionContext, clockTime, dateTime } from '../common';
 import { Contained } from '../VisualBoundary';
 import { Button } from '../ui/button';
 import type { ActionItem } from '../ui/menu';
+import type { Began } from './news';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
@@ -40,12 +41,13 @@ export interface ReplyEnd {
   /** The turn's key: its user message's ID, whatever its length. */ turn: string;
 }
 
-/** What a wake caption shows of its turn: a timing of this Thread, or one a branch inherited. */
-export type Wake = Pick<TurnTiming, 'woke' | 'started_at'>;
+/** What a wake turn's news is read from: a timing of this Thread, or one a branch inherited. */
+export type Wake = Pick<TurnTiming, 'woke'>;
 
 /** A turn's edits for its Changed chip: the files its edit calls named, their line counts when every call recorded them, whether it is the Thread's latest turn, and the way to the Changes sheet. */
 export interface TurnChange {
   files: string[];
+  /** How many files changed, when some have no name here. */ count?: number;
   counts: { additions: number; deletions: number } | null;
   latest: boolean;
   onOpen?: (turn: { files: string[]; latest: boolean }) => void;
@@ -64,12 +66,17 @@ export interface StepContext {
   approvals: Map<string, Interaction[]>;
   /** The subagent a `task` call spawned, shown in the reply's list instead of its timeline. */
   subagentOf?: (item: Item) => Subagent | undefined;
-  /** Whole assistant updates folded into the timeline. */
+  /** What stands only in the timeline: short remarks of the agent, and news of UAM and of other agents. */
   notes?: ReadonlySet<Item>;
+  /** What began the turn in place of the owner. */
+  began?: Began;
+  /** The messages of other Threads, by item. */
+  peers?: ReadonlyMap<string, TurnPeer>;
+  /** A subagent's own transcript. */
+  agent?: boolean;
 }
 
 export interface RenderContext extends StepContext {
-  peers?: ReadonlyMap<string, TurnPeer>;
   planVersion?: number;
   planAvailable?: boolean;
   /** For each reasoning item with a recorded end: when it ended. */
@@ -87,6 +94,9 @@ export const NO_STEERED: { id: string; peer: TurnPeer }[] = [];
 
 /** The started Threads that have a card, and the lines of uam's own commands: a note of the same is not drawn (`cardedNote`). */
 export const CardedThreads = createContext(NO_CARDS);
+
+/** The Threads this one started, by the call that did: each has its card under that call's step. */
+export const StartedThreads = createContext<ReadonlyMap<string, ChildThread>>(new Map());
 
 /**
  * How the Thread's last turn ended early, said once, on its end line: the word in its tone, the cause and what to do
@@ -232,7 +242,8 @@ export function CopyButton({
   label,
   copied,
   onClick,
-}: Readonly<{ label: string; copied: boolean; onClick: () => void }>) {
+  className,
+}: Readonly<{ label: string; copied: boolean; onClick: () => void; className?: string }>) {
   return (
     <Button
       size="icon-sm"
@@ -241,6 +252,7 @@ export function CopyButton({
       className={cn(
         'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @5xl:w-18 @5xl:gap-1 @5xl:text-stamp',
         copied && 'text-success',
+        className,
       )}
       onClick={onClick}
     >

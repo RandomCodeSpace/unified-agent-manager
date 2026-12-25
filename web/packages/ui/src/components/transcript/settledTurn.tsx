@@ -1,6 +1,5 @@
 import { memo, useContext, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
-import { proseOnly } from '../../lib/richMarkdown';
 import { sameProps } from '../../lib/sameProps';
 import { namedSubagent } from '../../lib/subagents';
 import {
@@ -15,22 +14,25 @@ import {
   summarizeTurn,
   type Entry,
 } from '../../lib/transcript';
+import type { GitLabOrigin } from '../../lib/gitlabRefs';
 import { SubagentLinkContext } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { SubagentTag } from '../Subagents';
+import { foldsOf, isError, kept, madeGood, samePeers, sameTurn, useSteady, type BlockTurn } from './folds';
 import { Turn, UserBubble } from './messages';
+import { Early, earlyEnd } from './earlyEnd';
+import { isNews, threadNews } from './news';
 import { QuestionBlock } from './question';
 import {
   contained,
   gitLabCallsFor,
-  sameEntries,
   sameList,
   thoughtEnds,
   turnChangeFor,
   type RenderContext,
   type ReplyActions,
-  type ReplyEnd,
   type StepContext,
+  type TurnChange,
   type TurnEnding,
 } from './shared';
 import { CallProduct, ToolRow, ownsProduct } from './tools';
@@ -53,82 +55,6 @@ function subagentLinker(subagents: readonly Subagent[]) {
     linkers.set(subagents, linker);
   }
   return linker;
-}
-
-/** Each reply's verdict, kept while its text is unchanged: the parse runs once per reply. */
-const proseOf = new WeakMap<Item, { text: string; prose: boolean }>();
-/** Whether a main-agent reply held whole is prose alone (`proseOnly`). */
-function isNote(item: Item): boolean {
-  if (item.kind !== 'assistant' || item.agent_id || item.clipped || !item.text) return false;
-  let held = proseOf.get(item);
-  if (held?.text !== item.text) proseOf.set(item, (held = { text: item.text, prose: proseOnly(item.text) }));
-  return held.prose;
-}
-
-// Older agents often followed a visual with a receipt or a list of readings. Only fold a whole
-// caption immediately after a successful call. A warning or explanation stays in the conversation.
-const published =
-  /^(?:re)?published(?: again| v(?:ersion )?\d+(?: with build \d+)?| (?:the |an? )?(?:(?:interactive|html|module) )?(?:site|page|report|dashboard))?\.?$/i;
-const reading = /^[\p{L}][\p{L}\d -]*(?: is |: )\d[\d,.]*%?(?: of [\d,]+)?(?: tokens?)?(?: \([\d.]+%\))?$/iu;
-function visualCaption(entries: Entry[], reply: Item): boolean {
-  if (entries.at(-1)?.item !== reply || reply.partial || reply.clipped || !reply.text || reply.text.length > 240)
-    return false;
-  const call = entries.at(-2)?.item;
-  if (!call || call.agent_id) return false;
-  const product = callProduct(call);
-  if (product !== 'artifact' && product !== 'chart') return false;
-  const text = reply.text.trim();
-  if (/^done\.?$/i.test(text)) return true;
-  if (product === 'artifact') return published.test(text);
-  if (/^here(?: is|'s) (?:the|your) (?:chart|graph)\.?$/i.test(text)) return true;
-  const readings = text.replace(/\.$/, '').split(/\.\s+/);
-  return readings.length > 1 && readings.every((part) => reading.test(part));
-}
-
-// Unlabelled assistant messages may be findings, decisions or files. Match only whole,
-// routine sentences. A second sentence, a link or any qualification stays in the answer.
-const busy =
-  /^(?:I['’]m )?(?:looking further|working on it|testing|building|verifying|running (?:the )?(?:tests|checks|build)|checking (?:the )?(?:files|logs|build|tests))(?: now)?$/i;
-const checkpoint =
-  /^(?:(?:step|pass) (?:one|two|three|four|five|\d+)|(?:first|second|third|fourth|fifth) (?:step|pass)) (?:done|complete)$/i;
-function routine(text: string) {
-  const words = text.replace(/(?:\.\.\.|\.|…)$/, '');
-  return busy.test(words) || checkpoint.test(words);
-}
-
-/** Keep a final reply, a partial stream and any uncertain text in place. Exact repeated
- * prose can share one visible copy only within the same uninterrupted exchange.
- * Activity keeps each original, at its own time, even when the text repeats. */
-function progressNotes(entries: Entry[], final?: string): Set<Item> {
-  const notes = new Set<Item>();
-  const later = new Set<string>();
-  let followed = false;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const { item } = entries[i];
-    if (item?.kept_cache) continue;
-    if (!item || item.kind === 'user' || item.kind === 'notice') {
-      later.clear();
-      followed = false;
-    } else if (item.kind === 'tool' || item.kind === 'reasoning') {
-      followed = true;
-    } else if (
-      item.kind === 'assistant' &&
-      !item.agent_id &&
-      !item.partial &&
-      !item.clipped &&
-      item.text &&
-      item.text.length <= 512 &&
-      !item.plan &&
-      !item.completion
-    ) {
-      const text = item.text.trim();
-      if (item.id !== final && (later.has(text) || ((followed || final) && routine(text))) && isNote(item))
-        notes.add(item);
-      later.add(text);
-      followed = true;
-    }
-  }
-  return notes;
 }
 
 /**
@@ -166,21 +92,10 @@ function renderCompact(
     }
     const item = entry.item;
     if (item.kind === 'user') {
-      out.push(
-        contained(
-          item,
-          <UserBubble
-            item={item}
-            peer={ctx.peers?.get(item.id)}
-            sessionId={ctx.sessionId}
-            className={ctx.arrival(item.id)}
-          />,
-        ),
-      );
+      out.push(contained(item, <UserBubble item={item} sessionId={ctx.sessionId} className={ctx.arrival(item.id)} />));
       continue;
     }
     if (item.kind !== 'tool') {
-      if (ctx.notes?.has(item)) continue;
       out.push(
         contained(
           item,
@@ -239,120 +154,199 @@ function renderCompact(
   return out;
 }
 
-export interface SettledTurnProps {
-  id: string;
-  entries: Entry[];
+interface Shared {
   agentId?: string;
+  /** What has its place on a card or a line of its own (`CardedThreads`). */
+  carded: ReadonlySet<string>;
   sessionId: string;
   planVersion?: number;
   planAvailable?: boolean;
-  timing?: TurnTiming;
-  /** The turn has not ended. */
-  open: boolean;
-  /** The Thread's running turn: its head says it works. */
-  runs: boolean;
-  showEnd: boolean;
-  live: boolean;
-  liveSince: number;
-  streamingId?: string;
-  replyKey: string;
-  /** The main agent's last reply in the turn. */
-  lastReply?: Item;
-  /** The turn's end, once a reply ends it. */
-  end?: ReplyEnd;
-  /** The Thread's latest turn, at the live tail. */
-  latest: boolean;
-  /** The reply that ends the turn, once it has ended. */
-  final?: string;
   approvals: Map<string, Interaction[]>;
   peers?: ReadonlyMap<string, TurnPeer>;
   arrival: (id: string) => string;
   replyActions: ReplyActions;
   subagentOf: (item: Item) => Subagent | undefined;
+}
+
+export interface SettledTurnProps extends Shared {
+  /** Names the block, also while earlier turns of it load. */
+  id: string;
+  turns: BlockTurn[];
+  /** The records of its turns that are on other pages. */
+  away: TurnTiming[];
+  /** Its turns as one; the running one while it runs. */
+  timing?: TurnTiming;
+  /** The Thread's running turn is in it: its line says it works. */
+  runs: boolean;
+  /** It ends with the Thread's latest turn, at the live tail. */
+  latest: boolean;
+  /** How many subagents ended in it, in words. */
+  subagentsEnded: string;
+  /** The reader is further up: nothing that stands in the conversation folds. */
+  hold: boolean;
   scratch?: (path: string) => boolean;
   changedLine: boolean;
   onOpenChanges?: (turn: { files: string[]; latest: boolean }) => void;
-  spawned: Subagent[];
-  calls?: number;
   /** How the Thread's last turn ended early, when it did. */
   ending?: TurnEnding;
 }
 
-/**
- * One turn with content: what stands in the answer, then its head. It draws again only when its entries or what it is
- * told changes, so while a reply streams the turns that ended hold and only the open one draws.
- */
-export const SettledTurn = memo(
-  function SettledTurn({
-    id,
-    entries,
-    agentId,
-    sessionId,
-    planVersion,
-    planAvailable,
-    timing,
-    open,
-    runs,
-    showEnd,
-    live,
-    liveSince,
-    streamingId,
-    replyKey,
-    lastReply,
-    end,
-    latest,
-    final,
-    approvals,
+/** What stands only in the details of a turn: news, always, and the texts that fold. */
+function stepsOf(
+  turn: BlockTurn,
+  { agentId, peers, carded, sessionId, replyActions, approvals, subagentOf }: Shared,
+  folded: Item[],
+  retried: boolean,
+): StepContext {
+  const news = agentId
+    ? []
+    : turn.entries.flatMap(({ item }) =>
+        item && (isNews(item, peers, turn.began, carded) || (retried && isError(item))) ? [item] : [],
+      );
+  return {
+    notes: new Set([...news, ...folded]),
+    began: turn.began,
     peers,
-    arrival,
+    agent: !!agentId,
     replyActions,
+    sessionId,
+    live: turn.live,
+    liveSince: turn.liveSince,
+    streamingId: turn.streamingId,
+    approvals,
     subagentOf,
-    scratch,
-    changedLine,
-    onOpenChanges,
-    spawned,
-    calls,
-    ending,
-  }: Readonly<SettledTurnProps>) {
-    const gitlab = useContext(GitLabItemsContext);
-    const items = entries.flatMap((e) => (e.item ? [e.item] : []));
-    let refs: Item[] | undefined;
-    // The GitLab items the turn touched, once it is over, when the Thread's project is a signed-in GitLab one.
-    if (gitlab && !agentId && !open && lastReply && end) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
-    const notes = progressNotes(entries, final);
-    const steps: StepContext = {
-      notes,
-      replyActions,
-      sessionId,
-      live,
-      liveSince,
-      streamingId,
-      approvals,
-      subagentOf,
+  };
+}
+
+/**
+ * The files that the turns of a block changed: those of the one turn that changed some, with its own record of them,
+ * else the sum of all, by name, and with those that a turn's record counts but its calls do not name. Of the turns
+ * `away` on other pages only the records are here.
+ */
+function filesOf(
+  turns: { turn: BlockTurn; edits?: TurnChange }[],
+  away: TurnTiming[],
+): { edits?: TurnChange; changed: TurnTiming | null } {
+  const all: { timing?: TurnTiming; edits?: TurnChange }[] = [
+    ...away.map((timing) => ({ timing })),
+    ...turns.map(({ turn, edits }) => ({ timing: turn.record?.own, edits })),
+  ];
+  const changers = all.flatMap(({ timing, edits }) => {
+    const changes = timing?.changes;
+    const captured = changes?.status === 'available' && changes.files ? changes : undefined;
+    return edits || captured ? [{ edits, captured, timing }] : [];
+  });
+  if (changers.length < 2) return { edits: changers[0]?.edits, changed: changers[0]?.timing ?? null };
+  const files = [...new Set(changers.flatMap((c) => c.edits?.files ?? []))];
+  const unnamed = changers.reduce(
+    (n, c) => n + Math.max(0, (c.captured?.files ?? 0) - (c.edits?.files.length ?? 0)),
+    0,
+  );
+  const counts = changers.map((c) => c.captured ?? c.edits?.counts);
+  const sum = (key: 'additions' | 'deletions') => counts.reduce((n, c) => n + (c?.[key] ?? 0), 0);
+  return {
+    edits: {
+      files,
+      count: files.length + unnamed,
+      counts: counts.every(Boolean) ? { additions: sum('additions'), deletions: sum('deletions') } : null,
+      latest: changers.some((c) => c.edits?.latest),
+      onOpen: files.length ? changers.find((c) => c.edits?.onOpen)?.edits?.onOpen : undefined,
+    },
+    changed: null,
+  };
+}
+
+/** One turn of a block, as its part of the conversation and its head read it. */
+const viewOf = kept(
+  (
+    told: Shared &
+      Pick<SettledTurnProps, 'scratch' | 'changedLine' | 'onOpenChanges' | 'latest' | 'ending'> & {
+        turn: BlockTurn;
+        folded: Item[];
+        exchange: boolean;
+        caption: boolean;
+        retried: boolean;
+        working: boolean;
+        /** The Thread's project, when it is a signed-in GitLab one. */ origin?: GitLabOrigin;
+      },
+  ) => {
+    const { turn, folded, exchange, caption, retried, working, agentId, scratch, origin } = told;
+    const { entries, lastReply, end, final, spawned } = turn;
+    const steps = stepsOf(turn, told, folded, retried);
+    const changed = changedFiles(entries, scratch);
+    return {
+      turn,
+      folded,
+      exchange,
+      caption,
+      retried,
+      steps,
+      summary: summarizeTurn(entries, {
+        live: turn.live,
+        liveSince: turn.liveSince,
+        streamingId: turn.streamingId,
+        approvals: told.approvals,
+        scratch,
+        // The answer itself is no remark.
+        notes: exchange && lastReply ? new Set([...steps.notes!].filter((item) => item !== lastReply)) : steps.notes,
+        subagentOf: told.subagentOf,
+      }),
+      edits:
+        told.changedLine && changed.length > 0
+          ? turnChangeFor(
+              lastReply ?? entries[0].item,
+              changed,
+              told.latest,
+              told.onOpenChanges,
+              editCounts(entries, scratch),
+            )
+          : undefined,
+      // The GitLab items the turn touched, once it is over.
+      gitlab:
+        origin && !agentId && !turn.open && lastReply && end
+          ? gitLabCallsFor(
+              lastReply,
+              entries.flatMap((e) => e.item ?? []),
+              origin,
+            )
+          : undefined,
+      // A turn that left subagents at work is not done: the agent goes on when they end.
+      noReply: !agentId && !turn.open && !lastReply && !final && !spawned.some((s) => s.status === 'running'),
+      working,
+      early: working ? undefined : earlyEnd(turn.timing, told.ending),
+      /** Something of it stands in the conversation. */
+      stands: entries.some((entry) => promoted(entry, steps, ownsProduct)),
     };
+  },
+);
+
+/** What of a turn stands in the conversation. Nothing, when all of it is news or the answer to another Thread. */
+const TurnBody = memo(
+  function TurnBody({
+    turn,
+    folded,
+    caption,
+    retried,
+    early,
+    ...shared
+  }: Readonly<
+    Shared & {
+      turn: BlockTurn;
+      folded: Item[];
+      /** Its last text only names the visual before it. */ caption: boolean;
+      retried: boolean;
+      /** It ended early, and another turn came after it. */ early?: TurnEnding['word'];
+    }
+  >) {
+    const { sessionId, arrival } = shared;
+    const items = turn.entries.flatMap((e) => e.item ?? []);
     const ctx: RenderContext = {
-      ...steps,
-      peers,
-      planVersion,
-      planAvailable,
+      ...stepsOf(turn, shared, folded, retried),
+      planVersion: shared.planVersion,
+      planAvailable: shared.planAvailable,
       thoughtEnd: thoughtEnds(items),
       arrival,
     };
-    // One Activity control opens the original steps and progress updates for the turn.
-    const summary = summarizeTurn(entries, {
-      live,
-      liveSince,
-      streamingId,
-      approvals,
-      scratch,
-      notes,
-      subagentOf,
-    });
-    const changed = changedFiles(entries, scratch);
-    const edits =
-      changedLine && changed.length > 0
-        ? turnChangeFor(lastReply ?? entries[0].item, changed, latest, onOpenChanges, editCounts(entries, scratch))
-        : undefined;
     // What a call produced for the person stands in the answer while the call folds like any
     // other: a chart or the images its result returned.
     const product = (item: Item) =>
@@ -364,53 +358,189 @@ export const SettledTurn = memo(
           className={arrival(item.id)}
         />
       ) : null;
-    const caption =
-      !!sessionId &&
-      !agentId &&
-      !!lastReply &&
-      lastReply.id === final &&
-      (!timing || timing.state === 'completed') &&
-      visualCaption(entries, lastReply);
-    const body = renderCompact(caption ? entries.slice(0, -1) : entries, ctx, product, ownsProduct, final);
-    // A turn that left subagents at work is not done: the agent goes on when they end.
-    const noReply = !agentId && !open && !lastReply && !spawned.some((s) => s.status === 'running');
+    const entries = caption ? turn.entries.filter(({ item }) => item !== turn.lastReply) : turn.entries;
     return (
-      <TurnShell
-        replyKey={replyKey}
-        live={live || runs}
-        head={
-          runs || showEnd || summary.count > 0 || spawned.length > 0 || end || edits || noReply || ending ? (
+      <div data-turn-part={turn.key} className="flex flex-col gap-3 empty:hidden">
+        <SubagentLinkContext.Provider value={subagentLinker(turn.spawned)}>
+          {renderCompact(entries, ctx, product, ownsProduct, turn.final)}
+        </SubagentLinkContext.Provider>
+        {early && (
+          <p className="text-caption">
+            <Early early={{ word: early }} />
+          </p>
+        )}
+      </div>
+    );
+  },
+  (a, b) => sameProps(a, b, { turn: sameTurn, folded: sameList, peers: samePeers([a.turn]) }),
+);
+
+/**
+ * A block: what a message of the owner started, and the turns that other agents or UAM started before the owner's next
+ * one. What of each turn stands in the conversation, then one head for all of them. It draws again only when its entries
+ * or what it is told changes, so while a reply streams the blocks that ended hold and only the open one draws.
+ */
+export const SettledTurn = memo(
+  function SettledTurn({
+    id,
+    turns,
+    away,
+    timing,
+    runs,
+    latest,
+    subagentsEnded,
+    hold,
+    scratch,
+    changedLine,
+    onOpenChanges,
+    ending,
+    ...shared
+  }: Readonly<SettledTurnProps>) {
+    const { agentId, sessionId, peers } = shared;
+    const gitlab = useContext(GitLabItemsContext);
+    const last = turns.at(-1)!;
+    const folds = turns.map((turn) =>
+      foldsOf({
+        turn,
+        sessionId,
+        agentId,
+        runs: runs && turn === last,
+        ending: turn === last ? ending : undefined,
+      }),
+    );
+    const steady = useSteady(
+      new Map(
+        turns.flatMap((turn, i): [string, boolean][] => [
+          ...folds[i].texts.map((text): [string, boolean] => [text.id, folds[i].folds.includes(text)]),
+          [`caption ${turn.lastReply?.id}`, folds[i].caption],
+          [`failure ${turn.key}`, madeGood(turns, i, ending)],
+        ]),
+      ),
+      hold,
+    );
+    const views = turns.map((turn, i) => {
+      const folded = folds[i].texts.filter((text) => steady.get(text.id));
+      return viewOf({
+        ...shared,
+        turn,
+        folded,
+        /** It answered another Thread, and none of its texts stand in the conversation. */
+        exchange: folds[i].answers && folded.length === folds[i].texts.length,
+        caption: !!steady.get(`caption ${turn.lastReply?.id}`),
+        retried: !!steady.get(`failure ${turn.key}`),
+        working: runs && turn === last,
+        latest: latest && turn === last,
+        ending: turn === last ? ending : undefined,
+        scratch,
+        changedLine,
+        onOpenChanges,
+        origin: gitlab?.origin,
+      });
+    });
+    /** What the head of one turn is told: the block's, when it has no other turn. */
+    const headOf = ({ turn, steps, early, summary, edits, caption, gitlab, noReply }: ReturnType<typeof viewOf>) => ({
+      early,
+      agentId,
+      at: turn.timing?.ended_at ?? turn.end?.at,
+      summary,
+      entries: turn.entries,
+      ctx: steps,
+      subagents: turn.spawned,
+      calls: turn.calls,
+      replyKey: turn.key,
+      reply: turn.end ? turn.lastReply : undefined,
+      noReply,
+      caption,
+      end: turn.end,
+      changed: turn.record?.own,
+      edits,
+      gitlab,
+    });
+    const several = turns.length + away.length > 1;
+    const view = views.at(-1)!;
+    const answered = views.every((v) => v.exchange && !v.stands);
+    const threads = agentId || runs ? [] : threadNews(turns, away, peers);
+    let head: ReactNode = null;
+    if (several) {
+      // The line's copy and menu are for the last reply that stands above it.
+      const said = views.filter((v) => v.turn.end && !v.exchange).at(-1) ?? view;
+      const of = headOf(said);
+      head = (
+        <TurnHead
+          {...of}
+          id={id}
+          working={runs}
+          timing={timing}
+          at={view.turn.timing?.ended_at ?? view.turn.end?.at}
+          entries={turns.flatMap((t) => t.entries)}
+          early={view.early}
+          noReply={view.noReply && views.every((v) => !v.turn.lastReply && !v.turn.final)}
+          caption={false}
+          {...filesOf(views, away)}
+          subagents={turns.flatMap((t) => t.spawned)}
+          ending={ending}
+          answered={answered}
+          threads={threads}
+          subagentsEnded={subagentsEnded}
+          replies={turns.flatMap((t) => (t.end && t.lastReply?.text ? [t.lastReply.id] : []))}
+          away={away.length}
+        >
+          {views.map((v) => (
             <TurnHead
-              id={id}
-              agentId={agentId}
-              working={runs}
-              timing={timing}
-              at={timing?.ended_at ?? end?.at}
-              summary={summary}
-              entries={entries}
-              ctx={steps}
-              subagents={spawned}
-              calls={calls}
-              replyKey={replyKey}
-              reply={end ? lastReply : undefined}
-              noReply={noReply}
-              caption={caption}
-              end={end}
-              edits={edits}
-              gitlab={refs}
-              ending={ending}
+              key={v.turn.key}
+              {...headOf(v)}
+              // The cause is in the block's line and in its details.
+              early={v.early && { word: v.early.word }}
+              inner
+              id={v.turn.key}
+              working={false}
+              timing={v.working ? undefined : v.turn.timing}
             />
-          ) : null
-        }
-      >
-        <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{body}</SubagentLinkContext.Provider>
+          ))}
+        </TurnHead>
+      );
+    } else if (
+      runs ||
+      last.showEnd ||
+      view.summary.count > 0 ||
+      last.spawned.length > 0 ||
+      last.end ||
+      view.edits ||
+      view.noReply ||
+      ending
+    )
+      head = (
+        <TurnHead
+          {...headOf(view)}
+          id={id}
+          working={runs}
+          timing={timing}
+          ending={ending}
+          answered={answered}
+          threads={threads}
+          subagentsEnded={subagentsEnded}
+        />
+      );
+    return (
+      <TurnShell replyKey={turns[0].key} live={last.live || runs} head={head}>
+        {views.map(({ turn, folded, caption, retried }) => (
+          <TurnBody
+            key={turn.key}
+            {...shared}
+            turn={turn}
+            folded={folded}
+            caption={caption}
+            retried={retried}
+            early={turn !== last && !retried ? earlyEnd(turn.timing)?.word : undefined}
+          />
+        ))}
       </TurnShell>
     );
   },
   (a, b) =>
     sameProps(a, b, {
-      entries: sameEntries,
-      // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
-      spawned: sameList,
+      turns: (x, y) => x.length === y.length && x.every((turn, i) => sameTurn(turn, y[i])),
+      away: sameList,
+      peers: samePeers(a.turns),
     }),
 );
