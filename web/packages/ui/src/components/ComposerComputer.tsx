@@ -54,7 +54,7 @@ export function ComputerRuleLine({ interaction }: Readonly<{ interaction: Intera
       ) : (
         <>
           {words}
-          <code translate="no" className="font-mono text-code-sm text-ink">
+          <code translate="no" className="font-mono text-code-sm whitespace-pre-wrap text-ink">
             {rule}
           </code>
         </>

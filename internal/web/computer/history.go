@@ -30,16 +30,18 @@ const (
 	decidedRule    = "rule"
 	decidedOnce    = "once"
 	decidedRefused = "refused"
-	decidedNone    = "none" // the question ended without an answer
+	decidedNone    = "none" // it did not run, and the owner did not refuse it
 )
 
 // How a command that ran ended.
 const (
 	endedDone    = "done"
+	endedErrors  = "errors" // to its end, with errors of PowerShell
 	endedFailed  = "failed" // an error ended it before its end
 	endedTimeout = "timeout"
 	endedStopped = "stopped"
-	endedLost    = "lost" // UAM does not know: the connection or UAM ended first
+	endedRunning = "running" // it did not stop when it had to
+	endedLost    = "lost"    // UAM does not know: the connection or UAM ended first
 )
 
 // entry is one command that an agent asked for. It has no output.
@@ -63,27 +65,43 @@ type entry struct {
 
 func (e entry) ran() bool { return e.Decided == decidedRule || e.Decided == decidedOnce }
 
+// open is whether it waits or runs.
+func (e entry) open() bool { return e.Decided == decidedWaiting || e.ran() && e.Ended == "" }
+
 // history keeps the commands in a file, one JSON line for each. A command is
 // written before it starts and again after its end: the last line of an ID
 // counts, and the next clean-up leaves only that one.
 type history struct {
-	mu   sync.Mutex
-	path string
-	now  func() time.Time
-	list []entry // the oldest first
+	mu     sync.Mutex
+	path   string
+	now    func() time.Time
+	loaded bool
+	list   []entry // the oldest first
 	// broken asks for a whole new file: the last write can have cut a line.
 	broken bool
 	// unread is why the file could not be read. Then nothing is written over it.
 	unread error
 }
 
-// load reads the file. What still ran or waited when UAM ended gets its end.
-func (h *history) load() {
+// lock takes the history, and first reads the file: only what uses the history
+// does, so with the feature off nothing reads it.
+func (h *history) lock() (unlock func()) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	if !h.loaded {
+		h.loaded = true
+		h.loadLocked()
+	}
+	return h.mu.Unlock
+}
+
+// loadLocked reads the file. What still ran or waited when UAM ended gets its end.
+func (h *history) loadLocked() {
 	data, err := os.ReadFile(h.path) // #nosec G304 -- a fixed name in UAM's own config folder.
 	if errors.Is(err, fs.ErrNotExist) {
 		return
+	}
+	if err == nil {
+		err = os.Chmod(h.path, 0o600)
 	}
 	if err != nil {
 		log.Error("read the history of the owner's computer failed", "error", err)
@@ -114,7 +132,7 @@ func (h *history) load() {
 			e.Ended, h.broken = endedLost, true
 		}
 	}
-	if h.pruneLocked() || lines != len(h.list) {
+	if h.pruneLocked("") || lines != len(h.list) {
 		h.broken = true
 	}
 	if h.broken {
@@ -127,8 +145,7 @@ func (h *history) load() {
 // put writes e, a new command or the next state of one. A command must not start
 // when that fails.
 func (h *history) put(e entry) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	defer h.lock()()
 	if h.unread != nil {
 		return h.unread
 	}
@@ -137,7 +154,7 @@ func (h *history) put(e entry) error {
 	} else {
 		h.list = append(h.list, e)
 	}
-	if h.pruneLocked() || h.broken {
+	if h.pruneLocked(e.ID) || h.broken {
 		return h.rewriteLocked()
 	}
 	line, err := json.Marshal(e)
@@ -153,7 +170,9 @@ func appendLine(path string, line []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(line)
+	if err = f.Chmod(0o600); err == nil { // also for a file that was there
+		_, err = f.Write(line)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
@@ -161,51 +180,62 @@ func appendLine(path string, line []byte) error {
 }
 
 // pruneLocked drops what is too old, and over maxHistory a tenth more than it
-// must, so that the next commands do not write the whole file again.
-func (h *history) pruneLocked() bool {
-	n := len(h.list)
-	oldest := h.now().AddDate(0, 0, -historyDays)
-	h.list = slices.DeleteFunc(h.list, func(e entry) bool { return e.At.Before(oldest) })
-	if extra := len(h.list) - maxHistory; extra > 0 {
-		h.list = slices.Delete(h.list, 0, extra+maxHistory/10)
+// must, so that the next commands do not write the whole file again. What waits
+// or runs stays, and so does the command id, which is written now.
+func (h *history) pruneLocked(id string) bool {
+	n, extra := len(h.list), 0
+	if n > maxHistory {
+		extra = n - maxHistory + maxHistory/10
 	}
+	oldest := h.oldest()
+	h.list = slices.DeleteFunc(h.list, func(e entry) bool {
+		if e.ID == id || e.open() || extra <= 0 && !e.At.Before(oldest) {
+			return false
+		}
+		extra--
+		return true
+	})
 	return len(h.list) != n
 }
 
+// oldest is how far back the history goes.
+func (h *history) oldest() time.Time { return h.now().AddDate(0, 0, -historyDays) }
+
 func (h *history) rewriteLocked() error {
-	err := atomicfile.Write(h.path, historyFile+".tmp.*", h.linesLocked())
+	err := atomicfile.Write(h.path, historyFile+".tmp.*", h.linesLocked(time.Time{}))
 	h.broken = err != nil
 	return err
 }
 
-func (h *history) linesLocked() []byte {
+func (h *history) linesLocked(from time.Time) []byte {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	for _, e := range h.list {
-		_ = enc.Encode(e) // an entry has only texts and numbers
+		if !e.At.Before(from) {
+			_ = enc.Encode(e) // an entry has only texts and numbers
+		}
 	}
 	return b.Bytes()
 }
 
 // all is the whole history as the download gives it.
 func (h *history) all() []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.linesLocked()
+	defer h.lock()()
+	return h.linesLocked(h.oldest())
 }
 
 // newest are the last commands that have text in the command or in the name of
 // the Thread, the newest first.
 func (h *history) newest(text string) []entry {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	defer h.lock()()
+	oldest := h.oldest()
 	text = strings.ToLower(strings.TrimSpace(text))
 	out := []entry{}
 	for _, e := range slices.Backward(h.list) {
 		if len(out) == shownHistory {
 			break
 		}
-		if strings.Contains(strings.ToLower(e.Command), text) || strings.Contains(strings.ToLower(e.Thread), text) {
+		if !e.At.Before(oldest) && (strings.Contains(strings.ToLower(e.Command), text) || strings.Contains(strings.ToLower(e.Thread), text)) {
 			out = append(out, e)
 		}
 	}
@@ -214,8 +244,7 @@ func (h *history) newest(text string) []entry {
 
 // threads are, by Thread, the computer it last used and how many commands ran there.
 func (h *history) threads() map[string]used {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	defer h.lock()()
 	out := map[string]used{}
 	for _, e := range h.list {
 		if e.ran() {

@@ -2,13 +2,13 @@ package computer
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -29,8 +29,9 @@ const (
 
 const (
 	checkTimeout = 3 * time.Second
-	// maxAnswer is more than the script sends: 200 KB of output, as JSON.
-	maxAnswer = 2 << 20
+	// maxAnswer is more than the script sends: 200 KB of output and as much of an
+	// error, as JSON with up to 6 bytes for a character.
+	maxAnswer = 4 << 20
 )
 
 // client talks to the script on the owner's computer (uam-windows.ps1).
@@ -55,7 +56,10 @@ type answer struct {
 	Exit   int    `json:"exit"`
 	// Error is what ended the command before its end.
 	Error string `json:"error"`
-	// Ended is "timeout" or "stopped" when the script stopped it.
+	// Errors is whether it wrote errors of PowerShell. It went on after them.
+	Errors bool `json:"errors"`
+	// Ended is endedTimeout or endedStopped when the script stopped it, and
+	// endedRunning when it does not stop.
 	Ended string `json:"ended"`
 }
 
@@ -126,11 +130,19 @@ func (c client) check(ctx context.Context) (host, string) {
 	return got.host, stateReady
 }
 
-var errLost = errors.New("the connection to the owner's computer ended before the answer. The command can still run there")
+var errLost = errors.New("it is not known how the command ended: UAM got no full answer from the owner's computer. The command can have run, and it can still run there. Look what it did before you run it again")
+
+// notTaken is why the script did not start a command.
+type notTaken string
+
+func (e notTaken) Error() string { return string(e) }
 
 // run runs command and waits for its end. When ctx ends first, it stops the
 // command and gives what the script says about that.
 func (c client) run(ctx context.Context, id, command string, seconds int) (answer, error) {
+	if why := context.Cause(ctx); why != nil {
+		return answer{}, notTaken(why.Error())
+	}
 	apart, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(seconds)*time.Second+c.extra)
 	defer cancel()
 	type end struct {
@@ -140,22 +152,24 @@ func (c client) run(ctx context.Context, id, command string, seconds int) (answe
 	done := make(chan end, 1)
 	go func() {
 		var e end
-		var status int
 		var got struct {
-			answer
-			Ended *string `json:"ended"`
+			Output, Error, Ended *string
+			Exit                 *int
+			Errors               *bool
 		}
-		status, e.err = c.send(apart, map[string]any{"id": id, "command": command, "seconds": seconds}, &got)
-		e.answer = got.answer
+		status, err := c.send(apart, map[string]any{"id": id, "command": command, "seconds": seconds}, &got)
 		switch {
-		case e.err != nil:
+		case err != nil:
 			e.err = errLost
 		case status == http.StatusUnauthorized:
-			e.err = errors.New(missing(stateWrongKey, c.port))
-		case status != http.StatusOK || got.Ended == nil:
-			e.err = fmt.Errorf("the owner's computer did not take the command: %s", cmp.Or(feature.Clamp(got.Error, 300), http.StatusText(status)))
+			e.err = notTaken(missing(stateWrongKey, c.port))
+		case status == http.StatusBadRequest && got.Error != nil && *got.Error != "": // the script says this only before it starts one
+			e.err = notTaken("the owner's computer did not take the command: " + feature.Clamp(*got.Error, 300))
+		case status != http.StatusOK || got.Output == nil || got.Error == nil || got.Exit == nil || got.Errors == nil || got.Ended == nil ||
+			!slices.Contains([]string{"", endedTimeout, endedStopped, endedRunning}, *got.Ended):
+			e.err = errLost
 		default:
-			e.Ended = *got.Ended
+			e.answer = answer{Output: *got.Output, Exit: *got.Exit, Error: *got.Error, Errors: *got.Errors, Ended: *got.Ended}
 		}
 		done <- e
 	}()
@@ -175,7 +189,7 @@ func (c client) run(ctx context.Context, id, command string, seconds int) (answe
 		case e := <-done:
 			return e.answer, e.err
 		case <-giveUp:
-			return answer{}, errLost
+			return answer{Ended: endedRunning}, nil
 		case <-time.After(c.stopEvery):
 		}
 	}
@@ -200,7 +214,9 @@ func (a answer) text(seconds int, why error) (text string, failed bool) {
 	output := strings.TrimSpace(displaytext.SanitizeText(a.Output))
 	var b strings.Builder
 	switch {
-	case a.Ended == "timeout":
+	case a.Ended == endedRunning:
+		b.WriteString("The command does not stop. It can still run on the owner's computer.")
+	case a.Ended == endedTimeout:
 		fmt.Fprintf(&b, "The command did not end within %d %s, so it was stopped.", seconds, feature.Plural(seconds, "second", "seconds"))
 	case a.Ended != "":
 		b.WriteString("The command was stopped")
@@ -210,6 +226,8 @@ func (a answer) text(seconds int, why error) (text string, failed bool) {
 		b.WriteString(".")
 	case a.Error != "":
 		b.WriteString("The command failed.")
+	case a.Errors:
+		fmt.Fprintf(&b, "Finished with errors. Exit code %d.", a.Exit)
 	default:
 		fmt.Fprintf(&b, "Exit code %d.", a.Exit)
 	}
@@ -219,5 +237,5 @@ func (a answer) text(seconds int, why error) (text string, failed bool) {
 	if output != "" {
 		b.WriteString("\n\n" + output)
 	}
-	return b.String(), a.Ended != "" || a.Error != "" || a.Exit != 0
+	return b.String(), a.Ended != "" || a.Error != "" || a.Errors || a.Exit != 0
 }

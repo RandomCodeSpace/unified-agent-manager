@@ -203,7 +203,7 @@ const DECIDED: Record<ComputerCommand['decided'], string> = {
   rule: 'on the list',
   once: 'you, once',
   refused: 'refused',
-  none: 'no answer',
+  none: 'did not run',
 };
 
 /** How the command ended: its time, and what is not a success before it. */
@@ -215,6 +215,10 @@ function ending({ decided, ended, exit, ms }: ComputerCommand): string {
       return 'runs';
     case 'done':
       return exit ? `exit ${exit}, ${time}` : time;
+    case 'errors':
+      return exit ? `errors, exit ${exit}, ${time}` : `errors, ${time}`;
+    case 'running':
+      return 'can still run';
     case 'lost':
       return 'end not known';
     case 'timeout':

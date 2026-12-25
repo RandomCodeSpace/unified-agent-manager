@@ -79,7 +79,8 @@ type Core interface {
 	Ask(ctx context.Context, id, prefix string, ix agentapi.Interaction) (agentapi.Answer, error)
 	// ThreadName is the name of the Thread as the list shows it.
 	ThreadName(id string) string
-	// SetComputer shows on the Thread the computer and how many commands ran there.
+	// SetComputer shows on the Thread the computer and how many commands ran
+	// there; an empty name, or the setting being off, shows none.
 	SetComputer(id, name string, commands int)
 	// Count adds one to a number of the service's statistics.
 	Count(name string)
@@ -95,7 +96,9 @@ type Feature struct {
 
 	mu      sync.Mutex
 	stopped bool
-	calls   map[*context.CancelCauseFunc]struct{}
+	// shown is whether the Threads show the computer.
+	shown bool
+	calls map[*context.CancelCauseFunc]struct{}
 }
 
 // New builds the feature over core. dir is UAM's config folder.
@@ -105,10 +108,23 @@ func New(core Core, dir string) *Feature {
 		calls:  map[*context.CancelCauseFunc]struct{}{}}
 }
 
-// Load reads the history and shows it on the Threads, which the core has loaded.
-func (f *Feature) Load() {
-	f.history.load()
+// Load shows the history on the Threads, which the core has loaded, while the
+// feature is on.
+func (f *Feature) Load() { f.show(f.core.ComputerOn()) }
+
+// show puts the computer on the Threads that used it, or takes it away.
+func (f *Feature) show(on bool) {
+	f.mu.Lock()
+	changed := f.shown != on
+	f.shown = on
+	f.mu.Unlock()
+	if !changed {
+		return
+	}
 	for id, u := range f.history.threads() {
+		if !on {
+			u = used{}
+		}
 		f.core.SetComputer(id, u.computer, u.commands)
 	}
 }
@@ -137,6 +153,7 @@ func (f *Feature) SettingsChanged(on bool) {
 	if !on {
 		f.endCalls(errOff)
 	}
+	f.show(on)
 }
 
 // Stop ends the calls for the stop of the service. It does not wait (Wait).
@@ -277,22 +294,25 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 		return "", false, errors.New(missing(state, c.port))
 	}
 	e := entry{ID: rand.Text(), At: f.history.now().UTC(), ThreadID: id, Thread: f.core.ThreadName(id), Computer: who.Computer, Command: a.Command}
-	if err := f.decide(ctx, &e, a, set.Rules, call); err != nil {
+	if err := f.allow(ctx, &e, a, set, call); err != nil {
 		return "", false, err
 	}
 	began := time.Now()
 	call.ReportProgress("Running on " + who.Computer)
 	got, err := c.run(ctx, e.ID, a.Command, a.Seconds)
 	e.Millis = time.Since(began).Milliseconds()
+	if no := notTaken(""); errors.As(err, &no) {
+		return "", false, f.notRun(e, err)
+	}
 	switch {
 	case err != nil:
 		e.Ended = endedLost
-	case got.Ended == "timeout":
-		e.Ended = endedTimeout
 	case got.Ended != "":
-		e.Ended = endedStopped
+		e.Ended = got.Ended
 	case got.Error != "":
 		e.Ended = endedFailed
+	case got.Errors:
+		e.Ended, e.Exit = endedErrors, got.Exit
 	default:
 		e.Ended, e.Exit = endedDone, got.Exit
 	}
@@ -308,15 +328,47 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 	return text, failed, nil
 }
 
+// allow returns once the command may run now. The owner can stop it or change the
+// settings while it waits for the answer or for the disk, so it looks again as
+// the last step.
+func (f *Feature) allow(ctx context.Context, e *entry, a args, set store.WebComputer, call agentapi.HostToolCall) error {
+	for {
+		if err := f.decide(ctx, e, a, set.Rules, call); err != nil {
+			return err
+		}
+		now, err := f.core.Computer()
+		switch why := context.Cause(ctx); {
+		case why != nil:
+			err = why
+		case err != nil:
+		case !f.core.ComputerOn():
+			err = errOff
+		case now.Port != set.Port || now.Key != set.Key:
+			err = errors.New("the port or the key of the owner's computer changed in Settings before the command ran, so it did not run. Call this again")
+		}
+		if err != nil {
+			return f.notRun(*e, err)
+		}
+		if rule, ok := allowing(now.Rules, a.Command); e.Decided == decidedOnce || ok && rule.Text == e.Rule {
+			return nil
+		}
+		set = now
+	}
+}
+
+// notRun writes that a command that could run did not, and gives why.
+func (f *Feature) notRun(e entry, why error) error {
+	e.Decided, e.Rule = decidedNone, ""
+	f.save(e)
+	return why
+}
+
 // decide returns once the command may run, with the history written: by a rule
 // of the list, or by the owner's answer.
 func (f *Feature) decide(ctx context.Context, e *entry, a args, rules []store.WebComputerRule, call agentapi.HostToolCall) error {
 	put := func() error {
-		err := f.history.put(*e)
-		if err != nil {
-			e.Decided, e.Rule = decidedNone, ""
-			f.save(*e)
-			return fmt.Errorf("UAM could not write its history of commands, so it did not run this one: %w", err)
+		if err := f.history.put(*e); err != nil {
+			return f.notRun(*e, fmt.Errorf("UAM could not write its history of commands, so it did not run this one: %w", err))
 		}
 		return nil
 	}
@@ -324,7 +376,7 @@ func (f *Feature) decide(ctx context.Context, e *entry, a args, rules []store.We
 		e.Decided, e.Rule = decidedRule, rule.Text
 		return put()
 	}
-	e.Decided = decidedWaiting
+	e.Decided, e.Rule = decidedWaiting, ""
 	if err := put(); err != nil {
 		return err
 	}
@@ -338,22 +390,17 @@ func (f *Feature) decide(ctx context.Context, e *entry, a args, rules []store.We
 		ToolCallID: call.CallID, Title: "Command for your computer", Detail: a.Command,
 		Questions: []agentapi.Question{{Text: "Run this command on your computer?\n\n" + adds, Choices: []string{runOnce, alwaysAllow}}},
 	})
-	if err == nil {
-		err = context.Cause(ctx)
-	}
+	why := context.Cause(ctx)
 	switch {
-	case err != nil:
-		e.Decided = decidedNone
-		f.save(*e)
-		if why := context.Cause(ctx); why != nil {
-			return why
-		}
-		return err
-	case answer.Reject || len(answer.Answers) != 1 || len(answer.Answers[0]) != 1:
+	case answer.Reject || err == nil && why == nil && (len(answer.Answers) != 1 || len(answer.Answers[0]) != 1): // a "no" counts, also with a Stop
 		e.Decided = decidedRefused
 		f.save(*e)
 		f.core.Count("computer_refused")
 		return errors.New("the owner does not want this command to run. Do not run it again, and do not try the same with other words or in another way. Go on without it, and say what you could not do")
+	case why != nil:
+		return f.notRun(*e, why)
+	case err != nil:
+		return f.notRun(*e, err)
 	}
 	e.Decided = decidedOnce
 	if answer.Answers[0][0] == alwaysAllow {

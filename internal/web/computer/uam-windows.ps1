@@ -48,13 +48,22 @@ function Write-Line($text, $color) {
     Write-Host $text -ForegroundColor $color
 }
 
-# Takes the new output of a command. Of a long one it keeps the start and the end.
+# Takes the new output of a command. Of a long one it keeps the start and the end:
+# one character more than Limit-Text gives, so that the cut shows.
 function Read-Output($job) {
     foreach ($line in $job.output.ReadAll()) { $null = $job.text.Append($line).Append("`n") }
-    if ($job.text.Length -gt 400KB) {
-        $null = $job.text.Remove(100KB, $job.text.Length - 200KB)
-        $job.cut = $true
-    }
+    if ($job.text.Length -gt 400KB) { $null = $job.text.Remove(100KB, $job.text.Length - 200KB - 1) }
+}
+
+# At most 200 KB of a text: its start and its end.
+function Limit-Text([string]$text) {
+    if ($text.Length -le 200KB) { return $text }
+    $text.Substring(0, 100KB) + "`n... cut ...`n" + $text.Substring($text.Length - 100KB)
+}
+
+function Send-End($job, $ended, [int]$exit, $failure, $errors) {
+    Send-Answer $job.context 200 @{ output = (Limit-Text $job.text.ToString()).TrimEnd(); exit = $exit; error = (Limit-Text $failure); errors = $errors; ended = $ended }
+    $job.context = $null
 }
 
 # What runs around each command: it starts in your home folder, and all that the
@@ -63,7 +72,9 @@ $around = 'param($command)
     Set-Location -LiteralPath $HOME
     try { $command = [ScriptBlock]::Create($command) } catch { throw $_.Exception.InnerException.Message }
     & $command *>&1 | ForEach-Object {
-        if ($_ -is [Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -like "NativeCommandError*") { "$_" } else { $_ }
+        if ($_ -isnot [Management.Automation.ErrorRecord]) { $_ }
+        elseif ($_.FullyQualifiedErrorId -like "NativeCommandError*") { "$_" }
+        else { $global:UamErrors = $true; $_ }
     } | Out-String -Stream -Width 250
     $global:UamEnd = $true'
 
@@ -78,40 +89,50 @@ try {
     while ($true) {
         foreach ($id in @($running.Keys)) {
             $job = $running[$id]
-            Read-Output $job
-            if (-not $job.task.IsCompleted) {
-                if (-not $job.why -and (Get-Date) -gt $job.end) { $job.why = 'timeout' }
-                if (-not $job.why) { continue }
-                if (-not $job.stopping) {
-                    $job.stopping = $true
-                    $job.end = (Get-Date).AddSeconds(5)
-                    $null = $job.shell.BeginStop($null, $null)
+            $over = $job.task.IsCompleted
+            # Nothing that a command leaves behind can end this script.
+            try {
+                Read-Output $job
+                if (-not $over) {
+                    if (-not $job.why -and (Get-Date) -gt $job.end) { $job.why = 'timeout' }
+                    if ($job.why -and -not $job.stopping) {
+                        $job.stopping = $true
+                        $job.end = (Get-Date).AddSeconds(5)
+                        $null = $job.shell.BeginStop($null, $null)
+                    }
+                    # One that does not stop stays here until it ends.
+                    if ($job.stopping -and $job.context -and (Get-Date) -gt $job.end) {
+                        Send-End $job 'running' 0 '' $false
+                        Write-Line '  does not stop. It can still run.' 'Yellow'
+                    }
+                    continue
                 }
-                if ((Get-Date) -lt $job.end) { continue }
-            }
-            $running.Remove($id)
-            $failure = ''
-            $exit = 0
-            if ($job.task.IsCompleted) {
+                $failure = ''
                 try { $null = $job.shell.EndInvoke($job.task) } catch {
                     $failure = $_.Exception.Message
                     if ($_.Exception.InnerException) { $failure = $_.Exception.InnerException.Message }
                 }
                 Read-Output $job
                 $values = $job.shell.Runspace.SessionStateProxy
-                $exit = [int]$values.GetVariable('LASTEXITCODE')
-                if (-not $failure -and -not $values.GetVariable('UamEnd')) { $failure = 'The command ended itself with exit. Its exit code is not known.' }
-                $job.shell.Dispose()
-            } else { $failure = 'The command does not stop. It can still run.' }
-            if ($job.why -and $job.task.IsCompleted) { $failure = '' }
-            $text = $job.text.ToString()
-            if ($job.cut) { $text = $text.Insert(100KB, "`n... cut ...`n") }
-            Send-Answer $job.context 200 @{ output = $text.TrimEnd(); exit = $exit; error = $failure; ended = $job.why }
-            try {
-                if ($job.why) { Write-Line "  $($job.why) $failure" 'Yellow' }
-                elseif ($failure) { Write-Line "  failed: $failure" 'Yellow' }
+                $exit = $values.GetVariable('LASTEXITCODE')
+                if ($null -eq $exit) { $exit = 0 } elseif ($exit -isnot [int]) { $exit = 1 }
+                $errors = [bool]$values.GetVariable('UamErrors')
+                if ($job.why) { $failure = '' }
+                elseif (-not $failure -and -not $values.GetVariable('UamEnd')) { $failure = 'The command ended itself with exit. Its exit code is not known.' }
+                if ($job.context) { Send-End $job $job.why $exit $failure $errors }
+                if ($job.why) { Write-Line "  $($job.why)" 'Yellow' }
+                elseif ($failure) { Write-Line "  failed: $($failure.Substring(0, [Math]::Min($failure.Length, 1000)))" 'Yellow' }
+                elseif ($errors) { Write-Line "  finished with errors, exit $exit" 'Yellow' }
                 elseif ($exit) { Write-Line "  exit $exit" 'Yellow' }
-            } catch { Write-Host 'The log cannot be written.' -ForegroundColor Yellow }
+            } catch {
+                Write-Host "The end of a command: $($_.Exception.Message)" -ForegroundColor Yellow
+                if ($over -and $job.context) { Send-End $job $job.why 1 'The end of the command cannot be read.' $true }
+            } finally {
+                if ($over) {
+                    $running.Remove($id)
+                    try { $job.shell.Dispose() } catch { }
+                }
+            }
         }
         if ($running.Count) { $wait = 40 } else { $wait = 500 }
         if ($next.AsyncWaitHandle.WaitOne($wait)) {
@@ -130,7 +151,9 @@ try {
             try {
                 if ($request.ContentLength64 -lt 1 -or $request.ContentLength64 -gt 256KB) { throw 'send at most 256 KB' }
                 $reader = New-Object IO.StreamReader($request.InputStream, [Text.Encoding]::UTF8)
-                $order = $reader.ReadToEnd() | ConvertFrom-Json
+                $body = $reader.ReadToEndAsync()
+                if (-not $body.Wait(2000)) { throw 'the command did not arrive within 2 seconds' }
+                $order = $body.Result | ConvertFrom-Json
                 $id = [string]$order.id
                 if ($order.stop) {
                     $known = $running.ContainsKey($id)
@@ -150,7 +173,7 @@ try {
             $null = $shell.AddScript($around).AddArgument($order.command)
             $none = New-Object 'Management.Automation.PSDataCollection[PSObject]'
             $none.Complete()
-            $job = @{ shell = $shell; context = $context; end = (Get-Date).AddSeconds($seconds); why = ''; stopping = $false; cut = $false
+            $job = @{ shell = $shell; context = $context; end = (Get-Date).AddSeconds($seconds); why = ''; stopping = $false
                 output = New-Object 'Management.Automation.PSDataCollection[PSObject]'; text = New-Object Text.StringBuilder }
             $job.task = $shell.BeginInvoke($none, $job.output)
             $running[$id] = $job

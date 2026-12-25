@@ -28,7 +28,7 @@ func computerFixture(t *testing.T) approvalFixture {
 		}
 		var order struct{ Command string }
 		_ = json.NewDecoder(r.Body).Decode(&order)
-		feature.WriteJSON(w, http.StatusOK, map[string]any{"output": "ran " + order.Command, "exit": 0, "error": "", "ended": ""})
+		feature.WriteJSON(w, http.StatusOK, map[string]any{"output": "ran " + order.Command, "exit": 0, "error": "", "errors": false, "ended": ""})
 	}))
 	t.Cleanup(script.Close)
 	m, prov, _ := newTestManager(t)
@@ -139,6 +139,34 @@ func TestComputerQuestionInAllowAll(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/computer/history", nil))
 	if text := w.Body.String(); strings.Count(text, `"thread":"Menu page"`) != 3 || strings.Contains(text, "ran ") {
 		t.Fatalf("history = %s", text)
+	}
+}
+
+// A thread shows the computer only while the setting is on, and a call that
+// comes late from a turn that the owner stopped does not start.
+func TestComputerOffAndLateCalls(t *testing.T) {
+	t.Parallel()
+	f := computerFixture(t)
+	noErr(t, core{m: f.m}.ChangeComputer(func(c *store.WebComputer) error {
+		c.Rules = []store.WebComputerRule{{Text: "Get-Item a"}}
+		return nil
+	}))
+	if res := awaitResult(t, f.powershell(t, "Get-Item a")); res.Failed {
+		t.Fatalf("result = %+v", res)
+	}
+	for _, on := range []bool{false, true} {
+		_, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_computer": on}})
+		noErr(t, err)
+		if got := detail(t, f.m, f.s.id).Computer; (got == ThreadComputer{Name: "WORK-PC", Commands: 1}) != on {
+			t.Fatalf("the setting is %v, the summary has %+v", on, got)
+		}
+	}
+	_, err := f.m.Submit(f.s.id, PromptRequest{Text: "open the page", RequestID: mustUUID(t)})
+	noErr(t, err)
+	_, err = f.m.Cancel(f.s.id)
+	noErr(t, err)
+	if res := awaitResult(t, f.powershell(t, "Get-Item a")); !res.Failed || !strings.Contains(res.Text, "the turn was stopped") {
+		t.Fatalf("after Stop: %+v", res)
 	}
 }
 

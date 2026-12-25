@@ -44,7 +44,7 @@ func TestRealScript(t *testing.T) {
 		return state == stateReady
 	})
 	wants(t, call(f, cmd("Get-Date")), false, "Exit code 0.\n\n")
-	wants(t, call(f, cmd("1/0")), false, "divide by zero")
+	wants(t, call(f, cmd("1/0")), true, "Finished with errors. Exit code 0.", "divide by zero")
 	wants(t, call(f, cmd("if (")), true, "The command failed.")
 	wants(t, call(f, map[string]any{"command": "Start-Sleep 30", "seconds": 1}), true, "did not end within 1 second,")
 	wants(t, call(f, map[string]any{"command": `"$PWD"`, "folder": "/"}), false, "Exit code 0.\n\n/")

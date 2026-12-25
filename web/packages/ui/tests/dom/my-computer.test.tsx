@@ -1,5 +1,5 @@
 // The owner's Windows computer: the question before a command, its section in the work column, and its page in Settings.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ComputerCommand, type ComputerStatus } from '../../src/api';
 import { composer, renderApp, wide } from './render';
@@ -123,11 +123,14 @@ test('the history says how each command was decided and how it ended', async () 
       command({ command: 'f', decided: 'refused', ended: undefined, at: old }),
       command({ command: 'g', decided: 'none', ended: undefined }),
       command({ command: 'h', decided: 'waiting', ended: undefined }),
+      command({ command: 'i', ended: 'errors' }),
+      command({ command: 'j', ended: 'errors', exit: 2 }),
+      command({ command: 'k', ended: 'running' }),
     ],
   });
   const { user, page } = await openPage(status());
   const history = within(await page.findByRole('region', { name: 'History' }));
-  await waitFor(() => expect(history.getAllByRole('listitem')).toHaveLength(8));
+  await waitFor(() => expect(history.getAllByRole('listitem')).toHaveLength(11));
   const ends = history.getAllByRole('listitem').map((row) => row.querySelector('code + span')!.textContent);
   expect(ends).toEqual([
     'you, onceruns',
@@ -136,8 +139,11 @@ test('the history says how each command was decided and how it ended', async () 
     'you, onceend not known',
     'you, oncestopped, 0.2 s',
     'refused',
-    'no answer',
+    'did not run',
     'waits for you',
+    'you, onceerrors, 0.2 s',
+    'you, onceerrors, exit 2, 0.2 s',
+    'you, oncecan still run',
   ]);
   read.mockResolvedValue({ commands: [] });
   await user.type(history.getByRole('searchbox', { name: 'Find in the history' }), 'zz');
@@ -196,6 +202,39 @@ test('a long command is there with all its lines', async () => {
   const region = await screen.findByRole('region', { name: 'Command' });
   expect(region.textContent!.split('\n')).toHaveLength(40);
   expect(screen.getByText('Always allow adds this exact command.')).toBeTruthy();
+});
+
+test('the next question starts at the top, and shows each space of the rule', async () => {
+  const { user, mock } = await openThread('long');
+  const first = await screen.findByRole('region', { name: 'Command' });
+  const line = screen.getByText('Always allow adds this exact command.');
+  first.scrollTop = line.scrollTop = 500;
+  act(() =>
+    mock.broadcast('interaction', {
+      session_id: 't-computer',
+      interaction: {
+        id: 'uam-computer-2',
+        kind: 'question',
+        title: 'Command for your computer',
+        detail: 'Get-Item  b',
+        state: 'pending',
+        time: new Date().toISOString(),
+        questions: [
+          {
+            text: 'Run this command on your computer?\n\nAlways allow adds `Get-Item  *`',
+            choices: ['Run once', 'Always allow'],
+            custom: false,
+          },
+        ],
+      },
+    }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Run once' }));
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Command' }).textContent).toBe('Get-Item  b'));
+  const rule = screen.getByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'Get-Item  *');
+  expect(rule.className).toContain('whitespace-pre-wrap');
+  expect(screen.getByRole('region', { name: 'Command' }).scrollTop).toBe(0);
+  expect(rule.parentElement!.scrollTop).toBe(0);
 });
 
 test('the work column has the name and the number of commands', async () => {

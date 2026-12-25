@@ -341,7 +341,9 @@ function ComposerView({
 
       {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
       <div className={cn(answering && '@container/toolbar flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
-        {asksComputer(answering) && <ComputerRuleLine interaction={answering!.interaction} />}
+        {asksComputer(answering) && (
+          <ComputerRuleLine key={answering!.interaction.id} interaction={answering!.interaction} />
+        )}
         {(!shut || subagent) && !answer.secret && !asksBrowser(answering) && !asksComputer(answering) && (
           <MessageBox
             task={task}

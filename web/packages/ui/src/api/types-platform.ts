@@ -829,11 +829,14 @@ export interface ComputerCommand {
   thread: string;
   computer: string;
   command: string;
-  /** `waiting`: the owner has the question; `rule`: on the list; `none`: the question ended without an answer. */
+  /** `waiting`: the owner has the question; `rule`: on the list; `none`: it did not run, and the owner did not refuse it. */
   decided: 'waiting' | 'rule' | 'once' | 'refused' | 'none';
   rule?: string;
-  /** Absent while it runs, and when it did not run. `lost`: UAM does not know how it ended. */
-  ended?: 'done' | 'failed' | 'timeout' | 'stopped' | 'lost';
+  /**
+   * Absent while it runs, and when it did not run. `errors`: to its end, with errors of PowerShell; `running`: it did
+   * not stop when it had to; `lost`: UAM does not know how it ended.
+   */
+  ended?: 'done' | 'errors' | 'failed' | 'timeout' | 'stopped' | 'running' | 'lost';
   exit: number;
   ms: number;
 }

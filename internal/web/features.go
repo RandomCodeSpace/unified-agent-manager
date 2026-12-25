@@ -177,13 +177,16 @@ func (c core) ThreadName(id string) string {
 }
 
 // SetComputer shows on the Thread id the owner's computer and how many commands
-// ran there.
+// ran there; an empty name, or the setting being off, shows none.
 func (c core) SetComputer(id, name string, commands int) {
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
 	if s := c.m.sessions[id]; s != nil {
 		before := c.m.summaryLocked(s)
-		s.computer = ThreadComputer{Name: name, Commands: commands}
+		s.computer = ThreadComputer{}
+		if name != "" && c.m.settings.MyComputer {
+			s.computer = ThreadComputer{Name: name, Commands: commands}
+		}
 		c.m.changedLocked(s, before)
 	}
 }

@@ -60,8 +60,17 @@ try {
 
     $answer = Receive (Start-Order 'Write-Host one; "two"; Write-Warning three; Get-Item nothing-here; "four"')
     Check 'all output in its order' ($answer.output -match '(?s)^one\s+two\s+three\s.*nothing-here.*four$' -and $answer.exit -eq 0 -and -not $answer.error) $answer
-    $answer = Receive (Start-Order "& '$program' -NoProfile -Command '[Console]::Error.WriteLine(5); exit 3'")
-    Check 'exit code and the error text of a program' ($answer.exit -eq 3 -and $answer.output.Trim() -eq '5') $answer
+    Check 'says that there were errors' ($answer.errors -eq $true) $answer
+    $answer = Receive (Start-Order "& '$program' -NoProfile -Command '[Console]::Error.WriteLine(5); [Console]::Error.WriteLine(6); exit 3'")
+    Check 'exit code and the error text of a program' ($answer.exit -eq 3 -and $answer.output -match '^\s*5\s+6\s*$' -and $answer.errors -eq $false) $answer
+    $answer = Receive (Start-Order "Get-Item nothing-here; & '$program' -NoProfile -Command 'exit 3'")
+    Check 'errors keep the exit code' ($answer.exit -eq 3 -and $answer.errors -eq $true) $answer
+    $answer = Receive (Start-Order 'Get-Item nothing-here -ErrorAction SilentlyContinue; Get-Item nothing-here 2>$null; "a"')
+    Check 'errors that the command hides are none' ($answer.errors -eq $false -and $answer.output -eq 'a') $answer
+    $answer = Receive (Start-Order '$global:LASTEXITCODE = "bad"; "a"')
+    Check 'an exit code that is no number is 1' ($answer.exit -eq 1 -and $answer.output -eq 'a') $answer
+    $answer = Receive (Start-Order '"a"; [Management.Automation.Runspaces.Runspace]::DefaultRunspace.CloseAsync(); Start-Sleep 1')
+    Check 'a command that closes its own PowerShell' ($null -ne $answer.ended) $answer
     $answer = Receive (Start-Order '"a"; throw "bad luck"; "b"')
     Check 'an error that ends the command' ($answer.output -eq 'a' -and $answer.error -eq 'bad luck') $answer
     $answer = Receive (Start-Order 'if (')
@@ -89,11 +98,32 @@ try {
     Check 'stop' ($stop.known -and $answer.ended -eq 'stopped' -and $answer.output -eq 'start') $answer
     $stop = Receive (Send 'POST' '{"id":"none","stop":true}' $right)
     Check 'stop of a command that it does not know' ($stop.known -eq $false) $stop
-    $answer = Receive (Start-Order '[Threading.Thread]::Sleep(9000)' 1)
-    Check 'a command that does not stop' ($answer.ended -eq 'timeout' -and $answer.error -like '*still run*') $answer
+    $answer = Receive (Start-Order '"a"; [Threading.Thread]::Sleep(12000)' 1)
+    Check 'a command that does not stop' ($answer.ended -eq 'running' -and $answer.output -eq 'a') $answer
+    $stop = Receive (Send 'POST' "{`"id`":`"t$script:last`",`"stop`":true}" $right)
+    Check 'it is known until it ends' ($stop.known -eq $true) $stop
+    $stuck = $script:last
+
+    # Headers with the key, and a body that never comes.
+    $half = New-Object Net.Sockets.TcpClient('localhost', $Port)
+    $bytes = [Text.Encoding]::ASCII.GetBytes("POST / HTTP/1.1`r`nHost: localhost:$Port`r`nAuthorization: Bearer $key`r`nContent-Length: 50`r`n`r`n{")
+    $half.GetStream().Write($bytes, 0, $bytes.Length)
+    Start-Sleep -Milliseconds 300
+    $answer = Send 'GET' $null $right
+    Check 'half a request does not hold up the next one' ($answer.Wait(6000) -and [int]$answer.Result.StatusCode -eq 200) $answer.Status
+    $half.Close()
 
     $answer = Receive (Start-Order '"first"; "x" * 900000; "last"')
-    Check 'long output keeps its start and its end' ($answer.output -match '(?s)^first.*\.\.\. cut \.\.\..*last$' -and $answer.output.Length -lt 210KB) $answer.output.Length
+    Check 'long output keeps its start and its end' ($answer.output -match '(?s)^first.*\.\.\. cut \.\.\..*last$' -and $answer.output.Length -lt 201KB) $answer.output.Length
+    $answer = Receive (Start-Order '"first"; "x" * 300000; "last"')
+    Check 'output that is a little too long' ($answer.output -match '(?s)^first.*\.\.\. cut \.\.\..*last$' -and $answer.output.Length -lt 201KB) $answer.output.Length
+    $answer = Receive (Start-Order 'throw ("first" + "x" * 300000 + "last")')
+    Check 'a long error' ($answer.error -match '(?s)^first.*\.\.\. cut \.\.\..*last$' -and $answer.error.Length -lt 201KB) $answer.error.Length
+    for ($i = 0; $i -lt 60 -and $stop.known; $i++) {
+        Start-Sleep -Milliseconds 200
+        $stop = Receive (Send 'POST' "{`"id`":`"t$stuck`",`"stop`":true}" $right)
+    }
+    Check 'it leaves the list when it ends' ($stop.known -eq $false) $stop
 
     $null = Receive (Start-Order "'shown'`r'hidden'`n'next'")
     $log = [IO.File]::ReadAllText($logFile)

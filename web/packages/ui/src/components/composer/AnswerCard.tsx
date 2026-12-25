@@ -55,7 +55,7 @@ export function AnswerCard({
         {asksBrowser(answering) ? (
           <ComposerBrowser interaction={answering.interaction} />
         ) : (
-          <ComposerComputer interaction={answering.interaction} />
+          <ComposerComputer key={answering.interaction.id} interaction={answering.interaction} />
         )}
         <KeptDraftLine kept={kept} busy={busy} disabled={disabled} />
       </>

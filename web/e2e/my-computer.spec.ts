@@ -24,7 +24,7 @@ test('a command waits for the owner, Always allow puts it on the list, and Setti
       req.on('data', (part) => (text += part));
       req.on('end', () => {
         ran.push(JSON.parse(text).command);
-        answer(200, { output: `ran number ${ran.length}`, exit: 0, error: '', ended: '' });
+        answer(200, { output: `ran number ${ran.length}`, exit: 0, error: '', errors: false, ended: '' });
       });
     })
     .listen(0, '127.0.0.1');

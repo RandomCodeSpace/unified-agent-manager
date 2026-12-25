@@ -37,7 +37,7 @@ type fakeScript struct {
 
 func startScript(t *testing.T) *fakeScript {
 	t.Helper()
-	s := &fakeScript{runs: map[string]chan struct{}{}, answer: map[string]any{"output": "hello\n", "exit": 0, "error": "", "ended": ""}}
+	s := &fakeScript{runs: map[string]chan struct{}{}, answer: map[string]any{"output": "hello\n", "exit": 0, "error": "", "errors": false, "ended": ""}}
 	srv := httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(srv.Close)
 	s.port = srv.Listener.Addr().(*net.TCPAddr).Port
@@ -87,13 +87,17 @@ func (s *fakeScript) serve(w http.ResponseWriter, r *http.Request) {
 	answer, raw := s.answer, s.raw
 	s.mu.Unlock()
 	switch {
+	case raw == "refuse":
+		feature.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "bad luck"})
 	case raw == "drop":
 		panic(http.ErrAbortHandler)
 	case raw != "":
 		_, _ = io.WriteString(w, raw)
+	case order.Command == "stuck":
+		time.Sleep(time.Second)
 	case order.Command == "wait":
 		<-stop
-		feature.WriteJSON(w, http.StatusOK, map[string]any{"output": "half", "exit": 0, "error": "", "ended": "stopped"})
+		feature.WriteJSON(w, http.StatusOK, map[string]any{"output": "half", "exit": 0, "error": "", "errors": false, "ended": "stopped"})
 	default:
 		feature.WriteJSON(w, http.StatusOK, answer)
 	}
@@ -116,12 +120,18 @@ type fakeCore struct {
 	endCall  context.CancelCauseFunc
 	computer map[string]used
 	counts   map[string]int
+	// reads runs at each look at the saved settings, with its number.
+	reads func(n int)
+	read  int
 }
 
 func (c *fakeCore) ComputerOn() bool { c.mu.Lock(); defer c.mu.Unlock(); return !c.off }
 func (c *fakeCore) Computer() (store.WebComputer, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.read++; c.reads != nil {
+		c.reads(c.read)
+	}
 	return c.set, nil
 }
 
@@ -173,7 +183,10 @@ func (c *fakeCore) ThreadName(id string) string { return "Thread " + id }
 func (c *fakeCore) SetComputer(id, name string, commands int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.computer[id] = used{name, commands}
+	delete(c.computer, id)
+	if name != "" && !c.off {
+		c.computer[id] = used{name, commands}
+	}
 }
 func (c *fakeCore) Count(name string) { c.mu.Lock(); defer c.mu.Unlock(); c.counts[name]++ }
 
@@ -411,33 +424,146 @@ func TestResults(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		output, err, ended string
+		errors             bool
 		exit               int
 		failed             bool
 		text, how          string
 	}{
-		{"x", "", "", 0, false, "Exit code 0.\n\nx", endedDone},
-		{"", "", "", 0, false, "Exit code 0.", endedDone},
-		{"x\x1b[31m", "", "", 3, true, "Exit code 3.\n\nx", endedDone},
-		{"x", "bad luck", "", 0, true, "The command failed. bad luck\n\nx", endedFailed},
-		{"x", "", "timeout", 0, true, "The command did not end within 120 seconds, so it was stopped.\n\nx", endedTimeout},
-		{"", "It can still run.", "stopped", 0, true, "The command was stopped. It can still run.", endedStopped},
+		{"x", "", "", false, 0, false, "Exit code 0.\n\nx", endedDone},
+		{"", "", "", false, 0, false, "Exit code 0.", endedDone},
+		{"x\x1b[31m", "", "", false, 3, true, "Exit code 3.\n\nx", endedDone},
+		{"x", "", "", true, 0, true, "Finished with errors. Exit code 0.\n\nx", endedErrors},
+		{"x", "", "", true, 3, true, "Finished with errors. Exit code 3.\n\nx", endedErrors},
+		{"x", "bad luck", "", true, 0, true, "The command failed. bad luck\n\nx", endedFailed},
+		{"x", "", "timeout", false, 0, true, "The command did not end within 120 seconds, so it was stopped.\n\nx", endedTimeout},
+		{"", "", "stopped", false, 0, true, "The command was stopped.", endedStopped},
+		{"x", "", "running", false, 0, true, "The command does not stop. It can still run on the owner's computer.\n\nx", endedRunning},
 	} {
 		f, _, s := newTest(t, "a")
-		s.answer = map[string]any{"output": c.output, "error": c.err, "ended": c.ended, "exit": c.exit}
+		s.answer = map[string]any{"output": c.output, "error": c.err, "errors": c.errors, "ended": c.ended, "exit": c.exit}
 		if res := call(f, cmd("a")); res.Text != c.text || res.Failed != c.failed {
 			t.Errorf("result = %+v, want %q", res, c.text)
 		}
-		if e := last(t, f); e.Ended != c.how || e.Exit != c.exit && c.how == endedDone {
+		if e := last(t, f); e.Ended != c.how || e.Exit != c.exit {
 			t.Errorf("history = %+v, want %s", e, c.how)
 		}
 	}
-	for raw, want := range map[string]string{"drop": "can still run there", "no json": "can still run there", `{"error":"x"}`: "did not take the command: x"} {
+	for _, raw := range []string{
+		"drop", "no json", "{}", `{"error":"x"}`, `{"ended":""}`, `{"output":"","exit":0,"error":"","ended":""}`, `{"output":"","error":"","errors":false,"ended":""}`,
+		`{"output":"","exit":"0","error":"","errors":false,"ended":""}`, `{"output":"","exit":0,"error":"","errors":false,"ended":"other"}`,
+	} {
 		f, _, s := newTest(t, "a")
 		s.raw = raw
-		wants(t, call(f, cmd("a")), true, want)
-		if e := last(t, f); e.Ended != endedLost {
-			t.Errorf("history = %+v", e)
+		wants(t, call(f, cmd("a")), true, "it is not known how the command ended", "can have run")
+		if e := last(t, f); e.Decided != decidedRule || e.Ended != endedLost {
+			t.Errorf("%s: history = %+v", raw, e)
 		}
+	}
+	f, core, s := newTest(t, "a")
+	s.raw = "refuse"
+	wants(t, call(f, cmd("a")), true, "did not take the command: bad luck")
+	if e := last(t, f); e.Decided != decidedNone || len(core.computer) != 0 {
+		t.Errorf("a command that did not start: %+v, shown %v", e, core.computer)
+	}
+}
+
+// The owner's last word counts: what they do while the command waits for the
+// disk or for the answer, before it goes out.
+func TestTheOwnerChangesTheirMindBeforeTheCommandGoesOut(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change func(core *fakeCore)
+		want   string
+	}{
+		"stop":     {func(core *fakeCore) { core.endCall(errors.New("the turn was stopped")) }, "the turn was stopped"},
+		"off":      {func(core *fakeCore) { core.off = true }, "turned off in Settings"},
+		"key":      {func(core *fakeCore) { core.set.Key = "other" }, "changed in Settings"},
+		"port":     {func(core *fakeCore) { core.set.Port++ }, "changed in Settings"},
+		"the rule": {func(core *fakeCore) { core.set.Rules = nil }, "does not want this command"},
+	} {
+		f, core, s := newTest(t, "a")
+		core.answer = says("")
+		core.reads = func(n int) {
+			if n == 2 {
+				c.change(core)
+			}
+		}
+		wants(t, call(f, cmd("a")), true, c.want)
+		e := last(t, f)
+		if want := map[bool]string{true: decidedRefused, false: decidedNone}[name == "the rule"]; e.Decided != want || e.Rule != "" || e.Ended != "" || len(s.commands()) != 0 {
+			t.Errorf("%s: history = %+v, ran %q", name, e, s.commands())
+		}
+	}
+	// Another rule of the list still allows it.
+	f, core, s := newTest(t, "a b", "a *")
+	core.reads = func(n int) {
+		if n == 2 {
+			core.set.Rules = []store.WebComputerRule{rule("a *")}
+		}
+	}
+	wants(t, call(f, cmd("a b")), false, "Exit code 0.")
+	if e := last(t, f); e.Rule != "a *" || len(s.commands()) != 1 || len(core.questions()) != 0 {
+		t.Errorf("history = %+v", e)
+	}
+	// "Do not run" counts when a Stop comes with it.
+	f, core, _ = newTest(t)
+	core.answer = func(context.Context) (agentapi.Answer, error) {
+		core.endCall(errors.New("the turn was stopped"))
+		return agentapi.Answer{Reject: true}, context.Canceled
+	}
+	wants(t, call(f, cmd("a")), true, "does not want this command")
+	if e := last(t, f); e.Decided != decidedRefused {
+		t.Errorf("history = %+v", e)
+	}
+}
+
+func TestNothingGoesOutAfterAStop(t *testing.T) {
+	t.Parallel()
+	f, core, s := newTest(t)
+	ctx, stop := context.WithCancelCause(context.Background())
+	stop(errors.New("the turn was stopped"))
+	if _, err := f.clientFor(core.set).run(ctx, "1", "a", 1); err == nil || err.Error() != "the turn was stopped" || len(s.commands()) != 0 {
+		t.Fatalf("error %v, ran %q", err, s.commands())
+	}
+}
+
+func TestACommandThatDoesNotStop(t *testing.T) {
+	t.Parallel()
+	f, core, s := newTest(t, "stuck")
+	f.client.stopWait = 50 * time.Millisecond
+	done := make(chan agentapi.HostToolResult, 1)
+	go func() { done <- call(f, cmd("stuck")) }()
+	eventually(t, "command", func() bool { return len(s.commands()) == 1 })
+	core.endCall(errors.New("the turn was stopped"))
+	wants(t, <-done, true, "does not stop. It can still run on the owner's computer")
+	if e := last(t, f); e.Ended != endedRunning {
+		t.Fatalf("history = %+v", e)
+	}
+}
+
+func TestOffShowsAndReadsNothing(t *testing.T) {
+	t.Parallel()
+	f, core, _ := newTest(t, "a")
+	wants(t, call(f, cmd("a")), false, "Exit code 0.")
+	f.SettingsChanged(true)
+	if core.computer["one"].commands != 1 {
+		t.Fatalf("shown %v", core.computer)
+	}
+	core.off = true
+	f.SettingsChanged(false)
+	if len(core.computer) != 0 {
+		t.Fatalf("off, and shown %v", core.computer)
+	}
+	again := New(core, filepath.Dir(f.history.path))
+	again.Load()
+	again.SettingsChanged(false)
+	if len(core.computer) != 0 || len(again.history.list) != 0 {
+		t.Fatalf("a start with the feature off: shown %v, read %v", core.computer, again.history.list)
+	}
+	core.off = false
+	again.SettingsChanged(true)
+	if core.computer["one"] != (used{"WORK-PC", 1}) {
+		t.Fatalf("on again: shown %v", core.computer)
 	}
 }
 
@@ -516,7 +642,7 @@ func TestWithoutAHistoryNothingRuns(t *testing.T) {
 	if err := os.Mkdir(unread.history.path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	unread.Load()
+	unread.history = history{path: unread.history.path, now: time.Now}
 	wants(t, call(unread, cmd("a")), true, "cannot read its history")
 }
 
@@ -545,7 +671,6 @@ func TestHistoryAfterACrash(t *testing.T) {
 	_ = f.Close()
 
 	h = &history{path: path, now: h.now}
-	h.load()
 	put("5", decidedRefused, "", now)
 	data, _ := os.ReadFile(path)
 	if string(data) != string(h.all()) || strings.Count(string(data), "\n") != 4 {
@@ -568,6 +693,68 @@ func TestHistoryAfterACrash(t *testing.T) {
 	if n := len(h.list); n != maxHistory-maxHistory/10 || h.list[n-1].ID != "last" || len(h.newest("")) != shownHistory || len(h.newest("LAST")) != 1 {
 		t.Fatalf("%d are left", n)
 	}
+}
+
+// An entry that waits or runs is not dropped, nor is the one that ends now.
+func TestTheHistoryKeepsWhatIsNotOver(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	h := &history{path: filepath.Join(t.TempDir(), historyFile), now: func() time.Time { return now }}
+	waits, runs := entry{ID: "waits", At: now, Decided: decidedWaiting}, entry{ID: "runs", At: now, Decided: decidedRule}
+	for _, e := range []entry{waits, runs} {
+		if err := h.put(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range maxHistory - 2 {
+		h.list = append(h.list, entry{ID: "x", At: now, Decided: decidedRefused})
+	}
+	if err := h.put(entry{ID: "new", At: now, Decided: decidedWaiting}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(h.list); n != maxHistory-maxHistory/10 || h.list[0] != waits || h.list[1] != runs || h.list[n-1].ID != "new" {
+		t.Fatalf("%d are left, first %+v", n, h.list[:2])
+	}
+	// 91 days later it ends: the file has that, and the page shows nothing so old.
+	now = now.AddDate(0, 0, historyDays+1)
+	if len(h.newest("")) != 0 || len(h.all()) != 0 {
+		t.Fatal("the page has old commands")
+	}
+	runs.Ended = endedDone
+	if err := h.put(runs); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(h.path); strings.Count(string(data), "\n") != 3 || !strings.Contains(string(data), `"id":"runs"`) || !strings.Contains(string(data), `"ended":"done"`) {
+		t.Fatalf("the file has\n%s", data)
+	}
+	if len(h.newest("")) != 0 || len(h.all()) != 0 {
+		t.Fatal("the page has old commands")
+	}
+}
+
+func TestOnlyTheOwnerCanReadTheHistory(t *testing.T) {
+	t.Parallel()
+	f, _, _ := newTest(t, "a")
+	private := func(when string) {
+		t.Helper()
+		if info, err := os.Stat(f.history.path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v", when, info, err)
+		}
+	}
+	call(f, cmd("a"))
+	open := func() {
+		t.Helper()
+		if err := os.Chmod(f.history.path, 0o644); err != nil { // #nosec G302 -- what this test repairs.
+			t.Fatal(err)
+		}
+	}
+	open()
+	call(f, cmd("a"))
+	private("after a command")
+	open()
+	f.history = history{path: f.history.path, now: time.Now}
+	f.history.newest("")
+	private("after a start")
 }
 
 func ask(t *testing.T, f *Feature, method, path, body string) (int, string) {

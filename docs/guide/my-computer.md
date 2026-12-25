@@ -77,7 +77,12 @@ question waits until you answer it, or until you press **Stop**.
 
 A command starts in your home folder. If the agent gives a folder, the command starts with
 `Set-Location`, and you see this too. A command has 2 minutes, or up to 10 minutes if the
-agent asks for that. UAM then stops it. **Stop** also stops it. A program that must run
+agent asks for that. UAM then stops it. **Stop** also stops it. Some commands do not stop:
+the thread then says that the command can still run. To end it, close the window of the
+script.
+
+If a command writes errors of PowerShell and goes on, the thread says **Finished with
+errors**. Of long output, the script sends the first and the last 100 KB. A program that must run
 longer, such as an SSH tunnel, starts with `Start-Process` and has its own window.
 
 Only the main agent of a thread can use the computer. Subagents cannot.
@@ -100,11 +105,13 @@ Large and small letters count.
 | `npm run **` | `npm run dev -- --port 5173` | `npm run dev; npm test` |
 | `Get-Date` | `Get-Date` | `Get-Date -Format u` |
 
-- `*` and `**` never stand for `;`, `|`, `&`, `<`, `>`, a new line, a backtick or a bracket
-  of the kinds `( ) { }`. So a rule cannot allow a second command.
+- `*` and `**` never stand for `;`, `|`, `&`, `<`, `>`, a new line, a backtick, a bracket of
+  the kinds `( ) { }`, or a comma outside quotes. So a rule cannot allow a second command.
 - `*` never stands for an option (`-x` or `/x`). It takes a variable only at the start of a
   path, such as `$HOME\Documents`. When UAM is not sure, it asks you.
 - The first word of a rule must be the name of the program.
+- A rule with `*` cannot have a comment, a backtick or a quote that is not closed. If UAM
+  cannot surely read it, it allows only its own text. Put a space between an option and `*`.
 - End the fixed part of an address or a folder with `/`, `\` or `:`.
   `http://localhost*` also allows `http://localhost.example.com`.
 - A rule says which command can run, not what the program does. Do not allow a program that
@@ -120,7 +127,10 @@ does not have the output. The commands of a deleted thread stay.
 
 UAM writes a command to the history before it runs. If UAM cannot write it, the command does
 not run. "End not known" means that UAM or the connection ended first: the command can have
-run to its end.
+run to its end. "Can still run" means that the command did not stop.
+
+If you change the port, the key or the list, or press **Stop**, before a command goes to
+your computer, that counts: UAM looks again as the last step.
 
 The window on your computer also shows each command, and `%LOCALAPPDATA%\UAM\commands.log`
 keeps them.
