@@ -544,6 +544,51 @@ func TestRewindReleaseOnlyAfterAFailedReconcile(t *testing.T) {
 	}
 }
 
+// A released rewind whose record was not read again before a restart still
+// drops the notes of what it removed, once the record is read, and only then.
+func TestRewindReleasedBeforeARestartDropsTheOldNotes(t *testing.T) {
+	t.Parallel()
+	m, p, st, sum, rc := rewindManager(t)
+	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
+		return agentapi.RewindResult{}, fmt.Errorf("%w: lost", agentapi.ErrRewindUncertain)
+	}
+	s := budgetSession(t, m, sum.ID)
+	m.mu.Lock()
+	for _, id := range []string{"u-first", "a-third"} {
+		s.memory.notes = append(s.memory.notes, store.WebMemoryNote{Kind: "fact", Quote: "a quote of " + id, ItemID: id, At: s.items.all[s.items.index[id]].Time})
+	}
+	m.mu.Unlock()
+	req := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversation, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
+	// The provider cannot give the record until after the restart.
+	p.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+		return agentapi.History{}, errors.New("the record is busy")
+	})
+	_, err := m.Rewind(sum.ID, req)
+	noErr(t, err)
+	if _, err := m.ReconcileRewind(sum.ID, req.RequestID); err == nil {
+		t.Fatal("reconcile read an unreadable record")
+	}
+	if _, err := m.ReleaseRewind(sum.ID, req.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	noErr(t, m.Shutdown(t.Context()))
+	p.SetReadHook(nil)
+	again := startManager(t, st, p)
+	if notes := memoryNotesOf(again, sum.ID); len(notes) != 2 {
+		t.Fatalf("notes before the record is read = %+v", notes)
+	}
+	_, err = again.Detail(sum.ID)
+	noErr(t, err)
+	waitUntil(t, "the notes of the record", func() bool { return len(memoryNotesOf(again, sum.ID)) == 1 })
+	if notes := memoryNotesOf(again, sum.ID); notes[0].ItemID != "u-first" {
+		t.Errorf("notes = %+v", notes)
+	}
+	noErr(t, again.flush())
+	if r := storedRewind(t, st, sum.ID); r == nil || r.State != rewindDone || !r.Released || rereadOwed(r) {
+		t.Errorf("stored = %+v", r)
+	}
+}
+
 // The native preview reports only the recorded changes, so an outside edit
 // of a previewed file after the preview leaves it unchanged. The token also
 // binds each previewed file's state on disk: such an edit, even one keeping

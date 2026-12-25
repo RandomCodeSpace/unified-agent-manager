@@ -117,6 +117,13 @@ func loadedRewind(r *store.WebRewind) *store.WebRewind {
 	return r
 }
 
+// rereadOwed reports whether the record was not read again since r: the notes of
+// the Thread can still tell of what it removed. A released receipt keeps
+// ReconcileFailed until then, so a restart in between knows it too.
+func rereadOwed(r *store.WebRewind) bool {
+	return r != nil && (r.State != rewindDone || r.ReconcileFailed)
+}
+
 func validRewindUser(user string) bool {
 	return user != "" && len(user) <= 256 && !strings.ContainsAny(user, "\x00\r\n")
 }
@@ -655,19 +662,19 @@ func (m *Manager) rereadRewound(s *webSession, conv agentapi.Conversation) {
 }
 
 // rereadRewindLocked drops the notes of what a rewind removed, and clears an
-// applied hold, once the provider's record of the conversation was read again
-// after the rewind.
+// applied hold, or the mark of a released one (rereadOwed), once the provider's
+// record of the conversation was read again after the rewind.
 func (m *Manager) rereadRewindLocked(s *webSession) {
 	m.dropRewoundNotesLocked(s)
-	if s.rewind == nil || s.rewind.State != rewindApplied {
-		return
+	r := s.rewind
+	if r != nil && (r.State == rewindApplied || r.State == rewindDone && r.ReconcileFailed) {
+		m.finishRewindLocked(s)
 	}
-	m.finishRewindLocked(s)
 }
 
 func (m *Manager) finishRewindLocked(s *webSession) {
 	rec := s.rewind.Clone()
-	rec.State, rec.Discarded = rewindDone, nil
+	rec.State, rec.Discarded, rec.ReconcileFailed = rewindDone, nil, false
 	s.rewind = rec
 	m.dirty[s.id] = struct{}{}
 	select {
