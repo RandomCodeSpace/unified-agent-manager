@@ -1322,9 +1322,9 @@ export function install(): {
             ['model_calls.gpt-5.6-luna', 180],
             ['model_calls.gpt-5.6-sol', 104],
             ['model_calls.claude-opus-5', 26],
-            ['model_cost.claude-opus-5', 520],
-            ['model_cost.gpt-5.6-sol', 171],
-            ['model_cost.gpt-5.6-luna', 110],
+            ['model_ai_units.claude-opus-5', 152.9],
+            ['model_ai_units.gpt-5.6-sol', 89.6],
+            ['model_ai_units.gpt-5.6-luna', 12.2],
           ].map(([key, value]) => ({ key: String(key), value: String(value) })),
         ],
       });
