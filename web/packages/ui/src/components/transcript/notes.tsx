@@ -6,7 +6,7 @@ import { threadArrival, unquote, type Entry, type ThreadArrival } from '../../li
 import { FileRef, Markdown, Summary } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Uam } from '../ui/uam';
+import { Uam, uamText } from '../ui/uam';
 import { ThreadLine } from './arrivals';
 import { CardedThreads } from './shared';
 
@@ -271,6 +271,13 @@ export function UamNotes({ text, at, className }: Readonly<{ text: string; at: s
           }
           const setup = setupLine(part);
           if (setup) return <CheckGateNote key={index} text={setup} />;
+          // It names a subagent and its task in their own words, which are no Markdown.
+          if (part.startsWith('uam subagent: '))
+            return (
+              <p key={index} className="m-0">
+                {uamText(part)}
+              </p>
+            );
           return <Markdown key={index} text={part} className="[&_p]:m-0" uam />;
         })}
     </div>
