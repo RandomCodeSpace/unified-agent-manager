@@ -173,7 +173,6 @@ func TestRoadmapCounts(t *testing.T) {
 		"turns.per_prompt_median":        "1",
 		"tokens.total_calls":             "2",
 		"tokens.total_input":             "140",
-		"tokens.total_cost":              "1.50",
 		"tokens.user_input":              "100",
 		"tokens.user_cache_read":         "50",
 		"tokens.user_cache_write":        "5",
@@ -262,8 +261,6 @@ func TestCostCounts(t *testing.T) {
 	)
 	got := count(t, home, time.Now())
 	assertRows(t, rowMap(got.All), map[string]string{
-		"model_cost.opus":                           "40.00",
-		"model_cost.sol":                            "1.00",
 		"model_ai_units.opus":                       "7.00",
 		"tokens.total_ai_units":                     "7.50",
 		"tokens.subagent_ai_units":                  "0.50",
@@ -338,6 +335,72 @@ func TestLoneCalls(t *testing.T) {
 		"main.calls_only_read_agent": "1",
 	})
 	assertExcludes(t, text(got), "secret")
+}
+
+// Subagents count by kind and by model. A call after a pause counts by who
+// paused, and as cold when the prompt cache had lost the context.
+func TestSubagentsAndPausesAreCounted(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	started := func(name string) string {
+		return `{"type":"subagent.started","timestamp":"2026-10-01T10:00:00Z","data":{"agentName":"` + name + `"}}`
+	}
+	call := func(at, agent, model string, input, cached int) string {
+		initiator := "agent"
+		if agent != "" {
+			initiator = "sub-agent"
+		}
+		return fmt.Sprintf(`{"type":"session.usage_record","timestamp":"2026-10-01T%sZ","agentId":%q,"data":{"usage":{"model":%q,"initiator":%q,"inputTokens":%d,"cacheReadTokens":%d,"copilotUsage":{"totalNanoAiu":2000000000}}}}`, at, agent, model, initiator, input, cached)
+	}
+	write := func(at, agent string) string {
+		return `{"type":"tool.execution_start","timestamp":"2026-10-01T` + at + `Z","data":{"toolCallId":"w` + at + `","toolName":"write_agent","arguments":{"agent_id":"` + agent + `"}}}`
+	}
+	journal(t, home, "a",
+		`{"type":"user.message","timestamp":"2026-10-01T10:00:00Z","data":{}}`,
+		started("explore"), started("explore"), started("the-owners-own"),
+		call("10:00:00", "", "opus", 1000, 0),
+		call("10:00:00", "s1", "luna", 1000, 0),
+		call("10:00:00", "s2", "opus", 1000, 0),
+		// No pause yet. Then the main agent waited for a command, for the
+		// subagents below and for the owner.
+		call("10:04:00", "", "opus", 1000, 0),
+		call("10:10:00", "", "opus", 1200, 1000),
+		// Cold: a subagent after a long command, then one that is continued.
+		call("10:10:00", "s1", "luna", 1100, 100),
+		write("10:20:00", "s1"),
+		call("10:20:01", "s1", "luna", 1200, 0),
+		write("10:20:00", "unknown"),
+		call("10:20:01", "s2", "opus", 1200, 1000),
+		call("10:41:00", "", "opus", 1300, 0),
+		`{"type":"user.message","timestamp":"2026-10-01T10:50:00Z","data":{}}`,
+		call("10:50:01", "", "opus", 1400, 1300),
+	)
+	got := count(t, home, time.Now())
+	assertRows(t, rowMap(got.All), map[string]string{
+		"subagent_kinds.explore":                      "2",
+		"subagent_kinds.custom":                       "1",
+		"subagent_model_calls.luna":                   "3",
+		"subagent_model_calls.opus":                   "2",
+		"subagent_model_ai_units.luna":                "6.00",
+		"model_calls.opus":                            "7",
+		"model_ai_units.opus":                         "14.00",
+		"pauses.main_after_command_calls":             "1",
+		"pauses.main_after_command_cold_calls":        "0",
+		"pauses.main_after_subagents_calls":           "1",
+		"pauses.main_after_subagents_minutes_median":  "31",
+		"pauses.main_after_subagents_cold_calls":      "1",
+		"pauses.main_after_subagents_cold_input":      "1300",
+		"pauses.main_after_prompt_calls":              "1",
+		"pauses.main_after_prompt_cold_calls":         "0",
+		"pauses.subagent_after_command_calls":         "2",
+		"pauses.subagent_after_command_cold_calls":    "1",
+		"pauses.subagent_after_command_cold_input":    "1000",
+		"pauses.subagent_after_message_calls":         "1",
+		"pauses.subagent_after_message_cold_calls":    "1",
+		"pauses.subagent_after_message_cold_input":    "1200",
+		"pauses.subagent_after_message_cold_ai_units": "2.00",
+	})
+	assertExcludes(t, text(got), "the-owners-own")
 }
 
 func TestPrefixToolSkillAndViewFailureCounts(t *testing.T) {
@@ -428,7 +491,7 @@ func TestReadsOnlyChangedJournals(t *testing.T) {
 	}
 
 	first := scan()
-	if first["scan.journals"] != "2" || first["scan.journals_read"] != "2" || first["sessions.first"] != "2025-12-01" || first["tokens.total_cost"] != "3.00" {
+	if first["scan.journals"] != "2" || first["scan.journals_read"] != "2" || first["sessions.first"] != "2025-12-01" || first["tokens.total_input"] != "15" {
 		t.Fatalf("first scan = %v", first)
 	}
 	again := scan()

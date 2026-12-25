@@ -337,6 +337,9 @@ func TestCreateFromIssueOnce(t *testing.T) {
 	if sum.Issue != *issue || sum.Name != "#12 Login fails" || sum.TitlePending {
 		t.Fatalf("summary = %+v", sum)
 	}
+	if n := m.counted("threads_from_issue"); n != 1 {
+		t.Fatalf("threads_from_issue = %d, want 1", n)
+	}
 	again := req
 	again.RequestID = id()
 	if _, err := m.Create(again); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "the issue is already in the thread “#12 Login fails”") {

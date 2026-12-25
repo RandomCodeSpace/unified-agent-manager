@@ -319,6 +319,7 @@ func (r *run) cli() error {
 	if err != nil {
 		return err
 	}
+	r.f.count("browser_cli")
 	r.quietly = true
 	r.extra += fmt.Sprintf("Put this before each `playwright-cli` in the shell:\n"+
 		"PLAYWRIGHT_CLI_SESSION=uam-%s PLAYWRIGHT_MCP_CDP_ENDPOINT=http://%s PLAYWRIGHT_MCP_ISOLATED=true\n"+

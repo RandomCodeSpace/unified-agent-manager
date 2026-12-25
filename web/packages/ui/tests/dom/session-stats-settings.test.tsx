@@ -17,9 +17,9 @@ describe('Settings → Session stats', () => {
     await user.click(screen.getByRole('radio', { name: 'Last 7 days' }));
     expect(await screen.findByRole('img', { name: '330 tool calls, 19 failed' })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Spend' }));
-    expect(screen.getByRole('img', { name: '801 cost units' })).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Cost units by model' })).toBeTruthy();
-    expect(screen.getByText('801 cost units, by model')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '255 AI credits' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'AI credits by model' })).toBeTruthy();
+    expect(screen.getByText('255 AI credits, by model')).toBeTruthy();
   });
 
   test('QR codes shows all the counts in four codes for one picture', async () => {

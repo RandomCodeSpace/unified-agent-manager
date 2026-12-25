@@ -124,11 +124,41 @@ tool** finds slow commands. Time that waits for you does not count.
 
 **Settings → Server → Session stats** counts messages, tools, failures and
 permissions over all Copilot sessions of the machine. It has no text, commands or
-paths, but names of models and tools. **Scan again** updates it. Its cost units add up
-Copilot's price factor of each call's model. They are not AI credits.
+paths, but names of models and tools. **Scan again** updates it. The AI
+credits are those that Copilot reports. Your own models use none.
 
 In **Every counter**, `calls_only_todos` and `calls_only_read_agent` count the model
 calls of the main agent that only used its todo list or only read a subagent's result.
+
+Three groups tell how subagents work:
+
+- `subagent_kinds.` counts the subagents of each kind. Your own agents are `custom`;
+- `subagent_model_calls.` and `subagent_model_ai_units.` show which models they used and
+  what these cost;
+- `pauses.` counts model calls after a pause of 5 minutes or more. `cold` means that the
+  prompt cache had lost the context, so Copilot charged it again. `main_after_subagents`
+  is the main agent that waited for its subagents, and `subagent_after_message` a subagent
+  that got a new message.
+
+The other names tell which features are used:
+
+- `actions.` counts what you did in the web UI: `actions.sessions_pin` is how often you
+  pinned a Thread. Names with `open_` count views that you opened, such as
+  `actions.open_search`;
+- `config.` shows your settings, with every switch;
+- `uam.` counts what UAM itself did, and `uam.agent_op_` what agents asked of it.
+
+A counter that is still zero is not in the list. For the browser and your computer the
+names start with:
+
+| Counter | Feature |
+|---|---|
+| `uam.browser_` | [[guide/my-browser|My browser]] |
+| `uam.server_browser_` | [[guide/my-browser#Browser on the server|Browser on the server]] |
+| `uam.computer_` | [[guide/my-computer|My computer]] |
+
+Each counts its `threads`, its `calls` or `commands`, how many of them `failed`, and
+`not_there`: how often an agent wanted it and did not get it.
 
 To share the counts from a computer that lets no file out, select **QR codes** and take one
 picture of the four codes. They hold the same lines as **Copy**, compressed but not

@@ -198,6 +198,7 @@ func (f *Feature) run(ctx context.Context, d *dial, open func() (*link, error)) 
 		return
 	}
 	log.Info("browser connected", "browser", l.name)
+	f.count("browser_connected")
 	f.keep(l)
 }
 

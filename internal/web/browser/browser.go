@@ -215,6 +215,8 @@ type thread struct {
 	cut bool
 	// title is that of the page in the tab, as the last call read it.
 	title string
+	// counted is set once the Thread is in the statistics. turn guards it.
+	counted bool
 
 	// tab is current as the connection has it, guarded by Feature.mu.
 	tab *tab
@@ -435,11 +437,31 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 		l, err = f.await(ctx, gen, t, call)
 	}
 	if err != nil {
+		if gen.Err() == nil && ctx.Err() == nil {
+			f.count("browser_not_there")
+		}
 		return none, cmp.Or(context.Cause(gen), context.Cause(ctx), err)
 	}
-	f.core.Count("browser_calls")
+	f.count("browser_calls")
+	if !t.counted {
+		t.counted = true
+		f.count("browser_threads")
+	}
 	r := &run{f: f, l: l, t: t, ctx: ctx, gen: gen, call: call}
-	return r.steps(in.Steps), nil
+	res := r.steps(in.Steps)
+	if res.Failed {
+		f.count("browser_failed")
+	}
+	return res, nil
+}
+
+// count adds one to a number of Settings, Session stats: the browser on the
+// server has numbers of its own.
+func (f *Feature) count(name string) {
+	if f.server != nil {
+		name = "server_" + name
+	}
+	f.core.Count(name)
 }
 
 // join starts a call of the Thread id: it gives the generation that the call
@@ -527,7 +549,7 @@ func (f *Feature) await(ctx, gen context.Context, t *thread, call agentapi.HostT
 		<-c.done
 		switch answer := c.err; {
 		case answer == nil:
-			f.core.Count("browser_declined")
+			f.count("browser_declined")
 			f.mu.Lock()
 			t.noes++
 			f.mu.Unlock()

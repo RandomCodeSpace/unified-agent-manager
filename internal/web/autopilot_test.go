@@ -138,6 +138,9 @@ func TestAutopilotOffRefusesTheCommand(t *testing.T) {
 	if sub, err := run("goal", "on"); err != nil || sub.Status != SubmissionAccepted || ran[len(ran)-1] != "autopilot on" || marked[len(marked)-1] {
 		t.Fatalf("/goal on with the setting on = %+v, %v; ran %q, marked %v", sub, err, ran, marked)
 	}
+	if n := m.counted("autopilot_started"); n != 1 {
+		t.Fatalf("autopilot_started = %d, want 1", n)
+	}
 }
 
 // While the setting is off a plan cannot be approved into autopilot: the

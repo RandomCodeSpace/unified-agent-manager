@@ -74,7 +74,7 @@ func TestWebSwitchesKeepTheirSavedForm(t *testing.T) {
 		if !IsWebSwitch(key) {
 			t.Fatalf("%s is no switch any more", key)
 		}
-		return reflect.ValueOf(cfg.WebSettings.WebSwitches).Field(webSwitchFields[key]).Bool()
+		return cfg.WebSettings.All()[key]
 	}
 	for _, key := range switchKeys {
 		if err := open().Update(func(c *Config) error {

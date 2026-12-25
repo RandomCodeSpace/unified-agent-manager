@@ -330,6 +330,9 @@ func TestSpecKitReopensASettledThread(t *testing.T) {
 	if err != nil || sub.Status != SubmissionQueued {
 		t.Fatalf("prompt = %+v, %v", sub, err)
 	}
+	if n := ts.m.counted("spec_kit_messages"); n != 1 {
+		t.Fatalf("spec_kit_messages = %d, want 1", n)
+	}
 	waitUntil(t, "the queue on hold", func() bool { return detail(t, ts.m, sum.ID).QueuePaused })
 	if d := detail(t, ts.m, sum.ID); d.Stage != StageActive || len(d.Queue) != 1 {
 		t.Fatalf("after the failure: stage %q, queue %+v", d.Stage, d.Queue)

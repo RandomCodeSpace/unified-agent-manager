@@ -57,6 +57,7 @@ type journalEvent struct {
 		Tools             json.RawMessage `json:"tools"`
 		ErrorType         string          `json:"errorType"`
 		RequestID         string          `json:"requestId"`
+		AgentName         string          `json:"agentName"`
 		Source            string          `json:"source"`
 		Cause             string          `json:"cause"`
 		PermissionRequest struct {
@@ -72,7 +73,6 @@ type journalEvent struct {
 			CacheReadTokens    float64 `json:"cacheReadTokens"`
 			CacheWriteTokens   float64 `json:"cacheWriteTokens"`
 			ReasoningTokens    float64 `json:"reasoningTokens"`
-			Cost               float64 `json:"cost"`
 			TimeToFirstTokenMs float64 `json:"timeToFirstTokenMs"`
 			ToolTokenCount     float64 `json:"toolTokenCount"`
 			AvailableToolCount float64 `json:"availableToolCount"`
@@ -85,12 +85,33 @@ type journalEvent struct {
 
 // usageSum totals the session.usage_record calls of one initiator.
 type usageSum struct {
-	Calls                                                      int
-	Input, Output, CacheRead, CacheWrite, Reasoning, Cost, Aiu float64
+	Calls                                                int
+	Input, Output, CacheRead, CacheWrite, Reasoning, Aiu float64
 }
 
-// modelSpend is one model's calls' cost units and AI units.
-type modelSpend struct{ Cost, Aiu float64 }
+// modelSpend is what one model's calls cost.
+type modelSpend struct{ Aiu float64 }
+
+// cachePause is how long an agent has to rest before a call counts as one after a
+// pause: no provider drops a prompt cache sooner.
+const cachePause = 5 * time.Minute
+
+// pauseSum is the model calls after a pause: how long each pause was, and those
+// calls that found their context gone from the prompt cache, with the input that
+// was charged again and the AI units of these calls.
+type pauseSum struct {
+	Minutes            []float64
+	Cold               int
+	ColdInput, ColdAiu float64
+}
+
+// lastCall is an agent's last model call and what came after it: a prompt or a
+// message to that agent, and for the main agent a subagent that worked.
+type lastCall struct {
+	at                  time.Time
+	input               float64
+	prompted, subagents bool
+}
 
 // fetchStatus is the HTTP status in the error of a failed web_fetch.
 var fetchStatus = regexp.MustCompile(`status code (\d{3})\b`)
@@ -129,6 +150,12 @@ type tally struct {
 	// Those whose only tool calls kept the todo list, or read a subagent.
 	MainOnlyTodos, MainOnlyReads int
 	Spend                        map[string]*modelSpend
+	// The subagents' model calls and spend by model, and how many started of
+	// each kind.
+	SubModels, SubKinds map[string]int
+	SubSpend            map[string]*modelSpend
+	// The model calls after a pause, by who paused and why (addPause).
+	Pauses map[string]*pauseSum
 	// web_fetch: calls, failures by class, fetches of a host already
 	// blocked (blockedFetch) in the same session, and each blocked host's
 	// session count.
@@ -174,8 +201,8 @@ type journalScan struct {
 	mainSince   int
 	fetchHost   map[string]string
 	failedHosts map[string]bool
-	// called is the agents ("" the main one) whose first model call is counted.
-	called map[string]bool
+	// last is the last model call of each agent, "" the main one.
+	last map[string]*lastCall
 }
 
 // openTurn is a model step: how many tools it called, and how many of these
@@ -188,7 +215,7 @@ type openTurn struct {
 func newTally() tally {
 	return tally{Events: map[string]int{}, Tools: map[string]int{}, Failures: map[string]int{}, Permissions: map[string]int{}, Errors: map[string]int{}, Aborts: map[string]int{},
 		Commands: map[[32]byte]int{}, Usage: map[string]*usageSum{}, Models: map[string]int{}, ModelChanges: map[string]int{}, Days: map[string]bool{},
-		MainTools: map[string]int{}, Spend: map[string]*modelSpend{}, FetchFailures: map[string]int{}, FetchFailedHosts: map[[32]byte]int{},
+		MainTools: map[string]int{}, Spend: map[string]*modelSpend{}, SubModels: map[string]int{}, SubKinds: map[string]int{}, SubSpend: map[string]*modelSpend{}, Pauses: map[string]*pauseSum{}, FetchFailures: map[string]int{}, FetchFailedHosts: map[[32]byte]int{},
 		UamListed: map[string]bool{}, SkillLoads: map[[32]byte]int{}, ViewFailures: map[string]int{}}
 }
 
@@ -252,6 +279,8 @@ func (t *tally) add(e *journalEvent, js *journalScan) bool {
 	}
 	at, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
 	switch e.Type {
+	case "subagent.started":
+		t.SubKinds[subagentKind(e.Data.AgentName)]++
 	case "tool.execution_start":
 		t.addToolStart(e, js)
 	case "tool.execution_complete":
@@ -347,6 +376,14 @@ func (t *tally) addToolStart(e *journalEvent, js *journalScan) {
 	if e.Data.ToolName == "web_fetch" {
 		t.addFetch(e, js)
 	}
+	if e.Data.ToolName == "write_agent" {
+		var args struct {
+			AgentID string `json:"agent_id"`
+		}
+		if json.Unmarshal(e.Data.Arguments, &args) == nil && js.last[args.AgentID] != nil {
+			js.last[args.AgentID].prompted = true
+		}
+	}
 	if e.Data.ToolName == "bash" || e.Data.ToolName == "shell" {
 		seen := js.shell[e.AgentID]
 		if seen == nil {
@@ -404,6 +441,9 @@ func (t *tally) addPrompt(e *journalEvent, js *journalScan) {
 			t.MainPerPrompt = append(t.MainPerPrompt, float64(js.mainSince))
 		}
 		js.mainSince = 0
+		if last := js.last[""]; last != nil {
+			last.prompted = true
+		}
 	}
 }
 
@@ -514,6 +554,55 @@ func viewFailureClass(code, message string) string {
 	return "other"
 }
 
+// addSpend adds one call of model, and what it cost.
+func addSpend(calls map[string]int, spend map[string]*modelSpend, model string, aiu float64) {
+	calls[model]++
+	if spend[model] == nil {
+		spend[model] = &modelSpend{}
+	}
+	spend[model].Aiu += aiu
+}
+
+// subagentKind is a subagent's kind: the name of one that comes with Copilot, or
+// "custom", because the owner's own names stay out of the stats.
+func subagentKind(name string) string {
+	switch name {
+	case "code-review", "explore", "general-purpose", "research", "search-subagent", "task":
+		return name
+	}
+	return "custom"
+}
+
+// pauses are the names of the pauses that the rows show.
+var pauses = []string{"main_after_prompt", "main_after_subagents", "main_after_command", "subagent_after_message", "subagent_after_command"}
+
+// addPause counts a call of agent after a pause since last. The cache was gone
+// when it held less than half of the context that both calls have.
+func (t *tally) addPause(agent string, last *lastCall, at time.Time, input, cached, aiu float64) {
+	name := "main_after_command"
+	switch {
+	case agent != "" && last.prompted:
+		name = "subagent_after_message"
+	case agent != "":
+		name = "subagent_after_command"
+	case last.prompted:
+		name = "main_after_prompt"
+	case last.subagents:
+		name = "main_after_subagents"
+	}
+	p := t.Pauses[name]
+	if p == nil {
+		p = &pauseSum{}
+		t.Pauses[name] = p
+	}
+	p.Minutes = append(p.Minutes, at.Sub(last.at).Minutes())
+	if cached < min(input, last.input)/2 {
+		p.Cold++
+		p.ColdInput += input - cached
+		p.ColdAiu += aiu
+	}
+}
+
 // addUsage adds one model call to the total and to its initiator's sums,
 // and a main agent's call to its counts.
 func (t *tally) addUsage(e *journalEvent, js *journalScan) {
@@ -531,18 +620,21 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 	if u.AvailableToolCount > 0 {
 		*tokens, *count = append(*tokens, u.ToolTokenCount), append(*count, u.AvailableToolCount)
 	}
-	if !js.called[agent] {
-		js.called[agent] = true
+	model, aiu := cmp.Or(u.Model, "unknown"), u.CopilotUsage.TotalNanoAiu/1e9
+	at, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
+	if last := js.last[agent]; last == nil {
 		*first = append(*first, u.InputTokens)
+	} else if at.Sub(last.at) >= cachePause {
+		t.addPause(agent, last, at, u.InputTokens, u.CacheReadTokens, aiu)
 	}
-	model := cmp.Or(u.Model, "unknown")
-	spend := t.Spend[model]
-	if spend == nil {
-		spend = &modelSpend{}
-		t.Spend[model] = spend
+	js.last[agent] = &lastCall{at: at, input: u.InputTokens}
+	if main := js.last[""]; agent != "" && main != nil {
+		main.subagents = true
 	}
-	spend.Cost += u.Cost
-	spend.Aiu += u.CopilotUsage.TotalNanoAiu / 1e9
+	addSpend(t.Models, t.Spend, model, aiu)
+	if u.Initiator == "sub-agent" {
+		addSpend(t.SubModels, t.SubSpend, model, aiu)
+	}
 	group := map[string]string{"user": "user", "sub-agent": "subagent"}[u.Initiator]
 	for _, g := range []string{"total", cmp.Or(group, "other")} {
 		sum := t.Usage[g]
@@ -556,10 +648,8 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 		sum.CacheRead += u.CacheReadTokens
 		sum.CacheWrite += u.CacheWriteTokens
 		sum.Reasoning += u.ReasoningTokens
-		sum.Cost += u.Cost
-		sum.Aiu += u.CopilotUsage.TotalNanoAiu / 1e9
+		sum.Aiu += aiu
 	}
-	t.Models[cmp.Or(u.Model, "unknown")]++
 	if u.TimeToFirstTokenMs > 0 {
 		t.Ttfb = append(t.Ttfb, u.TimeToFirstTokenMs)
 	}

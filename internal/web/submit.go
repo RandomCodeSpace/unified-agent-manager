@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -207,6 +208,9 @@ func (m *Manager) route(p *incoming) (sub Submission, err error) {
 	}
 	switch {
 	case p.queues:
+		if p.in.specKit != "" {
+			m.count("spec_kit_messages")
+		}
 		if p.in.compactFirst {
 			m.count("compact_first_used")
 		} else {
@@ -239,6 +243,9 @@ func (m *Manager) chooseWayLocked(p *incoming, held bool) {
 	s, state := p.s, p.s.state()
 	if from := s.compactFirstFrom(); p.in.owner && !from.IsZero() && !m.now().Before(from) {
 		m.count("compact_first_offered")
+	}
+	if given := s.assist.suggestions; p.in.owner && given != nil && slices.Contains(given.Replies, strings.TrimSpace(p.in.text)) {
+		m.count("suggested_replies_used")
 	}
 	p.steers = p.mode == ModeSteer && turnRunning(state)
 	p.occupied = busy(state) || s.queue.sending != nil

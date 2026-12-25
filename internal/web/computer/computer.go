@@ -291,6 +291,7 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 		return "", false, err
 	}
 	if state != stateReady {
+		f.core.Count("computer_not_there")
 		return "", false, errors.New(missing(state, c.port))
 	}
 	e := entry{ID: rand.Text(), At: f.history.now().UTC(), ThreadID: id, Thread: f.core.ThreadName(id), Computer: who.Computer, Command: a.Command}
@@ -318,7 +319,16 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 	}
 	f.save(e)
 	f.core.Count("computer_commands")
+	if e.Decided == decidedRule {
+		f.core.Count("computer_by_rule")
+	}
+	if e.Ended != endedDone || e.Exit != 0 {
+		f.core.Count("computer_failed")
+	}
 	if u, ok := f.history.threads()[id]; ok {
+		if u.commands == 1 {
+			f.core.Count("computer_threads")
+		}
 		f.core.SetComputer(id, u.computer, u.commands)
 	}
 	if err != nil {
