@@ -134,6 +134,9 @@ type turnSend struct {
 	blobs   []agentapi.Blob
 	// noAutopilot is agentapi.Prompt.NoAutopilot.
 	noAutopilot bool
+	// joined keeps a prompt that joins the turn in which the adapter keeps the
+	// cache active (keep_cache.go) as steerTaken does; nil when none is kept.
+	joined func(itemID string)
 
 	// title is how the Thread gets its title from the prompt, nil when it does
 	// not, and fallback the title it has until then, "" for none.
@@ -467,6 +470,9 @@ func (m *Manager) nameNextTurnLocked(t *turnSend, owner bool) {
 func (m *Manager) giveToAgent(t *turnSend) error {
 	s, in := t.s, t.in
 	sent, saved := m.sentPromptOf(s, in, t.uploads, t.reqID, in.resend != nil && in.resend.sent.Steer)
+	if saved {
+		t.joined = func(id string) { m.steerTaken(s, t.conv, sent, id) }
+	}
 	err := m.reservePrompt(s, t.reqID, sent, saved, in.reopen)
 	t.unsaved = err
 	if err == nil {
@@ -526,7 +532,7 @@ func (m *Manager) lastCheck(t *turnSend) error {
 // callAgent is the call of the provider with the prompt or the command.
 func (m *Manager) callAgent(t *turnSend) (err error) {
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-	prompt := agentapi.Prompt{Text: t.in.text, Files: t.files, Attachments: t.blobs, NoAutopilot: t.noAutopilot}
+	prompt := agentapi.Prompt{Text: t.in.text, Files: t.files, Attachments: t.blobs, NoAutopilot: t.noAutopilot, SteerAccepted: t.joined}
 	if t.in.command == "" {
 		err = t.conv.Send(ctx, prompt)
 	} else {

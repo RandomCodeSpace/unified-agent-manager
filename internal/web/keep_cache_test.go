@@ -117,3 +117,45 @@ func TestTheNoteOfAKeptCacheChangesNothing(t *testing.T) {
 		t.Fatalf("export = %s", out)
 	}
 }
+
+// A prompt can join the turn in which the adapter keeps the cache active. One
+// that Copilot did not use there is not lost: after a Stop it is back in the
+// paused queue, and after a restart too.
+func TestAPromptThatJoinedTheKeptCacheIsNotLost(t *testing.T) {
+	t.Parallel()
+	start := func() (*Manager, *store.Store, SessionSummary, *agenttest.Conversation) {
+		m, prov, st := newTestManager(t)
+		sum, conv := busySession(t, m, prov)
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		conv.SetSendHook(func(_ context.Context, text string) error {
+			prompts := conv.Prompts()
+			prompts[len(prompts)-1].SteerAccepted("m-" + text)
+			conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerAccepted})
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			return nil
+		})
+		mustSubmit(t, m, sum.ID, "B", mustUUID(t), "", SubmissionAccepted)
+		return m, st, sum, conv
+	}
+
+	m, _, sum, conv := start()
+	conv.EmitItem(agentapi.Item{ID: "m-B", Kind: agentapi.ItemUser, Text: "B", Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+	conv.EmitTurn(agentapi.TurnCancelled, "")
+	if d := detail(t, m, sum.ID); queueTexts(d) != "B" || !d.QueuePaused {
+		t.Errorf("after a stop: queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+
+	m, _, sum, conv = start()
+	conv.EmitItem(agentapi.Item{ID: "m-B", Kind: agentapi.ItemUser, Text: "B"})
+	conv.EmitTurn(agentapi.TurnCancelled, "")
+	if d := detail(t, m, sum.ID); queueTexts(d) != "" {
+		t.Errorf("Copilot used it: queue %q", queueTexts(d))
+	}
+
+	m, st, sum, _ := start()
+	noErr(t, m.flush())
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	next := startManager(t, crashCopy(t, st), p)
+	waitUntil(t, "the message after a restart", func() bool { return queueTexts(detail(t, next, sum.ID)) == "B" })
+}
