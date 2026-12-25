@@ -352,8 +352,8 @@ func TestADroppedMessageFollowsTheRetryOnlyWhenItIsSafe(t *testing.T) {
 		waitUntil(t, "the continuation", func() bool { return p.Last() != nil && heardOf(p.Last(), rateContinuation) == 1 })
 		conv := p.Last()
 		finishTurn(conv, "c", "Done.")
-		quiet(m, id)
-		if d := detail(t, m, id); queueTexts(d) != "B" || !d.QueuePaused || heardOf(conv, "B") != 0 {
+		waitUntil(t, "the pause", func() bool { return detail(t, m, id).QueuePaused })
+		if d := detail(t, m, id); queueTexts(d) != "B" || heardOf(conv, "B") != 0 {
 			t.Fatalf("queue %q, paused %t, sends %q", queueTexts(d), d.QueuePaused, conv.Sends())
 		}
 		noErr(t, m.ResumeQueue(id))
@@ -384,6 +384,68 @@ func TestADroppedMessageFollowsTheRetryOnlyWhenItIsSafe(t *testing.T) {
 		m, prov, _, sum, conv := limited(t)
 		conv.Exit("gone")
 		waits(t, m, prov, sum.ID)
+	})
+}
+
+// The same for the other ways a queue goes on by itself: a restart that cuts the
+// continuation, and a place that opens for a thread that waits.
+func TestAReturnedMessageNeverGoesByItselfInAnotherConversation(t *testing.T) {
+	t.Parallel()
+	t.Run("a restart cuts the continuation", func(t *testing.T) {
+		t.Parallel()
+		m, prov, st := newTestManager(t)
+		always := store.ResumeAlways
+		_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: &always})
+		noErr(t, err)
+		retryOn(t, m, true)
+		sum, conv := busySession(t, m, prov)
+		takesAs(conv)
+		mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeSteer, SubmissionAccepted)
+		droppedBy(conv, agentapi.ErrorRateLimit, "B")
+		waitUntil(t, "the retry", func() bool { return mustSummary(t, m, sum.ID).Retry != nil })
+		fireRetry(t, m, sum.ID)
+		waitSends(t, conv, 2)
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		noErr(t, m.flush())
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, nil)
+		next := startManager(t, crashCopy(t, st), p)
+		waitUntil(t, "the continued turn", func() bool { return p.Last() != nil && len(p.Last().Sends()) == 1 })
+		quiet(next, sum.ID)
+		p.Last().EmitTurn(agentapi.TurnWorking, "")
+		p.Last().EmitTurn(agentapi.TurnCompleted, "")
+		waitUntil(t, "the pause", func() bool { return detail(t, next, sum.ID).QueuePaused })
+		if sends := p.Last().Sends(); len(sends) != 1 || queueTexts(detail(t, next, sum.ID)) != "B" {
+			t.Fatalf("sends %q", sends)
+		}
+	})
+	t.Run("a place opens", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _, project := limited(t, 1)
+		waits := launchNamed(t, m, project, "waits", nil)
+		waitWorks(t, m, waits)
+		conv := convOf(t, prov, waits)
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		takesAs(conv)
+		mustSubmit(t, m, waits.ID, "B", mustUUID(t), ModeSteer, SubmissionAccepted)
+		busy := launchNamed(t, m, project, "busy", nil)
+		droppedBy(conv, agentapi.ErrorQuery, "B")
+		waitWorks(t, m, busy)
+		s := mustLookup(t, m, waits.ID)
+		m.mu.Lock()
+		before := m.summaryLocked(s)
+		s.queue.prompts[0].Waits, s.queue.paused, s.queue.changed, m.lineUsed = true, false, true, true
+		m.changedLocked(s, before)
+		m.mu.Unlock()
+		conv.Exit("gone")
+		convOf(t, prov, busy).EmitTurn(agentapi.TurnCompleted, "")
+		waitUntil(t, "the pause", func() bool { return detail(t, m, waits.ID).QueuePaused })
+		quiet(m, waits.ID)
+		if d := detail(t, m, waits.ID); queueTexts(d) != "B" || convOf(t, prov, waits) != conv {
+			t.Fatalf("queue %q", queueTexts(d))
+		}
+		noErr(t, m.ResumeQueue(waits.ID))
+		waitUntil(t, "B for the owner", func() bool { return convOf(t, prov, waits) != conv && heardOf(convOf(t, prov, waits), "B") == 1 })
 	})
 }
 
@@ -421,6 +483,20 @@ func TestAReturnedMessageThatIsUsedAfterAllGoesOnce(t *testing.T) {
 	quiet(m, sum.ID)
 	if d := detail(t, m, sum.ID); queueTexts(d) != "" || heardOf(conv, "y") != 2 { // the steer, and the refused prompt
 		t.Fatalf("queue %q, sends %q", queueTexts(d), conv.Sends())
+	}
+
+	// And while the owner gives it to a later turn with Send now.
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	z := mustUUID(t)
+	mustSubmit(t, m, sum.ID, "z", z, ModeSteer, SubmissionAccepted)
+	conv.EmitItem(agentapi.Item{ID: "m-z", Kind: agentapi.ItemUser, Text: "z", Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+	conv.SetSteerHook(func(context.Context, string) error {
+		conv.EmitItem(agentapi.Item{ID: "m-z", Kind: agentapi.ItemUser, Text: "z"})
+		return errors.New("already there")
+	})
+	noErr(t, m.SteerQueued(sum.ID, z))
+	if d := detail(t, m, sum.ID); queueTexts(d) != "" || d.QueuePaused {
+		t.Fatalf("after Send now: queue %q, paused %t", queueTexts(d), d.QueuePaused)
 	}
 }
 

@@ -90,6 +90,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 		m.mu.Unlock()
 		return err
 	}
+	s.queue.prompts[i].ownerSends()
 	if !joins {
 		defer m.mu.Unlock()
 		return m.sendNextLocked(s, i)
@@ -124,6 +125,12 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	defer m.changedLocked(s, before)
 	// A stop or the provider's end can have put it back before the steer ended.
 	back := slices.ContainsFunc(s.queue.prompts, func(k QueuedPrompt) bool { return k.RequestID == reqID })
+	if err != nil && s.sends.usedNow == reqID {
+		// The provider had begun to use it by itself.
+		m.noteSubmissionLocked(s, Submission{RequestID: reqID, Status: SubmissionAccepted, Time: m.now()})
+		m.persistLocked(s)
+		err = nil
+	}
 	if err != nil && !back && !s.removed && !s.shipStopped(reqID) {
 		s.queue.prompts = slices.Insert(s.queue.prompts, min(i, len(s.queue.prompts)), q)
 		s.queue.changed = true

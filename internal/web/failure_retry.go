@@ -190,8 +190,8 @@ func (m *Manager) retryOpenLocked(s *webSession) bool {
 
 // sendRetry sends the continuation r stands for and lets the queue go on
 // after it, so what the owner queued follows it as it would have followed the
-// failed turn. A queue that was paused before that turn, or holds a message that
-// may have arrived (mayFollow), waits for the owner. The continuation never
+// failed turn. A queue that was paused before that turn, or holds a message uam
+// could not check, waits for the owner. The continuation never
 // enters the queue, and s.retry.pending stays until the send is committed
 // (send): until then the failed turn has not ended, for the Thread's row, its
 // notices and its creator. While the limit of working Threads leaves no place,
@@ -237,7 +237,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	detail, kind := s.detail, s.failKind
 	s.limit.starting, s.retry.due = true, false
 	s.retry.count++
-	if s.queue.paused && !r.Held && s.mayFollow() {
+	if s.queue.paused && !r.Held && !s.uncheckedLocked() {
 		s.queue.paused, s.queue.changed = false, true // before the send: a turn that fails at once pauses it again
 	}
 	m.changedLocked(s, before)

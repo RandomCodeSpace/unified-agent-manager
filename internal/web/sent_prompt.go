@@ -384,14 +384,15 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 	m.persistLocked(s)
 }
 
-// mayFollow reports whether s's queue may go on by itself: the agent has none of
-// its messages. One that a turn gave back is safe while the conversation of that
-// turn is open, which shows it if the provider uses it after all.
-func (s *webSession) mayFollow() bool {
-	return !slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool {
-		return q.Unchecked || q.Returned && (s.conv == nil || s.conv != s.sends.unusedIn)
-	})
+// mayBeUsed reports whether the agent may have q, which a turn gave back: the
+// conversation of that turn, which shows it if the provider uses it after all,
+// is closed since. q then goes only when the owner says so (ownerSends).
+func (s *webSession) mayBeUsed(q *QueuedPrompt) bool {
+	return q.Returned && (s.conv == nil || s.conv != s.sends.unusedIn)
 }
+
+// ownerSends notes that the owner has q sent, also when the agent may have it.
+func (q *QueuedPrompt) ownerSends() { q.Returned = false }
 
 // usedAfterAllLocked takes p, which its failed turn did not use, out of s's
 // queue: the provider began a turn with it a moment later. One the owner

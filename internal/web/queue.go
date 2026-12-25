@@ -264,6 +264,9 @@ func (m *Manager) resumeQueueLocked(s *webSession) {
 			}
 		}
 		before := m.summaryLocked(s)
+		for i := range s.queue.prompts {
+			s.queue.prompts[i].ownerSends()
+		}
 		s.queue.paused = false
 		s.queue.changed = true
 		m.logThread(s.id, "queue resumed", "by", "owner")

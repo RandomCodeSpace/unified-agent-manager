@@ -155,6 +155,12 @@ func (m *Manager) headMayGoLocked(s *webSession, before SessionSummary) bool {
 		m.changedLocked(s, before)
 		return false
 	}
+	if s.mayBeUsed(&s.queue.prompts[0]) {
+		m.logHeldLocked(s, reqID, "a turn gave it back, and the agent may have used it since")
+		m.pauseQueueLocked(s)
+		m.changedLocked(s, before)
+		return false
+	}
 	if m.mayStartLocked(s, &s.queue.prompts[0]) && m.joinSetupLocked(s) {
 		// Its end drains the queue.
 		m.logHeldLocked(s, reqID, "the worktree is set up first")

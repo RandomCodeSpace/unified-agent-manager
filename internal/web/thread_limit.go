@@ -408,6 +408,7 @@ func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
 	}
 	before := m.summaryLocked(s)
 	s.queue.prompts[0].now, s.limit.startAfter = true, nil
+	s.queue.prompts[0].ownerSends()
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
