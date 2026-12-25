@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
@@ -112,6 +113,7 @@ func TestNewWorktreeStartsOffline(t *testing.T) {
 func TestChildWorktreeHasItsCreatorsCommits(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
+	ts.m.spawnWait = time.Minute // git is slow on a busy computer
 	repo, project, _ := staleClone(t, ts)
 	creator, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "creator"})
 	noErr(t, err)

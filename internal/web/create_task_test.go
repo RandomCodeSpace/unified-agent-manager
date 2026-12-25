@@ -79,7 +79,7 @@ func launchAnswered(t *testing.T, m *Manager, conv *agenttest.Conversation, call
 	}()
 	id := conv.Request().SessionID
 	var card agentapi.Interaction
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(time.Minute) // only ends a hang
 	for {
 		select {
 		case res := <-done:
