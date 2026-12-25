@@ -266,6 +266,12 @@ func (r *run) step(s step) error {
 		return r.listTabs()
 	case "tab":
 		return r.takeTab(s.On)
+	case "close":
+		return r.closeTab(s.On)
+	case "show":
+		return r.showTab(s.On)
+	case "window":
+		return r.openWindow(s.Text)
 	case "open":
 		if err := r.ownPlace(); err != nil {
 			return err

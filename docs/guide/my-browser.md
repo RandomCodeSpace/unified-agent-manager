@@ -103,6 +103,7 @@ One **Allow** is for all threads. It is valid until the connection ends.
 | Answer the questions that a page shows | Choose a file to upload |
 | Look at a screenshot, if its model can read images | |
 | Use a tab that you have open, if you ask for it | Use a tab of a different thread |
+| Tidy up your tabs, if you ask for it | Move a tab, or make a group |
 
 Only the main agent of a thread can use the browser. Subagents cannot.
 
@@ -120,10 +121,24 @@ name, the page scales a frame, or the tab was closed.
 
 The agent uses a tab of yours only if you ask for it. **In that tab, a click of the agent
 can leave the page or close the tab, as your own click can.** UAM itself does not load
-the page again, go back or close the tab.
+the page again or go back.
 
 If you go to a different page in that tab, the agent's next call stops and does not read
 that page. A tab that one thread uses is not in the list of the other threads.
+
+### Tidy up your tabs
+
+Ask for it, for example: "Close the double tabs", or "Open the three Azure pages in a new
+window and close the old ones". The agent can list your tabs, close a tab, bring one to the
+front, and open pages in a new window.
+
+- A tab with text that was not saved stays open, and the agent tells you.
+- A closed tab comes back with Ctrl+Shift+T.
+- A page that the agent opens in a new window starts again: its earlier pages and the text
+  that you typed there do not come with it.
+
+The browser lets only an extension move tabs or make groups. Edge can make groups itself:
+open the tab actions menu and choose **Organize tabs**, if your company permits it.
 
 ## Stop it
 
