@@ -665,9 +665,9 @@ func (m *Manager) rereadRewound(s *webSession, conv agentapi.Conversation) {
 // applied hold, or the mark of a released one (rereadOwed), once the provider's
 // record of the conversation was read again after the rewind.
 func (m *Manager) rereadRewindLocked(s *webSession) {
-	m.dropRewoundNotesLocked(s)
+	told := m.dropRewoundNotesLocked(s)
 	r := s.rewind
-	if r != nil && (r.State == rewindApplied || r.State == rewindDone && r.ReconcileFailed) {
+	if r != nil && (r.State == rewindApplied || told && r.State == rewindDone && r.ReconcileFailed) {
 		m.finishRewindLocked(s)
 	}
 }

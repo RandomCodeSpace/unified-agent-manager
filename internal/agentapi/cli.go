@@ -57,6 +57,8 @@ type CLIUpdater interface {
 	// CLIRelease reads the installed and newest release. With an error,
 	// Installed may still be set when only the newest could not be read.
 	CLIRelease(ctx context.Context) (CLIRelease, error)
+	// CLIInstalled reads the installed release alone, and asks no server.
+	CLIInstalled(ctx context.Context) (string, error)
 	// UpdateCLI installs version, a Latest that CLIRelease reported. A
 	// release the SDK refuses fails with ErrCLIIncompatible, and a failure
 	// whose cause is known is a *CLIUpdateError. A running

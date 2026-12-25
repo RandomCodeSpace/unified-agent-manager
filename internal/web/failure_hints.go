@@ -81,8 +81,8 @@ func (m *Manager) fetchHint(s *webSession, use agentapi.ToolUse, failure string)
 	if s.hints.failedHosts == nil || s.hints.failedHosts[host] == 0 && len(s.hints.failedHosts) >= maxFailedHosts {
 		s.hints.failedHosts = map[string]int{}
 	}
-	s.hints.failedHosts[host]++
-	n := s.hints.failedHosts[host]
+	n := s.hints.failedHosts[host] + 1
+	s.hints.failedHosts[strings.Clone(host)] = n // host alone, not the address it is a part of
 	if n < 2 {
 		return ""
 	}

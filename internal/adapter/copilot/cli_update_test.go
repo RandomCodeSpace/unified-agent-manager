@@ -9,11 +9,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -30,11 +32,13 @@ import (
 type npmFake struct{ dir, bin, root string }
 
 // npmScript logs each call, answers `root -g` and `view` (with the file
-// latest), stages a copilot for `install --prefix`, and for `install -g`
-// waits while the file hold exists, then records the version installed. The
-// file offered is what it says it would install, and the file refuse the
-// error of the package it does not get: "main" or "platform", then the code.
-// Without the platform package it still reports success, as npm does.
+// latest), and lays a release out below the prefix of `install -g --prefix` as
+// npm does. The file offered is what it says it would install, and the file
+// refuse the error of the package it does not get: "main", "platform" or
+// "offer", then the code. A release without its platform package still reports
+// success, as npm does; "lost once" is one that npm gets the second time. The
+// copilot it stages waits, once it is in place, while the file hold exists, and
+// does not run there when the file broken exists.
 const npmScript = `#!/bin/sh
 d='%[1]s'
 echo "$*" >> "$d/npm.log"
@@ -48,23 +52,39 @@ root) echo "$d/prefix/lib/node_modules" ;;
 view) [ "$what" = view ] && refused; read -r latest < "$d/latest"; echo "$latest" ;;
 install)
 	if [ "$2" = --dry-run ]; then
+		[ "$what" = offer ] && refused
 		[ -e "$d/offered" ] || exit 1
 		read -r offered < "$d/offered"
-		printf '{"add":[{"name":"@github/copilot-linux-x64","version":"0.0.1"},{\n"name": "@github/copilot",\n"version": "%%s"}]}' "$offered"
-	elif [ "$2" = -g ]; then
-		if [ -e "$d/hold" ]; then
-			: > "$d/installing"
-			while [ -e "$d/hold" ]; do /bin/sleep 0.01; done
+		if [ -e "$d/npm10" ]; then
+			printf 'add detect-libc 2.1.2\nadd @github/copilot-linux-x64 0.0.1\nadd @github/copilot %%s\n\n{\n  "added": 3\n}\n' "$offered"
+		else
+			printf '{"add":[{"name":"@github/copilot-linux-x64","version":"0.0.1"},{\n"name": "@github/copilot",\n"version": "%%s"}]}' "$offered"
 		fi
-		echo "$v" > "$d/installed"
-	else
-		[ "$what" = main ] && refused
-		case "$*" in *@github/copilot-*) [ "$what" = platform ] && refused ;; esac
-		/bin/mkdir -p "$3/node_modules/.bin" "$3/node_modules/@github/copilot"
-		[ "$what" = platform ] && echo '{"optionalDependencies":{"%[2]s":"1"}}' > "$3/node_modules/@github/copilot/package.json"
-		printf '#!/bin/sh\necho "GitHub Copilot CLI %%s."\n' "$v" > "$3/node_modules/.bin/copilot"
-		/bin/chmod +x "$3/node_modules/.bin/copilot"
-	fi ;;
+		exit
+	fi
+	[ "$2 $3" = "-g --prefix" ] || { echo "installed outside the staging folder" >&2; exit 1; }
+	modules=$4/lib/node_modules pkg=$4/lib/node_modules/@github/copilot
+	[ "$what" = main ] && refused
+	case "$last" in @github/copilot-*)
+		[ "$what" = platform ] && refused
+		[ "$what" = lost ] && /bin/rm "$d/refuse"
+		/bin/mkdir -p "$modules/${last%%@*}"
+		exit ;;
+	esac
+	/bin/mkdir -p "$4/bin" "$pkg/node_modules/%[2]s"
+	[ -n "$what" ] && /bin/rmdir "$pkg/node_modules/%[2]s"
+	echo '{"optionalDependencies":{"%[2]s":"1","@github/copilot-other-x64":"1"}}' > "$pkg/package.json"
+	/bin/cat > "$pkg/npm-loader.js" <<-END
+		#!/bin/sh
+		case "\$0" in '$d/prefix/bin/copilot')
+			[ -e '$d/hold' ] && : > '$d/installing'
+			while [ -e '$d/hold' ]; do /bin/sleep 0.01; done
+			[ -e '$d/broken' ] && exit 1 ;;
+		esac
+		echo "GitHub Copilot CLI $v."
+	END
+	/bin/chmod +x "$pkg/npm-loader.js"
+	/bin/ln -sf ../lib/node_modules/@github/copilot/npm-loader.js "$4/bin/copilot" ;;
 *) echo "unexpected npm $*" >&2; exit 1 ;;
 esac
 `
@@ -77,12 +97,13 @@ if [ "$1" = --no-auto-update ]; then echo "GitHub Copilot CLI $v."; else echo "G
 `
 
 func npmBody(dir string) string {
-	return fmt.Sprintf(npmScript, dir, append(platformPackages(), "none")[0])
+	return fmt.Sprintf(npmScript, dir, append(platformPackages(), "@github/copilot-unknown")[0])
 }
 
 func fakeNPMInstall(t *testing.T, installed, latest string) npmFake {
 	t.Helper()
 	dir := t.TempDir()
+	useLdd(t, "GNU C Library")
 	f := npmFake{dir: dir, bin: filepath.Join(dir, "prefix", "bin"), root: filepath.Join(dir, "prefix", "lib", "node_modules")}
 	pkg := filepath.Join(f.root, "@github", "copilot")
 	for _, d := range []string{pkg, f.bin} {
@@ -112,14 +133,35 @@ func (f npmFake) calls(t *testing.T) []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
-func (f npmFake) installedGlobally(t *testing.T) bool {
+// useLdd has the C library of this computer read from a file with body.
+func useLdd(t *testing.T, body string) {
 	t.Helper()
-	for _, c := range f.calls(t) {
-		if strings.HasPrefix(c, "install -g") {
-			return true
-		}
+	old := lddPath
+	lddPath = filepath.Join(t.TempDir(), "ldd")
+	writeFile(t, lddPath, body, 0o644)
+	t.Cleanup(func() { lddPath = old })
+}
+
+// installed is the version of the copilot on PATH, and what is beside its
+// package.
+func (f npmFake) installed(t *testing.T) (version string, beside []string) {
+	t.Helper()
+	version, err := cliVersion(context.Background(), filepath.Join(f.bin, "copilot"))
+	mustOK(t, err)
+	entries, err := os.ReadDir(filepath.Join(f.root, "@github"))
+	mustOK(t, err)
+	for _, e := range entries {
+		beside = append(beside, e.Name())
 	}
-	return false
+	return version, beside
+}
+
+// wantInstalled fails unless version is installed and nothing else is left.
+func (f npmFake) wantInstalled(t *testing.T, version string) {
+	t.Helper()
+	if v, beside := f.installed(t); v != version || !slices.Equal(beside, []string{"copilot"}) {
+		t.Errorf("installed copilot %s with %q in its folder; want %s alone", v, beside, version)
+	}
 }
 
 // fakeProbe replaces the staged-release client with c and records the path
@@ -174,6 +216,7 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 		writeFile(t, filepath.Join(pkg, "npm-loader.js"), fmt.Sprintf(loaderScript, f.dir), 0o755)
 		mustOK(t, os.Symlink(filepath.Join(pkg, "npm-loader.js"), filepath.Join(other, "copilot")))
 		t.Setenv("PATH", other+string(os.PathListSeparator)+f.bin)
+		before := len(f.calls(t))
 		rel, err := p.CLIRelease(ctx)
 		if err != nil || rel.Latest != "1.1.94" || !strings.Contains(rel.Manual, "Copilot CLI at "+filepath.Join(other, "copilot")+" is a Node.js package npm did not install") {
 			t.Fatalf("CLIRelease = %+v, %v", rel, err)
@@ -181,8 +224,8 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 		if err := p.UpdateCLI(ctx, "1.1.94"); err == nil || !strings.Contains(err.Error(), "npm did not install") {
 			t.Fatalf("UpdateCLI = %v", err)
 		}
-		for _, c := range f.calls(t) {
-			if strings.HasPrefix(c, "install") && !strings.HasPrefix(c, "install --dry-run") {
+		for _, c := range f.calls(t)[before:] {
+			if strings.HasPrefix(c, "install") {
 				t.Fatalf("npm %s ran for a copilot npm does not manage", c)
 			}
 		}
@@ -209,6 +252,17 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 			t.Fatalf("CLIRelease = %+v, %v", rel, err)
 		}
 	})
+}
+
+// What a command prints is kept up to a limit, also when it comes through io.Copy
+// as from a pipe.
+func TestBoundedBuffer(t *testing.T) {
+	t.Parallel()
+	var b boundedBuffer
+	n, err := io.Copy(&b, strings.NewReader(strings.Repeat("x", 1<<20)))
+	if err != nil || n != 1<<20 || len(b.String()) != maxLoginOutput {
+		t.Fatalf("kept %d of %d, %v; want %d", len(b.String()), n, err, maxLoginOutput)
+	}
 }
 
 func TestNewerRelease(t *testing.T) {
@@ -300,56 +354,91 @@ func TestUpdateCLIInstallsUnderTheRunningCLIAndRestartsItWhenIdle(t *testing.T) 
 		t.Fatalf("staged client started %d, stopped %d times", started, stopped)
 	}
 	path, _ := probed.Load().(string)
-	staging, ok := strings.CutSuffix(path, "/node_modules/.bin/copilot")
-	if !ok {
+	staging, ok := strings.CutSuffix(path, "/bin/copilot")
+	if !ok || filepath.Dir(staging) != filepath.Join(f.root, "@github") {
 		t.Fatalf("staged client built for %q", path)
 	}
 	if _, err := os.Stat(staging); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("staging folder %s left behind: %v", staging, err)
 	}
-	calls := strings.Join(f.calls(t), "\n")
-	for _, want := range []string{
-		"install --prefix " + staging + " --no-save --no-audit --no-fund @github/copilot@1.1.92",
-		"install -g --no-audit --no-fund @github/copilot@1.1.92",
-	} {
-		if !strings.Contains(calls, want) {
-			t.Fatalf("npm calls %q lack %q", calls, want)
-		}
+	installs := slices.DeleteFunc(f.calls(t), func(c string) bool { return !strings.HasPrefix(c, "install") })
+	if want := "install -g --prefix " + staging + " --no-audit --no-fund @github/copilot@1.1.92"; !slices.Equal(installs, []string{want}) {
+		t.Fatalf("npm installs %q, want only %q", installs, want)
 	}
+	f.wantInstalled(t, "1.1.92")
 	if rel, err := p.CLIRelease(ctx); err != nil || rel.Installed != "1.1.92" || rel.Newer {
 		t.Fatalf("CLIRelease after the update = %+v, %v", rel, err)
 	}
 }
 
-// With no CLI running, a start waits while the files are replaced and then
-// runs the new CLI; nothing is left to restart.
-// An install whose version cannot be read afterwards still stands: the
-// running CLI is outdated, so the restart onto the release still comes.
-func TestUpdateCLIKeepsAnInstallWhoseVersionCannotBeRead(t *testing.T) {
-	ctx := context.Background()
-	f := fakeNPMInstall(t, "1.1.80", "1.1.92")
-	fakeProbe(t, &fakeClient{})
-	p, fc := cliProvider(t)
-	if _, err := p.ensureStarted(ctx); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(f.dir, "hold"), "", 0o644)
-	done := make(chan error, 1)
-	go func() { done <- p.UpdateCLI(ctx, "1.1.92") }()
-	f.waitFile(t, "installing")
-	writeFile(t, filepath.Join(f.root, "@github", "copilot", "npm-loader.js"), "#!/bin/sh\nexit 1\n", 0o755)
-	mustOK(t, os.Remove(filepath.Join(f.dir, "hold")))
-	if err := <-done; err != nil {
-		t.Fatalf("UpdateCLI = %v", err)
-	}
-	if err := p.RestartCLI(ctx, func() error { return nil }); err != nil {
-		t.Fatalf("RestartCLI = %v", err)
-	}
-	if _, stopped, _ := fc.lifecycle(); stopped != 1 {
-		t.Fatalf("outdated CLI stopped %d times", stopped)
+// A release that does not run in its place, or whose check the end of the
+// service cuts, gives way to the one before it, which goes on running.
+func TestUpdateCLIPutsTheEarlierCLIBack(t *testing.T) {
+	for _, tc := range []string{"broken", "cancelled"} {
+		t.Run(tc, func(t *testing.T) {
+			f := fakeNPMInstall(t, "1.1.80", "1.1.92")
+			fakeProbe(t, &fakeClient{})
+			p, fc := cliProvider(t)
+			if _, err := p.ensureStarted(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc == "broken" {
+				writeFile(t, filepath.Join(f.dir, "broken"), "", 0o644)
+			} else {
+				writeFile(t, filepath.Join(f.dir, "hold"), "", 0o644)
+			}
+			done := make(chan error, 1)
+			go func() { done <- p.UpdateCLI(ctx, "1.1.92") }()
+			if tc == "cancelled" {
+				f.waitFile(t, "installing")
+				cancel()
+			}
+			if err := <-done; err == nil {
+				t.Fatal("the update succeeded")
+			}
+			f.wantInstalled(t, "1.1.80")
+			mustOK(t, p.RestartCLI(t.Context(), func() error { t.Error("quiesced"); return nil }))
+			if started, stopped, _ := fc.lifecycle(); started != 1 || stopped != 0 {
+				t.Errorf("CLI started %d, stopped %d times", started, stopped)
+			}
+		})
 	}
 }
 
+// What an update left that ended with the service is in nobody's way.
+func TestUpdateCLIAfterOneThatWasCutOff(t *testing.T) {
+	f := fakeNPMInstall(t, "1.1.80", "1.1.92")
+	mustOK(t, os.MkdirAll(filepath.Join(f.root, "@github", replacedName, "node_modules"), 0o755))
+	fakeProbe(t, &fakeClient{})
+	p, _ := cliProvider(t)
+	mustOK(t, p.UpdateCLI(t.Context(), "1.1.92"))
+	f.wantInstalled(t, "1.1.92")
+}
+
+// The program is in a package of its own. Lost on the way, it comes with the
+// second try; without a name for this computer's, the update ends.
+func TestUpdateCLIWantsTheProgram(t *testing.T) {
+	f := fakeNPMInstall(t, "1.1.80", "1.1.92")
+	fakeProbe(t, &fakeClient{})
+	p, _ := cliProvider(t)
+	if runtime.GOOS == "linux" {
+		useLdd(t, "no C library")
+		writeFile(t, filepath.Join(f.dir, "refuse"), "platform E403\n", 0o644)
+		if err := p.UpdateCLI(t.Context(), "1.1.92"); err == nil || !strings.Contains(err.Error(), "without its program for this computer") {
+			t.Errorf("UpdateCLI on an unknown platform = %v", err)
+		}
+		f.wantInstalled(t, "1.1.80")
+		useLdd(t, "GNU C Library")
+	}
+	writeFile(t, filepath.Join(f.dir, "refuse"), "lost once\n", 0o644)
+	mustOK(t, p.UpdateCLI(t.Context(), "1.1.92"))
+	f.wantInstalled(t, "1.1.92")
+}
+
+// With no CLI running, a start waits while the files are replaced and then
+// runs the new CLI; nothing is left to restart.
 func TestUpdateCLIHoldsStartsDuringTheInstall(t *testing.T) {
 	ctx := context.Background()
 	f := fakeNPMInstall(t, "1.1.80", "1.1.92")
@@ -402,9 +491,7 @@ func TestUpdateCLIRefusesAReleaseTheSDKCannotDrive(t *testing.T) {
 	if !errors.Is(err, agentapi.ErrCLIIncompatible) || !strings.Contains(err.Error(), "server reports version 4") {
 		t.Fatalf("UpdateCLI = %v", err)
 	}
-	if f.installedGlobally(t) {
-		t.Fatalf("refused release: npm %q", f.calls(t))
-	}
+	f.wantInstalled(t, "1.1.80")
 	if err := p.RestartCLI(ctx, func() error { t.Fatal("quiesced"); return nil }); err != nil {
 		t.Fatalf("RestartCLI after a refused release = %v", err)
 	}
@@ -818,9 +905,10 @@ func TestUpdateCLISaysWhyNPMCouldNotDownload(t *testing.T) {
 			if failed.Cause != want[0] || (want[1] == "") != (failed.Text == "") || !strings.Contains(failed.Text, want[1]) || strings.Contains(failed.Text, "host.example") {
 				t.Errorf("failure = %+v", failed)
 			}
-			if probed.Load() != nil || f.installedGlobally(t) {
+			if probed.Load() != nil {
 				t.Error("went on with a release that did not arrive")
 			}
+			f.wantInstalled(t, "1.1.89")
 		})
 	}
 }
@@ -839,9 +927,11 @@ func updateError(t *testing.T, err error) *agentapi.CLIUpdateError {
 func TestCLIReleaseOffersWhatTheSourceGivesOut(t *testing.T) {
 	for _, tc := range []struct{ name, offered, refuse, want string }{
 		{"held back", "1.1.90", "", "1.1.90"},
+		{"held back, says npm 10", "1.1.90", "", "1.1.90"},
 		{"latest is not listed", "1.1.90", "view E404", "1.1.90"},
 		{"npm does not say", "", "", "1.1.92"},
 		{"nothing newer", "1.1.89", "", "1.1.89"},
+		{"no answer to the question", "", "offer ECONNRESET", "1.1.92"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fakeNPMInstall(t, "1.1.89", "1.1.92")
@@ -851,6 +941,9 @@ func TestCLIReleaseOffersWhatTheSourceGivesOut(t *testing.T) {
 			if tc.refuse != "" {
 				writeFile(t, filepath.Join(f.dir, "refuse"), tc.refuse+"\n", 0o644)
 			}
+			if strings.HasSuffix(tc.name, "npm 10") {
+				writeFile(t, filepath.Join(f.dir, "npm10"), "", 0o644)
+			}
 			p, _ := cliProvider(t)
 			rel, err := p.CLIRelease(context.Background())
 			if err != nil || rel.Latest != tc.want || rel.Newer != (tc.want != "1.1.89") {
@@ -858,11 +951,13 @@ func TestCLIReleaseOffersWhatTheSourceGivesOut(t *testing.T) {
 			}
 		})
 	}
-	f := fakeNPMInstall(t, "1.1.89", "1.1.92")
-	writeFile(t, filepath.Join(f.dir, "refuse"), "view ECONNRESET\n", 0o644)
-	p, _ := cliProvider(t)
-	if _, err := p.CLIRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "ECONNRESET") {
-		t.Fatalf("CLIRelease without a network = %v", err)
+	for _, refuse := range []string{"view ECONNRESET", "offer ETARGET"} {
+		f := fakeNPMInstall(t, "1.1.89", "1.1.92")
+		writeFile(t, filepath.Join(f.dir, "refuse"), refuse+"\n", 0o644)
+		p, _ := cliProvider(t)
+		if _, err := p.CLIRelease(context.Background()); err == nil || !strings.Contains(err.Error(), strings.Fields(refuse)[1]) {
+			t.Errorf("CLIRelease with %s = %v", refuse, err)
+		}
 	}
 }
 

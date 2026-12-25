@@ -179,8 +179,17 @@ func (m *Manager) followCLI(name string) {
 	m.cli.mu.Unlock()
 	log.Info("web provider CLI was replaced outside uam; it restarts onto it once no thread works or waits", "provider", name)
 	m.wg.Go(func() {
-		m.checkCLI(m.ctx, name, u)
+		ctx, cancel := context.WithTimeout(m.ctx, cliCheckTimeout)
+		installed, err := u.CLIInstalled(ctx)
+		cancel()
+		if err != nil {
+			log.Warn("read the replaced web provider CLI failed", "provider", name, "error", err)
+		}
 		m.cli.mu.Lock()
+		if err == nil && st.Installed != installed {
+			// Nobody asked for a newer release: Settings does when it opens.
+			st.Installed, st.checked, st.newer = installed, false, false
+		}
 		if st.Running == "" && st.Installed != running {
 			st.Running = running
 		}

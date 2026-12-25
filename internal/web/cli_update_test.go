@@ -80,19 +80,31 @@ func (p *cliFake) CLIRelease(context.Context) (agentapi.CLIRelease, error) {
 	return p.rel, p.relErr
 }
 
+func (p *cliFake) CLIInstalled(context.Context) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.rel.Installed, p.relErr
+}
+
 func (p *cliFake) releaseReads() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.reads
 }
 
-// The service never looks for a newer CLI by itself, at start or later; it
-// reads the releases only when the owner asks, in Settings.
+// The service never looks for a newer CLI by itself, at start, later or when
+// another one was installed outside uam; it reads the releases only when the
+// owner asks, in Settings.
 func TestCLIReleasesAreReadOnlyOnRequest(t *testing.T) {
 	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.96", Newer: true})
 	m, ts, auth := cliServer(t, prov)
 	m.followCLI("fake")
+	prov.mu.Lock()
+	prov.outdated = true
+	prov.mu.Unlock()
+	m.followCLI("fake")
+	waitUntil(t, "the restart", func() bool { return prov.restarted() == 1 })
 	time.Sleep(100 * time.Millisecond)
 	if n := prov.releaseReads(); n != 0 {
 		t.Fatalf("releases read %d times before anyone asked", n)
