@@ -49,6 +49,7 @@ import type {
   Changes,
   Chart,
   FileDiff,
+  GitLabItemState,
   GitLabPipelineState,
   McpSignIn,
   McpTaskStatus,
@@ -90,6 +91,15 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       call<{ references?: Reference[] }>(
         'GET',
         `/api/sessions/${enc(id)}/references?reply=${encodeURIComponent(reply)}`,
+        undefined,
+        false,
+        signal,
+      ),
+    /** Asks GitLab for the state of one item; `project` is where it is, "" for the Thread's own project. */
+    gitlabItem: (id: string, kind: string, number: number, project: string, signal?: AbortSignal) =>
+      call<GitLabItemState>(
+        'GET',
+        `/api/sessions/${enc(id)}/gitlab/item?${new URLSearchParams({ kind, number: `${number}`, project })}`,
         undefined,
         false,
         signal,

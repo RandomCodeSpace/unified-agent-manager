@@ -51,6 +51,9 @@ export function refText(r: GitLabRef): string {
 }
 
 const parentGroup = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+/** Where the service looks for an item: the group of an epic, the project of any other, "" for the Thread's own. */
+export const refPlace = (r: GitLabRef, origin: GitLabOrigin) =>
+  r.kind === 'epic' ? (r.group ?? parentGroup(origin.path)) : (r.project ?? '');
 const lower = (s: string) => s.toLowerCase();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 

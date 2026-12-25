@@ -1,6 +1,8 @@
 // Each way a reply names something on the Thread's GitLab, and what the reader gets: the words, the address, and GitLab's mark.
-import { render } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { api } from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import type { GitLabOrigin } from '../../src/lib/gitlabRefs';
@@ -10,6 +12,8 @@ const own = { host: 'gitlab.example.com', path: 'shop/web/checkout', web_url: `$
 const P = `${S}/shop/web/checkout/-`;
 const W = `${S}/shop/warehouse/-`;
 const SHA = '8c41d2e7aa'.padEnd(40, '0');
+
+afterEach(() => vi.restoreAllMocks());
 
 /** The links of a reply: [words, address], with "plain" for one without GitLab's mark. */
 function links(text: string, origin: GitLabOrigin = own) {
@@ -209,4 +213,37 @@ test('a picture that links to GitLab stays a picture, in that link alone', () =>
   );
   expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([`${P}/pipelines/5`]);
   expect(container.querySelector('a img')?.getAttribute('alt')).toBe('build');
+});
+
+const item = (text: string) =>
+  render(
+    <GitLabItemsContext.Provider
+      value={{
+        sessionId: 'thread',
+        origin: own,
+        state: { supported: true, auto_investigate: false, can_investigate: false },
+        update: vi.fn(),
+      }}
+    >
+      <Markdown text={text} />
+    </GitLabItemsContext.Provider>,
+  );
+
+test('GitLab is asked for the state of an item when somebody points at its link, not before', async () => {
+  const read = vi.spyOn(api, 'gitlabItem').mockResolvedValue({ state: 'opened', draft: true, title: 'Print the list' });
+  const user = userEvent.setup();
+  item(`Opened shop/warehouse!12 for the epic ${S}/groups/shop/web/-/epics/3. See [the project](${P}/issues).`);
+  expect(read).not.toHaveBeenCalled();
+  await user.hover(screen.getByRole('link', { name: 'shop/warehouse!12' }));
+  const tip = await screen.findByRole('tooltip');
+  await waitFor(() => expect(tip.textContent).toBe('Merge request shop/warehouse!12 · DraftPrint the list'));
+  expect(read.mock.calls.map((call) => call.slice(0, 4))).toEqual([['thread', 'mr', 12, 'shop/warehouse']]);
+  // By keyboard, and an epic is in its group.
+  read.mockRejectedValue(new Error('GitLab could not be reached.'));
+  await user.tab();
+  await user.tab();
+  await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Epic &3GitLab could not be reached.'));
+  expect(read.mock.calls.at(-1)?.slice(0, 4)).toEqual(['thread', 'epic', 3, 'shop/web']);
+  // What is no item has its address.
+  expect(screen.getByRole('link', { name: 'the project' }).getAttribute('title')).toBe(`${P}/issues`);
 });

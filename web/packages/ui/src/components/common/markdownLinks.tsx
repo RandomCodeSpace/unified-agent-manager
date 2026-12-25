@@ -6,8 +6,9 @@ import { codeFile, decodePath, localPath, looksLikePath, outsideFile, taskFile, 
 import { certainFile, tempCode, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
-import { GitLabItemsContext } from '../GitLabStrip';
+import { GitLabItemTip, GitLabItemsContext } from '../GitLabStrip';
 import { breakPaths, InTableContext } from '../DataTable';
+import { Tip } from '../ui/tooltip';
 import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext, textOf } from './codeBlock';
 import { FileLink, InLinkContext, TablePath } from './fileLink';
 import { GitLabMark } from './status';
@@ -47,7 +48,7 @@ const WHOLE = 28;
 
 /**
  * A link to the GitLab of the Thread's project: GitLab's mark, then the reply's own words, or "MR !72" for an item's bare
- * address. It opens GitLab in a new tab. A line never breaks between the mark and the first word, or
+ * address. It opens GitLab in a new tab; a tip has the state of an item. A line never breaks between the mark and the first word, or
  * between a noun and its number ("pipeline #5", "MR !72"); a longer piece (an address, a SHA) wraps as text does.
  */
 
@@ -55,8 +56,8 @@ function GitLabLink({ href, words }: Readonly<{ href: string; words: string }>) 
   const gitlab = useContext(GitLabItemsContext);
   const ref = gitlab ? parseGitLabUrl(href, gitlab.origin) : null;
   const label = !words || /^https?:\/\//i.test(words) ? (ref ? gitLabWords(ref) : words) : words;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" data-gitlab-link="" title={href}>
+  const link = (
+    <a href={href} target="_blank" rel="noopener noreferrer" data-gitlab-link="" title={ref ? undefined : href}>
       {label.split(/ (?![!#&]?\d)/).map((piece, i) => (
         <Fragment key={i}>
           {i > 0 && ' '}
@@ -68,6 +69,7 @@ function GitLabLink({ href, words }: Readonly<{ href: string; words: string }>) 
       ))}
     </a>
   );
+  return ref ? <Tip label={<GitLabItemTip item={ref} />}>{link}</Tip> : link;
 }
 
 /** Local available files preview on an ordinary click; modified clicks and web links stay native. */

@@ -1350,6 +1350,10 @@ export function install(): {
         can_investigate: false,
         origin: { host: 'gitlab.example.com', path: 'group/repo' },
       });
+    if (path === '/api/sessions/t20/gitlab/item' && method === 'GET')
+      return url.searchParams.get('kind') === 'mr'
+        ? json(200, { state: 'merged', title: 'Add the session replay endpoint' })
+        : json(200, { state: 'opened', title: 'Replay stops at the first compaction' });
     if (/^\/api\/sessions\/[^/]+\/gitlab(?:\/refresh)?$/.test(path) && (method === 'GET' || method === 'POST'))
       return json(200, {
         supported: false,

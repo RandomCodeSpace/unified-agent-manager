@@ -30,15 +30,14 @@ var itemPages = map[string]string{"mr": "merge_requests", "issue": "issues", "ep
 // r's GitLab, "" for r. An epic is in the group at path.
 func (r Repo) Item(ctx context.Context, kind, path string, number int64) (Item, error) {
 	in, place := itemPages[kind], r.endpoint()
+	epic := kind == "epic"
 	switch {
-	case in == "" || number <= 0:
-		return Item{}, feature.Errorf(http.StatusBadRequest, "This is not an item of a GitLab project.")
-	case kind == "epic" && PlainPath(path+"/epics"):
+	case in == "" || number <= 0 || !PlainPath(path+"/x") && (epic || path != ""):
+		return Item{}, feature.Errorf(http.StatusBadRequest, "This is not an item on GitLab.")
+	case epic:
 		place = "groups/" + url.PathEscape(path)
-	case kind != "epic" && PlainPath(path):
+	case path != "":
 		place = r.other(path, 0).endpoint()
-	case kind == "epic" || path != "":
-		return Item{}, feature.Errorf(http.StatusBadRequest, "This is not the path of a GitLab project.")
 	}
 	var got struct {
 		State, Status, Title, Name, Ref string

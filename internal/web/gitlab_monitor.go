@@ -368,6 +368,10 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 		checkedAt := m.now()
 		out.CheckedAt = &checkedAt
 		if readErr != nil {
+			// What the last read found stays, with the time of that read.
+			if last, found := m.cachedGitLabState(key, out); found && (last.Pipeline != nil || len(last.MergeRequests) > 0) {
+				last.began, last.head, out = out.began, out.head, last
+			}
 			out.Error = readErr.Error()
 			gate.Forget()
 		} else {
@@ -404,7 +408,7 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 	if !refresh || !latest {
 		return out, nil
 	}
-	if out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
+	if out.Error == "" && out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
 		taskID, err := m.createGitLabInvestigation(ctx, key, rec, gate, out)
 		if err == nil {
 			out.InvestigationTaskID, out.CanInvestigate = taskID, false
