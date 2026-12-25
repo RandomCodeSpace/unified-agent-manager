@@ -16,4 +16,7 @@ test('replies are suggested only after a completed turn that ends with the answe
   assert.equal(suggestionKey({ ...done, stage: 'settled' }, items), '');
   assert.equal(suggestionKey(done, [...items, { id: 't', kind: 'tool' }]), '');
   assert.equal(suggestionKey(done, [...items, { id: 'r', kind: 'reasoning' }]), 'a');
+  // UAM kept the prompt cache since: that is nothing of the agent's.
+  assert.equal(suggestionKey(done, [...items, { id: 'k', kind: 'notice', kept_cache: true }]), 'a');
+  assert.equal(suggestionKey(done, [...items, { id: 'n', kind: 'notice' }]), '');
 });

@@ -365,6 +365,8 @@ export interface Item {
   plan?: PlanReview;
   /** Set on the notice that a subagent ended, where the agent that started it took the news; `text` is its last message. */
   subagent_end?: { id: string; name?: string; failed?: boolean };
+  /** Set on the notice that UAM kept the prompt cache active while the agent waited for its subagents: nothing of the agent's. */
+  kept_cache?: boolean;
   compact?: { has_reasoning: boolean; has_text: boolean };
   id: string;
   kind: ItemKind;

@@ -1,7 +1,7 @@
-// The captions of the turns uam starts on its own: a restart or the budget, and a pipeline or a review.
-import { ChevronRight, Gauge, ListTree, RotateCw, Ship } from 'lucide-react';
+// The captions of what uam does on its own: the turns it starts (a restart or the budget, a pipeline or a review), and the prompt cache it kept.
+import { ChevronRight, Gauge, ListTree, RotateCw, Ship, Timer } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { TurnTiming } from '../../api';
+import type { Item, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { clockTime, dateTime } from '../common';
 import { Uam } from '../ui/uam';
@@ -115,6 +115,25 @@ export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamProm
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** uam kept the prompt cache active while the agent waited for its subagents: one muted line for all the times in a row. */
+export function KeptCacheCaption({ notes, className }: Readonly<{ notes: Item[]; className?: string }>) {
+  const at = notes.at(-1)!.time;
+  return (
+    <div role="note" className={cn('flex min-h-7 items-start gap-1.5 text-caption text-muted', className)}>
+      <Timer aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
+      <span className="py-1">
+        <Uam /> kept the cache active
+        {notes.length > 1 && `, ${notes.length} times`}
+        <span className="text-faint"> · </span>
+        {notes.length > 1 && 'last '}
+        <time dateTime={at} title={dateTime(at)} className="text-meta">
+          {clockTime(at)}
+        </time>
+      </span>
     </div>
   );
 }

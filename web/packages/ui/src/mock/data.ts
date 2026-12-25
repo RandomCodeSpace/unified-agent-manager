@@ -13,6 +13,7 @@ import type {
   Settings,
   Subagent,
   ToolCall,
+  TurnTiming,
   TurnTodos,
 } from '../api';
 
@@ -581,6 +582,111 @@ export function talkTasks(dir: string): MockTask[] {
     thread('t-notes', 'Write the release notes', 'completed'),
     thread('t-installer', 'Check the installer', 'completed'),
   ];
+}
+
+/**
+ * `?mock&keepcache`: Thread `t-cache`, whose prompt cache UAM keeps active while its subagents work. In the first turn
+ * it did so three times until the results woke the agent; in the second it did once, and a subagent still works.
+ */
+export function keepCacheTask(dir: string): MockTask {
+  const say = (kind: 'user' | 'assistant', id: string, min: number, text: string): Item => ({
+    id,
+    kind,
+    time: ago(min),
+    text,
+  });
+  const audit = (id: string, name: string, from: number, to?: number): Subagent => ({
+    id,
+    name,
+    type: 'explore',
+    background: true,
+    status: to === undefined ? 'running' : 'completed',
+    parent_tool_call_id: `task-${id}`,
+    started_at: ago(from),
+    ...(to !== undefined && { ended_at: ago(to), result_summary: `${name}: 3 exports without callers.` }),
+    model: 'claude-haiku-4.5',
+    tokens: 310_000,
+    tool_calls: 46,
+  });
+  const call = ({ id, name }: Subagent, min: number) =>
+    tool(`task-${id}`, min, {
+      name: 'task',
+      title: name,
+      status: 'completed',
+      input: JSON.stringify({ description: name, prompt: `${name}. List what has no caller.`, mode: 'background' }),
+      output: `Agent started in background with agent_id: ${id}.`,
+    });
+  const news = ({ id, name }: Subagent, min: number): Item => ({
+    id: `end-${id}`,
+    kind: 'notice',
+    time: ago(min),
+    text: '3 exports without callers.',
+    subagent_end: { id, name },
+  });
+  const kept = (n: number, min: number): Item => ({
+    id: `kept${n}`,
+    kind: 'notice',
+    time: ago(min),
+    text: 'UAM kept the cache active',
+    kept_cache: true,
+  });
+  const turn = (id: string, from: number, to: number, rest: Partial<TurnTiming>): TurnTiming => ({
+    id,
+    started_at: ago(from),
+    ended_at: ago(to),
+    state: 'completed',
+    model: 'claude-opus-5.5',
+    ...rest,
+  });
+  const go = audit('c-go', 'Audit the Go packages', 58, 40);
+  const web = audit('c-web', 'Audit the web packages', 58, 46);
+  const again = audit('c-tests', 'Audit the test helpers', 8);
+  return task({
+    id: 't-cache',
+    project_id: 'p1',
+    workdir: dir,
+    model: 'claude-opus-5.5',
+    last_model: 'claude-opus-5.5',
+    name: 'Find exports that nothing calls',
+    title: '',
+    state: 'completed',
+    subagents_running: 1,
+    created_at: ago(60),
+    updated_at: ago(7),
+    items: [
+      say(
+        'user',
+        'u1',
+        60,
+        'Find the exports that nothing calls, in Go and in the web part. Use one subagent for each.',
+      ),
+      call(go, 58),
+      call(web, 58),
+      say('assistant', 'a1', 57.5, 'Two subagents look for them. I wait for their results.'),
+      kept(1, 53),
+      kept(2, 48.5),
+      news(web, 46),
+      kept(3, 44),
+      news(go, 40),
+      say('assistant', 'a2', 39.5, 'Both are back: **6 exports** have no caller, 3 in Go and 3 in the web part.'),
+      say('user', 'u2', 9, 'Look at the test helpers too.'),
+      call(again, 8),
+      say('assistant', 'a3', 7.5, 'One more subagent looks at the test helpers.'),
+      kept(4, 3),
+    ],
+    subagents: [go, web, again],
+    agentItems: {
+      'c-tests': [
+        { ...say('user', 'ct1', 8, 'Audit the test helpers. List what has no caller.'), agent_id: 'c-tests' },
+        tool('ct2', 1, { name: 'grep', title: 'Search "export" in tests/', status: 'running' }, 'c-tests'),
+      ],
+    },
+    turn_timings: [
+      turn('tt1', 60, 57.4, { user_item_id: 'u1', output_tokens: 900, input_tokens: 61_000, generation_ms: 21_000 }),
+      turn('tt2', 40, 39.4, { output_tokens: 700, input_tokens: 64_000, generation_ms: 14_000 }),
+      turn('tt3', 9, 7.4, { user_item_id: 'u2', output_tokens: 300, input_tokens: 66_000, generation_ms: 9_000 }),
+    ],
+  });
 }
 
 /** `?mock&budget`: two Threads at their budget, one wrapping up and one with its handoff written. */

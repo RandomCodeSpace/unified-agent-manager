@@ -50,6 +50,7 @@ import { terminalMock } from './terminal';
 import { assistMock } from './assist';
 import {
   budgetTasks,
+  keepCacheTask,
   talkTasks,
   browserTask,
   computerTask,
@@ -414,6 +415,9 @@ export function install(): {
   // `?mock&talk`: a Thread where news of subagents and other Threads arrives.
   if (new URLSearchParams(window.location.search).has('talk'))
     st.tasks.push(...talkTasks(st.projects.find((p) => p.id === 'p1')!.dir));
+  // `?mock&keepcache`: Thread t-cache, whose prompt cache UAM keeps active while its subagents work.
+  if (new URLSearchParams(window.location.search).has('keepcache'))
+    st.tasks.push(keepCacheTask(st.projects.find((p) => p.id === 'p1')!.dir));
   // `?mock&secret=token` (or `git`, `host`) adds Thread t-secret, whose command waits for a value from the owner.
   const secret = new URLSearchParams(window.location.search).get('secret');
   if (secret !== null) st.tasks.push(secretTask(st.projects.find((p) => p.id === 'p1')!.dir, secret));
