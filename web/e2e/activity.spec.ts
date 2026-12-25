@@ -211,7 +211,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   await expect(row.getByText('Retrying')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(row).toBeHidden();
-  await page.setViewportSize({ width: 320, height: 640 });
+  await page.setViewportSize({ width: 240, height: 640 });
   await expect
     .poll(() => cause.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]))
     .toEqual([0, 0]);

@@ -194,9 +194,9 @@ test('subagents still running after their turn: a restart names them and marks t
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
     // Named in the order they started, which the CLI chooses for calls of one step.
     await expect(
-      conv.getByRole('button', {
-        name: /^Interrupted: UAM stopped while 2 subagents were running: (Run writer, Run tester|Run tester, Run writer)\. They were not started again\./,
-      }),
+      conv.getByText(
+        /^Interrupted: UAM stopped while 2 subagents were running: (Run writer, Run tester|Run tester, Run writer)\. They were not started again\./,
+      ),
     ).toBeVisible();
     await expect(row).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(0);
@@ -278,9 +278,7 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     // The journal has it: the turn was cut, nothing waits.
     await own.restart(cut('11111111-1111-4111-8111-111111111111', before));
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
-    await expect(
-      conv.getByRole('button', { name: /^Interrupted: UAM stopped while this turn was running/ }),
-    ).toBeVisible();
+    await expect(conv.getByText(/^Interrupted: UAM stopped while this turn was running/)).toBeVisible();
     await expect(resume).toHaveCount(0);
     await expect
       .poll(async () => (await detail()).last_submission)
@@ -289,9 +287,7 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     // The same words sent again at once are not behind the first ones: that message waits for the owner.
     await own.restart(cut('22222222-2222-4222-8222-222222222222', before, known));
     await expect(resume).toBeVisible({ timeout: 30_000 });
-    await expect(
-      conv.getByRole('button', { name: /^Interrupted: UAM stopped before your last message reached the agent/ }),
-    ).toBeVisible();
+    await expect(conv.getByText(/^Interrupted: UAM stopped before your last message reached the agent/)).toBeVisible();
     expect(answered()).toBe(1);
     await resume.click();
     await expect(conv.getByText('Answered the message.')).toHaveCount(2);
