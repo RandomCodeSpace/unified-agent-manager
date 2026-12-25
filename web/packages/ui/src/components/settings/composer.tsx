@@ -81,6 +81,13 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   );
   add(
     'composer',
+    'keep-cache',
+    'Keep the cache while subagents work',
+    'prompt cache expire keep alive warm cost credits subagent wait',
+    !!settings.keep_cache,
+  );
+  add(
+    'composer',
     'handoff-evidence',
     "Report child threads' checks and merge conflicts",
     'handoff hand-off evidence children',
@@ -258,6 +265,14 @@ export function ComposerPage({
             onValueChange={(v) => void save({ resume_turns: v as NonNullable<Settings['resume_turns']> })}
           />
         </Row>
+        <SwitchRow
+          id="keep-cache"
+          label="Keep the cache while subagents work"
+          help="Shortly before the prompt cache expires, UAM sends a very small message to a thread that waits for its subagents. This costs a little and avoids paying for the whole context again."
+          checked={!!settings.keep_cache}
+          disabled={saving}
+          onChange={(keep_cache) => void save({ keep_cache })}
+        />
         <SwitchRow
           id="handoff-evidence"
           label="Report child threads' checks and merge conflicts"
