@@ -965,11 +965,13 @@ func (w *WebState) Update(v WebState) {
 }
 
 // WebRetry is a failed turn's continuation uam will send: at At, the
-// Attempt-th of Of in a row.
+// Attempt-th of Of in a row. Held is set when the queue was paused before that
+// turn: it then waits for the owner, not for the continuation.
 type WebRetry struct {
 	At      time.Time `json:"at"`
 	Attempt int       `json:"attempt"`
 	Of      int       `json:"of"`
+	Held    bool      `json:"held,omitempty"`
 }
 
 type webStateAlias WebState

@@ -177,7 +177,11 @@ test('Enter during a turn steers it: the message reaches the model within the sa
   expect(model.served().map((s) => s.fixture)).toEqual(['tools for do two steps', 'reply also mention bananas']);
 });
 
-test('a steer the turn never took up reads Not delivered after Stop', async ({ page, project, model }) => {
+test('a steer the turn never took up reads Not delivered after Stop, and waits in the paused queue', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('stream on', slow('steady', 60), { latency: 250, chunkSize: 4 });
   await startThread(page, project, 'stream on');
   await expect(conversation(page).getByText('steady line 1', { exact: true })).toBeVisible();
@@ -190,7 +194,15 @@ test('a steer the turn never took up reads Not delivered after Stop', async ({ p
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(conversation(page).getByText('Not delivered', { exact: true })).toBeVisible();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['reply stream on']);
+
+  model.reply('too late to matter', 'It does matter.');
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(conversation(page).getByText('It does matter.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(page.getByRole('button', { name: /waiting$/ })).toHaveCount(0);
+  expect(model.served().map((s) => s.fixture)).toEqual(['reply stream on', 'reply too late to matter']);
 });
 
 test('typing while a reply streams keeps every character and the caret', async ({ page, project, model }) => {

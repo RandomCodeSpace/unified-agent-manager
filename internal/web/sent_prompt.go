@@ -40,12 +40,16 @@ type threadSends struct {
 	// handed is the last message handed to the provider, for as long as its
 	// outcome may not be known (arrivedLocked). It is not saved.
 	handed *sentPrompt
-	// steered are the owner's messages the running turn took from the queue
-	// (sendNow) and no record of the conversation holds yet.
+	// steered are the owner's messages that a running turn took and no record
+	// of the conversation holds yet.
 	steered []*sentPrompt
-	// unused are the steered messages that went back to the queue last, as
-	// their turn ended without them.
-	unused []*sentPrompt
+	// unused are the steered messages that went back to the queue, as their
+	// turn in the conversation unusedIn ended without them.
+	unused   []*sentPrompt
+	unusedIn agentapi.Conversation
+	// usedNow is the request of an unused message that the provider began a
+	// turn with while uam sent it again (headSent).
+	usedNow string
 	// withProvider is set while a prompt is with the provider: the turn that
 	// starts then is that prompt's.
 	withProvider bool
@@ -296,7 +300,7 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 		at = 1
 	}
 	s.queue.prompts = slices.Insert(s.queue.prompts, at, p.QueuedPrompt)
-	s.queue.paused, s.queue.changed = true, true
+	s.queue.pauseLocked(s.turn.provCount)
 	if !p.Steer && s.base == StateInterrupted {
 		// It began no turn, or none uam knows of. The state stays: a
 		// continuation of the stopped work may be due (resumeTurn).
@@ -319,9 +323,9 @@ func (sends *threadSends) forgetLocked(reqID string) {
 	}
 }
 
-// steerTaken notes that conv holds p, a steer from the queue, as its message
-// id. It arrives only with the turn's next step: until the conversation has it,
-// a stop can drop it and a restart can lose it.
+// steerTaken notes that conv holds p, a message for the running turn, as its
+// message id. It arrives only with the turn's next step: until the conversation
+// has it, a stop can drop it and a restart can lose it.
 func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentPrompt, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -345,9 +349,15 @@ func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentP
 // holds mu and publishes the change.
 func (m *Manager) steeredBackLocked(s *webSession, unchecked bool) {
 	dropped := s.sends.steered
-	s.sends.steered, s.sends.unused = nil, dropped
+	if s.conv == nil || s.conv != s.sends.unusedIn {
+		s.sends.unused = nil // a closed conversation uses none
+	}
+	s.sends.unused = slices.DeleteFunc(s.sends.unused, func(p *sentPrompt) bool {
+		return !slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == p.RequestID })
+	})
+	s.sends.steered, s.sends.unused, s.sends.unusedIn = nil, append(s.sends.unused, dropped...), s.conv
 	for _, p := range slices.Backward(dropped) {
-		p.Unchecked = unchecked
+		p.Unchecked, p.Returned = unchecked, !unchecked
 		m.backInQueueLocked(s, p)
 	}
 }
@@ -374,6 +384,16 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 	m.persistLocked(s)
 }
 
+// mayBeUsed reports whether the agent may have q, which a turn gave back: the
+// conversation of that turn, which shows it if the provider uses it after all,
+// is closed since. q then goes only when the owner says so (ownerSends).
+func (s *webSession) mayBeUsed(q *QueuedPrompt) bool {
+	return q.Returned && (s.conv == nil || s.conv != s.sends.unusedIn)
+}
+
+// ownerSends notes that the owner has q sent, also when the agent may have it.
+func (q *QueuedPrompt) ownerSends() { q.Returned = false }
+
 // usedAfterAllLocked takes p, which its failed turn did not use, out of s's
 // queue: the provider began a turn with it a moment later. One the owner
 // changed there meanwhile is another message. The caller holds mu and publishes
@@ -381,6 +401,9 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 func (m *Manager) usedAfterAllLocked(s *webSession, p *sentPrompt) {
 	s.sends.unused = slices.DeleteFunc(s.sends.unused, func(q *sentPrompt) bool { return q == p })
 	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == p.RequestID && q.Text == p.Text })
+	if q := s.queue.sending; q != nil && q.RequestID == p.RequestID && q.Text == p.Text {
+		s.sends.usedNow = p.RequestID
+	}
 	if i < 0 {
 		return
 	}

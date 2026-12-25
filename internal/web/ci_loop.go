@@ -112,7 +112,7 @@ func (m *Manager) idleBlockedLocked(s *webSession) string {
 	case s == nil || s.removed || s.stage != StageActive:
 		// Settled and archived Threads are read-only.
 		return "not active"
-	case busy(s.state()) || s.queue.sending != nil || s.ship.asks != nil:
+	case busy(s.state()) || s.queue.sending != nil || s.sends.message != nil || len(s.sends.steered) > 0 || s.ship.asks != nil:
 		return "busy"
 	case s.state() == StateCancelled || s.stop.ownerSeq != 0:
 		return "stopped"

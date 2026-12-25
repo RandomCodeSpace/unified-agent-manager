@@ -133,6 +133,7 @@ func (m *Manager) suspendLocked(s *webSession, dropHistory bool, why string) age
 	s.gen++
 	m.endSubagentsLocked(s)
 	m.forgetBackgroundTaskStateLocked(s)
+	m.steeredBackLocked(s, true)
 	if s.budget.wrap != nil {
 		m.finishWrapLocked(s, "", "the conversation was closed")
 	}
@@ -157,7 +158,7 @@ func (m *Manager) keepsOpenLocked(s *webSession) bool {
 // waits for anything: a turn, an answer, queued prompts, subagents,
 // background tasks, an active objective or an aside question.
 func (s *webSession) runsOrWaitsLocked() bool {
-	if s.asking || s.settleableLocked() != nil || s.subagents.running() > 0 {
+	if s.asking || s.restsLocked() != nil || s.subagents.running() > 0 {
 		return true
 	}
 	// Without an open conversation the snapshot is stale: nothing of it runs.

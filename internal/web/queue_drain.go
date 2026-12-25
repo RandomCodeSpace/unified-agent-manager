@@ -155,6 +155,12 @@ func (m *Manager) headMayGoLocked(s *webSession, before SessionSummary) bool {
 		m.changedLocked(s, before)
 		return false
 	}
+	if s.mayBeUsed(&s.queue.prompts[0]) {
+		m.logHeldLocked(s, reqID, "a turn gave it back, and the agent may have used it since")
+		m.pauseQueueLocked(s)
+		m.changedLocked(s, before)
+		return false
+	}
 	if m.mayStartLocked(s, &s.queue.prompts[0]) && m.joinSetupLocked(s) {
 		// Its end drains the queue.
 		m.logHeldLocked(s, reqID, "the worktree is set up first")
@@ -277,6 +283,10 @@ func (m *Manager) headSent(s *webSession, head *QueuedPrompt, sub Submission, er
 	case head.From != nil && !m.peerOpenLocked(head.From):
 		m.logDroppedLocked(s, head.RequestID, "its sender does not wait for it any more")
 		m.kickDrainLocked(s)
+	case s.sends.usedNow == head.RequestID:
+		// The provider began a turn with it by itself, which is why it refused.
+		m.noteSubmissionLocked(s, Submission{RequestID: head.RequestID, Status: SubmissionAccepted, Time: m.now()})
+		m.persistLocked(s)
 	case !s.removed:
 		m.headBackLocked(s, head, err)
 	}

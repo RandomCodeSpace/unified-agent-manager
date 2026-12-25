@@ -166,6 +166,8 @@ export interface QueuedPrompt {
   compact_first?: boolean;
   /** Set when UAM stopped while it sent the message and could not check if it arrived: the owner sends or removes it. */
   unchecked?: boolean;
+  /** Set when a stopped or failed turn gave the message back unused. */
+  returned?: boolean;
   /** Set while the message is in the line of turns that wait to start (`SessionSummary.waiting`); a paused queue does not hold it. */
   waits?: boolean;
 }
