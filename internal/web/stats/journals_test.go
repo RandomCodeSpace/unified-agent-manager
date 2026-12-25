@@ -218,24 +218,37 @@ func TestPromptSizesAndBackgroundShells(t *testing.T) {
 	assertExcludes(t, text(got), "secret", "npm")
 }
 
-// uam's message that keeps the prompt cache active is no prompt of the owner's:
-// not in the counts, the sizes and the days, nor for the pause it ends.
-func TestAKeptCacheIsNoPrompt(t *testing.T) {
+// uam's message that keeps the prompt cache active is no prompt of the owner's
+// and its answer no turn: not in the counts, the sizes and the days, nor for
+// the pause it ends. What its model call cost counts.
+func TestAKeptCacheIsNoPromptAndNoTurn(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
+	line := func(kind, at, data string) string {
+		return `{"type":"` + kind + `","timestamp":"` + at + `","data":` + data + `}`
+	}
 	usage := func(at, initiator string) string {
-		return `{"type":"session.usage_record","timestamp":"` + at + `","data":{"usage":{"model":"m","initiator":"` + initiator + `","inputTokens":1000,"cacheReadTokens":990}}}`
+		return line("session.usage_record", at, `{"usage":{"model":"m","initiator":"`+initiator+`","inputTokens":1000,"cacheReadTokens":990,"copilotUsage":{"totalNanoAiu":2000000000}}}`)
 	}
 	journal(t, home, "k",
-		`{"type":"user.message","timestamp":"2026-12-24T23:50:00Z","data":{"content":"go"}}`,
+		line("user.message", "2026-12-24T23:50:00Z", `{"content":"go"}`),
+		line("assistant.turn_start", "2026-12-24T23:50:01Z", `{}`),
 		usage("2026-12-24T23:50:05Z", "user"),
+		line("assistant.turn_end", "2026-12-24T23:50:06Z", `{}`),
 		usage("2026-12-24T23:55:00Z", "sub-agent"),
-		`{"type":"user.message","timestamp":"2026-12-25T00:15:00Z","data":{"content":"UAM kept the cache active","source":"uam-keep-cache"}}`,
+		line("user.message", "2026-12-25T00:15:00Z", `{"content":"UAM kept the cache active","source":"uam-keep-cache"}`),
+		line("assistant.turn_start", "2026-12-25T00:15:00Z", `{}`),
 		usage("2026-12-25T00:15:01Z", "user"),
+		line("assistant.turn_end", "2026-12-25T00:15:30Z", `{}`),
+		line("assistant.turn_start", "2026-12-25T00:16:00Z", `{}`),
+		usage("2026-12-25T00:16:01Z", "user"),
+		line("assistant.turn_end", "2026-12-25T00:16:05Z", `{}`),
 	)
 	got := count(t, home, time.Now())
 	assertRows(t, rowMap(got.All), map[string]string{"work.prompts": "1", "work.prompt_bytes_p90": "2", "activity.stall_retries": "0",
-		"pauses.main_after_subagents_calls": "1", "pauses.main_after_prompt_calls": "0", "activity.owner_prompts": "1", "activity.active_days": "1"})
+		"work.turns": "2", "turns.completed": "2", "turns.p90_s": "5.0", "friction.turns_unfinished": "0", "main.model_calls_per_prompt_p90": "2",
+		"pauses.main_after_subagents_calls": "1", "pauses.main_after_prompt_calls": "0", "activity.owner_prompts": "1", "activity.active_days": "1",
+		"tokens.total_calls": "4", "tokens.total_ai_units": "8.00"})
 }
 
 // The cost counts: each model's cost and AI units, the main agent's model

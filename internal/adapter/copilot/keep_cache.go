@@ -3,7 +3,9 @@ package copilot
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -30,11 +32,14 @@ const (
 
 	// keepLead is how long before the expiry the message goes, at most a
 	// quarter of the cache's life. While something holds it, uam looks again
-	// every keepAgain until the expiry.
+	// every keepAgain, until half of the lead is left: a later message could
+	// come too late.
 	keepLead  = 45 * time.Second
 	keepAgain = 5 * time.Second
-	// keepLimit is the most messages in one wait.
-	keepLimit = 10
+	// keepLimit is the most messages in one wait. About 19 cost as much as
+	// one rebuild of the cache (measured with Opus 5.5 and Sonnet 5.6 and a
+	// context of 78,000 tokens): more would cost more than they can save.
+	keepLimit = 20
 	// keepContext is the smallest context, in tokens, worth a message. The
 	// browser regression pack's mock model has a smaller one (cacheTTLEnv).
 	keepContext = 40_000
@@ -44,17 +49,25 @@ const (
 	// waits, and how long a silent turn may take before it ends the wait.
 	silentPatience = 15 * time.Second
 	silentLimit    = time.Minute
+	// silentAnswer is the longest answer, in characters, that shows nowhere.
+	silentAnswer = 40
 )
 
 // keepState is what keeps the main agent's cache active. Guarded by mu.
 type keepState struct {
 	timer *time.Timer
-	// sent counts the messages since the end of the main agent's last real
-	// turn; over ends them until the next one.
+	// sent counts the messages of this wait, and over ends them. A new wait
+	// begins only with news for the main agent: a message, or the end of a
+	// subagent or shell (newWaitLocked).
 	sent int
 	over bool
-	// life is how long the cache of the main agent's last model call lives.
-	life time.Duration
+	// expires is when the cache of the main agent's last model call expires,
+	// zero when Copilot reported no time, and life how long it lives in all.
+	expires time.Time
+	life    time.Duration
+	// usageDue is set from a silent turn's model call to its usage, which can
+	// come after the turn's end.
+	usageDue bool
 	// turn is the silent turn, from before its message is sent until its end;
 	// nil when none runs.
 	turn *silentTurn
@@ -94,12 +107,25 @@ func steers(d *rpc.UserMessageData) bool {
 // armKeepLocked sets the time of the next message, if there is to be one.
 func (c *conversation) armKeepLocked() {
 	c.stopKeepLocked()
-	if c.closed || c.turnRunning || c.keep.over || c.hooks.KeepCache == nil || c.usage.CacheExpiresAt.IsZero() {
+	if c.closed || c.turnRunning || c.keep.over || c.hooks.KeepCache == nil || c.keep.expires.IsZero() {
 		return
 	}
-	if wait := time.Until(c.usage.CacheExpiresAt) - min(keepLead, c.keep.life/4); wait > 0 {
+	if wait := time.Until(c.keep.expires) - c.keep.lead(); wait > 0 {
 		c.keep.timer = time.AfterFunc(wait, c.keepCache)
 	}
+}
+
+// lead is how long before the expiry the message goes.
+func (k *keepState) lead() time.Duration { return min(keepLead, k.life/4) }
+
+// newWaitLocked starts the count of the messages again.
+func (c *conversation) newWaitLocked() { c.keep.sent, c.keep.over = 0, false }
+
+// dropCacheLocked forgets the cache of the main agent's last model call: the
+// next call does not read it.
+func (c *conversation) dropCacheLocked() {
+	c.stopKeepLocked()
+	c.keep.expires = time.Time{}
 }
 
 func (c *conversation) stopKeepLocked() {
@@ -109,13 +135,13 @@ func (c *conversation) stopKeepLocked() {
 	}
 }
 
-// keepCache sends the message, unless the cache has expired: the machine
+// keepCache sends the message, unless the time for it is over: the machine
 // slept, or something held the message for too long.
 func (c *conversation) keepCache() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.keep.timer = nil
-	if c.closed || c.turnRunning || c.keep.over || !time.Now().Before(c.usage.CacheExpiresAt) {
+	if c.closed || c.turnRunning || c.keep.over || time.Until(c.keep.expires) < c.keep.lead()/2 {
 		return
 	}
 	if !c.mayKeepLocked() || !c.hooks.KeepCache() {
@@ -277,11 +303,21 @@ func (c *conversation) join(ctx context.Context, msg copilot.MessageOptions) err
 // reports whether ev is only that turn's: the host hears nothing of it. fresh
 // is false when the event came before.
 func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bool {
-	if d, ok := ev.Data.(*rpc.UserMessageData); ok && keepsCache(d) {
-		if fresh {
-			c.silentTakenLocked(ev, d)
+	switch d := ev.Data.(type) {
+	case *rpc.UserMessageData:
+		if keepsCache(d) {
+			if fresh {
+				c.silentTakenLocked(ev, d)
+			}
+			return true
 		}
-		return true
+		if fresh && deref(d.Source) == "" && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) {
+			c.newWaitLocked()
+		}
+	case *rpc.SystemNotificationData:
+		if fresh && workEnded(d.Kind) {
+			c.newWaitLocked()
+		}
 	}
 	t := c.keep.turn
 	if t == nil {
@@ -301,7 +337,7 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 	switch d := ev.Data.(type) {
 	case *rpc.AssistantTurnStartData:
 		if t.step == silentTaken {
-			t.step = silentAsked
+			t.step, c.keep.usageDue = silentAsked, true
 			c.emitItemsLocked(ev)
 			return true
 		}
@@ -310,7 +346,9 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 		c.tr.kept = nil
 		return false
 	case *rpc.SystemNotificationData:
-		c.joinSilentLocked(t)
+		if workEnded(d.Kind) {
+			c.joinSilentLocked(t)
+		}
 		return false
 	case *rpc.UserMessageData:
 		if steers(d) {
@@ -320,14 +358,19 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 		}
 		return false
 	case *rpc.ToolExecutionStartData:
-		c.realTurnLocked()
+		c.strayLocked()
 		return false
 	case *rpc.AssistantMessageData:
-		if len(d.ToolRequests) > 0 || t.step == silentAnswered {
-			c.realTurnLocked()
+		if !c.tr.kept.silent(d) {
+			c.strayLocked()
 			return false
 		}
-		t.step = silentAnswered
+		c.emitItemsLocked(ev)
+		if c.tr.kept.answered {
+			t.step = silentAnswered
+		}
+		return true
+	case *rpc.AssistantTurnEndData:
 		c.emitItemsLocked(ev)
 		return true
 	case *rpc.AbortData:
@@ -346,7 +389,9 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 			c.endSilentLocked(true, ev.Timestamp)
 		}
 		return false
-	case *rpc.SessionErrorData, *rpc.ModelCallFailureData, *rpc.AssistantTurnRetryData, *rpc.AssistantTurnEndData,
+	case *rpc.SessionErrorData:
+		return t.step != silentAnswered
+	case *rpc.ModelCallFailureData, *rpc.AssistantTurnRetryData,
 		*rpc.AssistantIntentData, *rpc.AssistantReasoningData, *rpc.AssistantReasoningDeltaData, *rpc.AssistantMessageStartData,
 		*rpc.AssistantMessageDeltaData, *rpc.AssistantStreamingDeltaData, *rpc.AssistantToolCallDeltaData:
 		return true
@@ -382,6 +427,14 @@ func (c *conversation) joinSilentLocked(t *silentTurn) {
 	}
 }
 
+// strayLocked makes the silent turn a real one because the agent did more than
+// it was asked. That ends the wait: the next message could start work again.
+// Work for the news of a subagent or shell is no such thing.
+func (c *conversation) strayLocked() {
+	c.keep.over = c.keep.over || !c.tr.news
+	c.realTurnLocked()
+}
+
 // realTurnLocked starts the turn that shows in the silent one's place.
 func (c *conversation) realTurnLocked() {
 	c.leaveSilentLocked()
@@ -393,26 +446,58 @@ func (c *conversation) silentRunsLocked() bool {
 	return c.keep.turn != nil && c.keep.turn.step != silentSent
 }
 
-// keepUsageLocked takes over the cache that the main agent's model call d, made
-// at at, left. A silent turn whose call did not read its context from the cache
-// ends the wait: the cache lives shorter than uam assumed for a model that
-// reports no expiry, and each message would pay the full price.
-func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time) {
-	c.keep.life = c.usage.CacheExpiresAt.Sub(at)
-	if c.silentRunsLocked() && e2eCacheTTL == 0 && d.CacheReadTokens != nil && c.usage.Cached*2 < c.usage.Prompt {
-		c.keep.over = true
+// workEnded reports whether kind tells the main agent of a subagent or shell
+// that ended.
+func workEnded(kind rpc.SystemNotification) bool {
+	switch kind.(type) {
+	case *rpc.SystemNotificationAgentCompleted, *rpc.SystemNotificationAgentIdle, *rpc.SystemNotificationShellCompleted, *rpc.SystemNotificationShellDetachedCompleted:
+		return true
 	}
-	if !c.turnRunning && c.keep.turn == nil {
+	return false
+}
+
+// keepUsageLocked takes over the cache that the main agent's model call d, made
+// at at, left. Only a time that Copilot reports counts: a wrong guess would pay
+// for the whole context with each message. So would a cache that is lost: a
+// silent call that read less than four fifths of its context from it ends the
+// wait.
+func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time) {
+	k := &c.keep
+	k.expires = time.Time{}
+	if e2eCacheTTL > 0 || d.CacheExpiresAt != nil && (d.IsByok == nil || !*d.IsByok) {
+		k.expires = c.usage.CacheExpiresAt
+		k.life = k.expires.Sub(at)
+	}
+	if k.usageDue && e2eCacheTTL == 0 {
+		k.over = k.over || d.CacheReadTokens == nil || *d.CacheReadTokens*5 < orZero(d.InputTokens)*4
+	}
+	k.usageDue = false
+	if !c.turnRunning && k.turn == nil {
 		c.armKeepLocked() // the usage came after the turn's end
 	}
 }
 
-// keptMessage is a message that keeps the cache active, until its answer: the
-// note shows with it, so a message that got none leaves nothing. asked is set
-// once its model call runs, and real once that call answers something else too.
+// keptMessage is a message that keeps the cache active, until the end of its
+// answer: the note shows with it, so a message that got none leaves nothing.
 type keptMessage struct {
-	note        agentapi.Item
-	asked, real bool
+	note agentapi.Item
+	// asked is set once its model call runs, real once that call answers
+	// something else too, and answered once a part of the answer is there.
+	asked, real, answered bool
+	// text and parts are the answer so far: Copilot can report the answer of
+	// one model call in several messages.
+	text  string
+	parts []copilot.SessionEvent
+}
+
+// silent reports whether d, the next part of the answer, leaves it one that
+// says nothing: no tool, and no more than the ok that uam asked for.
+func (k *keptMessage) silent(d *rpc.AssistantMessageData) bool {
+	if k == nil || k.real || len(d.ToolRequests) > 0 {
+		return false
+	}
+	text := strings.TrimSpace(k.text + d.Content)
+	return text == "" || strings.EqualFold(text[:min(len(text), 2)], "ok") && utf8.RuneCountInString(text) <= silentAnswer
 }
 
 // keptItems follows such a message through a main-agent event. It returns the
@@ -438,9 +523,11 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 			t.kept = nil
 		}
 	case *rpc.SystemNotificationData:
-		t.news = true
-		if k != nil {
-			k.real = k.real || !k.asked
+		if workEnded(d.Kind) {
+			t.news = true
+			if k != nil {
+				k.real = k.real || !k.asked
+			}
 		}
 	case *rpc.AssistantTurnStartData:
 		t.news = false
@@ -450,14 +537,31 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 			k.asked = true
 		}
 	case *rpc.AssistantMessageData:
-		if k != nil {
-			t.kept = nil
-			return []agentapi.Item{k.note}, !k.real && len(d.ToolRequests) == 0
+		if k == nil {
+			return nil, false
 		}
-	case *rpc.SessionErrorData:
-		return nil, k != nil && !k.real
+		silent := k.silent(d)
+		if !k.answered && (!silent || strings.TrimSpace(d.Content) != "") {
+			k.answered = true
+			out = append(out, k.note)
+		}
+		if silent {
+			k.text += d.Content
+			k.parts = append(k.parts, ev)
+			return out, true
+		}
+		t.kept = nil
+		for _, part := range k.parts { // the answer shows as a whole
+			out = append(out, t.items(part)...)
+		}
+	case *rpc.AssistantTurnEndData:
+		if k != nil && k.answered {
+			t.kept = nil
+		}
+	case *rpc.SessionErrorData, *rpc.SessionWarningData:
+		return nil, k != nil && !k.real && !k.answered
 	case *rpc.AbortData:
 		t.kept = nil
 	}
-	return nil, false
+	return out, false
 }

@@ -251,12 +251,29 @@ func TestKeepCacheSendsNothingAfterTheExpiry(t *testing.T) {
 	waits(t, func(t *testing.T, w *waiting) {
 		// A timer that comes late.
 		w.c.mu.Lock()
-		w.c.usage.CacheExpiresAt = time.Now()
+		w.c.keep.expires = time.Now()
 		w.c.mu.Unlock()
 		if sleep(time.Hour); w.sent() != 0 {
 			t.Fatal("a late timer sent a message")
 		}
 	})
+}
+
+// Nor does one go when less than half of the 45 seconds is left: it could
+// come too late.
+func TestKeepCacheSendsNothingShortlyBeforeTheExpiry(t *testing.T) {
+	for left, want := range map[time.Duration]int{25 * time.Second: 1, 20 * time.Second: 0} {
+		t.Run(left.String(), func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.allows(false)
+				sleep(w.life - left - time.Second)
+				w.allows(true)
+				if sleep(time.Minute); w.sent() != want {
+					t.Fatalf("messages = %d, want %d", w.sent(), want)
+				}
+			})
+		})
+	}
 }
 
 // What holds the message, and that it goes when that ends before the expiry.
@@ -332,8 +349,17 @@ func TestKeepCacheLooksAtEverythingBeforeItSends(t *testing.T) {
 			w.on(&rpc.SessionModelChangeData{NewModel: "other"})
 			w.on(&rpc.SessionUsageInfoData{CurrentTokens: 50_000, TokenLimit: 200_000})
 		},
-		"no expiry": func(w *waiting) {
-			w.on(&rpc.AssistantUsageData{Model: "own/model", IsByok: copilot.Bool(true), InputTokens: option(int64(50_000))})
+		"no time reported": func(w *waiting) {
+			w.on(&rpc.AssistantUsageData{Model: "claude-x", InputTokens: option(int64(50_000)), CacheReadTokens: option(int64(49_000))})
+		},
+		"an own model": func(w *waiting) {
+			expires := time.Now().Add(w.life)
+			w.on(&rpc.AssistantUsageData{Model: "own/model", IsByok: copilot.Bool(true), InputTokens: option(int64(50_000)), CacheExpiresAt: &expires})
+		},
+		"a compaction that ended": func(w *waiting) {
+			w.on(&rpc.SessionCompactionStartData{})
+			w.on(&rpc.SessionCompactionCompleteData{Success: true, PostCompactionTokens: option(int64(45_000))})
+			w.on(&rpc.SessionUsageInfoData{CurrentTokens: 45_000, TokenLimit: 200_000})
 		},
 		"no hook": func(w *waiting) {
 			w.c.mu.Lock()
@@ -354,27 +380,61 @@ func TestKeepCacheLooksAtEverythingBeforeItSends(t *testing.T) {
 	}
 }
 
-// Ten messages, then the cache may go, until a real turn of the main agent.
-func TestKeepCacheGivesUpAfterTenMessages(t *testing.T) {
-	waits(t, func(t *testing.T, w *waiting) {
-		for range keepLimit {
-			w.keeps()
-		}
-		if sleep(time.Hour); w.sent() != keepLimit {
-			t.Fatalf("messages = %d", w.sent())
-		}
-		if !maps.Equal(w.counts, map[string]int{"keep_cache_sent": keepLimit, "keep_cache_waits": 1, "keep_cache_gave_up": 1}) {
-			t.Fatalf("counts = %v", w.counts)
-		}
-		mustOK(t, w.conv.Send(context.Background(), agentapi.Prompt{Text: "go on"}))
-		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-		w.call(49_000)
-		w.on(&rpc.AssistantIdleData{})
-		w.keeps()
-		if w.counts["keep_cache_waits"] != 2 {
-			t.Fatalf("counts = %v", w.counts)
-		}
-	})
+// prompt is a whole turn of the main agent that a message of source starts, ""
+// for the owner's.
+func (w *waiting) prompt(source string) {
+	d := &rpc.UserMessageData{Content: "go on", Delivery: option(rpc.UserMessageDeliveryIdle), MessageID: option(fmt.Sprintf("p-%d", w.n))}
+	if source != "" {
+		d.Source = &source
+	}
+	w.on(d)
+	w.turn()
+}
+
+func (w *waiting) turn() {
+	w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
+	w.call(49_000)
+	w.message("I wait.")
+	w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+	w.on(&rpc.AssistantIdleData{})
+}
+
+// Twenty messages, then the cache may go. Only news for the main agent starts
+// the count again, not any turn.
+func TestKeepCacheGivesUpAfterTwentyMessages(t *testing.T) {
+	for name, tc := range map[string]struct {
+		turn  func(w *waiting)
+		again bool
+	}{
+		"the owner's message":         {func(w *waiting) { w.prompt("") }, true},
+		"news of a subagent":          {func(w *waiting) { w.news(); w.turn() }, true},
+		"a schedule of Copilot's":     {func(w *waiting) { w.prompt("schedule-1") }, false},
+		"a turn Copilot began itself": {(*waiting).turn, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				for range 7 {
+					w.keeps()
+				}
+				tc.turn(w)
+				want := 20
+				if tc.again {
+					want = 27
+				}
+				for range want - 7 {
+					w.keeps()
+				}
+				if sleep(time.Hour); w.sent() != want {
+					t.Fatalf("messages = %d, want %d", w.sent(), want)
+				}
+				if w.counts["keep_cache_sent"] != want || w.counts["keep_cache_gave_up"] != 1 {
+					t.Fatalf("counts = %v", w.counts)
+				}
+				w.prompt("")
+				w.keeps()
+			})
+		})
+	}
 }
 
 // The notes that wait for the main agent do not go to the silent message, and
@@ -403,6 +463,26 @@ func TestKeepCacheMessageTakesNoNotesAndIsNoPrompt(t *testing.T) {
 	})
 }
 
+// Copilot can report the answer of one model call in several messages, the
+// first with no text. They are one answer, and the wait goes on.
+func TestSilentAnswerInParts(t *testing.T) {
+	for _, parts := range [][]string{{"", "ok"}, {"ok", ""}, {"ok", "."}, {"Okay.", " I wait."}} {
+		t.Run(strings.Join(parts, "|"), func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.asked()
+				w.call(49_900)
+				for i, part := range parts {
+					w.on(&rpc.AssistantMessageData{Content: part, MessageID: fmt.Sprintf("part-%d", i), ChunkIndex: option(int64(i)), ChunkCount: option(int64(len(parts))), ReasoningText: option("a thought")})
+				}
+				w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+				w.on(&rpc.AssistantIdleData{})
+				w.wants("note")
+				w.keeps()
+			})
+		})
+	}
+}
+
 // A silent turn becomes a real one when something real happens in it.
 func TestSilentTurnBecomesReal(t *testing.T) {
 	t.Run("a tool", func(t *testing.T) {
@@ -415,11 +495,42 @@ func TestSilentTurnBecomesReal(t *testing.T) {
 			w.on(&rpc.ToolExecutionCompleteData{ToolCallID: "c", Success: true})
 			w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
 			w.on(&rpc.AssistantTurnStartData{TurnID: "1"})
+			w.call(49_900)
 			w.message("done")
 			w.on(&rpc.AssistantIdleData{})
 			w.wants("working", "note", "assistant:I look first.", "assistant:done", "completed")
+			if sleep(time.Hour); w.sent() != 1 { // the next one could do the same
+				t.Fatalf("messages = %d: the wait did not end", w.sent())
+			}
 		})
 	})
+	// A useful answer is never hidden, also when it comes in parts.
+	for name, parts := range map[string][]string{
+		"another answer":              {"The build is broken, look at it."},
+		"a long ok":                   {"ok, but the build is broken, look at it now."},
+		"another answer in two parts": {"ok", "but the build is broken, look at it now."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.asked()
+				w.call(49_900)
+				want := []string{"working", "note"}
+				if len(parts) > 1 {
+					want = []string{"note", "working"}
+				}
+				for _, part := range parts {
+					w.message(part)
+					want = append(want, "assistant:"+part)
+				}
+				w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+				w.on(&rpc.AssistantIdleData{})
+				if sleep(time.Hour); w.sent() != 1 {
+					t.Fatalf("messages = %d: the wait did not end", w.sent())
+				}
+				w.wants(append(want, "completed")...)
+			})
+		})
+	}
 	// Race 3: the news of a subagent comes before the model call, whose answer
 	// is about it.
 	t.Run("news before the model call", func(t *testing.T) {
@@ -768,6 +879,7 @@ func TestSilentTurnThatFailsShowsNothing(t *testing.T) {
 			w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
 			w.on(&rpc.ModelCallFailureData{})
 			w.on(&rpc.AssistantTurnRetryData{TurnID: "0"})
+			w.on(&rpc.SessionWarningData{WarningType: "retry", Message: "the model does not answer"})
 			w.on(&rpc.SessionErrorData{ErrorType: "query", Message: "the model is gone"})
 			w.on(&rpc.AssistantIdleData{})
 		},
@@ -836,20 +948,41 @@ func TestStalledSilentTurnIsNotRetried(t *testing.T) {
 	}
 }
 
-// A cache that was gone already, as with a wrong guess of its life, is not
-// paid for again.
-func TestKeepCacheStopsWhenTheCacheWasGone(t *testing.T) {
-	waits(t, func(t *testing.T, w *waiting) {
-		w.due()
-		w.taken(rpc.UserMessageDeliveryIdle)
-		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-		w.call(14_000)
-		w.message("ok")
-		w.on(&rpc.AssistantIdleData{})
-		if sleep(time.Hour); w.sent() != 1 {
-			t.Fatalf("messages = %d", w.sent())
+// A cache that was lost already is not paid for again: the call has to say
+// that it read four fifths of its context from there.
+func TestKeepCacheStopsWhenTheCacheIsLost(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cached *int64
+		want   int
+	}{
+		"four fifths":  {option(int64(40_000)), 2},
+		"less":         {option(int64(39_999)), 1},
+		"not reported": {nil, 1},
+	} {
+		for _, late := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, after the end %v", name, late), func(t *testing.T) {
+				waits(t, func(t *testing.T, w *waiting) {
+					usage := func() {
+						expires := time.Now().Add(w.life)
+						w.on(&rpc.AssistantUsageData{Model: "claude-x", InputTokens: option(int64(50_000)), CacheReadTokens: tc.cached, CacheExpiresAt: &expires})
+					}
+					w.asked()
+					if !late {
+						usage()
+					}
+					w.message("ok")
+					w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+					w.on(&rpc.AssistantIdleData{})
+					if late {
+						usage()
+					}
+					if sleep(w.life); w.sent() != tc.want {
+						t.Fatalf("messages = %d, want %d", w.sent(), tc.want)
+					}
+				})
+			})
 		}
-	})
+	}
 }
 
 // The owner's Stop ends the silent turn and the wait: between turns nothing of
@@ -981,6 +1114,24 @@ func TestKeptCacheInTheRecord(t *testing.T) {
 	mustOK(t, err)
 	if b.ToEventID != "" || turns != 1 || !slices.Equal(suffix, []string{"first"}) {
 		t.Fatalf("boundary = %+v, %d turns %v", b, turns, suffix)
+	}
+	// An answer in parts, one that says more, and a warning before a failure.
+	texts := func(events ...copilot.SessionEvent) (out []string) {
+		for _, it := range history(append([]copilot.SessionEvent{keep("k"), start("s")}, events...)).Items {
+			if it.Kind != agentapi.ItemReasoning {
+				out = append(out, it.Text)
+			}
+		}
+		return out
+	}
+	if got := texts(say("p1", ""), say("p2", "ok"), end("e")); !slices.Equal(got, []string{keptNote}) {
+		t.Fatalf("an answer in parts = %q", got)
+	}
+	if got := texts(say("p1", "ok"), say("p2", "but the build is broken, look at it now."), end("e")); !slices.Equal(got, []string{keptNote, "ok", "but the build is broken, look at it now."}) {
+		t.Fatalf("an answer that says more = %q", got)
+	}
+	if got := texts(ev("w", &rpc.SessionWarningData{WarningType: "retry", Message: "slow"}), ev("err", &rpc.SessionErrorData{Message: "gone"}), end("e")); got != nil {
+		t.Fatalf("a failure = %q", got)
 	}
 	// The turn that follows shows, and is not settled while it runs.
 	journal = append(journal, start("s5"), say("a5", "The subagent is done."))

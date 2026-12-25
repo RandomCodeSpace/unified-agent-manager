@@ -108,7 +108,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		// The notices an agent's model change held show unless this change
 		// restored the model before it (agentModelNotices).
 		if agentID == "" {
-			c.usage.CacheExpiresAt = time.Time{} // the other model's cache
+			c.dropCacheLocked() // the other model has its own
 			c.standardPick, c.standardPickLive = nil, true
 			c.autoModelSelectionLocked(d)
 		}

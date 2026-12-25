@@ -168,9 +168,7 @@ type tally struct {
 	FetchFailedHosts              map[[32]byte]int
 	Models, ModelChanges          map[string]int
 	RateSwitches, Prompts, Stalls int
-	// Keeps are uam's messages that keep the prompt cache active.
-	Keeps int
-	Days  map[string]bool
+	Days                          map[string]bool
 	// The fixed part of a model call, the main agent's and a subagent's
 	// apart: each call's tool definition tokens and tool count, and the
 	// input tokens of each session's and each subagent's first call.
@@ -209,6 +207,45 @@ type journalScan struct {
 	failedHosts map[string]bool
 	// last is the last model call of each agent, "" the main one.
 	last map[string]*lastCall
+	// keep is the main agent's last message when that is uam's to keep the
+	// prompt cache active: whether its answer is to come, or runs now.
+	keep keepStep
+}
+
+type keepStep uint8
+
+const (
+	keepNone keepStep = iota
+	keepSent
+	keepAnswer
+)
+
+// keeps reports whether e is uam's message that keeps the prompt cache active,
+// or the start or end of its answer: no prompt and no turn of anyone's. The
+// tokens and the cost of that model call count as any other's.
+func (js *journalScan) keeps(e *journalEvent) bool {
+	if e.AgentID != "" {
+		return false
+	}
+	was := js.keep
+	switch e.Type {
+	case "user.message":
+		js.keep = keepNone
+		if e.Data.Source == keepCacheSource {
+			js.keep = keepSent
+		}
+		return js.keep == keepSent
+	case "assistant.turn_start":
+		js.keep = keepNone
+		if was == keepSent {
+			js.keep = keepAnswer
+		}
+		return was == keepSent
+	case "assistant.turn_end":
+		js.keep = keepNone
+		return was == keepAnswer
+	}
+	return false
 }
 
 // openTurn is a model step: how many tools it called, and how many of these
@@ -276,6 +313,9 @@ func mergeCounts(dst, src reflect.Value) {
 
 // add counts one event; it reports whether the event is a user prompt.
 func (t *tally) add(e *journalEvent, js *journalScan) bool {
+	if js.keeps(e) {
+		return false
+	}
 	t.Events[e.Type]++
 	if e.Timestamp != "" {
 		if t.First == "" || e.Timestamp < t.First {
@@ -423,16 +463,15 @@ func (t *tally) addToolFailure(e *journalEvent, js *journalScan) {
 }
 
 // addPrompt counts a user message: the owner's prompt, a subagent's task or
-// one that uam sent for the conversation's sake.
+// uam's continuation of a stalled request.
 func (t *tally) addPrompt(e *journalEvent, js *journalScan) {
 	t.Stalls += b2i(e.Data.Source == stallRetrySource)
-	t.Keeps += b2i(e.Data.Source == keepCacheSource)
-	uam := e.Data.Source == stallRetrySource || e.Data.Source == keepCacheSource
-	if !uam {
+	if e.Data.Source != stallRetrySource {
 		delete(js.shell, e.AgentID)
 	}
-	// The owner's prompts: neither a subagent's task nor one of uam's.
-	if e.AgentID == "" && !uam {
+	// The owner's prompts: neither a subagent's task nor uam's
+	// continuation of a stalled request.
+	if e.AgentID == "" && e.Data.Source != stallRetrySource {
 		t.Prompts++
 		var text string
 		_ = json.Unmarshal(e.Data.Content, &text)
@@ -620,7 +659,7 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 	if u.Initiator == "sub-agent" {
 		tokens, count, first, agent = &t.SubToolTokens, &t.SubToolCount, &t.SubFirstInput, cmp.Or(e.AgentID, "subagent")
 	} else {
-		if js.mainSince >= 0 {
+		if js.mainSince >= 0 && js.keep == keepNone {
 			js.mainSince++
 		}
 	}

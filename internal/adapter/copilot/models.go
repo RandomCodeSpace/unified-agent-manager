@@ -335,6 +335,7 @@ func (c *conversation) applyModel(ctx context.Context, model, effort, contextSiz
 	// The old report describes the old selection; wait for a fresh one.
 	c.mu.Lock()
 	c.usage = agentapi.Context{}
+	c.dropCacheLocked()
 	c.selected = model
 	c.selection = &modelSelection{model: model, effort: effort, contextSize: contextSize}
 	if isCustom {
