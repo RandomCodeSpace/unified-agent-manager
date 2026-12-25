@@ -165,7 +165,7 @@ func (c *conversation) sessionOptions(ctx context.Context, req agentapi.OpenRequ
 			Models:          models,
 		},
 		GitHub:        copilot.SessionGitHubOptions{Capi: capi},
-		Tools:         copilot.SessionToolOptions{Definitions: slices.Concat(c.uamTools, skillSearch(skills, skillsOff)), LargeOutput: largeOutput(), Search: toolSearch()},
+		Tools:         copilot.SessionToolOptions{Definitions: slices.Concat(c.uamTools, skillSearch(skills, skillsOff)), ExcludedTools: unusableTools, LargeOutput: largeOutput(), Search: toolSearch()},
 		SystemMessage: systemMessage(system, req.OutputStyle),
 		Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 		Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
