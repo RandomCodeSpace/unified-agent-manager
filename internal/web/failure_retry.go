@@ -148,11 +148,10 @@ func loadedRetry(r *store.WebRetry, state string, kind agentapi.ErrorKind) *Fail
 
 // restoreRetryLocked goes on with the wait s loaded with, not with one of a
 // turn that failed since. One that fell due while uam was down is sent shortly
-// after the start. A message still to be checked goes first (checkSent). The
-// caller holds mu.
+// after the start. The caller holds mu.
 func (m *Manager) restoreRetryLocked(s *webSession) {
 	r := s.retry.pending
-	if r == nil || s.retry.timer != nil || s.retry.due || s.sends.unconfirmed != nil {
+	if r == nil || s.retry.timer != nil || s.retry.due {
 		return
 	}
 	if !m.settings.retriesFailures() || !m.retryOpenLocked(s) || m.uamSendGuardLocked(s) != nil {
@@ -192,10 +191,11 @@ func (m *Manager) retryOpenLocked(s *webSession) bool {
 // sendRetry sends the continuation r stands for and lets the queue go on
 // after it, so what the owner queued follows it as it would have followed the
 // failed turn. A queue that was paused before that turn, or holds a message that
-// may have arrived, waits for the owner. The continuation never enters the queue, and s.retry.pending stays until the send is
-// committed (send): until then the failed turn has not ended, for the Thread's
-// row, its notices and its creator. While the limit of working Threads leaves
-// no place, r waits in its line (webSession.retry.due).
+// may have arrived (mayFollow), waits for the owner. The continuation never
+// enters the queue, and s.retry.pending stays until the send is committed
+// (send): until then the failed turn has not ended, for the Thread's row, its
+// notices and its creator. While the limit of working Threads leaves no place,
+// r waits in its line (webSession.retry.due).
 func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	m.mu.Lock()
 	if m.closed || s.retry.pending != r {
@@ -237,7 +237,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	detail, kind := s.detail, s.failKind
 	s.limit.starting, s.retry.due = true, false
 	s.retry.count++
-	if s.queue.paused && !r.Held && !s.uncheckedLocked() {
+	if s.queue.paused && !r.Held && s.mayFollow() {
 		s.queue.paused, s.queue.changed = false, true // before the send: a turn that fails at once pauses it again
 	}
 	m.changedLocked(s, before)

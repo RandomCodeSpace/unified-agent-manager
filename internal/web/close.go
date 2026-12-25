@@ -133,6 +133,7 @@ func (m *Manager) suspendLocked(s *webSession, dropHistory bool, why string) age
 	s.gen++
 	m.endSubagentsLocked(s)
 	m.forgetBackgroundTaskStateLocked(s)
+	m.steeredBackLocked(s, true)
 	if s.budget.wrap != nil {
 		m.finishWrapLocked(s, "", "the conversation was closed")
 	}

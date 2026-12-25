@@ -277,6 +277,10 @@ func (m *Manager) headSent(s *webSession, head *QueuedPrompt, sub Submission, er
 	case head.From != nil && !m.peerOpenLocked(head.From):
 		m.logDroppedLocked(s, head.RequestID, "its sender does not wait for it any more")
 		m.kickDrainLocked(s)
+	case s.sends.usedNow == head.RequestID:
+		// The provider began a turn with it by itself, which is why it refused.
+		m.noteSubmissionLocked(s, Submission{RequestID: head.RequestID, Status: SubmissionAccepted, Time: m.now()})
+		m.persistLocked(s)
 	case !s.removed:
 		m.headBackLocked(s, head, err)
 	}

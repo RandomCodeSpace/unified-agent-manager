@@ -71,12 +71,6 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	}
 	kept := s.keptMessage()
 	for _, q := range append(queue, s.queue.prompts...) {
-		if s.sends.cameBack(q) {
-			if saved != nil && saved.RequestID == q.RequestID {
-				continue
-			}
-			q.Unchecked = true
-		}
 		// A continuation has its own mark (queueResumeLocked), as the message
 		// has that goes with one, and a reply ends with its message.
 		if (q.From == nil || q.Waits && !q.From.Reply) && q.resume == nil && (kept == nil || q.RequestID != kept.RequestID) {

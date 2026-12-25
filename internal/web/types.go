@@ -897,6 +897,9 @@ type QueuedPrompt struct {
 	// Unchecked is set when uam stopped while it sent the prompt and could
 	// not check if it arrived (sent_prompt.go): the owner decides.
 	Unchecked bool `json:"unchecked,omitempty"`
+	// Returned is set when a stopped or failed turn gave the prompt back
+	// unused. The provider can still begin a turn with it (mayFollow).
+	Returned bool `json:"returned,omitempty"`
 	// Waits is set while the prompt is in the line of turns that wait to
 	// start (thread_limit.go): a paused queue does not hold it.
 	Waits bool `json:"waits,omitempty"`

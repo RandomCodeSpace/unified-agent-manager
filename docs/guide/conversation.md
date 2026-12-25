@@ -328,8 +328,9 @@ you do it.
 **UAM continues some turns by itself.** This is on by default. To turn it off, use
 **Settings → Threads → Conversation → Retry failed turns**. UAM asks the agent to
 continue. It never sends a message again that the agent has. Messages that wait in
-the queue follow, but not when the queue was paused before that turn, or when UAM
-could not check if one of them arrived.
+the queue follow. The queue waits for you when it was paused before that turn, or
+when one of its messages may have arrived: the failed turn gave it back, and then
+UAM restarted or the conversation closed.
 
 | The turn failed because of | What UAM does |
 |---|---|

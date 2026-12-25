@@ -327,12 +327,13 @@ func droppedBy(conv *agenttest.Conversation, kind agentapi.ErrorKind, texts ...s
 	failTurn(conv, kind)
 }
 
-// A rate limit drops the message, and uam dies before it sees if the provider
-// began another turn with it. The record tells: one that is there has arrived,
-// and one that is not follows the continuation.
-func TestADroppedMessageIsLookedUpAfterACrash(t *testing.T) {
+// A rate limit drops the message. It follows the continuation while its
+// conversation is open. After a crash, or once the provider ended, it may have
+// arrived unseen: the continuation goes, and the message waits for the owner.
+func TestADroppedMessageFollowsTheRetryOnlyWhenItIsSafe(t *testing.T) {
 	t.Parallel()
-	for _, took := range []bool{true, false} {
+	limited := func(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, SessionSummary, *agenttest.Conversation) {
+		t.Helper()
 		m, prov, st := newTestManager(t)
 		retryOn(t, m, true)
 		sum, conv := busySession(t, m, prov)
@@ -343,30 +344,83 @@ func TestADroppedMessageIsLookedUpAfterACrash(t *testing.T) {
 		if got := queueTexts(detail(t, m, sum.ID)); got != "B" {
 			t.Fatalf("queue %q", got)
 		}
-		noErr(t, m.flush())
-
-		p := agenttest.NewProvider("fake", allCaps)
-		p.AddConversation(sum.ConversationID, journal(took))
-		next := startManager(t, crashCopy(t, st), p)
-		waitUntil(t, "the check", func() bool {
-			s := mustLookup(t, next, sum.ID)
-			next.mu.Lock()
-			defer next.mu.Unlock()
-			return s.sends.unconfirmed == nil && s.retry.timer != nil
-		})
-		fireRetry(t, next, sum.ID)
-		waitUntil(t, "the continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) == 1 })
-		finishTurn(p.Last(), "c", "Done.")
-		if took {
-			quiet(next, sum.ID)
-			if sends := p.Last().Sends(); len(sends) != 1 || queueTexts(detail(t, next, sum.ID)) != "" {
-				t.Fatalf("sent %q, which arrived before", sends)
-			}
-			continue
+		return m, prov, st, sum, conv
+	}
+	waits := func(t *testing.T, m *Manager, p *agenttest.Provider, id string) {
+		t.Helper()
+		fireRetry(t, m, id)
+		waitUntil(t, "the continuation", func() bool { return p.Last() != nil && heardOf(p.Last(), rateContinuation) == 1 })
+		conv := p.Last()
+		finishTurn(conv, "c", "Done.")
+		quiet(m, id)
+		if d := detail(t, m, id); queueTexts(d) != "B" || !d.QueuePaused || heardOf(conv, "B") != 0 {
+			t.Fatalf("queue %q, paused %t, sends %q", queueTexts(d), d.QueuePaused, conv.Sends())
 		}
-		if sends := waitSends(t, p.Last(), 2); sends[1] != "B" {
+		noErr(t, m.ResumeQueue(id))
+		waitUntil(t, "B for the owner", func() bool { return heardOf(conv, "B") == 1 })
+	}
+	t.Run("the conversation is open", func(t *testing.T) {
+		t.Parallel()
+		m, _, _, sum, conv := limited(t)
+		fireRetry(t, m, sum.ID)
+		waitSends(t, conv, 2)
+		finishTurn(conv, "c", "Done.")
+		if sends := waitSends(t, conv, 3); sends[2] != "B" {
 			t.Fatalf("sends = %q", sends)
 		}
+	})
+	t.Run("a crash", func(t *testing.T) {
+		t.Parallel()
+		m, _, st, sum, _ := limited(t)
+		noErr(t, m.flush())
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, journal(false))
+		next := startManager(t, crashCopy(t, st), p)
+		waitUntil(t, "the retry after the start", func() bool { return mustSummary(t, next, sum.ID).Retry != nil })
+		waits(t, next, p, sum.ID)
+	})
+	t.Run("the provider ended", func(t *testing.T) {
+		t.Parallel()
+		m, prov, _, sum, conv := limited(t)
+		conv.Exit("gone")
+		waits(t, m, prov, sum.ID)
+	})
+}
+
+// The provider uses returned messages after all: each leaves the queue, also
+// when the turn gave them back one after the other, or uam sends one at that
+// moment.
+func TestAReturnedMessageThatIsUsedAfterAllGoesOnce(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	takesAs(conv)
+	for _, text := range []string{"x", "y"} {
+		mustSubmit(t, m, sum.ID, text, mustUUID(t), ModeSteer, SubmissionAccepted)
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+	}
+	failTurn(conv, agentapi.ErrorQuery)
+	used := func(text string) {
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text})
+	}
+	used("x")
+	if d := detail(t, m, sum.ID); queueTexts(d) != "y" || !d.QueuePaused {
+		t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+
+	conv.SetSendHook(func(context.Context, string) error {
+		conv.SetSendHook(nil)
+		used("y")
+		return agentapi.ErrBusy
+	})
+	noErr(t, m.ResumeQueue(sum.ID))
+	waitUntil(t, "the refused send", func() bool { quiet(m, sum.ID); return heardOf(conv, "y") > 1 })
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	quiet(m, sum.ID)
+	if d := detail(t, m, sum.ID); queueTexts(d) != "" || heardOf(conv, "y") != 2 { // the steer, and the refused prompt
+		t.Fatalf("queue %q, sends %q", queueTexts(d), conv.Sends())
 	}
 }
 
@@ -413,14 +467,17 @@ func TestAThreadIsKeptWhileAMessageIsOnItsWay(t *testing.T) {
 	}
 	s := mustLookup(t, m, sum.ID)
 	m.mu.Lock()
-	rests, refused := s.restsLocked(), s.settleableLocked()
+	rests, refused, ship := s.restsLocked(), s.settleableLocked(), m.idleBlockedLocked(s)
 	m.mu.Unlock()
-	if rests != nil || refused == nil {
-		t.Fatalf("rests: %v, may be put away: %v", rests, refused)
+	if rests != nil || refused == nil || ship != "busy" {
+		t.Fatalf("rests: %v, may be put away: %v, a request may merge: %q", rests, refused, ship)
 	}
-	conv.EmitItem(agentapi.Item{ID: "m-x", Kind: agentapi.ItemUser, Text: "x", Delivery: agentapi.DeliverySteer})
-	if _, err := m.Archive(sum.ID); err != nil {
-		t.Fatalf("Archive once it arrived = %v", err)
+	m.mu.Lock()
+	s.activeAt = m.now().Add(-2 * idleClose)
+	m.mu.Unlock()
+	m.closeIdleConversations()
+	if d := detail(t, m, sum.ID); d.Open || queueTexts(d) != "x" || !d.QueuePaused || !d.Queue[0].Unchecked {
+		t.Fatalf("after the idle close: open %t, queue %q, paused %t", d.Open, queueTexts(d), d.QueuePaused)
 	}
 }
 
