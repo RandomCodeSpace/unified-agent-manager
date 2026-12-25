@@ -70,8 +70,9 @@ type transcript struct {
 	// lastText is each subagent's last message, until the news of its end.
 	lastText map[string]string
 	// kept is the message that keeps the cache active while it has no answer
-	// (keptItems). news is set from a system notification to the main agent's
-	// next model call, which answers it.
+	// (keptItems). news is set from the news of a subagent or shell
+	// to the main agent's model call that answers it: that call's start, or
+	// its end when it took the news.
 	kept *keptMessage
 	news bool
 }

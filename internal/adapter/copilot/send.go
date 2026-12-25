@@ -35,7 +35,7 @@ func (c *conversation) Send(ctx context.Context, prompt agentapi.Prompt) error {
 	if err := c.keepOutOfAutopilot(ctx, prompt); err != nil {
 		return err
 	}
-	return c.send(ctx, copilot.MessageOptions{Prompt: cmp.Or(prompt.Text, " "), Attachments: attachments(prompt)})
+	return c.send(ctx, copilot.MessageOptions{Prompt: cmp.Or(prompt.Text, " "), Attachments: attachments(prompt)}, prompt.SteerAccepted)
 }
 
 // keepOutOfAutopilot leaves autopilot before a prompt marked NoAutopilot
@@ -50,9 +50,10 @@ func (c *conversation) keepOutOfAutopilot(ctx context.Context, prompt agentapi.P
 	return c.leaveAutopilot(ctx)
 }
 
-func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) error {
+func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions, accepted func(id string)) error {
 	c.mu.Lock()
-	closed, running := c.closed, c.turnRunning
+	closed, running, silent := c.closed, c.turnRunning, c.keep.turn != nil
+	idles := c.idles
 	if !closed && !running {
 		c.sending++
 	}
@@ -77,21 +78,11 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := c.awaitSilent(ctx, time.After(silentPatience)); err != nil && !errors.Is(err, agentapi.ErrBusy) {
-		return err
-	}
-	c.mu.Lock()
-	closed, running = c.closed, c.turnRunning || c.keep.turn != nil
-	idles := c.idles
-	c.mu.Unlock()
-	if closed {
-		return agentapi.ErrClosed
-	}
 	if err := c.refreshCustomVision(ctx); err != nil {
 		return err
 	}
-	if running { // the silent turn takes long, or became a real one
-		return c.join(ctx, msg)
+	if silent {
+		return c.join(ctx, msg, idles, accepted)
 	}
 	// No turn runs: once the first proof ends, the uam tools a failed proof
 	// or a tool list change refused are proved again. The message goes
@@ -169,7 +160,10 @@ func (c *conversation) steer(ctx context.Context, msg copilot.MessageOptions, ac
 		c.mu.Unlock()
 		return agentapi.ErrClosed
 	}
-	st := &steer{prompt: strings.TrimSpace(cmp.Or(msg.DisplayPrompt, msg.Prompt))}
+	st := &steer{prompt: cmp.Or(msg.DisplayPrompt, msg.Prompt)}
+	if strings.TrimSpace(st.prompt) == "" { // only attachments
+		st.prompt = ""
+	}
 	c.steers = append(c.steers, st)
 	c.steering++
 	c.mu.Unlock()

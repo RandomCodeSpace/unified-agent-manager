@@ -2,7 +2,6 @@ package copilot
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -46,13 +45,16 @@ const (
 	// browser regression pack's mock model has a smaller one (cacheTTLEnv).
 	keepContext = 40_000
 
-	// silentPatience is how long the owner's message waits for the end of a
-	// silent turn before it joins that turn. silentLimit is how long all else
-	// waits, and how long a silent turn may take before it ends the wait.
+	// silentPatience is how old a silent turn gets before nothing waits for its
+	// end any more; the owner's message does not wait at all (join). silentLimit
+	// is how long one may take before no message follows it.
 	silentPatience = 15 * time.Second
 	silentLimit    = time.Minute
 	// silentAnswer is the longest answer, in characters, that shows nowhere.
 	silentAnswer = 40
+	// steerNotDelivered is the type of Copilot's warning that a session ended
+	// before it took a steer.
+	steerNotDelivered = "steering_not_delivered"
 )
 
 // keepState is what keeps the main agent's cache active. Guarded by mu.
@@ -76,12 +78,12 @@ type keepState struct {
 }
 
 // silentTurn is the turn of one message. done is closed at its end, or when it
-// becomes a real turn, and late when it runs longer than silentLimit.
+// becomes a real turn.
 type silentTurn struct {
-	step       silentStep
-	done, late chan struct{}
-	tooLong    bool // late is closed
-	limit      *time.Timer
+	step  silentStep
+	began time.Time
+	done  chan struct{}
+	limit *time.Timer
 }
 
 type silentStep uint8
@@ -216,29 +218,26 @@ func (c *conversation) sendKeep(ctx context.Context, sess sdkSession, t *silentT
 }
 
 func (c *conversation) startSilentLocked() *silentTurn {
-	t := &silentTurn{done: make(chan struct{}), late: make(chan struct{})}
+	t := &silentTurn{began: time.Now(), done: make(chan struct{})}
 	t.limit = time.AfterFunc(silentLimit, func() { c.checkSilent(t) })
 	c.keep.turn = t
 	return t
 }
 
-// checkSilent ends the wait, and frees what waits, when the silent turn t takes
-// longer than silentLimit. It looks again until t ends: a request that hangs is
-// aborted once nothing else runs that the abort would end too.
+// checkSilent ends the wait when the silent turn t takes longer than
+// silentLimit. It looks again until t ends: one that hangs is aborted once
+// nothing else runs that the abort would end too.
 func (c *conversation) checkSilent(t *silentTurn) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.keep.turn != t {
 		return
 	}
-	if t.step != silentAsked { // no request runs: Copilot dropped the message, or lost its end
+	if t.step == silentSent || t.step == silentAnswered { // Copilot dropped the message, or lost its end
 		c.endSilentLocked(t.step == silentAnswered, time.Now())
 		return
 	}
-	if c.keep.over = true; !t.tooLong {
-		t.tooLong = true
-		close(t.late)
-	}
+	c.keep.over = true
 	t.limit.Reset(silentLimit)
 	if c.turnRunning || c.subagentWorksLocked() || c.backgroundTasks != nil && slices.ContainsFunc(c.backgroundTasks.Tasks, agentapi.BackgroundTask.Running) {
 		return
@@ -274,6 +273,9 @@ func (c *conversation) endSilentLocked(answered bool, at time.Time) {
 	c.tr.kept = nil
 	c.assistantIdleSeen = true // the session.idle that follows ends no turn
 	if c.wake != nil {
+		if !answered {
+			c.undeliveredLocked(agentapi.TurnFailed, at) // Copilot drops the steers with the call
+		}
 		c.awaitWakeLocked()
 	} else if c.turnBegun {
 		c.finishTurnLocked(nil, at)
@@ -283,12 +285,9 @@ func (c *conversation) endSilentLocked(answered bool, at time.Time) {
 }
 
 // awaitIdle waits for the end of the silent turn, if one runs: what needs an
-// idle conversation never hears of it. One that takes too long, or becomes a
-// real one, is a running turn as any other.
-func (c *conversation) awaitIdle(ctx context.Context) error { return c.awaitSilent(ctx, nil) }
-
-// awaitSilent is awaitIdle that also gives up when patience does.
-func (c *conversation) awaitSilent(ctx context.Context, patience <-chan time.Time) error {
+// idle conversation never hears of it. One that takes longer than
+// silentPatience, or becomes a real one, is a running turn as any other.
+func (c *conversation) awaitIdle(ctx context.Context) error {
 	c.mu.Lock()
 	t, running := c.keep.turn, c.turnRunning
 	c.mu.Unlock()
@@ -302,25 +301,19 @@ func (c *conversation) awaitSilent(ctx context.Context, patience <-chan time.Tim
 		if !c.turnRunning || c.closed {
 			return nil
 		}
-	case <-t.late:
-	case <-patience:
+	case <-time.After(time.Until(t.began.Add(silentPatience))):
 	case <-ctx.Done():
-		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return ctx.Err()
-		}
+		return ctx.Err()
 	}
 	return agentapi.ErrBusy
 }
 
-// join sends the owner's message msg, which waited for the end of a silent
-// turn, into the turn that runs now. A silent one shows from then on: Copilot
-// goes on in it with msg once it answered uam's message, or starts a turn for
-// msg when that answer was the end.
-func (c *conversation) join(ctx context.Context, msg copilot.MessageOptions) error {
-	c.mu.Lock()
-	idles := c.idles
-	c.mu.Unlock()
-	if err := c.steer(ctx, msg, nil); err != nil {
+// join sends the owner's message msg, which came during a silent turn, into that
+// turn: Copilot has it at once, as in any running turn. The turn shows from then
+// on. Copilot answers msg in it, or in a turn of its own after it. idles is
+// the count of the turns that ended before msg came.
+func (c *conversation) join(ctx context.Context, msg copilot.MessageOptions, idles int, accepted func(id string)) error {
+	if err := c.steer(ctx, msg, accepted); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -438,9 +431,12 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 	return false
 }
 
-// showsLocked reports whether a turn shows that ends with the silent one: not
-// the wake-up, which Copilot still starts for a subagent's result.
-func (c *conversation) showsLocked() bool { return c.turnRunning && c.wake == nil }
+// showsLocked reports whether the owner's message joined the silent turn, so
+// that a failure is that of the turn that shows. The wake-up, and a turn that
+// was sent for before Copilot took uam's message, are turns of their own.
+func (c *conversation) showsLocked() bool {
+	return c.turnRunning && c.wake == nil && len(c.steers) > 0
+}
 
 // silentTakenLocked notes that Copilot took the message. It can come late,
 // after a turn that Copilot started by itself. A message that joins a turn, or
@@ -461,11 +457,11 @@ func (c *conversation) silentTakenLocked(ev copilot.SessionEvent, d *rpc.UserMes
 	}
 }
 
-// joinSilentLocked makes the silent turn t a real one for a message that came
-// before its model call, which then answers that message. One that comes later
-// gets a model call of its own.
+// joinSilentLocked makes the silent turn t a real one for a steer or the news
+// of a subagent or shell: Copilot reports what a model call takes just after
+// the call's start, and that call answers it.
 func (c *conversation) joinSilentLocked(t *silentTurn) {
-	if t.step == silentTaken {
+	if t.step != silentAnswered {
 		c.realTurnLocked()
 	}
 }
@@ -525,10 +521,11 @@ func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time, 
 // answer: the note shows with it, so a message that got none leaves nothing.
 type keptMessage struct {
 	note agentapi.Item
-	// asked is set once its model call runs, real once that call answers
-	// something else too, answered once a part of the answer is there, and
-	// failed by an error before that.
-	asked, real, answered, failed bool
+	// asked is set once its model call runs, and ended once that call is over
+	// with no answer. real is set when the call answers something else too,
+	// answered once a part of the answer is there, and failed by an error
+	// before that.
+	asked, ended, real, answered, failed bool
 	// text and parts are the answer so far: Copilot can report the answer of
 	// one model call in several messages.
 	text  string
@@ -538,11 +535,22 @@ type keptMessage struct {
 // silent reports whether d, the next part of the answer, leaves it one that
 // says nothing: no tool, and no more than the ok that uam asked for.
 func (k *keptMessage) silent(d *rpc.AssistantMessageData) bool {
-	if k == nil || k.real || len(d.ToolRequests) > 0 {
+	if k == nil || k.ended || k.real || len(d.ToolRequests) > 0 {
 		return false
 	}
 	text := strings.TrimSpace(k.text + d.Content)
 	return text == "" || strings.EqualFold(text[:min(len(text), 2)], "ok") && utf8.RuneCountInString(text) <= silentAnswer
+}
+
+// callBegins notes that a model call of the main agent begins: the one that
+// answers the message, or a later one.
+func (t *transcript) callBegins() {
+	t.news = false
+	if k := t.kept; k != nil && (k.asked || k.failed) {
+		t.kept = nil
+	} else if k != nil {
+		k.asked = true
+	}
 }
 
 // keptItems follows such a message through a main-agent event. It returns the
@@ -563,7 +571,7 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 			return nil, true
 		}
 		if k != nil && steer {
-			k.real = k.real || !k.asked
+			k.real = k.real || !k.answered
 		} else {
 			t.kept = nil
 		}
@@ -571,18 +579,15 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 		if workEnded(d.Kind) {
 			t.news = true
 			if k != nil {
-				k.real = k.real || !k.asked
+				k.real = k.real || !k.answered
 			}
 		}
 	case *rpc.AssistantTurnStartData:
-		t.news = false
-		if k != nil && (k.asked || k.failed) {
-			t.kept = nil
-		} else if k != nil {
-			k.asked = true
-		}
+		t.callBegins()
 	case *rpc.AssistantMessageData:
-		if k == nil {
+		if k == nil || !k.asked || k.ended {
+			// Copilot's own message that reads the result of a subagent comes
+			// before the call that it is for.
 			return nil, false
 		}
 		silent := k.silent(d)
@@ -600,11 +605,15 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 			out = append(out, t.items(part)...)
 		}
 	case *rpc.AssistantTurnEndData:
+		t.news = false
 		if k != nil && k.answered {
 			t.kept = nil
+		} else if k != nil {
+			k.ended = k.asked
 		}
 	case *rpc.SessionWarningData:
-		return nil, k != nil && !k.real && !k.answered
+		// One about a message of the owner's shows, whatever the turn.
+		return nil, k != nil && !k.real && !k.answered && d.WarningType != steerNotDelivered
 	case *rpc.SessionErrorData:
 		if k == nil || k.real || k.answered {
 			return nil, false

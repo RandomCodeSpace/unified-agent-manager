@@ -147,7 +147,7 @@ func (c *conversation) stepStartedLocked(agentID string, at time.Time, completio
 	delete(c.streamed, agentID)
 	if agentID == "" {
 		c.refreshActiveSchedulesLocked()
-		c.tr.news = false // this call answers it
+		c.tr.callBegins()
 	}
 	c.tr.stepStart[agentID] = at
 	if agentID != "" {
