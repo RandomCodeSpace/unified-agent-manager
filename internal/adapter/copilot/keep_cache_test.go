@@ -28,15 +28,21 @@ type waiting struct {
 	counts map[string]int
 	n      int // the model calls and turns so far, for the IDs
 	from   int // the sink's length when the wait began
+	stops  int // the aborts that the owner's Stop makes
 }
 
-// waits runs f with a conversation that waits.
+// waits runs f with a conversation that waits. uam itself aborts nothing in
+// any of them: an abort also ends the subagents (Copilot CLI 1.0.129).
 func waits(t *testing.T, f func(t *testing.T, w *waiting)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		w := newWaiting(t)
 		w.delegate()
 		f(t, w)
+		synctest.Wait()
+		if n := w.fs.abortCount(); n != w.stops {
+			t.Fatalf("aborts = %d, want only the owner's %d", n, w.stops)
+		}
 	})
 }
 
@@ -615,41 +621,145 @@ func ignore(err error) error {
 	return nil
 }
 
-// The wait has an end: after 15 seconds uam aborts the silent turn, and when
-// Copilot does not end it then, uam goes on without it.
-func TestSilentTurnIsAbortedForWhatWaits(t *testing.T) {
-	for _, ends := range []bool{true, false} {
-		t.Run(fmt.Sprintf("Copilot ends it %v", ends), func(t *testing.T) {
+// asked starts a silent turn, up to its model call.
+func (w *waiting) asked() {
+	w.t.Helper()
+	w.due()
+	w.taken(rpc.UserMessageDeliveryIdle)
+	w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
+}
+
+// sends sends the owner's message; the result comes when the wait is over.
+func (w *waiting) sends(text string) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- w.conv.Send(context.Background(), agentapi.Prompt{Text: text}) }()
+	synctest.Wait()
+	return done
+}
+
+// steered delivers the owner's message as Copilot does.
+func (w *waiting) steered(text string, delivery rpc.UserMessageDelivery) {
+	w.on(&rpc.UserMessageData{Content: text, MessageID: option("msg-1"), Delivery: &delivery})
+}
+
+// The owner's message waits 15 seconds at most. Then it joins the silent turn,
+// which shows from then on; the answer to uam's message still does not.
+func TestMessageJoinsALongSilentTurn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rest func(w *waiting)
+		want []string
+	}{
+		"Copilot goes on with it": {func(w *waiting) {
+			w.message("ok")
+			w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+			w.steered("hello", rpc.UserMessageDeliverySteering)
+			w.on(&rpc.AssistantTurnStartData{TurnID: "1"})
+		}, []string{"user:hello", "working", "note", "user:hello", "assistant:Hello to you.", "completed"}},
+		"it comes after the end": {func(w *waiting) {
+			w.message("ok")
+			w.on(&rpc.AssistantIdleData{})
+			w.on(&rpc.SessionIdleData{})
+			sleep(time.Minute) // the thread does not read finished
+			w.steered("hello", rpc.UserMessageDeliveryIdle)
+			w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
+		}, []string{"user:hello", "working", "note", "user:hello", "assistant:Hello to you.", "completed"}},
+	} {
+		t.Run(name, func(t *testing.T) {
 			waits(t, func(t *testing.T, w *waiting) {
-				w.due()
-				w.taken(rpc.UserMessageDeliveryIdle)
-				w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-				done := make(chan error, 1)
-				began := time.Now()
-				go func() { done <- w.conv.Send(context.Background(), agentapi.Prompt{Text: "hello"}) }()
-				sleep(silentPatience - time.Second)
-				if w.fs.abortCount() != 0 {
-					t.Fatal("aborted too soon")
+				w.asked()
+				done := w.sends("hello")
+				if sleep(silentPatience - time.Second); w.sent() != 1 {
+					t.Fatal("the message did not wait")
 				}
-				sleep(time.Second)
-				if w.fs.abortCount() != 1 {
-					t.Fatalf("aborts = %d", w.fs.abortCount())
-				}
-				if ends {
-					w.on(&rpc.AbortData{})
-					w.on(&rpc.AssistantIdleData{Aborted: option(true)})
+				if sleep(time.Second); w.sent() != 2 {
+					t.Fatal("the message still waits")
 				}
 				mustOK(t, <-done)
-				if took := time.Since(began); took > silentPatience+webStopRPCWait {
-					t.Fatalf("the message waited %v", took)
+				if msg := w.fs.sentMessages()[2]; msg.Prompt != "hello" || msg.Mode != string(rpc.SendModeImmediate) {
+					t.Fatalf("message = %+v", msg)
 				}
-				w.wants("working")
+				w.wants("user:hello", "working")
+				tc.rest(w)
+				w.message("Hello to you.")
+				w.on(&rpc.AssistantIdleData{})
+				w.wants(tc.want...)
+				if w.silent() != nil {
+					t.Fatal("the silent turn did not end")
+				}
 			})
 		})
 	}
+	t.Run("the silent turn became a real one", func(t *testing.T) {
+		waits(t, func(t *testing.T, w *waiting) {
+			w.asked()
+			done := w.sends("hello")
+			w.on(&rpc.ToolExecutionStartData{ToolCallID: "c", ToolName: "view"})
+			mustOK(t, <-done)
+			if msg := w.fs.sentMessages()[2]; msg.Mode != string(rpc.SendModeImmediate) {
+				t.Fatalf("message = %+v", msg)
+			}
+			w.wants("working", "user:hello")
+		})
+	})
+	t.Run("the owner stops it", func(t *testing.T) {
+		waits(t, func(t *testing.T, w *waiting) {
+			w.asked()
+			done := w.sends("hello")
+			sleep(silentPatience)
+			mustOK(t, <-done)
+			w.stops = 1
+			mustOK(t, w.conv.Cancel(context.Background()))
+			w.on(&rpc.AbortData{Reason: "user_initiated"})
+			w.on(&rpc.AssistantIdleData{Aborted: option(true)})
+			w.wants("user:hello", "working", "user:hello", "cancelled")
+			told := false
+			for _, e := range w.sink.all()[w.from:] {
+				told = told || e.Kind == agentapi.EventItem && strings.HasPrefix(e.Item.Text, "Steer not delivered") && strings.Contains(e.Item.Text, "hello")
+			}
+			if !told {
+				t.Fatal("the message is lost without a word")
+			}
+		})
+	})
 }
 
-// Rule 9: a silent turn that fails, or gives no answer in a minute, ends the
+// All else waits a minute at most, and is then refused as in any other running
+// turn. The late end of the silent turn frees it.
+func TestSilentTurnThatTakesTooLong(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		model := func(ctx context.Context) error { return w.conv.SetModel(ctx, "other", "", "default") }
+		w.asked()
+		began := time.Now()
+		short, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := model(short); !errors.Is(err, agentapi.ErrBusy) || time.Since(began) != 30*time.Second {
+			t.Fatalf("the short wait = %v after %v", err, time.Since(began))
+		}
+		if err := model(context.Background()); !errors.Is(err, agentapi.ErrBusy) || time.Since(began) != silentLimit {
+			t.Fatalf("the wait = %v after %v", err, time.Since(began))
+		}
+		if err := model(context.Background()); !errors.Is(err, agentapi.ErrBusy) || time.Since(began) != silentLimit {
+			t.Fatalf("the next wait = %v after %v", err, time.Since(began))
+		}
+		done := w.sends("hello") // which does not wait again
+		mustOK(t, <-done)
+		w.wants("user:hello", "working")
+	})
+	waits(t, func(t *testing.T, w *waiting) {
+		w.asked()
+		sleep(2 * silentLimit)
+		w.call(49_900)
+		w.message("ok")
+		w.on(&rpc.AssistantIdleData{})
+		if sleep(time.Hour); w.sent() != 1 {
+			t.Fatalf("messages = %d: the wait did not end", w.sent())
+		}
+		w.wants("note")
+		mustOK(t, w.conv.SetModel(context.Background(), "other", "", "default"))
+	})
+}
+
+// Rule 9: a silent turn that fails, or that Copilot does not start, ends the
 // wait, shows nothing and is not tried again.
 func TestSilentTurnThatFailsShowsNothing(t *testing.T) {
 	for name, fail := range map[string]func(w *waiting){
@@ -661,21 +771,7 @@ func TestSilentTurnThatFailsShowsNothing(t *testing.T) {
 			w.on(&rpc.SessionErrorData{ErrorType: "query", Message: "the model is gone"})
 			w.on(&rpc.AssistantIdleData{})
 		},
-		"no answer": func(w *waiting) {
-			w.taken(rpc.UserMessageDeliveryIdle)
-			w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-			if sleep(silentLimit); w.fs.abortCount() != 1 {
-				w.t.Fatalf("aborts after a minute = %d", w.fs.abortCount())
-			}
-			w.on(&rpc.AbortData{})
-			w.on(&rpc.AssistantIdleData{Aborted: option(true)})
-		},
-		"no start": func(w *waiting) {
-			if sleep(silentLimit); w.fs.abortCount() != 1 {
-				w.t.Fatalf("aborts after a minute = %d", w.fs.abortCount())
-			}
-			sleep(webStopRPCWait)
-		},
+		"no start": func(w *waiting) { sleep(silentLimit) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			waits(t, func(t *testing.T, w *waiting) {
@@ -722,19 +818,22 @@ func TestSilentTurnThatFailsShowsNothing(t *testing.T) {
 // The stall watch leaves a silent turn alone: no continuation, no note.
 func TestStalledSilentTurnIsNotRetried(t *testing.T) {
 	shortStall(t)
-	waits(t, func(t *testing.T, w *waiting) {
-		w.due()
-		w.taken(rpc.UserMessageDeliveryIdle)
-		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-		if sleep(silentLimit - time.Second); w.fs.abortCount() != 0 {
-			t.Fatal("the stall watch aborted the silent turn")
-		}
-		sleep(time.Hour)
-		if w.sent() != 1 {
-			t.Fatalf("messages = %d", w.sent())
-		}
-		w.wants()
-	})
+	for _, ends := range []bool{false, true} {
+		t.Run(fmt.Sprintf("a subagent ends %v", ends), func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				var want []string
+				w.asked()
+				if ends { // which starts the turn that waits for its result
+					w.subagentEnds()
+					want = []string{"working"}
+				}
+				if sleep(time.Hour); w.sent() != 1 {
+					t.Fatalf("messages = %d", w.sent())
+				}
+				w.wants(want...)
+			})
+		})
+	}
 }
 
 // A cache that was gone already, as with a wrong guess of its life, is not
@@ -753,21 +852,49 @@ func TestKeepCacheStopsWhenTheCacheWasGone(t *testing.T) {
 	})
 }
 
-// The owner's Stop of the wake-up that shows also ends the silent turn.
+// The owner's Stop ends the silent turn and the wait: between turns nothing of
+// it shows, and a turn that shows is stopped.
 func TestStopDuringTheSilentTurn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before func(w *waiting)
+		want   []string
+	}{
+		"between turns":     {func(w *waiting) {}, nil},
+		"after a long wait": {func(w *waiting) { sleep(time.Hour) }, nil},
+		"of the wake-up":    {(*waiting).subagentEnds, []string{"working", "cancelled"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.asked()
+				tc.before(w)
+				w.stops = 1
+				mustOK(t, w.conv.Cancel(context.Background()))
+				w.on(&rpc.AbortData{Reason: "user_initiated"})
+				w.on(&rpc.AssistantIdleData{Aborted: option(true)})
+				sleep(time.Hour)
+				w.wants(tc.want...)
+				if w.silent() != nil || w.sent() != 1 {
+					t.Fatalf("messages = %d", w.sent())
+				}
+				mustOK(t, w.conv.SetModel(context.Background(), "other", "", "default"))
+			})
+		})
+	}
+}
+
+// Between turns the host stops the subagents one by one and sends no abort,
+// which could end more than them. The silent turn ends with its answer, and
+// nothing follows.
+func TestSubagentsStoppedDuringTheSilentTurn(t *testing.T) {
 	waits(t, func(t *testing.T, w *waiting) {
-		w.due()
-		w.taken(rpc.UserMessageDeliveryIdle)
-		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-		w.subagentEnds()
-		mustOK(t, w.conv.Cancel(context.Background()))
-		w.on(&rpc.AbortData{Reason: "user_initiated"})
-		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
-		sleep(time.Hour)
-		w.wants("working", "cancelled")
-		if w.silent() != nil || w.sent() != 1 {
+		w.asked()
+		mustOK(t, w.c.CancelSubagent(context.Background(), "agent-1"))
+		w.message("ok")
+		w.on(&rpc.AssistantIdleData{})
+		if sleep(time.Hour); w.silent() != nil || w.sent() != 1 {
 			t.Fatalf("messages = %d", w.sent())
 		}
+		w.wants("note")
 	})
 }
 
@@ -775,20 +902,13 @@ func TestStopDuringTheSilentTurn(t *testing.T) {
 // stops the turn that the message starts, as ever.
 func TestStopOfAMessageThatWaitsForTheSilentTurn(t *testing.T) {
 	waits(t, func(t *testing.T, w *waiting) {
-		w.due()
-		w.taken(rpc.UserMessageDeliveryIdle)
-		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
-		done := make(chan error, 1)
-		go func() { done <- w.conv.Send(context.Background(), agentapi.Prompt{Text: "hello"}) }()
-		synctest.Wait()
+		w.asked()
+		done := w.sends("hello")
 		mustOK(t, w.conv.Cancel(context.Background()))
 		w.on(&rpc.AbortData{Reason: "user_initiated"})
 		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
 		mustOK(t, <-done)
-		synctest.Wait()
-		if w.fs.abortCount() != 2 {
-			t.Fatalf("aborts = %d, want the silent turn's and the message's", w.fs.abortCount())
-		}
+		w.stops = 2 // the silent turn's and the message's
 		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
 		w.wants("working", "cancelled")
 	})

@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -17,6 +18,9 @@ import (
 // message runs in a silent turn: the host hears nothing of it but the usage
 // of its model call and one note. The turn becomes a real one, reported as any
 // turn that Copilot starts by itself, as soon as something real happens in it.
+//
+// uam never aborts a silent turn: an abort also ends the subagents the main
+// agent waits for.
 const (
 	// keepSource marks the message on its user message, live and in the CLI's
 	// record. The session statistics know it too (stats.keepCacheSource).
@@ -35,9 +39,9 @@ const (
 	// browser regression pack's mock model has a smaller one (cacheTTLEnv).
 	keepContext = 40_000
 
-	// silentPatience is how long what needs an idle conversation waits for the
-	// end of a silent turn before uam aborts it, and silentLimit is how long
-	// one may take.
+	// silentPatience is how long the owner's message waits for the end of a
+	// silent turn before it joins that turn. silentLimit is how long all else
+	// waits, and how long a silent turn may take before it ends the wait.
 	silentPatience = 15 * time.Second
 	silentLimit    = time.Minute
 )
@@ -45,8 +49,8 @@ const (
 // keepState is what keeps the main agent's cache active. Guarded by mu.
 type keepState struct {
 	timer *time.Timer
-	// sent counts the messages since the main agent's last real turn; over
-	// ends them until the next one.
+	// sent counts the messages since the end of the main agent's last real
+	// turn; over ends them until the next one.
 	sent int
 	over bool
 	// life is how long the cache of the main agent's last model call lives.
@@ -57,12 +61,11 @@ type keepState struct {
 }
 
 // silentTurn is the turn of one message. done is closed at its end, or when it
-// becomes a real turn.
+// becomes a real turn, and late when it runs longer than silentLimit.
 type silentTurn struct {
-	step     silentStep
-	done     chan struct{}
-	limit    *time.Timer
-	aborting bool
+	step       silentStep
+	done, late chan struct{}
+	limit      *time.Timer
 }
 
 type silentStep uint8
@@ -180,11 +183,18 @@ func (c *conversation) sendKeep(ctx context.Context, sess sdkSession, t *silentT
 }
 
 func (c *conversation) startSilentLocked() *silentTurn {
-	t := &silentTurn{done: make(chan struct{})}
+	t := &silentTurn{done: make(chan struct{}), late: make(chan struct{})}
 	t.limit = time.AfterFunc(silentLimit, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.abortSilentLocked(t)
+		switch {
+		case c.keep.turn != t:
+		case t.step == silentSent: // Copilot never took the message
+			c.endSilentLocked(false, time.Now())
+		default:
+			c.keep.over = true
+			close(t.late)
+		}
 	})
 	c.keep.turn = t
 	return t
@@ -201,86 +211,66 @@ func (c *conversation) leaveSilentLocked() {
 }
 
 // endSilentLocked ends the silent turn, and with one that failed the wait. A
-// turn uam started meanwhile for a subagent's result (expectWakeLocked) still
-// waits for Copilot; any other that shows came to its end before the message,
-// and Copilot went on from it with no idle.
+// turn uam started meanwhile, for a subagent's result (expectWakeLocked) or
+// the owner's message (join), still waits for Copilot; any other that shows
+// came to its end before the message, and Copilot went on from it with no idle.
 func (c *conversation) endSilentLocked(answered bool, at time.Time) {
 	c.leaveSilentLocked()
 	c.tr.kept = nil
-	c.keep.over = c.keep.over || !answered
 	c.assistantIdleSeen = true // the session.idle that follows ends no turn
-	switch {
-	case c.wake != nil:
+	if c.wake != nil {
 		c.awaitWakeLocked()
-	case c.turnRunning:
+	} else if c.turnRunning && len(c.steers) == 0 {
 		c.finishTurnLocked(nil, at)
-	default:
-		c.armKeepLocked()
 	}
+	c.keep.over = c.keep.over || !answered
+	c.armKeepLocked()
 }
 
-// abortSilentLocked aborts the silent turn t, and ends it here when Copilot
-// does not.
-func (c *conversation) abortSilentLocked(t *silentTurn) {
-	if c.keep.turn != t || t.aborting || c.closed {
-		return
-	}
-	t.aborting = true
-	log.Warn("copilot turn that keeps the cache active aborted", "conversation", c.id)
-	sess := c.sess
-	c.goOwned("copilot silent turn abort", nil, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, webStopRPCWait)
-		defer cancel()
-		if err := sess.Abort(ctx); err != nil {
-			log.Warn("copilot silent turn abort failed", "conversation", c.id, "error", errText(err))
-		}
-		select {
-		case <-t.done:
-		case <-ctx.Done():
-		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.keep.turn == t {
-			c.endSilentLocked(false, time.Now())
-		}
-	})
-}
+// awaitIdle waits for the end of the silent turn, if one runs: what needs an
+// idle conversation never hears of it. One that takes too long is a running
+// turn as any other.
+func (c *conversation) awaitIdle(ctx context.Context) error { return c.awaitSilent(ctx, nil) }
 
-// lockIdle takes mu once no silent turn runs: what needs an idle conversation
-// waits for its end, and never hears of it. With an error mu is not taken.
-func (c *conversation) lockIdle(ctx context.Context) error {
-	for {
-		c.mu.Lock()
-		t := c.keep.turn
-		if t == nil || c.turnRunning {
-			return nil
-		}
-		c.mu.Unlock()
-		select {
-		case <-t.done:
-			continue
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(silentPatience):
-		}
-		c.mu.Lock()
-		c.abortSilentLocked(t)
-		c.mu.Unlock()
-		select {
-		case <-t.done:
-		case <-ctx.Done():
+// awaitSilent is awaitIdle that also gives up when patience does.
+func (c *conversation) awaitSilent(ctx context.Context, patience <-chan time.Time) error {
+	c.mu.Lock()
+	t, running := c.keep.turn, c.turnRunning
+	c.mu.Unlock()
+	if t == nil || running {
+		return nil
+	}
+	select {
+	case <-t.done:
+		return nil
+	case <-t.late:
+	case <-patience:
+	case <-ctx.Done():
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return ctx.Err()
 		}
 	}
+	return agentapi.ErrBusy
 }
 
-// awaitIdle is lockIdle for a caller that does not need mu.
-func (c *conversation) awaitIdle(ctx context.Context) error {
-	err := c.lockIdle(ctx)
-	if err == nil {
-		c.mu.Unlock()
+// join sends the owner's message msg, which waited for the end of a silent
+// turn, into the turn that runs now. A silent one shows from then on: Copilot
+// goes on in it with msg once it answered uam's message, or starts a turn for
+// msg when that answer was the end.
+func (c *conversation) join(ctx context.Context, msg copilot.MessageOptions) error {
+	c.mu.Lock()
+	idles := c.idles
+	c.mu.Unlock()
+	if err := c.steer(ctx, msg, nil); err != nil {
+		return err
 	}
-	return err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed && !c.turnRunning && c.idles == idles {
+		c.startTurnLocked()
+	}
+	c.abortStartedLocked()
+	return nil
 }
 
 // silentEventLocked follows a silent turn through the main agent's events, and

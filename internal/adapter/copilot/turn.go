@@ -64,7 +64,6 @@ func (c *conversation) startTurnLocked() {
 		c.rateReset = time.Time{}
 		c.forgetUnendedToolsLocked()
 		c.stopKeepLocked()
-		c.keep.sent, c.keep.over = 0, false
 	}
 	c.startActivityLocked()
 	c.foregroundIdle, c.turnRunning = false, true
@@ -329,5 +328,6 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	c.emitTurnEndLocked(turn)
 	c.completion = nil
 	c.tr.kept = nil
+	c.keep.sent, c.keep.over = 0, false
 	c.armKeepLocked()
 }
