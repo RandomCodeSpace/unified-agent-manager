@@ -197,6 +197,25 @@ test('a turn that ended early keeps its word at its place, and one that UAM trie
   expect(within(details('w')).getByText('Failed')).toBeTruthy();
   expect(within(details('w')).getByText(/the model is busy/)).toBeTruthy();
   expect(within(details('r')).getByText(/tried again/)).toBeTruthy();
+  // While the next try runs, and when it did not go well either, the first failure stays where it was.
+  const reason = () => document.querySelector('[data-turn-part="w"]')!.textContent;
+  for (const state of ['working', 'cancelled', 'failed'] as const) {
+    redraw(
+      items,
+      [turn('u', 0, 10), failed, turn('r', 650, state === 'working' ? undefined : 660, { state })],
+      state === 'working' ? { live: true, working: true } : {},
+    );
+    expect(reason()).toMatch(/the model is busy.*Failed$/);
+  }
+  // The last of several tries counts for all of them.
+  const third = [
+    ...items,
+    user('r2', 700, 'Continue where you stopped; the last turn hit a rate limit.'),
+    said('a4', 709),
+  ];
+  redraw(third, [failed, turn('r', 650, 660, { state: 'failed' }), turn('r2', 700, 710)]);
+  expect(reason()).toBe('Text a2.');
+  expect(document.querySelector('[data-turn-part="r"]')!.textContent).toBe('Text a3.');
   // Without another try the word and the reason stay in the conversation.
   redraw(
     [...items.slice(0, 5), user('w2', 650), said('a3', 659)],
@@ -238,8 +257,12 @@ test('short remarks go into the details once the turn ended with an answer; long
     link: 'See [the guide](docs/guide.md).',
     page: 'It is at https://example.com/report now.',
     facts: '**Status:** fixed\n**Tests:** 4 passed',
+    html: 'The report is in `out/report.html`.',
+    pdf: 'I wrote it to docs/plan.pdf for you.',
+    sheet: 'The numbers are in `usage.csv:12`.',
   };
-  const remark = said('remark', 1, 'I look at `queue.go`.\n\nThe tests pass: 4 passed.');
+  // A path to source or notes only names what the agent works on.
+  const remark = said('remark', 1, 'I look at `queue.go` and docs/notes.md.\n\nThe tests pass: 4 passed.');
   const items = [
     user('u', 0),
     remark,
@@ -348,6 +371,93 @@ test('a question of another thread and its answer are only in the details, and c
   expect(details('q').textContent).toContain('Port 8080.');
 });
 
+test('what the index of the history knows of a turn counts while its rows are on another page', () => {
+  // The owner wrote in a turn that another thread began: its answer stays when that message leaves the window.
+  const steer: Item = { ...user('s', 104, 'Tell me too.'), delivery: 'steer' };
+  const asked = [user('q', 100, '[uam] A message.\n\n> Port?'), steer, said('answer', 108, 'I use port 8080.')];
+  const { redraw } = show(asked.slice(2), [turn('q', 100, 118, peer('t-port', 'Move the API'))], {
+    identityItems: asked,
+  });
+  expect(texts()).toEqual(['I use port 8080.']);
+  // A turn whose last call came after its last text ended without an answer: nothing of it folds.
+  const work = [user('u', 200), said('one', 201), call('c', 202), said('two', 203), call('end', 204)];
+  redraw(work.slice(0, 4), [turn('u', 200, 210)], { identityItems: work });
+  expect(texts()).toEqual(['Text one.', 'Text two.']);
+});
+
+test('a turn counts in one block only when the record of a message between two blocks is missing', () => {
+  const use = { output_tokens: 100, input_tokens: 1000 };
+  const items = [
+    user('u', 0),
+    said('a', 9),
+    user('w', 100),
+    said('b', 109),
+    // The service has no record of this one.
+    user('lost', 200),
+    said('c', 209),
+    user('x', 300),
+    said('d', 319),
+  ];
+  show(items, [
+    turn('u', 0, 10, use),
+    turn('w', 100, 110, { ...finished('t1', 'Notes'), ...use }),
+    turn('x', 300, 320, { ...finished('t2', 'Docs'), ...use }),
+  ]);
+  expect(lines()).toEqual(['20s·Notes finished', '20s·Docs finished']);
+  openDetails();
+  expect(screen.getAllByLabelText("This turn's waybill").map((el) => /· (\d+) out/.exec(el.textContent)?.[1])).toEqual([
+    '200',
+    '100',
+    '100',
+    '100',
+    '100',
+  ]);
+});
+
+test("the files of a turn on another page, and of a turn without an answer, are in the block's sum", () => {
+  const changes = (files: number, additions: number) =>
+    ({
+      changes: { status: 'available', event_id: `e${files}`, files, additions, deletions: 0 },
+    }) as Partial<TurnTiming>;
+  const items = [
+    user('u', 0),
+    edit('e1', 1, '/w/a.go'),
+    said('a1', 9),
+    user('w', 100),
+    edit('e2', 101, '/w/b.go'),
+    user('x', 200),
+    edit('e3', 201, '/w/c.go'),
+    said('a3', 209),
+  ];
+  const timings = [
+    turn('u', 0, 10, changes(1, 5)),
+    turn('w', 100, 110, { ...finished('t1', 'Notes'), ...changes(2, 7), state: 'cancelled' }),
+    turn('x', 200, 210, { ...finished('t1', 'Notes'), ...changes(1, 1) }),
+  ];
+  const { redraw } = show(items, timings);
+  expect(lines()).toEqual(['30s·Changed 4 files +13·Notes finished']);
+  // Of the turns on another page only the record is here.
+  redraw(items.slice(5), timings);
+  expect(lines()).toEqual(['30s·Changed 4 files +13·Notes finished']);
+});
+
+test('a prompt of UAM is no message of the owner while its note is still to come', () => {
+  const prompt = user(
+    'w',
+    100,
+    '[uam] A thread you started ended its turn. uam started this turn to deliver its note.',
+  );
+  const note = notice('n', 104, 'uam thread: Thread "Notes" (t1), which you started, ended its turn: completed.');
+  show(
+    [user('u', 0), said('a', 9), prompt, said('b1', 102), note, said('b2', 109)],
+    [turn('u', 0, 10), turn('w', 100, 110, finished('t1', 'Notes'))],
+  );
+  expect(screen.queryByText(/A thread you started/)).toBeNull();
+  openDetails();
+  expect(details('w').textContent).toMatch(/^Notes finished/);
+  expect(screen.queryByText(/A thread you started/)).toBeNull();
+});
+
 test('the answer to a question of this thread is for the owner, as is an answer the owner took part in', () => {
   const items = [user('q', 100, '[uam] A message.\n\n> 8080'), said('answer', 108, 'I use port 8080.')];
   const { redraw } = show(items, [turn('q', 100, 118, peer('t-port', 'Move the API', true))]);
@@ -376,6 +486,31 @@ test('nothing folds for a reader who is further up, until the end of the convers
   expect(texts()).toEqual(['Text last.', 'Text b.']);
 });
 
+test('the words that only name a visual, and a failure that a later try made good, stay for a reader who is further up', () => {
+  const page: Item = { ...call('p', 2), tool: { name: 'uam_publish', status: 'completed' } };
+  const items = [user('u', 0), page, said('named', 9, 'Published version 2.')];
+  const { redraw } = show(items, [turn('u', 0)], { live: true, working: true, atEnd: false });
+  redraw(items, [turn('u', 0, 10)], { atEnd: false });
+  expect(texts()).toEqual(['Published version 2.']);
+  redraw(items, [turn('u', 0, 10)]);
+  expect(texts()).toEqual([]);
+  const failed = turn('v', 100, 110, { state: 'failed' });
+  const tried = [
+    user('v', 100),
+    said('a', 105),
+    notice('e', 109, 'Error: the model is busy'),
+    user('r', 150, 'Continue where you stopped; the last turn hit a rate limit.'),
+    said('b', 159),
+  ];
+  redraw(tried, [failed, turn('r', 150)], { live: true, working: true });
+  redraw(tried, [failed, turn('r', 150)], { live: true, working: true, atEnd: false });
+  redraw(tried, [failed, turn('r', 150, 160)], { atEnd: false });
+  expect(screen.getByText(/the model is busy/)).toBeTruthy();
+  expect(screen.getByText('Failed')).toBeTruthy();
+  redraw(tried, [failed, turn('r', 150, 160)]);
+  expect(screen.queryByText(/the model is busy|Failed/)).toBeNull();
+});
+
 test('what UAM did is in the details; what the owner must act on stays', () => {
   const notes = {
     kept: { ...notice('kept', 1, 'UAM kept the cache active'), kept_cache: true },
@@ -398,6 +533,19 @@ test('what UAM did is in the details; what the owner must act on stays', () => {
   const steps = within(screen.getByRole('list', { name: 'Steps' }));
   for (const words of [/kept the cache/, /branch main/, /^passed$/, /had no result/])
     expect(steps.getAllByText(words).length).toBeGreaterThan(0);
+});
+
+test("a setup that failed stays visible also when only the agent's note tells of it", () => {
+  const note = notice('n', 1, "uam place: this worktree's setup command `make deps` failed (exit 2).");
+  const items = [user('u', 0), note, said('a', 9)];
+  const { redraw } = show(items, [turn('u', 0, 10)]);
+  const told = () =>
+    document.querySelector('[data-turn-part]')!.textContent.match(/the worktree setup failed/g)?.length;
+  expect(told()).toBe(1);
+  // With the owner's own line about it the note says nothing.
+  const own = notice('own', 1, 'UAM ran `make deps` · exit 2 · the worktree setup failed, and the agent was told');
+  redraw([items[0], own, ...items.slice(1)], [turn('u', 0, 10)]);
+  expect(told()).toBe(1);
 });
 
 test('the end of a subagent is in the details, and the line counts those that ended', () => {
@@ -431,4 +579,67 @@ test.each([
   expect(document.querySelector('.animate-flash')!.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe(
     message,
   );
+});
+
+/** Has the search open `words` in the turn of the message `id`, and gives the text of the row it goes to. */
+async function find(id: string, words: string) {
+  const { items, turn_timings } = data.talkTasks('/w')[0];
+  const message = items.find((i) => i.id === id)!.text;
+  const { ended_at } = turn_timings!.find((t) => t.user_item_id === id)!;
+  act(() => openAtTurn('t-talk', { message, ended_at } as never, words.split(' ')));
+  await waitFor(() => expect(document.querySelector('.animate-flash')?.textContent).toContain(words));
+  return document.querySelector<HTMLElement>('.animate-flash')!;
+}
+
+test('a search hit shows the words themselves, also those under the first line, and also a second time', async () => {
+  await talk();
+  await find('u2', 'I write it into');
+  // The remark is open already when the second search comes.
+  await find('u1', 'Three subagents look for places');
+  const row = await find('u1', 'One link in the preview guide is broken.');
+  expect(row.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe('u1');
+});
+
+test('"Go to" a command in a run of commands opens the run', async () => {
+  await talk((task) => {
+    const at = task.items.findIndex((i) => i.id === 'b1');
+    const time = task.items[at].time;
+    const run = (id: string): Item => ({
+      ...call(id, 0),
+      time,
+      ended_at: time,
+      tool: { name: 'bash', status: 'completed', display_arg: `go test ./${id}`, tests: { passed: 3, failed: 0 } },
+    });
+    task.items.splice(at, 0, run('x1'), run('x2'), run('x3'));
+  });
+  openDetails();
+  expect(document.getElementById('item-x3')).toBeNull();
+  fireEvent.click(within(details('u2')).getByRole('button', { name: 'Last check · 3 passed. Show the command' }));
+  await waitFor(() => expect(document.getElementById('item-x3')).toBeTruthy());
+});
+
+test('a streamed token reads neither the records of the turns nor the calls of the turns before it again', () => {
+  let reads = 0;
+  const counted = <T extends object>(from: T, key: keyof T): T => {
+    const value = from[key];
+    return Object.defineProperty(from, key, { enumerable: true, get: () => (reads++, value) });
+  };
+  const turns = Array.from({ length: 50 }, (_, n) => n * 100);
+  const items = turns.flatMap((s, n) => [
+    user(`u${n}`, s),
+    ...[1, 2, 3, 4].map((i) => counted(call(`c${n}-${i}`, s + i), 'tool')),
+    said(`a${n}`, s + 9),
+  ]);
+  // One message of the owner, and 49 turns that other threads began.
+  const timings = turns.map((s, n) =>
+    counted(turn(`u${n}`, s, n < 49 ? s + 10 : undefined, n ? finished('t', 'Notes') : {}), 'user_item_id'),
+  );
+  const props = { live: true, working: true, identityItems: items, interactions: [], subagents: [] };
+  const { redraw } = show(items, timings, props);
+  const token = [...items.slice(0, -1), { ...items.at(-1)!, text: 'One more word.' }];
+  reads = 0;
+  redraw(token, timings, props);
+  expect(screen.getByText('One more word.')).toBeTruthy();
+  // Once or twice each, not once for each other one.
+  expect(reads).toBeLessThan(600);
 });

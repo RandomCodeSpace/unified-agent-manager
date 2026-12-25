@@ -536,8 +536,9 @@ export function useTaskHistory({
   /**
    * Scroll the transcript to the row of the subagent a `task` call spawned (else the chip or turn line holding it), flash it and focus it.
    * Any other item lands the same way: its own row or message (a reply the references ledger names), else the turn's activity holding it, opened.
+   * With the words that a search `found` in it, a row that shows only its first line opens to show them.
    */
-  async function locate(toolCallId: string) {
+  async function locate(toolCallId: string, found: readonly string[] = []) {
     setLocateError('');
     // One another subagent spawned is listed in its top-level ancestor's reply: bring that call in.
     const subagents = latestSession.current.subagents;
@@ -545,9 +546,9 @@ export function useTaskHistory({
     const call = (spawned && mainCall(spawned, subagents)) ?? toolCallId;
     const mine = ++jumps.current;
     const wanted = () => jumps.current === mine;
-    const found = await bring(call, wanted);
-    if (found === undefined) return;
-    if (!found) {
+    const brought = await bring(call, wanted);
+    if (brought === undefined) return;
+    if (!brought) {
       setLocateError(
         spawned
           ? 'Where this subagent was spawned is not in the retained history. Open it from the Subagents list on the status strip.'
@@ -578,14 +579,25 @@ export function useTaskHistory({
         ? fold
         : (fold?.querySelector<HTMLElement>('[data-turn-steps]') ?? fold?.querySelector('button'));
       if (toggle?.getAttribute('aria-expanded') === 'false') flushSync(() => toggle.click());
-      // The details of a block hold each of its turns, and a long turn shows its last steps first.
-      if (!own() && !fold?.dataset.subagentItems) fold = folds().at(-1);
-      const more = own()
-        ? null
-        : fold?.closest('[data-turn-inner], [data-reply]')?.querySelector<HTMLElement>('[data-steps-more]');
-      if (more) flushSync(() => more.click());
+      // The details of a block hold each of its turns, a long turn shows its last steps first, and a run of calls of one
+      // kind is one step.
+      while (!own() && !fold?.dataset.subagentItems) {
+        fold = folds().at(-1);
+        const next = fold?.matches('[role="listitem"]')
+          ? fold.querySelector<HTMLElement>('button[aria-expanded="false"]')
+          : fold?.closest('[data-turn-inner], [data-reply]')?.querySelector<HTMLElement>('[data-steps-more]');
+        if (!next) break;
+        flushSync(() => next.click());
+      }
     }
     if (!own() && !fold) return;
+    const says = () => found.every((word) => own()?.textContent.toLowerCase().includes(word.toLowerCase()));
+    const lines = says()
+      ? []
+      : (own()?.querySelectorAll<HTMLElement>(
+          ':is([data-arrival], [role="note"]) button[aria-controls][aria-expanded="false"]',
+        ) ?? []);
+    flushSync(() => lines.forEach((line) => line.click()));
     // The folds open over EXIT_MS; the row lands where it ends up.
     await settle(EXIT_MS);
     const el = own() ?? (fold?.isConnected ? fold : null);
@@ -668,9 +680,9 @@ export function useTaskHistory({
     const hits = sought?.id && target ? foundIn(session.items, sought.id, target.found) : [];
     const stands = ({ id }: Item) => {
       const row = log.current && historyRow(log.current, id);
-      return !!row && row.dataset.historyItems === undefined;
+      return !!row && !(row.closest('[data-reply]') && !row.closest('[data-turn-part]'));
     };
-    if (hits.length && !hits.some(stands)) await locate(hits[0].id);
+    if (hits.length && !hits.some(stands)) await locate(hits[0].id, target!.found);
     else if (sought?.id) await jumpToReply(sought.id);
     else if (sought?.near) await locate(sought.near);
   });

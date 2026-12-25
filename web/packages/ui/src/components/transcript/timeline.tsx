@@ -364,6 +364,7 @@ function StepFold({
   );
   return (
     <StepFrame
+      data-history-items={JSON.stringify(row.items.map((item) => item.id))}
       at={row.items[0].time}
       icon={<Icon aria-hidden="true" />}
       iconClass="text-muted"

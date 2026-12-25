@@ -25,6 +25,7 @@ import {
   UamNotes,
   isUamNotice,
   noteParts,
+  tellsFailedSetup,
   wokeAs,
 } from './notes';
 import { contained } from './shared';
@@ -95,11 +96,16 @@ export function beganWords(began: Began, sessions: readonly SessionSummary[]): s
 const OWNERS = /not sent back|the worktree setup failed/;
 
 /** Whether a row tells what UAM or another agent did, and asks nothing of the owner. */
-export function isNews(item: Item, peers?: ReadonlyMap<string, TurnPeer>, began?: Began): boolean {
-  if (item.id === began?.id) return !('lines' in began) || began.lines.length > 0;
-  if (item.kind === 'user') return !!peers?.has(item.id);
+export function isNews(
+  item: Item,
+  peers: ReadonlyMap<string, TurnPeer> | undefined,
+  began: Began | undefined,
+  carded: ReadonlySet<string>,
+): boolean {
+  if (item.kind === 'user') return item.id === began?.id || !!peers?.has(item.id);
   if (item.kind !== 'notice') return false;
-  if (item.subagent_end || item.kept_cache || isUamNotice(item)) return true;
+  if (item.subagent_end || item.kept_cache) return true;
+  if (isUamNotice(item)) return !tellsFailedSetup(item, carded);
   if (item.plan || item.completion) return false;
   const text = item.text ?? '';
   const check = CHECK_GATE.exec(text);

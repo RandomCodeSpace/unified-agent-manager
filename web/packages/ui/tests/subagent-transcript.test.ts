@@ -174,6 +174,7 @@ const transcriptParts = [
   'earlyEnd',
   'turnFacts',
   'turnHead',
+  'folds',
   'settledTurn',
 ];
 const loadFromPart = (name) => {

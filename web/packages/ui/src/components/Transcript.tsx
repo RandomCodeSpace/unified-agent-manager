@@ -5,8 +5,7 @@ import { othersMessages, uamSaid } from '../lib/ownMessages';
 import { parentMap, replyIndex } from '../lib/subagents';
 import {
   answersBefore,
-  blockTiming,
-  blockTurns,
+  blockOwners,
   completedDuration,
   duration,
   foregroundItems,
@@ -15,12 +14,12 @@ import {
   scratchPlan,
   showTurnEnd,
   promptBefore,
-  timingForTurn,
   endedSubagents,
   endsOf,
   joinEnds,
   readBefore,
-  turnWithFollowUps,
+  turnMarks,
+  turnRecords,
   type Entry,
   type ThreadArrival,
 } from '../lib/transcript';
@@ -33,7 +32,8 @@ import type { Began } from './transcript/news';
 import { CHECK_GATE, RESUME_WARNING, isUamNotice, leadingNotes, onCards, wakeNews, wokeAs } from './transcript/notes';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
-import { SettledTurn, type BlockTurn } from './transcript/settledTurn';
+import type { BlockTurn } from './transcript/folds';
+import { SettledTurn } from './transcript/settledTurn';
 import {
   CardedThreads,
   NO_CARDS,
@@ -206,7 +206,8 @@ export const Transcript = memo(function Transcript({
     [agentId, turnTimings, forkWakes, said],
   );
   const blockIds = useGroupIdentities(groupItems, others);
-  const owners = useCallback((t: TurnTiming) => !!t.user_item_id && !others.has(t.user_item_id), [others]);
+  const owners = useMemo(() => blockOwners(identityItems, turnTimings, others), [identityItems, turnTimings, others]);
+  const records = useMemo(() => turnRecords(turnTimings, owners), [turnTimings, owners]);
   const answers = useMemo(
     () => (agentId ? undefined : answersBefore(identityItems, turnTimings, owners, subagents)),
     [agentId, identityItems, turnTimings, owners, subagents],
@@ -256,9 +257,6 @@ export const Transcript = memo(function Transcript({
     agentId ? [] : turnTimings.flatMap((t) => (t.ci && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
   );
   // The turns uam started with a prompt of its own (a restart's note, the budget's wrap-up), by their prompt's item.
-  const uamTurns = new Map<string, TurnTiming>(
-    agentId ? [] : turnTimings.flatMap((t) => (t.uam_prompt && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
-  );
   const streamingId = working ? liveItems.at(-1)?.id : undefined;
   // A long turn opens at its end, its prompt on an earlier page: its record still says how long it took.
   const before = useMemo(() => promptBefore(turnTimings, identityItems), [turnTimings, identityItems]);
@@ -266,13 +264,13 @@ export const Transcript = memo(function Transcript({
     () => replyEnds(identityItems, turnTimings, working, before),
     [identityItems, turnTimings, working, before],
   );
+  const marks = useMemo(() => turnMarks(identityItems, peers, before), [identityItems, peers, before]);
   const subagentOf = useCallback((item: Item) => (inline ? byParent.get(item.id) : undefined), [inline, byParent]);
   const scratch = useMemo(() => scratchPlan(planPath, workdir), [planPath, workdir]);
   // The turn that was the last one when the reader left the end of the conversation: it and those after it hold still
   // until the end is in view again.
-  const lastTurn = identityItems.filter(isRealUserTurn).at(-1)?.id ?? before ?? 'start';
   const [leftAt, setLeftAt] = useState<string>();
-  if (atEnd ? leftAt : !leftAt) setLeftAt(atEnd ? undefined : lastTurn);
+  if (atEnd ? leftAt : !leftAt) setLeftAt(atEnd ? undefined : marks.last);
   let holding = false;
 
   const foreground = new Set(foregroundItems(items).map((item) => item.id));
@@ -299,7 +297,7 @@ export const Transcript = memo(function Transcript({
   /** What began the turn of the prompt `id`, when the owner did not. Its `item` and the `lines` of news are known once its page is loaded. */
   const beganBy = (id: string | undefined, item?: Item, lines: ThreadArrival[] = []): Began | undefined => {
     if (!id || agentId) return undefined;
-    const uam = uamPrompt(id, uamTurns.get(id), item);
+    const uam = uamPrompt(id, records.get(id)?.own, item);
     const woke = wakes.get(id)?.woke;
     const ci = ciTurns.get(id)?.ci;
     const peer = peers.get(id);
@@ -315,9 +313,10 @@ export const Transcript = memo(function Transcript({
   let bubble: { at: number; item: Item } | undefined;
   /** The turn that `group` holds, by its record: how it stands, when it ended, and which rows began after that. */
   const turnNow = () => {
-    const own = timingForTurn(turnTimings, userItemId ?? before);
+    const record = records.get(userItemId ?? before ?? '');
+    const own = record?.own;
     // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
-    const timing = agentId ? own : turnWithFollowUps(turnTimings, own);
+    const timing = agentId ? own : record?.timing;
     // A turn that ended is over, also while the next one starts before its message lands: it keeps its
     // end, and a call it left running is not the running step. A row begun after its end is a turn's that came without one.
     // So is a turn the service cut off (unknown without an end) while the stream is up, up to the next turn's start.
@@ -326,7 +325,7 @@ export const Transcript = memo(function Transcript({
     const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
     const endedAt = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
     const begunSince = ({ item }: Entry) => !!item && !item.kept_cache && !(Date.parse(item.time) < endedAt);
-    return { timing, turn, endedAt, begunSince };
+    return { record, timing, turn, endedAt, begunSince };
   };
   /** Where `group` has its last row of this kind, with only quiet rows after it; -1 without one. */
   const quietRow = (kind: 'subagent_end' | 'kept_cache') => {
@@ -336,7 +335,7 @@ export const Transcript = memo(function Transcript({
   };
   /** Adds the turn that ends here to its block; `noise`: all it had went with the restart that asked again, so nothing tells of it. */
   const flush = (last = false, noise = false) => {
-    const { timing, turn, endedAt, begunSince } = turnNow();
+    const { record, timing, turn, endedAt, begunSince } = turnNow();
     // Copilot records the notes of a prompt before the prompt: those from after this turn's end, or from before the
     // first turn, are the next one's. While that prompt is on its way they wait for it.
     const ahead: Entry[] = [];
@@ -359,10 +358,11 @@ export const Transcript = memo(function Transcript({
       .filter((i): i is Item => !!i && !i.agent_id && i.kind === 'assistant')
       .at(-1);
     const reply = inline ? replies?.byKey.get(userItemId ?? 'start') : undefined;
-    holding ||= !atEnd && (userItemId ?? before ?? 'start') === leftAt;
+    const key = userItemId ?? before ?? 'start';
+    holding ||= !atEnd && key === leftAt;
     block.push({
       key: userItemId ?? 'start',
-      prompt: userItemId ?? before,
+      record,
       entries,
       timing,
       open,
@@ -372,7 +372,9 @@ export const Transcript = memo(function Transcript({
       streamingId: groupLive ? streamingId : undefined,
       lastReply,
       end: groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id),
-      final: groupLive ? undefined : replied.get(userItemId ?? before ?? ''),
+      final: groupLive ? undefined : replied.get(key),
+      acted: marks.acted.has(key),
+      steered: marks.steered.has(key),
       answers: group.flatMap(({ item }) => (item && answers?.has(item.id) ? [item] : [])),
       began,
       spawned: reply?.subagents ?? NO_SUBAGENTS,
@@ -406,21 +408,21 @@ export const Transcript = memo(function Transcript({
         );
     } else {
       const id = blockId ?? latest.key;
-      const own = turns.map((t) => timingForTurn(turnTimings, t.prompt)).filter((t) => !!t);
-      const all = agentId ? [] : blockTurns(turnTimings, own.at(-1), owners);
+      const whole = agentId ? undefined : turns.filter((t) => t.record).at(-1)?.record!.block;
       out.push(
         <SettledTurn
           key={`turn-${id}`}
           id={id}
           turns={turns}
           // Those on other pages count too: their records tell of them.
-          away={all.filter((t) => t.user_item_id && !drawn.has(t.user_item_id) && t.user_item_id !== before)}
+          away={(whole?.turns ?? []).flatMap(({ own }) =>
+            own.user_item_id && !drawn.has(own.user_item_id) && own.user_item_id !== before ? [own] : [],
+          )}
           timing={
-            runs || turnState(latest.timing, connected) === 'running'
-              ? latest.timing
-              : (blockTiming(all) ?? latest.timing)
+            runs || turnState(latest.timing, connected) === 'running' ? latest.timing : (whole?.timing ?? latest.timing)
           }
           agentId={agentId}
+          carded={carded}
           sessionId={sessionId}
           planVersion={planVersion}
           planAvailable={planAvailable}
@@ -500,7 +502,7 @@ export const Transcript = memo(function Transcript({
     }
     continued = 0;
     const { id } = entry.item;
-    const uam = agentId ? undefined : uamPrompt(id, uamTurns.get(id), entry.item);
+    const uam = agentId ? undefined : uamPrompt(id, records.get(id)?.own, entry.item);
     // A question or a permission a restart cut off is asked again: the calls it cut and the CLI's warning about them go.
     const again = uam?.kind === 'resume_answer' || uam?.kind === 'resume_permission';
     const noise = again && group.length > 0 && group.every(restartNoise);
@@ -533,7 +535,8 @@ export const Transcript = memo(function Transcript({
     userItemId = id;
     ownMessage = true;
     if (began) {
-      lead.push({ item: entry.item });
+      // Without news it says nothing: the note comes later, with its line there.
+      if (!('lines' in began) || began.lines.length) lead.push({ item: entry.item });
       return;
     }
     // A message of attachments alone and the owner's message next to it, with nothing between them, are one bubble:

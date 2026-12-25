@@ -1,5 +1,5 @@
-import { sameNameTails, withoutFences, type FileTails } from './filePaths.ts';
-import { fileLabel } from './preview.ts';
+import { looksLikePath, sameNameTails, splitLine, withoutFences, type FileTails } from './filePaths.ts';
+import { fileLabel, toLookAt } from './preview.ts';
 
 /**
  * A path in prose that can be nothing else: at least one `/`, and it stands alone. A first part with a dot in it
@@ -15,6 +15,12 @@ export function plainPaths(text: string): { index: number; text: string }[] {
   return [...text.matchAll(PLAIN_PATH)]
     .filter((m) => fileLabel(m[0].replace(/:[\d:-]+$/, '')).format !== 'file')
     .map((m) => ({ index: m.index, text: m[0] }));
+}
+
+/** Whether `text`, plain words or what stands in `code` marks, names a file to look at (`toLookAt`), as a reply links it. */
+export function namesPage(text: string, code: boolean): boolean {
+  const paths = code ? [text].filter(looksLikePath) : plainPaths(text).map((path) => path.text);
+  return paths.some((path) => toLookAt(splitLine(path).ref.replace(/#.*$/, '')));
 }
 
 /** `sameNameTails` for a whole reply: the files in its inline code, its links and its plain text, none in a code block. */

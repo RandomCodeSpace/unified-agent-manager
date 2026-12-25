@@ -81,6 +81,14 @@ export function fileLabel(path: string): { path: string; name: string; format: F
   return { path, name, format };
 }
 
+/** Whether a file is there to be opened and looked at: a page, a PDF, an office file, a table, a picture, a sound or a video. Not source, notes or data. */
+export function toLookAt(path: string): boolean {
+  const { name, format } = fileLabel(path);
+  return (
+    ['image', 'pdf', 'sheet', 'audio', 'video'].includes(format) || /\.(?:html?|docx?|pptx?|od[tp]|rtf)$/i.test(name)
+  );
+}
+
 /**
  * Whether `text`, which names the file at `path`, is certain enough to stand as its link while the answer is to come: it
  * ends in an extension known here, or as a folder does. `console.log` and `process.env` are what code says, and few

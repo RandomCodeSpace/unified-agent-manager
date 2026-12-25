@@ -40,7 +40,8 @@ changed, and how many subagents and other Threads took part.
   each one began, each command with its output, the permissions, what failed, the tests,
   the todos and the subagents.
 - The line also tells if the last turn failed or stopped, and what to do. An earlier turn
-  that failed or stopped keeps a short line at its place, but not if UAM tried it again.
+  that failed or stopped keeps a short line at its place, but not if UAM tried it again
+  and that went well.
 - Point at the line for **Copy message** and the turn's menu. In the details, each turn
   has its own.
 - A turn that a routine or another Thread started, with no message of yours before it,
@@ -51,9 +52,10 @@ While a turn runs, the line shows what happens now, for example `Running tests g
 
 **Short remarks go into the details.** While it works, the agent says things such as "I
 look at the tests now". When the turn ends, its short remarks before the last text go
-into the details. The last text of each turn stays, and so does a text that is long or has
-a list, a table, code, a picture or a link. Only a short "I wait for the results" goes there
-too, when the subagents that the agent waited for are done.
+into the details. The last text of each turn stays, and so does a text that is long, that
+has a list, a table, code, a picture or a link, or that names a file to look at, such as a
+page, a PDF or a sheet. Only a short "I wait for the results" goes there too, when the
+subagents that the agent waited for are done.
 
 **What happens between agents is in the details**: the ends of subagents, the messages of
 other Threads, the Threads that the agent started, and what UAM did, such as a restart. The

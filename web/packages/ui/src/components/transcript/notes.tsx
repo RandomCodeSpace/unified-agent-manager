@@ -67,6 +67,10 @@ function setupLine(part: string): string | null {
 export const cardedNote = (part: string, carded: ReadonlySet<string>) =>
   !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? setupLine(part)?.split('\n')[0] ?? '');
 
+/** A notice that says a worktree's setup failed, which has no line of its own here: the owner must correct it. */
+export const tellsFailedSetup = (item: Item, carded: ReadonlySet<string>) =>
+  noteParts(item.text ?? '').some((part) => !!setupLine(part) && !cardedNote(part, carded));
+
 /** A notice with notes of uam. One with an agent's words (a subagent's last text, a plan, a summary) is none, however it starts. */
 export const isUamNotice = (item: Item | undefined): item is Item & { kind: 'notice' } =>
   item?.kind === 'notice' && !item.subagent_end && !item.plan && !item.completion && UAM_NOTES.test(item.text ?? '');

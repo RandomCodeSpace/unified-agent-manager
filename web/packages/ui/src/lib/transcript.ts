@@ -74,9 +74,6 @@ export {
 export {
   callTook,
   changedFiles,
-  answersBefore,
-  blockTiming,
-  blockTurns,
   completedDuration,
   currentStep,
   duration,
@@ -91,15 +88,23 @@ export {
   scratchPlan,
   showTurnEnd,
   summarizeTurn,
-  promptBefore,
   timingForTurn,
   turnElapsed,
-  turnWithFollowUps,
   type ActivityContext,
   type Step,
   type SummaryPart,
   type TurnSummary,
 } from './transcript/activity.ts';
+
+export {
+  answersBefore,
+  blockOwners,
+  promptBefore,
+  turnMarks,
+  turnRecords,
+  turnWithFollowUps,
+  type TurnRecord,
+} from './transcript/blocks.ts';
 
 export {
   GAP_MS,

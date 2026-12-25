@@ -612,7 +612,7 @@ test('a window that begins inside a turn finds its prompt from the record, never
 });
 
 test('the turns between two messages of the owner are one block, and its time is the time they worked', async () => {
-  const { blockTiming, blockTurns, completedDuration } = await import('../src/lib/transcript.ts');
+  const { completedDuration, turnRecords } = await import('../src/lib/transcript.ts');
   const at = (s: number) => new Date(Date.UTC(2026, 11, 25) + s * 1000).toISOString();
   const turn = (id: string, from: number, to: number, rest = {}) => ({
     id,
@@ -634,23 +634,19 @@ test('the turns between two messages of the owner are one block, and its time is
     turn('c', 400, 410),
   ];
   const owners = (t: { user_item_id?: string; peer?: unknown }) => !!t.user_item_id && !t.peer;
-  const ids = (id: string) =>
-    blockTurns(
-      timings,
-      timings.find((t) => t.id === id),
-      owners,
-    ).map((t) => t.id);
+  const records = turnRecords(timings, owners);
+  const ids = (id: string) => records.get(id)!.block.turns.map((t) => t.own.id);
   assert.deepEqual(ids('a'), ['a']);
   for (const id of ['b', 'w', 'cut']) assert.deepEqual(ids(id), ['b', 'w', 'cut']);
   assert.deepEqual(ids('c'), ['c']);
-  const block = blockTiming(blockTurns(timings, timings[2], owners))!;
+  const block = records.get('w')!.block.timing!;
   // 10s, and 40s with the 5s of a wait for the owner taken off; nothing for the turn whose end nobody knows.
   assert.equal(completedDuration(block), '45s');
   assert.equal(block.output_tokens, 40);
   // The same object while nothing changed, so what is drawn of it holds.
-  assert.equal(blockTiming(blockTurns(timings, timings[1], owners)), block);
-  assert.equal(blockTiming([timings[0]]), timings[0]);
-  assert.equal(blockTiming([]), undefined);
+  assert.equal(turnRecords(timings, owners).get('b')!.block.timing, block);
+  assert.equal(records.get('a')!.block.timing, timings[0]);
+  assert.equal(turnRecords([], owners).size, 0);
 });
 
 test('a turn and its thoughts are timed alike, so a part never reads longer than its whole', async () => {
