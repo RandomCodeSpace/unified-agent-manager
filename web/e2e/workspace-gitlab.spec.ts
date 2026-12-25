@@ -120,6 +120,8 @@ async function fakeGitLab(trace = TRACE) {
           source_project_id: PROJECT_ID,
         },
       ]);
+    if (path === `/api/v4/projects/group%2Fproj/merge_requests/${MR_IID}`)
+      return send(200, { iid: MR_IID, title: 'Add widget', state: 'merged' });
     if (path === `${project}/jobs/${JOB_ID}/trace`) return send(200, trace);
     if (path === '/api/v4/issues' && params.get('scope') === 'assigned_to_me') return send(200, ISSUES.slice(0, 2));
     const issue = ISSUES.find(
@@ -214,7 +216,10 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
 }) => {
   const own = await gitlabService(browser, uam.mock.url, workdir);
   const WEB = `${own.gitlab.web}/-`;
-  model.reply('gitlab pipeline', `Pushed: ${WEB}/merge_requests/${MR_IID}.`);
+  model.reply(
+    'gitlab pipeline',
+    `Pushed: ${WEB}/merge_requests/${MR_IID}. It closes http://${own.gitlab.host}/shop/warehouse/-/issues/57 and not issue #57 in the project tools/list.`,
+  );
   // An investigation Thread, if the service starts one, gets an answer rather than an unscripted call.
   model.on(
     {
@@ -240,6 +245,19 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
     await expect(chip).toHaveAttribute('href', `${WEB}/merge_requests/${MR_IID}`);
     await expect(chip).toHaveAttribute('target', '_blank');
     await expect(chip).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // A link of the reply asks GitLab for the state of its item once somebody points at it.
+    const named = conversation(page)
+      .locator('a[data-gitlab-link]')
+      .filter({ hasNotText: /^commit / });
+    await expect(named).toHaveText([`MR !${MR_IID}`, 'issue shop/warehouse#57']);
+    const asked = (path: string) => own.gitlab.requests.filter((r) => r.path.endsWith(path)).length;
+    expect(asked('/issues/57') + asked(`/merge_requests/${MR_IID}`)).toBe(0);
+    await named.first().hover();
+    await expect(page.getByRole('tooltip')).toHaveText(`Merge request !${MR_IID} · MergedAdd widget`);
+    await named.last().hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Issue shop/warehouse#57 · OpenPrint the packing list');
+    expect([asked('/issues/57'), asked(`/merge_requests/${MR_IID}`)]).toEqual([1, 1]);
 
     // UAM made no commit: the branch's HEAD is found and its pipeline read.
     const id = threadId(page);

@@ -1,13 +1,14 @@
 import { Fragment, useContext, useMemo, type ReactNode } from 'react';
 import { type ExtraProps } from 'react-markdown';
 import { cn } from '../../lib/cn';
-import { gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
+import { gitLabWords, isGitLabUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
 import { codeFile, decodePath, localPath, looksLikePath, outsideFile, taskFile, hintPath } from '../../lib/filePaths';
 import { certainFile, tempCode, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
-import { GitLabItemsContext } from '../GitLabStrip';
+import { GitLabItemTip, GitLabItemsContext } from '../GitLabStrip';
 import { breakPaths, InTableContext } from '../DataTable';
+import { Tip } from '../ui/tooltip';
 import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext, textOf } from './codeBlock';
 import { FileLink, InLinkContext, TablePath } from './fileLink';
 import { GitLabMark } from './status';
@@ -46,8 +47,8 @@ function containsImage(node: ExtraProps['node']): boolean {
 const WHOLE = 28;
 
 /**
- * A link to an item of the Thread's GitLab project, or to the project or one of its commits: GitLab's mark, then the reply's own words, or
- * "MR !72" for a bare address. It opens GitLab in a new tab. A line never breaks between the mark and the first word, or
+ * A link to the GitLab of the Thread's project: GitLab's mark, then the reply's own words, or "MR !72" for an item's bare
+ * address. It opens GitLab in a new tab; a tip has the state of an item. A line never breaks between the mark and the first word, or
  * between a noun and its number ("pipeline #5", "MR !72"); a longer piece (an address, a SHA) wraps as text does.
  */
 
@@ -55,8 +56,8 @@ function GitLabLink({ href, words }: Readonly<{ href: string; words: string }>) 
   const gitlab = useContext(GitLabItemsContext);
   const ref = gitlab ? parseGitLabUrl(href, gitlab.origin) : null;
   const label = !words || /^https?:\/\//i.test(words) ? (ref ? gitLabWords(ref) : words) : words;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" data-gitlab-link="" title={href}>
+  const link = (
+    <a href={href} target="_blank" rel="noopener noreferrer" data-gitlab-link="" title={ref ? undefined : href}>
       {label.split(/ (?![!#&]?\d)/).map((piece, i) => (
         <Fragment key={i}>
           {i > 0 && ' '}
@@ -68,6 +69,7 @@ function GitLabLink({ href, words }: Readonly<{ href: string; words: string }>) 
       ))}
     </a>
   );
+  return ref ? <Tip label={<GitLabItemTip item={ref} />}>{link}</Tip> : link;
 }
 
 /** Local available files preview on an ordinary click; modified clicks and web links stay native. */
@@ -104,13 +106,8 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
         label={image ? undefined : linkWords(node, href, temporary.path)}
       />,
     );
-  if (
-    href &&
-    gitlab &&
-    (parseGitLabUrl(href, gitlab.origin) ||
-      isGitLabProjectUrl(href, gitlab.origin) ||
-      isGitLabCommitUrl(href, gitlab.origin))
-  )
+  // A picture stays one: a link's words are all that GitLabLink shows.
+  if (href && gitlab && !image && isGitLabUrl(href, gitlab.origin))
     return <GitLabLink href={href} words={nodeText(node).trim()} />;
   const local = localPath(href);
   if (!local)

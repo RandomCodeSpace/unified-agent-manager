@@ -529,10 +529,12 @@ var (
 
 // named is the project and the number of the issue that ref names.
 func (r Repo) named(ref string) (path string, number int64, err error) {
-	ref = strings.TrimSpace(ref)
 	if len(ref) > maxIssueLink {
 		return "", 0, errNoIssueLink
 	}
+	// What was copied from a sentence can end with its point. namesIssue in
+	// issues.ts leaves out the same.
+	ref = strings.TrimRight(strings.TrimSpace(ref), ".,;:!?)>")
 	digits := ""
 	if m := issueRefText.FindStringSubmatch(ref); m != nil && !strings.Contains(m[1], "://") {
 		path, digits = cmp.Or(m[1], r.Path), m[2]

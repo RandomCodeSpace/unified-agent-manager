@@ -368,6 +368,10 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 		checkedAt := m.now()
 		out.CheckedAt = &checkedAt
 		if readErr != nil {
+			// What the last read found stays, with the time of that read.
+			if last, found := m.cachedGitLabState(key, out); found && (last.Pipeline != nil || len(last.MergeRequests) > 0) {
+				last.began, last.head, out = out.began, out.head, last
+			}
 			out.Error = readErr.Error()
 			gate.Forget()
 		} else {
@@ -404,7 +408,7 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out
 	if !refresh || !latest {
 		return out, nil
 	}
-	if out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
+	if out.Error == "" && out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
 		taskID, err := m.createGitLabInvestigation(ctx, key, rec, gate, out)
 		if err == nil {
 			out.InvestigationTaskID, out.CanInvestigate = taskID, false
@@ -836,6 +840,26 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]string{"task_id": id})
 	})
 	mux.HandleFunc("GET /api/sessions/{id}/gitlab/jobs/{job_id}/trace", s.handleGitLabTrace)
+	mux.HandleFunc("GET /api/sessions/{id}/gitlab/item", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		query := r.URL.Query()
+		number, _ := strconv.ParseInt(query.Get("number"), 10, 64)
+		respond(w, http.StatusOK)(s.m.gitLabItem(r.Context(), r.PathValue("id"), query.Get("kind"), query.Get("project"), number))
+	})
+}
+
+// gitLabItem asks for the state of an item on the GitLab of the Thread id, because
+// somebody points at a link to it (codehost.Repo.Item).
+func (m *Manager) gitLabItem(ctx context.Context, id, kind, project string, number int64) (codehost.Item, error) {
+	t, err := m.gitTarget(id)
+	if err != nil {
+		return codehost.Item{}, err
+	}
+	gate, ok := m.gitLabRepo(ctx, t.workdir)
+	if !ok {
+		return codehost.Item{}, newError(http.StatusConflict, "This thread has no GitLab origin.")
+	}
+	return gate.Item(ctx, kind, project, number)
 }
 
 // gitLabOrigin names the Thread's GitLab project, so the conversation can

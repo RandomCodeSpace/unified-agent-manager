@@ -25,7 +25,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useApi } from '../ApiContext';
-import { describeError, type GitLabPipelineState, type Item } from '../api';
+import { describeError, type GitLabItemState, type GitLabPipelineState, type Item } from '../api';
 import { cn } from '../lib/cn';
 import {
   gitLabCommitUrl,
@@ -33,6 +33,7 @@ import {
   gitLabUrl,
   needsBody,
   refKey,
+  refPlace,
   refText,
   turnGitLabRefs,
   type GitLabOrigin,
@@ -46,6 +47,7 @@ import { Button, buttonVariants } from './ui/button';
 import { Chip } from './ui/chip';
 import { PanelSection } from './ui/panel';
 import { Popover } from './ui/popover';
+import { Tip } from './ui/tooltip';
 import { uamText } from './ui/uam';
 import { statusLabel } from '../lib/words';
 
@@ -171,6 +173,38 @@ export function itemLabel(r: GitLabRef, long = false): string {
   return long ? `${KIND_WORD[r.kind] ?? 'Issue'} ${refText(r)}` : refText(r);
 }
 
+/**
+ * What a tip on a link to a GitLab item says: its name, its state and its title. It asks GitLab when it opens, so only
+ * for an item somebody points at (docs/guide/git-and-gitlab.md When UAM asks GitLab).
+ */
+export function GitLabItemTip({ item }: Readonly<{ item: GitLabRef }>) {
+  const api = useApi();
+  const gitlab = useContext(GitLabItemsContext);
+  const sessionId = gitlab?.sessionId ?? '';
+  const place = gitlab ? refPlace(item, gitlab.origin) : '';
+  const { kind, id } = item;
+  const [read, setRead] = useState<{ state?: GitLabItemState; error?: string }>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    api.gitlabItem(sessionId, kind, id, place, controller.signal).then(
+      (state) => setRead({ state }),
+      (e) => controller.signal.aborted || setRead({ error: describeError(e) }),
+    );
+    return () => controller.abort();
+  }, [api, sessionId, kind, id, place]);
+  const { state, error } = read;
+  const word = state && statusLabel(state.draft && state.state === 'opened' ? 'draft' : state.state);
+  return (
+    <>
+      <span className="block">
+        {itemLabel(item, true)}
+        {word && <span className="font-medium"> · {word}</span>}
+      </span>
+      <span className="line-clamp-3 text-on-primary/70">{error ?? (state ? state.title : 'Asking GitLab…')}</span>
+    </>
+  );
+}
+
 /* ---------- the whole calls a strip reads ---------- */
 
 // The compact view holds a call's output back; a strip reads the whole call once (DESIGN.md
@@ -261,20 +295,19 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
     >
       {(capped && !all ? refs.slice(0, STRIP_CAP) : refs).map((r) => {
         const state = knownState(r, gl.state);
-        const name = itemLabel(r, true);
         return (
-          <a
-            key={refKey(r)}
-            href={gitLabUrl(r, gl.origin)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={state ? `${name}: ${statusLabel(state).toLowerCase()}` : name}
-            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP, 'text-file-link')}
-          >
-            <KindGlyph r={r} state={state} className="size-3" />
-            <span className="min-w-0 truncate text-file-link">{itemLabel(r)}</span>
-            {state && <span className={toneText(state)}>{statusLabel(state)}</span>}
-          </a>
+          <Tip key={refKey(r)} label={<GitLabItemTip item={r} />}>
+            <a
+              href={gitLabUrl(r, gl.origin)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP, 'text-file-link')}
+            >
+              <KindGlyph r={r} state={state} className="size-3" />
+              <span className="min-w-0 truncate text-file-link">{itemLabel(r)}</span>
+              {state && <span className={toneText(state)}>{statusLabel(state)}</span>}
+            </a>
+          </Tip>
         );
       })}
       {capped && (

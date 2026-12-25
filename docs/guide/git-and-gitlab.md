@@ -470,6 +470,18 @@ by themselves. Both are off by default and cost credits.
 - **Send failed pipelines back to the thread** sends the failed jobs to the
   Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
 
+**Links in a reply.** A link to the GitLab of the Project has the mark of GitLab, also
+when it is to another project there. A short name becomes a link too: `!12`, `MR !12`,
+`issue #57`, `job #501`, `pipeline #91`, `commit 1a2b3c4` and `group/project!12`. A short
+name without a project is one of the Project's own repository. If the text says that it
+is from another project, such as "issue #57 in shop/warehouse", it stays text.
+`group/project#57` can be on GitHub too, so it is a link only when its first group is that
+of the Project.
+
+Point at a link to a merge request, an issue, an epic, a pipeline or a job, or go to it with
+Tab: UAM asks GitLab once and shows its state and title. If GitLab gives no answer, the same
+place says why.
+
 ### When UAM asks GitLab
 
 UAM asks about a Thread only while a page shows it, or while something automatic works for
@@ -489,6 +501,7 @@ it: a Ship, failed pipelines, investigations, review comments or **Merge when gr
 | GitLab refuses the answer, as after a Project was deleted | Once an hour |
 | GitLab does not show the Project | Again after 1, 5 and 30 minutes, then not until you select **Refresh**, check access or change the GitLab settings. If the host is not a GitLab, once |
 | Merged branches | Each hour, one question for all Threads of a Project, and one for each branch whose request changed |
+| You point at a link to an item | Once, but not again within 20 seconds |
 | You open the new thread page with the [[#Threads from open issues|issues assigned to you]], or give the link of an issue | Once, but not again within a minute |
 | [[guide/agents-and-automation#Routines|Routines]] that wait for GitLab | Every five minutes, one question for each kind of event of a Project |
 

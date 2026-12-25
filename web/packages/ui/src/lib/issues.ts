@@ -13,9 +13,9 @@ export const issueName = (i: OpenIssue): string => `${i.other ? i.project : ''}#
 /** The same for the issue a Thread works on. */
 export const threadIssueName = (i: IssueRef): string => `${i.project ?? ''}#${i.iid}`;
 
-/** Whether the field's text names one issue, by a link or as GitLab writes it (`group/project#12`, `#12`). The service reads which. */
+/** Whether the field's text names one issue, by a link or as GitLab writes it (`group/project#12`, `#12`), also with the point of its sentence. The service reads which. */
 export const namesIssue = (text: string): boolean =>
-  /^https?:\/\/\S+$/i.test(text) || /^(?:[\w.-]+(?:\/[\w.-]+)+)?#\d+$/.test(text);
+  /^https?:\/\/\S+$/i.test(text) || /^(?:[\w.-]+(?:\/[\w.-]+)+)?#\d+[.,;:!?)>]*$/.test(text);
 
 /** The last two names of a project's path: with groups in groups, its start is the same in each row. */
 export const shortProject = (path: string): string => {

@@ -406,6 +406,13 @@ export interface GitLabStatus {
 }
 
 /** Only the latest tracked UAM commit on this Task's current branch can offer investigation. */
+/** A GitLab item somebody pointed at; `state` is GitLab's word, `title` also a job's name or a pipeline's branch. */
+export interface GitLabItemState {
+  state: string;
+  draft?: boolean;
+  title?: string;
+}
+
 export interface GitLabPipelineState {
   supported: boolean;
   message?: string;

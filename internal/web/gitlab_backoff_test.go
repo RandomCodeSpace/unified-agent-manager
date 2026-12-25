@@ -33,6 +33,7 @@ type gitLabBackoffFixture struct {
 	clockMu   sync.Mutex
 	now       time.Time
 	hostFills map[string]int
+	answers   map[string]codehosttest.Answer
 }
 
 func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *gitLabBackoffFixture {
@@ -87,6 +88,7 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 		requests:  &requests,
 		now:       time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC),
 		hostFills: make(map[string]int),
+		answers:   responses,
 	}
 	nowFn := func() time.Time {
 		f.clockMu.Lock()
