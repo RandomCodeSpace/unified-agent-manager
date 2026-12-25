@@ -1139,6 +1139,10 @@ type WebSettings struct {
 	// MaxCompactionThreshold; nil means the provider default
 	// (DefaultCompactionThreshold).
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
+	// BrowserPort is the port on this server that the owner forwards to the
+	// browser on their computer, MinBrowserPort to MaxBrowserPort; nil means
+	// DefaultBrowserPort.
+	BrowserPort *int `json:"browser_port,omitempty"`
 	// FailureRetry, when false, does not continue a turn that failed on a
 	// rate limit or a full context by itself; absent means on.
 	FailureRetry *bool `json:"failure_retry,omitempty"`
@@ -1206,6 +1210,11 @@ const (
 	MinCompactionThreshold     = 50
 	MaxCompactionThreshold     = 90
 	DefaultCompactionThreshold = 80
+
+	// DefaultBrowserPort is where Edge and Chrome take remote debugging.
+	DefaultBrowserPort = 9222
+	MinBrowserPort     = 1024
+	MaxBrowserPort     = 65535
 )
 
 // SettleCheckMinutes are the intervals WebSettings.SettleCheckMinutes may
@@ -1776,6 +1785,10 @@ func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys boo
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
 		log.Warn("clearing invalid stored utility daily limit")
 		cfg.WebSettings.UtilityDailyLimit = nil
+	}
+	if p := cfg.WebSettings.BrowserPort; p != nil && (*p < MinBrowserPort || *p > MaxBrowserPort) {
+		log.Warn("clearing invalid stored browser port")
+		cfg.WebSettings.BrowserPort = nil
 	}
 	if t := cfg.WebSettings.CompactionThreshold; t != nil && (*t < MinCompactionThreshold || *t > MaxCompactionThreshold) {
 		log.Warn("clearing invalid stored compaction threshold")

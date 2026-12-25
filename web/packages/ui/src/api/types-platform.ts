@@ -779,6 +779,19 @@ export interface Health {
 export type AlertFormat = 'json' | 'text' | 'ntfy';
 export type AlertKind = 'question' | 'permission' | 'failed' | 'finished' | 'ship' | 'disk';
 
+/**
+ * GET /api/browser: the setup of the owner's browser. Reading it never makes the browser ask; POST /api/browser/check
+ * does, and `permission` is `waiting` until the owner presses Allow.
+ */
+export interface BrowserStatus {
+  port: number;
+  port_state: 'ready' | 'closed' | 'no_answer' | 'other';
+  permission: 'unknown' | 'waiting' | 'allowed' | 'refused' | 'timeout' | 'failed';
+  /** Edge or Chrome, and its version, while it is connected. */
+  browser?: string;
+  version?: string;
+}
+
 /** GET /api/alerts: the notices that also go to one web address, of which only the host is ever sent back. */
 export interface Alerts {
   on: boolean;
@@ -955,6 +968,8 @@ export interface Settings {
   utility_daily_limit?: number | null;
   /** The share of the context, in percent (50 to 90), at which a Task's conversation starts compacting; omitted for the default, 80. PATCH null puts it back. */
   compact_threshold?: number | null;
+  /** The port on the server that the owner forwards to the browser on their computer, 1024 to 65535; omitted for the default, 9222. PATCH null puts it back. */
+  browser_port?: number | null;
   /** How many Threads work at the same time, 1 to 20; absent for no limit, the default. PATCH null turns it off. */
   thread_limit?: number | null;
   /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */
@@ -975,6 +990,8 @@ export interface Settings {
   resume_turns?: 'never' | 'allow_all' | 'always';
   /** Whether the owner can give a command a password or a token the agent does not see (`Interaction.secret`); absent while off, the default. It changes for conversations opened or reopened afterwards. */
   secret_input?: boolean;
+  /** Whether agents can use the browser on the owner's computer (`uam_browser`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off disconnects at once. */
+  my_browser?: boolean;
   /** Whether the composer holds a message with a token of a known form (`lib/tokens.ts`) until the owner takes it out or sends it anyway; absent while off, the default. Only the browser reads the text. */
   token_warning?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */

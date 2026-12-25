@@ -130,6 +130,8 @@ type webSession struct {
 	// artifacts counts the pages the Thread published (artifacts.go);
 	// artifactsRevision counts their changes since uam started.
 	artifacts, artifactsRevision int
+	// browser is its tab in the owner's browser (browser).
+	browser ThreadBrowser
 	// unseenEnd is set when the Task's turn ended while no visible page
 	// showed it, until one does (noteEndLocked). It survives a restart.
 	unseenEnd bool

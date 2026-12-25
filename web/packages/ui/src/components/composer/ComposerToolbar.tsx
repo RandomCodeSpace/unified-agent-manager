@@ -4,6 +4,7 @@ import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
 import { ASIDE_COMMAND } from '../AskAside';
+import { WITHOUT_BROWSER } from '../ComposerBrowser';
 import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
@@ -17,7 +18,7 @@ import { PermissionMenu } from './PermissionMenu';
 import { ReadOnlyValues } from './ReadOnlyValues';
 import { StopButton, StopMenu } from './StopButton';
 import { ToolsButton } from './ToolsButton';
-import { secretOf, type ComposerTask } from './shared';
+import { asksBrowser, secretOf, type ComposerTask } from './shared';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
@@ -81,6 +82,7 @@ function AnswerRow({
   const answering = task.answering!;
   const question = answering.kind === 'question';
   const secret = secretOf(answering);
+  const browser = asksBrowser(answering);
   return (
     <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
       {!locked && <AttachButton task={task} attach={attach} />}
@@ -129,20 +131,28 @@ function AnswerRow({
       )}
       {question && (
         // Neutral and in words: declining is an answer, not an alarm, and an X would read as closing the card.
-        <Tip label={secret ? 'Give no value: the command fails' : 'Decline to answer this question'}>
+        <Tip
+          label={
+            secret
+              ? 'Give no value: the command fails'
+              : browser
+                ? 'The agent goes on without your browser'
+                : 'Decline to answer this question'
+          }
+        >
           <Button
             size="md"
             variant="secondary"
-            aria-label="Decline"
+            aria-label={browser ? WITHOUT_BROWSER : 'Decline'}
             loading={busy === 'decline'}
             disabled={!!busy || locked}
             onClick={() => handlers.onDecline()}
           >
-            Decline
+            {browser ? WITHOUT_BROWSER : 'Decline'}
           </Button>
         </Tip>
       )}
-      <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
+      {!browser && <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />}
     </div>
   );
 }

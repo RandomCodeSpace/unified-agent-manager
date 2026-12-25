@@ -240,7 +240,7 @@ describe('settings', () => {
       ]),
     );
     expect(lines).toEqual({
-      features: '2 of 7 on',
+      features: '2 of 8 on',
       'new-tasks': 'Claude Haiku 4.5 · High · Safe',
       composer: 'Enter while running: Send now',
       worktrees: '64 GB free · 16%',

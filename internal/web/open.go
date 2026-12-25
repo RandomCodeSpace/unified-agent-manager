@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -111,7 +112,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // See docs/guide/copilot.md "MCP servers".
 var onDemandTools = map[string]bool{
 	createTaskToolName: true, addProjectToolName: true, publishToolName: true, secretTool.Name: true,
-	charts.ToolName: true, sendToolName: true,
+	charts.ToolName: true, sendToolName: true, browser.ToolName: true,
 }
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are

@@ -958,6 +958,14 @@ type HostToolResult struct {
 	// Payload is optional JSON the web service keeps for its own display of
 	// the call. Adapters never send it to the model.
 	Payload json.RawMessage
+	// Images go to the model with Text. The caller knows that it can see them.
+	Images []HostToolImage
+}
+
+// HostToolImage is an image in a HostToolResult.
+type HostToolImage struct {
+	MIMEType string
+	Data     []byte
 }
 
 // EventSink receives adapter events. Implementations must not block.

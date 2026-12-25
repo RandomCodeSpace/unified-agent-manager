@@ -27,6 +27,7 @@ var valueSettings = []valueSetting{
 	value("utility_daily_limit", beWholeOrNull, cleanUtilityLimit).orNull().savedBy(loadUtilityLimit, saveUtilityLimit),
 	wholeOr("compact_threshold", store.DefaultCompactionThreshold, checkCompactThreshold),
 	wholeOr("settle_check_minutes", store.DefaultSettleCheckMinutes, checkSettleMinutes),
+	wholeOr("browser_port", store.DefaultBrowserPort, checkBrowserPort),
 	value("thread_limit", beWholeOrNull, cleanThreadLimit).orNull(),
 	value("resume_turns", beResumeTurns, cleanResumeTurns),
 	value("spec_kit_constitution", beText, cleanSpecKitConstitution),
@@ -300,6 +301,21 @@ func checkSettleMinutes(key string, minutes int) error {
 		return newError(http.StatusBadRequest, "%s must be one of %v", key, store.SettleCheckMinutes)
 	}
 	return nil
+}
+
+func checkBrowserPort(key string, port int) error {
+	if port < store.MinBrowserPort || port > store.MaxBrowserPort {
+		return newError(http.StatusBadRequest, "%s must be %d to %d", key, store.MinBrowserPort, store.MaxBrowserPort)
+	}
+	return nil
+}
+
+// browserPort is the port that leads to the owner's browser.
+func (s Settings) browserPort() int {
+	if s.BrowserPort == nil {
+		return store.DefaultBrowserPort
+	}
+	return *s.BrowserPort
 }
 
 func cleanThreadLimit(_ *Manager, key string, n int) (int, error) {

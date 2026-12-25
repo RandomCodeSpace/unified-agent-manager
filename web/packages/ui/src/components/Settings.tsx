@@ -14,6 +14,7 @@ import { BrowserPage } from './settings/browser';
 import { ComposerPage } from './settings/composer';
 import { CopilotPage } from './settings/copilot';
 import { FeaturesPage } from './settings/features';
+import { MyBrowserPage } from './settings/my-browser';
 import { findSettings, offeredPages } from './settings/find';
 import { GitPage } from './settings/git';
 import { GitLabPage } from './settings/gitlab';
@@ -46,6 +47,7 @@ const ON_SCREEN_ONLY: readonly SettingsPage[] = [
   'backups',
   'health',
   'alerts',
+  'my-browser',
 ];
 
 /**
@@ -312,6 +314,7 @@ export function SettingsView({
     uam: <UamPage saving={saving} saveChecked={saveChecked} onScreen={visible.has('uam')} onLogout={onLogout} />,
     health: <HealthPage searching={searching} open={open} />,
     alerts: <AlertsPage />,
+    'my-browser': <MyBrowserPage saving={saving} save={save} />,
     backups: <BackupsPage open={open} />,
     'session-stats': <SessionStatsPage />,
     browser: <BrowserPage theme={theme} setTheme={setTheme} motion={motion} setMotion={setMotion} />,

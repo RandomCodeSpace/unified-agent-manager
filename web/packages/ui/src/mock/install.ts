@@ -43,12 +43,14 @@ import { serviceMock } from './service';
 import { backupsMock } from './backups';
 import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
+import { mockBrowser } from './browser';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
 import {
   budgetTasks,
   talkTasks,
+  browserTask,
   secretTask,
   manyTasks,
   perfTask,
@@ -75,6 +77,7 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'suggest_replies',
   'suggest_settle',
   'compact_threshold',
+  'browser_port',
   'thread_limit',
   'spec_kit_constitution',
   'spec_kit_extensions',
@@ -412,6 +415,9 @@ export function install(): {
   // `?mock&secret=token` (or `git`, `host`) adds Thread t-secret, whose command waits for a value from the owner.
   const secret = new URLSearchParams(window.location.search).get('secret');
   if (secret !== null) st.tasks.push(secretTask(st.projects.find((p) => p.id === 'p1')!.dir, secret));
+  // `?mock&browser=port` (or `start`, `allow`, `on`) adds Thread t-browser, which uses the browser on the owner's computer.
+  const browser = new URLSearchParams(window.location.search).get('browser');
+  if (browser !== null) st.tasks.push(browserTask(st.projects.find((p) => p.id === 'p1')!.dir, browser));
   // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.ts).
   const perf = Number(new URLSearchParams(window.location.search).get('perf')) || 0;
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
@@ -1177,6 +1183,7 @@ export function install(): {
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
+    if (path.startsWith('/api/browser')) return mockBrowser(path, st.settings);
     if (path === '/api/alerts') return mockAlerts(method, body);
     if (path === '/api/alerts/test') return json(200, { ok: true, text: 'The address took the test alert.' });
     if (path === '/api/health/report')
@@ -1487,6 +1494,14 @@ export function install(): {
           return fail(400, 'compact_threshold must be 50 to 90');
         const { compact_threshold: _, ...rest } = st.settings;
         st.settings = t === null || t === 80 ? rest : { ...rest, compact_threshold: t };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.browser_port !== undefined) {
+        const port = Number(body.browser_port ?? 9222);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535)
+          return fail(400, 'browser_port must be 1024 to 65535');
+        const { browser_port: _, ...rest } = st.settings;
+        st.settings = port === 9222 ? rest : { ...rest, browser_port: port };
         broadcast('settings', { settings: st.settings });
       }
       if (body.thread_limit !== undefined) {

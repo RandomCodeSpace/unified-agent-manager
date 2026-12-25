@@ -125,6 +125,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.FailureRetry = clonePtr(s.FailureRetry)
 	s.AllowAllLaunch = clonePtr(s.AllowAllLaunch)
 	s.CompactionThreshold = clonePtr(s.CompactionThreshold)
+	s.BrowserPort = clonePtr(s.BrowserPort)
 	s.OutputStyles = slices.Clone(s.OutputStyles)
 	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)
 	s.BranchPrefix = clonePtr(s.BranchPrefix)

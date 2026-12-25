@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -339,6 +340,22 @@ func TestHostToolRepeatedCallReturnsTheFirstResult(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatalf("first call = %v", err)
+	}
+}
+
+// A screenshot reaches the model as an image beside the text.
+func TestHostToolResultWithAnImage(t *testing.T) {
+	t.Parallel()
+	calls := &hostCalls{reply: func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult {
+		return agentapi.HostToolResult{Text: "The visible part.", Images: []agentapi.HostToolImage{{MIMEType: "image/jpeg", Data: []byte("picture")}}}
+	}}
+	gate, tools := readyHostTools(t, calls.call)
+	defer gate.stop()
+	got, err := callTool(tools[0], "session", "shot", map[string]any{"ref": "#1"})
+	mustOK(t, err)
+	want := []copilot.ToolBinaryResult{{Data: "cGljdHVyZQ==", MIMEType: "image/jpeg", Type: "image"}}
+	if got.TextResultForLLM != "The visible part." || !reflect.DeepEqual(got.BinaryResultsForLLM, want) {
+		t.Fatalf("result = %+v", got)
 	}
 }
 

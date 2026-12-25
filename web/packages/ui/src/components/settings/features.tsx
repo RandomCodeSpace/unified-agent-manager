@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   ChevronRight,
   DatabaseBackup,
   ListChecks,
@@ -36,6 +37,7 @@ const FEATURE_KEYS = [
   'check_gate',
   'thread_messages',
   'autopilot',
+  'my_browser',
   'routine_events',
   'terminal',
   'backups',
@@ -45,7 +47,7 @@ export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE
 
 // Deep links to disabled pages open the feature switches instead.
 export function featureHidden(id: SettingsPage, settings: Settings): boolean {
-  return id === 'backups' && !settings.backups;
+  return (id === 'backups' && !settings.backups) || (id === 'my-browser' && !settings.my_browser);
 }
 
 /** One row of Features: the feature's icon, then its switch row, then its choices and a link to its settings while on. */
@@ -87,6 +89,13 @@ export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
     !!settings.thread_messages,
   );
   add('features', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!settings.autopilot);
+  add(
+    'features',
+    'my-browser',
+    'My browser',
+    'edge chrome computer sign-in web page uam_browser',
+    !!settings.my_browser,
+  );
   add(
     'features',
     'routine-events',
@@ -266,6 +275,27 @@ export function FeaturesPage({
             checked={!!settings.autopilot}
             disabled={saving}
             onChange={(autopilot) => void save({ autopilot })}
+          />
+        </FeatureRow>
+        <FeatureRow
+          icon={AppWindow}
+          more={
+            settings.my_browser && (
+              <Button size="sm" variant="link" onClick={() => open('my-browser')}>
+                Connect the browser
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            )
+          }
+        >
+          <SwitchRow
+            id="my-browser"
+            label="My browser"
+            helpVisible
+            help="High risk: agents can use the Edge or Chrome on your own computer, with everything it is signed in to. Turning this off disconnects at once. A conversation that is open now gets this when it opens again. Off by default."
+            checked={!!settings.my_browser}
+            disabled={saving}
+            onChange={(my_browser) => void save({ my_browser })}
           />
         </FeatureRow>
         <FeatureRow icon={Zap}>

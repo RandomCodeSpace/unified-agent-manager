@@ -3,6 +3,7 @@ package copilot
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,6 +154,9 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 	if r.Failed {
 		result.ResultType = "failure"
 	}
+	for _, image := range r.Images {
+		result.BinaryResultsForLLM = append(result.BinaryResultsForLLM, copilot.ToolBinaryResult{Data: base64.StdEncoding.EncodeToString(image.Data), MIMEType: image.MIMEType, Type: "image"})
+	}
 	h.mu.Lock()
 	call.finish(result, nil)
 	h.mu.Unlock()
@@ -162,8 +166,8 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 // The refusals of a main-agent-only tool's call: a subagent made it, or
 // nothing said the main agent did (a runtime that attributes no calls).
 const (
-	subagentRefusal     = "uam: a subagent cannot add projects or start or message threads or request owner approval. Do the work yourself or report what the main agent should do"
-	unattributedRefusal = "uam: refused, because uam could not tell that the main agent made this call; only the main agent may add projects or start or message threads or request owner approval"
+	subagentRefusal     = "uam: a subagent cannot add projects, start or message threads, use the owner's browser or request owner approval. Do the work yourself or report what the main agent should do"
+	unattributedRefusal = "uam: refused, because uam could not tell that the main agent made this call; only the main agent may add projects, start or message threads, use the owner's browser or request owner approval"
 )
 
 // mainAgentRefusal is the preToolUse refusal of a main-agent-only tool's

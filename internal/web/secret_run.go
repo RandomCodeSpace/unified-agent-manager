@@ -48,8 +48,7 @@ const (
 )
 
 var (
-	secretEnvName    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	errSecretStopped = errors.New("the turn was stopped")
+	secretEnvName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 )
 
 var secretTool = agentapi.HostTool{
@@ -161,7 +160,7 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 		Secret:    &agentapi.SecretRequest{Name: a.Name, Command: a.Command, Cwd: dir, Input: agentapi.SecretInputSecret},
 	}, func(current *webSession) error {
 		if current != s || current.stop.seq != stop || current.stage != StageActive {
-			return errSecretStopped
+			return errTurnStopped
 		}
 		return nil
 	})

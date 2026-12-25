@@ -54,6 +54,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		Artifacts:         s.artifacts,
 		ArtifactsRevision: s.artifactsRevision,
 		Waiting:           m.waitingLocked(s),
+		Browser:           s.browser,
 	}
 	out.Ship, out.ShipBase = s.shipViewLocked(), m.shipBaseLocked(s)
 	out.BranchLinkURL, out.BranchLinkBranch = m.branchLinkLocked(s)
