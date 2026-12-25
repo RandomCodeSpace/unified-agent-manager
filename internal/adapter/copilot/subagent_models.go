@@ -205,7 +205,9 @@ func (c *conversation) userPromptSubmitted(in copilot.UserPromptSubmittedHookInp
 	if in.AgentID != "" {
 		return nil, nil
 	}
-	waits := strings.HasPrefix(in.Prompt, cliNotePrefix)
+	// In a silent turn nothing reads them: they wait like those of a note,
+	// and go with the first tool call when it becomes a real turn.
+	waits := strings.HasPrefix(in.Prompt, cliNotePrefix) || in.Prompt == keepPrompt
 	c.notesWait.Store(waits)
 	if waits {
 		return nil, nil

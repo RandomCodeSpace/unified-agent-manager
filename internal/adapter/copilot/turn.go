@@ -27,11 +27,18 @@ func (c *conversation) expectWakeLocked() {
 		return
 	}
 	c.startTurnLocked()
+	c.awaitWakeLocked()
+}
+
+// awaitWakeLocked gives Copilot wakeGrace from now to start the turn. It starts
+// none during a silent turn, whose end calls this again.
+func (c *conversation) awaitWakeLocked() {
+	c.stopWakeLocked()
 	var wake *time.Timer
 	wake = time.AfterFunc(wakeGrace, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.wake == wake && !c.closed {
+		if c.wake == wake && !c.closed && !c.silentRunsLocked() {
 			c.finishTurnLocked(nil, time.Now())
 		}
 	})
@@ -56,6 +63,8 @@ func (c *conversation) startTurnLocked() {
 		c.turnAt = time.Now()
 		c.rateReset = time.Time{}
 		c.forgetUnendedToolsLocked()
+		c.stopKeepLocked()
+		c.keep.sent, c.keep.over = 0, false
 	}
 	c.startActivityLocked()
 	c.foregroundIdle, c.turnRunning = false, true
@@ -98,7 +107,7 @@ func (c *conversation) forgetUnendedToolsLocked() {
 func (c *conversation) userMessageLocked(id string, d *rpc.UserMessageData, fresh bool) {
 	steering := d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliverySteering
 	continuation := d.IsAutopilotContinuation != nil && *d.IsAutopilotContinuation
-	if !steering && !continuation && !stallContinuation(d) && !autopilotNudge(d) {
+	if !steering && !continuation && !fromUAM(d) && !autopilotNudge(d) {
 		if fresh {
 			c.completionReady = false
 		}
@@ -135,6 +144,7 @@ func (c *conversation) stepStartedLocked(agentID string, at time.Time, completio
 	delete(c.streamed, agentID)
 	if agentID == "" {
 		c.refreshActiveSchedulesLocked()
+		c.tr.news = false // this call answers it
 	}
 	c.tr.stepStart[agentID] = at
 	if agentID != "" {
@@ -318,4 +328,6 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	c.undeliveredLocked(turn.State, at)
 	c.emitTurnEndLocked(turn)
 	c.completion = nil
+	c.tr.kept = nil
+	c.armKeepLocked()
 }

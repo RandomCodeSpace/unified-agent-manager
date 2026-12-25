@@ -69,6 +69,11 @@ type transcript struct {
 	agentNotices []agentapi.Item
 	// lastText is each subagent's last message, until the news of its end.
 	lastText map[string]string
+	// kept is the message that keeps the cache active while it has no answer
+	// (keptItems). news is set from a system notification to the main agent's
+	// next model call, which answers it.
+	kept *keptMessage
+	news bool
 }
 
 // subagentEnd is the end a system notification tells, nil for any other
@@ -132,6 +137,12 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 		return nil
 	}
 	var out []agentapi.Item
+	if agentOf(ev) == "" {
+		var done bool
+		if out, done = t.keptItems(ev); done {
+			return out
+		}
+	}
 	if _, ok := ev.Data.(*rpc.AssistantTurnStartData); ok {
 		t.stepStart[agentOf(ev)] = ev.Timestamp
 	}
@@ -145,7 +156,7 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 			t.longest = max(t.longest, len(d.Content))
 		}
 	}
-	if d, ok := ev.Data.(*rpc.UserMessageData); ok && agentOf(ev) == "" && (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d) && !autopilotNudge(d) {
+	if d, ok := ev.Data.(*rpc.UserMessageData); ok && agentOf(ev) == "" && (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !fromUAM(d) && !autopilotNudge(d) {
 		t.longest = 0
 	}
 	if _, ok := ev.Data.(*rpc.AbortData); ok && agentOf(ev) == "" {
@@ -410,6 +421,10 @@ func userItem(id string, d *rpc.UserMessageData, it *agentapi.Item) {
 	if stallContinuation(d) {
 		// uam's continuation of a stalled request reads as its note.
 		it.Kind = agentapi.ItemNotice
+		return
+	}
+	if keepsCache(d) {
+		it.Kind, it.Text, it.KeptCache = agentapi.ItemNotice, keptNote, true
 		return
 	}
 	it.Attachments = blobAttachments(d.Attachments, d.SupportedNativeDocumentMIMETypes, d.NativeDocumentPathFallbackPaths)

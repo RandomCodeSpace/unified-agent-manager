@@ -781,6 +781,13 @@ type ToolHooks struct {
 	// SubagentStalled is told of a subagent the adapter stopped because its
 	// model did not answer, after the event of its end.
 	SubagentStalled func(agentID string)
+	// KeepCache reports whether the adapter may now send the idle main agent
+	// a message that only keeps its prompt cache active; nil never allows it.
+	// Like an event it comes under the adapter's lock: it must not wait, nor
+	// call the conversation.
+	KeepCache func() bool
+	// Count counts an action of the adapter for the host's statistics.
+	Count func(name string)
 }
 
 // SessionApprovalsResetter clears every "allow for this session" grant
@@ -1562,6 +1569,9 @@ type Item struct {
 	// SubagentEnd marks the notice that a background subagent ended, where
 	// the agent that started it took the news; Text is its last message.
 	SubagentEnd *SubagentEnd `json:"subagent_end,omitempty"`
+	// KeptCache marks the notice that uam kept the main agent's prompt cache
+	// active while its subagents worked.
+	KeptCache bool `json:"kept_cache,omitempty"`
 	// Time is when the item began: a tool call's start, a thought's model
 	// call start, a message's first text.
 	Time time.Time `json:"time"`

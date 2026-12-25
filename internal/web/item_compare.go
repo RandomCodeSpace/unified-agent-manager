@@ -15,7 +15,7 @@ import (
 func sameItem(a, b agentapi.Item) bool {
 	return a.ID == b.ID && a.Kind == b.Kind && a.Partial == b.Partial && sameText(a.Text, b.Text) &&
 		samePtrFunc(a.Tool, b.Tool, sameTool) && samePtrFunc(a.Completion, b.Completion, sameCompletion) &&
-		samePtrFunc(a.Plan, b.Plan, samePlan) && samePtr(a.SubagentEnd, b.SubagentEnd) && sameTime(a.Time, b.Time) && sameTime(a.EndedAt, b.EndedAt) && a.AgentID == b.AgentID &&
+		samePtrFunc(a.Plan, b.Plan, samePlan) && samePtr(a.SubagentEnd, b.SubagentEnd) && a.KeptCache == b.KeptCache && sameTime(a.Time, b.Time) && sameTime(a.EndedAt, b.EndedAt) && a.AgentID == b.AgentID &&
 		a.Delivery == b.Delivery && a.SteerStatus == b.SteerStatus && sameSlice(a.Attachments, b.Attachments) &&
 		sameSliceFunc(a.Images, b.Images, sameImage) && a.ImagesNote == b.ImagesNote && a.Clipped == b.Clipped
 }

@@ -200,6 +200,9 @@ func (c *conversation) mcp() (mcpSession, error) {
 }
 
 func (c *conversation) ReloadCustomizations(ctx context.Context) error {
+	if err := c.awaitIdle(ctx); err != nil {
+		return err
+	}
 	c.control.Lock()
 	defer c.control.Unlock()
 	if c.isClosed() {

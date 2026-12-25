@@ -88,6 +88,7 @@ func (c *conversation) mainCallUsageLocked(d *rpc.AssistantUsageData, at time.Ti
 		}
 		c.emitContextLocked()
 	}
+	c.keepUsageLocked(d, at)
 }
 
 // usageTotalLocked takes over the CLI's own accounting for the whole session:
@@ -131,20 +132,25 @@ func modelTokens(ev copilot.SessionEvent, d *rpc.AssistantUsageData) *agentapi.T
 }
 
 // cacheTTL is the prompt cache lifetime taken for a Copilot model whose calls
-// report no expiry; the models that report one give this lifetime.
-const cacheTTL = 30 * time.Minute
+// report no expiry, and claudeCacheTTL that of a Claude model. The models that
+// report one give these lifetimes.
+const (
+	cacheTTL       = 30 * time.Minute
+	claudeCacheTTL = 5 * time.Minute
+)
 
 // cacheTTLEnv gives every call's cache this lifetime, a custom model's too,
-// for the browser regression pack (web/e2e/composer-compact-first.spec.ts):
-// its mock model is a custom one, and it cannot wait half an hour. It takes
-// a Go duration; it is not a setting.
+// for the browser regression pack (web/e2e/composer-compact-first.spec.ts and
+// keep-cache.spec.ts): its mock model is a custom one, and it cannot wait half
+// an hour. It takes a Go duration; it is not a setting.
 const cacheTTLEnv = "UAM_E2E_CACHE_TTL"
 
 var e2eCacheTTL, _ = time.ParseDuration(os.Getenv(cacheTTLEnv))
 
-// cacheExpiry is when the prompt cache left by the model call d, made at at,
-// expires: the time the call reports, else at plus cacheTTL. It is zero, not
-// known, for a custom model that reports none
+// cacheExpiry is when the prompt cache left by the model call d, which ended at
+// at, expires: the time the call reports, else the model's lifetime from the
+// call's start, as the cache can be that old. It is zero, not known, for a
+// custom model that reports none
 // (docs/guide/usage-and-budgets.md "Compact first").
 func cacheExpiry(at time.Time, d *rpc.AssistantUsageData) time.Time {
 	switch {
@@ -157,7 +163,11 @@ func cacheExpiry(at time.Time, d *rpc.AssistantUsageData) time.Time {
 	case d.IsByok != nil && *d.IsByok:
 		return time.Time{}
 	}
-	return at.Add(cacheTTL)
+	life := cacheTTL
+	if strings.HasPrefix(d.Model, "claude-") {
+		life = claudeCacheTTL
+	}
+	return at.Add(life - time.Duration(max(orZero(d.Duration), 0))*time.Millisecond)
 }
 
 // SetUsageSessionRecorder installs the host's durable ownership recorder.

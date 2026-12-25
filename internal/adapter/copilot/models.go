@@ -233,6 +233,9 @@ func media(c rpc.ModelCapabilities) *agentapi.Media {
 // SetModel changes all three settings between turns and checks the runtime's
 // result before the manager records success.
 func (c *conversation) SetModel(ctx context.Context, model, effort, contextSize string) error {
+	if err := c.awaitIdle(ctx); err != nil {
+		return err
+	}
 	if c.isClosed() {
 		return agentapi.ErrClosed
 	}

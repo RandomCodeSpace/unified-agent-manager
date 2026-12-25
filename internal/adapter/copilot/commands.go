@@ -268,6 +268,9 @@ func (c *conversation) RunCommand(ctx context.Context, name string, args agentap
 // ExecuteCommand validates the live catalog before invoking a potentially
 // mutating RPC. Only explicitly supported result paths reach this call.
 func (c *conversation) ExecuteCommand(ctx context.Context, name string, args agentapi.Prompt) (*agentapi.CommandResult, error) {
+	if err := c.awaitIdle(ctx); err != nil {
+		return nil, err
+	}
 	c.control.Lock()
 	defer c.control.Unlock()
 	if c.isClosed() {

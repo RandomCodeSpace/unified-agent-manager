@@ -227,6 +227,8 @@ type conversation struct {
 	// wake ends the turn uam started for a background subagent's result if
 	// Copilot does not start it (expectWakeLocked).
 	wake *time.Timer
+	// keep keeps the prompt cache active while subagents work (keep_cache.go).
+	keep keepState
 	// taskRPC orders task-list reads and follow-up sends, so a list read from
 	// before a send never overwrites the follow-up it started.
 	taskRPC sync.Mutex
@@ -404,6 +406,8 @@ func (c *conversation) endLocked(exit *agentapi.Event) []string {
 	c.stopSchedulesLocked()
 	c.releaseIdleWaitersLocked()
 	c.stopWakeLocked()
+	c.stopKeepLocked()
+	c.leaveSilentLocked()
 	for _, timer := range []*time.Timer{c.stall.timer, c.retryTasks, c.retryMode, c.todos.timer} {
 		if timer != nil {
 			timer.Stop()

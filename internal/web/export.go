@@ -270,6 +270,9 @@ func renderExport(t exportTask, note string, now time.Time) []byte {
 			writeBlock(&b, "text", it.Text)
 			b.WriteString("</details>\n\n")
 		case agentapi.ItemNotice:
+			if it.KeptCache {
+				continue
+			}
 			text := oneLine(it.Text, 2000)
 			if e := it.SubagentEnd; e != nil {
 				text = strings.TrimSuffix(fmt.Sprintf("Subagent %s ended: %s", oneLine(e.Name, 200), text), ": ")

@@ -59,7 +59,7 @@ func (t *tally) sessionRows(out *rows, now time.Time) {
 	out.addText("sessions.last", day(t.Last))
 
 	out.add("sessions.resumes", t.Events["session.resume"])
-	out.add("work.prompts", t.Events["user.message"])
+	out.add("work.prompts", t.Events["user.message"]-t.Keeps)
 	over := 0
 	for _, n := range t.PromptBytes {
 		over += b2i(n > largePrompt)

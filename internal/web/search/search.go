@@ -97,6 +97,10 @@ type Part struct {
 	Match bool   `json:"match,omitempty"`
 }
 
+// keptCache matches the turns of uam's own messages that keep the prompt cache
+// active, which no conversation shows (the Copilot adapter's keptNote).
+const keptCache = "UAM kept the cache active%"
+
 // Find finds q in the conversations of uam's Threads, one hit each; with
 // conv, the passages of that conversation alone, longer, best first.
 func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
@@ -136,11 +140,11 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	query, args := `SELECT session_id, source_type, source_id, snippet(search_index, 0, char(2), char(3), '…', 24)
-		FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?`, []any{match, maxRows}
+		FROM search_index WHERE search_index MATCH ? AND content NOT LIKE ? ORDER BY rank LIMIT ?`, []any{match, keptCache, maxRows}
 	if conv != "" {
 		// 64 tokens is FTS5's longest snippet.
 		query, args = `SELECT session_id, source_type, source_id, snippet(search_index, 0, char(2), char(3), '…', 64)
-		FROM search_index WHERE search_index MATCH ? AND session_id = ? ORDER BY rank LIMIT ?`, []any{match, conv, maxHits}
+		FROM search_index WHERE search_index MATCH ? AND content NOT LIKE ? AND session_id = ? ORDER BY rank LIMIT ?`, []any{match, keptCache, conv, maxHits}
 	}
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -107,7 +107,7 @@ func TestUtilityTokenUsageKeepsCustomModelAndCache(t *testing.T) {
 	t.Fatal("main BYOK usage lost its custom model ID")
 }
 
-func TestCacheExpiryIsTheReportedTimeElseHalfAnHourExceptForACustomModel(t *testing.T) {
+func TestCacheExpiryIsTheReportedTimeElseTheModelsLifetimeExceptForACustomModel(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 30, 19, 54, 43, 0, time.UTC)
 	reported := at.Add(5 * time.Minute)
@@ -116,9 +116,12 @@ func TestCacheExpiryIsTheReportedTimeElseHalfAnHourExceptForACustomModel(t *test
 		d    rpc.AssistantUsageData
 		want time.Time
 	}{
-		"reported":                     {at, rpc.AssistantUsageData{CacheExpiresAt: &reported}, reported},
-		"reported by a custom model":   {at, rpc.AssistantUsageData{CacheExpiresAt: &reported, IsByok: copilot.Bool(true)}, reported},
-		"not reported":                 {at, rpc.AssistantUsageData{}, at.Add(30 * time.Minute)},
+		"reported":                   {at, rpc.AssistantUsageData{CacheExpiresAt: &reported}, reported},
+		"reported by a custom model": {at, rpc.AssistantUsageData{CacheExpiresAt: &reported, IsByok: copilot.Bool(true)}, reported},
+		"not reported":               {at, rpc.AssistantUsageData{Model: "gpt-x"}, at.Add(30 * time.Minute)},
+		"not reported by Claude":     {at, rpc.AssistantUsageData{Model: "claude-x"}, at.Add(5 * time.Minute)},
+		// The cache can be as old as the call.
+		"not reported, a long call":    {at, rpc.AssistantUsageData{Model: "claude-x", Duration: option(int64(20_000))}, at.Add(5*time.Minute - 20*time.Second)},
 		"not reported, a custom model": {at, rpc.AssistantUsageData{IsByok: copilot.Bool(true)}, time.Time{}},
 		"an event with no time":        {time.Time{}, rpc.AssistantUsageData{}, time.Time{}},
 	} {

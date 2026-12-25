@@ -51,7 +51,9 @@ func (c *conversation) keepOutOfAutopilot(ctx context.Context, prompt agentapi.P
 }
 
 func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) error {
-	c.mu.Lock()
+	if err := c.lockIdle(ctx); err != nil {
+		return err
+	}
 	closed, running, idles := c.closed, c.turnRunning, c.idles
 	generation := c.tr.completions.generation
 	if !closed && !running {

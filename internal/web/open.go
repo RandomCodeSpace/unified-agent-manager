@@ -149,6 +149,8 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		defer m.mu.Unlock()
 		m.tellSubagentStoppedLocked(s, agentID, false)
 	}
+	req.Hooks.KeepCache = func() bool { return m.mayKeepCache(s) }
+	req.Hooks.Count = m.count
 	req.SkillDirectories = m.skillDirs
 	req.AssistedInstructions = m.assistedRules
 	req.Instructions = m.placeInstructionsLocked(s)

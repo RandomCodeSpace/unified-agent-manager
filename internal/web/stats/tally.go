@@ -20,6 +20,10 @@ const mcpToolsRow = "mcp_tools"
 // message in the journal (the Copilot adapter's stallSource).
 const stallRetrySource = "uam-stall-retry"
 
+// keepCacheSource marks uam's message that keeps the prompt cache active (the
+// adapter's keepSource).
+const keepCacheSource = "uam-keep-cache"
+
 // ShellPoll matches a shell command that waits: a sleep, or a while/until loop.
 var ShellPoll = regexp.MustCompile(`(?s)\bsleep\b|\b(while|until)\b.*\bdo\b`)
 
@@ -164,7 +168,9 @@ type tally struct {
 	FetchFailedHosts              map[[32]byte]int
 	Models, ModelChanges          map[string]int
 	RateSwitches, Prompts, Stalls int
-	Days                          map[string]bool
+	// Keeps are uam's messages that keep the prompt cache active.
+	Keeps int
+	Days  map[string]bool
 	// The fixed part of a model call, the main agent's and a subagent's
 	// apart: each call's tool definition tokens and tool count, and the
 	// input tokens of each session's and each subagent's first call.
@@ -417,15 +423,16 @@ func (t *tally) addToolFailure(e *journalEvent, js *journalScan) {
 }
 
 // addPrompt counts a user message: the owner's prompt, a subagent's task or
-// uam's continuation of a stalled request.
+// one that uam sent for the conversation's sake.
 func (t *tally) addPrompt(e *journalEvent, js *journalScan) {
 	t.Stalls += b2i(e.Data.Source == stallRetrySource)
-	if e.Data.Source != stallRetrySource {
+	t.Keeps += b2i(e.Data.Source == keepCacheSource)
+	uam := e.Data.Source == stallRetrySource || e.Data.Source == keepCacheSource
+	if !uam {
 		delete(js.shell, e.AgentID)
 	}
-	// The owner's prompts: neither a subagent's task nor uam's
-	// continuation of a stalled request.
-	if e.AgentID == "" && e.Data.Source != stallRetrySource {
+	// The owner's prompts: neither a subagent's task nor one of uam's.
+	if e.AgentID == "" && !uam {
 		t.Prompts++
 		var text string
 		_ = json.Unmarshal(e.Data.Content, &text)
