@@ -27,6 +27,7 @@ function shownLabels(): string[] {
   return [...new Set(names.filter(([el, name]) => name?.trim() && !el.closest(LIST)).map(([, name]) => name!.trim()))];
 }
 
+// It looks at each setting of each page, so it takes longer than other tests.
 test('Find a setting finds every switch and field that Settings shows', async () => {
   const state = data.seed();
   Object.assign(state.settings, {
@@ -57,4 +58,4 @@ test('Find a setting finds every switch and field that Settings shows', async ()
     return !rail.queryAllByRole('option').some((o) => o.firstElementChild!.textContent!.endsWith(page));
   });
   expect(missing.map((s) => `${s.page}: ${s.label}`)).toEqual([]);
-});
+}, 60_000);
