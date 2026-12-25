@@ -43,6 +43,9 @@ type threadSends struct {
 	// steered are the owner's messages the running turn took from the queue
 	// (sendNow) and no record of the conversation holds yet.
 	steered []*sentPrompt
+	// unused are the steered messages that went back to the queue last, as
+	// their turn ended without them.
+	unused []*sentPrompt
 	// withProvider is set while a prompt is with the provider: the turn that
 	// starts then is that prompt's.
 	withProvider bool
@@ -342,7 +345,7 @@ func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentP
 // holds mu and publishes the change.
 func (m *Manager) steeredBackLocked(s *webSession, unchecked bool) {
 	dropped := s.sends.steered
-	s.sends.steered = nil
+	s.sends.steered, s.sends.unused = nil, dropped
 	for _, p := range slices.Backward(dropped) {
 		p.Unchecked = unchecked
 		m.backInQueueLocked(s, p)
@@ -354,7 +357,12 @@ func (m *Manager) steeredBackLocked(s *webSession, unchecked bool) {
 // not use, and they are back at the front of the queue, paused. The caller
 // holds mu and publishes the change.
 func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
-	i := slices.IndexFunc(s.sends.steered, func(p *sentPrompt) bool { return p.itemID == it.ID && it.AgentID == "" })
+	is := func(p *sentPrompt) bool { return p.itemID == it.ID && it.AgentID == "" }
+	if i := slices.IndexFunc(s.sends.unused, is); i >= 0 && it.SteerStatus == "" {
+		m.usedAfterAllLocked(s, s.sends.unused[i])
+		return
+	}
+	i := slices.IndexFunc(s.sends.steered, is)
 	switch {
 	case i < 0 || it.SteerStatus == agentapi.SteerAccepted:
 		return
@@ -363,6 +371,25 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 	default:
 		m.steeredBackLocked(s, false)
 	}
+	m.persistLocked(s)
+}
+
+// usedAfterAllLocked takes p, which its failed turn did not use, out of s's
+// queue: the provider began a turn with it a moment later. One the owner
+// changed there meanwhile is another message. The caller holds mu and publishes
+// the change.
+func (m *Manager) usedAfterAllLocked(s *webSession, p *sentPrompt) {
+	s.sends.unused = slices.DeleteFunc(s.sends.unused, func(q *sentPrompt) bool { return q == p })
+	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == p.RequestID && q.Text == p.Text })
+	if i < 0 {
+		return
+	}
+	s.queue.prompts = slices.Delete(s.queue.prompts, i, i+1)
+	if len(s.queue.prompts) == 0 {
+		s.queue.paused = false
+	}
+	s.queue.changed = true
+	m.noteSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionAccepted, Time: m.now()})
 	m.persistLocked(s)
 }
 

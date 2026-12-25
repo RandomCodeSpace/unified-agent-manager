@@ -17,6 +17,7 @@ import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { PeerLine, SubagentEnds } from './arrivals';
+import { KeptCacheCaption } from './captions';
 import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
 import { Copyable, type BranchReply } from './shared';
 import { ToolRow } from './tools';
@@ -331,6 +332,7 @@ export const Turn = memo(function Turn({
   className?: string;
 }) {
   if (item.subagent_end) return <SubagentEnds items={endsOf(item)} className={className} />;
+  if (item.kept_cache) return <KeptCacheCaption notes={endsOf(item)} className={className} />;
   switch (item.kind) {
     case 'user':
       return <UserBubble item={item} sessionId={sessionId} className={className} />;

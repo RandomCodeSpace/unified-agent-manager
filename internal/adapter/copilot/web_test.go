@@ -2135,6 +2135,20 @@ func TestWebSendOmitsModeAndSteerInterjects(t *testing.T) {
 	}
 }
 
+// The receipt shows the owner's text as it is, and none for the blank that
+// stands for a message with only attachments.
+func TestWebSteerReceiptKeepsTheText(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	mustOK(t, h.conv.Send(t.Context(), agentapi.Prompt{Text: "start"}))
+	for text, want := range map[string]string{"  indented\n": "  indented\n", " ": ""} {
+		mustOK(t, h.conv.Steer(t.Context(), agentapi.Prompt{Text: text}))
+		if it := h.sink.last().Item; it == nil || it.Text != want {
+			t.Fatalf("receipt of %q = %+v", text, it)
+		}
+	}
+}
+
 func TestWebSteerReceiptReconcilesByProviderMessageID(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)

@@ -89,13 +89,14 @@ func assistInput(text string) string {
 }
 
 // lastMainItem returns the index of the main agent's last item other than a
-// thought or completion receipt, or -1. Both can follow the final answer.
+// thought, a completion receipt or a note of a kept cache, or -1. They can
+// follow the final answer.
 func (items *threadItems) lastMainItem() int { return lastMainItemOf(items.all) }
 
 // lastMainItemOf is items.lastMainItem for a list of items.
 func lastMainItemOf(items []agentapi.Item) int {
 	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].AgentID == "" && items[i].Kind != agentapi.ItemReasoning && items[i].Completion == nil {
+		if items[i].AgentID == "" && items[i].Kind != agentapi.ItemReasoning && items[i].Completion == nil && !items[i].KeptCache {
 			return i
 		}
 	}

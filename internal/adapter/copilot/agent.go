@@ -144,7 +144,7 @@ func (c *conversation) SelectAgent(ctx context.Context, id string) error {
 	c.control.Lock()
 	defer c.control.Unlock()
 	c.mu.Lock()
-	closed, running := c.closed, c.turnRunning
+	closed, running := c.closed, c.turnRunning || c.keep.turn != nil
 	c.mu.Unlock()
 	if closed {
 		return agentapi.ErrClosed

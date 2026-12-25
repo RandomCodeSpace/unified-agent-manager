@@ -55,7 +55,7 @@ func (c *conversation) confirmAuto(req copilot.AutoModeSwitchRequest, inv copilo
 		reply: make(chan userReply, 1), auto: true,
 	}
 	c.mu.Lock()
-	if c.closed || c.sess == nil || inv.SessionID != c.id {
+	if c.closed || c.sess == nil || inv.SessionID != c.id || c.silentRunsLocked() {
 		c.mu.Unlock()
 		return rpc.AutoModeSwitchResponseNo, nil
 	}

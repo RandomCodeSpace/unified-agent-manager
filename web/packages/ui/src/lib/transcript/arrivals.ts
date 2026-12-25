@@ -94,8 +94,8 @@ const joined = new WeakMap<Item, Together>();
 export const endsOf = (item: Together): Item[] => item.together ?? [item];
 
 /**
- * The news of an end with that of the ends right before it, as one item. The same object each time, so the turn it is in
- * does not draw again with every render.
+ * The news of an end with that of the ends right before it, as one item; the notes of a kept cache likewise. The same
+ * object each time, so the turn it is in does not draw again with every render.
  */
 export function joinEnds(before: Item, news: Item): Item {
   const together = [...endsOf(before), news];

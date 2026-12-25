@@ -70,6 +70,10 @@ type WebSwitches struct {
 	// checks, commits ahead and merge check to its creator's end notes
 	// (handoff.go).
 	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
+	// KeepCache keeps the prompt cache of a Thread active while its main agent
+	// waits for subagents, with very small messages (the Copilot adapter's
+	// keep_cache.go).
+	KeepCache bool `json:"keep_cache,omitempty"`
 	// ProviderIcons shows on each Thread's sidebar row the brands of the
 	// models it used (SessionSummary.Usage).
 	ProviderIcons bool `json:"provider_icons,omitempty"`

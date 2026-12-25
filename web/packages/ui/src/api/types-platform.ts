@@ -1086,6 +1086,8 @@ export interface Settings {
   backups?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
+  /** Whether UAM sends a very small message shortly before the prompt cache of a Thread that waits for its subagents expires; absent while off, the default. */
+  keep_cache?: boolean;
   /** Whether child Threads' end notes include outcome, failed or unverified checks, commits ahead, and a read-only merge check; absent while off, the default. */
   handoff_evidence?: boolean;
   /** Whether each Thread's sidebar row shows the brands of the models it used (`usage.models`); absent while off, the default. */

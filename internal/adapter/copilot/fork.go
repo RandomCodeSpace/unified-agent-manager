@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -65,11 +66,28 @@ func (p *webProvider) readForkBoundary(ctx context.Context, client sdkClient, re
 	return boundary, err
 }
 
+// awaitIdle waits for the end of a silent turn (keep_cache.go) in the open
+// conversation id: its events would change the record while it is read.
+func (p *webProvider) awaitIdle(ctx context.Context, id string) error {
+	p.mu.Lock()
+	convs := slices.Collect(maps.Keys(p.convs))
+	p.mu.Unlock()
+	for _, c := range convs {
+		if c.ID() == id {
+			return c.awaitIdle(ctx)
+		}
+	}
+	return nil
+}
+
 // readBoundary also returns the visible root owner IDs from the selected one
 // on, newest MaxRewindDiscarded kept, and their total: a rewind's suffix.
 func (p *webProvider) readBoundary(ctx context.Context, client sdkClient, req agentapi.ForkBoundaryRequest) (agentapi.ForkBoundary, []string, int, error) {
 	if req.ConversationID == "" || req.UserItemID == "" || len(req.UserItemID) > 256 {
 		return agentapi.ForkBoundary{}, nil, 0, agentapi.ErrItemNotFound
+	}
+	if err := p.awaitIdle(ctx, req.ConversationID); err != nil {
+		return agentapi.ForkBoundary{}, nil, 0, err
 	}
 	for attempt := 1; ; attempt++ {
 		scan := boundaryScan{user: req.UserItemID}
@@ -104,6 +122,7 @@ const (
 	stepTurnEnd
 	stepTaskComplete
 	stepIdle
+	stepKeep // a message that keeps the cache active
 )
 
 // boundaryStep is what a branch boundary reads of one recorded root event:
@@ -128,6 +147,9 @@ func boundaryStepOf(ev copilot.SessionEvent) (boundaryStep, bool) {
 	}
 	switch d := ev.Data.(type) {
 	case *rpc.UserMessageData:
+		if keepsCache(d) {
+			return boundaryStep{kind: stepKeep}, true
+		}
 		root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d) && !autopilotNudge(d)
 		if !root {
 			return boundaryStep{kind: stepSteer}, true
@@ -163,9 +185,35 @@ type boundaryScan struct {
 	// at the root step end whose message requested no tools, or at an
 	// accepted task completion; a later step start reopens it.
 	settled, taskComplete, final bool
+	// silent is set from a message that keeps the cache active to the end of
+	// the model call that answers it, and asked once that call began: they are
+	// no part of any turn, also when no answer came.
+	silent, asked bool
+}
+
+// silentStep reports whether st belongs to a silent turn.
+func (s *boundaryScan) silentStep(st boundaryStep) bool {
+	switch {
+	case st.kind == stepKeep:
+		s.silent, s.asked = true, false
+	case !s.silent:
+		return false
+	case st.kind == stepTurnStart && !s.asked:
+		s.asked = true
+	case st.kind == stepMessage && st.flag:
+	case st.kind == stepTurnEnd:
+		s.silent = false
+	default: // it became a real turn, or another one follows
+		s.silent = false
+		return false
+	}
+	return true
 }
 
 func (s *boundaryScan) step(st boundaryStep) {
+	if s.silentStep(st) {
+		return
+	}
 	// The selected turn is the journal's latest so far.
 	latest := s.boundary.UserEventID != "" && s.boundary.ToEventID == ""
 	switch st.kind {

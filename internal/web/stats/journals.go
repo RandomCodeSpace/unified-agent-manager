@@ -108,7 +108,7 @@ type cachedJournal struct {
 // number to raise when a count changes meaning without a field changing. A
 // file of another shape is ignored, so every journal is counted again.
 var cacheShape = func() string {
-	shape := "2"
+	shape := "3"
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[tally]()) {
 		shape += " " + f.Name + ":" + f.Type.String()
 	}

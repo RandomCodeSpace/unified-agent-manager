@@ -364,7 +364,9 @@ func (c *conversation) subagentChangedLocked(ev copilot.SessionEvent) {
 	if sa.Status == agentapi.SubagentCancelled {
 		c.expireSubagentLocked(sa.ID)
 	}
-	if sa.Status == agentapi.SubagentCompleted && sa.Background {
+	// Copilot tells the main agent of a failed one too, at once unless a silent
+	// turn runs (keep_cache.go).
+	if sa.Background && (sa.Status == agentapi.SubagentCompleted || sa.Status == agentapi.SubagentFailed && c.keep.turn != nil) {
 		c.expectWakeLocked()
 	}
 	if sa.Status.Terminal() {

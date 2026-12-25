@@ -277,8 +277,14 @@ export const Transcript = memo(function Transcript({
     const cut = turn === 'cut';
     const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
     const endedAt = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
-    const begunSince = (entry: Entry) => !!entry.item && !(Date.parse(entry.item.time) < endedAt);
+    const begunSince = ({ item }: Entry) => !!item && !item.kept_cache && !(Date.parse(item.time) < endedAt);
     return { timing, turn, endedAt, begunSince };
+  };
+  /** Where `group` has its last row of this kind, with only quiet rows after it; -1 without one. */
+  const quietRow = (kind: 'subagent_end' | 'kept_cache') => {
+    let at = group.length - 1;
+    while (at >= 0 && !group[at].item?.[kind] && (group[at].item?.subagent_end || group[at].item?.kept_cache)) at--;
+    return group[at]?.item?.[kind] ? at : -1;
   };
   const flush = (last = false, boundary = true) => {
     const { timing, turn, endedAt, begunSince } = turnNow();
@@ -289,6 +295,10 @@ export const Transcript = memo(function Transcript({
       ahead.unshift(group.pop()!.item!);
     turnStart = TURN_START;
     const drawAhead = () => {
+      if (kept)
+        out.push(
+          contained(kept, <Turn item={kept} sessionId={sessionId} streaming={false} className={arrival(kept.id)} />),
+        );
       if (last && working) return;
       for (const item of ahead) {
         const className = cn(arrival(item.id), turnStart);
@@ -297,8 +307,11 @@ export const Transcript = memo(function Transcript({
       }
     };
     const open = turn === 'idle' || turn === 'running' || group.some(begunSince);
-    const showEnd = showTurnEnd(timing, { hasContent: group.length > 0, boundary, last, live: live && open });
     const runs = last && working && open;
+    // UAM kept the cache since the turn ended: that stands under its end line, until the agent goes on.
+    const keptAt = runs ? -1 : quietRow('kept_cache');
+    const kept = keptAt < 0 ? undefined : group.splice(keptAt, 1)[0].item;
+    const showEnd = showTurnEnd(timing, { hasContent: group.length > 0, boundary, last, live: live && open });
     if (runs) showedWorking = true;
     // The Thread's last turn carries how it ended early; an earlier one says so from its own timing.
     const ended = last && liveCard && !runs ? ending : undefined;
@@ -381,8 +394,9 @@ export const Transcript = memo(function Transcript({
     const entry = without(given);
     if (!entry) return;
     if (!entry.item || !isRealUserTurn(entry.item)) {
-      if (entry.item?.subagent_end) {
+      if (entry.item?.subagent_end || entry.item?.kept_cache) {
         if (
+          entry.item.subagent_end &&
           readBefore(
             entry.item,
             group.flatMap((e) => e.item ?? []),
@@ -390,10 +404,10 @@ export const Transcript = memo(function Transcript({
           )
         )
           return;
-        // Ends with nothing between them came together: one line.
-        const last = group.at(-1)?.item;
-        if (last?.subagent_end) {
-          group[group.length - 1] = { item: joinEnds(last, entry.item) };
+        // Ends with nothing of the agent's between them came together: one line. So have the times UAM kept the cache.
+        const at = quietRow(entry.item.subagent_end ? 'subagent_end' : 'kept_cache');
+        if (at >= 0) {
+          group[at] = { item: joinEnds(group[at].item!, entry.item) };
           return;
         }
       }

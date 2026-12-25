@@ -54,6 +54,7 @@ func (c *conversation) observeCompactionLocked(ev copilot.SessionEvent, agentID 
 // conversation's compaction, failed or not.
 func (c *conversation) compactionCompletedLocked(d *rpc.SessionCompactionCompleteData) {
 	c.compaction = compactionNone
+	c.dropCacheLocked() // it holds the context before the compaction
 	// The context reading follows the compaction at once when its size is
 	// reported, not at the next usage report.
 	if d.Success && d.PostCompactionTokens != nil && *d.PostCompactionTokens >= 0 {

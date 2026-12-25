@@ -97,6 +97,16 @@ type Part struct {
 	Match bool   `json:"match,omitempty"`
 }
 
+// keptNote stands for uam's own message that keeps the prompt cache active,
+// which no conversation shows (the Copilot adapter's keptNote). The CLI begins
+// a turn with it. What the agent says next is in that turn too, as a rule its
+// answer to its subagents' results. notKept leaves out the turns with nothing
+// but the silent answer: at most 40 characters that begin with "ok".
+const (
+	keptNote = "UAM kept the cache active"
+	notKept  = `NOT (content LIKE '` + keptNote + `' || char(10) || 'ok%' AND length(content) <= 66)`
+)
+
 // Find finds q in the conversations of uam's Threads, one hit each; with
 // conv, the passages of that conversation alone, longer, best first.
 func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
@@ -136,11 +146,11 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	query, args := `SELECT session_id, source_type, source_id, snippet(search_index, 0, char(2), char(3), '…', 24)
-		FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?`, []any{match, maxRows}
+		FROM search_index WHERE search_index MATCH ? AND `+notKept+` ORDER BY rank LIMIT ?`, []any{match, maxRows}
 	if conv != "" {
 		// 64 tokens is FTS5's longest snippet.
 		query, args = `SELECT session_id, source_type, source_id, snippet(search_index, 0, char(2), char(3), '…', 64)
-		FROM search_index WHERE search_index MATCH ? AND session_id = ? ORDER BY rank LIMIT ?`, []any{match, conv, maxHits}
+		FROM search_index WHERE search_index MATCH ? AND `+notKept+` AND session_id = ? ORDER BY rank LIMIT ?`, []any{match, conv, maxHits}
 	}
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -164,8 +174,12 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 		if !ok || conv == "" && seen[id] {
 			continue
 		}
+		passage := withoutNote(snippet.String)
+		if passage != snippet.String && !strings.Contains(passage, "\x02") {
+			continue // the words are uam's
+		}
 		seen[id] = true
-		hit := Hit{ThreadID: id, Snippet: snippetParts(snippet.String)}
+		hit := Hit{ThreadID: id, Snippet: snippetParts(passage)}
 		if conv != "" {
 			hit.Source = passageSource(sourceType.String, sourceID.String)
 		}
@@ -182,12 +196,23 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 	return out, nil
 }
 
+// withoutNote is a marked snippet without the uam message (keptNote) that its
+// turn begins with.
+func withoutNote(snippet string) string {
+	first, rest, more := strings.Cut(snippet, "\n")
+	if more && strings.NewReplacer("\x02", "", "\x03", "").Replace(first) == keptNote {
+		return rest
+	}
+	return snippet
+}
+
 // turnsOf names the turn of each hit, whose source_id is in sources: one query
-// that finds each row by its unique key. What cannot be read leaves the hit
-// without a turn.
+// that finds each row by its unique key. A turn that uam's own message began
+// goes by the message before it, which the page shows. What cannot be read
+// leaves the hit without a turn.
 func turnsOf(ctx context.Context, db *sql.DB, hits []Hit, sources []string) {
 	var values []string
-	args := []any{2 * maxTurnMessage}
+	args := []any{keptNote, 2 * maxTurnMessage}
 	for i, source := range sources {
 		if at := strings.LastIndex(source, turnMark); at >= 0 {
 			if n, err := strconv.Atoi(source[at+len(turnMark):]); err == nil {
@@ -199,7 +224,8 @@ func turnsOf(ctx context.Context, db *sql.DB, hits []Hit, sources []string) {
 		return
 	}
 	// #nosec G202 -- what is joined are placeholders only
-	rows, err := db.QueryContext(ctx, `SELECT h.column1, substr(t.user_message, 1, ?), t.timestamp
+	rows, err := db.QueryContext(ctx, `SELECT h.column1, substr((SELECT user_message FROM turns AS o WHERE o.session_id = t.session_id AND o.turn_index <= t.turn_index
+			AND o.user_message <> ? ORDER BY o.turn_index DESC LIMIT 1), 1, ?), t.timestamp
 		FROM (VALUES `+strings.Join(values, ", ")+`) AS h CROSS JOIN turns AS t ON t.session_id = h.column2 AND t.turn_index = h.column3`, args...)
 	if err != nil {
 		return

@@ -32,7 +32,7 @@ func (c *conversation) rewindable() (rewindSession, error) {
 		return nil, agentapi.ErrClosed
 	case !ok:
 		return nil, agentapi.ErrUnsupported
-	case c.turnRunning:
+	case c.turnRunning, c.keep.turn != nil:
 		return nil, agentapi.ErrBusy
 	}
 	return sess, nil

@@ -20,6 +20,10 @@ const mcpToolsRow = "mcp_tools"
 // message in the journal (the Copilot adapter's stallSource).
 const stallRetrySource = "uam-stall-retry"
 
+// keepCacheSource marks uam's message that keeps the prompt cache active (the
+// adapter's keepSource).
+const keepCacheSource = "uam-keep-cache"
+
 // ShellPoll matches a shell command that waits: a sleep, or a while/until loop.
 var ShellPoll = regexp.MustCompile(`(?s)\bsleep\b|\b(while|until)\b.*\bdo\b`)
 
@@ -203,6 +207,45 @@ type journalScan struct {
 	failedHosts map[string]bool
 	// last is the last model call of each agent, "" the main one.
 	last map[string]*lastCall
+	// keep is the main agent's last message when that is uam's to keep the
+	// prompt cache active: whether its answer is to come, or runs now.
+	keep keepStep
+}
+
+type keepStep uint8
+
+const (
+	keepNone keepStep = iota
+	keepSent
+	keepAnswer
+)
+
+// keeps reports whether e is uam's message that keeps the prompt cache active,
+// or the start or end of its answer: no prompt and no turn of anyone's. The
+// tokens and the cost of that model call count as any other's.
+func (js *journalScan) keeps(e *journalEvent) bool {
+	if e.AgentID != "" {
+		return false
+	}
+	was := js.keep
+	switch e.Type {
+	case "user.message":
+		js.keep = keepNone
+		if e.Data.Source == keepCacheSource {
+			js.keep = keepSent
+		}
+		return js.keep == keepSent
+	case "assistant.turn_start":
+		js.keep = keepNone
+		if was == keepSent {
+			js.keep = keepAnswer
+		}
+		return was == keepSent
+	case "assistant.turn_end":
+		js.keep = keepNone
+		return was == keepAnswer
+	}
+	return false
 }
 
 // openTurn is a model step: how many tools it called, and how many of these
@@ -270,6 +313,9 @@ func mergeCounts(dst, src reflect.Value) {
 
 // add counts one event; it reports whether the event is a user prompt.
 func (t *tally) add(e *journalEvent, js *journalScan) bool {
+	if js.keeps(e) {
+		return false
+	}
 	t.Events[e.Type]++
 	if e.Timestamp != "" {
 		if t.First == "" || e.Timestamp < t.First {
@@ -577,7 +623,8 @@ func subagentKind(name string) string {
 var pauses = []string{"main_after_prompt", "main_after_subagents", "main_after_command", "subagent_after_message", "subagent_after_command"}
 
 // addPause counts a call of agent after a pause since last. The cache was gone
-// when it held less than half of the context that both calls have.
+// when it held less than four fifths of the context that both calls have: the
+// first part, tools and system text, is often still there from other threads.
 func (t *tally) addPause(agent string, last *lastCall, at time.Time, input, cached, aiu float64) {
 	name := "main_after_command"
 	switch {
@@ -596,7 +643,7 @@ func (t *tally) addPause(agent string, last *lastCall, at time.Time, input, cach
 		t.Pauses[name] = p
 	}
 	p.Minutes = append(p.Minutes, at.Sub(last.at).Minutes())
-	if cached < min(input, last.input)/2 {
+	if cached < min(input, last.input)*0.8 {
 		p.Cold++
 		p.ColdInput += input - cached
 		p.ColdAiu += aiu
@@ -612,7 +659,7 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 	if u.Initiator == "sub-agent" {
 		tokens, count, first, agent = &t.SubToolTokens, &t.SubToolCount, &t.SubFirstInput, cmp.Or(e.AgentID, "subagent")
 	} else {
-		if js.mainSince >= 0 {
+		if js.mainSince >= 0 && js.keep == keepNone {
 			js.mainSince++
 		}
 	}

@@ -74,6 +74,7 @@ func (c *conversation) usageSeenLocked(id string) bool {
 func (c *conversation) mainCallUsageLocked(d *rpc.AssistantUsageData, at time.Time) {
 	// Reported with the next context report.
 	c.usage.CacheExpiresAt = cacheExpiry(at, d)
+	before := c.usage.Prompt
 	if d.Model != "" {
 		c.turnModel = d.Model
 		if d.IsByok != nil && *d.IsByok {
@@ -88,6 +89,7 @@ func (c *conversation) mainCallUsageLocked(d *rpc.AssistantUsageData, at time.Ti
 		}
 		c.emitContextLocked()
 	}
+	c.keepUsageLocked(d, at, before)
 }
 
 // usageTotalLocked takes over the CLI's own accounting for the whole session:
@@ -135,8 +137,8 @@ func modelTokens(ev copilot.SessionEvent, d *rpc.AssistantUsageData) *agentapi.T
 const cacheTTL = 30 * time.Minute
 
 // cacheTTLEnv gives every call's cache this lifetime, a custom model's too,
-// for the browser regression pack (web/e2e/composer-compact-first.spec.ts):
-// its mock model is a custom one, and it cannot wait half an hour. It takes
+// for the browser regression pack (web/e2e/composer-compact-first.spec.ts and
+// keep-cache.spec.ts): its mock model is a custom one, and it cannot wait half an hour. It takes
 // a Go duration; it is not a setting.
 const cacheTTLEnv = "UAM_E2E_CACHE_TTL"
 

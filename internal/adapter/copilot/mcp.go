@@ -205,6 +205,12 @@ func (c *conversation) ReloadCustomizations(ctx context.Context) error {
 	if c.isClosed() {
 		return agentapi.ErrClosed
 	}
+	c.mu.Lock()
+	silent := c.keep.turn != nil
+	c.mu.Unlock()
+	if silent {
+		return agentapi.ErrBusy
+	}
 	r, ok := c.sess.(interface {
 		ReloadCustomizations(context.Context) (*rpc.CustomizationsReloadResult, error)
 	})

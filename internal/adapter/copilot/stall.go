@@ -215,6 +215,9 @@ func (c *conversation) checkStall() {
 		c.checkStallInLocked(wait)
 		return
 	}
+	// The request can be the one of a silent turn (keep_cache.go) in which
+	// this one began: its end goes to this turn now.
+	c.leaveSilentLocked()
 	c.stall.silence = bound
 	report := []any{"conversation", c.id, "turn_ms", time.Since(c.turnAt).Milliseconds(),
 		"silence_ms", time.Since(c.modelWaitAt).Milliseconds(), "bound_ms", bound.Milliseconds(), "last_event", c.lastEvent}

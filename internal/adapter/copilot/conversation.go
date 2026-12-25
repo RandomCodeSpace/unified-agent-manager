@@ -91,6 +91,9 @@ type conversation struct {
 	// refuses a prompt while it is: the CLI holds any prompt sent during a
 	// turn until session.idle, which never comes while a background shell runs.
 	turnRunning bool
+	// turnBegun is set once Copilot began a model call of the running turn: one
+	// that uam started for a message or a result can still wait for that.
+	turnBegun bool
 	// unsettled is open from a turn's start until the main agent's
 	// session.idle or conversation shutdown. Between assistant.idle and
 	// session.idle the CLI refuses rewind and workspace-diff as busy.
@@ -227,6 +230,8 @@ type conversation struct {
 	// wake ends the turn uam started for a background subagent's result if
 	// Copilot does not start it (expectWakeLocked).
 	wake *time.Timer
+	// keep keeps the prompt cache active while subagents work (keep_cache.go).
+	keep keepState
 	// taskRPC orders task-list reads and follow-up sends, so a list read from
 	// before a send never overwrites the follow-up it started.
 	taskRPC sync.Mutex
@@ -404,6 +409,8 @@ func (c *conversation) endLocked(exit *agentapi.Event) []string {
 	c.stopSchedulesLocked()
 	c.releaseIdleWaitersLocked()
 	c.stopWakeLocked()
+	c.stopKeepLocked()
+	c.leaveSilentLocked()
 	for _, timer := range []*time.Timer{c.stall.timer, c.retryTasks, c.retryMode, c.todos.timer} {
 		if timer != nil {
 			timer.Stop()

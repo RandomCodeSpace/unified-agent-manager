@@ -40,13 +40,16 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		c.tools.observe(ev)
 	}
 	agentID := agentOf(ev)
+	// fresh is false for an event that came before.
+	completionCtx, fresh := c.tr.completions.observe(ev)
 	if agentID == "" {
 		c.noteModelWaitLocked(ev)
+		if c.silentEventLocked(ev, fresh) {
+			return
+		}
 	} else {
 		c.noteSubagentWaitLocked(ev, agentID)
 	}
-	// fresh is false for an event that came before.
-	completionCtx, fresh := c.tr.completions.observe(ev)
 	c.observeCompactionLocked(ev, agentID)
 	// The main agent went on after an error, so the error did not end the
 	// turn and must not fail it. An autopilot stop has already ended the run.
@@ -105,10 +108,16 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		// The notices an agent's model change held show unless this change
 		// restored the model before it (agentModelNotices).
 		if agentID == "" {
+			c.dropCacheLocked() // the other model has its own
 			c.standardPick, c.standardPickLive = nil, true
 			c.autoModelSelectionLocked(d)
 		}
 	}
+	c.emitItemsLocked(ev)
+}
+
+// emitItemsLocked reports ev's transcript items.
+func (c *conversation) emitItemsLocked(ev copilot.SessionEvent) {
 	for _, it := range c.tr.items(ev) {
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
 	}

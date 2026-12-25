@@ -35,7 +35,7 @@ func (c *conversation) Send(ctx context.Context, prompt agentapi.Prompt) error {
 	if err := c.keepOutOfAutopilot(ctx, prompt); err != nil {
 		return err
 	}
-	return c.send(ctx, copilot.MessageOptions{Prompt: cmp.Or(prompt.Text, " "), Attachments: attachments(prompt)})
+	return c.send(ctx, copilot.MessageOptions{Prompt: cmp.Or(prompt.Text, " "), Attachments: attachments(prompt)}, prompt.SteerAccepted)
 }
 
 // keepOutOfAutopilot leaves autopilot before a prompt marked NoAutopilot
@@ -50,10 +50,10 @@ func (c *conversation) keepOutOfAutopilot(ctx context.Context, prompt agentapi.P
 	return c.leaveAutopilot(ctx)
 }
 
-func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) error {
+func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions, accepted func(id string)) error {
 	c.mu.Lock()
-	closed, running, idles := c.closed, c.turnRunning, c.idles
-	generation := c.tr.completions.generation
+	closed, running, silent := c.closed, c.turnRunning, c.keep.turn != nil
+	idles := c.idles
 	if !closed && !running {
 		c.sending++
 	}
@@ -81,6 +81,9 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) err
 	if err := c.refreshCustomVision(ctx); err != nil {
 		return err
 	}
+	if silent {
+		return c.join(ctx, msg, idles, accepted)
+	}
 	// No turn runs: once the first proof ends, the uam tools a failed proof
 	// or a tool list change refused are proved again. The message goes
 	// either way.
@@ -104,7 +107,7 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) err
 	defer c.mu.Unlock()
 	// An idle may already have ended it, or a native foreground start may
 	// already have begun it. Preserve a receipt that arrived after that start.
-	if c.idles == idles && c.tr.completions.generation == generation {
+	if c.idles == idles && !c.turnBegun {
 		c.startTurnLocked()
 	}
 	c.abortStartedLocked()
@@ -147,20 +150,27 @@ func (c *conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error 
 			break
 		}
 	}
+	return c.steer(ctx, copilot.MessageOptions{Prompt: prompt.Text, Attachments: attachments(prompt)}, prompt.SteerAccepted)
+}
+
+// steer sends msg into the running turn; accepted hears its message ID.
+func (c *conversation) steer(ctx context.Context, msg copilot.MessageOptions, accepted func(id string)) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return agentapi.ErrClosed
 	}
-	st := &steer{prompt: prompt.Text}
+	st := &steer{prompt: cmp.Or(msg.DisplayPrompt, msg.Prompt)}
+	if strings.TrimSpace(st.prompt) == "" { // only attachments
+		st.prompt = ""
+	}
 	c.steers = append(c.steers, st)
 	c.steering++
 	c.mu.Unlock()
+	msg.Mode = string(rpc.SendModeImmediate)
 	id, err := "", ctx.Err()
-	var sentAttachments []copilot.Attachment
 	if err == nil {
-		sentAttachments = attachments(prompt)
-		if id, err = c.sess.Send(ctx, copilot.MessageOptions{Prompt: prompt.Text, Attachments: sentAttachments, Mode: string(rpc.SendModeImmediate)}); err != nil {
+		if id, err = c.sess.Send(ctx, msg); err != nil {
 			err = c.sendError(err)
 		} else if id == "" {
 			err = fmt.Errorf("%w: Copilot returned no message ID for the steer", agentapi.ErrSubmissionUncertain)
@@ -168,10 +178,10 @@ func (c *conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error 
 	}
 	var receiptAttachments []agentapi.Attachment
 	if err == nil {
-		if prompt.SteerAccepted != nil {
-			prompt.SteerAccepted(id)
+		if accepted != nil {
+			accepted(id)
 		}
-		receiptAttachments = blobAttachments(sentAttachments, nil, nil)
+		receiptAttachments = blobAttachments(msg.Attachments, nil, nil)
 		for i := range receiptAttachments {
 			// Native document delivery is known only from the provider echo.
 			receiptAttachments[i].NotNative = false
@@ -191,7 +201,7 @@ func (c *conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error 
 		// Send accepted the exact message ID. Show a receipt while its user
 		// event is delayed; the real provider item upserts this same ID.
 		st.attachments = receiptAttachments
-		it := agentapi.Item{ID: id, Kind: agentapi.ItemUser, Text: prompt.Text, Time: time.Now(), Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerAccepted, Attachments: st.attachments}
+		it := agentapi.Item{ID: id, Kind: agentapi.ItemUser, Text: st.prompt, Time: time.Now(), Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerAccepted, Attachments: st.attachments}
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
 		if st.state != "" {
 			c.undeliveredSteerLocked(st)
