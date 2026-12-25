@@ -48,7 +48,7 @@ what= code=
 [ -e "$d/refuse" ] && read -r what code < "$d/refuse"
 refused() { echo "npm error code $code" >&2; echo "npm error a long log with http://host.example/" >&2; exit 1; }
 case "$1" in
-root) echo "$d/prefix/lib/node_modules" ;;
+root) if command -v node > /dev/null; then node; else echo "$d/prefix/lib/node_modules"; fi ;;
 view) [ "$what" = view ] && refused; read -r latest < "$d/latest"; echo "$latest" ;;
 install)
 	if [ "$2" = --dry-run ]; then
@@ -230,6 +230,18 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 			if strings.HasPrefix(c, "install") {
 				t.Fatalf("npm %s ran for a copilot npm does not manage", c)
 			}
+		}
+	})
+
+	// npm names the global folder of the node it runs with.
+	t.Run("another Node.js first on PATH", func(t *testing.T) {
+		other := t.TempDir()
+		writeFile(t, filepath.Join(other, "node"), "#!/bin/sh\necho '"+other+"'\n", 0o755)
+		writeFile(t, filepath.Join(f.bin, "node"), "#!/bin/sh\necho '"+f.root+"'\n", 0o755)
+		t.Cleanup(func() { mustOK(t, os.Remove(filepath.Join(f.bin, "node"))) })
+		t.Setenv("PATH", other+string(os.PathListSeparator)+f.bin)
+		if rel, err := p.CLIRelease(ctx); err != nil || rel.Manual != "" || !rel.Newer {
+			t.Fatalf("CLIRelease = %+v, %v; want an update that UAM can install", rel, err)
 		}
 	})
 
