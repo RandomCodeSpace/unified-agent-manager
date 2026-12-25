@@ -460,17 +460,19 @@ describe('collapsed sidebar rail', () => {
     expect(nav.getByRole('button', { name: 'Needs you, 7' }).getAttribute('aria-current')).toBe('page');
   });
 
-  test('the logo lists only working threads and opens a selection without expanding the sidebar', async () => {
+  test('the ring lists only working threads and opens a selection without expanding the sidebar', async () => {
     const { user, nav } = await rail();
-    const logo = nav.getByRole('button', { name: 'Show sidebar' });
-    expect(logo.querySelector('[data-badge="working"]')?.getAttribute('data-count')).toBe('4');
-    await user.hover(logo);
-    const list = within(await screen.findByRole('dialog', { name: '4 working' }));
-    expect(list.getByText('20 open')).toBeTruthy();
+    const ring = nav.getByRole('button', { name: '4 working' });
+    // The number stands in the ring; the word is in its tip and its name.
+    expect(ring.textContent).toBe('4');
+    await user.click(ring);
+    const list = within(await screen.findByRole('dialog', { name: 'Working now' }));
+    expect(list.getByText('4 threads')).toBeTruthy();
     expect(list.getAllByRole('button')).toHaveLength(4);
     expect(list.getByText('Audit every package for dead exports')).toBeTruthy();
     await user.click(list.getByRole('button', { name: /Fix re-attach redraw regression/ }));
     await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Working now' })).toBeNull());
     expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
   });
 
@@ -512,7 +514,7 @@ describe('collapsed sidebar rail', () => {
     );
   });
 
-  test('the seven rail controls include Search, which opens a thread without expanding', async () => {
+  test('the eight rail controls include Search, which opens a thread without expanding', async () => {
     const { user, nav } = await rail();
     const search = nav.getByRole('button', { name: 'Search threads' });
     expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
@@ -521,7 +523,8 @@ describe('collapsed sidebar rail', () => {
       'Search threads',
       'Needs you, 7',
       'All threads',
-      'Usage96%AI 7Local 1',
+      '4 working',
+      'Usage96%',
       'Settings',
     ]);
     await user.click(search);

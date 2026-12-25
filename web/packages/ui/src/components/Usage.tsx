@@ -1,11 +1,9 @@
 import { useApi } from '../ApiContext';
-import { BrainCircuit, Check, Info, Laptop, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { Check, Info, TriangleAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   describeError,
-  taskName,
   type ApiClient,
-  type ModelCalls,
   type Quota,
   type TokenPeriodKey,
   type TokenPriceCatalog,
@@ -16,12 +14,9 @@ import { accountQuota, formatCount, planName, quotaBurn, quotaFace, quotaLabel, 
 import { dateTime, Num, timeAgo, useApp, useUsage } from './common';
 import { aggregateUsageModels, estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
 import { Count, costText, MODEL_COLORS, modelNames, ModelRows, TokenSplitValues } from './UsageModels';
-import { Button, coarseHit, rowClass } from './ui/button';
+import { Button, coarseHit } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { HelpTip, Tip } from './ui/tooltip';
-import { callsInFlight, ModelCallsContext, modelCallDetails } from './ModelPhase';
-import { plural } from '../lib/plural';
-import { TaskList } from './taskActions';
 import { allowanceName, daysText, QUOTA_FILLS, QUOTA_TONES } from './UsageButton';
 
 const PERIODS: { key: TokenPeriodKey; label: string }[] = [
@@ -137,7 +132,6 @@ export function UsageContent({
   const names = modelNames(meta);
   const account = accountQuota(quotas);
   const [scrolled, setScrolled] = useState(false);
-  const calls = useContext(ModelCallsContext);
   return (
     <>
       <UsageReader id="" client={api} retry={retry} onRead={onRead} />
@@ -166,13 +160,12 @@ export function UsageContent({
           </Button>
         </div>
       </PanelHead>
-      {/* One column: the allowance above the tokens. In All models only the model list scrolls; the whole body scrolls only when the screen is too short for the rest. The Tokens rows keep only the section's own gap, so Now, the allowance, the top five models and the row of the others fit an 800px-tall window and an 844px-tall phone. */}
+      {/* One column: the allowance above the tokens. In All models only the model list scrolls; the whole body scrolls only when the screen is too short for the rest. The Tokens rows keep only the section's own gap, so the allowance, the top five models and the row of the others fit an 800px-tall window and an 844px-tall phone. */}
       <div
         className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4 max-sm:gap-3">
-          {calls && <NowSection calls={calls} onClose={onClose} />}
           <div className="flex min-w-0 shrink-0 flex-col gap-6">
             {quotas.length === 0 && (
               <PanelSection label="Allowance">
@@ -547,101 +540,6 @@ function BurnBar({
         </span>
       </figcaption>
     </figure>
-  );
-}
-
-/** What a Thread in Now does: its main agent calls the model, its subagents do, or it runs a tool locally. */
-interface Busy {
-  id: string;
-  name: string;
-  model: boolean;
-  subagents: boolean;
-  local: boolean;
-}
-
-function busyWords(b: Busy): string {
-  if (b.local) return 'Local tool';
-  if (b.model && b.subagents) return 'Model · subagents';
-  return b.model ? 'Model' : 'Subagents';
-}
-
-/**
- * Now (DESIGN.md Usage and AI): the work in flight on this service, each Thread a link that opens it, in the
- * sidebar's order: whose model works (its main agent, its subagents) and which run a tool locally; then the Background
- * AI calls. An older service names no Threads: its counts in words. "Nothing running" while idle.
- */
-function NowSection({ calls, onClose }: Readonly<{ calls: ModelCalls; onClose: () => void }>) {
-  const { sessions, openTask } = useContext(TaskList);
-  const model = new Set(calls.model_threads),
-    subagents = new Set(calls.subagent_threads),
-    local = new Set(calls.local_threads);
-  const named = !!calls.model_threads;
-  const rows: Busy[] = sessions
-    .filter((s) => model.has(s.id) || subagents.has(s.id) || local.has(s.id))
-    .map((s) => ({
-      id: s.id,
-      name: taskName(s) || 'New thread',
-      model: model.has(s.id),
-      subagents: subagents.has(s.id),
-      local: local.has(s.id),
-    }));
-  // Threads counted but not listed: past the service's cap, or not in this browser's list.
-  const more = Math.max(0, (calls.busy ?? 0) - rows.length);
-  const ai = callsInFlight(calls);
-  const idle = ai === 0 && calls.local === 0;
-  const totals = idle ? 'Nothing running' : `${plural(ai, 'AI call')} · ${plural(calls.local, 'local thread')}`;
-  return (
-    // Idle, "Nothing running" sits beside the label, so the section is one row and the top five models still fit.
-    <PanelSection label="Now" meta={totals} className="shrink-0">
-      {!named &&
-        modelCallDetails(calls).map((line) => (
-          <p key={line} className="text-caption text-body">
-            {line}
-          </p>
-        ))}
-      {!idle && named && (
-        <ul className="-mx-2 flex flex-col">
-          {rows.map((b) => {
-            const Icon = b.local ? Laptop : BrainCircuit;
-            return (
-              <li key={b.id}>
-                <button
-                  type="button"
-                  className={cn(rowClass, 'h-8 focus-visible:-outline-offset-2 pointer-coarse:h-11')}
-                  onClick={() => {
-                    onClose();
-                    openTask(b.id);
-                  }}
-                >
-                  <Icon
-                    aria-hidden="true"
-                    className={cn('size-3.5 shrink-0', b.local ? 'text-success' : 'text-accent')}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-ink">{b.name}</span>
-                  <span className={cn('shrink-0 text-caption', b.local ? 'text-success' : 'text-accent')}>
-                    {busyWords(b)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {more > 0 && (
-            <li className="flex h-8 items-center px-2 text-caption text-muted">
-              {more} more {more === 1 ? 'thread' : 'threads'}
-            </li>
-          )}
-          {calls.background > 0 && (
-            <li className="flex h-8 items-center gap-2 px-2 text-ui text-body">
-              <BrainCircuit aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
-              <span className="flex-1">Background AI</span>
-              <span className="text-caption text-accent tabular-nums">
-                {calls.background} {calls.background === 1 ? 'call' : 'calls'}
-              </span>
-            </li>
-          )}
-        </ul>
-      )}
-    </PanelSection>
   );
 }
 

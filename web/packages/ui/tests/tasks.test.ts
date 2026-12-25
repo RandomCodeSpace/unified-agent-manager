@@ -157,7 +157,7 @@ test('flat sidebar retains every lifecycle, filters projects and searches withou
 });
 
 test('working threads span projects and count once per row, excluding requests, shelves and missing projects', () => {
-  const { activeCount, working } = threadActivity(
+  const { working } = threadActivity(
     [p1, p2],
     [
       s('start', 'p1', '1', { state: 'starting' }),
@@ -172,7 +172,6 @@ test('working threads span projects and count once per row, excluding requests, 
       s('gone', 'gone', '10', { state: 'working' }),
     ],
   );
-  assert.equal(activeCount, 7);
   assert.deepEqual(
     working.map((thread) => thread.id),
     ['start', 'live', 'children', 'compact'],

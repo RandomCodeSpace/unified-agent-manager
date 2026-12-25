@@ -70,23 +70,28 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
     { latency: 3000, chunkSize: 100_000 },
   );
   await startThread(page, project, 'phase check');
-  const usage = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /^Usage/ });
+  const working = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: '1 working' });
+  const now = page.getByRole('dialog', { name: 'Working now' });
   // The model at work: the live line says Thinking (with no step yet it opens nothing, so it is no button).
   const live = conversation(page).locator('[data-live-line]');
   await expect(live).toContainText('Thinking');
-  await expect(usage.getByText(/^AI [1-9]\d*$/)).toBeVisible();
+  await working.click();
+  await expect(now).toContainText('Thinking');
 
+  // A thread that waits on the owner does not work: the count and its list go.
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  await expect(usage.getByText('AI 0', { exact: true })).toBeVisible();
+  await expect(working).toHaveCount(0);
+  await expect(now).toHaveCount(0);
   await page.getByRole('button', { name: 'Allow once' }).click();
 
   await expect(live).toContainText('Running');
   await expect(live).toContainText('printf x > phase.txt && sleep 3');
-  await expect(usage.getByText('Local 1', { exact: true })).toBeVisible();
+  await working.click();
+  await expect(now).toContainText('Running a tool');
 
   await expect(conversation(page).getByText('Phases done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(usage.getByText('AI 0', { exact: true })).toBeVisible();
+  await expect(working).toHaveCount(0);
   await expect(live).toHaveCount(0);
 });
 

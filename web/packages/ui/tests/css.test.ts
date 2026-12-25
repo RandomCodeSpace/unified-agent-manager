@@ -454,11 +454,6 @@ const LOOKS = [
     'the Usage gauge takes a selection tint while open',
   ],
   [
-    'components/UsageButton.tsx',
-    /ai \? 'text-activity' : 'text-muted'[\s\S]*?local \? 'text-success' : 'text-muted'/,
-    'the AI and local counts use their activity and success colors while busy and stay muted when idle',
-  ],
-  [
     'components/Sidebar.tsx',
     /<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto\b/,
     'the Thread list scrolls in its own box',
@@ -627,8 +622,8 @@ const LOOKS = [
     'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
   ],
   [
-    'components/sidebar/toggle.tsx',
-    /data-badge="working"\s+data-count=\{working\}\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
+    'components/sidebar/working.tsx',
+    /const RingCount[^]*?<WorkingMark className="absolute inset-0 size-full" \/>/,
     'the rail counts differ in shape: Working is a ring',
   ],
   [

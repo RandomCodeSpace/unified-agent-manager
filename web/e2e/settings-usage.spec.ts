@@ -18,7 +18,7 @@ const usageButton = (page: Page) => page.getByRole('complementary').getByRole('b
 /** The popover's box lies inside the window, its body needs no scrolling of its own, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Usage' });
-  await expect(dialog.getByText('Nothing running')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Tokens' })).toBeVisible();
   // A sheet slides up on a phone.
   await opened(dialog);
   const box = (await dialog.boundingBox())!;

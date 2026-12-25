@@ -158,13 +158,10 @@ export function reportedAbove(s: SessionSummary, sessions: readonly SessionSumma
 export function threadActivity(projects: readonly Project[], sessions: readonly SessionSummary[]) {
   const projectOf = new Map(projects.map((p) => [p.id, p]));
   const working: SessionSummary[] = [];
-  let activeCount = 0;
   for (const s of sessions) {
-    if (readOnly(s) || !projectOf.has(s.project_id)) continue;
-    activeCount++;
-    if (isWorkingThread(s)) working.push(s);
+    if (!readOnly(s) && projectOf.has(s.project_id) && isWorkingThread(s)) working.push(s);
   }
-  return { projectOf, activeCount, working };
+  return { projectOf, working };
 }
 
 export type ThreadActivity = ReturnType<typeof threadActivity>;

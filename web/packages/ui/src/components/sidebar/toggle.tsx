@@ -1,18 +1,15 @@
 import { CheckCheck, RotateCw, X } from 'lucide-react';
-import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../../ApiContext';
-import { describeError, taskName, type ServiceStatus } from '../../api';
+import { describeError, type ServiceStatus } from '../../api';
 import { cn } from '../../lib/cn';
-import type { ThreadActivity } from '../../lib/tasks';
-import { Dot, ProjectBadge, WorkingMark } from '../common/status';
-import { relTime, useApp } from '../common/primitives';
-import { TaskList } from '../taskActions';
-import { Button, iconBadgeClass, rowClass as baseRowClass } from '../ui/button';
+import { Dot, WorkingMark } from '../common/status';
+import { useApp } from '../common/primitives';
+import { Button } from '../ui/button';
 import type { ActionItem } from '../ui/menu';
-import { Popover } from '../ui/popover';
 import { Tip } from '../ui/tooltip';
-import { UamMark, uamText } from '../ui/uam';
+import { UamMark } from '../ui/uam';
 import type { TipSide } from './controls';
 import {
   clearRestartReceipt,
@@ -27,38 +24,6 @@ import {
 import type { RestartConfirm } from '../UamService';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
-function WorkingThreads({ activity, onClose }: Readonly<{ activity: ThreadActivity; onClose: () => void }>) {
-  const { openTask } = useContext(TaskList);
-  return (
-    <div className="min-h-0 overflow-y-auto overscroll-contain">
-      {activity.working.map((thread) => {
-        const project = activity.projectOf.get(thread.project_id)!;
-        return (
-          <button
-            key={thread.id}
-            type="button"
-            className={cn(
-              baseRowClass,
-              'h-11.5 flex-col items-stretch justify-center gap-0.5 text-ink focus-visible:-outline-offset-2',
-            )}
-            onClick={() => {
-              onClose();
-              openTask(thread.id);
-            }}
-          >
-            <span className="truncate">{uamText(taskName(thread) || 'New thread')}</span>
-            <span className="flex items-center gap-1.5 text-caption text-muted">
-              <ProjectBadge badge={project.badge} />
-              <span className="truncate">{project.name}</span>
-              <span className="ml-auto shrink-0">{relTime(thread.updated_at)}</span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** A count that is drawn, not text: the button's name and description say it in words, and a label with bare numbers would not match them. */
 const DRAWN = 'before:content-[attr(data-count)]';
 
@@ -69,7 +34,6 @@ const DRAWN = 'before:content-[attr(data-count)]';
  */
 export function SidebarToggle({
   id,
-  activity,
   open,
   onToggle,
   size = 'icon',
@@ -80,7 +44,6 @@ export function SidebarToggle({
   onSuggestSettle,
 }: Readonly<{
   id?: string;
-  activity?: ThreadActivity;
   open: boolean;
   onToggle: () => void;
   size?: 'icon' | 'icon-md';
@@ -94,10 +57,6 @@ export function SidebarToggle({
   const api = useApi();
   const { meta, refreshMeta } = useApp();
   const label = (open ? 'Hide sidebar' : 'Show sidebar') + (count > 0 ? `, ${count} need you` : '');
-  const working = activity?.working.length ?? 0;
-  const canPreview = working > 0 && (inHeader ? open : !open);
-  const [preview, setPreview] = useState<'hover' | 'keyboard' | null>(null);
-  const popup = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLSpanElement>(null);
   const metaService = meta?.service ?? null;
   const [fetchedService, setFetchedService] = useState<ServiceStatus | null>(null);
@@ -121,7 +80,6 @@ export function SidebarToggle({
   } | null>(null);
   const context = useLazyContextMenu((show) => {
     if (!show) return;
-    setPreview(null);
     if (!metaService) return;
     const read = api
       .service()
@@ -135,7 +93,6 @@ export function SidebarToggle({
       if (pendingRead.current === read) pendingRead.current = null;
     });
   });
-  if (!canPreview && preview !== null) setPreview(null);
   const [started, setStarted] = useState('');
   useEffect(() => {
     if (!started) return;
@@ -220,91 +177,38 @@ export function SidebarToggle({
     await runRestart(current, false, 'start');
   }
   const toggle = (
-    <Popover.Root
-      open={canPreview && !!preview}
-      onOpenChange={(next, details) => {
-        // A click always toggles the sidebar. Hover and ArrowDown open the working list.
-        if (next && (!canPreview || details.reason === 'trigger-press')) return details.cancel();
-        setPreview(next ? 'hover' : null);
-      }}
+    <Tip
+      side={side}
+      label={
+        <>
+          <span className="block">UAM</span>
+          {label}
+          <span className="block text-on-primary/70">Ctrl+B</span>
+        </>
+      }
     >
-      <Tip
-        side={side}
-        disabled={canPreview}
-        label={
-          <>
-            <span className="block">UAM</span>
-            {label}
-            <span className="block text-on-primary/70">Ctrl+B</span>
-          </>
-        }
+      <Button
+        id={id}
+        size={inHeader ? 'md' : size}
+        className={cn('[&_svg]:size-5', inHeader && 'px-2', className)}
+        aria-label={label}
+        aria-expanded={open}
+        aria-keyshortcuts="Control+B Meta+B"
+        onClick={onToggle}
       >
-        <Popover.Trigger
-          id={id}
-          openOnHover={canPreview}
-          delay={180}
-          closeDelay={220}
-          aria-label={label}
-          aria-description={canPreview ? `${working} working. Down arrow to view working threads.` : undefined}
-          aria-expanded={open}
-          aria-haspopup={canPreview ? 'dialog' : undefined}
-          aria-keyshortcuts="Control+B Meta+B"
-          onClick={onToggle}
-          onKeyDown={(event) => {
-            if (canPreview && event.key === 'ArrowDown') {
-              event.preventDefault();
-              if (preview) popup.current?.querySelector('button')?.focus();
-              else setPreview('keyboard');
-            }
-          }}
-          render={
-            <Button size={inHeader ? 'md' : size} className={cn('[&_svg]:size-5', inHeader && 'px-2', className)} />
-          }
-        >
-          <UamMark className={cn('text-ink', working > 0 && !inHeader && side !== 'right' && 'translate-y-1')} />
-          {/* The three rail counts differ in shape as well as colour: Working is a ring, Needs you a filled circle, Can settle a square. */}
-          {/* Not in the open sidebar's header: each row there says it. */}
-          {working > 0 && !inHeader && (
-            <span
-              aria-hidden="true"
-              data-badge="working"
-              data-count={working}
-              className={cn(
-                iconBadgeClass,
-                'border border-activity bg-rail text-activity',
-                DRAWN,
-                side === 'right' && '-top-2.5',
-              )}
-            />
-          )}
-          {count > 0 && (
-            <span
-              aria-hidden="true"
-              data-count={count}
-              className={cn(
-                'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5',
-                DRAWN,
-              )}
-            />
-          )}
-        </Popover.Trigger>
-      </Tip>
-      {activity && canPreview && (
-        <Popover.Content
-          ref={popup}
-          side={side ?? 'bottom'}
-          sideOffset={side === 'right' ? 14 : 6}
-          initialFocus={preview === 'keyboard'}
-          className="w-80 max-h-[min(70dvh,var(--available-height))] p-2"
-        >
-          <div className="flex items-center justify-between px-2 py-1">
-            <Popover.Title>{working} working</Popover.Title>
-            <span className="text-caption text-badge-blue">{activity.activeCount} open</span>
-          </div>
-          <WorkingThreads activity={activity} onClose={() => setPreview(null)} />
-        </Popover.Content>
-      )}
-    </Popover.Root>
+        <UamMark className="text-ink" />
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            data-count={count}
+            className={cn(
+              'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5',
+              DRAWN,
+            )}
+          />
+        )}
+      </Button>
+    </Tip>
   );
   const canRestartMenu = !!service && !service.error;
   if (!onSuggestSettle && !canRestartMenu) return toggle;
