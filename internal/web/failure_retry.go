@@ -96,7 +96,8 @@ func (m *Manager) scheduleRetryLocked(s *webSession, f agentapi.TurnFailure) {
 	case strings.Contains(f.Code, "weekly"):
 		return // it does not lift within retryWaits
 	}
-	m.armRetryLocked(s, &FailureRetry{At: at.Round(0), Attempt: s.retry.count + 1, Of: of})
+	held := s.queue.paused && s.queue.pausedIn != s.turn.provCount
+	m.armRetryLocked(s, &FailureRetry{At: at.Round(0), Attempt: s.retry.count + 1, Of: of, Held: held})
 }
 
 // afterReset is when to go on after a limit that lifts at reset, or lifted
@@ -147,10 +148,11 @@ func loadedRetry(r *store.WebRetry, state string, kind agentapi.ErrorKind) *Fail
 
 // restoreRetryLocked goes on with the wait s loaded with, not with one of a
 // turn that failed since. One that fell due while uam was down is sent shortly
-// after the start. The caller holds mu.
+// after the start. A message still to be checked goes first (checkSent). The
+// caller holds mu.
 func (m *Manager) restoreRetryLocked(s *webSession) {
 	r := s.retry.pending
-	if r == nil || s.retry.timer != nil || s.retry.due {
+	if r == nil || s.retry.timer != nil || s.retry.due || s.sends.unconfirmed != nil {
 		return
 	}
 	if !m.settings.retriesFailures() || !m.retryOpenLocked(s) || m.uamSendGuardLocked(s) != nil {
@@ -163,7 +165,7 @@ func (m *Manager) restoreRetryLocked(s *webSession) {
 			s.retry.due = true
 			return
 		}
-		r = &FailureRetry{At: afterReset(now, now), Attempt: r.Attempt, Of: r.Of}
+		r = &FailureRetry{At: afterReset(now, now), Attempt: r.Attempt, Of: r.Of, Held: r.Held}
 	}
 	m.armRetryLocked(s, r)
 }
@@ -189,7 +191,8 @@ func (m *Manager) retryOpenLocked(s *webSession) bool {
 
 // sendRetry sends the continuation r stands for and lets the queue go on
 // after it, so what the owner queued follows it as it would have followed the
-// failed turn. It never enters the queue, and s.retry.pending stays until the send is
+// failed turn. A queue that was paused before that turn, or holds a message that
+// may have arrived, waits for the owner. The continuation never enters the queue, and s.retry.pending stays until the send is
 // committed (send): until then the failed turn has not ended, for the Thread's
 // row, its notices and its creator. While the limit of working Threads leaves
 // no place, r waits in its line (webSession.retry.due).
@@ -234,8 +237,9 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	detail, kind := s.detail, s.failKind
 	s.limit.starting, s.retry.due = true, false
 	s.retry.count++
-	s.queue.changed = s.queue.paused
-	s.queue.paused = false // before the send: a turn that fails at once pauses it again
+	if s.queue.paused && !r.Held && !s.uncheckedLocked() {
+		s.queue.paused, s.queue.changed = false, true // before the send: a turn that fails at once pauses it again
+	}
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.count("failure_retries")
@@ -272,7 +276,7 @@ func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 		// Another try. The Thread still failed for the reason it waits for.
 		s.setBase(StateFailed, detail)
 		s.failKind = kind
-		m.armRetryLocked(s, &FailureRetry{At: m.now().Add(retryWaits[s.retry.count]).Round(0), Attempt: s.retry.count + 1, Of: r.Of})
+		m.armRetryLocked(s, &FailureRetry{At: m.now().Add(retryWaits[s.retry.count]).Round(0), Attempt: s.retry.count + 1, Of: r.Of, Held: r.Held})
 		m.changedLocked(s, before)
 	}
 }

@@ -21,6 +21,7 @@ import { takeOutOf, useTokenNames } from './useTokens';
 
 /** Such a message waits for the owner: sending it again may repeat it. */
 const UNCHECKED = 'UAM could not check if this message arrived.';
+const UNCHECKED_LATER = 'UAM could not check if a later message arrived.';
 
 /** Why the owner's waiting message cannot join the running turn; '' when it can. The service refuses it the same way. */
 function sendNowOff(session: SessionDetail, q: QueuedPrompt): string {
@@ -192,8 +193,8 @@ function ComposerQueueView({
             count={shownQueue.length}
             first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
             note={
-              shownQueue[0]?.unchecked ? (
-                <span className="text-warning">{UNCHECKED}</span>
+              shownQueue.some((q) => q.unchecked) ? (
+                <span className="text-warning">{shownQueue[0].unchecked ? UNCHECKED : UNCHECKED_LATER}</span>
               ) : (
                 waiting && waitingWhy(waiting)
               )

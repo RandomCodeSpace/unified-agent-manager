@@ -267,18 +267,18 @@ You can write while Copilot works. Choose when the agent gets the message.
 
 - **Send now** gives it to the running turn, for example "Stop editing the
   tests". You cannot take it back. If the turn ends first, the message can start
-  a new turn, or it shows **Not delivered** after a stop or a failure.
-- **After this turn** puts it into the queue. Up to 20 messages wait. They go one
-  at a time, the oldest first. Each keeps its model, effort, context size and
-  files.
+  a new turn. If a stop or a failure drops it, it shows **Not delivered** and goes
+  to the front of the queue. It does so too when Copilot or UAM ends first, with a
+  note if it may have arrived.
+- **After this turn** puts it into the queue, which takes up to 20 messages. They
+  go one at a time, from the top of the list. Each keeps its model, effort, context
+  size and files.
 
 The line above the message box shows the first waiting message and the count, such
 as **2 waiting**. Select the count to open the queue. You can edit the text of a
 message or cancel it there. **Send now** gives a waiting message to the running
 turn. It is off when the message has another model, effort or context size, and
-its tooltip says so. If a stop or a failure drops the message, it goes back to
-the front of the queue. It does so too when Copilot or UAM ends first, with a note
-if it may have arrived. With a limit of working Threads, the line also tells
+its tooltip says so. With a limit of working Threads, the line also tells
 [[guide/threads#Threads that wait to start|why the message waits]].
 
 **Settings → Threads → Conversation → Enter while a thread is running** sets
@@ -327,7 +327,9 @@ you do it.
 
 **UAM continues some turns by itself.** This is on by default. To turn it off, use
 **Settings → Threads → Conversation → Retry failed turns**. UAM asks the agent to
-continue. It never sends your message again.
+continue. It never sends a message again that the agent has. Messages that wait in
+the queue follow, but not when the queue was paused before that turn, or when UAM
+could not check if one of them arrived.
 
 | The turn failed because of | What UAM does |
 |---|---|

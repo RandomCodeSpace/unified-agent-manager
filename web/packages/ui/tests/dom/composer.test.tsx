@@ -272,6 +272,18 @@ describe('sending', () => {
     expect(list.getAllByText(mark).length).toBe(1);
   });
 
+  test('the line tells of a later message uam could not check, as Resume sends that one too', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    const first = task.queue![0];
+    task.queue = [first, { ...first, request_id: 'q-later', text: 'Later', unchecked: true }];
+    task.queue_paused = true;
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    await openTask('t1');
+    expect(await screen.findByText('UAM could not check if a later message arrived.')).toBeTruthy();
+  });
+
   test('Send now gives a waiting message to the running turn; one with other settings is off and says why', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;

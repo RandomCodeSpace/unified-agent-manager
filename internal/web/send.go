@@ -683,8 +683,11 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		return sub, err
 	}
 	m.mu.Lock()
-	workdir := s.workdir
+	workdir, waiting := s.workdir, len(s.sends.steered)
 	m.mu.Unlock()
+	if waiting >= maxQueue {
+		return Submission{}, newError(http.StatusConflict, "%d messages already wait for the agent's next step; send this one after that", waiting)
+	}
 	files, err := checkFiles(workdir, in.files)
 	var blobs []agentapi.Blob
 	if err == nil {
@@ -705,7 +708,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		return Submission{}, errShipStopped
 	}
 	prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()}
-	if in.queued && saved {
+	if saved {
 		prompt.SteerAccepted = func(id string) { m.steerTaken(s, conv, sent, id) }
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)

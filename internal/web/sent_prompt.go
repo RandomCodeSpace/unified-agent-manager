@@ -40,11 +40,12 @@ type threadSends struct {
 	// handed is the last message handed to the provider, for as long as its
 	// outcome may not be known (arrivedLocked). It is not saved.
 	handed *sentPrompt
-	// steered are the owner's messages the running turn took from the queue
-	// (sendNow) and no record of the conversation holds yet.
+	// steered are the owner's messages that a running turn took and no record
+	// of the conversation holds yet.
 	steered []*sentPrompt
 	// unused are the steered messages that went back to the queue last, as
-	// their turn ended without them.
+	// their turn ended without them. The provider can still begin a turn with
+	// them, until the conversation shows a later message (steerSeenLocked).
 	unused []*sentPrompt
 	// withProvider is set while a prompt is with the provider: the turn that
 	// starts then is that prompt's.
@@ -248,6 +249,9 @@ func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
 		before := m.summaryLocked(s)
 		m.confirmSentLocked(s, found, known)
 		m.changedLocked(s, before)
+		if m.lineOpen {
+			m.restoreRetryLocked(s) // it waited for this
+		}
 		m.startWaitingLocked()
 	}
 }
@@ -296,7 +300,7 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 		at = 1
 	}
 	s.queue.prompts = slices.Insert(s.queue.prompts, at, p.QueuedPrompt)
-	s.queue.paused, s.queue.changed = true, true
+	s.queue.pauseLocked(s.turn.provCount)
 	if !p.Steer && s.base == StateInterrupted {
 		// It began no turn, or none uam knows of. The state stays: a
 		// continuation of the stopped work may be due (resumeTurn).
@@ -319,8 +323,8 @@ func (sends *threadSends) forgetLocked(reqID string) {
 	}
 }
 
-// steerTaken notes that conv holds p, a steer from the queue, as its message
-// id. It arrives only with the turn's next step: until the conversation has it,
+// steerTaken notes that conv holds p, a message for the running turn, as its
+// message id. It arrives only with the turn's next step: until the conversation has it,
 // a stop can drop it and a restart can lose it.
 func (m *Manager) steerTaken(s *webSession, conv agentapi.Conversation, p *sentPrompt, id string) {
 	m.mu.Lock()
@@ -362,6 +366,10 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 		m.usedAfterAllLocked(s, s.sends.unused[i])
 		return
 	}
+	if n := len(s.sends.unused); n > 0 && it.Kind == agentapi.ItemUser && it.AgentID == "" && it.SteerStatus == "" && it.Time.After(s.sends.unused[n-1].SentAt) {
+		s.sends.unused = nil // the conversation went on without them
+		m.persistLocked(s)
+	}
 	i := slices.IndexFunc(s.sends.steered, is)
 	switch {
 	case i < 0 || it.SteerStatus == agentapi.SteerAccepted:
@@ -372,6 +380,11 @@ func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
 		m.steeredBackLocked(s, false)
 	}
 	m.persistLocked(s)
+}
+
+// cameBack reports whether q is one of the unused messages, as it was sent.
+func (sends *threadSends) cameBack(q QueuedPrompt) bool {
+	return slices.ContainsFunc(sends.unused, func(p *sentPrompt) bool { return p.RequestID == q.RequestID && p.Text == q.Text })
 }
 
 // usedAfterAllLocked takes p, which its failed turn did not use, out of s's
@@ -456,11 +469,18 @@ func (s *webSession) savedResumeTurn() string {
 
 // savedSentPrompt is the message to save with s: the one on its way, or one a
 // stop left undecided. One that is to go in place of a continuation is decided
-// again by the next start (resend).
+// again by the next start (resend), and so is the last that came back from its
+// turn: the provider can have begun another turn with it that uam did not see.
 func (s *webSession) savedSentPrompt() *sentPrompt {
 	p := cmp.Or(s.sends.message, s.sends.unconfirmed, s.keptMessage())
 	if n := len(s.sends.steered); p == nil && n > 0 {
 		p = s.sends.steered[n-1]
+	}
+	if n := len(s.sends.unused); p == nil && n > 0 && !busy(s.state()) {
+		last := s.sends.unused[n-1]
+		if slices.ContainsFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == last.RequestID && q.Text == last.Text && !q.Unchecked }) {
+			p = last
+		}
 	}
 	if p == nil {
 		return nil

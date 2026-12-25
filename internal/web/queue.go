@@ -22,6 +22,8 @@ type threadQueue struct {
 	// complete or a prompt that was not accepted, until the user resumes or
 	// clears it. It is never set with an empty queue.
 	paused bool
+	// pausedIn is the turn (webSession.turn.provCount) that paused it.
+	pausedIn uint64
 	// refused is set once the provider refused the head as busy: the end of
 	// the provider's turn drains the queue.
 	refused bool
@@ -29,6 +31,15 @@ type threadQueue struct {
 	changed bool
 	// heldFor is the head and why it waits, as last logged (logHeldLocked).
 	heldFor string
+}
+
+// pauseLocked pauses the queue in the turn that provCount counts. The caller
+// holds mu and publishes the change.
+func (queue *threadQueue) pauseLocked(provCount uint64) {
+	if !queue.paused {
+		queue.pausedIn = provCount
+	}
+	queue.paused, queue.changed = true, true
 }
 
 // snapshot is a copy of the prompts for a page.
@@ -60,6 +71,12 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	}
 	kept := s.keptMessage()
 	for _, q := range append(queue, s.queue.prompts...) {
+		if s.sends.cameBack(q) {
+			if saved != nil && saved.RequestID == q.RequestID {
+				continue
+			}
+			q.Unchecked = true
+		}
 		// A continuation has its own mark (queueResumeLocked), as the message
 		// has that goes with one, and a reply ends with its message.
 		if (q.From == nil || q.Waits && !q.From.Reply) && q.resume == nil && (kept == nil || q.RequestID != kept.RequestID) {
@@ -214,7 +231,7 @@ func (m *Manager) pauseQueueLocked(s *webSession) {
 	for i := range s.queue.prompts {
 		s.queue.prompts[i].Waits = false
 	}
-	s.queue.paused, s.queue.changed = true, true
+	s.queue.pauseLocked(s.turn.provCount)
 	m.logThread(s.id, "queue paused", "request", s.queue.prompts[0].RequestID, "state", s.state())
 }
 

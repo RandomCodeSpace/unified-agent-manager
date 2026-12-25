@@ -195,6 +195,15 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 // now, or nil. A pending interaction that does not make the Task busy is a
 // yolo approval still on its way to the provider.
 func (s *webSession) settleableLocked() error {
+	if len(s.sends.steered) > 0 {
+		return newError(http.StatusConflict, "a message is still on its way to the agent; try again when the agent has it")
+	}
+	return s.restsLocked()
+}
+
+// restsLocked is settleableLocked, but for a message that the provider holds
+// and did not use yet: closing the conversation puts that one in the queue.
+func (s *webSession) restsLocked() error {
 	switch {
 	case busy(s.state()):
 		return newError(http.StatusConflict, "the thread is running or waiting for input; stop the turn first")

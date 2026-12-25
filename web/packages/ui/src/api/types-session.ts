@@ -233,8 +233,8 @@ export interface SessionSummary {
     | 'context_limit'
     | 'query'
     | 'other';
-  /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. */
-  retry?: { at: string; attempt: number; of: number };
+  /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. `held`: the queue was paused before that turn, and stays paused after the continuation. */
+  retry?: { at: string; attempt: number; of: number; held?: boolean };
   queued: number;
   /** The queue waits for the owner to resume or clear it; never set with an empty queue. */
   queue_paused: boolean;

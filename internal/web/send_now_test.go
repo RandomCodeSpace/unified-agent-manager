@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -279,6 +280,166 @@ func TestSendNowDroppedByAStopIsBackInTheQueue(t *testing.T) {
 	}
 	if heardOf(conv, "b") != 1 {
 		t.Fatalf("steers = %q", conv.Steers())
+	}
+}
+
+// So is one that the owner sent straight into the turn, and after a crash too.
+func TestAMessageForTheRunningTurnIsNotLost(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	takesAs(conv)
+	var ids []string
+	for _, text := range []string{"used", "c", "d"} {
+		ids = append(ids, mustUUID(t))
+		mustSubmit(t, m, sum.ID, text, ids[len(ids)-1], ModeSteer, SubmissionAccepted)
+	}
+	conv.EmitItem(agentapi.Item{ID: "m-used", Kind: agentapi.ItemUser, Text: "used", Delivery: agentapi.DeliverySteer})
+	if d := detail(t, m, sum.ID); queueTexts(d) != "" {
+		t.Fatalf("while the turn runs: queue %q", queueTexts(d))
+	}
+	noErr(t, m.flush())
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	next := startManager(t, crashCopy(t, st), p)
+	// Only the last can be looked up in the record, and leads (checkSent).
+	waitUntil(t, "both after a crash", func() bool { return queueTexts(detail(t, next, sum.ID)) == "d,c" })
+
+	for _, text := range []string{"c", "d"} {
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+	}
+	conv.EmitTurn(agentapi.TurnCancelled, "")
+	d := detail(t, m, sum.ID)
+	if queueTexts(d) != "c,d" || !d.QueuePaused || d.Queue[0].RequestID != ids[1] {
+		t.Fatalf("after a stop: queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+}
+
+// droppedBy has the turn in conv end as end says, without the messages it took.
+func droppedBy(conv *agenttest.Conversation, kind agentapi.ErrorKind, texts ...string) {
+	for _, text := range texts {
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+	}
+	if kind == "" {
+		conv.EmitTurn(agentapi.TurnCancelled, "")
+		return
+	}
+	failTurn(conv, kind)
+}
+
+// A rate limit drops the message, and uam dies before it sees if the provider
+// began another turn with it. The record tells: one that is there has arrived,
+// and one that is not follows the continuation.
+func TestADroppedMessageIsLookedUpAfterACrash(t *testing.T) {
+	t.Parallel()
+	for _, took := range []bool{true, false} {
+		m, prov, st := newTestManager(t)
+		retryOn(t, m, true)
+		sum, conv := busySession(t, m, prov)
+		takesAs(conv)
+		mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeSteer, SubmissionAccepted)
+		droppedBy(conv, agentapi.ErrorRateLimit, "B")
+		waitUntil(t, "the retry", func() bool { return mustSummary(t, m, sum.ID).Retry != nil })
+		if got := queueTexts(detail(t, m, sum.ID)); got != "B" {
+			t.Fatalf("queue %q", got)
+		}
+		noErr(t, m.flush())
+
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, journal(took))
+		next := startManager(t, crashCopy(t, st), p)
+		waitUntil(t, "the check", func() bool {
+			s := mustLookup(t, next, sum.ID)
+			next.mu.Lock()
+			defer next.mu.Unlock()
+			return s.sends.unconfirmed == nil && s.retry.timer != nil
+		})
+		fireRetry(t, next, sum.ID)
+		waitUntil(t, "the continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) == 1 })
+		finishTurn(p.Last(), "c", "Done.")
+		if took {
+			quiet(next, sum.ID)
+			if sends := p.Last().Sends(); len(sends) != 1 || queueTexts(detail(t, next, sum.ID)) != "" {
+				t.Fatalf("sent %q, which arrived before", sends)
+			}
+			continue
+		}
+		if sends := waitSends(t, p.Last(), 2); sends[1] != "B" {
+			t.Fatalf("sends = %q", sends)
+		}
+	}
+}
+
+// A queue that a stop paused waits for the owner, also when a later turn fails
+// and is continued.
+func TestARetryLeavesAnEarlierPauseAlone(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	retryOn(t, m, true)
+	sum, conv := busySession(t, m, prov)
+	takesAs(conv)
+	mustSubmit(t, m, sum.ID, "x", mustUUID(t), ModeSteer, SubmissionAccepted)
+	droppedBy(conv, "", "x")
+	conv.SetSteerHook(nil)
+	mustSubmit(t, m, sum.ID, "x again", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	failTurn(conv, agentapi.ErrorRateLimit)
+	waitUntil(t, "the retry", func() bool { return mustSummary(t, m, sum.ID).Retry != nil })
+	noErr(t, m.flush())
+	if rec, _ := loadRecord(t, st, prov.Name(), sum.ID); !rec.Web.Retry.Held {
+		t.Fatalf("saved without the pause: %+v", rec.Web.Retry)
+	}
+	fireRetry(t, m, sum.ID)
+	sends := waitSends(t, conv, 3)
+	finishTurn(conv, "c", "Done.")
+	quiet(m, sum.ID)
+	if d := detail(t, m, sum.ID); len(conv.Sends()) != 3 || queueTexts(d) != "x" || !d.QueuePaused {
+		t.Fatalf("queue %q, paused %t, sends %q, then %q", queueTexts(d), d.QueuePaused, sends, conv.Sends())
+	}
+}
+
+// The turn ended, and the agent still holds a message for it: the thread is not
+// put away nor rewound under it. An idle conversation still closes, and the
+// message waits in the queue then.
+func TestAThreadIsKeptWhileAMessageIsOnItsWay(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	takesAs(conv)
+	mustSubmit(t, m, sum.ID, "x", mustUUID(t), ModeSteer, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if _, err := m.Archive(sum.ID); statusOf(err) != http.StatusConflict {
+		t.Fatalf("Archive = %v", err)
+	}
+	s := mustLookup(t, m, sum.ID)
+	m.mu.Lock()
+	rests, refused := s.restsLocked(), s.settleableLocked()
+	m.mu.Unlock()
+	if rests != nil || refused == nil {
+		t.Fatalf("rests: %v, may be put away: %v", rests, refused)
+	}
+	conv.EmitItem(agentapi.Item{ID: "m-x", Kind: agentapi.ItemUser, Text: "x", Delivery: agentapi.DeliverySteer})
+	if _, err := m.Archive(sum.ID); err != nil {
+		t.Fatalf("Archive once it arrived = %v", err)
+	}
+}
+
+// A turn holds as many messages as the queue does.
+func TestATurnTakesOnlySoManyMessages(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	takesAs(conv)
+	for i := range maxQueue {
+		mustSubmit(t, m, sum.ID, "m"+strconv.Itoa(i), mustUUID(t), ModeSteer, SubmissionAccepted)
+	}
+	one := PromptRequest{Text: "one more", RequestID: mustUUID(t), Mode: ModeSteer}
+	if _, err := m.Submit(sum.ID, one); statusOf(err) != http.StatusConflict {
+		t.Fatalf("one more = %v", err)
+	}
+	conv.EmitItem(agentapi.Item{ID: "m-m0", Kind: agentapi.ItemUser, Text: "m0", Delivery: agentapi.DeliverySteer})
+	if sub, err := m.Submit(sum.ID, one); err != nil || sub.Status != SubmissionAccepted {
+		t.Fatalf("once the agent has one = %+v, %v", sub, err)
 	}
 }
 
