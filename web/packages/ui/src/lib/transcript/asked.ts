@@ -173,6 +173,8 @@ export function questionOf(
   if (!isAsk && !isForm && interaction?.kind !== 'question') return null;
   // A command that waited for a secret stays a command, with its output.
   if (tool && interaction?.secret) return null;
+  // So does a call that waited for the owner's browser: the card said what was missing, and asked nothing.
+  if (tool && interaction?.id.startsWith('uam-browser-')) return null;
   // A form refused before it was shown is an ordinary failed call.
   if (isForm && !interaction && tool.status === 'failed') return null;
   const q: AskedQuestion = { questions: [], chosen: [], outcome: 'pending' };

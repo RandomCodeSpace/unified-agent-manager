@@ -74,6 +74,8 @@ test('a thread asks for the browser, goes on once it is there, works in its own 
     await page.getByRole('button', { name: 'Continue without it' }).click();
     await expect(conversation(page).getByText('I go on without it.', { exact: true })).toBeVisible();
     expect(toolResult(model, 'call_again')).toContain('the owner chose to continue without the browser');
+    // The card that waited is no question that stays: connected or not, no line of it is left.
+    await expect(conversation(page).getByText(/Not answered|Declined/)).toHaveCount(0);
 
     await openSettings(page, 'My browser');
     await expect(page.getByText(`Port ${port} does not answer`)).toBeVisible();
