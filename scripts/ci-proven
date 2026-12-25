@@ -11,6 +11,7 @@
 #   e2e     when it ran the whole browser pack, not only changed specs
 #   aimock  when it ran
 #   race    for the packages it tested; the others are left in race_packages
+#   windows always: when it did not run, the script for Windows did not change
 #
 # Coverage, component tests, lint, the security checks and the release rehearsal
 # stay: main enforces the floors of the whole project with complete reports.
@@ -27,6 +28,7 @@ e2e=false aimock=false race=""
 while IFS= read -r line; do
   case $line in
     e2e=true) [[ $e2e == false ]] || line=e2e=false ;;
+    windows=true) [[ -z $(of windows) ]] || line=windows=false ;;
     aimock=true) [[ $aimock == false ]] || line=aimock=false ;;
     race=true | race_parts=*) continue ;; # printed with their packages
     race_packages=*)

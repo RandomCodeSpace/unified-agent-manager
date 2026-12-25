@@ -627,6 +627,16 @@ type SessionSummary struct {
 	// Browser is the tab in the owner's browser that the Thread uses; omitted
 	// while it has none. Live only, never persisted.
 	Browser ThreadBrowser `json:"browser,omitzero"`
+	// Computer is the owner's Windows computer when the Thread ran a command
+	// there; omitted otherwise. The history of the commands keeps it.
+	Computer ThreadComputer `json:"computer,omitzero"`
+}
+
+// ThreadComputer is the owner's computer that a Thread last used, and how many
+// commands the Thread ran on it.
+type ThreadComputer struct {
+	Name     string `json:"name"`
+	Commands int    `json:"commands"`
 }
 
 // ThreadBrowser is a Thread's tab in the owner's browser: Name is Edge or

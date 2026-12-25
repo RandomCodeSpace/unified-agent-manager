@@ -76,6 +76,9 @@ type WebSwitches struct {
 	// MyBrowser gives Threads the uam_browser tool, which uses the browser on
 	// the owner's own computer (browser).
 	MyBrowser bool `json:"my_browser,omitempty"`
+	// MyComputer gives Threads the uam_powershell tool, which runs commands on
+	// the owner's own Windows computer (computer).
+	MyComputer bool `json:"my_computer,omitempty"`
 	// Autopilot lets the owner turn autopilot on in a Thread (autopilot.go);
 	// a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`

@@ -11,6 +11,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/alerts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/computer"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/search"
@@ -30,11 +31,12 @@ type features struct {
 	terminal *terminal.Feature
 	routines *routines.Feature
 	browser  *browser.Feature
+	computer *computer.Feature
 }
 
 func newFeatures(c core) features {
 	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c),
-		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c)}
+		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c), computer: computer.New(c, c.m.configDir())}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -54,6 +56,7 @@ func (f features) routes(mux *http.ServeMux) {
 	f.terminal.Routes(mux)
 	f.routines.Routes(mux)
 	f.browser.Routes(mux)
+	f.computer.Routes(mux)
 }
 
 // chartCall runs a uam_chart call of the Task taskID.
@@ -129,18 +132,63 @@ func (c core) StartTurnCall(ctx context.Context, id string) (context.Context, fu
 // the owner chose it or closed the question. That counts, also when ctx ends at
 // the same moment.
 func (c core) AskOwner(ctx context.Context, id, callID, title, text, choice string) error {
-	answer, err := c.m.askIf(ctx, id, "uam-browser-", agentapi.Interaction{
+	answer, err := c.Ask(ctx, id, "uam-browser-", agentapi.Interaction{
 		ToolCallID: callID, Title: title, Questions: []agentapi.Question{{Text: text, Choices: []string{choice}}},
-	}, func(s *webSession) error {
-		if s.stage != StageActive {
-			return errTaskEnded
-		}
-		return context.Cause(ctx) // a Stop since the call started
 	})
 	if answer.Reject || len(answer.Answers) > 0 {
 		return nil
 	}
 	return err
+}
+
+// Ask shows the question ix on the Thread id, with an ID that starts with prefix,
+// and gives the owner's answer, also with an error when ctx ends at the same moment.
+func (c core) Ask(ctx context.Context, id, prefix string, ix agentapi.Interaction) (agentapi.Answer, error) {
+	return c.m.askIf(ctx, id, prefix, ix, func(s *webSession) error {
+		if s.stage != StageActive {
+			return errTaskEnded
+		}
+		return context.Cause(ctx) // a Stop since the call started
+	})
+}
+
+// ComputerOn is the setting of the owner's computer.
+func (c core) ComputerOn() bool { return c.m.Settings().MyComputer }
+
+// Computer are its saved port, key and list.
+func (c core) Computer() (store.WebComputer, error) {
+	cfg, err := c.m.store.Load()
+	return cfg.WebSettings.Computer, err
+}
+
+// ChangeComputer saves what change makes of them.
+func (c core) ChangeComputer(change func(*store.WebComputer) error) error {
+	return c.m.store.Update(func(cfg *store.Config) error { return change(&cfg.WebSettings.Computer) })
+}
+
+// ThreadName is the name of the Thread id as other Threads see it.
+func (c core) ThreadName(id string) string {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	if s := c.m.sessions[id]; s != nil {
+		return peerName(s)
+	}
+	return ""
+}
+
+// SetComputer shows on the Thread id the owner's computer and how many commands
+// ran there; an empty name, or the setting being off, shows none.
+func (c core) SetComputer(id, name string, commands int) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	if s := c.m.sessions[id]; s != nil {
+		before := c.m.summaryLocked(s)
+		s.computer = ThreadComputer{}
+		if name != "" && c.m.settings.MyComputer {
+			s.computer = ThreadComputer{Name: name, Commands: commands}
+		}
+		c.m.changedLocked(s, before)
+	}
 }
 
 // BrowserOn and BrowserPort are the settings of the owner's browser.

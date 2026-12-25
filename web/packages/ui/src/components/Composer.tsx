@@ -5,6 +5,7 @@ import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { withQuote } from '../lib/quote';
 import { DropOverlay } from './Attachments';
+import { ComputerRuleLine } from './ComposerComputer';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
@@ -22,6 +23,7 @@ import {
   LIMITS_TEXT,
   NO_CHOICES,
   asksBrowser,
+  asksComputer,
   sameComposerProps,
   type ComposerProps,
   type ComposerTask,
@@ -196,6 +198,7 @@ function ComposerView({
     onTakeTokensOut: tokens.takeOut,
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
+    onChoice: (choice: string) => void answer.send(false, false, choice),
     onOpenUsage: () => {
       if (!tools.current?.open('usage')) request.setError('The usage control is unavailable now.');
     },
@@ -338,7 +341,10 @@ function ComposerView({
 
       {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
       <div className={cn(answering && '@container/toolbar flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
-        {(!shut || subagent) && !answer.secret && !asksBrowser(answering) && (
+        {asksComputer(answering) && (
+          <ComputerRuleLine key={answering!.interaction.id} interaction={answering!.interaction} />
+        )}
+        {(!shut || subagent) && !answer.secret && !asksBrowser(answering) && !asksComputer(answering) && (
           <MessageBox
             task={task}
             box={box}

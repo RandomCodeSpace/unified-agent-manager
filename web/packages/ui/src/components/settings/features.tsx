@@ -2,6 +2,7 @@ import {
   AppWindow,
   ChevronRight,
   DatabaseBackup,
+  Laptop,
   ListChecks,
   ListTree,
   MessagesSquare,
@@ -38,6 +39,7 @@ const FEATURE_KEYS = [
   'thread_messages',
   'autopilot',
   'my_browser',
+  'my_computer',
   'routine_events',
   'terminal',
   'backups',
@@ -47,7 +49,11 @@ export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE
 
 // Deep links to disabled pages open the feature switches instead.
 export function featureHidden(id: SettingsPage, settings: Settings): boolean {
-  return (id === 'backups' && !settings.backups) || (id === 'my-browser' && !settings.my_browser);
+  return (
+    (id === 'backups' && !settings.backups) ||
+    (id === 'my-browser' && !settings.my_browser) ||
+    (id === 'my-computer' && !settings.my_computer)
+  );
 }
 
 /** One row of Features: the feature's icon, then its switch row, then its choices and a link to its settings while on. */
@@ -95,6 +101,13 @@ export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
     'My browser',
     'edge chrome computer sign-in web page uam_browser',
     !!settings.my_browser,
+  );
+  add(
+    'features',
+    'my-computer',
+    'My computer',
+    'windows powershell command script uam_powershell',
+    !!settings.my_computer,
   );
   add(
     'features',
@@ -296,6 +309,27 @@ export function FeaturesPage({
             checked={!!settings.my_browser}
             disabled={saving}
             onChange={(my_browser) => void save({ my_browser })}
+          />
+        </FeatureRow>
+        <FeatureRow
+          icon={Laptop}
+          more={
+            settings.my_computer && (
+              <Button size="sm" variant="link" onClick={() => open('my-computer')}>
+                Connect the computer
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            )
+          }
+        >
+          <SwitchRow
+            id="my-computer"
+            label="My computer"
+            helpVisible
+            help="High risk: agents can run PowerShell commands on your Windows computer, with your rights. UAM asks you before each command that is not on your list, in all permission modes. Turning this off ends the commands at once. A conversation that is open now gets this when it opens again. Off by default."
+            checked={!!settings.my_computer}
+            disabled={saving}
+            onChange={(my_computer) => void save({ my_computer })}
           />
         </FeatureRow>
         <FeatureRow icon={Zap}>

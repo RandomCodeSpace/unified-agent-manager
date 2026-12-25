@@ -792,6 +792,55 @@ export interface BrowserStatus {
   version?: string;
 }
 
+/** A command that agents run on the owner's Windows computer without a question; `exact` when a * in it is only a character. */
+export interface ComputerRule {
+  text: string;
+  exact?: boolean;
+}
+
+/** GET /api/computer: the owner's Windows computer, as the look at its port found it now. The key is never sent back. */
+export interface ComputerStatus {
+  port: number;
+  state: 'ready' | 'closed' | 'no_answer' | 'other' | 'no_key' | 'wrong_key';
+  /** Its name, the user and the version of PowerShell; empty while it is not `ready`. */
+  computer: string;
+  user: string;
+  powershell: string;
+  has_key: boolean;
+  /** Why the saved key cannot be used. */
+  key_error?: string;
+  rules: ComputerRule[];
+}
+
+/** PATCH /api/computer. An empty key removes the saved one. */
+export interface ComputerChange {
+  port?: number;
+  key?: string;
+  add_rule?: string;
+  remove_rule?: ComputerRule;
+}
+
+/** One command that an agent asked for (GET /api/computer/history, the newest first). It has no output. */
+export interface ComputerCommand {
+  id: string;
+  at: string;
+  thread_id: string;
+  /** The thread's name at that time. */
+  thread: string;
+  computer: string;
+  command: string;
+  /** `waiting`: the owner has the question; `rule`: on the list; `none`: it did not run, and the owner did not refuse it. */
+  decided: 'waiting' | 'rule' | 'once' | 'refused' | 'none';
+  rule?: string;
+  /**
+   * Absent while it runs, and when it did not run. `errors`: to its end, with errors of PowerShell; `running`: it did
+   * not stop when it had to; `lost`: UAM does not know how it ended.
+   */
+  ended?: 'done' | 'errors' | 'failed' | 'timeout' | 'stopped' | 'running' | 'lost';
+  exit: number;
+  ms: number;
+}
+
 /** GET /api/alerts: the notices that also go to one web address, of which only the host is ever sent back. */
 export interface Alerts {
   on: boolean;
@@ -992,6 +1041,8 @@ export interface Settings {
   secret_input?: boolean;
   /** Whether agents can use the browser on the owner's computer (`uam_browser`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off disconnects at once. */
   my_browser?: boolean;
+  /** Whether agents can run PowerShell commands on the owner's Windows computer (`uam_powershell`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off ends the commands at once. */
+  my_computer?: boolean;
   /** Whether the composer holds a message with a token of a known form (`lib/tokens.ts`) until the owner takes it out or sends it anyway; absent while off, the default. Only the browser reads the text. */
   token_warning?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */

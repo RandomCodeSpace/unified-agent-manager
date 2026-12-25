@@ -117,7 +117,14 @@ type backupState struct {
 	changes atomic.Int32
 }
 
-func (m *Manager) configDir() string { return filepath.Dir(m.store.Path()) }
+// configDir is UAM's config folder, "" for a Manager without a store, as some
+// tests make it.
+func (m *Manager) configDir() string {
+	if m.store == nil {
+		return ""
+	}
+	return filepath.Dir(m.store.Path())
+}
 
 func (m *Manager) backupsDir() (string, error) {
 	dir := filepath.Join(m.configDir(), backup.DirName)

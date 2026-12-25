@@ -15,6 +15,7 @@ import { ComposerPage } from './settings/composer';
 import { CopilotPage } from './settings/copilot';
 import { FeaturesPage } from './settings/features';
 import { MyBrowserPage } from './settings/my-browser';
+import { MyComputerPage } from './settings/my-computer';
 import { findSettings, offeredPages } from './settings/find';
 import { GitPage } from './settings/git';
 import { GitLabPage } from './settings/gitlab';
@@ -48,6 +49,7 @@ const ON_SCREEN_ONLY: readonly SettingsPage[] = [
   'health',
   'alerts',
   'my-browser',
+  'my-computer',
 ];
 
 /**
@@ -315,6 +317,7 @@ export function SettingsView({
     health: <HealthPage searching={searching} open={open} />,
     alerts: <AlertsPage />,
     'my-browser': <MyBrowserPage saving={saving} save={save} />,
+    'my-computer': <MyComputerPage />,
     backups: <BackupsPage open={open} />,
     'session-stats': <SessionStatsPage />,
     browser: <BrowserPage theme={theme} setTheme={setTheme} motion={motion} setMotion={setMotion} />,

@@ -10,13 +10,14 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/computer"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts), uam_browser while its setting is on (browser), uam_publish (artifacts.go) and the uam read tool.
+// (charts), uam_browser and uam_powershell while their settings are on (browser, computer), uam_publish (artifacts.go) and the uam read tool.
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -31,6 +32,9 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	}
 	if m.settings.MyBrowser {
 		tools = append(tools, browser.Tool)
+	}
+	if m.settings.MyComputer {
+		tools = append(tools, computer.Tool)
 	}
 	tools = append(tools, charts.Tool, publishTool, uamTool)
 	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
@@ -51,6 +55,8 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 			return m.createTask(ctx, taskID, call)
 		case call.Name == browser.ToolName:
 			return m.browserCall(ctx, taskID, call)
+		case call.Name == computer.ToolName:
+			return m.features.computer.Call(ctx, taskID, call)
 		case call.Name == sendToolName:
 			return m.sendCall(ctx, taskID, call)
 		}

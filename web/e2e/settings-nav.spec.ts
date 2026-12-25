@@ -96,7 +96,7 @@ test.describe('at phone width', () => {
     const restore = await keepSettings(uam, ['suggest_replies']);
     try {
       await page.goto('/#settings');
-      await expect(railPage(page, 'Features')).toHaveAccessibleDescription('0 of 8 on');
+      await expect(railPage(page, 'Features')).toHaveAccessibleDescription('0 of 9 on');
       const conversation = railPage(page, 'Conversation');
       await expect(conversation).toHaveAccessibleDescription('Enter while running: Send now');
       // A page with no state worth a line has its name alone.

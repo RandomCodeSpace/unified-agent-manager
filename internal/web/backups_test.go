@@ -23,10 +23,11 @@ import (
 
 // Synthetic secrets: no real key or token is ever used in these tests.
 const (
-	testModelKey   = "synthetic-model-key-0001"
-	testGitLabPAT  = "synthetic-gitlab-token-0001"
-	testAlertURL   = "https://alerts.example.invalid/synthetic-topic-0001"
-	testPassphrase = "synthetic passphrase"
+	testModelKey    = "synthetic-model-key-0001"
+	testGitLabPAT   = "synthetic-gitlab-token-0001"
+	testAlertURL    = "https://alerts.example.invalid/synthetic-topic-0001"
+	testComputerKey = "synthetic-computer-key-0001"
+	testPassphrase  = "synthetic passphrase"
 )
 
 func init() {
@@ -81,6 +82,7 @@ func withSecrets(c *store.Config) {
 	}
 	c.WebSettings.GitLabHosts = []store.WebGitLabHost{{Host: "gitlab.example.invalid", AuthSource: "pat", Token: testGitLabPAT}, {Host: "glab.example.invalid", AuthSource: "glab"}}
 	c.WebSettings.Alerts = store.WebAlerts{URL: testAlertURL, Format: "ntfy"}
+	c.WebSettings.Computer = store.WebComputer{Key: testComputerKey, Rules: []store.WebComputerRule{{Text: "Get-Date"}}}
 }
 
 func writeBackupFile(t *testing.T, path, body string) {
@@ -399,6 +401,9 @@ func TestRestoreOnAnotherMachineRemapsAndUnlocksSecrets(t *testing.T) {
 	noErr(t, err)
 	if len(cfg.WebSettings.CustomModels) != 2 || cfg.WebSettings.CustomModels[0].APIKey != testModelKey || cfg.WebSettings.GitLabHosts[0].Token != testGitLabPAT || cfg.WebSettings.GitLabHosts[1].Token != "" {
 		t.Fatalf("secrets = %+v %+v", cfg.WebSettings.CustomModels, cfg.WebSettings.GitLabHosts)
+	}
+	if c := cfg.WebSettings.Computer; c.Key != testComputerKey || len(c.Rules) != 1 {
+		t.Errorf("the owner's computer = %d characters of key, rules %v", len(c.Key), c.Rules)
 	}
 	if a := cfg.WebSettings.Alerts; a.URL != testAlertURL || a.Format != "ntfy" {
 		t.Fatalf("alerts = %+v", a)

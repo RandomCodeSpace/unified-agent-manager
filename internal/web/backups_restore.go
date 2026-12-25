@@ -669,6 +669,9 @@ func keepSealed(w *store.WebSettings) {
 	if a := &w.Alerts; strings.HasPrefix(a.URL, strippedSecret) {
 		a.SealedURL, a.URL = a.URL, ""
 	}
+	if c := &w.Computer; strings.HasPrefix(c.Key, strippedSecret) {
+		c.SealedKey, c.Key = c.Key, ""
+	}
 }
 
 // applySecrets puts the unlocked keys and tokens back in w.
@@ -687,6 +690,9 @@ func applySecrets(w *store.WebSettings, s backupSecrets) {
 	}
 	if s.AlertURL != "" {
 		w.Alerts.URL = s.AlertURL
+	}
+	if s.ComputerKey != "" {
+		w.Computer.Key = s.ComputerKey
 	}
 }
 

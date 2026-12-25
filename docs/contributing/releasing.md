@@ -118,7 +118,7 @@ checks its rules):
 | Change | Jobs, besides `checks` (lint, govulncheck, gosec, the docs check and, on a pull request, the dependency review; for a Go or web change also jscpd, for a web change oxfmt, oxlint and the types) |
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
-| Go (`cmd/`, `internal/`, `*.go`) | `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when a package that is part of `uam` changed (its tests aside). `distros` when `internal/cli`, `cmd/uam` or what starts the service changed. A file outside every package but the root one (a deleted package) runs everything |
+| Go (`cmd/`, `internal/`, `*.go`) | `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when a package that is part of `uam` changed (its tests aside). `distros` when `internal/cli`, `cmd/uam` or what starts the service changed. `windows-script`, on Windows with PowerShell 5.1, when a `.ps1` file in `internal/web/computer/` changed. A file outside every package but the root one (a deleted package) runs everything |
 | Web (`web/`) | four `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed); `test-ui`, which runs on the built bundle: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
 | A file that a test of the other side reads (listed in `scripts/ci-changes`) | also that test |
 | Release tooling (`.goreleaser.yml`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
@@ -146,7 +146,8 @@ tests. The artifact `tested-tree` also holds what the run tested (`scope`, the
 output of `scripts/ci-changes`); a queue run that reuses the pull request's result
 hands that artifact on. On a push to `main`, `scripts/ci-proven` leaves out the
 browser pack when the earlier run had all of it, `test-aimock` when it ran, and
-from `test-race` the packages that it covered. All the rest runs: coverage and
+from `test-race` the packages that it covered. `windows-script` never runs again there:
+the earlier run had it, or the script did not change. All the rest runs: coverage and
 component tests for the floors of the whole project, the checks,
 the distros and the snapshot. Together the two runs are a
 complete run of the commit, and a release accepts it. When a lookup fails, or a

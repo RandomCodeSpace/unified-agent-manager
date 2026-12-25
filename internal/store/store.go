@@ -1171,6 +1171,8 @@ type WebSettings struct {
 	GitLabHosts []WebGitLabHost `json:"gitlab_hosts,omitempty"`
 	// Alerts sends the notices also to a web address. Off when absent.
 	Alerts WebAlerts `json:"alerts,omitzero"`
+	// Computer is how agents reach the owner's Windows computer.
+	Computer WebComputer `json:"computer,omitzero"`
 	// CommitPrompt is the instructions for commit messages; the built-in
 	// ones when empty.
 	CommitPrompt string `json:"commit_prompt,omitempty"`
@@ -1235,6 +1237,27 @@ type WebGitLabHost struct {
 	Token       string `json:"token,omitempty"`
 	SealedToken string `json:"-"`
 	TokenError  string `json:"-"`
+}
+
+// WebComputer is the owner's Windows computer (internal/web/computer).
+type WebComputer struct {
+	// Port is the port on this server that leads to it; 0 is the default.
+	Port int `json:"port,omitempty"`
+	// Key is what the script on it asks for: the state file has it encrypted
+	// (sealed_keys.go). After a load, SealedKey keeps a stored one this process
+	// could not decrypt, and KeyError says why.
+	Key       string `json:"key,omitempty"`
+	SealedKey string `json:"-"`
+	KeyError  string `json:"-"`
+	// Rules are the commands that run without a question.
+	Rules []WebComputerRule `json:"rules,omitempty"`
+}
+
+// WebComputerRule allows a command: the text itself, or with * and ** in it a
+// family of them. Exact is set when a * is only a character of the text.
+type WebComputerRule struct {
+	Text  string `json:"text"`
+	Exact bool   `json:"exact,omitempty"`
 }
 
 // WebAlerts is where the notices go besides the browsers
@@ -1780,6 +1803,9 @@ func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys boo
 	if s.openAlertURL(&cfg.WebSettings) {
 		plainKeys = true
 	}
+	if s.openComputerKey(&cfg.WebSettings) {
+		plainKeys = true
+	}
 	cleanGitLabHosts(&cfg.WebSettings)
 	cleanTaskDefaults(&cfg.WebSettings)
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
@@ -2093,8 +2119,8 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return nil, err
 	}
-	// Saved custom model keys, GitLab host tokens and the alert address never
-	// reach the file in clear.
+	// Saved custom model keys, GitLab host tokens, the alert address and the key of
+	// the owner's computer never reach the file in clear.
 	sealed, err := s.sealCustomKeys(cfg.WebSettings.CustomModels)
 	if err != nil {
 		return nil, err
@@ -2106,6 +2132,9 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	}
 	cfg.WebSettings.GitLabHosts = sealedHosts
 	if cfg.WebSettings.Alerts, err = s.sealAlertURL(cfg.WebSettings.Alerts); err != nil {
+		return nil, err
+	}
+	if cfg.WebSettings.Computer, err = s.sealComputerKey(cfg.WebSettings.Computer); err != nil {
 		return nil, err
 	}
 	keyFile := stat(s.keyPath()) // before encode reads the key

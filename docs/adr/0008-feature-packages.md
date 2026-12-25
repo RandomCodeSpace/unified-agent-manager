@@ -14,6 +14,7 @@ covers:
   - internal/web/alerts/
   - internal/web/terminal/
   - internal/web/browser/
+  - internal/web/computer/
   - internal/web/routines/
   - internal/web/shell/
   - internal/web/ship/

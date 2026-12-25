@@ -19,6 +19,7 @@
 #               changed (its tests aside), else the changed specs; e2e_specs lists the
 #               specs, empty means all of them, and ui_shards is the test-ui matrix
 #   aimock      internal/adapter/copilot or a package it imports changed, its tests' imports aside
+#   windows     the script for the owner's Windows computer (internal/web/computer) or its test changed
 #   distros     internal/cli, whose tests run in plain images of each distro, cmd/uam or what
 #               starts the service (internal/daemonruntime, internal/execpath) changed
 #   release     the release tooling changed (GoReleaser snapshot)
@@ -48,7 +49,7 @@ if [[ ${1:-} == --race-parts ]]; then
   exit 0
 fi
 
-full=false go=false web=false dom_all=false e2e_all=false distros=false release=false docs_only=true
+full=false go=false web=false dom_all=false e2e_all=false distros=false windows=false release=false docs_only=true
 files=() dirs=() code=() web_files=() specs=()
 
 if [[ ${1:-} == --files ]]; then
@@ -96,6 +97,7 @@ for f in "${files[@]}"; do
     internal/* | cmd/* | *.go)
       go=true dirs+=("$(dirname "$f")")
       [[ $f == *_test.go || $f == */testdata/* ]] || code+=("$(dirname "$f")")
+      case $f in internal/web/computer/*.ps1) windows=true ;; esac
       case $f in internal/cli/* | cmd/uam/* | internal/daemonruntime/* | internal/execpath/*) distros=true ;; esac ;;
     web/packages/ui/src/mock/*) web=true ;;
     web/packages/ui/src/* | web/packages/ui/public/* | web/packages/ui/worker/* | web/src/* | web/index.html)
@@ -116,7 +118,7 @@ done
 go_packages=""
 aimock=false
 if [[ $full == true ]]; then
-  go=true web=true e2e_all=true distros=true release=true aimock=true docs_only=false
+  go=true web=true e2e_all=true distros=true windows=true release=true aimock=true docs_only=false
   go_packages=./...
 elif [[ $go == true ]]; then
   # Imports come from the sources, so no module needs downloading.
@@ -148,7 +150,7 @@ elif [[ $go == true ]]; then
     }' | sort; }
   affected=$(importers "$imports{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}" "${dirs[*]}")
   if [[ -z $affected || $affected == *UNMAPPED* ]]; then
-    full=true go=true web=true e2e_all=true distros=true release=true aimock=true
+    full=true go=true web=true e2e_all=true distros=true windows=true release=true aimock=true
     go_packages=./...
   else
     go_packages=$(tr '\n' ' ' <<<"$affected")
@@ -186,6 +188,7 @@ e2e_specs=${specs[*]}
 ui_shards=$ui_shards
 aimock=$aimock
 distros=$distros
+windows=$windows
 release=$release
 docs_only=$docs_only
 EOF
