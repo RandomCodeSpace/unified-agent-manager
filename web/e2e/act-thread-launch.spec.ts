@@ -93,7 +93,7 @@ test('a subagent calling uam_create_task is refused before it runs, with no laun
   await startThread(page, project, 'delegate the helper');
   await expect(conversation(page).getByText('Subagent reported back.')).toBeVisible();
   expect(toolResult(model, 'call_sub_spawn')).toContain(
-    'uam: a subagent cannot add projects or start or message threads',
+    'uam: a subagent cannot add projects, start or message threads',
   );
   await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
   await expect(row(page, project.name, 'Subagent helper')).toHaveCount(0);

@@ -286,6 +286,23 @@ func (t *tab) do(ctx context.Context, in *tab, limit time.Duration, act func(con
 	return err
 }
 
+// ask is do for a question to the page, which changes nothing. While the browser
+// moves a tab to a different process, as for an address that cannot be opened, it
+// does not take a command for a moment.
+func (t *tab) ask(ctx context.Context, in *tab, limit time.Duration, act func(context.Context) error) error {
+	for until := time.Now().Add(quietTime); ; {
+		err := t.do(ctx, in, limit, act)
+		if err == nil || !strings.Contains(err.Error(), "Not attached to an active page") || time.Now().After(until) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-time.After(quietStep):
+		}
+	}
+}
+
 // answer accepts or dismisses the open dialog.
 func (t *tab) answer(ctx context.Context, accept bool, text string) error {
 	t.mu.Lock()
@@ -381,7 +398,7 @@ func (t *tab) dropGone(items []item) {
 // tree is the accessibility tree of the frame id in the connection in; "" is
 // its own document.
 func (t *tab) tree(ctx context.Context, in *tab, id cdp.FrameID) (nodes []*accessibility.Node, err error) {
-	err = t.do(ctx, in, readTimeout, func(c context.Context) error {
+	err = t.ask(ctx, in, readTimeout, func(c context.Context) error {
 		r, err := chromedp.Call(c, accessibility.GetFullAXTree, accessibility.GetFullAXTreeParams{FrameID: id})
 		nodes = r.Nodes
 		return err

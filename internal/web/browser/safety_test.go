@@ -662,6 +662,27 @@ func TestATabThatIsStillAwake(t *testing.T) {
 	wants(t, do(t, f, "one", "read"), true, "broken")
 }
 
+// The browser takes no command while it moves a tab to a different process.
+func TestATabThatMovesToADifferentProcess(t *testing.T) {
+	for _, method := range []string{"Page.startScreencast", "Accessibility.getFullAXTree"} {
+		b := startFake(t)
+		f := newFeature(t, newCore(b.port))
+		wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+		asked := 0
+		b.set(func() {
+			b.broken, b.why = method, "Not attached to an active page"
+			b.hook = func(m string) {
+				if m == method {
+					if asked++; asked > 2 {
+						b.set(func() { b.broken = "" })
+					}
+				}
+			}
+		})
+		wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+	}
+}
+
 // The answer that would say that the tab was closed got lost with the connection.
 func TestAClosedTabIsSaidLater(t *testing.T) {
 	b := startFake(t)

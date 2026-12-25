@@ -315,7 +315,7 @@ func (r *run) wake() error {
 		return nil
 	}
 	r.awake = r.tab
-	err := r.tab.do(r.ctx, r.tab, stepTimeout, func(c context.Context) error {
+	err := r.tab.ask(r.ctx, r.tab, stepTimeout, func(c context.Context) error {
 		_, err := chromedp.Call(c, page.StartScreencast, page.StartScreencastParams{MaxWidth: 16, MaxHeight: 16})
 		return err
 	})

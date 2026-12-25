@@ -38,6 +38,10 @@ to the server.
 4. Forward the port to the server. Add one of these to the SSH connection that you have:
    - in the command: `-R 9222:localhost:9222`
    - in the SSH config, below the host: `RemoteForward 9222 localhost:9222`
+
+   VS Code with Remote-SSH uses the SSH config too. With the second line, the port is there
+   when VS Code is connected, and you need no other SSH connection. Connect again after you
+   change the file. The **Ports** view of VS Code forwards only in the other direction.
 5. Open **Settings → Server → My browser** and press **Check again**.
 6. The browser asks **Allow remote debugging?**. Press **Allow**.
 
