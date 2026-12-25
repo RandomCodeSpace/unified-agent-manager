@@ -100,7 +100,11 @@ func (r *run) steps(steps []step) agentapi.HostToolResult {
 		}
 	}
 	// Nothing of the pages leaves a connection that ended.
-	if cause := r.ended(); cause != nil {
+	cause := r.ended()
+	if cause == nil && errors.Is(err, context.Canceled) { // nobody else ends a step like this
+		cause = errLost
+	}
+	if cause != nil {
 		return agentapi.HostToolResult{Failed: true, Text: fmt.Sprintf("%s. %d of %d steps are done.", strings.TrimSuffix(short(cause), "."), done, len(steps))}
 	}
 	text := failed
@@ -315,8 +319,8 @@ func (r *run) wake() error {
 		_, err := chromedp.Call(c, page.StartScreencast, page.StartScreencastParams{MaxWidth: 16, MaxHeight: 16})
 		return err
 	})
-	if errors.Is(err, errDialog) {
-		return nil
+	if errors.Is(err, errDialog) || err != nil && strings.Contains(err.Error(), "already active") {
+		return nil // the last one did not end in time (sleep)
 	}
 	return err
 }

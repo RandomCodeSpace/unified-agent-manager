@@ -652,6 +652,16 @@ func TestANewPortDuringTheList(t *testing.T) {
 	}
 }
 
+// On a busy computer the end of the last screencast comes too late.
+func TestATabThatIsStillAwake(t *testing.T) {
+	b := startFake(t)
+	f := newFeature(t, newCore(b.port))
+	b.set(func() { b.broken, b.why = "Page.startScreencast", "Screencast is already active" })
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+	b.set(func() { b.why = "" })
+	wants(t, do(t, f, "one", "read"), true, "broken")
+}
+
 // The answer that would say that the tab was closed got lost with the connection.
 func TestAClosedTabIsSaidLater(t *testing.T) {
 	b := startFake(t)

@@ -116,8 +116,12 @@ func startChrome(t *testing.T) int {
 	for range 300 {
 		data, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort")) //nolint:gosec // the folder of this test
 		if line, _, ok := strings.Cut(string(data), "\n"); err == nil && ok {
-			port, _ := strconv.Atoi(line)
-			return port
+			// It answers a moment later, on a busy computer much later.
+			if res, err := http.Get("http://127.0.0.1:" + line + "/json/version"); err == nil { //nolint:gosec,noctx // the browser of this test
+				_ = res.Body.Close()
+				port, _ := strconv.Atoi(line)
+				return port
+			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

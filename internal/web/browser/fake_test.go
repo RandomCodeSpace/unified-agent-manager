@@ -162,7 +162,8 @@ type fakeBrowser struct {
 	// info is the body of /json/version; "" is the browser's own switch.
 	info   string
 	silent string // the method that gets no answer
-	broken string // the method that fails
+	broken string // the method that fails, with "broken" or why
+	why    string
 	tabs   []string
 	urls   map[string]string   // what a tab shows, if not its first page
 	opener map[string]string   // the tab that a tab came from
@@ -320,11 +321,12 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 			map[string]any{"nodeId": "3", "ignored": false, "role": text("StaticText"), "name": text("Hello"), "childIds": []string{}, "backendDOMNodeId": 8},
 		}
 	}
+	why := cmp.Or(b.why, "broken")
 	b.mu.Unlock()
 	switch {
 	case silent:
 	case broken:
-		send(map[string]any{"id": in.ID, "error": map[string]any{"code": -32000, "message": "broken"}})
+		send(map[string]any{"id": in.ID, "error": map[string]any{"code": -32000, "message": why}})
 	default:
 		send(map[string]any{"id": in.ID, "result": result})
 	}
