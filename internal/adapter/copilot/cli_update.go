@@ -205,7 +205,7 @@ func latestRelease(ctx context.Context, inst cliInstall, installed string) (stri
 			return offered, nil
 		case ctx.Err() != nil:
 			return "", ctx.Err()
-		case err == nil && updateCause(offerErr) == agentapi.CLIRefused:
+		case err == nil && offerErr != nil && updateCause(offerErr) == agentapi.CLIRefused:
 			return "", offerErr // nor any other release
 		}
 	}
@@ -269,7 +269,7 @@ func latestPublished(ctx context.Context) (string, error) {
 // refuses is never installed for real. Then it puts version in place while
 // starts of a new CLI wait; a running CLI keeps serving its conversations,
 // and new ones, until RestartCLI stops it.
-func (p *webProvider) UpdateCLI(ctx context.Context, version string) error {
+func (p *webProvider) UpdateCLI(ctx context.Context, version string) (err error) {
 	if !releaseExpr.MatchString(version) {
 		return fmt.Errorf("%q is not a Copilot CLI release", version)
 	}
@@ -288,12 +288,20 @@ func (p *webProvider) UpdateCLI(ctx context.Context, version string) error {
 	place, name := "", "uam-copilot-"
 	if inst.npm != "" {
 		place, name = filepath.Dir(inst.pkg), stagingName
+		unlock, err := lockFolder(place)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	dir, err := os.MkdirTemp(place, name)
 	if err != nil {
 		return updateFailure(fmt.Errorf("create the Copilot CLI staging folder: %w", err), false)
 	}
 	defer func() {
+		if errors.Is(err, errEarlierKept) {
+			return
+		}
 		if err := os.RemoveAll(dir); err != nil {
 			log.Warn("remove the copilot staging folder failed", "dir", dir, "error", err)
 		}
@@ -362,13 +370,28 @@ func installedIs(ctx context.Context, path, version string) error {
 	return nil
 }
 
-const (
-	// stagingName starts the name of the folder a release is staged in beside
-	// the installed package, and replacedName is the one that package gets
-	// until its successor works.
-	stagingName  = ".copilot-uam-new-"
-	replacedName = ".copilot-uam-old"
-)
+// stagingName starts the name of the folder a release is staged in beside the
+// installed package.
+const stagingName = ".copilot-uam-new-"
+
+// errEarlierKept is a failed update that left the earlier CLI in its staging
+// folder.
+var errEarlierKept = errors.New("the earlier Copilot CLI could not be put back")
+
+// lockFolder keeps other uam services of this computer from an update in the
+// folder dir until unlock. A disk without locks gives none.
+func lockFolder(dir string) (unlock func(), err error) {
+	f, err := os.Open(dir) // #nosec G304 -- the folder of npm's own copilot package.
+	if err != nil {
+		return nil, err
+	}
+	unlock = func() { _ = f.Close() }
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); errors.Is(err, syscall.EWOULDBLOCK) {
+		unlock()
+		return nil, errors.New("another UAM updates the Copilot CLI now")
+	}
+	return unlock, nil
+}
 
 // replacePackage puts the package npm staged in dir in place of inst's, and
 // puts the old one back unless works then says that the new one does. npm's
@@ -376,7 +399,6 @@ const (
 // off or gets no program for this computer leaves no copilot that works.
 func replacePackage(inst cliInstall, dir string, works func() error) error {
 	staged := stagedPackage(dir)
-	old := filepath.Join(filepath.Dir(inst.pkg), replacedName)
 	command, err := filepath.Rel(inst.pkg, inst.target)
 	if err != nil {
 		return err
@@ -384,27 +406,50 @@ func replacePackage(inst cliInstall, dir string, works func() error) error {
 	if _, err := os.Stat(filepath.Join(staged, command)); err != nil {
 		return fmt.Errorf("the release has no %s, which the installed command starts: %w", command, err)
 	}
-	// Of an update that ended with the service.
-	if err := os.RemoveAll(old); err != nil {
+	if err := exchangeFolders(staged, inst.pkg); err != nil {
 		return err
 	}
-	if err := os.Rename(inst.pkg, old); err != nil {
-		return err
-	}
-	err = os.Rename(staged, inst.pkg)
-	if err == nil {
-		if err = works(); err == nil {
-			if err := os.RemoveAll(old); err != nil {
-				log.Warn("remove the replaced copilot package failed", "dir", old, "error", err)
-			}
-			return nil
+	if err := works(); err != nil {
+		if back := exchangeFolders(staged, inst.pkg); back != nil {
+			return errors.Join(err, fmt.Errorf("%w from %s: %w", errEarlierKept, dir, back))
 		}
-		err = errors.Join(err, os.Rename(inst.pkg, staged))
+		return err
 	}
-	if back := os.Rename(old, inst.pkg); back != nil {
-		return errors.Join(err, fmt.Errorf("the earlier Copilot CLI is now in %s: %w", old, back))
+	// Of updates that ended with their service: the lock says that none runs.
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), stagingName+"*"))
+	for _, old := range left {
+		if err := os.RemoveAll(old); err != nil {
+			log.Warn("remove a copilot staging folder failed", "dir", old, "error", err)
+		}
 	}
-	return err
+	return nil
+}
+
+// exchangeFolders gives staged and installed each other's place, in one step
+// where the disk can, so that there is a copilot at each moment.
+func exchangeFolders(staged, installed string) error {
+	err := exchange(staged, installed)
+	if !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, syscall.EINVAL) {
+		return err
+	}
+	return exchangeByRenames(staged, installed)
+}
+
+func exchangeByRenames(staged, installed string) error {
+	aside := staged + "-aside"
+	if err := os.Rename(staged, aside); err != nil {
+		return err
+	}
+	if err := os.Rename(installed, staged); err != nil {
+		return errors.Join(err, os.Rename(aside, staged))
+	}
+	if err := os.Rename(aside, installed); err != nil {
+		if back := os.Rename(staged, installed); back != nil {
+			return errors.Join(err, fmt.Errorf("%w from %s: %w", errEarlierKept, staged, back))
+		}
+		return err
+	}
+	return nil
 }
 
 // stagedPackage is the copilot package that npm put below the prefix dir.

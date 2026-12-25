@@ -519,6 +519,12 @@ func TestRewindKeepsTheNotesBeforeACutRecord(t *testing.T) {
 	if len(s.memory.notes) != 1 || !s.memory.rewound || !rereadOwed(s.rewind) {
 		t.Errorf("notes = %+v, rewind = %+v", s.memory.notes, s.rewind)
 	}
+	// Nor does it hold the thread back.
+	s.rewind = &store.WebRewind{State: rewindApplied}
+	m.rereadRewindLocked(s)
+	if s.rewind.State != rewindDone || !rereadOwed(s.rewind) {
+		t.Errorf("rewind = %+v", s.rewind)
+	}
 }
 
 func TestOwnerTextWithoutUAMsParts(t *testing.T) {

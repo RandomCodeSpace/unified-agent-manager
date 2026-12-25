@@ -400,6 +400,27 @@ func TestCLIUpdateOfATooOldCLIMakesTheProviderAvailable(t *testing.T) {
 	}
 }
 
+// An offer from before a CLI was replaced outside uam ends with it, also when the
+// new one's version cannot be read, or a check that began before ends after it.
+func TestCLIReplacedOutsideUamEndsTheOffer(t *testing.T) {
+	t.Parallel()
+	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.90", Newer: true})
+	m, ts, auth := cliServer(t, prov)
+	if code, cli, body := cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1"); code != http.StatusOK || !cli.UpdateAvailable {
+		t.Fatalf("GET = %d %s", code, body)
+	}
+	_, conv := createSession(t, m, prov.Provider)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	prov.setRelease(agentapi.CLIRelease{Installed: "1.0.96"}, errors.New("timeout"))
+	prov.mu.Lock()
+	prov.outdated = true
+	prov.mu.Unlock()
+	m.followCLI("fake")
+	if got := m.cliUpdatesAvailable(); len(got) != 0 {
+		t.Errorf("still offered: %v", got)
+	}
+}
+
 // A CLI replaced outside uam restarts onto the new release as after an
 // update made here: once no Task works or waits, showing the release it
 // still runs meanwhile.

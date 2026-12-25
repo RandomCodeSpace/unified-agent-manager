@@ -53,6 +53,7 @@ view) [ "$what" = view ] && refused; read -r latest < "$d/latest"; echo "$latest
 install)
 	if [ "$2" = --dry-run ]; then
 		[ "$what" = offer ] && refused
+		[ "$what" = quiet ] && exit
 		[ -e "$d/offered" ] || exit 1
 		read -r offered < "$d/offered"
 		if [ -e "$d/npm10" ]; then
@@ -102,7 +103,8 @@ func npmBody(dir string) string {
 
 func fakeNPMInstall(t *testing.T, installed, latest string) npmFake {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	mustOK(t, err)
 	useLdd(t, "GNU C Library")
 	f := npmFake{dir: dir, bin: filepath.Join(dir, "prefix", "bin"), root: filepath.Join(dir, "prefix", "lib", "node_modules")}
 	pkg := filepath.Join(f.root, "@github", "copilot")
@@ -407,14 +409,50 @@ func TestUpdateCLIPutsTheEarlierCLIBack(t *testing.T) {
 	}
 }
 
-// What an update left that ended with the service is in nobody's way.
-func TestUpdateCLIAfterOneThatWasCutOff(t *testing.T) {
+// Another uam service updates the same CLI: it is told so, and disturbs nothing.
+// What an update left that ended with its service goes with the next one.
+func TestUpdateCLIOneAtATime(t *testing.T) {
 	f := fakeNPMInstall(t, "1.1.80", "1.1.92")
-	mustOK(t, os.MkdirAll(filepath.Join(f.root, "@github", replacedName, "node_modules"), 0o755))
+	mustOK(t, os.MkdirAll(filepath.Join(f.root, "@github", stagingName+"1", "lib"), 0o755))
 	fakeProbe(t, &fakeClient{})
 	p, _ := cliProvider(t)
-	mustOK(t, p.UpdateCLI(t.Context(), "1.1.92"))
+	other, _ := cliProvider(t)
+	writeFile(t, filepath.Join(f.dir, "hold"), "", 0o644)
+	done := make(chan error, 1)
+	go func() { done <- p.UpdateCLI(t.Context(), "1.1.92") }()
+	f.waitFile(t, "installing")
+	if err := other.UpdateCLI(t.Context(), "1.1.92"); err == nil || !strings.Contains(err.Error(), "another UAM") {
+		t.Errorf("a second update = %v", err)
+	}
+	mustOK(t, os.Remove(filepath.Join(f.dir, "hold")))
+	mustOK(t, <-done)
 	f.wantInstalled(t, "1.1.92")
+	mustOK(t, other.UpdateCLI(t.Context(), "1.1.93"))
+	f.wantInstalled(t, "1.1.93")
+}
+
+// A disk that cannot exchange two folders in one step gets renames.
+func TestExchangeFolders(t *testing.T) {
+	t.Parallel()
+	for name, swap := range map[string]func(a, b string) error{"one step": exchangeFolders, "renames": exchangeByRenames} {
+		dir := t.TempDir()
+		a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+		for _, at := range []string{a, b} {
+			mustOK(t, os.Mkdir(at, 0o755))
+			writeFile(t, filepath.Join(at, "of"), filepath.Base(at), 0o644)
+		}
+		mustOK(t, swap(a, b))
+		if got, err := os.ReadFile(filepath.Join(b, "of")); err != nil || string(got) != "a" {
+			t.Errorf("%s: b has %q, %v", name, got, err)
+		}
+		// Without a successor the installed one stays.
+		if err := swap(filepath.Join(dir, "none"), b); err == nil {
+			t.Errorf("%s: nothing took the place of b", name)
+		}
+		if got, err := os.ReadFile(filepath.Join(b, "of")); err != nil || string(got) != "a" {
+			t.Errorf("%s: b has %q, %v after a failed exchange", name, got, err)
+		}
+	}
 }
 
 // The program is in a package of its own. Lost on the way, it comes with the
@@ -932,6 +970,7 @@ func TestCLIReleaseOffersWhatTheSourceGivesOut(t *testing.T) {
 		{"npm does not say", "", "", "1.1.92"},
 		{"nothing newer", "1.1.89", "", "1.1.89"},
 		{"no answer to the question", "", "offer ECONNRESET", "1.1.92"},
+		{"npm is silent", "", "quiet npmrc", "1.1.92"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fakeNPMInstall(t, "1.1.89", "1.1.92")

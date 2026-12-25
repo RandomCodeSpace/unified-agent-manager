@@ -669,6 +669,7 @@ func (m *Manager) rereadRewindLocked(s *webSession) {
 	r := s.rewind
 	if r != nil && (r.State == rewindApplied || told && r.State == rewindDone && r.ReconcileFailed) {
 		m.finishRewindLocked(s)
+		s.rewind.ReconcileFailed = !told
 	}
 }
 
