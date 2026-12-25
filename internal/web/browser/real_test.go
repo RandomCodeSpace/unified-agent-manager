@@ -59,7 +59,7 @@ func startSite(t *testing.T) string {
 	page := func(path, html string) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte(strings.NewReplacer("MANY", strings.Repeat("<option>Choice", 15), "PORT", strconv.Itoa(s.Listener.Addr().(*net.TCPAddr).Port)).Replace(html)))
+			_, _ = w.Write([]byte(strings.NewReplacer("MANY", strings.Repeat("<option>Choice", 15)+"<option>Last", "PORT", strconv.Itoa(s.Listener.Addr().(*net.TCPAddr).Port)).Replace(html)))
 		})
 	}
 	page("/{$}", kit)
@@ -140,10 +140,11 @@ func TestRealBrowser(t *testing.T) {
 	if len(core.cards) != 0 {
 		t.Errorf("a browser that does not ask gave the cards %q", core.cards)
 	}
-	check(false, "read|Parts", "(image Logo) three", "Point", "button Frozen (disabled)]", "checkbox Some (partly checked)]", ", 3 more)", "form Search]")
+	check(false, "read|Parts", "(image Logo) three", "Point", "button Frozen (disabled)]", "checkbox Some (partly checked)]", ", 4 more)", "form Search]")
 	check(true, "select|Town|Rome", "this list is made by the page")
 	check(false, "click|checkbox Small", "Small box")
-	check(false, "select|Number|choice")
+	check(true, "select|Number|choice", "more than one choice with this name")
+	check(false, "select|Number|last", "Last")
 	check(false, "select|Colour|blue", "New or changed:", "= Blue", "Colour is Blue")
 	check(true, "select|Colour|pink", "Step 1 of 1 failed (select Colour)", "no such choice")
 	check(false, "fill|Letter|Dear Ana,\nthank you.", "textbox Letter = Dear Ana, thank you.]")
@@ -196,6 +197,8 @@ func TestRealBrowser(t *testing.T) {
 	check(false, "open||SITE/; click|Sign in", "Sign in here")
 	check(false, "click|Finish", "Your tab was closed. You are in your earlier tab now: Kit (")
 	check(true, "open||SITE/; click|Sign in; click|Finish; click|Delete", "Step 4 of 4 failed", "your tab was closed, so this step did not run")
+	// The earlier tab can hold work, so no new page goes in it unseen.
+	check(true, "open||SITE/; click|Sign in; click|Finish; open||SITE/second", "Step 4 of 4 failed", "You are in your earlier tab now: Kit (")
 	check(true, "open||http://127.0.0.1:"+strconv.Itoa(freePort(t))+"/", "page load error")
 	check(true, "click|Colour", "no control on the page has this name")
 

@@ -49,7 +49,7 @@ var Tool = agentapi.HostTool{
 	Parameters: feature.ToolSchema([]string{"steps"}, map[string]any{
 		"steps": feature.ListProp(fmt.Sprintf("1 to %d steps.", maxSteps), feature.ToolSchema([]string{"do"}, map[string]any{
 			"do": feature.EnumProp("open (text: address), back, reload, read (text: words to find, or on: a part of the page), click, fill (replaces the text), press (text: a key such as Enter or Control+Enter), select (text: the choice), "+
-				"scroll (on: bring into view, or text: up or down), wait (text: words that must appear, up to 30 s), screenshot, tabs (lists the owner's open tabs), tab (on: number or title; use that tab), accept or dismiss (an open dialog; text: the answer to a prompt).", stepNames...),
+				"scroll (on: bring into view, or text: up or down), wait (text: words that must appear, up to 30 s), screenshot, tabs (lists the owner's open tabs), tab (on: its title, or its number in the list of an earlier call; use that tab), accept or dismiss (an open dialog; text: the answer to a prompt).", stepNames...),
 			"on":   feature.StringProp("The control: its ref (e12), or its whole name as the page shows it (Send)."),
 			"text": feature.StringProp("What to type, find, press or select."),
 		})),
@@ -82,7 +82,7 @@ type Core interface {
 type Feature struct {
 	core Core
 	// What the tests shorten.
-	allow, heartbeat, look, grace, load, text time.Duration
+	allow, heartbeat, silence, look, grace, load, text time.Duration
 
 	// work counts the calls, the connection and the closes of tabs, for Wait.
 	work sync.WaitGroup
@@ -111,6 +111,9 @@ type thread struct {
 	id string
 	// turn is held by the call that runs: the calls of a Thread go one by one.
 	turn chan struct{}
+	// noes counts how often the owner chose to continue without the browser: that
+	// ends the calls that wait for turn too. Feature.mu guards it.
+	noes int
 	// refs is the last number a control got. It never starts again, so that a
 	// ref of an earlier page finds nothing.
 	refs int
@@ -120,9 +123,12 @@ type thread struct {
 	own     []target.ID
 	current target.ID
 	// address is what current shows, if it is a tab of the owner, as the last
-	// step of the Thread left it.
-	address string
-	// listed numbers the owner's tabs as the step tabs showed them.
+	// step of the Thread left it, and shown the same as the page itself names it.
+	address, shown string
+	// left says that current was closed, until an answer said it.
+	left string
+	// listed numbers the owner's tabs as an earlier answer showed them. mu
+	// guards it, address and left too.
 	listed []target.Info
 	// cut is set after Disconnect until the agent has been told of it.
 	cut bool
@@ -143,7 +149,7 @@ func (t *thread) end(why error) {
 
 // New builds the feature over core.
 func New(core Core) *Feature {
-	f := &Feature{core: core, allow: allowTimeout, heartbeat: heartbeat, look: lookAgain, grace: time.Second, load: openTimeout, text: waitText,
+	f := &Feature{core: core, allow: allowTimeout, heartbeat: heartbeat, silence: heartbeatWait, look: lookAgain, grace: time.Second, load: openTimeout, text: waitText,
 		permission: permissionUnknown, threads: map[string]*thread{}}
 	f.gen, f.endGen = context.WithCancelCause(context.Background())
 	return f
@@ -159,16 +165,18 @@ func (f *Feature) Routes(mux *http.ServeMux) {
 // SettingsChanged ends the connection once the feature is off or has another
 // port. The service calls it after each save, in the order of the saves.
 func (f *Feature) SettingsChanged(on, samePort bool) {
-	if !on || !samePort {
-		f.disconnect(errOff)
+	if on && samePort {
+		return
 	}
+	f.mu.Lock()
+	closeAll := f.endLocked(errOff)
 	if !samePort { // it can lead to a different browser
-		f.mu.Lock()
-		defer f.mu.Unlock()
 		for _, t := range f.threads {
-			t.own, t.current, t.listed = nil, "", nil
+			t.own, t.current, t.left, t.listed = nil, "", "", nil
 		}
 	}
+	f.mu.Unlock()
+	closeAll()
 }
 
 // Stop ends the calls and the connection for the stop of the service. It does
@@ -313,7 +321,7 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 		return none, err
 	}
 	defer func() { <-t.turn }()
-	l, err := f.await(ctx, gen, id, call)
+	l, err := f.await(ctx, gen, t, call)
 	if err != nil {
 		return none, cmp.Or(context.Cause(gen), context.Cause(ctx), err)
 	}
@@ -349,6 +357,7 @@ func (f *Feature) take(ctx context.Context, id string) (*thread, error) {
 			t = &thread{id: id, turn: make(chan struct{}, 1)}
 			f.threads[id] = t
 		}
+		noes := t.noes
 		f.mu.Unlock()
 		select {
 		case t.turn <- struct{}{}:
@@ -356,21 +365,25 @@ func (f *Feature) take(ctx context.Context, id string) (*thread, error) {
 			return nil, context.Cause(ctx)
 		}
 		f.mu.Lock()
-		same := f.threads[id] == t
+		same, declined := f.threads[id] == t, t.noes != noes
 		f.mu.Unlock()
-		if same && ctx.Err() == nil {
+		if same && !declined && ctx.Err() == nil {
 			return t, nil
 		}
 		<-t.turn
-		if ctx.Err() != nil {
+		switch {
+		case ctx.Err() != nil:
 			return nil, context.Cause(ctx)
+		case declined:
+			return nil, errWithout
 		}
 	}
 }
 
 // await gives the connection. While a part of the setup is missing, the owner
 // has a card that says which, and the call goes on by itself once it works.
-func (f *Feature) await(ctx, gen context.Context, id string, call agentapi.HostToolCall) (*link, error) {
+func (f *Feature) await(ctx, gen context.Context, t *thread, call agentapi.HostToolCall) (*link, error) {
+	turn := ctx // the check of the port has its own limit: cut off, it says what is not so
 	ctx, cancel := context.WithTimeout(ctx, f.allow+f.look)
 	defer cancel()
 	var c *card
@@ -385,6 +398,9 @@ func (f *Feature) await(ctx, gen context.Context, id string, call agentapi.HostT
 		switch answer := c.err; {
 		case answer == nil:
 			f.core.Count("browser_declined")
+			f.mu.Lock()
+			t.noes++
+			f.mu.Unlock()
 			return nil, errWithout
 		case err == nil && !errors.Is(answer, context.Canceled) && !errors.Is(answer, context.DeadlineExceeded):
 			return nil, answer
@@ -420,7 +436,7 @@ func (f *Feature) await(ctx, gen context.Context, id string, call agentapi.HostT
 		f.mu.Unlock()
 		if l == nil && d == nil {
 			var path string
-			state, path = f.probe(ctx, port)
+			state, path = f.probe(turn, port)
 			select {
 			case <-answered():
 				return ended(state, port)
@@ -457,7 +473,7 @@ func (f *Feature) await(ctx, gen context.Context, id string, call agentapi.HostT
 			if _, err := over(nil, nil); err != nil {
 				return nil, err
 			}
-			c = f.ask(ctx, id, call.CallID, text)
+			c = f.ask(ctx, t.id, call.CallID, text)
 			call.ReportProgress("Waiting for your browser")
 		}
 		select {

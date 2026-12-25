@@ -209,3 +209,30 @@ func TestBrowserInTheSummary(t *testing.T) {
 		t.Fatal("a model that does not say takes images, and no Thread takes none")
 	}
 }
+
+// An answer that the service took counts, also when the question ends at the
+// same moment.
+func TestAnAnswerAtTheEndCounts(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	for name, answer := range map[string]agentapi.Answer{"choice": {Answers: [][]string{{"No"}}}, "closed": {Reject: true}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		reply := make(chan error, 1)
+		go func() { reply <- (core{m: f.m}).AskOwner(ctx, f.s.id, "call", "Title", "Text", "No") }()
+		asked := f.browserCard(t, 1)[0]
+		f.m.mu.Lock()
+		ix := f.s.asks.index[asked.ID]
+		cancel()
+		time.Sleep(20 * time.Millisecond) // it saw the end, and waits for the lock
+		f.m.answerOwnLocked(f.s, ix, answer)
+		f.m.mu.Unlock()
+		if err := <-reply; err != nil {
+			t.Errorf("%s: the answer got lost: %v", name, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := (core{m: f.m}).AskOwner(ctx, f.s.id, "call", "Title", "Text", "No"); !errors.Is(err, context.Canceled) {
+		t.Errorf("without an answer it gives %v", err)
+	}
+}

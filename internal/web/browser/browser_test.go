@@ -211,7 +211,7 @@ func TestTabsSurviveEveryWayOut(t *testing.T) {
 			f := newFeature(t, core)
 			f.heartbeat = 30 * time.Millisecond
 			wants(t, do(t, f, "one", "read"), false, "Page of tab1")
-			wants(t, do(t, f, "two", "tabs", "tab|1"), false, "Page of owner")
+			wants(t, do(t, f, "two", "tab|owner"), false, "Page of owner")
 			f.SettingsChanged(true, true) // some other setting
 			if len(core.shown()) != 2 {
 				t.Fatalf("the work column has %v", core.shown())
@@ -287,7 +287,8 @@ func TestATabThatIsGone(t *testing.T) {
 	}
 	wants(t, do(t, f, "one", "read"), false, "Page of tab2")
 	b.set(func() { b.tabs = []string{"owner"} })
-	wants(t, do(t, f, "one", "tabs", "tab|1", "read"), false, "Your tab was closed", "Page of owner")
+	wants(t, do(t, f, "one", "tabs"), false, "Your tab was closed", "1. Tab of owner")
+	wants(t, do(t, f, "one", "tab|1", "read"), false, "Page of owner")
 	wants(t, do(t, f, "one", "tab|nothing"), true, "no open tab has this title")
 
 	b.set(func() { b.broken = "Target.createTarget" })

@@ -105,11 +105,12 @@ Only the main agent of a thread can use the browser. Subagents cannot.
 **UAM does not ask for approval before each click. This applies to all permission
 modes.**
 
-A click can open a new tab. Your browser can then show this tab in front.
+A click can open a new tab, and the agent goes to it. Your browser can then show this tab
+in front. The agent does not go to a tab that you open.
 
 When something is not clear, the agent's step stops, and nothing is clicked or typed.
 Examples: a button got a different name, something covers it, two buttons have the same
-name, or the tab was closed.
+name, the page scales a frame, or the tab was closed.
 
 ### A tab of yours
 

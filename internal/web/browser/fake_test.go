@@ -164,8 +164,10 @@ type fakeBrowser struct {
 	silent string // the method that gets no answer
 	broken string // the method that fails
 	tabs   []string
-	urls   map[string]string // what a tab shows, if not its first page
-	name   string            // of the button
+	urls   map[string]string   // what a tab shows, if not its first page
+	opener map[string]string   // the tab that a tab came from
+	hook   func(method string) // runs before the answer
+	name   string              // of the button
 	made   int
 	dials  int
 	path   string
@@ -270,6 +272,12 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 		_ = c.Write(context.Background(), websocket.MessageText, text)
 	}
 	b.mu.Lock()
+	hook := b.hook
+	b.mu.Unlock()
+	if hook != nil {
+		hook(in.Method)
+	}
+	b.mu.Lock()
 	tab := strings.TrimPrefix(in.Session, "on-")
 	id, _ := in.Params["targetId"].(string)
 	b.calls = append(b.calls, strings.TrimSpace(in.Method+" "+tab+id))
@@ -281,7 +289,7 @@ func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
 	case "Target.getTargets":
 		infos := []any{}
 		for _, t := range b.tabs {
-			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": b.url(t), "attached": false, "canAccessOpener": false})
+			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": b.url(t), "attached": false, "canAccessOpener": false, "openerId": b.opener[t]})
 		}
 		result["targetInfos"] = infos
 	case "Target.createTarget":

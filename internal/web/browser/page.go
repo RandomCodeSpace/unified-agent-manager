@@ -26,9 +26,8 @@ const (
 	maxAnswer    = 8000
 	maxStepsText = 6000
 	// maxLine is the part of a long line that an answer gives.
-	maxLine  = 1500
-	maxName  = 160
-	maxValue = 400
+	maxLine = 1500
+	maxName = 160
 	// maxChoices is how many choices of a list the text names.
 	maxChoices = 12
 )
@@ -69,6 +68,7 @@ type pageText struct {
 	title, url string
 	lines      []string
 	items      []item
+	unread     int // frames that could not be read, or were too many
 }
 
 var (
@@ -271,11 +271,18 @@ func (w *treeWalk) part(n *accessibility.Node, role, name, inName string, depth 
 }
 
 func (w *treeWalk) iframe(n *accessibility.Node, name string, depth int) {
-	if w.frames >= maxFrames || depth >= 4 || n.BackendDOMNodeID == 0 {
+	if n.BackendDOMNodeID == 0 {
+		return
+	}
+	if w.frames >= maxFrames || depth >= 4 {
+		w.page.unread++
 		return
 	}
 	w.frames++
 	in, nodes, err := w.tab.frameOf(w.ctx, w.in, n.BackendDOMNodeID)
+	if err != nil {
+		w.page.unread++
+	}
 	if err != nil || len(nodes) < 2 {
 		return // often an advertisement or a frame that is not shown
 	}
@@ -318,7 +325,7 @@ func (w *treeWalk) control(n *accessibility.Node, role, name, inName string, dep
 	state := states(n)
 	choices := role == "combobox" && w.menu(n) != nil
 	if v := squash(valueText(n.Value)); v != "" && v != name && role != "link" {
-		state = " = " + clip(v, maxValue) + state
+		state = " = " + v + state
 	}
 	if choices {
 		state += w.choices(w.menu(n))
@@ -399,7 +406,7 @@ func (w *treeWalk) plainText(n *accessibility.Node) string {
 
 // start is the start of the text of n and all in it.
 func (w *treeWalk) start(n *accessibility.Node) string {
-	const enough = 200
+	const enough = 500
 	var b strings.Builder
 	var add func(n *accessibility.Node)
 	add = func(n *accessibility.Node) {
@@ -549,6 +556,14 @@ func clip(s string, limit int) string {
 	return s
 }
 
+// clipBytes is clip for a limit in bytes.
+func clipBytes(s string, limit int) string {
+	if len(s) > limit {
+		return strings.ToValidUTF8(s[:max(0, limit-len("…"))], "") + "…"
+	}
+	return s
+}
+
 // label is x as the lines show it, without its state.
 func (x item) label() string {
 	if x.ref == 0 {
@@ -689,12 +704,15 @@ func (p *pageText) first() []piece {
 }
 
 // cut gives as many lines as fit in room bytes, and says what is left. shown is
-// how many there are.
+// how many there are. Of a long line it gives the start, but all that fits of one
+// that was asked for alone, such as a field with a long text.
 func (p *pageText) cut(lines []piece, room int) (text string, shown int) {
 	const rest = 700 // for the words about what is left
 	size := 0
 	for i := range lines {
-		if len(lines[i].text) > maxLine {
+		if len(lines) == 1 {
+			lines[i].text = clipBytes(lines[i].text, room-rest)
+		} else if len(lines[i].text) > maxLine {
 			lines[i].text = clip(lines[i].text, maxLine/4)
 		}
 		size += len(lines[i].text) + 1

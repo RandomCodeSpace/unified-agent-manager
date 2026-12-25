@@ -252,7 +252,7 @@ func (f *Feature) keep(l *link) {
 			f.end(l, errLost)
 			return
 		case <-tick.C:
-			ctx, cancel := context.WithTimeout(l.root, heartbeatWait)
+			ctx, cancel := context.WithTimeout(l.root, f.silence)
 			tabs, err := chromedp.Targets(ctx)
 			cancel()
 			if err != nil {
@@ -288,6 +288,13 @@ func (f *Feature) end(only *link, why error) {
 		f.mu.Unlock()
 		return
 	}
+	closeAll := f.endLocked(why)
+	f.mu.Unlock()
+	closeAll()
+}
+
+// endLocked is end for a caller that holds mu, and then calls closeAll without it.
+func (f *Feature) endLocked(why error) (closeAll func()) {
 	l, d := f.link, f.dial
 	f.endGen(why)
 	f.gen, f.endGen = context.WithCancelCause(context.Background())
@@ -298,13 +305,14 @@ func (f *Feature) end(only *link, why error) {
 		t.cut = t.cut || errors.Is(why, errCut)
 		f.core.SetBrowser(id, "", "")
 	}
-	f.mu.Unlock()
-	if d != nil {
-		d.cancel(why)
-	}
-	if l != nil {
-		l.cancel()
-		log.Info("browser disconnected")
+	return func() {
+		if d != nil {
+			d.cancel(why)
+		}
+		if l != nil {
+			l.cancel()
+			log.Info("browser disconnected")
+		}
 	}
 }
 

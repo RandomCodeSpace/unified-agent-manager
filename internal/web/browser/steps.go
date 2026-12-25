@@ -38,6 +38,9 @@ type run struct {
 	gen  context.Context // the generation of the call (Feature.gen)
 	call agentapi.HostToolCall
 	tab  *tab
+	// do is the step that runs, and first is set for the first one of the call.
+	do    string
+	first bool
 	// known are the pages that were open before the step that runs, so that only
 	// a tab that the step opened is followed.
 	known map[target.ID]bool
@@ -53,6 +56,11 @@ type run struct {
 	// moved is set when the tab of the Thread was closed: the steps that follow
 	// were meant for that one.
 	moved bool
+	// given are the refs that this answer gives, with what it says of them
+	// (pageText.identity), and listed the tabs, nil without a list. Both count for
+	// the next call: the steps of this one were made before.
+	given  map[int]string
+	listed []target.Info
 }
 
 func (r *run) note(format string, args ...any) {
@@ -64,7 +72,7 @@ func (r *run) note(format string, args ...any) {
 // steps runs all steps, up to the first that fails, and gives the answer.
 func (r *run) steps(steps []step) agentapi.HostToolResult {
 	r.f.mu.Lock()
-	r.tab = r.t.tab
+	r.tab, r.moved = r.t.tab, r.t.left != ""
 	r.f.mu.Unlock()
 	if r.tab != nil {
 		r.tab.page = nil // of the call before
@@ -72,7 +80,7 @@ func (r *run) steps(steps []step) agentapi.HostToolResult {
 	var err error
 	done := 0
 	for i, s := range steps {
-		r.quietly = false
+		r.quietly, r.do, r.first = false, s.Do, i == 0
 		if len(steps) > 1 {
 			r.call.ReportProgress(fmt.Sprintf("Step %d of %d: %s", i+1, len(steps), s))
 		} else {
@@ -96,15 +104,43 @@ func (r *run) steps(steps []step) agentapi.HostToolResult {
 		return agentapi.HostToolResult{Failed: true, Text: fmt.Sprintf("%s. %d of %d steps are done.", strings.TrimSuffix(short(cause), "."), done, len(steps))}
 	}
 	text := failed
+	r.f.mu.Lock()
+	if left := r.t.left; left != "" {
+		r.note("%s", left)
+	}
+	r.f.mu.Unlock()
 	for _, n := range r.notes {
 		text += clip(n, 400) + "\n"
 	}
 	text += r.extra
-	if r.tab != nil {
+	if r.tab != nil && !errors.Is(err, errChanged) {
 		text += r.answer(err != nil, maxAnswer-len(text))
 	}
 	r.show()
-	return agentapi.HostToolResult{Text: strings.TrimSpace(text), Failed: err != nil, Images: r.images}
+	text = clipBytes(strings.TrimSpace(text), maxAnswer)
+	r.answered(text)
+	return agentapi.HostToolResult{Text: text, Failed: err != nil, Images: r.images}
+}
+
+// answered notes what the model knows now that it gets text.
+func (r *run) answered(text string) {
+	if r.tab != nil {
+		r.tab.mu.Lock()
+		for ref, what := range r.given {
+			if strings.Contains(text, fmt.Sprintf("[e%d ", ref)) {
+				r.tab.told[ref] = what
+			}
+		}
+		r.tab.mu.Unlock()
+	}
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+	if r.gen.Err() != nil { // the tabs can be those of a different browser now
+		return
+	}
+	if r.t.left = ""; r.listed != nil {
+		r.t.listed = r.listed
+	}
 }
 
 // ended is why the call must do nothing more in the browser, or nil.
@@ -142,7 +178,11 @@ func (r *run) answer(failed bool, room int) string {
 	if before == nil {
 		return head + r.tell(p, p.first(), room-len(head))
 	}
-	fresh := slices.DeleteFunc(p.pieces(0, len(p.lines)), func(l piece) bool { return before[l.text] || seen[l.text] })
+	count := map[string]int{} // so that a second "Paid" is new
+	fresh := slices.DeleteFunc(p.pieces(0, len(p.lines)), func(l piece) bool {
+		count[l.text]++
+		return count[l.text] <= before[l.text] || before[l.text] == 0 && seen[l.text]
+	})
 	if len(fresh) == 0 {
 		head += "Nothing new on the page.\n"
 	} else {
@@ -152,7 +192,7 @@ func (r *run) answer(failed bool, room int) string {
 	unseen := 0
 	r.tab.mu.Lock()
 	for _, line := range p.lines {
-		if before[line] && !r.tab.seen[line] {
+		if before[line] > 0 && !r.tab.seen[line] {
 			unseen++
 		}
 	}
@@ -164,7 +204,11 @@ func (r *run) answer(failed bool, room int) string {
 }
 
 func (p *pageText) head() string {
-	return fmt.Sprintf("%s (%s)\n", cmp.Or(clip(p.title, 120), "Untitled"), clip(p.url, 300))
+	text := fmt.Sprintf("%s (%s)\n", cmp.Or(clip(p.title, 120), "Untitled"), clip(p.url, 300))
+	if p.unread > 0 {
+		text += fmt.Sprintf("%d frames of the page were not read.\n", p.unread)
+	}
+	return text
 }
 
 // tell gives the lines that fit in room bytes, and notes that the model knows
@@ -185,9 +229,9 @@ func (r *run) told(p *pageText, shown []piece, all bool) {
 	t := r.tab
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	before, seen := make(map[string]bool, len(p.lines)), make(map[string]bool, len(p.lines))
+	before, seen := make(map[string]int, len(p.lines)), make(map[string]bool, len(p.lines))
 	for i, line := range p.lines {
-		before[line] = true
+		before[line]++
 		if _, ok := given[i]; ok || t.seen[line] {
 			seen[line] = true
 		}
@@ -198,7 +242,10 @@ func (r *run) told(p *pageText, shown []piece, all bool) {
 	for _, x := range p.items {
 		// In a long line that was cut, a ref can be missing.
 		if x.ref > 0 && strings.Contains(given[x.line], fmt.Sprintf("[e%d ", x.ref)) {
-			t.told[x.ref] = p.identity(x)
+			if r.given == nil {
+				r.given = map[int]string{}
+			}
+			r.given[x.ref] = p.identity(x)
 		}
 	}
 }
@@ -245,30 +292,14 @@ func (r *run) step(s step) error {
 			return r.load(back)
 		}
 		return r.load(func(c context.Context) error { return chromedp.Do(c, chromedp.Reload()) })
-	case "read", "wait", "screenshot":
-		text, images := r.extra, len(r.images)
-		err := r.watch(s)
-		if !r.ownTab() {
-			// The owner can have gone to a page that the agent must not see.
-			t := r.tab
-			if gone := r.place(s); gone != nil {
-				r.extra, r.images, t.page, err = text, r.images[:images], nil, gone
-			}
-		}
-		return err
-	}
-	return r.act(s)
-}
-
-// watch does a step that only looks at the page.
-func (r *run) watch(s step) error {
-	switch s.Do {
 	case "read":
-		return r.read(s)
+		return r.tellPart(s)
 	case "wait":
 		return r.wait(s.Text)
+	case "screenshot":
+		return r.screenshot(s)
 	}
-	return r.screenshot()
+	return r.act(s)
 }
 
 // wake makes the tab draw as if it was in front. A tab in the background soon
@@ -310,6 +341,9 @@ func back(c context.Context) error {
 	if h.CurrentIndex < 1 || int(h.CurrentIndex) > len(h.Entries) || !webPage(h.Entries[h.CurrentIndex-1].URL) {
 		return errors.New("there is no page before this one")
 	}
+	if c.Err() != nil {
+		return c.Err()
+	}
 	_, err = chromedp.Call(c, page.NavigateToHistoryEntry, page.NavigateToHistoryEntryParams{EntryID: h.Entries[h.CurrentIndex-1].ID})
 	return err
 }
@@ -318,27 +352,31 @@ func back(c context.Context) error {
 // the page before. One that never ends loading is used as it is.
 func (r *run) load(act func(context.Context) error) error {
 	t := r.tab
-	came := func() int {
+	came := func() (any, document int) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		return t.came
+		return t.came, t.documents
 	}
-	before := came()
+	before, document := came()
 	err := t.do(r.ctx, t, r.f.load, func(c context.Context) error {
 		if err := act(c); err != nil {
 			return err
 		}
-		for came() == before { // it is there, or the action did not wait for it
+		for { // it is there, or the action did not wait for it
+			if now, _ := came(); now != before {
+				return nil
+			}
 			select {
 			case <-c.Done():
 				return c.Err()
 			case <-time.After(quietStep / 4):
 			}
 		}
-		return nil
 	})
+	// Now only a new document counts: the page before can change its own address.
+	_, now := came()
 	switch {
-	case (errors.Is(err, errNoAnswer) || errors.Is(err, errSlow)) && came() != before:
+	case (errors.Is(err, errNoAnswer) || errors.Is(err, errSlow)) && now != document:
 		r.note("The page still loads. This is what is there now.")
 	case errors.Is(err, errNoAnswer), errors.Is(err, errSlow):
 		err = errSlow
@@ -367,12 +405,11 @@ func (r *run) full() {
 	r.note("The answer is full, so the text of some steps is not in it. Use a call of its own for them.")
 }
 
-func (r *run) read(s step) error {
-	p, err := r.tab.read(r.ctx, &r.t.refs)
+func (r *run) tellPart(s step) error {
+	p, err := r.read(r.ctx)
 	if err != nil {
 		return err
 	}
-	r.tab.page = p
 	head, lines, from, to := p.head(), p.first(), 0, len(p.lines)
 	if s.On != "" {
 		x, err := r.pick(s)
@@ -395,10 +432,9 @@ func (r *run) wait(text string) error {
 	ctx, cancel := context.WithTimeout(r.ctx, r.f.text)
 	defer cancel()
 	for {
-		p, err := r.tab.read(ctx, &r.t.refs)
+		p, err := r.read(ctx)
 		switch {
 		case err == nil:
-			r.tab.page = p
 			found, hits := p.about(text, 0, len(p.lines))
 			if hits > 0 {
 				r.add(p, "", found, false)
@@ -407,7 +443,7 @@ func (r *run) wait(text string) error {
 			if strings.Contains(strings.ToLower(p.title), strings.ToLower(squash(text))) {
 				return nil
 			}
-		case errors.Is(err, errDialog), r.ctx.Err() != nil, r.tab.ctx.Err() != nil:
+		case errors.Is(err, errDialog), errors.Is(err, errChanged), r.ctx.Err() != nil, r.tab.ctx.Err() != nil:
 			return err
 		}
 		select {
@@ -420,7 +456,7 @@ func (r *run) wait(text string) error {
 	}
 }
 
-func (r *run) screenshot() error {
+func (r *run) screenshot(s step) error {
 	if !r.f.core.SeesImages(r.t.id) {
 		return errors.New("your model cannot look at images. Use read")
 	}
@@ -436,6 +472,9 @@ func (r *run) screenshot() error {
 		shot = res.Data
 		return err
 	})
+	if err == nil && !r.ownTab() {
+		err = r.place(s) // that the picture is of the page it was
+	}
 	if err != nil {
 		return err
 	}
@@ -527,11 +566,9 @@ func (r *run) lines(items []item) string {
 // for one that is not there yet.
 func (r *run) find(s step) (item, error) {
 	for until := time.Now().Add(findWait); ; {
-		p, err := r.tab.read(r.ctx, &r.t.refs)
-		if err != nil {
+		if _, err := r.read(r.ctx); err != nil {
 			return item{}, err
 		}
-		r.tab.page = p
 		x, err := r.pick(s)
 		if !errors.Is(err, errNoControl) || time.Now().After(until) {
 			return x, err

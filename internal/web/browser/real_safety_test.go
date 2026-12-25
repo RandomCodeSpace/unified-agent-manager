@@ -13,10 +13,11 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// TestRealBrowserDoubts holds with a real browser that no step acts on a
-// different control, page or tab than the one it was made for.
-func TestRealBrowserDoubts(t *testing.T) {
-	t.Parallel()
+// startDoubts gives a feature with a real browser, the address of a site, a
+// function that runs steps for the Thread one and wants the texts, those after
+// "-" absent, and one that runs a script in its tab.
+func startDoubts(t *testing.T) (f *Feature, site string, check func(failed bool, steps string, texts ...string), js func(string)) {
+	t.Helper()
 	pages := map[string]string{
 		"/": `<title>Kit</title><button id=a onclick="r.textContent+=' did '+this.textContent">Save</button><p id=r></p>`,
 		"/cover": `<title>Cover</title><style>.x{position:absolute;left:20px;width:90px;height:30px}</style>
@@ -35,11 +36,24 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 		"/list":  `<title>List</title><table><tr><th>Name<th>Do<tr><td id=who>Ana<td><button onclick="r.textContent='did '+who.textContent">Remove</button></table><p id=r></p>`,
 		"/items": `<title>Items</title><ul><li><p id=who>Ana, Invoice 4</p><div><button onclick="r.textContent='did '+who.textContent">Remove</button></div></ul><p id=r></p>`,
 		"/link":  `<title>Mine</title><a href="/names">Leave</a><button onclick="window.close()">Finish</button>`,
-		"/slow":  `<title>Start</title><a href="/never">Next</a><button onclick="this.textContent='did press'">Press</button>`,
+		"/scaled": `<title>Scaled</title><iframe title=Small src="/two" style="border:0;transform-origin:0 0;transform:scale(.5);width:600px;height:350px"></iframe>
+<iframe title=Turned src="/two" style="transform:rotate(180deg)"></iframe><iframe title=Zoomed src="/two" style="zoom:1.5"></iframe><iframe title=Straight src="/two"></iframe>`,
+		"/two": `<style>button{position:absolute;top:0;left:0;height:80px;width:120px}</style><button onclick="this.innerText='did save'">Save</button><button style="left:120px;top:40px;width:180px" onclick="this.innerText='did delete'">Delete</button>`,
+		"/plain": `<title>Plain</title><div style="position:relative">Save<button style="position:absolute;top:0;left:0;width:100px;height:30px" onclick="this.innerText='did delete'">Delete</button></div>
+<div role=button onclick="r.textContent='did open'"><i>Open it</i> </div><div style="height:3000px;padding-top:2000px" onclick="r.textContent='did far'">Far text</div><p id=r></p>`,
+		"/scrolls": `<title>Scrolls</title><div style="height:2500px">page</div><button id=a onclick="this.textContent='did '+this.textContent">Save</button><button onclick="this.textContent='did press'">Press</button><script>addEventListener('scroll',()=>a.textContent='Delete')</script>`,
+		"/select":  `<title>Select</title><select aria-label=Account><option>Choose</option><option value=Alice>Bob</option><option value=123>Alice</option><option value=x>Same</option><option value=y>Same</option></select>`,
+		"/many":    `<title>Many</title>` + strings.Repeat(`<iframe srcdoc="<p>Empty</p>"></iframe>`, 21) + `<iframe srcdoc="<button>Send</button>"></iframe>`,
+		"/long":    `<title>Long</title><p>Before</p><textarea aria-label=Draft>` + strings.Repeat("A ", 1500) + `TARGET</textarea><p>After</p>`,
+		"/alert":   `<title>Alert</title>` + strings.Repeat(`<p>`+strings.Repeat("A", 97)+`</p>`, 59) + `<button onclick="alert(String.fromCharCode(8203).repeat(500))">Alert</button>`,
+		"/deep":    `<title>Deep</title><ul><li><span>` + strings.Repeat("a", 210) + `</span><p id=who>Ana</p><button onclick="this.textContent='did '+who.textContent">Remove</button></ul>`,
+		"/opens":   `<title>Opens</title><a href="/link" target=_blank style="position:fixed;top:100px;left:0;width:300px;height:40px">Click as the owner</a><button onclick="this.textContent='did press'">Press</button><p id=t></p><script>setInterval(()=>t.textContent=Date.now(),60)</script>`,
+		"/slow":    `<title>Start</title><a href="/never">Next</a><button onclick="this.textContent='did press'">Press</button>`,
 	}
 	mux := http.NewServeMux()
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
+	site = s.URL
 	far := strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/never" {
@@ -52,10 +66,9 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = fmt.Fprint(w, "<!doctype html>"+strings.ReplaceAll(pages[r.URL.Path], "FAR", far))
 	})
-	f := newFeature(t, newCore(startChrome(t)))
+	f = newFeature(t, newCore(startChrome(t)))
 	f.grace = 5 * time.Second
-	// check runs the steps and wants the texts, those after "-" absent.
-	check := func(failed bool, steps string, texts ...string) {
+	check = func(failed bool, steps string, texts ...string) {
 		t.Helper()
 		r := do(t, f, "one", strings.Split(strings.ReplaceAll(steps, "SITE", s.URL), "; ")...)
 		var with []string
@@ -68,7 +81,7 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 		}
 		wants(t, r, failed, with...)
 	}
-	js := func(script string) {
+	js = func(script string) {
 		t.Helper()
 		f.mu.Lock()
 		tab := f.threads["one"].tab
@@ -77,6 +90,14 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 			t.Fatal(err)
 		}
 	}
+	return f, site, check, js
+}
+
+// TestRealBrowserDoubts holds with a real browser that no step acts on a
+// different control, page or tab than the one it was made for.
+func TestRealBrowserDoubts(t *testing.T) {
+	t.Parallel()
+	f, site, check, js := startDoubts(t)
 
 	// A control that got a different name, and one that is now for a different row.
 	check(false, "open||SITE/", "[e1 button Save]")
@@ -135,7 +156,7 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	id := ownersTab(t, f, s.URL+"/names?2")
+	id := ownersTab(t, f, site+"/names?2")
 	check(false, "tab|names?2", "Delete draft")
 	closeTab(id)
 	check(true, "click|Delete draft; click|Delete draft", "Step 1 of 2 failed", "did not run", "You are in your earlier tab now: Names", "-did draft")
@@ -143,7 +164,7 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 
 	// The owner went to a different page in the tab: no step runs there, and no
 	// word of it is in the answer.
-	id = ownersTab(t, f, s.URL+"/link")
+	id = ownersTab(t, f, site+"/link")
 	check(false, "tab|Mine", "link Leave]")
 	ctx, end := chromedp.NewContext(f.link.root, chromedp.WithTargetID(id), chromedp.WithDetachOnCancel())
 	defer end()
@@ -162,6 +183,72 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 	}
 	check(true, "read", "does not show a web page now", "-Other")
 	check(false, "open||SITE/", "Kit")
+}
+
+func TestRealPagesThatMove(t *testing.T) {
+	t.Parallel()
+	f, site, check, js := startDoubts(t)
+
+	// A frame that is not drawn as it is laid out, and text under a control.
+	check(false, "open||SITE/scaled", "frame Turned]")
+	for _, frame := range []string{"Small", "Turned", "Zoomed"} {
+		r := do(t, f, "one", "read|"+frame)
+		check(true, "click|"+between(r.Text, "[", " button Save]"), "scales or turns the frame", "-did")
+	}
+	r := do(t, f, "one", "read|Straight")
+	check(false, "click|"+between(r.Text, "[", " button Save]"), "did save")
+	check(true, "open||SITE/plain; click|Save", `is covered by "Delete"`, "-did")
+	check(false, "click|Open it", "did open")
+	check(false, "click|Far text", "did far")
+
+	// A control that a step of the same call saw changed, and one that changes
+	// when it comes into view.
+	check(false, "open||SITE/", "button Save]")
+	ref := between(do(t, f, "one", "read").Text, "[", " button Save]")
+	js("void (a.textContent='Delete')")
+	check(true, "read; click|"+ref, "Step 2 of 2 failed", "stands for something else now", "-did")
+	check(false, "click|"+ref, "did Delete")
+	check(true, "open||SITE/scrolls; click|Save", "no control on the page has this name", "button Delete]", "-did")
+	check(false, "open||SITE/scrolls; click|Press", "did press")
+
+	check(false, "open||SITE/select; select|Account|Alice", "= Alice")
+	check(false, "select|Account|bob", "= Bob")
+	check(false, "select|Account|123", "= Alice")
+	check(true, "select|Account|same", "more than one choice")
+	check(false, "open||SITE/many", "2 frames of the page were not read.")
+	check(false, "open||SITE/long; read|Draft", "TARGET]")
+	check(false, "read||TARGET", "1 lines with", "TARGET")
+	ref = between(do(t, f, "one", "open||"+site+"/deep").Text, "[", " button Remove]")
+	js("void (who.textContent='Bob')")
+	check(true, "click|"+ref, "stands for something else now", "-did")
+	if r := do(t, f, "one", "open||"+site+"/alert", "read", "click|Alert"); len(r.Text) > maxAnswer || !strings.Contains(r.Text, "The page shows a dialog") {
+		t.Errorf("the answer has %d bytes", len(r.Text))
+	}
+	check(false, "dismiss", "Alert")
+
+	// A tab that opens on its own during a step can be the owner's.
+	check(false, "open||SITE/opens", "Opens")
+	f.mu.Lock()
+	tb := f.threads["one"].tab
+	f.mu.Unlock()
+	hand, away := chromedp.NewContext(f.link.root, chromedp.WithTargetID(tb.id), chromedp.WithDetachOnCancel())
+	defer away()
+	if err := chromedp.Do(hand); err != nil {
+		t.Fatal(err)
+	}
+	done := start(f, "one", "scroll||down", "click|Press") // its text never rests, so it takes 2 s a step
+	time.Sleep(400 * time.Millisecond)
+	if err := chromedp.Do(hand, chromedp.MouseClickXY(60, 119)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if r := do(t, f, "two", "tabs"); strings.Contains(r.Text, "Mine") {
+		t.Errorf("a different thread sees the tab: %s", r.Text)
+	}
+	if r := <-done; r.Failed || !strings.Contains(r.Text, "did press") || strings.Contains(r.Text, "opened a new tab") {
+		t.Errorf("the answer: %s", r.Text)
+	}
+	check(false, "tabs", "Mine (")
 }
 
 func between(text, from, to string) string {

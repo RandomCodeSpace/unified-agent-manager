@@ -31,7 +31,7 @@ func (m *Manager) askOwner(ctx context.Context, taskID, callID, title, text, yes
 // any answer is. The question is the Thread's like a provider's (the
 // composer or its card answers it), but its answer stays here. Stop, a
 // rewind, closing the Thread and ctx's end withdraw it; then ask returns an
-// error.
+// error, with the answer if there was one all the same.
 func (m *Manager) ask(ctx context.Context, taskID, prefix string, ix agentapi.Interaction) (agentapi.Answer, error) {
 	return m.askIf(ctx, taskID, prefix, ix, nil)
 }
@@ -77,7 +77,13 @@ func (m *Manager) askIf(ctx context.Context, taskID, prefix string, ix agentapi.
 			m.changedLocked(s, before)
 		}
 		m.mu.Unlock()
-		return agentapi.Answer{}, ctx.Err()
+		// The owner can have answered just before.
+		var answer agentapi.Answer
+		select {
+		case answer = <-reply:
+		default:
+		}
+		return answer, ctx.Err()
 	}
 }
 

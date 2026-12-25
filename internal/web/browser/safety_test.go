@@ -13,7 +13,11 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/accessibility"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/chromedp"
+	"github.com/coder/websocket"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
@@ -394,8 +398,8 @@ func TestOnlyWhatWasInAnAnswerIsKnown(t *testing.T) {
 	}
 	r.tab.page = p
 	first := r.answer(false, maxAnswer)
-	if len(first) > maxAnswer || !strings.Contains(first, "more lines. To see them") || r.tab.told[1] == "" || r.tab.told[900] != "" {
-		t.Fatalf("%d bytes, told e1 %q and e900 %q", len(first), r.tab.told[1], r.tab.told[900])
+	if len(first) > maxAnswer || !strings.Contains(first, "more lines. To see them") || r.given[1] == "" || r.given[900] != "" {
+		t.Fatalf("%d bytes, told e1 %q and e900 %q", len(first), r.given[1], r.given[900])
 	}
 	if next := r.answer(false, maxAnswer); !strings.Contains(next, "Nothing new on the page.\n") || !strings.Contains(next, "other lines were not shown yet") {
 		t.Errorf("the next answer is %q", next)
@@ -480,5 +484,278 @@ func TestTheWorkColumnForgetsAClosedTab(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	if core.shown()["two"] == "" {
 		t.Error("the tab that is open was forgotten too")
+	}
+}
+
+// A tab that came from the tab of a Thread is nobody else's business.
+func TestATabFromTheTabOfAnother(t *testing.T) {
+	b := startFake(t)
+	f := newFeature(t, newCore(b.port))
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+	b.set(func() { b.tabs, b.opener = []string{"tab1", "popup"}, map[string]string{"popup": "tab1"} })
+	if r := do(t, f, "two", "tabs"); strings.Contains(r.Text, "popup") {
+		t.Errorf("the list has it: %s", r.Text)
+	}
+	wants(t, do(t, f, "two", "tab|popup"), true, "no open tab has this title")
+	// Nobody clicked for it in a step, so the Thread is not in it.
+	wants(t, do(t, f, "one", "press||Enter"), false, "Page of tab1")
+	wants(t, do(t, f, "one", "tabs"), false, "1. Tab of popup")
+	f.ThreadEnded("one")
+	eventually(t, "the close of its own tab", func() bool { return slices.Equal(b.open(), []string{"popup"}) })
+}
+
+// The owner goes to a different page between the look at the tab and a read of it.
+func TestAReadOfTheOwnersTabIsOfThatPage(t *testing.T) {
+	b := startFake(t)
+	f := newFeature(t, newCore(b.port))
+	for _, steps := range [][]string{{"read"}, {"press|Send|Enter"}, {"wait||Hello"}, {"tab|owner"}, {"screenshot"}} {
+		b.set(func() { b.hook, b.urls = nil, nil })
+		wants(t, do(t, f, "one", "tab|owner"), false, "Page of owner")
+		method := "Accessibility.getFullAXTree"
+		if steps[0] == "screenshot" {
+			method = "Page.captureScreenshot"
+		}
+		keys := b.count("Input.dispatchKeyEvent")
+		b.set(func() {
+			b.hook = func(m string) {
+				if m == method {
+					b.set(func() { b.urls = map[string]string{"owner": "https://example.com/private"} })
+				}
+			}
+		})
+		r := do(t, f, "one", steps...)
+		if wants(t, r, true, "shows a different page"); strings.Contains(r.Text, "private") || strings.Contains(r.Text, "Page of") || len(r.Images) > 0 {
+			t.Errorf("%s: the answer has the page: %s", steps, r.Text)
+		}
+		if b.count("Input.dispatchKeyEvent") != keys {
+			t.Errorf("%s: a key went to the page", steps)
+		}
+	}
+}
+
+func TestAChangeOfTheHistoryIsNoNewPage(t *testing.T) {
+	b := startFake(t)
+	f := newFeature(t, newCore(b.port))
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+	f.load = 200 * time.Millisecond
+	b.set(func() { b.silent = "Page.navigate" })
+	done := start(f, "one", "open||https://example.com/new", "press||Enter")
+	eventually(t, "the question", func() bool { return b.count("Page.navigate") > 0 })
+	f.mu.Lock()
+	tb := f.threads["one"].tab
+	f.mu.Unlock()
+	tb.event(&page.EventNavigatedWithinDocument{FrameID: cdp.FrameID(tb.id), URL: "https://example.com/tab1#count"})
+	wants(t, soon(t, done), true, "Step 1 of 2 failed", "did not come in time")
+	if n := b.count("Input.dispatchKeyEvent"); n != 0 {
+		t.Errorf("%d keys went to the page before", n)
+	}
+}
+
+func TestNoCommandAfterTheEnd(t *testing.T) {
+	b := startFake(t)
+	core := newCore(b.port)
+	f := newFeature(t, core)
+	wants(t, do(t, f, "one", "read"), false)
+	f.mu.Lock()
+	tb := f.threads["one"].tab
+	f.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 30 {
+		if err := tb.do(ctx, tb, time.Second, func(c context.Context) error { return press(c, "x") }); !errors.Is(err, context.Canceled) {
+			t.Fatalf("the error is %v", err)
+		}
+		c, end := context.WithCancel(tb.ctx)
+		end()
+		_, err := pageValue[bool](c, &chromedp.Node{Node: &cdp.Node{NodeID: 1}}, "x")
+		if n := (&chromedp.Node{Node: &cdp.Node{NodeID: 1}}); err == nil || press(c, "x") == nil || focus(c, n) == nil || scroll(c, "") == nil {
+			t.Fatal("a command went out")
+		}
+	}
+	time.Sleep(30 * time.Millisecond)
+	if n := b.count("Input.") + b.count("DOM.focus") + b.count("Runtime.callFunctionOn"); n != 0 {
+		t.Errorf("%d commands after the end", n)
+	}
+
+	// A Stop while the browser says that the first way to open a tab fails.
+	b.set(func() {
+		b.broken = "Target.createTarget"
+		b.hook = func(m string) {
+			if m == "Target.createTarget" {
+				core.mu.Lock()
+				core.end(errors.New("the turn was stopped"))
+				core.mu.Unlock()
+				time.Sleep(30 * time.Millisecond)
+			}
+		}
+	})
+	n := b.count("Target.createTarget")
+	wants(t, do(t, f, "two", "read"), true, "the turn was stopped")
+	time.Sleep(150 * time.Millisecond)
+	if n = b.count("Target.createTarget") - n; n != 1 {
+		t.Errorf("it asked %d times for a tab", n)
+	}
+}
+
+func TestTheOwnersNoEndsTheQueueToo(t *testing.T) {
+	b := startFake(t)
+	b.allow = make(chan bool, 1)
+	core := newCore(b.port)
+	f := newFeature(t, core)
+	first := start(f, "one", "read")
+	eventually(t, "the card", func() bool { return len(core.openCards()) == 1 })
+	core.mu.Lock()
+	core.end = nil
+	core.mu.Unlock()
+	second := start(f, "one", "press||Enter")
+	eventually(t, "the second call", func() bool { core.mu.Lock(); defer core.mu.Unlock(); return core.end != nil })
+	time.Sleep(30 * time.Millisecond) // it waits for its turn
+	core.goOn <- struct{}{}
+	wants(t, soon(t, first), true, "the owner chose to continue without the browser")
+	wants(t, soon(t, second), true, "the owner chose to continue without the browser")
+	b.allow <- true
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1") // a new call can ask again
+	if n := b.count("Input.dispatchKeyEvent"); n != 0 {
+		t.Errorf("%d keys were pressed", n)
+	}
+}
+
+// A new port in the middle of the list: no number of the old browser stays.
+func TestANewPortDuringTheList(t *testing.T) {
+	b := startFake(t)
+	b.tabs = nil
+	for i := range 60 {
+		b.tabs = append(b.tabs, fmt.Sprintf("slot-%d", i))
+	}
+	f := newFeature(t, newCore(b.port))
+	for i := range 30 {
+		done := start(f, "one", "tabs", "tabs", "tabs", "tabs")
+		eventually(t, "the list", func() bool { return b.count("Target.getTargets") > 0 })
+		time.Sleep(time.Duration(i) * 100 * time.Microsecond)
+		f.SettingsChanged(true, false)
+		r := soon(t, done)
+		f.mu.Lock()
+		n := len(f.threads["one"].listed)
+		f.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("round %d: %d tabs are listed after %q", i, n, r.Text)
+		}
+		b.set(func() { b.calls = nil })
+	}
+	// The port changes when the answer is ready.
+	f.mu.Lock()
+	r := &run{f: f, t: f.threads["one"], gen: f.gen, listed: []target.Info{{TargetID: "slot-1"}}}
+	f.mu.Unlock()
+	f.SettingsChanged(true, false)
+	if r.answered(""); len(r.t.listed) != 0 {
+		t.Error("a tab of the browser before is listed")
+	}
+}
+
+// The answer that would say that the tab was closed got lost with the connection.
+func TestAClosedTabIsSaidLater(t *testing.T) {
+	b := startFake(t)
+	f := newFeature(t, newCore(b.port))
+	wants(t, do(t, f, "one", "read", "tab|owner"), false, "Page of owner")
+	asked := 0
+	b.set(func() {
+		b.tabs = []string{"tab1"}
+		b.hook = func(m string) {
+			if m == "Target.getTargets" {
+				if asked++; asked == 2 {
+					b.cut()
+				}
+			}
+		}
+	})
+	wants(t, do(t, f, "one", "tabs"), true, "the connection to the owner's browser ended")
+	b.set(func() { b.hook = nil })
+	eventually(t, "the end", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.link == nil })
+	wants(t, do(t, f, "one", "press||Enter"), true, "your tab was closed, so this step did not run", "You are in your earlier tab now: Tab of tab1")
+	if n := b.count("Input.dispatchKeyEvent"); n != 0 {
+		t.Errorf("%d keys went to the earlier tab", n)
+	}
+	wants(t, do(t, f, "one", "press||Enter"), false, "Page of tab1")
+}
+
+// A tab that floods chromedp while it waits for that tab holds up the connection
+// for all: the heartbeat finds it.
+func TestAStalledTabEndsTheConnection(t *testing.T) {
+	b := startFake(t)
+	f := newFeature(t, newCore(b.port))
+	f.heartbeat, f.silence = 300*time.Millisecond, 300*time.Millisecond
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+	wants(t, do(t, f, "two", "read"), false, "Page of tab2")
+	f.mu.Lock()
+	l := f.link
+	f.mu.Unlock()
+	n := b.count("DOM.getDocument")
+	b.set(func() { b.silent = "DOM.getDocument" })
+	b.mu.Lock()
+	c := b.conns[0]
+	b.mu.Unlock()
+	send := func(method string) {
+		_ = c.Write(t.Context(), websocket.MessageText, []byte(`{"sessionId":"on-tab1","method":"`+method+`","params":{}}`))
+	}
+	send("DOM.documentUpdated")
+	eventually(t, "chromedp's question", func() bool { return b.count("DOM.getDocument") > n })
+	go func() {
+		for range 5500 {
+			send("Page.frameResized")
+		}
+	}()
+	eventually(t, "the end of the connection", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.link != l })
+	b.set(func() { b.silent = "" })
+	wants(t, do(t, f, "two", "read"), false, "Page of tab2")
+	if b.dials != 2 {
+		t.Errorf("%d connections", b.dials)
+	}
+}
+
+func TestANumberIsOfTheListThatTheModelHas(t *testing.T) {
+	b := startFake(t)
+	b.tabs = []string{"inbox", "bank"}
+	f := newFeature(t, newCore(b.port))
+	wants(t, do(t, f, "one", "tabs", "tab|1"), true, "no tab with this number")
+	wants(t, do(t, f, "one", "tabs"), false, "1. Tab of inbox", "2. Tab of bank")
+	b.set(func() { b.tabs = []string{"bank"} })
+	wants(t, do(t, f, "one", "tabs", "tab|1", "press||Enter"), true, "Step 2 of 3 failed", "this tab was closed")
+	wants(t, do(t, f, "one", "tab|1"), false, "Page of bank")
+}
+
+func TestASecondEqualLineIsNew(t *testing.T) {
+	r := &run{tab: &tab{told: map[int]string{}}}
+	r.tab.page = &pageText{lines: []string{"Ana", "Paid", "Bo", "Unpaid"}}
+	r.answer(false, maxAnswer)
+	r.tab.page = &pageText{lines: []string{"Ana", "Paid", "Bo", "Paid"}}
+	if text := r.answer(false, maxAnswer); !strings.Contains(text, "New or changed:\nPaid\n") {
+		t.Errorf("the answer is %q", text)
+	}
+	if text := r.answer(false, maxAnswer); !strings.Contains(text, "Nothing new") {
+		t.Errorf("the next answer is %q", text)
+	}
+}
+
+func TestRefsThatAreGoneAreDropped(t *testing.T) {
+	tb := &tab{refs: map[element]int{}, told: map[int]string{}}
+	for i := range maxRefs + 1 {
+		tb.refs[element{node: cdp.BackendNodeID(i)}], tb.told[i] = i, "x"
+	}
+	tb.dropGone([]item{{ref: 7}, {kind: plain}, {ref: 9}})
+	if len(tb.refs) != 3 || len(tb.told) != 3 || tb.told[7] == "" { // 0, 7 and 9
+		t.Errorf("%d refs and %d told are left", len(tb.refs), len(tb.told))
+	}
+}
+
+func TestAFieldWithALongText(t *testing.T) {
+	p := &pageText{lines: []string{"Before", "[e1 textbox Draft = " + strings.Repeat("a ", 2000) + "END]", "After"}}
+	if text, _ := p.cut(p.pieces(1, 2), maxStepsText); !strings.Contains(text, "END]") {
+		t.Errorf("alone it has %d bytes", len(text))
+	}
+	if text, _ := p.cut(p.pieces(0, 3), maxStepsText); len(text) > maxLine || !strings.Contains(text, "After") {
+		t.Errorf("among others it has %d bytes", len(text))
+	}
+	if text := clipBytes(strings.Repeat("ä", 5000), 101); len(text) > 101 || !strings.HasSuffix(text, "ä…") {
+		t.Errorf("clipped to %q", text)
 	}
 }

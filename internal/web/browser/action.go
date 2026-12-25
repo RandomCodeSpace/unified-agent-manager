@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -43,7 +44,7 @@ func (r *run) act(s step) error {
 			return ferr
 		}
 		if in = x.in; s.Do == "click" {
-			err = r.click(x)
+			err = r.click(s, x)
 		} else {
 			err = t.do(r.ctx, in, stepTimeout, func(c context.Context) error {
 				n, err := t.node(c, x.el.node)
@@ -85,15 +86,22 @@ type spot struct {
 	// By names what is there instead; Box is false for an element without a size.
 	By  string
 	Box bool
+	// Moved is set when the page had to scroll for it.
+	Moved bool
 }
 
 // spotOf gives the middle of an element, or the point x, y of the frame that the
-// element shows, in the document of the element, and what is there. It waits
+// element shows, in the document of the element, and what is there. It
+// brings an element into view. The text of a page can lie under a control
+// that is not around it; then the point belongs to that control. It waits
 // until the page has drawn itself twice, or cannot: right after scrolling, a
 // click still goes to what was drawn at that place before.
 const spotOf = `async function(frame, x, y) {
-	await new Promise((done) => { setTimeout(done, 1000); requestAnimationFrame(() => requestAnimationFrame(done)); });
 	const el = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
+	const was = el.getBoundingClientRect();
+	if (!frame && this === el) el.scrollIntoViewIfNeeded();
+	const is = el.getBoundingClientRect(), moved = was.top !== is.top || was.left !== is.left;
+	await new Promise((done) => { setTimeout(done, 1000); requestAnimationFrame(() => requestAnimationFrame(done)); });
 	if (frame) {
 		const b = el.getBoundingClientRect(), s = getComputedStyle(el);
 		x += b.left + el.clientLeft + parseFloat(s.paddingLeft);
@@ -102,19 +110,20 @@ const spotOf = `async function(frame, x, y) {
 		const all = document.createRange();
 		all.selectNodeContents(this);
 		const b = [...(this === el ? el : all).getClientRects()].find((b) => b.width > 0 && b.height > 0);
-		if (!b) return {X: 0, Y: 0, OK: false, By: '', Box: false};
+		if (!b) return {X: 0, Y: 0, OK: false, By: '', Box: false, Moved: false};
 		x = (Math.max(b.left, 0) + Math.min(b.right, innerWidth)) / 2;
 		y = (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2;
 	}
 	const hit = el.getRootNode().elementFromPoint(x, y);
+	const over = this !== el && hit && hit.closest('a, button, input, select, textarea, summary, [role], [tabindex]');
 	const label = [...(el.labels || [])].some((l) => l.contains(hit) && !hit.closest('a, button'));
 	const by = hit && (hit.getAttribute('aria-label') || hit.innerText || hit.title || hit.id || hit.localName);
-	return {X: x, Y: y, OK: !!hit && (el.contains(hit) || label), By: String(by || ''), Box: true};
+	return {X: x, Y: y, OK: !!hit && (el.contains(hit) || label) && (!over || over.contains(this)), By: String(by || ''), Box: true, Moved: moved};
 }`
 
 // click clicks the middle of x, if x is what the page has there, in its own
-// frame and in all frames around it.
-func (r *run) click(x item) error {
+// frame and in all frames around it. s is the step that named x.
+func (r *run) click(s step, x item) error {
 	t := r.tab
 	var at spot
 	look := func(in *tab, el cdp.BackendNodeID, frame bool) error {
@@ -123,8 +132,16 @@ func (r *run) click(x item) error {
 			if err != nil {
 				return err
 			}
-			if !frame {
-				_ = show(c, n) // one without a size cannot come into view
+			if frame {
+				m, err := chromedp.Call(c, dom.GetBoxModel, dom.GetBoxModelParams{NodeID: n.NodeID})
+				if err != nil {
+					return err
+				}
+				if !straight(m.Model) {
+					return errors.New("the page scales or turns the frame that this is in, so the place for the click is not sure. Nothing was clicked")
+				}
+			} else if x.kind == plain {
+				_ = show(c, n) // the text itself: the box around it can be long
 			}
 			at, err = pageValue[spot](c, n, spotOf, frame, at.X, at.Y)
 			if err == nil && !at.Box && !frame {
@@ -140,6 +157,20 @@ func (r *run) click(x item) error {
 	if err := look(x.in, x.el.node, false); err != nil || !at.Box {
 		return err
 	}
+	if at.Moved || x.at != nil || x.kind == plain { // for the last two nobody knows
+		// The page can make something else of a control when it scrolls.
+		if _, err := r.read(r.ctx); err != nil {
+			return err
+		}
+		if now, err := r.pick(s); err != nil {
+			return err
+		} else if now.el != x.el {
+			return errors.New("the page changed when it scrolled, so nothing was clicked")
+		}
+		if err := look(x.in, x.el.node, false); err != nil {
+			return err
+		}
+	}
 	point := at // in the connection x.in
 	for p := x.at; p != nil; p = p.up {
 		if err := look(p.in, p.iframe, true); err != nil {
@@ -152,6 +183,30 @@ func (r *run) click(x item) error {
 	return t.do(r.ctx, x.in, stepTimeout, func(c context.Context) error {
 		return chromedp.Do(c, chromedp.MouseClickXY(point.X, point.Y))
 	})
+}
+
+// straight reports whether the page draws m at its own size and does not turn it:
+// only then is a point in a frame at the same distance from its corner outside.
+func straight(m *dom.BoxModel) bool {
+	if m == nil || len(m.Border) != 8 {
+		return false
+	}
+	w, h := float64(m.Width), float64(m.Height)
+	for i, want := range []float64{0, 0, w, 0, w, h, 0, h} {
+		if math.Abs(m.Border[i]-m.Border[i%2]-want) > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// send does something in the page. A call that ended does nothing more: the
+// library can still send a command then.
+func send(c context.Context, act chromedp.Action[chromedp.Void]) error {
+	if c.Err() != nil {
+		return c.Err()
+	}
+	return chromedp.Do(c, act)
 }
 
 // inPage calls the function fn on n. fn is always one of this file.
@@ -169,6 +224,9 @@ func pageValue[T any](c context.Context, n *chromedp.Node, fn string, args ...an
 	defer func() {
 		_, _ = chromedp.Call(c, runtime.ReleaseObject, runtime.ReleaseObjectParams{ObjectID: r.Object.ObjectID})
 	}()
+	if c.Err() != nil {
+		return none, c.Err()
+	}
 	return chromedp.Run(c, chromedp.CallFunctionOn[T](fn, func(p *runtime.CallFunctionOnParams) {
 		p.ObjectID, p.AwaitPromise = r.Object.ObjectID, new(true)
 	}, args...))
@@ -176,6 +234,9 @@ func pageValue[T any](c context.Context, n *chromedp.Node, fn string, args ...an
 
 // focus gives n the keyboard.
 func focus(c context.Context, n *chromedp.Node) error {
+	if c.Err() != nil {
+		return c.Err()
+	}
 	if _, err := chromedp.Call(c, dom.Focus, dom.FocusParams{NodeID: n.NodeID}); err != nil {
 		return err
 	}
@@ -202,14 +263,17 @@ func fill(c context.Context, n *chromedp.Node, text string) error {
 		return err
 	}
 	all := func(p *input.DispatchKeyEventParams) { p.Commands = []string{"selectAll"} }
-	if err := chromedp.Do(c, chromedp.KeyEvent("a", chromedp.KeyModifiers(chromedp.ModifierCtrl), all)); err != nil {
+	if err := send(c, chromedp.KeyEvent("a", chromedp.KeyModifiers(chromedp.ModifierCtrl), all)); err != nil {
 		return err
 	}
 	if err := focused(c, n); err != nil {
 		return err
 	}
 	if text == "" {
-		return chromedp.Do(c, chromedp.KeyEvent(kb.Backspace))
+		return send(c, chromedp.KeyEvent(kb.Backspace))
+	}
+	if c.Err() != nil {
+		return c.Err()
 	}
 	_, err := chromedp.Call(c, input.InsertText, input.InsertTextParams{Text: text})
 	return err
@@ -259,7 +323,7 @@ func press(c context.Context, text string) error {
 	if err != nil {
 		return err
 	}
-	return chromedp.Do(c, chromedp.KeyEvent(key, chromedp.KeyModifiers(mods...)))
+	return send(c, chromedp.KeyEvent(key, chromedp.KeyModifiers(mods...)))
 }
 
 // choose picks the choice of a select element that has the name text.
@@ -267,8 +331,11 @@ func choose(c context.Context, n *chromedp.Node, text string) error {
 	got, err := pageValue[string](c, n, `function(want) {
 		if (!(this instanceof HTMLSelectElement)) return 'list';
 		const same = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase() === want;
-		const o = [...this.options].find((o) => !o.disabled && (same(o.label) || same(o.text) || same(o.value)));
-		if (!o) return 'none';
+		const all = [...this.options].filter((o) => !o.disabled);
+		let fit = all.filter((o) => same(o.label) || same(o.text));
+		if (!fit.length) fit = all.filter((o) => same(o.value));
+		if (fit.length !== 1) return fit.length ? 'many' : 'none';
+		const o = fit[0];
 		if (this.multiple) o.selected = true; else this.value = o.value, o.selected = true;
 		this.dispatchEvent(new Event('input', {bubbles: true}));
 		this.dispatchEvent(new Event('change', {bubbles: true}));
@@ -281,6 +348,8 @@ func choose(c context.Context, n *chromedp.Node, text string) error {
 		return errors.New("this list is made by the page: click it, then click the choice")
 	case got == "none":
 		return errors.New("the list has no such choice")
+	case got == "many":
+		return errors.New("the list has more than one choice with this name, so none was picked")
 	}
 	return nil
 }
@@ -306,7 +375,7 @@ func scroll(c context.Context, text string) error {
 	default:
 		return errors.New("scroll takes up or down as text, or a control as on")
 	}
-	return chromedp.Do(c, chromedp.MouseEvent(chromedp.MouseWheel, wide/2, high/2, func(p *input.DispatchMouseEventParams) {
+	return send(c, chromedp.MouseEvent(chromedp.MouseWheel, wide/2, high/2, func(p *input.DispatchMouseEventParams) {
 		// The browser wants both numbers, and the library leaves out a zero.
 		p.DeltaX, p.DeltaY = 0.001, by
 	}))

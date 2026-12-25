@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,8 @@ const (
 	loadTime  = 10 * time.Second
 	quietStep = 120 * time.Millisecond
 	maxFrames = 20
+	// maxRefs is how many refs a tab holds before it forgets those that are gone.
+	maxRefs = 5000
 )
 
 var (
@@ -61,20 +64,21 @@ type tab struct {
 	interrupt context.CancelCauseFunc
 	loading   bool
 	// coming is set while the browser goes to a new page that did not come yet;
-	// came counts those that did.
-	coming   bool
-	came     int
-	requests map[network.RequestID]bool
-	refs     map[element]int
+	// came counts those that did, and the changes of the address in the same
+	// document, and documents only the new documents.
+	coming          bool
+	came, documents int
+	requests        map[network.RequestID]bool
+	refs            map[element]int
 	// focus is the frame that has the keyboard.
 	focus *tab
 
-	// told are the refs that an answer gave, with what it said of them
-	// (pageText.identity).
+	// told are the refs that earlier answers gave (run.given).
 	told map[int]string
 	// The lines of the page at the last answer, and those of them that an answer
-	// gave; nil after a new document.
-	before, seen map[string]bool
+	// gave; nil after a new document. before counts equal lines.
+	before map[string]int
+	seen   map[string]bool
 
 	page *pageText // only the call that has the Thread's turn uses it
 }
@@ -165,6 +169,7 @@ func (t *tab) event(ev any) {
 		}
 		top.coming = false
 		top.came++
+		top.documents++
 		clear(top.refs)
 		clear(top.told)
 		clear(top.requests)
@@ -251,6 +256,10 @@ func (t *tab) do(ctx context.Context, in *tab, limit time.Duration, act func(con
 	if t.dialog != nil {
 		t.mu.Unlock()
 		return errDialog
+	}
+	if ctx.Err() != nil { // the library can still send a command then
+		t.mu.Unlock()
+		return context.Cause(ctx)
 	}
 	t.interrupt = cancel
 	t.mu.Unlock()
@@ -350,8 +359,23 @@ func (t *tab) read(ctx context.Context, refs *int) (*pageText, error) {
 	}
 	t.mu.Lock()
 	t.keepFrames(r.shown)
+	t.dropGone(r.page.items)
 	t.mu.Unlock()
 	return r.finish(), nil
+}
+
+// dropGone forgets the refs that are not among items, once there are too many.
+// The caller holds mu.
+func (t *tab) dropGone(items []item) {
+	if len(t.refs) <= maxRefs {
+		return
+	}
+	there := make(map[int]bool, len(items))
+	for _, x := range items {
+		there[x.ref] = true
+	}
+	maps.DeleteFunc(t.refs, func(_ element, ref int) bool { return !there[ref] })
+	maps.DeleteFunc(t.told, func(ref int, _ string) bool { return !there[ref] })
 }
 
 // tree is the accessibility tree of the frame id in the connection in; "" is

@@ -126,9 +126,10 @@ func (c core) StartTurnCall(ctx context.Context, id string) (context.Context, fu
 }
 
 // AskOwner shows a question with one choice on the Thread id and returns once
-// the owner chose it or closed the question.
+// the owner chose it or closed the question. That counts, also when ctx ends at
+// the same moment.
 func (c core) AskOwner(ctx context.Context, id, callID, title, text, choice string) error {
-	_, err := c.m.askIf(ctx, id, "uam-browser-", agentapi.Interaction{
+	answer, err := c.m.askIf(ctx, id, "uam-browser-", agentapi.Interaction{
 		ToolCallID: callID, Title: title, Questions: []agentapi.Question{{Text: text, Choices: []string{choice}}},
 	}, func(s *webSession) error {
 		if s.stage != StageActive {
@@ -136,6 +137,9 @@ func (c core) AskOwner(ctx context.Context, id, callID, title, text, choice stri
 		}
 		return context.Cause(ctx) // a Stop since the call started
 	})
+	if answer.Reject || len(answer.Answers) > 0 {
+		return nil
+	}
 	return err
 }
 
