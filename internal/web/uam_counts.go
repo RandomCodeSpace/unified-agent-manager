@@ -257,6 +257,7 @@ func (m *Manager) configStats() []SessionStat {
 		// Not "secret": the tests search this file for that word to prove no private text is in it.
 		{"config.hidden_input", onOff(st.SecretInput)},
 		{"config.my_browser", onOff(st.MyBrowser)},
+		{"config.my_computer", onOff(st.MyComputer)},
 		{"config.ci_fix_loop", onOff(st.CIFixLoop)},
 		{"config.merge_when_green", onOff(st.MergeWhenGreen)},
 		{"config.review_feedback", onOff(st.ReviewFeedback)},

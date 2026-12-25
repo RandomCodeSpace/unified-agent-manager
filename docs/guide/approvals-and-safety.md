@@ -111,6 +111,9 @@ The plan keeps the Thread's permission mode. **Implement in autopilot** and
 Linux account, files and credentials.** They can run commands, change files, read
 outside the Project and open web pages without asking.
 
+A command on [[guide/my-computer|your own computer]] is the exception: UAM asks you in Allow all
+too, if the command is not on your list.
+
 - In a Thread that you started, the main agent can also add Projects, make folders,
   and [[#Launch confirmations|start Threads]], also outside your home folder.
 - All agents can work and use Git in other Projects, also subagents, child Threads and

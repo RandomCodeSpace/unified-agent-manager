@@ -21,7 +21,7 @@ expect() {
     fi
   done
   # The rest of a complete run stays as it is.
-  if ! diff <(grep -vE '^(e2e|aimock|race|race_packages|race_parts)=' <<<"$complete") <(grep -vE '^(e2e|aimock|race|race_packages|race_parts)=' <<<"$got") >&2; then failed=1; fi
+  if ! diff <(grep -vE '^(e2e|aimock|race|race_packages|race_parts|windows)=' <<<"$complete") <(grep -vE '^(e2e|aimock|race|race_packages|race_parts|windows)=' <<<"$got") >&2; then failed=1; fi
 }
 
 everything=(e2e=true aimock=true race=true race_packages=./... 'race_parts=["internal/web","others"]')
@@ -32,6 +32,10 @@ expect "" "" "${everything[@]}"
 expect "$complete" "" e2e=false aimock=false race=false race_packages=
 expect "$complete" "race aimock" e2e=false aimock=true race=true race_packages=./...
 expect "$complete" "aimock" e2e=false aimock=true race=false race_packages=
+# The script for Windows: the earlier run tested it, or it did not change.
+expect "$complete" "" windows=false
+expect windows=false "" windows=false
+expect e2e=true "" windows=true
 # The whole browser pack, but not some specs of it.
 expect $'e2e=true\ne2e_specs=' "" e2e=false aimock=true race=true race_packages=./...
 expect $'e2e=true\ne2e_specs=e2e/changes.spec.ts' "" e2e=true

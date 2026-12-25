@@ -318,6 +318,65 @@ export function browserTask(dir: string, kind: string): MockTask {
 }
 
 /**
+ * A Thread that runs commands on the owner's Windows computer (`?mock&computer=…`): a command waits for the owner
+ * (`ask`, or a `long` one), or two of them ran (`on`).
+ */
+export function computerTask(dir: string, kind: string): MockTask {
+  const asks = kind !== 'on';
+  const command =
+    kind === 'long'
+      ? Array.from({ length: 40 }, (_, i) => `Get-ChildItem -LiteralPath 'C:\\Users\\me\\Documents\\Year ${i}'`).join(
+          '\n',
+        )
+      : "Start-Process ssh -ArgumentList '-N -L 5173:localhost:5173 you@server'";
+  const adds =
+    kind === 'long'
+      ? 'Always allow adds this exact command.'
+      : "Always allow adds `Start-Process ssh -ArgumentList '-N -L * you@server'`";
+  return task({
+    id: 't-computer',
+    project_id: 'p1',
+    workdir: dir,
+    model: 'gpt-6-luna',
+    name: 'Menu page',
+    title: '',
+    state: asks ? 'awaiting_answer' : 'working',
+    pending: asks ? 1 : 0,
+    computer: { name: 'WORK-PC', commands: asks ? 1 : 2 },
+    created_at: ago(6),
+    updated_at: ago(1),
+    items: [
+      { id: 'i1', kind: 'user', time: ago(6), text: 'Start the dev server and open the page on my computer.' },
+      {
+        id: 'i2',
+        kind: 'assistant',
+        time: ago(1),
+        text: 'The dev server runs on port 5173. Now I open that port on your computer.',
+      },
+    ],
+    interactions: asks
+      ? [
+          {
+            id: 'uam-computer-1',
+            kind: 'question',
+            title: 'Command for your computer',
+            detail: command,
+            state: 'pending',
+            time: ago(1),
+            questions: [
+              {
+                text: `Run this command on your computer?\n\n${adds}`,
+                choices: ['Run once', 'Always allow'],
+                custom: false,
+              },
+            ],
+          },
+        ]
+      : [],
+  });
+}
+
+/**
  * `?mock&talk`: Thread `t-talk`, where news of other agents arrives: subagents that ended by themselves (one, three
  * together, one failed, one stopped), another Thread's message and answer, a Thread it started that ended, a message
  * without an answer, and a message to a subagent that has not read it yet.

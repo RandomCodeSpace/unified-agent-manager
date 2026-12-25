@@ -44,6 +44,8 @@ export interface SendHandlers {
   /** Any press of Send, also while it cannot send: a command list a close held back loads again. */
   onSendPress: () => void;
   onDecline: (how?: 'decline' | 'cancel') => void;
+  /** Answers a question of one choice with this choice at once. */
+  onChoice: (choice: string) => void;
 }
 
 interface SendProps {

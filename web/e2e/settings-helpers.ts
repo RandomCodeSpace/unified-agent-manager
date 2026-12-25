@@ -30,6 +30,7 @@ const UNSET: Record<string, unknown> = {
   secret_input: false,
   my_browser: false,
   browser_port: null,
+  my_computer: false,
   token_warning: false,
   check_gate: false,
   routine_events: false,

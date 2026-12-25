@@ -36,13 +36,17 @@ lacks() {
 }
 
 expect $'docs/guide/index.md\nREADME.md\nLICENSE\nweb/e2e/COVERAGE.md' \
-  full=false go=false web=false e2e=false aimock=false distros=false release=false docs_only=true 'ui_shards=[1]'
+  full=false go=false web=false e2e=false aimock=false distros=false windows=false release=false docs_only=true 'ui_shards=[1]'
 
 # The CLI tests also run in plain images of each distro.
 expect 'internal/cli/cli.go' full=false go=true web=false e2e=true aimock=false distros=true docs_only=false
 expect 'internal/cli/cli_test.go' full=false go=true e2e=false distros=true
 expect 'cmd/uam/main.go' full=false go=true e2e=true distros=true
 expect 'internal/daemonruntime/proc_start_linux.go' full=false go=true e2e=true distros=true
+# The script for the owner's Windows computer runs on Windows too.
+expect 'internal/web/computer/uam-windows.ps1' full=false go=true e2e=true windows=true
+expect 'internal/web/computer/testdata/uam-windows-test.ps1' full=false go=true e2e=false windows=true
+expect 'internal/web/computer/computer.go' full=false go=true windows=false
 has internal/cli/cli.go go_packages "$mod/internal/cli"
 has internal/cli/cli.go go_packages "$mod/cmd/uam"
 lacks internal/cli/cli.go go_packages "$mod/internal/adapter/copilot"
@@ -118,7 +122,7 @@ expect 'scripts/queue-pr' full=false go=false web=false e2e=false release=false 
 expect 'scripts/update-model-prices.py' full=false go=false web=false release=false
 expect $'scripts/next-alpha\nscripts/test-version\nscripts/smoke-binary\nscripts/check-release' full=false go=false web=false e2e=false release=true
 
-everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true distros=true release=true docs_only=false)
+everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true distros=true windows=true release=true docs_only=false)
 for path in .github/workflows/ci.yml Makefile scripts/go-test-split scripts/ci-changes scripts/docs scripts/new-tool go.mod go.sum .gitignore \
   web/package.json web/packages/ui/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml web/vite.config.ts web/.node-version \
   web/scripts/build.ts web/scripts/precompress.ts web/scripts/parts.ts web/scripts/e2e-part.ts web/scripts/coverage-gate.ts \

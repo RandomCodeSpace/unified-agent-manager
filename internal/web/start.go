@@ -85,6 +85,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.locateCheckouts(loaded)
 	}()
 	m.features.routines.Load(cfg.WebRoutines)
+	m.features.computer.Load()
 	m.loadUploads()
 	m.sweepUploads()
 	m.loadUtilityLog()

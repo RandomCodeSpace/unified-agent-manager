@@ -65,6 +65,7 @@ jobs:
       ui_shards: ${{ steps.changes.outputs.ui_shards }}
       aimock: ${{ steps.changes.outputs.aimock }}
       distros: ${{ steps.changes.outputs.distros }}
+      windows: ${{ steps.changes.outputs.windows }}
       release: ${{ steps.changes.outputs.release }}
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
@@ -704,6 +705,21 @@ jobs:
             --min-web 90 \
             --min-total 90
 
+  # The script that runs on the owner's Windows computer, only when it or its test changed.
+  windows-script:
+    name: windows-script
+    if: needs.changes.outputs.windows == 'true'
+    needs: changes
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test the script with Windows PowerShell 5.1
+        shell: powershell
+        run: internal/web/computer/testdata/uam-windows-test.ps1
+
   # Full runs and changes of the CLI: the same static binary and authenticated web
   # lifecycle tests on every supported Linux distro, each in its own container, all at once in one job
   # that also builds them (the checks take seconds; a runner per distro mostly booted
@@ -890,7 +906,7 @@ jobs:
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [changes, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, distros, snapshot]
+    needs: [changes, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, distros, windows-script, snapshot]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -913,6 +929,7 @@ jobs:
                 "test-aimock": ($c.aimock == "true"),
                 "test-ui": ($c.e2e == "true"),
                 distros: ($c.distros == "true"),
+                "windows-script": ($c.windows == "true"),
                 snapshot: ($release and $ref_type != "tag")
               } as $needed
             | to_entries[]

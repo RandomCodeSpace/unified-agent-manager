@@ -234,6 +234,10 @@ export const secretOf = (answering: Answering | null) =>
 export const asksBrowser = (answering: Answering | null) =>
   answering?.kind === 'question' && answering.interaction.id.startsWith('uam-browser-');
 
+/** The question whether a command can run on the owner's computer (`ComposerComputer`), which UAM itself asks. */
+export const asksComputer = (answering: Answering | null) =>
+  answering?.kind === 'question' && answering.interaction.id.startsWith('uam-computer-');
+
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */

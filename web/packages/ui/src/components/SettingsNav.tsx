@@ -19,7 +19,7 @@ export const SETTINGS_GROUPS = [
         id: 'features',
         label: 'Features',
         keywords:
-          'feature features switch on off enable disable check gate command messaging message messages threads each other uam_send autopilot unattended my browser edge chrome event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore major spec kit',
+          'feature features switch on off enable disable check gate command messaging message messages threads each other uam_send autopilot unattended my browser edge chrome my computer powershell windows event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore major spec kit',
       },
     ],
   },
@@ -134,6 +134,12 @@ export const SETTINGS_GROUPS = [
         label: 'My browser',
         keywords:
           'edge chrome browser computer remote debugging port 9222 forward forwarding ssh tunnel allow connect disconnect web page mail outlook teams',
+      },
+      {
+        id: 'my-computer',
+        label: 'My computer',
+        keywords:
+          'windows powershell computer command commands script key allow allowed list rule history port 9223 forward forwarding ssh tunnel',
       },
       {
         id: 'backups',

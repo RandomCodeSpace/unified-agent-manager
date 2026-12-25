@@ -43,6 +43,7 @@ answer.
 | Start Threads from a script, cron or CI | [[guide/scripts]] |
 | Write a specification and a plan before the code, with Spec Kit | [[guide/spec-tools]] |
 | Let agents use the browser on your own computer, with your sign-ins | [[guide/my-browser]] |
+| Let agents run PowerShell commands on your own Windows computer | [[guide/my-computer]] |
 | Move UAM to another machine or go back to earlier data | [[guide/backups]] |
 | Find a setting | [[guide/settings]] |
 

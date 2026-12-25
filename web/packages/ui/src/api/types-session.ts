@@ -58,6 +58,12 @@ export interface ThreadBrowser {
   title: string;
 }
 
+/** The owner's Windows computer that a Thread used last, and how many commands it ran there. */
+export interface ThreadComputer {
+  name: string;
+  commands: number;
+}
+
 /** A Thread's Ship (ship.go): its work on the way to a merged pull or merge request, until it is merged, closed or stopped. */
 export interface Ship {
   state: 'opening' | 'checks' | 'fixing' | 'conflict' | 'waiting' | 'ready' | 'merging' | 'merged' | 'needs_you';
@@ -238,6 +244,8 @@ export interface SessionSummary {
   waiting?: WaitingToStart;
   /** The tab in the owner's browser that the Thread uses; absent while it has none. */
   browser?: ThreadBrowser;
+  /** The owner's Windows computer; absent until the Thread ran a command there. */
+  computer?: ThreadComputer;
   state: SessionState;
   state_detail: string;
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */

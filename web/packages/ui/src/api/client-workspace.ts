@@ -20,6 +20,9 @@ import type {
   Alerts,
   AlertsChange,
   BrowserStatus,
+  ComputerChange,
+  ComputerCommand,
+  ComputerStatus,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -183,6 +186,20 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     checkBrowser: () => call<BrowserStatus>('POST', '/api/browser/check', {}),
     /** Ends the connection of all threads; the tabs stay open. */
     disconnectBrowser: () => call<void>('POST', '/api/browser/disconnect', {}),
+    /** Settings → My computer: looks at the port, and gives the list. */
+    computer: (signal?: AbortSignal) => call<ComputerStatus>('GET', '/api/computer', undefined, false, signal),
+    changeComputer: (body: ComputerChange) => call<ComputerStatus>('PATCH', '/api/computer', body),
+    /** The newest 100 commands that have `q` in the command or in the thread's name. */
+    computerHistory: (q: string, signal?: AbortSignal) =>
+      call<{ commands: ComputerCommand[] }>(
+        'GET',
+        `/api/computer/history?q=${encodeURIComponent(q)}`,
+        undefined,
+        false,
+        signal,
+      ),
+    computerScript: () => download('/api/computer/script'),
+    computerHistoryFile: () => download('/api/computer/history/download'),
     /** Settings → Alerts: the notices sent to a web address. */
     alerts: () => call<Alerts>('GET', '/api/alerts'),
     changeAlerts: (body: AlertsChange) => call<Alerts>('PATCH', '/api/alerts', body),

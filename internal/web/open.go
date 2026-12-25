@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/computer"
 )
 
 // View opens a session's conversation lazily for a viewer and waits a bounded
@@ -112,7 +113,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // See docs/guide/copilot.md "MCP servers".
 var onDemandTools = map[string]bool{
 	createTaskToolName: true, addProjectToolName: true, publishToolName: true, secretTool.Name: true,
-	charts.ToolName: true, sendToolName: true, browser.ToolName: true,
+	charts.ToolName: true, sendToolName: true, browser.ToolName: true, computer.ToolName: true,
 }
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are

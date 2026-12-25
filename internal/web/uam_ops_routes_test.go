@@ -47,6 +47,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/alerts/test":        "sends the owner's test alert to the outside",
 	"POST /api/browser/check":      "makes the owner's browser ask; an agent gets it with uam_browser",
 	"POST /api/browser/disconnect": "takes the owner's browser from every Thread",
+	"PATCH /api/computer":          "the owner's list of what agents run on their computer without a question, and its key",
 	"POST /api/service/restart":    "restarts uam and every Thread",
 	"DELETE /api/service/restart":  "cancels a pending uam restart",
 

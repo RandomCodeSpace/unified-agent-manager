@@ -44,6 +44,10 @@ var goNames = map[string]string{
 	"BrowserStatus":     "browser.status",
 	"ChangeFile":        "web.ChangedFile",
 	"ChildEvent":        "store.WebChildEvent",
+	"ComputerChange":    "computer.change",
+	"ComputerCommand":   "computer.entry",
+	"ComputerRule":      "store.WebComputerRule",
+	"ComputerStatus":    "computer.status",
 	"ChildThread":       "store.WebChildThread",
 	"ContextUsage":      "agentapi.Context",
 	"CustomModel":       "web.CustomModel+store.WebCustomModel",
@@ -124,6 +128,9 @@ var goWords = map[string]string{
 	"ChangeFile.committed":           "web.committedAll",
 	"CheckKind":                      "web.checkTest",
 	"Command.kind":                   "agentapi.CommandSkill",
+	"ComputerCommand.decided":        "computer.decidedWaiting",
+	"ComputerCommand.ended":          "computer.endedDone",
+	"ComputerStatus.state":           "computer.stateReady",
 	"CostTier":                       "agentapi.CostLow",
 	"DeviceSignIn.state":             "web.deviceIdle",
 	"DiskLow.state":                  "web.healthLook web.healthBroken",
@@ -171,7 +178,7 @@ var goWords = map[string]string{
 
 // onlySent are what the browser sends. Go reads a field that is left out as
 // its zero value or as no change, so whether one can be absent says nothing.
-var onlySent = []string{"AlertsChange", "BackupRestore", "GitLabHostPatch", "RoutineInput", "SettingsPatch", "ThreadPlace"}
+var onlySent = []string{"AlertsChange", "BackupRestore", "ComputerChange", "GitLabHostPatch", "RoutineInput", "SettingsPatch", "ThreadPlace"}
 
 // The ways a field can differ. The others name a kind or a word.
 const (

@@ -388,3 +388,28 @@ func TestAlertAddressIsStoredEncrypted(t *testing.T) {
 		t.Fatal("alerts that are off and empty are still in the file")
 	}
 }
+
+// The key of the owner's computer is kept as the alert address is.
+func TestComputerKeyIsStoredEncrypted(t *testing.T) {
+	t.Parallel()
+	const secret = "synthetic-computer-key-0001"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sessions.json")
+	ok(t, os.WriteFile(path, fmt.Appendf(nil, `{"schema_version": %d, "web_settings": {"computer": {"port": 9333, "key": %q, "rules": [{"text": "a *"}]}}}`, CurrentSchemaVersion, secret), 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	cfg, err := s.Load()
+	ok(t, err)
+	if c := cfg.WebSettings.Computer; c.Key != secret || c.Port != 9333 || len(c.Rules) != 1 || c.KeyError != "" {
+		t.Fatalf("loaded %d characters of key, port %d, rules %v", len(c.Key), c.Port, c.Rules)
+	}
+	if data := readState(t, path); strings.Contains(data, "synthetic-computer") || !strings.Contains(data, `"key": "`+sealedKeyPrefix) {
+		t.Fatal("the state file has the key in clear, or lost it")
+	}
+	ok(t, os.Remove(filepath.Join(dir, customKeyFileName)))
+	cfg, err = s.Load()
+	ok(t, err)
+	if c := cfg.WebSettings.Computer; c.Key != "" || c.SealedKey == "" || !strings.Contains(c.KeyError, "enter the key again") {
+		t.Fatalf("without the key file: %d characters of key, error %q", len(c.Key), c.KeyError)
+	}
+}

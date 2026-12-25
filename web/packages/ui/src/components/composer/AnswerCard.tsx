@@ -1,9 +1,10 @@
 import { ComposerBrowser } from '../ComposerBrowser';
+import { ComposerComputer } from '../ComposerComputer';
 import { ComposerSecret } from '../ComposerSecret';
 import { ComposerPlan, ComposerQuestion } from '../Interactions';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { asksBrowser, type Answering, type ComposerTask } from './shared';
+import { asksBrowser, asksComputer, type Answering, type ComposerTask } from './shared';
 import type { ComposerAnswer } from './useAnswer';
 import type { KeptDraft } from './useKeptDraft';
 import type { AnswerPicks } from './usePicks';
@@ -48,10 +49,14 @@ export function AnswerCard({
         }}
       />
     );
-  if (asksBrowser(answering))
+  if (asksBrowser(answering) || asksComputer(answering))
     return (
       <>
-        <ComposerBrowser interaction={answering.interaction} />
+        {asksBrowser(answering) ? (
+          <ComposerBrowser interaction={answering.interaction} />
+        ) : (
+          <ComposerComputer interaction={answering.interaction} />
+        )}
         <KeptDraftLine kept={kept} busy={busy} disabled={disabled} />
       </>
     );

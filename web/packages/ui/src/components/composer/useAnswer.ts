@@ -68,8 +68,8 @@ export function useAnswer({
         ? !secretValue
         : !formAnswers(answering.questions, formPicks) && !(answerImages && attachmentIds.length);
 
-  /** Answer mode's send: the staged options or the typed text, or the value a command waits for, and nothing else. */
-  async function send(cannotSubmit: boolean, confirmed = false) {
+  /** Answer mode's send: `choice` when a button stands for it, else the staged options or the typed text, or the value a command waits for, and nothing else. */
+  async function send(cannotSubmit: boolean, confirmed = false, choice?: string) {
     // One answer per question: a second Enter or press before the first one's render finds the answer on its way.
     if (!answering || cannotSubmit || inFlight.current) return;
     stay();
@@ -83,9 +83,10 @@ export function useAnswer({
         : secret
           ? { answers: [[secretValue]] }
           : {
-              answers:
-                formAnswers(answering.questions, formPicks) ??
-                (answerImages && attachmentIds.length ? [[]] : undefined),
+              answers: choice
+                ? [[choice]]
+                : (formAnswers(answering.questions, formPicks) ??
+                  (answerImages && attachmentIds.length ? [[]] : undefined)),
               ...(answerImages && attachmentIds.length ? { attachments: attachmentIds } : {}),
             };
     if (!answer.plan && !answer.answers) return;

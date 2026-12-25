@@ -1,5 +1,5 @@
 // The work column of the thread on screen, beside the conversation or in a sheet, with each section that has something
-// to show: the todos, the agents, the spec, the changes, the owner's browser, the checks and links.
+// to show: the todos, the agents, the spec, the changes, the owner's browser and computer, the checks and links.
 
 import { readOnly, type Project, type SessionDetail } from '../../api';
 import { cn } from '../../lib/cn';
@@ -12,6 +12,7 @@ import { Sheet } from '../ui/dialog';
 import { AgentsSection } from './agents';
 import { BrowserSection } from './browser';
 import { ChangesSection } from './changes';
+import { ComputerSection } from './computer';
 import { LinksSection, type WorkActions } from './links';
 import { TodosSection } from './todos';
 import type { WorkColumnPlace } from './useWorkColumn';
@@ -47,6 +48,7 @@ export function TaskWork({
       {spec && <SpecSection feature={spec} onOpen={openChangedFile} />}
       {!noGit && <ChangesSection changes={changes} onOpen={actions.openChanges} />}
       {session.browser && <BrowserSection browser={session.browser} />}
+      {session.computer && <ComputerSection computer={session.computer} />}
       <LinksSection sessionId={session.id} links={links} actions={actions} />
     </>
   );

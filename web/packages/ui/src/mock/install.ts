@@ -44,6 +44,7 @@ import { backupsMock } from './backups';
 import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
 import { mockBrowser } from './browser';
+import { mockComputer } from './computer';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -51,6 +52,7 @@ import {
   budgetTasks,
   talkTasks,
   browserTask,
+  computerTask,
   secretTask,
   manyTasks,
   perfTask,
@@ -418,6 +420,9 @@ export function install(): {
   // `?mock&browser=port` (or `start`, `allow`, `on`) adds Thread t-browser, which uses the browser on the owner's computer.
   const browser = new URLSearchParams(window.location.search).get('browser');
   if (browser !== null) st.tasks.push(browserTask(st.projects.find((p) => p.id === 'p1')!.dir, browser));
+  // `?mock&computer=ask` (or `long`, `on`) adds Thread t-computer, which runs commands on the owner's computer.
+  const computer = new URLSearchParams(window.location.search).get('computer');
+  if (computer !== null) st.tasks.push(computerTask(st.projects.find((p) => p.id === 'p1')!.dir, computer));
   // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.ts).
   const perf = Number(new URLSearchParams(window.location.search).get('perf')) || 0;
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
@@ -1184,6 +1189,7 @@ export function install(): {
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
     if (path.startsWith('/api/browser')) return mockBrowser(path, st.settings);
+    if (path.startsWith('/api/computer')) return mockComputer(method, url, body, st.settings);
     if (path === '/api/alerts') return mockAlerts(method, body);
     if (path === '/api/alerts/test') return json(200, { ok: true, text: 'The address took the test alert.' });
     if (path === '/api/health/report')

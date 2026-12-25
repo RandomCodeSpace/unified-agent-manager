@@ -18,7 +18,7 @@ import { PermissionMenu } from './PermissionMenu';
 import { ReadOnlyValues } from './ReadOnlyValues';
 import { StopButton, StopMenu } from './StopButton';
 import { ToolsButton } from './ToolsButton';
-import { asksBrowser, secretOf, type ComposerTask } from './shared';
+import { asksBrowser, asksComputer, secretOf, type ComposerTask } from './shared';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
@@ -83,9 +83,14 @@ function AnswerRow({
   const question = answering.kind === 'question';
   const secret = secretOf(answering);
   const browser = asksBrowser(answering);
+  const computer = asksComputer(answering);
+  // Run once is the first choice, and the last button.
+  const answers =
+    computer && answering.kind === 'question' ? [...(answering.questions[0]?.choices ?? [])].reverse() : [];
+  const decline = browser ? WITHOUT_BROWSER : computer ? 'Do not run' : 'Decline';
   return (
     <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
-      {!locked && <AttachButton task={task} attach={attach} />}
+      {!locked && !computer && <AttachButton task={task} attach={attach} />}
       {/* The risk stays in sight while the owner answers: the permission and the ring come onto this row when they have
           one to say. The Tools panel opens without them too ("Change budget"). */}
       <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
@@ -137,22 +142,40 @@ function AnswerRow({
               ? 'Give no value: the command fails'
               : browser
                 ? 'The agent goes on without your browser'
-                : 'Decline to answer this question'
+                : computer
+                  ? 'The agent goes on without this command'
+                  : 'Decline to answer this question'
           }
         >
           <Button
             size="md"
             variant="secondary"
-            aria-label={browser ? WITHOUT_BROWSER : 'Decline'}
+            aria-label={decline}
             loading={busy === 'decline'}
             disabled={!!busy || locked}
             onClick={() => handlers.onDecline()}
           >
-            {browser ? WITHOUT_BROWSER : 'Decline'}
+            {decline}
           </Button>
         </Tip>
       )}
-      {!browser && <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />}
+      {
+        // No key answers it: a command runs only after a press on its button.
+        answers.map((choice, i) => (
+          <Button
+            key={choice}
+            size="md"
+            variant={i === answers.length - 1 ? 'primary' : 'secondary'}
+            disabled={!!busy || locked}
+            onClick={() => handlers.onChoice(choice)}
+          >
+            {choice}
+          </Button>
+        ))
+      }
+      {!browser && !computer && (
+        <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
+      )}
     </div>
   );
 }

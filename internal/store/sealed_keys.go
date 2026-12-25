@@ -17,8 +17,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
-// Saved custom model (BYOM) keys, GitLab host tokens and the alert address are
-// stored encrypted with AES-256-GCM under a random key kept in customKeyFileName beside the
+// Saved custom model (BYOM) keys, GitLab host tokens, the alert address and the
+// key of the owner's computer are stored encrypted with AES-256-GCM under a random key kept in customKeyFileName beside the
 // state file, owner-only. A stored value starts with sealedKeyPrefix; in memory
 // the plaintext field (APIKey / Token) holds the decrypted secret, or is empty
 // with the sealed and error fields set when the stored value could not be
@@ -207,5 +207,26 @@ func (s *Store) openAlertURL(w *WebSettings) (plain bool) {
 	list := []WebAlerts{w.Alerts}
 	plain = openSecretList(s, list, alertURLFields, "alert address", "enter the address again")
 	w.Alerts = list[0]
+	return plain
+}
+
+func computerKeyFields(c *WebComputer) (secret, sealed, errMsg *string) {
+	return &c.Key, &c.SealedKey, &c.KeyError
+}
+
+// sealComputerKey is sealAlertURL for the key of the owner's computer.
+func (s *Store) sealComputerKey(c WebComputer) (WebComputer, error) {
+	list, err := sealSecretList(s, []WebComputer{c}, computerKeyFields, "computer key file")
+	if err != nil {
+		return c, err
+	}
+	return list[0], nil
+}
+
+// openComputerKey is openAlertURL for the key of the owner's computer.
+func (s *Store) openComputerKey(w *WebSettings) (plain bool) {
+	list := []WebComputer{w.Computer}
+	plain = openSecretList(s, list, computerKeyFields, "key of your computer", "enter the key again")
+	w.Computer = list[0]
 	return plain
 }
