@@ -452,9 +452,6 @@ this:
   subfolder gitlab --host example.com`. If the sign-in of `glab` has no port, tell it
   the port in the same way: `api_host example.com:8443`.
 
-A link to a GitLab with an `http` origin keeps `http` and the port. UAM itself asks such a
-GitLab without `https` only on this computer.
-
 **Check access** makes UAM read the settings of `glab` again.
 
 ## GitLab links and pipelines

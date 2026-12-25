@@ -9,16 +9,12 @@ import { readableInput, toolKind } from './transcript.ts';
 // references out; the service reads their state.
 
 export type GitLabKind = 'mr' | 'issue' | 'epic' | 'pipeline' | 'job';
-/**
- * `group` is an epic's group when it is not the project's parent group, `project` the item's project when it is not the
- * Thread's, and `url` its address as written when that has a port the project's address does not have.
- */
+/** `group` is an epic's group when it is not the project's parent group, `project` the item's project when it is not the Thread's. */
 export interface GitLabRef {
   kind: GitLabKind;
   id: number;
   group?: string;
   project?: string;
-  url?: string;
 }
 /** `web_url` is the project's web address (scheme, host, port, sub-path and `path`); without it, https on `host`. */
 export interface GitLabOrigin {
@@ -66,20 +62,32 @@ function epic(id: number, group: string, origin: GitLabOrigin): GitLabRef | null
 /** The GitLab site the project is on: its web address without the project's path. */
 const siteUrl = (origin: GitLabOrigin) => gitLabProjectUrl(origin).slice(0, -(origin.path.length + 1));
 
+/** `text` without the characters of `ends` at its end. */
+function trimEnd(text: string, ends: string): string {
+  let end = text.length;
+  while (end && ends.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+/** What ends a sentence, after an address in it. */
+const POINTS = '.,;:!?';
+
 /**
  * An address's path on the project's GitLab site (its web address' host, port and sub-path; `http` and `https` are one
- * site), its trailing slashes dropped; null for any other site. The project itself is also known by the remote's host,
- * at any port: before GitLab gave its web address, that has the port only when the remote is a web address.
+ * site), its trailing slashes dropped; null for any other site. The project itself is also known by the remote's host, at
+ * any port as long as the web address has none: before GitLab gave that, nobody knows it.
  */
 function sitePath(url: URL, origin: GitLabOrigin): string | null {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-  const path = decodePath(url.pathname).replace(/\/+$/, '');
+  const path = trimEnd(decodePath(url.pathname), '/');
   const site = new URL(siteUrl(origin));
   if (lower(url.host) === lower(site.host)) {
-    const prefix = decodePath(site.pathname).replace(/\/+$/, '');
+    const prefix = trimEnd(decodePath(site.pathname), '/');
     return !prefix || lower(path).startsWith(`${lower(prefix)}/`) ? path.slice(prefix.length) : null;
   }
-  return lower(url.hostname) === lower(origin.host) && lower(`${path}/`).startsWith(`/${lower(origin.path)}/`)
+  const otherPort = !!site.port && lower(url.hostname) === lower(site.hostname);
+  return !otherPort &&
+    lower(url.hostname) === lower(origin.host) &&
+    lower(`${path}/`).startsWith(`/${lower(origin.path)}/`)
     ? path
     : null;
 }
@@ -115,9 +123,7 @@ export function parseGitLabUrl(href: string, origin: GitLabOrigin): GitLabRef | 
   if (!Number.isSafeInteger(id)) return null;
   const kind: GitLabKind =
     m[2] === 'merge_requests' ? 'mr' : m[2] === 'pipelines' ? 'pipeline' : m[2] === 'jobs' ? 'job' : 'issue';
-  if (lower(m[1]) !== lower(origin.path)) return { kind, id, project: m[1] };
-  const elsewhere = url.port && lower(url.host) !== lower(gitLabWebHost(origin));
-  return { kind, id, ...(elsewhere && { url: href }) };
+  return lower(m[1]) === lower(origin.path) ? { kind, id } : { kind, id, project: m[1] };
 }
 
 const URL_RE = /https?:\/\/[^\s<>"'`)\]*|]+/g;
@@ -125,7 +131,7 @@ const URL_RE = /https?:\/\/[^\s<>"'`)\]*|]+/g;
 function urlRefs(text: string, origin: GitLabOrigin): GitLabRef[] {
   const out: GitLabRef[] = [];
   for (const m of text.slice(0, OUTPUT_LIMIT).matchAll(URL_RE)) {
-    const r = parseGitLabUrl(m[0].replace(/[.,;:!?]+$/, ''), origin);
+    const r = parseGitLabUrl(trimEnd(m[0], POINTS), origin);
     if (r && !r.project) out.push(r);
   }
   return out;
@@ -358,7 +364,6 @@ export function gitLabMarkdown(text: string, origin?: GitLabOrigin): string {
 
 /** A GitLab item's address, in the Thread's project when it names no other (an epic in its parent group). */
 export function gitLabUrl(r: GitLabRef, origin: GitLabOrigin): string {
-  if (r.url) return r.url;
   if (r.kind === 'epic') return `${siteUrl(origin)}/groups/${r.group ?? parentGroup(origin.path)}/-/epics/${r.id}`;
   const path = { mr: 'merge_requests', issue: 'issues', pipeline: 'pipelines', job: 'jobs' }[r.kind];
   const project = r.project ? `${siteUrl(origin)}/${segments(r.project)}` : gitLabProjectUrl(origin);
@@ -447,65 +452,52 @@ function proseRefs(origin: GitLabOrigin) {
   );
 }
 
-/** Each full name in a text: its project, then its sigil and number. */
-const FULL_NAME = new RegExp(`(?<![\\w./-])(${PROJECT})([!#]\\d+)\\b`, 'g');
-/** How much of the text on each side of a number says whose it is. */
+/** How the words around a name write an item of each kind: GitLab writes a pipeline and a job as an issue, "#5". */
+const SIGN: Record<GitLabKind, string> = { mr: '!', issue: '#', epic: '&', pipeline: '~', job: '^' };
+/** Each full name in such words: its project, then its sign and number. */
+const FULL_NAME = new RegExp(`(?<![\\w./-])(${PROJECT})([!#~^]\\d+)\\b`, 'g');
+/** How much of the text on each side of a name says whose it is. */
 const CONTEXT = 300;
-/** Where a list item, a table cell or a paragraph ends in Markdown source, and a sentence in text. */
+/** Where a list item, a table cell or a paragraph ends in Markdown source. */
 const BLOCK_END = /\n\s*(?:\n|[-*+|#>]|\d+[.)]\s)|\|/;
-const SENTENCE_END = /[.!?]\s/;
-/** Paths that are a branch, a folder, a file or words ("feat/login", "src/app", "a/list.ts", "CI/CD") and no project. */
-const NO_PROJECT =
-  /^(?:feat|feature|fix|bugfix|hotfix|chore|refactor|release|origin|src|lib|app|web|cmd|pkg|internal|packages|docs|tests?|scripts)\/|\.[a-z]{1,4}$|^[A-Z]+(?:\/[A-Z]+)+$/;
-/** Other items named with this one: "issue #56, issue #57 and" before it, "and issue #58" after it. */
-const ITEM = '(?:(?:MRs?|merge requests?|pipelines?|issues?|jobs?) ?)?[!#]?\\d+';
-const ITEMS_BEFORE = new RegExp(`(?:\\b${ITEM}(?:,| and| or| &)+ ?)+$`, 'i');
-const ITEMS_AFTER = `^(?:(?:,| and| or| &)+ ?${ITEM}\\b)*`;
-const OF_PROJECT = `(?:in|of) (?:the )?(?:(?:project|repo|repository) )?(${PROJECT})`;
-/** Where a text says the project of a number: "group/other: issue #57", "issue #57 (group/other)", "issue #57 is open in group/other", "In group/other, issue #57". */
-const PROJECT_BEFORE = [
-  new RegExp(`(?:^|[\\s(])(${PROJECT})(?:['’]s)?[ :,(–—-]*(?:has )?$`),
-  new RegExp(`^\\s*${OF_PROJECT}(?![\\w/#!])`, 'i'),
-];
-const PROJECT_AFTER = [
-  new RegExp(`${ITEMS_AFTER} ?\\((${PROJECT})\\)`, 'i'),
-  new RegExp(`${ITEMS_AFTER} \\(?(?:(?:is|was) \\w+ )?${OF_PROJECT}(?![\\w/#!])`, 'i'),
-];
+/** The project right after a name, or after the names that follow it: "issue #57 and #58 in the project group/other", "MR !5 (group/other)". */
+const PROJECT_AFTER = new RegExp(
+  `^(?:(?:,| and| or| &)+ ?(?:(?:MRs?|merge requests?|pipelines?|issues?|jobs?) ?)?[!#]?\\d+\\b)*` +
+    ` ?(?:\\(|\\(?(?:in|of|from) )(?:the )?((?:project|repo|repository) )?(${PROJECT})`,
+  'i',
+);
+/** The project right before a name: "group/other: issue #57", "group/other's issue #57". */
+const PROJECT_BEFORE = new RegExp(`(?:^|[\\s(])((?:project|repo|repository) )?(${PROJECT})(?<!\\.)(?:['’]s|:)? $`, 'i');
 
-/** A web address as what it names: "group/other#57", "group/other"; `words` for any other. */
+/** A web address as what it names: "group/other#57", "project group/other"; `words` for any other. */
 function addressWords(href: string, words: string, origin: GitLabOrigin): string {
   const ref = parseGitLabUrl(href, origin);
-  if (ref) return refText(ref.project || ref.kind === 'epic' ? ref : { ...ref, project: origin.path });
+  if (ref) return `${ref.project ?? ref.group ?? origin.path}${SIGN[ref.kind]}${ref.id}`;
   const url = webUrl(href);
   const path = url && (sitePath(url, origin) ?? (lower(url.hostname) === 'github.com' ? url.pathname : null));
-  const m = path && /^\/([^/]+(?:\/[^/]+)+?)(?:(?:\/-)?\/(issues|pull|pulls)\/(\d+))?(?:\/-\/.*)?$/.exec(path);
-  return m ? m[1] + (m[3] ? `#${m[3]}` : '') : words;
+  const m = path && /^\/([^/]+(?:\/[^/]+)+?)(?:\/(?:issues|pull)\/(\d+))?\/?$/.exec(path);
+  if (!m) return words;
+  return m[2] ? `${m[1]}#${m[2]}` : `project ${m[1]}`;
 }
 
 /**
- * Whether the text around a number (`before` and `after` it, in one block) says that it is of another project: it has
- * the same number with that project's name or address, or the number's own sentence names the project. Then the number
- * is no item of the Thread's project.
+ * Whether the text around a name (`before` and `after` it, in one block) says that it is of another project: that
+ * project is right beside it, or the block has the same item (`ref`) with that project's name or address, and not with
+ * the own one. A path that no word calls a project can be a folder or a branch ("feat/login"): it counts only below the
+ * first group of the Thread's project.
  */
-function ofAnother(before: string, after: string, name: string, origin: GitLabOrigin): boolean {
+function ofAnother(before: string, after: string, ref: GitLabRef | null, origin: GitLabOrigin): boolean {
   const own = (path: string) => lower(path) === lower(origin.path);
+  const top = `${lower(origin.path.split('/')[0])}/`;
   before = before.slice(-CONTEXT);
   after = after.slice(0, CONTEXT);
-  // "pipeline 5" is "#5"; the digits at the end of a commit's SHA are no number.
-  const number = /(?<!\w)[!#]?\d+$/.exec(name)?.[0].replace(/^\d/, '#$&');
-  const same = [...`${before} ${after}`.matchAll(FULL_NAME)].filter((m) => m[2] === number);
-  if (same.length) return !same.some((m) => own(m[1]));
-  before = before.split(SENTENCE_END).at(-1)!.replace(ITEMS_BEFORE, '');
-  after = after.split(SENTENCE_END)[0];
-  for (const [text, patterns] of [
-    [before, PROJECT_BEFORE],
-    [after, PROJECT_AFTER],
-  ] as const)
-    for (const pattern of patterns) {
-      const path = pattern.exec(text)?.[1].replace(/\.$/, '');
-      if (path && (own(path) || !NO_PROJECT.test(path))) return !own(path);
-    }
-  return false;
+  for (const beside of [PROJECT_AFTER.exec(after), PROJECT_BEFORE.exec(before)]) {
+    const path = beside && trimEnd(beside[2], '.');
+    if (path && (beside[1] || lower(path).startsWith(top))) return !own(path);
+  }
+  const name = ref && SIGN[ref.kind] + ref.id;
+  const same = [...`${before} ${after}`.matchAll(FULL_NAME)].filter((m) => m[2] === name);
+  return same.length > 0 && !same.some((m) => own(m[1]));
 }
 
 const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
@@ -535,7 +527,7 @@ function proseItems(text: string, origin: GitLabOrigin): GitLabRef[] {
       .split(BLOCK_END)
       .at(-1)!;
     const after = source.slice(end, end + CONTEXT).split(BLOCK_END)[0];
-    if (!ofAnother(words(before), words(after), m[0], origin)) out.push(r);
+    if (!ofAnother(words(before), words(after), r, origin)) out.push(r);
   }
   return out;
 }
@@ -572,7 +564,8 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
   const wordsOf = (node: MdNode): string => {
     if (node.type === 'break') return '\n';
     const words = node.value ?? (node.children ?? []).map(wordsOf).join('');
-    return node.type === 'link' ? addressWords(node.url ?? '', words, origin) : words;
+    const href = node.type === 'link' ? node.url : node.type === 'inlineCode' ? words : undefined;
+    return href ? addressWords(href, words, origin) : words;
   };
   /** `lead` and `tail` are the words around bold or slanted text. */
   const visit = (node: MdNode, lead = '', tail = '') => {
@@ -615,7 +608,7 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
         const sha = m[10] ?? m[11];
         if (!m[6] && !m[9]) {
           const [before, after] = around(i);
-          if (ofAnother(before + value.slice(0, m.index), value.slice(end) + after, m[0], origin)) continue;
+          if (ofAnother(before + value.slice(0, m.index), value.slice(end) + after, textRef(m), origin)) continue;
         }
         const place = m[9] ? gitLabProjectUrl(origin) : sha ? gitLabCommitUrl(origin, sha.toLowerCase()) : undefined;
         if (place) {

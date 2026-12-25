@@ -133,18 +133,18 @@ test.each<[string, string, string[][]]>([
   expect(links(text)).toEqual(want);
 });
 
-// A number alone is an item of the own project only when the text does not say another one.
+// A number alone is an item of the own project, but not when the text right beside it names another one.
 test.each([
   'issue #57 in shop/warehouse is open',
-  'issue #57 of the project `shop/warehouse`',
+  'issue #57 of the project `other/list`',
+  'MR !12 in repo web/api',
   'issue #57 (shop/warehouse)',
   '**Issue #57** in shop/warehouse',
   'issue #56 and issue #57 in shop/warehouse',
-  'In shop/warehouse I closed issue #56 and issue #57.',
   'shop/warehouse: issue #57',
   "shop/warehouse's issue #57",
   'shop/warehouse MR !12',
-  'other/list pipeline #5',
+  'project other/list pipeline #5',
 ])('about another project: %s', (text) => {
   expect(links(text)).toEqual([]);
 });
@@ -157,17 +157,24 @@ test('an address of another project says whose number it is', () => {
     ['the warehouse', `${S}/shop/warehouse`],
   ]);
   expect(links('issue #57 in [o/r](https://github.com/o/r)')).toEqual([['o/r', 'https://github.com/o/r', 'plain']]);
+  expect(links(`MR !12: \`${W}/merge_requests/12\``)).toEqual([['MR shop/warehouse!12', `${W}/merge_requests/12`]]);
+  expect(links('shop/web/checkout#57 is open. I closed issue #57 in shop/warehouse.')).toEqual([
+    ['shop/web/checkout#57', `${P}/issues/57`],
+  ]);
 });
 
 test.each([
   ['issue #57 in shop/web/checkout', 2],
   ['Closed issue #57 in src/app/list.ts', 1],
+  ['I fixed issue #57 in `ui/Dockerfile`.', 1],
+  ['MR !12 closes shop/warehouse#12. The pipeline #12 passed.', 3],
   ['MR !12 from feat/login into main', 1],
   ['MR !12 (fix/login) is open', 1],
   ['The CI/CD pipeline #5 failed', 1],
   ['MR !12 closes shop/warehouse#57', 2],
   [`MR !12 closes ${W}/issues/57`, 2],
   ['Read shop/warehouse. Then issue #57 was open.', 1],
+  ['I read shop/warehouse. Issue #57 was open.', 1],
   ['- shop/warehouse#57\n- issue #57', 2],
 ])('still about the own project: %s', (text, count) => {
   expect(links(text)).toHaveLength(count);
@@ -187,7 +194,7 @@ test('a GitLab with a port, in clear and below a folder keeps all of it', () => 
   expect(links('[app](http://localhost:3000/a/b)', local)).toEqual([['app', 'http://localhost:3000/a/b', 'plain']]);
 });
 
-test('a picture that links to GitLab stays a picture', () => {
+test('a picture that links to GitLab stays a picture, in that link alone', () => {
   const { container } = render(
     <GitLabItemsContext.Provider
       value={{
@@ -200,6 +207,6 @@ test('a picture that links to GitLab stays a picture', () => {
       <Markdown text={`[![build](${P}/badges/main/pipeline.svg)](${P}/pipelines/5)`} />
     </GitLabItemsContext.Provider>,
   );
-  expect(container.querySelector('a')?.getAttribute('href')).toBe(`${P}/pipelines/5`);
-  expect(container.textContent + (container.querySelector('img')?.alt ?? '')).toContain('build');
+  expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([`${P}/pipelines/5`]);
+  expect(container.querySelector('a img')?.getAttribute('alt')).toBe('build');
 });

@@ -178,6 +178,8 @@ test('the project web address glab read sets the scheme, host, port and sub-path
   assert.equal(parseGitLabUrl('http://gitlab.example.com/gitlab/group/repo/-/merge_requests/2', web), null);
   assert.equal(isGitLabUrl(`${W}/commit/${'b'.repeat(40)}`, web), true);
   assert.equal(isGitLabUrl('http://gitlab.example.com:8080/other/repo', web), false);
+  // Another service on the same host.
+  assert.equal(parseGitLabUrl('http://gitlab.example.com:3000/group/repo/-/pipelines/5', web), null);
   assert.equal(
     gitLabCandidates([{ id: 'x', kind: 'assistant', time: at(1), text: 'see gitlab.example.com:8080' }], web).length,
     1,
@@ -237,12 +239,14 @@ test('a bare address is named once, in the reply own words or by its kind in the
 
 test('the bar leaves out what the text says is of another project, also in lists and with links', () => {
   const about = (text) => keys([reply(text)]);
-  assert.deepEqual(about('MR !5 in other/repo is merged.'), []);
+  assert.deepEqual(about('MR !5 in aksops/repo is merged.'), []);
   assert.deepEqual(about('MR !5 of the project `other/repo` and MR !6.'), ['mr:6']);
   assert.deepEqual(about('MR !5 (https://gitlab.com/other/repo/-/merge_requests/5)'), []);
+  assert.deepEqual(about('MR !5: `https://gitlab.com/other/repo/-/merge_requests/5`'), []);
   assert.deepEqual(about('**MR !5** in [the other one](https://gitlab.com/other/repo)'), []);
   assert.deepEqual(about('- other/repo!5\n- MR !5'), ['mr:5']);
   assert.deepEqual(about('| other/repo | MR !5 |'), ['mr:5']);
+  assert.deepEqual(about('MR !5 closes other/repo#7. The pipeline #7 passed.'), ['mr:5', 'pipeline:7']);
   assert.deepEqual(about(`MR !5 closes https://gitlab.com/other/repo/-/issues/9 and !6 (${P}/merge_requests/6)`), [
     'mr:6',
     'mr:5',
@@ -250,21 +254,16 @@ test('the bar leaves out what the text says is of another project, also in lists
   assert.deepEqual(about(`**${P}/merge_requests/7** | ${P}/pipelines/8|`), ['mr:7', 'pipeline:8']);
 });
 
-test('an address keeps the port that GitLab did not tell yet', () => {
-  // The remote is ssh and nobody is signed in: the web address is a guess.
-  const guess = { host: 'git.example.com', path: 'group/repo', web_url: 'https://git.example.com/group/repo' };
-  const url = 'https://git.example.com:8443/group/repo/-/merge_requests/2';
-  const push = bash('git push', `remote: View merge request for demo:\nremote:   ${url}\n`);
-  const [mr] = turnGitLabRefs([push, reply('Opened MR !2.')], guess);
-  assert.equal(refKey(mr), 'mr:2');
-  assert.equal(gitLabUrl(mr, guess), url);
-  assert.equal(parseGitLabUrl('https://git.example.com:8443/other/repo/-/merge_requests/2', guess), null);
-});
-
 test('a long reply full of numbers is read in good time', () => {
   const started = performance.now();
   turnGitLabRefs(
-    [reply('MR !12 in a/b, '.repeat(4000)), reply('a/'.repeat(30_000)), reply('!1 '.repeat(20_000))],
+    [
+      reply('MR !12 in a/b, '.repeat(4000)),
+      reply('a/'.repeat(30_000)),
+      reply('!1 '.repeat(20_000)),
+      reply(`https://gitlab.com/a/b?q=${'!'.repeat(60_000)}x`),
+      reply(`https://gitlab.com/${'/'.repeat(60_000)}x`),
+    ],
     origin,
   );
   assert.ok(performance.now() - started < 2000, `${performance.now() - started} ms`);

@@ -293,35 +293,6 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
   }
 });
 
-test('names in a reply lead to a GitLab in clear on a port before anybody is signed in, each to its own project', async ({
-  browser,
-  uam,
-  model,
-  workdir,
-}) => {
-  const own = await gitlabService(browser, uam.mock.url, workdir);
-  const site = `http://${own.gitlab.host}`;
-  model.reply('gitlab names', 'Opened MR !1 and shop/warehouse!5. Then issue #57 in shop/warehouse. And issue #12.');
-  try {
-    const { page } = own;
-    await startYoloThread(page, own.project, 'gitlab names');
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    // The line of the Thread's own commit has a link too.
-    const links = conversation(page)
-      .locator('a[data-gitlab-link]')
-      .filter({ hasNotText: /^commit / });
-    await expect(links).toHaveText(['MR !1', 'shop/warehouse!5', 'issue #12']);
-    const addresses = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')));
-    expect(addresses).toEqual([
-      `${site}/group/proj/-/merge_requests/1`,
-      `${site}/shop/warehouse/-/merge_requests/5`,
-      `${site}/group/proj/-/issues/12`,
-    ]);
-  } finally {
-    await own.stop();
-  }
-});
-
 test("a runner's stamped job log counts the failed tests and shows the failing lines as errors, as the job printed them", async ({
   browser,
   uam,

@@ -165,15 +165,16 @@ function httpsUrl(src: string): URL | null {
   }
 }
 
-/** A web image (`img-src https:`): one from a trusted origin loads at once from its host with no referrer, and links to itself; any other waits for a click; one that fails to load is the link card. */
+/** A web image (`img-src https:`): one from a trusted origin loads at once from its host with no referrer, and links to itself; any other waits for a click; one that fails to load is the link card. Inside a link it holds none of its own. */
 function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
   const gitlabOrigin = useContext(GitLabItemsContext)?.origin;
   const gitlabHost = gitlabOrigin && gitLabWebHost(gitlabOrigin);
+  const inLink = useContext(InLinkContext);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(() => loadedImages.has(src));
   const url = httpsUrl(src);
   if (!url) return <ImageNote alt={alt} detail={src} />;
-  if (failed) return <ImageNote alt={alt} detail={src} href={src} />;
+  if (failed) return <ImageNote alt={alt} detail={src} href={inLink ? undefined : src} />;
   if (!loaded && !trustedImage(url, gitlabHost)) {
     return (
       <span className={IMAGE_NOTE}>
@@ -203,17 +204,21 @@ function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
       </span>
     );
   }
+  const image = (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className={cn('h-auto max-h-[480px] w-auto max-w-full rounded-sm', inLink ? 'inline-block' : 'block')}
+    />
+  );
+  if (inLink) return image;
   return (
     <a href={src} rel="noopener noreferrer" target="_blank" className="inline-block max-w-full">
-      <img
-        src={src}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        loading="lazy"
-        decoding="async"
-        onError={() => setFailed(true)}
-        className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm"
-      />
+      {image}
     </a>
   );
 }

@@ -283,6 +283,7 @@ func TestFindIssueForms(t *testing.T) {
 		"words":                {ref: "packing list", refused: "This is not the link of an issue."},
 		"nothing":              {ref: "", refused: "This is not the link of an issue."},
 		"too long":             {ref: site + "/" + strings.Repeat("a", 3000) + "/b/-/issues/57", refused: "This is not the link of an issue."},
+		"too many points":      {ref: "#57" + strings.Repeat(".", 3000), refused: "This is not the link of an issue."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
