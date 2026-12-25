@@ -724,6 +724,8 @@ test('a thread that this one started has a row with its state, also as the only 
     started('broken', 'Build the site', { at: at(3), kind: 'end', end: 'failed' }),
     started('cut', 'Read the log', { at: at(2), kind: 'end', end: 'owner' }),
   ];
+  // The one that asks is in the list too: the page leaves a thread that is not there, and its address goes with it.
+  state.tasks.push({ ...state.tasks.find((t) => t.id === 't6')!, id: 'asks', name: 'Check the installer' });
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
   const { user } = await openTask('t2');
