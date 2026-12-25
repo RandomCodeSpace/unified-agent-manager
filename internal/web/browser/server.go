@@ -132,7 +132,7 @@ func (c *chrome) start(ctx context.Context, program, profile string, noSandbox b
 	cmd.WaitDelay = 3 * time.Second
 	if err := cmd.Start(); err != nil {
 		kill()
-		return nil, fmt.Errorf("chrome did not start on this server: %w", err)
+		return nil, errors.Join(fmt.Errorf("chrome did not start on this server: %w", err), os.RemoveAll(profile))
 	}
 	ended := make(chan struct{})
 	go func() { defer close(ended); _ = cmd.Wait() }()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -305,6 +306,12 @@ func TestOneChromeForAllThreads(t *testing.T) {
 	if s := f.http(http.MethodGet, "/api/browser").Server; !s.Runs || s.Threads != 2 || s.Version != "Chrome 149" {
 		t.Errorf("status %+v", s)
 	}
+	// A call that was stopped before it had its session does not keep Chrome.
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	const threadC = "cccccccc-0000-4000-8000-000000000000"
+	f.must(f.Call(stopped, Offer{Server: true}, threadC, agentapi.HostToolCall{Name: ToolName, TaskID: threadC, CallID: "call"}), true)
+	f.until("end of the stopped call", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.sessions) == 2 })
 	f.ThreadEnded(threadA)
 	if strings.Contains(f.read("chromes"), "ended") {
 		t.Error("Chrome ended while a Thread uses it")
@@ -339,6 +346,8 @@ func TestChromeDoesNotStart(t *testing.T) {
 	if s := f.http(http.MethodGet, "/api/browser").Server; s.Problem != "" {
 		t.Errorf("after a new way to start: %+v", s)
 	}
+	f.findChrome = func() string { return filepath.Join(f.bin, "no-chrome") }
+	f.must(f.use(threadA, onServer), true, "did not start")
 	f.findChrome = func() string { return "" }
 	f.must(f.use(threadA, onServer), true, "no Chrome or Chromium")
 }
@@ -351,8 +360,19 @@ func TestTheStartEndsWhatAKilledServiceLeft(t *testing.T) {
 	f.must(f.use(threadA, onOwner), false)
 	other.must(other.use(threadA, onOwner), false)
 	f.remove(cliName)
+	// Another program with nearly the same argument is not a session.
+	like := configArg + filepath.Join(f.dir, "uam-aaaaaaaa-owner", configName+".bak")
+	editor := exec.Command(filepath.Join(f.bin, "session"), f.bin, like) // #nosec G204 -- a program of the test.
+	if err := editor.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = editor.Process.Kill(); _ = editor.Wait() }()
+	f.until("start of the other program", func() bool { return len(processes(like)) == 1 })
 	next := New(f.core, f.dir)
 	next.Start()
+	if len(processes(like)) != 1 {
+		t.Error("the start ended a program that is not a session")
+	}
 	if _, err := os.Stat(f.dir); !errors.Is(err, os.ErrNotExist) || f.sessionsRun() != 0 || other.sessionsRun() != 1 {
 		t.Errorf("%v, %d sessions, %d of another service", err, f.sessionsRun(), other.sessionsRun())
 	}

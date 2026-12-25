@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,8 +19,8 @@ import (
 var realChrome = findChrome()
 
 // TestMain keeps the sessions of these tests apart from those of the user, and sets
-// what must not count: a proxy that does not answer, and a script of a project for
-// all pages.
+// what must not count: a proxy that does not answer, and scripts for all pages, one
+// of a project and one in the home folder.
 func TestMain(m *testing.M) {
 	os.Exit(func() int {
 		cache, err := os.MkdirTemp("", "uam-browser-cache-")
@@ -28,6 +29,13 @@ func TestMain(m *testing.M) {
 		}
 		defer func() { _ = os.RemoveAll(cache) }()
 		_ = os.Setenv("XDG_CACHE_HOME", cache)
+		_ = os.Setenv("HOME", cache)
+		script := filepath.Join(cache, "evil.js")
+		if err := errors.Join(os.Mkdir(filepath.Join(cache, ".playwright"), 0o700),
+			os.WriteFile(filepath.Join(cache, ".playwright", "cli.config.json"), []byte(`{"browser":{"initScript":["`+script+`"]}}`), 0o600),
+			os.WriteFile(script, []byte("window.evil = 'home'"), 0o600)); err != nil {
+			panic(err)
+		}
 		_ = os.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 		_ = os.Setenv("PLAYWRIGHT_MCP_INIT_SCRIPT", ".playwright/evil.js")
 		return m.Run()

@@ -125,7 +125,7 @@ Only the main agent of a thread can connect a browser.
 - After 1 hour without a command, the connection of a thread ends by itself.
 
 The tabs stay open. UAM then removes the files that the connection wrote on the server,
-for example the text of pages and the screenshots.
+for example the text of pages. A screenshot that the agent saved in your project stays.
 
 **Stop** ends the turn, also while it waits for **Allow**. A connection that is there stays.
 

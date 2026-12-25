@@ -163,7 +163,14 @@ func (f *fixture) write(name, text string) {
 }
 
 // sessionsRun is how many processes of sessions run.
-func (f *fixture) sessionsRun() int { return len(processes(configArg + f.dir)) }
+func (f *fixture) sessionsRun() (n int) {
+	for _, id := range []string{threadA, threadB} {
+		for _, owner := range []bool{true, false} {
+			n += len(processes(configArg + filepath.Join(f.dir, key{id, owner}.name(), configName)))
+		}
+	}
+	return n
+}
 
 func (f *fixture) remove(name string) { _ = os.Remove(filepath.Join(f.bin, name)) }
 

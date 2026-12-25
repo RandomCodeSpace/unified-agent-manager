@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -151,9 +150,8 @@ func (k key) name() string {
 // session is a session of playwright-cli, from the first call to its end.
 type session struct {
 	key
-	// dir is the folder of the Thread, and out what the session writes. config is
-	// the argument that names the settings in out: only the processes of this
-	// session have it.
+	// dir is the folder of the Thread, out what the session writes, and config the
+	// file with its settings there.
 	dir, out, config string
 	// ctx ends with the session, and its cause says why.
 	ctx context.Context
@@ -174,8 +172,14 @@ func New(core Core, dir string) *Feature {
 // Start ends the sessions that a service that was killed left behind, and removes
 // what they wrote.
 func (f *Feature) Start() {
-	if err := errors.Join(endProcesses(configArg+f.dir+string(filepath.Separator)), os.RemoveAll(f.dir)); err != nil {
-		log.Warn("browser sessions of the last run not removed", "error", err)
+	left, _ := os.ReadDir(f.dir)
+	for _, folder := range left {
+		if err := endProcesses(filepath.Join(f.dir, folder.Name(), configName)); err != nil {
+			log.Warn("browser session of the last run not ended", "session", folder.Name(), "error", err)
+		}
+	}
+	if err := os.RemoveAll(f.dir); err != nil {
+		log.Warn("folder of the browser sessions not removed", "error", err)
 	}
 }
 
@@ -222,9 +226,11 @@ func (f *Feature) call(ctx context.Context, offer Offer, id string, call agentap
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(s.ctx, func() { cancel(context.Cause(s.ctx)) })()
-	again := f.opened(s) && reaches(ctx, cli, s)
-	if ctx.Err() != nil {
-		return "", context.Cause(ctx)
+	again := f.opened(s)
+	if again {
+		if again = reaches(ctx, cli, s); ctx.Err() != nil {
+			return "", context.Cause(ctx)
+		}
 	}
 	if !again {
 		if err := f.connect(ctx, cli, s, call); err != nil {
@@ -269,10 +275,13 @@ func (f *Feature) take(ctx context.Context, k key) (*session, error) {
 				return nil, feature.ErrShuttingDown
 			}
 			out := filepath.Join(f.dir, k.name())
-			s = &session{key: k, dir: thread.Workdir, out: out, config: configArg + filepath.Join(out, "config.json"), turn: make(chan struct{}, 1), gone: make(chan struct{})}
+			s = &session{key: k, dir: thread.Workdir, out: out, config: filepath.Join(out, configName), turn: make(chan struct{}, 1), gone: make(chan struct{})}
 			s.ctx, s.end = context.WithCancelCause(context.Background())
+			s.turn <- struct{}{} // of this call: it connects s or ends it
 			f.sessions[k] = s
 			f.work.Go(func() { f.watch(s) })
+			f.mu.Unlock()
+			return s, nil
 		}
 		ended := s.ctx.Err() != nil
 		f.mu.Unlock()
@@ -307,14 +316,14 @@ func (f *Feature) connect(ctx context.Context, cli string, s *session, call agen
 	if err := f.off(s.owner); err != nil {
 		return err
 	}
-	// playwright-cli also reads its settings in the project's folder. They can put
-	// a script in each page, so also in those with the owner's sign-ins. A file of
-	// UAM takes their place.
-	if err := errors.Join(s.clear(), os.MkdirAll(s.out, 0o700), os.WriteFile(strings.TrimPrefix(s.config, configArg), []byte("{}"), 0o600)); err != nil {
+	// playwright-cli also reads its settings in the project's folder and in the home
+	// folder. They can put a script in each page, so also in those with the owner's
+	// sign-ins. A file of UAM takes the place of the first and overrides the second.
+	if err := errors.Join(s.clear(), os.MkdirAll(s.out, 0o700), os.WriteFile(s.config, []byte(`{"browser":{"initScript":[],"initPage":[]}}`), 0o600)); err != nil {
 		return fmt.Errorf("the session cannot be made: %w", err)
 	}
 	open := func(ctx context.Context, env []string, args ...string) error {
-		_, err := run(ctx, cli, s.dir, append(env, "PLAYWRIGHT_MCP_OUTPUT_DIR="+s.out), append([]string{"-s=" + s.name(), s.config}, args...)...)
+		_, err := run(ctx, cli, s.dir, append(env, "PLAYWRIGHT_MCP_OUTPUT_DIR="+s.out), append([]string{"-s=" + s.name(), configArg + s.config}, args...)...)
 		return err
 	}
 	var err error

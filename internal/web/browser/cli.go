@@ -25,9 +25,11 @@ import (
 
 const (
 	cliName = "playwright-cli"
-	// configArg is the argument with the settings of a session. The process that
-	// playwright-cli leaves in the background for the session has it too.
-	configArg = "--config="
+	// configArg names the settings of a session, the file configName in its folder.
+	// The process that playwright-cli leaves in the background for the session has
+	// this argument too, and no other one.
+	configArg  = "--config="
+	configName = "config.json"
 	// minCLI is the first version whose attach has --idle-timeout.
 	minCLI = "0.1.20"
 
@@ -68,11 +70,11 @@ func run(ctx context.Context, program, dir string, env []string, args ...string)
 	return out.String(), nil
 }
 
-// endProcesses ends the processes that have an argument that starts with arg, and
+// endProcesses ends the processes of the session with the settings config, and
 // returns when they are gone. They have nothing to save.
-func endProcesses(arg string) error {
+func endProcesses(config string) error {
 	for range 100 {
-		left := processes(arg)
+		left := processes(configArg + config)
 		if len(left) == 0 {
 			return nil
 		}
