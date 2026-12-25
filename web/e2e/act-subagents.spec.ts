@@ -241,13 +241,15 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run napper', 'stopped')).toBeVisible();
 
-  // The next message tells the main agent, once, and the conversation shows it.
+  // The next message tells the main agent, once, and the details of its turn show it.
   const told = 'uam subagent: the owner stopped your subagent';
   script(model, { userMessage: 'and now' }, ['Without the napper.'], {}, 'told');
   await send(page, 'and now');
   await expect(conv.getByText('Without the napper.')).toBeVisible();
   const asked = model.served().findLast((r) => r.fixture.startsWith('told'))!.request;
   expect(asked.messages.filter((m) => JSON.stringify(m.content).includes(told))).toHaveLength(1);
+  await expect(conv.getByText(told)).toHaveCount(0);
+  await toggleDetails(turnDetails(page));
   await expect(conv.getByText(told)).toHaveCount(1);
 });
 

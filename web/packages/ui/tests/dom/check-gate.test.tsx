@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
+import { openDetails } from './details';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -81,6 +82,10 @@ describe('Check gate', () => {
       />,
     );
     expect(view.queryByText(/\[uam\] check gate/)).toBeNull();
+    // The conversation has the words of the agent; the check is in the details.
+    expect(view.queryByText('2 failed')).toBeNull();
+    openDetails();
+    expect(view.getByText(/ran the check, and it failed/).closest('[data-turn-inner]')).toBeTruthy();
     const failed = view.getByText('2 failed');
     const line = failed.parentElement!;
     expect(line.textContent).toBe('UAM ranmake test·2 failed·sent the failures back (1 of 2)Show output');

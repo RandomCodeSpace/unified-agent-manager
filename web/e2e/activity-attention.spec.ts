@@ -12,7 +12,9 @@ import {
   startThread,
   test,
   threadState,
+  toggleDetails,
   toolResult,
+  turnDetails,
   type Model,
   rowName,
 } from './harness';
@@ -293,6 +295,8 @@ test('the same Thread in two pages: both stream, a permission answered in one le
   await expect(card(page)).toHaveCount(0);
   for (const p of [page, other]) {
     await expect(conversation(p).getByText('Both done.')).toBeVisible();
+    // The short text before the answer is in the details now, once.
+    await toggleDetails(turnDetails(p));
     await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(1);
   }
   const answers = model

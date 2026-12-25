@@ -1,4 +1,5 @@
 import type { Item, Subagent } from '../../api.ts';
+import { plural } from '../plural.ts';
 import { agentIdOf } from './timeline.ts';
 
 /** What a `uam thread:` note says arrived from another Thread, or a `uam subagent:` note of a stalled subagent. */
@@ -110,6 +111,33 @@ export function joinEnds(before: Item, news: Item): Item {
 /** The run of the subagent whose end was news at `at`: its last one before that, since it can run again. */
 export const runBefore = (agent: Subagent | undefined, at: string) =>
   [...(agent?.runs ?? [])].reverse().find((r) => r.ended_at && Date.parse(r.ended_at) <= Date.parse(at)) ?? agent;
+
+/**
+ * "6 subagents, 1 failed": the subagents whose work ended in a turn that ended at `until` (now, without one): those
+ * the turn `spawned`, and those whose end was news in it. '' for none.
+ */
+export function endedSubagents(
+  news: readonly Item[],
+  spawned: readonly Subagent[],
+  agents: readonly Subagent[],
+  until = new Date(8.64e15).toISOString(),
+): string {
+  const ended = new Map<string, boolean>();
+  for (const s of spawned) {
+    const run = runBefore(s, until);
+    if (run?.ended_at && Date.parse(run.ended_at) <= Date.parse(until)) ended.set(s.id, run.status === 'failed');
+  }
+  for (const item of news) {
+    const { id, failed } = item.subagent_end!;
+    const run = runBefore(
+      agents.find((s) => s.id === id),
+      item.time,
+    );
+    ended.set(id, failed || run?.status === 'failed');
+  }
+  const failed = [...ended.values()].filter(Boolean).length;
+  return ended.size ? `${plural(ended.size, 'subagent')}${failed ? `, ${failed} failed` : ''}` : '';
+}
 
 /**
  * Whether the main agent had this subagent's result before the news of its end: a `read_agent` in the same turn that

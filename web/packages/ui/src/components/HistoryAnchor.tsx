@@ -74,15 +74,16 @@ export function historyRow(root: HTMLElement, id: string): HTMLElement | null {
   return exact && !exact.closest('[inert]') ? exact : groupRow(root, id);
 }
 
+/** The innermost one: in the open details of a block that is the head of the item's own turn. */
 function groupRow(root: HTMLElement, id: string): HTMLElement | null {
   return (
-    [...root.querySelectorAll<HTMLElement>('[data-history-items]')].find(
-      (node) => !node.closest('[inert]') && groupIds(node).includes(id),
-    ) ?? null
+    [...root.querySelectorAll<HTMLElement>('[data-history-items]')]
+      .filter((node) => groupIds(node).includes(id) && !node.closest('[inert]'))
+      .at(-1) ?? null
   );
 }
 
-/** The reader's place: the item of the first row in view and how far below the view's top that row starts. */
+/** The reader's place: the item of the first row in view (the last one of a line that stands for many, which is nearest to it) and how far below the view's top that row starts. */
 export interface Place {
   id: string;
   offset: number;
@@ -95,7 +96,9 @@ export function placeOf(view: HTMLElement): Place | undefined {
   for (const node of view.querySelectorAll<HTMLElement>('[data-history-anchor], [data-history-items], [id^="item-"]')) {
     const rect = node.getBoundingClientRect();
     const id =
-      node.dataset.historyItems === undefined ? (node.dataset.historyAnchor ?? node.id.slice(5)) : groupIds(node)[0];
+      node.dataset.historyItems === undefined
+        ? (node.dataset.historyAnchor ?? node.id.slice(5))
+        : groupIds(node).at(-1);
     if (!id || !rect.height || node.closest('[inert]')) continue;
     place = { id, offset: rect.top - top };
     if (rect.bottom > top) break;

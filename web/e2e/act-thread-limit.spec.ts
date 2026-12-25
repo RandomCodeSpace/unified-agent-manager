@@ -4,7 +4,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { script } from './activity-helpers';
-import { conversation, expect, newThread, openHome, rowName, send, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  rowName,
+  send,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 import { ownService, type OwnService } from './shell-helpers';
 
 const row = (page: Page, title: string, state: string) =>
@@ -100,8 +111,9 @@ test('one Thread works at a time: the next waits and says why, starts by itself,
     await expect(threadState(page, 'Finished')).toBeVisible();
     await expect(row(page, 'charlie works', 'Finished')).toBeVisible();
     await row(page, 'charlie works', 'Finished').click();
-    await expect(conversation(page).getByRole('button', { name: /^UAM restarted · asked the agent/ })).toBeVisible();
     await expect(conversation(page).getByText('charlie is done.')).toBeVisible();
+    await toggleDetails(turnDetails(page));
+    await expect(conversation(page).getByRole('button', { name: /^UAM restarted · asked the agent/ })).toBeVisible();
   } finally {
     await own.stop();
   }

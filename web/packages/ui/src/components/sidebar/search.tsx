@@ -86,7 +86,8 @@ function ConversationHits({
                   type="button"
                   data-hit=""
                   onClick={() => {
-                    if (h.turn) openAtTurn(s.id, h.turn);
+                    const found = h.snippet.flatMap((p) => (p.match ? [p.text] : []));
+                    if (h.turn) openAtTurn(s.id, h.turn, found);
                     a.select(s.id);
                   }}
                   className={cn(

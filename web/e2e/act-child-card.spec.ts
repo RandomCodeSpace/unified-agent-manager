@@ -1,10 +1,22 @@
-// The card a Thread shows for each Thread it started, the line of the turn uam wakes it with, and a stopped child that wakes nothing.
-import { askArgs, conversation, expect, send, startThread, test, threadState, rowName } from './harness';
-import { script, spawn, startLaunched } from './activity-helpers';
+// The Threads a Thread started: their rows in the work column, the card and the news in the turn's details, and a stopped
+// child that wakes nothing.
+import {
+  askArgs,
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  rowName,
+  toggleDetails,
+  turnDetails,
+} from './harness';
+import { agentsSection, script, spawn, startLaunched } from './activity-helpers';
 
 const WAKE = '[uam] A thread you started';
 
-test('a started Thread is one live card in its parent: its question with Answer, then its end and events; the wake turn starts with one line that says how it ended', async ({
+test('a started Thread has a row with Answer in the work column and a live card in the details; its end is in the details of the one line under both answers', async ({
   page,
   project,
   model,
@@ -30,8 +42,14 @@ test('a started Thread is one live card in its parent: its question with Answer,
   const conv = conversation(page);
   await expect(conv.getByText('Helper started.')).toBeVisible();
 
-  // The child waits for the owner: the card says so, with the question and its events open.
+  // The child waits for the owner: the work column says so, and the conversation has only the agent's words.
+  const listed = agentsSection(page).getByRole('button', { name: /^Port helper Which port\?.*Open it$/ });
+  await expect(listed).toBeVisible();
   const card = conv.getByRole('region', { name: 'Started thread Port helper' });
+  await expect(card).toHaveCount(0);
+
+  // Its card is in the details, with the question and its events open.
+  await toggleDetails(turnDetails(page));
   await expect(card.getByText('Waiting for you', { exact: true })).toBeVisible();
   const events = card.getByRole('list', { name: 'Events of Port helper' });
   await expect(events.getByText('Started by this thread')).toBeVisible();
@@ -74,7 +92,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Answer opens the child, where the question is answered.
-  await answer.click();
+  await agentsSection(page).getByRole('button', { name: 'Answer in Port helper' }).click();
   await expect(childRow).toBeVisible();
   const question = page.getByRole('group', { name: 'Which port?' });
   // The recommended option arrives staged: Answer sends it.
@@ -83,9 +101,14 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
 
-  // The child's end wakes the parent: one quiet line, and the card in place with what happened.
+  // The child's end wakes the parent: both answers have one line under them, and it names the child.
   await page.goto(parent);
   await expect(conv.getByText('Child finished.')).toBeVisible();
+  const line = conv.locator('[data-arrival]');
+  await expect(line).toHaveCount(0);
+  await expect(conv.locator('[data-turn-end]')).toHaveCount(1);
+  await expect(turnDetails(page)).toHaveAccessibleName(/Port helper finished/);
+  await toggleDetails(turnDetails(page));
   await expect(card.getByText('Completed', { exact: true })).toBeVisible();
   await expect(card.getByText('1 question answered')).toBeVisible();
   await expect(card.getByRole('button', { name: /^Answer/ })).toHaveCount(0);
@@ -96,8 +119,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await expect(events.getByText(/Which port\? · you answered 8080/)).toBeVisible();
   await expect(events.getByText(/^Turn ended · completed/)).toBeVisible();
   await expect(conv.getByText(/got the owner's answer|waits for the owner|ended its turn/)).toHaveCount(0);
-  const line = conv.locator('[data-arrival]');
-  await expect(line).toHaveText(/^Port helper\s*finished: Port noted\.\s*\d/);
+  await expect(line).toHaveText(/^Port helper\s*finished: Port noted\.$/);
   await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
   await expect(conv.getByRole('button', { name: 'Edit message' })).toHaveCount(1);
   // The agent still got the notes the transcript no longer draws.
@@ -106,7 +128,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   expect(woke).toMatch(/Which port\?[\\"]+ → 8080/);
 });
 
-test("stopping a started Thread does not wake its parent: the card says Stopped by you, and the note comes with the owner's next message", async ({
+test("stopping a started Thread does not wake its parent: the work column says Stopped by you, and the note comes with the owner's next message", async ({
   page,
   project,
   model,
@@ -126,19 +148,18 @@ test("stopping a started Thread does not wake its parent: the card says Stopped 
   const conv = conversation(page);
   await expect(conv.getByText('Slow helper started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const card = conv.getByRole('region', { name: 'Started thread Slow helper' });
-  await expect(card.getByText('Working', { exact: true })).toBeVisible();
+  const listed = agentsSection(page).getByRole('button', { name: /^Slow helper .*Open it$/ });
+  await expect(listed).toContainText('Thread · Working');
 
-  await card.getByRole('button', { name: 'Slow helper', exact: true }).click();
+  await listed.click();
   await expect(threadState(page, 'Working')).toBeVisible();
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
   await page.goto(parent);
-  await expect(card.getByText('Stopped by you', { exact: true })).toBeVisible();
+  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
+  await expect(listed).toContainText('Thread · Stopped by you');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const line = conv.locator('[data-arrival]');
-  await expect(line).toHaveCount(0);
 
   // The owner's next message brings the note; no wake turn ran before it.
   await send(page, 'what happened');
@@ -148,5 +169,8 @@ test("stopping a started Thread does not wake its parent: the card says Stopped 
   );
   expect(model.served().filter((s) => s.fixture === `reply ${WAKE}`)).toHaveLength(0);
   await expect(conv.getByText(/stopped by the owner/)).toHaveCount(0);
+  const line = conv.locator('[data-arrival]');
+  await expect(line).toHaveCount(0);
+  await toggleDetails(turnDetails(page));
   await expect(line).toHaveText(/^Slow helper\s*was stopped by you/);
 });

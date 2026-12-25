@@ -110,3 +110,17 @@ test('neighbours share a mark when the height has no room for one each, and ever
     assert.equal(messageAt(length + 5, count, length), count - 1);
   }
 });
+
+test('what UAM sent on its own is no message of the user, also when its turn is not marked', () => {
+  const list = [
+    'Build it',
+    'Continue where you stopped; the last turn hit a rate limit.',
+    '[uam] check gate: uam ran `make test`, and it failed.',
+    'UAM restarted during your last turn. Go on.',
+    'Continue where you stopped; the last turn hit me by surprise.',
+  ].map((text, i) => ({ id: `u${i}`, kind: 'user' as const, time: `2026-12-25T09:00:0${i}Z`, text }));
+  assert.deepEqual(
+    ownMessages(undefined, list).list.map((m) => m.id),
+    ['u0', 'u4'],
+  );
+});

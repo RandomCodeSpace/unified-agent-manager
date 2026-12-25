@@ -606,7 +606,7 @@ const LOOKS = [
     'a note is 14px and muted, never faint; a whole reply keeps the chat size',
   ],
   [
-    'components/transcript/turnHead.tsx',
+    'components/transcript/turnFacts.tsx',
     /p\.tone === 'error' && 'text-error'/,
     "a turn's failures in its details are in the error tone",
   ],

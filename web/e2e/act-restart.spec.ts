@@ -2,7 +2,19 @@
 // And of the subagents that outlived their turn: which stopped, and the agent told so that it can start them again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, openHome, rowName, send, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  rowName,
+  send,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { sendBy } from './composer-helpers';
 import { ownService } from './shell-helpers';
@@ -204,7 +216,8 @@ test('subagents still running after their turn: a restart names them and marks t
     await own.crash();
     await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
     await expect(threadState(page, 'Finished')).toBeVisible();
-    // It is uam's own prompt: a caption that opens to what the agent was told, once.
+    // It is uam's own prompt: a caption in the details that opens to what the agent was told, once.
+    await toggleDetails(turnDetails(page));
     await conv.getByRole('button', { name: /restarted.*asked the agent to continue the unfinished work/ }).click();
     await expect(conv.getByText(`${told} The restart stopped your subagent "second".`)).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(1);

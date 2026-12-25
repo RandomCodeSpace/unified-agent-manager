@@ -1,9 +1,10 @@
-// The prompts UAM sends on its own (a restart's note, the budget's wrap-up) are captions, never the owner's message;
+// The prompts UAM sends on its own (a restart's note, the budget's wrap-up) are captions in the details, never the owner's message;
 // restarts in a row fold into one; a started Thread's hand-off report is on its card; a turn's follow-ups close it.
 import { fireEvent, render, within } from '@testing-library/react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ChildThread, type Item, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
+import { openDetails } from './details';
 
 // These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
 beforeEach(() => {
@@ -38,8 +39,9 @@ const resume = (n: number, s: number): [Item, TurnTiming] => [
   { id: `tr${n}`, user_item_id: `r${n}`, started_at: at(s), state: 'unknown', uam_prompt: 'resume_answer' },
 ];
 
-const show = (items: Item[], turnTimings: TurnTiming[], childThreads: ChildThread[] = []) =>
-  render(
+/** The transcript with its details open. What stands only there is not in the conversation before that. */
+const show = (items: Item[], turnTimings: TurnTiming[], childThreads: ChildThread[] = []) => {
+  const view = render(
     <Transcript
       sessionId="s"
       items={items}
@@ -54,6 +56,11 @@ const show = (items: Item[], turnTimings: TurnTiming[], childThreads: ChildThrea
       onEdit={() => {}}
     />,
   );
+  expect(view.queryByRole('note')).toBeNull();
+  expect(view.queryByRole('region', { name: /^Started thread/ })).toBeNull();
+  openDetails(view.container);
+  return view;
+};
 
 describe("UAM's own prompts", () => {
   const owner: Item = { id: 'u', kind: 'user', time: at(0), text: 'Deploy the relay fix. Ask me first.' };
@@ -64,7 +71,7 @@ describe("UAM's own prompts", () => {
     const [r1, t1] = resume(1, 60);
     const view = show([owner, found, ask('q0', 3), warning('w0', 59), r1, ask('q1', 61, 'pending')], [first, t1]);
     const note = view.getByRole('note');
-    expect(note.textContent).toMatch(/^UAM restarted · asked the agent to repeat its question · \d{1,2}:42/);
+    expect(note.textContent).toBe('UAM restarted · asked the agent to repeat its question');
     // Only the owner's own message has Edit; the note is no bubble.
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.queryByText(resumeText)).toBeNull();
@@ -148,8 +155,8 @@ describe("UAM's own prompts", () => {
         { id: 'tw', user_item_id: 'w', started_at: at(30), ended_at: at(35), state: 'completed', uam_prompt: 'wrap' },
       ],
     );
-    expect(view.getByRole('note').textContent).toMatch(
-      /^UAM stopped the work at the budget · asked the agent for a handoff · \d{1,2}:41/,
+    expect(view.getByRole('note').textContent).toBe(
+      'UAM stopped the work at the budget · asked the agent for a handoff',
     );
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
@@ -162,9 +169,7 @@ describe("UAM's own prompts", () => {
       [first, { id: 'ts', user_item_id: 's', started_at: at(30), state: 'cancelled', uam_prompt: 'ship' }, t1],
     );
     const [note, restarted] = view.getAllByRole('note');
-    expect(note.textContent).toMatch(
-      /^UAM ships this thread · asked the agent to commit, push and open the request · \d{1,2}:41/,
-    );
+    expect(note.textContent).toBe('UAM ships this thread · asked the agent to commit, push and open the request');
     expect(restarted.textContent).toMatch(/^UAM restarted · /);
     expect(view.queryByText(text)).toBeNull();
     fireEvent.click(within(note).getByRole('button', { expanded: false }));
@@ -263,7 +268,7 @@ describe('a turn with follow-ups', () => {
       { id: 'f', started_at: at(30), ended_at: at(40), state: 'completed' },
     ]);
     // The end line counts the contradicted claim; its stamp is in the details the line opens.
-    fireEvent.click(await view.findByRole('button', { name: /1 claim contradicted\. Show this turn's details$/ }));
+    await view.findByRole('button', { name: /1 claim contradicted\. Show this turn's details$/, expanded: true });
     expect(within(await view.findByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();
   });
 });

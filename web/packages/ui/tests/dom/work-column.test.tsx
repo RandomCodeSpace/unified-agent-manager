@@ -9,6 +9,8 @@ import * as mockData from '../../src/mock/data';
 import {
   api,
   type Changes,
+  type ChildEvent,
+  type ChildThread,
   type SessionDetail,
   type Subagent,
   type Todo,
@@ -703,6 +705,43 @@ test('a command beside subagents is named, and not counted as one more agent', a
     'Agents 3 running · 1 command. Show the subagents',
   );
   expect(agents.getByRole('button', { name: '1 finished · 1 command' })).toBeTruthy();
+});
+
+test('a thread that this one started has a row with its state, also as the only agent; one that waits has its question and Answer', async () => {
+  wide();
+  const state = mockData.seed();
+  const task = state.tasks.find((t) => t.id === 't2')!;
+  const started = (id: string, name: string, ...events: ChildEvent[]): ChildThread => ({
+    id,
+    name,
+    events: [{ at: at(9), kind: 'started' }, ...events],
+  });
+  Object.assign(task, { subagents: [], background_tasks: undefined, model: 'gpt-6-luna' });
+  task.child_threads = [
+    started('done', 'Write the notes', { at: at(5), kind: 'end', end: 'completed' }),
+    started('asks', 'Check the installer', { at: at(4), kind: 'ask', ix: 'a', ask: 'Which system?' }),
+    started('works', 'Move the port'),
+    started('broken', 'Build the site', { at: at(3), kind: 'end', end: 'failed' }),
+    started('cut', 'Read the log', { at: at(2), kind: 'end', end: 'owner' }),
+  ];
+  vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  const { user } = await openTask('t2');
+  const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+  // The sheet lists no threads, so the head opens nothing.
+  expect(agents.getByRole('heading', { level: 3 }).textContent).toBe('Agents 2 threads running');
+  expect(agents.queryByRole('button', { name: /Show the/ })).toBeNull();
+  const rows = () => agents.getAllByRole('button', { name: /Open it$/ }).map((b) => b.textContent);
+  expect(rows()).toEqual([
+    expect.stringMatching(/^Check the installer Which system\? .*, thread, Waiting for you\. Open it$/),
+    expect.stringMatching(/^Move the port Thread · Working .*\. Open it$/),
+    expect.stringMatching(/^Build the site Thread · Failed 6m 0s\. Open it$/),
+  ]);
+  await user.click(agents.getByRole('button', { name: '1 finished · 1 stopped' }));
+  expect(rows()).toContain('Write the notes Thread · Completed 4m 0s. Open it');
+  expect(rows()).toContain('Read the log Thread · Stopped by you 7m 0s. Open it');
+  await user.click(agents.getByRole('button', { name: 'Answer in Check the installer' }));
+  expect(window.location.hash).toBe('#task=asks');
 });
 
 describe('a folder without git', () => {

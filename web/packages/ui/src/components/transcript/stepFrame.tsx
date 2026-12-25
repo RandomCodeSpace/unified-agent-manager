@@ -71,7 +71,7 @@ export function StepFrame({
     icon: ReactNode;
     iconClass?: string;
     edge: Edge;
-    dur?: string | null;
+    dur?: ReactNode;
     under?: ReactNode;
     children: ReactNode;
     ref?: Ref<HTMLDivElement>;

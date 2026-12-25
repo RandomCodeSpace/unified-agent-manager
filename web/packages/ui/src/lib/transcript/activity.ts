@@ -83,7 +83,6 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 /** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
 export const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
 
-const folded = new WeakMap<TurnTiming, { tail: TurnTiming[]; out: TurnTiming }>();
 const sum = (
   parts: TurnTiming[],
   key:
@@ -98,39 +97,85 @@ const sum = (
 ) => parts.reduce((n, t) => n + (t[key] ?? 0), 0) || undefined;
 
 /**
+ * Turns as one: from the start of the first of `ends` to the end of its last one, with the sums of `all`. The same
+ * object comes back while nothing changed, so memoized rows keep their props.
+ */
+function joiner(paused: (ends: TurnTiming[]) => number | undefined) {
+  const joined = new WeakMap<TurnTiming, { all: TurnTiming[]; out: TurnTiming }>();
+  return (all: TurnTiming[], ends = all): TurnTiming => {
+    const kept = joined.get(all[0]);
+    if (kept && kept.all.length === all.length && kept.all.every((t, i) => t === all[i])) return kept.out;
+    const last = ends.at(-1)!;
+    const out: TurnTiming = {
+      ...all[0],
+      started_at: ends[0].started_at,
+      ended_at: last.ended_at,
+      paused_at: last.paused_at,
+      state: last.state,
+      paused_ms: paused(ends),
+      input_tokens: sum(all, 'input_tokens'),
+      output_tokens: sum(all, 'output_tokens'),
+      generation_ms: sum(all, 'generation_ms'),
+      cache_read_tokens: sum(all, 'cache_read_tokens'),
+      calls: sum(all, 'calls'),
+      nano_aiu: sum(all, 'nano_aiu'),
+      premium_cost: sum(all, 'premium_cost'),
+      model: all[0].model || last.model,
+      todo: all.filter((t) => t.todo?.total).at(-1)?.todo,
+    };
+    joined.set(all[0], { all, out });
+    return out;
+  };
+}
+const withTail = joiner((ends) => sum(ends, 'paused_ms'));
+
+/**
  * A prompt's turn with the ended turns the provider began on its own after it (a background subagent's result: no
  * user message, so the same visible turn) folded in: its end, pauses and model calls run to the last of them, so its
- * duration is the time the owner waited, and its todo list is the last they kept. One still working is not folded until it ends. The same object comes back
- * while nothing changed, so memoized rows keep their props.
+ * duration is the time the owner waited, and its todo list is the last they kept. One still working is not folded until it ends.
  */
-export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
-  const from = timing ? timings.indexOf(timing) : -1;
+export function turnWithFollowUps(
+  timings: TurnTiming[],
+  timing: TurnTiming | undefined,
+  from = timing ? timings.indexOf(timing) : -1,
+): TurnTiming | undefined {
   if (from < 0) return timing;
   const tail: TurnTiming[] = [];
   for (let i = from + 1; i < timings.length && followUp(timings[i]) && timings[i].ended_at; i++) tail.push(timings[i]);
-  if (!tail.length || !timing!.ended_at) return timing;
-  const kept = folded.get(timing!);
-  if (kept && kept.tail.length === tail.length && kept.tail.every((t, i) => t === tail[i])) return kept.out;
-  const all = [timing!, ...tail];
-  const last = tail.at(-1)!;
-  const out: TurnTiming = {
-    ...timing!,
-    ended_at: last.ended_at,
-    paused_at: last.paused_at,
-    state: last.state,
-    paused_ms: sum(all, 'paused_ms'),
-    input_tokens: sum(all, 'input_tokens'),
-    output_tokens: sum(all, 'output_tokens'),
-    generation_ms: sum(all, 'generation_ms'),
-    cache_read_tokens: sum(all, 'cache_read_tokens'),
-    calls: sum(all, 'calls'),
-    nano_aiu: sum(all, 'nano_aiu'),
-    premium_cost: sum(all, 'premium_cost'),
-    model: timing!.model || last.model,
-    todo: all.filter((t) => t.todo?.total).at(-1)?.todo,
-  };
-  folded.set(timing!, { tail, out });
-  return out;
+  return tail.length && timing!.ended_at ? withTail([timing!, ...tail]) : timing;
+}
+
+/**
+ * The turns of one block, each with its follow-ups: the one `timing` is of, and all others between that message of the
+ * owner and the next. `owners` tells a turn that a message of the owner started; the others belong to the block before them.
+ */
+export function blockTurns(
+  timings: TurnTiming[],
+  timing: TurnTiming | undefined,
+  owners: (t: TurnTiming) => boolean,
+): TurnTiming[] {
+  const at = timing ? timings.indexOf(timing) : -1;
+  if (at < 0) return [];
+  let from = at;
+  while (from > 0 && !owners(timings[from])) from--;
+  let to = at + 1;
+  while (to < timings.length && !owners(timings[to])) to++;
+  const turns: TurnTiming[] = [];
+  for (let i = from; i < to; i++)
+    if (i === from || !followUp(timings[i])) turns.push(turnWithFollowUps(timings, timings[i], i)!);
+  return turns;
+}
+
+const asOne = joiner((ends) => {
+  const worked = ends.reduce((ms, t) => ms + (workedMs(t) ?? 0), 0);
+  const last = ends.at(-1)!;
+  return Date.parse(last.paused_at || last.ended_at!) - Date.parse(ends[0].started_at) - worked || undefined;
+});
+/** The turns of a block as one: its time is the time they worked, so what lies between them counts as a pause. None until one ended. */
+export function blockTiming(turns: TurnTiming[]): TurnTiming | undefined {
+  const ended = turns.filter((t) => workedMs(t) !== undefined);
+  if (ended.length < 2 && turns.length < 2) return turns[0];
+  return ended.length ? asOne(turns, ended) : undefined;
 }
 
 /**
@@ -151,9 +196,14 @@ export function promptBefore(timings: TurnTiming[], items: Item[]): string | und
  * turn's steps (formatMs), so a thought never reads longer than the turn that holds it.
  */
 export function completedDuration(timing: TurnTiming | undefined): string | null {
-  if (!timing?.ended_at || !['completed', 'cancelled', 'failed'].includes(timing.state)) return null;
+  const ms = workedMs(timing);
+  return ms === undefined ? null : formatMs(ms);
+}
+function workedMs(timing: TurnTiming | undefined): number | undefined {
+  if (!timing?.ended_at || !['completed', 'cancelled', 'failed'].includes(timing.state)) return undefined;
   const end = Date.parse(timing.paused_at || timing.ended_at);
-  return formatMs(end - (timing.paused_ms ?? 0) - Date.parse(timing.started_at));
+  const ms = end - (timing.paused_ms ?? 0) - Date.parse(timing.started_at);
+  return ms >= 0 ? ms : undefined;
 }
 
 /** Recorded manual waits never count as foreground work, including after reload. */
@@ -166,9 +216,9 @@ export function turnElapsed(timing: TurnTiming | undefined, now: number): string
 /** A recorded empty reply still has a duration when the next ordinary prompt arrives. */
 export function showTurnEnd(
   timing: TurnTiming | undefined,
-  { hasContent, boundary, last, live }: { hasContent: boolean; boundary: boolean; last: boolean; live: boolean },
+  { hasContent, last, live }: { hasContent: boolean; last: boolean; live: boolean },
 ): boolean {
-  return boundary && (!last || !live) && (hasContent || completedDuration(timing) !== null);
+  return (!last || !live) && (hasContent || completedDuration(timing) !== null);
 }
 
 /** Never use session.updated_at as turn time: it also changes for unrelated updates. */
@@ -198,7 +248,10 @@ export interface ActivityContext {
   approvals?: Map<string, Interaction[]>;
   /** The Task's scratch plan file (`scratchPlan`): editing it changes no file of the Task. */
   scratch?: (path: string) => boolean;
+  /** What stands only in the turn's details: short remarks of the agent, and news of UAM and of other agents. */
   notes?: ReadonlySet<Item>;
+  /** A subagent's own transcript, whose running UAM tool has a row. */
+  agent?: boolean;
   /** A task call can fail before a subagent is created. Only a known agent has its own row. */
   subagentOf?: (item: Item) => Subagent | undefined;
   liveSince?: number;
@@ -338,8 +391,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
         other++;
     }
   }
-  const notes = ctx.notes?.size ?? 0;
-  count += notes;
+  count += ctx.notes?.size ?? 0;
+  const notes = [...(ctx.notes ?? [])].filter((item) => item.kind === 'assistant').length;
   const asked = (outcome: AskedQuestion['outcome']) => outcomes.filter((o) => o === outcome).length;
   failed += asked('failed');
   const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
@@ -444,19 +497,19 @@ export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: 
 
 /**
  * Whether an entry stands in the answer at its place (DESIGN.md promotion) rather than folding
- * into the turn line: prose, notices and steer bubbles always; a question that no longer waits;
+ * into the turn line: prose, notices and steer bubbles, unless they are `notes`; a question that no longer waits;
  * a call whose result returned images (the images do, while the call folds, see `callProduct`);
  * a call `own` takes over (a chart); a question request.
- * Live UAM actions stay in the conversation until they finish or an approval card takes over.
+ * In a subagent's own transcript a live UAM action has its row until it finishes or an approval card takes over.
  */
 export function promoted(entry: Entry, ctx: ActivityContext, own?: (item: Item) => boolean): boolean {
   if (entry.interaction) return entry.interaction.kind === 'question';
   const item = entry.item;
-  if (item.kind === 'reasoning') return false;
+  if (item.kind === 'reasoning' || ctx.notes?.has(item)) return false;
   if (item.kind !== 'tool') return true;
   if (own?.(item)) return true;
   const live = itemLive(item, ctx);
-  if (live && openCall(item.tool?.status) && isUamCall(item.tool))
+  if (ctx.agent && live && openCall(item.tool?.status) && isUamCall(item.tool))
     return !ctx.approvals?.get(item.id)?.some(awaitsUser);
   if ((item.images?.length ?? 0) > 0 || !!item.images_note) return true;
   const asked = askedOn(item, ctx.approvals, live);

@@ -49,12 +49,13 @@ test('a reply counts its subagents: finished is completed or idle, stopped is ca
   assert.deepEqual(countParts(countSubagents([agent('a', 'c1')])), [{ text: '1 finished', tone: 'success' }]);
 });
 
-test('the Agents head counts the subagents, and names the commands: what runs, or all when nothing does', () => {
-  const words = (subagents, commands) =>
+test('the Agents head counts the subagents, and names the commands and the started threads: what runs, or all when nothing does', () => {
+  const words = (subagents, commands, threads = []) =>
     agentCountText(
       agentCounts(
         subagents.map((status) => ({ status })),
         commands.map((status) => ({ status })),
+        threads.map((running) => ({ running })),
       ),
     );
   assert.equal(words(['running', 'running'], []), '2 running');
@@ -64,6 +65,9 @@ test('the Agents head counts the subagents, and names the commands: what runs, o
   assert.equal(words(['completed'], []), '1');
   assert.equal(words([], ['completed']), '1 command');
   assert.equal(words([], []), '');
+  assert.equal(words(['running'], [], [true, false]), '1 running · 1 thread');
+  assert.equal(words([], [], [true, true, false]), '2 threads running');
+  assert.equal(words(['completed'], ['completed'], [false, false]), '1 · 1 command · 2 threads');
 });
 
 test('one call shared by two subagent records keeps the later', () => {

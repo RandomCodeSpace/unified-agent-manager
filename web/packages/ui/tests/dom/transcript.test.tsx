@@ -25,6 +25,7 @@ import { ToolDetails, ToolRow, Transcript, Turn, replyEnds } from '../../src/com
 import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
+import { openDetails as openEach } from './details';
 import { withUam, composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
 
 // These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
@@ -98,6 +99,8 @@ describe('messages', () => {
         </TaskList.Provider>
       </TaskActionsContext.Provider>,
     );
+    expect(view.container.querySelector('[data-arrival]')).toBeNull();
+    openEach(view.container);
     expect(view.queryByText(/Re-read it first|renamed|uam_diagram_read/)).toBeNull();
     const [login, docs] = [...view.container.querySelectorAll('[data-arrival]')];
     expect(login.textContent).toMatch(/^Fix "login"finished: Raw child reply/);
@@ -137,6 +140,7 @@ describe('messages', () => {
         workdir="/w"
       />,
     );
+    openEach(view.container);
     const note = view.getByText(noteLine(/^uam subagent: /));
     expect(note.textContent).toBe(text);
     expect(note.querySelector('strong, em, a, code')).toBeNull();
@@ -166,6 +170,7 @@ describe('messages', () => {
         workdir="/w"
       />,
     );
+    openEach(view.container);
     const summary = view.getByText(
       'Your conversation was compacted, and uam pinned what its summary may have dropped.',
     );
@@ -194,6 +199,7 @@ describe('messages', () => {
         workdir="/w"
       />,
     );
+    openEach(view.container);
     const summary = view.getByText('1 tool call had no result at resume');
     expect(summary.tagName).toBe('SUMMARY');
     const details = summary.closest('details')!;
@@ -546,7 +552,8 @@ describe('messages', () => {
     );
     const took = (text: string) => within(headOf(view.getByText(text))).getByText(/^\d+s$/);
     // The ended turn: its end line says how long it took, ended when in the tip, and copies its last reply; no reply has a foot.
-    expect(footOf(view.getByText('Looking.'))).toBeNull();
+    // The remark before that reply is in the details.
+    expect(view.queryByText('Looking.')).toBeNull();
     expect(footOf(view.getByText('Found it.'))).toBeNull();
     expect(outcomeOf(view.getByText('Found it.'))).toBeTruthy();
     expect(took('Found it.').textContent).toBe('6s');
@@ -884,6 +891,11 @@ describe('started threads', () => {
       woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }],
     },
   ];
+  /** The lines of what arrived: who, and what came of it with its first words. */
+  const arrived = (view: { container: HTMLElement }) =>
+    [...view.container.querySelectorAll('[data-arrival]')].map((el) => el.textContent);
+  /** The message whose turn holds `el` in the details of its block. */
+  const turnOf = (el: Element) => el.closest<HTMLElement>('[data-turn-inner]')?.dataset.turnInner;
   const show = (props: Partial<Parameters<typeof Transcript>[0]> & { threads?: string[] } = {}) => {
     const select = vi.fn();
     const node = ({ threads = ['child-2'], ...more }: typeof props) => (
@@ -907,21 +919,41 @@ describe('started threads', () => {
       </TaskActionsContext.Provider>
     );
     const view = render(node(props));
-    const redraw = (more: typeof props) => view.rerender(node(more));
+    // What other threads did, and the cards of those that this one started, stand in the details.
+    expect(arrived(view)).toEqual([]);
+    expect(within(view.container).queryByRole('region', { name: /^Started thread / })).toBeNull();
+    openEach(view.container);
+    const redraw = (more: typeof props) => {
+      view.rerender(node(more));
+      openEach(view.container);
+    };
     return { view, select, redraw };
   };
+
+  test('a thread that the owner allowed on its launch card has its card under that step', () => {
+    const launch: Interaction = {
+      id: 'ix-1',
+      kind: 'question',
+      state: 'answered',
+      title: 'Start a new thread',
+      resolution: 'Answered',
+      time: at('16:02:10'),
+      tool_call_id: 'call-1',
+    };
+    const { view } = show({ interactions: [launch] });
+    const step = view.getByRole('region', { name: 'Started thread Language' }).closest('[role="listitem"]')!;
+    expect(step.textContent).toContain('Start a new thread');
+    expect(turnOf(step)).toBe('u');
+  });
 
   test('a thread that waits has one card with its question, its facts and its last events', async () => {
     const { view, select } = show();
     const card = within(view.getByRole('region', { name: 'Started thread Language' }));
     expect(view.getAllByRole('region', { name: /^Started thread / })).toHaveLength(2);
-    // After the turn that started it, before the wake turn.
-    expect(
-      view
-        .getByText('Started both.')
-        .compareDocumentPosition(view.getByRole('region', { name: 'Started thread Language' })) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    // Under the call that started it.
+    const step = view.getByRole('region', { name: 'Started thread Language' }).closest('[role="listitem"]')!;
+    expect(step.id).toBe('item-call-1');
+    expect(turnOf(step)).toBe('u');
     expect(card.getByText('Waiting for you')).toBeTruthy();
     expect(card.getAllByText('What should v1 do?')).toHaveLength(2);
     const answer = card.getByRole('button', { name: 'Answer in Language' });
@@ -997,6 +1029,7 @@ describe('started threads', () => {
         </TaskActionsContext.Provider>,
       );
     again([waiting]);
+    openEach(view.container);
     expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('true');
     expect(view.getByText('Last turn completed')).toBeTruthy();
     again([
@@ -1010,14 +1043,10 @@ describe('started threads', () => {
     expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('false');
   });
 
-  /** The quiet lines of what arrived: who, what came of it with its first words, when. */
-  const arrived = (view: { container: HTMLElement }) =>
-    [...view.container.querySelectorAll('[data-arrival]')].map((el) => el.textContent);
-
   test("a carded thread's end has its line; its questions are on the card alone, and other notes of the notice stay", () => {
     const { view } = show();
     expect(view.queryByText(/got the owner's answer|ended its turn/)).toBeNull();
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply \d{1,2}:36/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply$/)]);
     expect(view.getByText(noteLine(/^uam place: this folder is now on branch main\.$/))).toBeTruthy();
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Other edited a.go 3 min ago and is still running.',
@@ -1068,6 +1097,7 @@ describe('started threads', () => {
     );
     // Its last event is an end, and a message from its creator started it again.
     const view = render(withList([summary('child-2', { state: 'working' })], [tokens]));
+    openEach(view.container);
     const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
     expect(card.getByText('Working')).toBeTruthy();
     expect(card.queryByText('Completed')).toBeNull();
@@ -1150,6 +1180,7 @@ describe('started threads', () => {
       </TaskList.Provider>
     );
     const view = render(withList(waiting('Ship it?')));
+    openEach(view.container);
     const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
     expect(card.getAllByText('Ship it?', { exact: false }).length).toBeGreaterThan(0);
     view.rerender(withList(waiting('Tag it?')));
@@ -1194,6 +1225,7 @@ describe('started threads', () => {
       { id: 'child-2', name: 'Renamed', title: '', state: 'awaiting_answer', subagents_running: 0 } as SessionSummary,
     ];
     const view = render(page([tokens]));
+    openEach(view.container);
     const region = view.getByRole('region', { name: 'Started thread Tokens' });
     const card = within(region);
     // The card is above the conversation's view.
@@ -1252,6 +1284,7 @@ describe('started threads', () => {
       </TaskList.Provider>
     );
     const view = render(listed({ stage: 'archived' }));
+    openEach(view.container);
     const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
     expect(card.getByText('Archived')).toBeTruthy();
     expect(card.queryByText('Settled')).toBeNull();
@@ -1285,6 +1318,7 @@ describe('started threads', () => {
         />
       </TaskActionsContext.Provider>,
     );
+    openEach(view.container);
     expect(view.getByText('Completed')).toBeTruthy();
     expect(view.getByRole('button', { name: '3 events' }).getAttribute('aria-expanded')).toBe('false');
   });
@@ -1312,7 +1346,7 @@ describe('started threads', () => {
         },
       ],
     });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply \d{1,2}:36/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply$/)]);
     expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
@@ -1337,7 +1371,7 @@ describe('started threads', () => {
       'uam subagent: uam stopped your subagent "slow" (agent_id a1), because the model did not answer it. No result of this work comes.';
     for (const note of [[{ ...items[6], time: at('16:36:02'), text }], []]) {
       const { view } = show({ items: [...items.slice(0, 4), ...note, items[5], items[7]], turnTimings });
-      expect(arrived(view)).toEqual([expect.stringMatching(/^slowdid not answer \d/)]);
+      expect(arrived(view)).toEqual([expect.stringMatching(/^slowdid not answer$/)]);
       expect(within(view.container.querySelector<HTMLElement>('[data-arrival]')!).queryByRole('button')).toBeNull();
       expect(view.queryByText(/uam stopped your subagent/i)).toBeNull();
       view.unmount();
@@ -1391,10 +1425,12 @@ describe('started threads', () => {
     fireEvent.click(rest);
     expect(rest.getAttribute('aria-expanded')).toBe('true');
     expect(within(line).getAllByText('Raw child reply', { exact: false })).toHaveLength(2);
-    // It stands before the turn it started.
-    expect(
-      line.compareDocumentPosition(view.getByText('The token thread finished.')) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    // It is the head of the turn it started, with the length of that turn at its end. The answer stays in the conversation.
+    expect(turnOf(line)).toBe('w');
+    const head = line.closest('[role="listitem"]')!;
+    expect(head.previousElementSibling).toBeNull();
+    expect(head.textContent).toMatch(/8s$/);
+    expect(view.getByText('The token thread finished.').closest('[data-turn-part]')).toBeTruthy();
   });
 
   // Copilot records the notes of a turn's prompt before the prompt itself.
@@ -1406,9 +1442,7 @@ describe('started threads', () => {
   test('news that stands before the prompt it woke the thread with is one line at the head of that turn', () => {
     const { view } = show({ items: recorded });
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply/)]);
-    const line = view.container.querySelector('[data-arrival]')!;
-    expect(follows(headOf(view.getByText('Started both.')), line)).toBe(true);
-    expect(follows(line, view.getByText('The token thread finished.'))).toBe(true);
+    expect(turnOf(view.container.querySelector('[data-arrival]')!)).toBe('w');
     // The other notes of that record stay, once each.
     expect(view.getAllByText(/this folder is now on branch main/)).toHaveLength(1);
     expect(view.getAllByText(/edited/, { selector: 'p' })).toHaveLength(1);
@@ -1416,7 +1450,7 @@ describe('started threads', () => {
 
   test('the line has its words once the page before is loaded, and is still one', () => {
     const { view, redraw } = show({ items: recorded.slice(5), identityItems: recorded.slice(5) });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished \d/)]);
+    expect(arrived(view)).toEqual(['Tokensfinished']);
     redraw({ items: recorded, identityItems: recorded });
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply/)]);
   });
@@ -1429,10 +1463,13 @@ describe('started threads', () => {
       live: true,
       working: true,
     });
-    const before = () => view.getByText('Started both.').closest('[data-reply]')!;
+    // Alone, the turn is the block; with the next one, it has its part of the details.
+    const before = () =>
+      view.container.querySelector<HTMLElement>('[data-turn-inner="u"]') ??
+      view.getByText('Started both.').closest<HTMLElement>('[data-reply]')!;
     const ended = () => {
       expect(before().querySelector('[data-arrival]')).toBeNull();
-      expect(within(before() as HTMLElement).getByRole('button', { name: 'Copy message' })).toBeTruthy();
+      expect(within(before()).getByRole('button', { name: 'Copy message' })).toBeTruthy();
     };
     ended();
     redraw({ items: recorded.slice(0, 6), turnTimings: [timings[0], running], live: true, working: true });
@@ -1443,7 +1480,7 @@ describe('started threads', () => {
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply/)]);
   });
 
-  test("news that the owner's own message brought stands between the turn before and that message", () => {
+  test("news that the owner's own message brought is in the details of that message's turn", () => {
     const news = {
       ...items[6],
       time: at('16:36:02'),
@@ -1458,8 +1495,7 @@ describe('started threads', () => {
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokenswas stopped by you/)]);
     const line = view.container.querySelector('[data-arrival]')!;
     const before = view.getByText('Started both.').closest('[data-reply]') as HTMLElement;
-    expect(follows(before, line)).toBe(true);
-    expect(follows(line, view.getByText('What happened?'))).toBe(true);
+    expect(follows(view.getByText('What happened?'), line)).toBe(true);
     expect(within(before).getByRole('button', { name: 'Copy message' })).toBeTruthy();
   });
 
@@ -1489,7 +1525,7 @@ describe('started threads', () => {
     ]);
     const [, second] = view.container.querySelectorAll('[data-arrival]');
     expect(follows(view.getByText('I look at it.'), second)).toBe(true);
-    expect(follows(second, view.getByText('The token thread finished.'))).toBe(true);
+    expect(turnOf(second)).toBe('w');
   });
 
   test('news that the turn before got as its last step stays there, also when the thread wakes this one again', () => {
@@ -1505,9 +1541,7 @@ describe('started threads', () => {
       expect.stringMatching(/^Tokensfinished: Raw child reply/),
     ]);
     const [first, second] = view.container.querySelectorAll('[data-arrival]');
-    expect(follows(first, headOf(view.getByText('The token thread finished.')))).toBe(true);
-    expect(first.closest('[data-reply]')).toBe(view.getByText('Started both.').closest('[data-reply]'));
-    expect(second.closest('[data-reply]')).toBeNull();
+    expect([first, second].map(turnOf)).toEqual(['u', 'w']);
   });
 
   test.each<[string, Partial<Item>]>([
@@ -1540,7 +1574,7 @@ describe('started threads', () => {
       ],
     });
     const both = [
-      expect.stringMatching(/^Tokensdid not answer: its turn failed \d/),
+      expect.stringMatching(/^Tokensdid not answer: its turn failed$/),
       expect.stringMatching(/^Tokensfinished: All tokens are in\./),
     ];
     expect(arrived(view)).toEqual(both);
@@ -1570,7 +1604,7 @@ describe('started threads', () => {
       ],
     });
     expect(arrived(view)).toEqual([
-      expect.stringMatching(/^uam thread: Thread "Fake" .* was settled\.finished: Stop when count > 0 && n > 1\. \d/),
+      expect.stringMatching(/^uam thread: Thread "Fake" .* was settled\.finished: Stop when count > 0 && n > 1\.$/),
     ]);
     fireEvent.click(view.getByRole('button', { name: /finished: Stop when/ }));
     expect(view.getByText(/which you started, was settled\.\s*The user edited a\.drawio/)).toBeTruthy();
@@ -1589,7 +1623,7 @@ describe('started threads', () => {
       ],
       turnTimings: [timings[0], { ...timings[1], woke: [{ thread: 'child-2', name: 'Tokens', end: 'settled' }] }],
     });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokenswas settled \d/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokenswas settled$/)]);
   });
 
   test('a failed setup is told once, by its own line or else by the note', () => {
@@ -1629,7 +1663,7 @@ describe('started threads', () => {
       ],
       turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }],
     });
-    expect(arrived(view)).toEqual([expect.stringMatching(/^New threadwas not created: the folder is gone \d/)]);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^New threadwas not created: the folder is gone$/)]);
     expect(view.queryByText(/you started was not created/)).toBeNull();
   });
 
@@ -1651,8 +1685,9 @@ describe('started threads', () => {
       ],
     });
     expect(arrived(view)).toEqual([
-      expect.stringMatching(/^Auditdid not answer: the owner stopped it/),
+      // What woke the thread is the head of its turn.
       expect.stringMatching(/^Auditdid not answer: its turn failed/),
+      expect.stringMatching(/^Auditdid not answer: the owner stopped it/),
     ]);
   });
 });
@@ -2790,11 +2825,10 @@ describe('turn card', () => {
         workdir="/w"
       />
     );
-    test('one Activity control opens the original updates while findings, files and links stay visible', () => {
+    test('one Activity control opens the original short remarks while lists, long texts and links stay visible', () => {
       const view = render(draw(ended, false));
       expect(view.queryByText('Running tests.')).toBeNull();
-      expect(view.getByText(/Confirmed the bug/)).toBeTruthy();
-      expect(view.getByText('Fixing it now:')).toBeTruthy();
+      expect(view.queryByText(/Confirmed the bug/)).toBeNull();
       expect(view.getByText('secret-a.go').tagName).toBe('CODE');
       expect(view.getByRole('link', { name: 'the guide' }).getAttribute('href')).toBe('https://example.com/guide');
       expect(view.getByText('Two things are left:')).toBeTruthy();
@@ -2804,7 +2838,8 @@ describe('turn card', () => {
       fireEvent.click(activity);
       expect(
         view.getByText('Fixed both.').closest('[data-reply]')!.querySelector('[data-turn-details]')!.textContent,
-      ).toContain('2 progress updates');
+      ).toContain('3 progress updates');
+      expect(view.getByText(/Confirmed the bug/).closest('[data-note]')).toBeTruthy();
       expect(
         view.getAllByText('Running tests.').map((el) => el.closest('[data-note]')?.getAttribute('data-history-anchor')),
       ).toEqual(['n4', 'n4b']);

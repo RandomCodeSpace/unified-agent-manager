@@ -240,27 +240,33 @@ export interface AgentCounts {
   running: boolean;
   subagents: number;
   commands: number;
+  /** The threads this one started. */
+  threads: number;
 }
 
 export function agentCounts(
   subagents: readonly Pick<Subagent, 'status'>[],
   commands: readonly Pick<BackgroundCommand, 'status'>[],
+  threads: readonly { running: boolean }[] = [],
 ): AgentCounts {
   const at = subagents.filter((s) => s.status === 'running').length;
   const on = commands.filter(commandRunning).length;
-  return at + on > 0
-    ? { running: true, subagents: at, commands: on }
-    : { running: false, subagents: subagents.length, commands: commands.length };
+  const work = threads.filter((t) => t.running).length;
+  return at + on + work > 0
+    ? { running: true, subagents: at, commands: on, threads: work }
+    : { running: false, subagents: subagents.length, commands: commands.length, threads: threads.length };
 }
 
 /**
  * "2 running · 1 command", "2", "1 command running": the number is of the subagents, and commands are named. A
  * subagent runs commands of its own, so without the word they would read as more agents. "" with nothing to count.
  */
-export function agentCountText({ running, subagents, commands }: AgentCounts): string {
-  const shells = commands > 0 ? plural(commands, 'command') : '';
-  if (!subagents) return shells && running ? `${shells} running` : shells;
-  return [running ? `${subagents} running` : `${subagents}`, shells].filter(Boolean).join(' · ');
+export function agentCountText({ running, subagents, commands, threads }: AgentCounts): string {
+  const others = [commands > 0 && plural(commands, 'command'), threads > 0 && plural(threads, 'thread')]
+    .filter(Boolean)
+    .join(' · ');
+  if (!subagents) return others && running ? `${others} running` : others;
+  return [running ? `${subagents} running` : `${subagents}`, others].filter(Boolean).join(' · ');
 }
 
 /** An ISO time as milliseconds, whatever its zone or fraction; NaN when absent or unreadable. */

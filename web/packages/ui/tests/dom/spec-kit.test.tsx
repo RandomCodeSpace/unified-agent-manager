@@ -6,6 +6,7 @@ import { api } from '../../src/api';
 import { BuildRow } from '../../src/components/SpecKit';
 import * as data from '../../src/mock/data';
 import { PLAN_ONLY } from '../../src/mock/specKit';
+import { openDetails } from './details';
 import { composer, fill, openFromMenu, renderApp, wide, workColumn } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -168,7 +169,10 @@ describe('a thread that wrote its tasks', () => {
 
   test('the cross puts Build it away; the constitution is a note of UAM', async () => {
     const { user } = await open('#task=t-spec');
-    expect(await screen.findByText(/asked the agent for the constitution first/)).toBeTruthy();
+    await row();
+    expect(screen.queryByText(/asked the agent for the constitution first/)).toBeNull();
+    openDetails();
+    expect(screen.getByText(/asked the agent for the constitution first/)).toBeTruthy();
     await user.click((await row()).getByRole('button', { name: 'Hide' }));
     expect(screen.queryByRole('group', { name: 'Spec Kit' })).toBeNull();
   });

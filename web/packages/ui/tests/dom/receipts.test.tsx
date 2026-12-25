@@ -10,7 +10,7 @@ function Claims({
   reply,
   version = '',
 }: Readonly<{ session?: string; reply?: string; version?: string }>) {
-  const { contradicted, unrecorded } = useReceipts(session, reply, version);
+  const { contradicted, unrecorded } = useReceipts(session, reply ? [reply] : [], version);
   return (
     <>
       <Receipts stamps={contradicted} />

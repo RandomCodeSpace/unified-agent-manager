@@ -1,6 +1,6 @@
 import { Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { Suspense, lazy, useContext, useState, type RefObject } from 'react';
-import type { Item } from '../../api';
+import type { Item, TurnTiming } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { lineCountsText } from '../../lib/cost';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
@@ -90,6 +90,7 @@ export function useTurnOutcome({
   reply,
   end,
   edits,
+  changed = end?.timing,
   gitlab,
   replyActions,
   anchorRef,
@@ -97,6 +98,7 @@ export function useTurnOutcome({
   reply?: Item;
   end?: ReplyEnd;
   edits?: TurnChange;
+  /** The turn whose captured changes the files part tells of; null for none. */ changed?: TurnTiming | null;
   gitlab?: Item[];
   replyActions?: ReplyActions;
   anchorRef: RefObject<HTMLElement | null>;
@@ -115,7 +117,7 @@ export function useTurnOutcome({
     (!visible || replyActions?.active === false || changesReader.generation !== (replyActions?.generation ?? ''))
   )
     setChangesReader(null);
-  const timing = end?.timing;
+  const timing = changed ?? undefined;
   // Only captured changes with something in them make a chip; "unavailable" or none says nothing.
   const changes =
     timing?.changes && !(timing.changes.status === 'available' && !timing.changes.files && !timing.changes.omitted)
@@ -130,9 +132,11 @@ export function useTurnOutcome({
     });
   const openEdits = edits?.onOpen && (() => edits.onOpen!({ files: edits.files, latest: edits.latest }));
   const forkAnchor = () => anchorRef.current?.querySelector<HTMLElement>('[data-fork-anchor]') ?? anchorRef.current;
+  // The menu is the ended turn's own.
+  const own = changes && changed === end?.timing;
   const menu: ActionItem[] = end
     ? [
-        ...(changes
+        ...(own
           ? [
               {
                 key: 'turn-changes',
@@ -144,7 +148,7 @@ export function useTurnOutcome({
             ]
           : []),
         // The chip opens the captured changes; the files the turn's calls named stay one step away in Changes.
-        ...(changes && openEdits
+        ...(own && openEdits
           ? [{ key: 'turn-files', label: 'Show these files in Changes', icon: <FileDiff />, onSelect: openEdits }]
           : []),
         ...(end.userItemId && replyActions?.branch
@@ -183,13 +187,13 @@ export function useTurnOutcome({
       />
     ) : edits ? (
       <FilesPart
-        files={edits.files.length}
+        files={edits.count ?? edits.files.length}
         additions={edits.counts?.additions}
         deletions={edits.counts?.deletions}
         onClick={openEdits}
       />
     ) : null;
-  const hasMenu = !!(end && (changes || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
+  const hasMenu = !!(end && (own || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
   // Its row shows only when something is in it; the GitLab chips may still be loading, so an empty row hides itself.
   const actions = end && (
     <span className="-mr-1.5 flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
@@ -227,7 +231,7 @@ export function useTurnOutcome({
     changes?.status === 'available'
       ? filesLabel(changes.files ?? 0, changes.additions ?? 0, changes.deletions ?? 0)
       : edits
-        ? filesLabel(edits.files.length, edits.counts?.additions, edits.counts?.deletions)
+        ? filesLabel(edits.count ?? edits.files.length, edits.counts?.additions, edits.counts?.deletions)
         : '';
   const reader = changesReader && timing && (
     <Suspense fallback={null}>

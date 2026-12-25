@@ -674,6 +674,15 @@ export function proseOnly(text: string): boolean {
   );
 }
 
+const LINKS = new Set(['link', 'linkReference', 'image', 'imageReference']);
+const hasLink = (node: MdNode): boolean => LINKS.has(node.type) || !!node.children?.some(hasLink);
+
+/** Whether a text is plain paragraphs, also with a lead or a tally, but without a link or an image. A path in code marks only names a file. */
+export function plainWords(text: string): boolean {
+  const { children = [] } = parsed.runSync(parsed.parse(texDelimiters(text))) as MdNode;
+  return children.length > 0 && children.every((node) => node.type === 'paragraph' && !hasLink(node));
+}
+
 /** One command of a shell fence and the output lines under it. */
 export interface Command {
   command: string;

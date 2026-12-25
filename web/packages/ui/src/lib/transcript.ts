@@ -74,6 +74,8 @@ export {
 export {
   callTook,
   changedFiles,
+  blockTiming,
+  blockTurns,
   completedDuration,
   currentStep,
   duration,
@@ -111,6 +113,7 @@ export {
   type WordTone,
 } from './transcript/timeline.ts';
 export {
+  endedSubagents,
   endsOf,
   joinEnds,
   readBefore,

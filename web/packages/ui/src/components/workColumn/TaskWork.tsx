@@ -44,7 +44,14 @@ export function TaskWork({
         working={working}
         {...todos}
       />
-      {counts.agents && <AgentsSection sessionId={session.id} fusion={fusion} locked={readOnly(session)} />}
+      {counts.agents && (
+        <AgentsSection
+          sessionId={session.id}
+          threads={session.child_threads}
+          fusion={fusion}
+          locked={readOnly(session)}
+        />
+      )}
       {spec && <SpecSection feature={spec} onOpen={openChangedFile} />}
       {!noGit && <ChangesSection changes={changes} onOpen={actions.openChanges} />}
       {session.browser && <BrowserSection browser={session.browser} />}

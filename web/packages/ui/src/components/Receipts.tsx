@@ -20,22 +20,28 @@ import { Tip } from './ui/tooltip';
 const MAX_STAMPS = 12;
 const NONE: TurnReceipts = { contradicted: [], unrecorded: [] };
 
-/** The receipts of the reply that ended a turn, read once it ended and again when `version` changes; none until then, nor
- * when the last read failed or did not judge the reply. Until a next read answers, the marks of the one before it stay. */
-export function useReceipts(session: string | undefined, reply: string | undefined, version: string): TurnReceipts {
+/** The receipts of the replies that ended turns, read once they ended and again when `version` changes; none until then, nor
+ * when the last read failed or did not judge a reply. Until a next read answers, the marks of the one before it stay. */
+export function useReceipts(session: string | undefined, replies: readonly string[], version: string): TurnReceipts {
   const api = useApi();
-  const [read, setRead] = useState<{ session: string; reply: string; receipts?: TurnReceipts } | null>(null);
+  const ids = replies.join('\n');
+  const [read, setRead] = useState<{ session: string; ids: string; receipts: TurnReceipts } | null>(null);
   useEffect(() => {
-    if (!session || !reply) return;
+    if (!session || !ids) return;
     let current = true;
-    void askReceipts(api, session, reply).then((receipts) => {
-      if (current) setRead({ session, reply, receipts });
+    void Promise.all(ids.split('\n').map((id) => askReceipts(api, session, id))).then((all) => {
+      if (!current) return;
+      const receipts = {
+        contradicted: all.flatMap((one) => one?.contradicted ?? []),
+        unrecorded: all.flatMap((one) => one?.unrecorded ?? []),
+      };
+      setRead({ session, ids, receipts });
     });
     return () => {
       current = false;
     };
-  }, [api, session, reply, version]);
-  return (read?.session === session && read?.reply === reply && read?.receipts) || NONE;
+  }, [api, session, ids, version]);
+  return (read?.session === session && read?.ids === ids && read?.receipts) || NONE;
 }
 
 /** The contradicted claims, each stamped with what the record shows and opening its evidence; the first MAX_STAMPS, the rest on request. */

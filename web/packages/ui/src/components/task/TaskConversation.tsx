@@ -182,6 +182,7 @@ function Conversation({
   scrollerRef,
   history: {
     log: logRef,
+    jump,
     toward,
     scrollHandlers,
     seeking,
@@ -391,6 +392,7 @@ function Conversation({
                 interactions={visibleInteractions}
                 subagents={session.subagents}
                 liveCard={!session.history_after}
+                atEnd={!jump}
                 live={live && !session.history_after}
                 working={running}
                 connected={connected}

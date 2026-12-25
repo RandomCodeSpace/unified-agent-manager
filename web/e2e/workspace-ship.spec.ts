@@ -8,7 +8,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { conversation, expect, lastUserText, openHome, test, threadState } from './harness';
+import { conversation, expect, lastUserText, openHome, test, threadState, toggleDetails, turnDetails } from './harness';
 import { threadId } from './settings-helpers';
 import { ownService } from './shell-helpers';
 import { bash, chain, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
@@ -168,7 +168,8 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
     await expect(ask.getByRole('button', { name: 'Open it, do not merge' })).toBeVisible();
     await ask.getByRole('button', { name: 'Ship', exact: true }).click();
     await expect(conversation(page).getByText('Opened !1 into main.')).toBeVisible();
-    // The message is UAM's caption, not the owner's words.
+    // The message is UAM's caption in the details, not the owner's words.
+    await toggleDetails(turnDetails(page));
     await expect(conversation(page).getByRole('note').filter({ hasText: 'ships this thread' })).toBeVisible();
     await expect(conversation(page).getByText('Ship this work.')).toBeHidden();
 

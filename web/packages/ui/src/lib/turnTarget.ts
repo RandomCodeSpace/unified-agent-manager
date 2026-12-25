@@ -1,10 +1,13 @@
 // The turn a Thread opens at: a search hit's, as the Copilot CLI's own index has it (GET /api/search). The index knows
 // no message ID, so the page finds the message by when its turn ended and how it starts.
 import type { Item, SearchTurn } from '../api';
+import { isRealUserTurn } from './turnState.ts';
 
 /** The search for a turn: which way the pages are read, once one was, and how many were. */
 export interface TurnSearch {
   turn: SearchTurn;
+  /** The words that the search found in it. */
+  found: readonly string[];
   way?: 'older' | 'newer';
   pages: number;
 }
@@ -16,8 +19,9 @@ function set(id: string, search: TurnSearch) {
   listeners.forEach((l) => l());
 }
 
-/** Has the Thread `id` open at `turn`, also when it is on screen already. */
-export const openAtTurn = (id: string, turn: SearchTurn) => set(id, { turn, pages: 0 });
+/** Has the Thread `id` open at `turn`, where the search `found` these words, also when it is on screen already. */
+export const openAtTurn = (id: string, turn: SearchTurn, found: readonly string[] = []) =>
+  set(id, { turn, found, pages: 0 });
 export const turnTarget = (id: string): TurnSearch | undefined => targets.get(id);
 /** A page is read for it, in the direction `way`. */
 export function turnPage(id: string, way: 'older' | 'newer') {
@@ -45,6 +49,18 @@ const words = (text = '') => text.replace(/\s+/g, ' ').trim();
 const isMessage = (text: string, message: string) =>
   message.length > KEPT && message.endsWith('…') ? text.startsWith(message.slice(0, -1)) : text === message;
 
+/** The message `id` and what the main agent and others said in its turn, that hold all the words that a search `found`. */
+export function foundIn(items: readonly Item[], id: string, found: readonly string[]): Item[] {
+  if (!found.length) return [];
+  const main = items.filter((i) => !i.agent_id);
+  const at = main.findIndex((i) => i.id === id);
+  const next = main.findIndex((i, n) => n > at && isRealUserTurn(i));
+  return main.slice(at, next < 0 ? undefined : next).filter((i) => {
+    const text = i.kind === 'tool' || i.kind === 'reasoning' ? '' : (i.text ?? '').toLowerCase();
+    return found.every((word) => text.includes(word.toLowerCase()));
+  });
+}
+
 /**
  * The message of `items` that began the turn `search` is for; else which way to read on. Neither when it is not in the
  * conversation, as after a rewind. The way never turns: a turn longer than the pages held would be read to and fro. When
@@ -53,7 +69,7 @@ const isMessage = (text: string, message: string) =>
  */
 export function findTurn(
   items: readonly Item[],
-  { turn, way, pages }: TurnSearch,
+  { turn, way, pages }: Omit<TurnSearch, 'found'>,
   more: { older: boolean; newer: boolean },
 ): { id?: string; read?: 'older' | 'newer'; near?: string } {
   const end = Date.parse(turn.ended_at);

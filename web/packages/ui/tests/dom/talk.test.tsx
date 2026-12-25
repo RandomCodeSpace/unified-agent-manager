@@ -2,6 +2,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
+import { openDetails } from './details';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -17,11 +18,13 @@ async function open(hash: string, change?: (task: data.MockTask) => void) {
   return rendered;
 }
 
-test('each arrival is one line in its place, in simple words', async () => {
+test('each arrival is one line in its place in the details, in simple words', async () => {
   const { user } = await open('t-talk');
   await screen.findByText('A subagent writes the summary.');
+  expect(document.querySelector('[data-arrival]')).toBeNull();
+  openDetails();
   const lines = [...document.querySelectorAll<HTMLElement>('[data-arrival]')];
-  expect(lines.map((line) => line.textContent.replace(/ (?:\d+m \d+s|\d+:\d+ [AP]M)$/, ''))).toEqual([
+  expect(lines.map((line) => line.textContent.replace(/ \d+m \d+s$/, ''))).toEqual([
     'Link checkfinished: 63 links, one is broken',
     '3 subagents finished',
     'Start timefailed: the model gave no answer for 90 seconds',
@@ -35,6 +38,7 @@ test('each arrival is one line in its place, in simple words', async () => {
   await user.click(within(lines[0]).getByRole('button', { name: 'Link check' }));
   await screen.findByRole('region', { name: 'Transcript of Link check' });
   await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
+  openDetails();
   await user.click(screen.getByRole('button', { name: 'Write the preview docs' }));
   expect(window.location.hash).toBe('#task=t-docs');
 });

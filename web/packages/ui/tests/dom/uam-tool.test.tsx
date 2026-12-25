@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import type { Interaction, Item } from '../../src/api';
 import { ToolRow, Transcript } from '../../src/components/Transcript';
 import { ToolText } from '../../src/components/ui/uam';
+import { openDetails } from './details';
 
 const call = (id: string, name: string, input: string): Item => ({
   id,
@@ -71,14 +72,47 @@ test('a title without a matching tool identity never claims a UAM call', () => {
   expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
 });
 
-test('parallel UAM calls move independently into Activity, with a pending approval shown only on its card', () => {
-  const prompt: Item = { id: 'u', kind: 'user', text: 'Check the project', time: '2026-12-13T09:59:59Z' };
-  const project = call('project', 'uam_add_project', '{"path":"/work"}');
-  const repo = call('repo', 'uam_repo', '{"op":"status"}');
+test('the running UAM calls of the thread are only in its steps, and those of a subagent stay in its own view', () => {
+  const running = (id: string, name: string, agent_id?: string): Item => {
+    const item = call(id, name, '{}');
+    return { ...item, agent_id, tool: { ...item.tool!, status: 'running' } };
+  };
+  const show = (agentId?: string) => (
+    <Transcript
+      sessionId="s"
+      agentId={agentId}
+      items={[
+        { id: 'u', kind: 'user', text: 'Check the project', time: '2026-12-13T09:59:59Z', agent_id: agentId },
+        running('repo', 'uam_repo', agentId),
+      ]}
+      interactions={[]}
+      subagents={[]}
+      live
+      working
+      provider="copilot"
+      workdir="/work"
+    />
+  );
+  const view = render(show());
+  const tools = () => view.container.querySelectorAll('[data-uam-tool]').length;
+  expect(tools()).toBe(0);
+  openDetails();
+  expect(tools()).toBe(1);
+  view.unmount();
+  const { container } = render(show('agent'));
+  expect(container.querySelectorAll('[data-uam-tool]')).toHaveLength(1);
+});
+
+test('parallel UAM calls of a subagent move independently into Activity, with a pending approval shown only on its card', () => {
+  const mine = (item: Item): Item => ({ ...item, agent_id: 'agent' });
+  const prompt = mine({ id: 'u', kind: 'user', text: 'Check the project', time: '2026-12-13T09:59:59Z' });
+  const project = mine(call('project', 'uam_add_project', '{"path":"/work"}'));
+  const repo = mine(call('repo', 'uam_repo', '{"op":"status"}'));
   const running = (item: Item): Item => ({ ...item, tool: { ...item.tool!, status: 'running' } });
   const show = (items: Item[], live: boolean, interactions: Interaction[] = []) => (
     <Transcript
       sessionId="s"
+      agentId="agent"
       items={[prompt, ...items]}
       interactions={interactions}
       subagents={[]}
@@ -98,6 +132,7 @@ test('parallel UAM calls move independently into Activity, with a pending approv
     show([running(project), running(repo)], true, [
       {
         id: 'approval',
+        agent_id: 'agent',
         tool_call_id: 'project',
         state: 'pending',
         title: 'Run tool uam_add_project',
