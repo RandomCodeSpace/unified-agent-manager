@@ -218,7 +218,7 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
   const WEB = `${own.gitlab.web}/-`;
   model.reply(
     'gitlab pipeline',
-    `Pushed: ${WEB}/merge_requests/${MR_IID}. It closes shop/warehouse#57, not issue #57 in shop/warehouse2.`,
+    `Pushed: ${WEB}/merge_requests/${MR_IID}. It closes http://${own.gitlab.host}/shop/warehouse/-/issues/57 and not issue #57 in the project tools/list.`,
   );
   // An investigation Thread, if the service starts one, gets an answer rather than an unscripted call.
   model.on(
@@ -250,7 +250,7 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
     const named = conversation(page)
       .locator('a[data-gitlab-link]')
       .filter({ hasNotText: /^commit / });
-    await expect(named).toHaveText([`MR !${MR_IID}`, 'shop/warehouse#57']);
+    await expect(named).toHaveText([`MR !${MR_IID}`, 'issue shop/warehouse#57']);
     const asked = (path: string) => own.gitlab.requests.filter((r) => r.path.endsWith(path)).length;
     expect(asked('/issues/57') + asked(`/merge_requests/${MR_IID}`)).toBe(0);
     await named.first().hover();
