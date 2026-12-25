@@ -474,7 +474,11 @@ func (r *run) pick(s step) (item, error) {
 		case told == "":
 			return item{}, fmt.Errorf("e%d is no ref that you got for this page. Read the page and use a ref from it", ref)
 		case told != p.identity(p.items[i]):
-			return item{}, fmt.Errorf("e%d stands for something else now. Look at it before you use it: %s", ref, r.lines(p.items[i:i+1]))
+			text := r.lines(p.items[i : i+1])
+			if entry := p.items[i].entry; entry != "" {
+				text += fmt.Sprintf(", in the entry %q", entry)
+			}
+			return item{}, fmt.Errorf("e%d stands for something else now. Look at it before you use it: %s", ref, text)
 		case !fits(s.Do, p.items[i]):
 			return item{}, fmt.Errorf("%s does not work on %s", s.Do, p.items[i].label())
 		}

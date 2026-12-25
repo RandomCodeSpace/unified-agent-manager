@@ -42,6 +42,7 @@ type item struct {
 	el         element
 	in         *tab   // the connection of its frame
 	at         *place // the frame it is in; nil in the document of the tab
+	entry      string // the start of the text of the entry of a list it is in
 	// The lines from line to end, which is not in it, belong to it.
 	line, end int
 	level     int // of a heading
@@ -75,6 +76,9 @@ var (
 	parts    = []string{"main", "navigation", "banner", "contentinfo", "complementary", "search", "region", "dialog", "alertdialog", "article", "form"}
 	// fields take text.
 	fields = []string{"textbox", "searchbox", "combobox", "spinbutton", "Date", "DateTime", "InputTime", "slider"}
+	// entries are what a list repeats. A page can show another entry in the same
+	// elements, as long lists do on scrolling.
+	entries = []string{"row", "listitem", "option", "treeitem", "article"}
 )
 
 type reader struct {
@@ -98,6 +102,7 @@ type treeWalk struct {
 	frame cdp.FrameID
 	nodes map[accessibility.NodeID]*accessibility.Node
 	names map[string]bool // of the controls, to leave out their labels
+	entry string          // of the entry that the walk is in
 }
 
 func (r *reader) document(in *tab, frame cdp.FrameID, nodes []*accessibility.Node, depth int) {
@@ -153,6 +158,10 @@ func (w *treeWalk) walk(n *accessibility.Node, inName string, depth int) {
 	role, name := valueText(n.Role), squash(valueText(n.Name))
 	if role != "RootWebArea" && editor(n) && !slices.Contains(controls, role) {
 		role = "textbox"
+	}
+	if slices.Contains(entries, role) {
+		defer func(outer string) { w.entry = outer }(w.entry)
+		w.entry = w.start(n)
 	}
 	switch {
 	case role == "StaticText":
@@ -388,6 +397,27 @@ func (w *treeWalk) plainText(n *accessibility.Node) string {
 	return b.String()
 }
 
+// start is the start of the text of n and all in it.
+func (w *treeWalk) start(n *accessibility.Node) string {
+	const enough = 200
+	var b strings.Builder
+	var add func(n *accessibility.Node)
+	add = func(n *accessibility.Node) {
+		if valueText(n.Role) == "StaticText" {
+			b.WriteString(valueText(n.Name) + " ")
+			return
+		}
+		for _, id := range n.ChildIDs {
+			if c := w.nodes[id]; c != nil && b.Len() < enough {
+				add(c)
+			}
+		}
+	}
+	b.WriteString(valueText(n.Name) + " ")
+	add(n)
+	return clip(squash(b.String()), enough)
+}
+
 func (w *treeWalk) element(n *accessibility.Node) element {
 	return element{w.frame, n.BackendDOMNodeID}
 }
@@ -403,7 +433,7 @@ func (w *treeWalk) item(n *accessibility.Node, kind itemKind, role, name string)
 		w.tab.refs[el] = ref
 	}
 	w.tab.mu.Unlock()
-	w.page.items = append(w.page.items, item{ref: ref, kind: kind, role: role, name: name, el: el, in: w.in, at: w.at, line: len(w.page.lines), end: len(w.page.lines) + 1})
+	w.page.items = append(w.page.items, item{ref: ref, kind: kind, role: role, name: name, el: el, in: w.in, at: w.at, entry: w.entry, line: len(w.page.lines), end: len(w.page.lines) + 1})
 	return len(w.page.items) - 1
 }
 
@@ -565,12 +595,12 @@ func (p *pageText) named(on string, fits func(item) bool) (found, near []item) {
 	return nil, near
 }
 
-// identity is what the model was told about x: its role, its name, and the names
-// of all on its line. A list can use the same button again for another row.
+// identity is what the model was told about x: its role, its name, the names of
+// all on its line, and the entry of a list that it is in.
 func (p *pageText) identity(x item) string {
 	i, _ := slices.BinarySearchFunc(p.items, x.line, func(i item, line int) int { return i.line - line })
 	var b strings.Builder
-	b.WriteString(x.role + "\n" + x.name)
+	b.WriteString(x.role + "\n" + x.name + "\n" + x.entry)
 	for ; i < len(p.items) && p.items[i].line == x.line; i++ {
 		b.WriteString("\n" + p.items[i].name)
 	}

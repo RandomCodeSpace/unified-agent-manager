@@ -125,7 +125,8 @@ that page. A tab that one thread uses is not in the list of the other threads.
 - **Disconnect** in the work column of the thread or in **Settings → Server → My
   browser** ends the connection and the work in the browser for all threads. The tabs
   stay open. The next time an agent wants the browser, UAM first tells it that you
-  disconnected.
+  disconnected. A browser that does not ask for Allow connects again only
+  after **Check again** in Settings.
 - **Stop waiting** in the settings ends the question to the browser. Then press
   **Cancel** in the browser, or the question stays there.
 - Close the browser, or stop the forwarding. This also ends the connection.

@@ -99,7 +99,10 @@ type Feature struct {
 	link       *link
 	dial       *dial
 	permission string
-	threads    map[string]*thread
+	// cut is set after Disconnect until the owner connects again: with Allow, or
+	// with a check in Settings for a browser that does not ask.
+	cut     bool
+	threads map[string]*thread
 }
 
 // thread is a Thread that used the browser. It outlives a connection, so that

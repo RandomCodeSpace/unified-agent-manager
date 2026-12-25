@@ -143,6 +143,25 @@ func TestDisconnectEndsEveryWait(t *testing.T) {
 	})
 }
 
+// A browser that does not ask its owner would let the agent in again after
+// Disconnect.
+func TestDisconnectStaysWithoutAQuestion(t *testing.T) {
+	b := startFake(t)
+	b.set(func() { b.info = `{"webSocketDebuggerUrl":"ws://pc/devtools/browser/abc"}` })
+	f := newFeature(t, newCore(b.port))
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+	ask(t, f, "POST", "/api/browser/disconnect")
+	wants(t, do(t, f, "one", "read"), true, "the owner disconnected the browser")
+	for _, id := range []string{"one", "two"} {
+		wants(t, do(t, f, id, "read"), true, "Only the owner can connect it again")
+	}
+	if b.dials != 1 {
+		t.Errorf("%d connections", b.dials)
+	}
+	ask(t, f, "POST", "/api/browser/check")
+	wants(t, do(t, f, "one", "read"), false, "Page of tab1")
+}
+
 func TestStopEndsTheWaitingCalls(t *testing.T) {
 	core := newCore(freePort(t))
 	f := newFeature(t, core)

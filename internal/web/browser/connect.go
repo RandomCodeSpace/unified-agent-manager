@@ -38,6 +38,9 @@ const (
 	heartbeatWait = 10 * time.Second
 )
 
+// askPath is where a browser takes a connection that asks its owner for each.
+const askPath = "/devtools/browser"
+
 // The states of the forwarded port.
 const (
 	portReady    = "ready"
@@ -62,6 +65,7 @@ var (
 	errWithout     = errors.New("the owner chose to continue without the browser. Do not ask for it again: go on without it, and say what you could not do")
 	errNoAllow     = errors.New("nobody pressed Allow within 3 minutes, or the browser did not answer. Continue without the browser, and say what you could not do")
 	errConnectFail = errors.New("the browser did not accept the connection")
+	errStaysCut    = errors.New("the owner disconnected the browser. Only the owner can connect it again, in Settings, My browser. Continue without the browser")
 	errLost        = errors.New("the connection to the owner's browser ended. The next call connects again")
 	errCut         = errors.New("the owner disconnected the browser. Do not connect again unless the owner asks for it")
 )
@@ -109,7 +113,7 @@ func (f *Feature) probe(ctx context.Context, port int) (state, path string) {
 		return portNoAnswer, ""
 	case res.StatusCode == http.StatusNotFound && len(body) == 0:
 		// The browser's own switch: no path answers, and the owner is asked.
-		return portReady, "/devtools/browser"
+		return portReady, askPath
 	case res.StatusCode == http.StatusOK:
 		// Started with --remote-debugging-port. The address in it is the one on
 		// the owner's computer, so only its path counts.
@@ -143,6 +147,8 @@ func (f *Feature) connect(gen context.Context, path string, port int) (*link, *d
 		return f.link, nil, nil
 	case f.dial != nil:
 		return nil, f.dial, nil
+	case f.cut && path != askPath:
+		return nil, nil, errStaysCut
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	d := &dial{cancel: cancel, done: make(chan struct{})}
@@ -166,7 +172,7 @@ func (f *Feature) run(ctx context.Context, d *dial, addr string) {
 		}
 		err = cmp.Or(context.Cause(ctx), errLost)
 	case err == nil:
-		d.l, f.link, f.dial, f.permission = l, l, nil, permissionAllowed
+		d.l, f.link, f.dial, f.permission, f.cut = l, l, nil, permissionAllowed, false
 	default:
 		f.dial, f.permission = nil, permissionOf(err)
 	}
@@ -286,6 +292,7 @@ func (f *Feature) end(only *link, why error) {
 	f.endGen(why)
 	f.gen, f.endGen = context.WithCancelCause(context.Background())
 	f.link, f.dial, f.permission = nil, nil, permissionUnknown
+	f.cut = f.cut || errors.Is(why, errCut)
 	for id, t := range f.threads {
 		t.end(why)
 		t.cut = t.cut || errors.Is(why, errCut)
@@ -349,6 +356,7 @@ func (f *Feature) handleCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	gen := f.gen
+	f.cut = false
 	f.mu.Unlock()
 	s, path := f.status(r.Context())
 	if path != "" {

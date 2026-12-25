@@ -33,6 +33,7 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 		"/focus": `<title>Focus</title><label>To <input id=to value=Alice></label><label>Notes <input onfocus="to.focus()"></label><label>Jump <input onkeydown="to.focus()"></label>`,
 		"/names": `<title>Names</title><button onclick="r.textContent='did all'">Delete all</button><button onclick="r.textContent='did draft'">Delete draft</button><p id=r></p>`,
 		"/list":  `<title>List</title><table><tr><th>Name<th>Do<tr><td id=who>Ana<td><button onclick="r.textContent='did '+who.textContent">Remove</button></table><p id=r></p>`,
+		"/items": `<title>Items</title><ul><li><p id=who>Ana, Invoice 4</p><div><button onclick="r.textContent='did '+who.textContent">Remove</button></div></ul><p id=r></p>`,
 		"/link":  `<title>Mine</title><a href="/names">Leave</a><button onclick="window.close()">Finish</button>`,
 		"/slow":  `<title>Start</title><a href="/never">Next</a><button onclick="this.textContent='did press'">Press</button>`,
 	}
@@ -86,6 +87,11 @@ s.querySelector('button').onclick=()=>r.textContent='did inside'}})</script>`,
 	check(false, "open||SITE/list", "Ana | [e2 button Remove]")
 	js("void (who.textContent='Bob')")
 	check(true, "click|e2", "stands for something else now", "Bob | [e2 button Remove]", "-did")
+
+	check(false, "open||SITE/items", "[e3 button Remove]")
+	js("void (who.textContent='Bob, Invoice 5')")
+	check(true, "click|e3", "stands for something else now", `[e3 button Remove], in the entry "Bob, Invoice 5 Remove"`, "-did")
+	check(false, "click|e3", "did Bob")
 
 	// A part of a name is not enough to act.
 	check(true, "open||SITE/names; click|Delete", "click needs the whole name, or a ref. Near names: [e", "button Delete draft]", "-did")
