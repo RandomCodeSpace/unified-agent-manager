@@ -119,6 +119,29 @@ describe('messages', () => {
     expect(select.mock.calls).toEqual([['child-1'], ['child-2'], ['child-2']]);
   });
 
+  test('a note about a stopped subagent shows its name and task as they are, not as Markdown', () => {
+    const text =
+      'uam subagent: the owner stopped your subagent "**find** [it](https://example.com)" (agent_id a1, task "_read_ `a.go`"). No result of this work comes.';
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[
+          { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Split the work' },
+          { id: 'n', kind: 'notice', time: '2026-10-09T00:00:01Z', text },
+        ]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    const note = view.getByText(noteLine(/^uam subagent: /));
+    expect(note.textContent).toBe(text);
+    expect(note.querySelector('strong, em, a, code')).toBeNull();
+  });
+
   test('a uam memory note is one line that opens to what uam pinned', () => {
     const memory =
       'uam memory: your conversation was compacted, and uam pinned what its summary may have dropped. Earlier turns stay searchable word for word.\n\nNotes quoted from the conversation:\n- constraint: "Never touch the vendored folder"';

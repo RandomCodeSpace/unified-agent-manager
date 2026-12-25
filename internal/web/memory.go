@@ -429,21 +429,26 @@ func (memory *threadMemory) rewind() {
 
 // dropRewoundNotesLocked drops the notes of what the owner took back, once the
 // record was read again after a rewind: a note stays when its item is held, or
-// is older than all that is held of a cut record. The caller holds mu.
-func (m *Manager) dropRewoundNotesLocked(s *webSession) {
+// is older than all that is held of a cut record. It reports false for a cut
+// record of which nothing is held, which tells of no note. The caller holds mu.
+func (m *Manager) dropRewoundNotesLocked(s *webSession) bool {
 	if !s.memory.rewound {
-		return
+		return true
 	}
-	s.memory.rewound = false
 	var oldest time.Time
-	if s.items.truncated && len(s.items.all) > 0 {
+	if s.items.truncated {
+		if len(s.items.all) == 0 {
+			return false
+		}
 		oldest = s.items.all[0].Time
 	}
+	s.memory.rewound = false
 	s.memory.notes = slices.DeleteFunc(s.memory.notes, func(n store.WebMemoryNote) bool {
 		_, held := s.items.index[itemKey("", n.ItemID)]
 		return !held && !n.At.Before(oldest)
 	})
 	m.persistLocked(s)
+	return true
 }
 
 // takePinLocked returns the pin and clears it. The caller holds mu.

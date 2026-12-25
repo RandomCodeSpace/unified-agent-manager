@@ -14,6 +14,27 @@ var (
 	ErrCLIBusy = errors.New("conversations are still open on the runtime")
 )
 
+// Why an update of a runtime failed (CLIUpdateError.Cause). The service counts
+// them, so they name no host and quote no text.
+const (
+	CLIRefused      = "refused" // the package source does not give out the release
+	CLINetwork      = "network"
+	CLITime         = "time"
+	CLIRoomOrRights = "room_or_rights"
+	CLIIncompatible = "incompatible" // ErrCLIIncompatible
+	CLIOther        = "other"
+)
+
+// CLIUpdateError is a failed update of a runtime. Text, when set, tells the
+// owner in place of Err, which says what was seen.
+type CLIUpdateError struct {
+	Cause, Text string
+	Err         error
+}
+
+func (e *CLIUpdateError) Error() string { return e.Err.Error() }
+func (e *CLIUpdateError) Unwrap() error { return e.Err }
+
 // CLIRelease is a provider runtime's installed and newest release.
 type CLIRelease struct {
 	// Installed is the version installed, which the next start runs.
@@ -36,8 +57,11 @@ type CLIUpdater interface {
 	// CLIRelease reads the installed and newest release. With an error,
 	// Installed may still be set when only the newest could not be read.
 	CLIRelease(ctx context.Context) (CLIRelease, error)
+	// CLIInstalled reads the installed release alone, and asks no server.
+	CLIInstalled(ctx context.Context) (string, error)
 	// UpdateCLI installs version, a Latest that CLIRelease reported. A
-	// release the SDK refuses fails with ErrCLIIncompatible. A running
+	// release the SDK refuses fails with ErrCLIIncompatible, and a failure
+	// whose cause is known is a *CLIUpdateError. A running
 	// runtime keeps serving, conversations opened meanwhile included; only
 	// the start of a new one waits while the files are replaced. ctx bounds
 	// the whole update.

@@ -57,7 +57,11 @@ work. Assisted and Copilot's decision models do not.
 
 **Update the CLI.** The page shows the version of the Copilot CLI and installs a
 newer one. UAM never updates it by itself. The new version starts when no
-conversation works. If UAM cannot install it, use the way you installed it first.
+conversation works. If the new version does not start, UAM puts the earlier one back.
+If UAM cannot install it, use the way you installed it first.
+The package source of a company can hold back a new version for some days. If npm
+tells which version it can install, UAM offers that one. If not, UAM says that the
+source does not give out the version yet. Your version stays in use: try again later.
 
 **No answers.** **Restart Copilot runtime** makes new connections. **It stops all
 Threads that work or wait.** Look at what they did before you send again.

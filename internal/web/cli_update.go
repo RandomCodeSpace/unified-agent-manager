@@ -176,11 +176,23 @@ func (m *Manager) followCLI(name string) {
 	}
 	st.restarting = true
 	running := st.Installed
+	// What was found about releases, or is on its way, is of the CLI before it.
+	// Nobody asked for a newer one: Settings does when it opens.
+	st.checked, st.newer = false, false
+	st.updates++
 	m.cli.mu.Unlock()
 	log.Info("web provider CLI was replaced outside uam; it restarts onto it once no thread works or waits", "provider", name)
 	m.wg.Go(func() {
-		m.checkCLI(m.ctx, name, u)
+		ctx, cancel := context.WithTimeout(m.ctx, cliCheckTimeout)
+		installed, err := u.CLIInstalled(ctx)
+		cancel()
+		if err != nil {
+			log.Warn("read the replaced web provider CLI failed", "provider", name, "error", err)
+		}
 		m.cli.mu.Lock()
+		if err == nil && !st.checked {
+			st.Installed = installed
+		}
 		if st.Running == "" && st.Installed != running {
 			st.Running = running
 		}
@@ -311,6 +323,7 @@ func (m *Manager) runCLIUpdate(p agentapi.Provider, u agentapi.CLIUpdater, targe
 	} else {
 		log.Warn("update web provider CLI failed", "provider", name, "version", target, "error", err)
 		m.count("cli_update_failures")
+		m.count("cli_update_failures_" + cliFailureCause(err))
 	}
 	// Read again, so the installed version is the one now in place.
 	m.checkCLI(m.ctx, name, u)
@@ -341,6 +354,9 @@ func (m *Manager) runCLIUpdate(p agentapi.Provider, u agentapi.CLIUpdater, targe
 		st.Error = shortError(fmt.Errorf("%s CLI %s needs a newer uam: %s", p.DisplayName(), target, reason))
 	default:
 		st.State, st.Error = cliFailed, shortError(err)
+		if failed := (*agentapi.CLIUpdateError)(nil); errors.As(err, &failed) && failed.Text != "" {
+			st.Error = failed.Text
+		}
 	}
 	wait := pending && !st.restarting
 	st.restarting = st.restarting || wait
@@ -348,6 +364,17 @@ func (m *Manager) runCLIUpdate(p agentapi.Provider, u agentapi.CLIUpdater, targe
 	if wait {
 		m.restartCLIWhenIdle(p, u)
 	}
+}
+
+// cliFailureCause is the class an update's failure is counted in.
+func cliFailureCause(err error) string {
+	if failed := (*agentapi.CLIUpdateError)(nil); errors.As(err, &failed) {
+		return failed.Cause
+	}
+	if errors.Is(err, agentapi.ErrCLIIncompatible) {
+		return agentapi.CLIIncompatible
+	}
+	return agentapi.CLIOther
 }
 
 // restartCLIWhenIdle tries the pending restart of p's CLI each time a Task

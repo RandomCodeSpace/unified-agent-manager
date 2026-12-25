@@ -242,22 +242,8 @@ func nativeCopilot(path string) string {
 	if err != nil || !nodeScript(target) {
 		return path
 	}
-	platforms := []string{runtime.GOOS}
-	if runtime.GOOS == "linux" {
-		switch lddLibc(lddPath) {
-		case "glibc":
-		case "musl":
-			platforms = []string{"linuxmusl", "linux"}
-		default:
-			return path
-		}
-	}
-	arch := runtime.GOARCH
-	if arch == "amd64" {
-		arch = "x64"
-	}
-	for _, platform := range platforms {
-		pkg := filepath.Join("node_modules", copilotPackage+"-"+platform+"-"+arch)
+	for _, name := range platformPackages() {
+		pkg := filepath.Join("node_modules", name)
 		for dir := filepath.Dir(target); ; dir = filepath.Dir(dir) {
 			if filepath.Base(dir) != "node_modules" {
 				if bin := packageBinary(filepath.Join(dir, pkg)); bin != "" {
@@ -272,7 +258,30 @@ func nativeCopilot(path string) string {
 	return path
 }
 
-// lddPath is the ldd nativeCopilot reads the C library from. Tests replace
+// platformPackages names the npm packages with the CLI for this platform, the
+// best one first; none when this Linux's C library cannot be told.
+func platformPackages() []string {
+	platforms := []string{runtime.GOOS}
+	if runtime.GOOS == "linux" {
+		switch lddLibc(lddPath) {
+		case "glibc":
+		case "musl":
+			platforms = []string{"linuxmusl", "linux"}
+		default:
+			return nil
+		}
+	}
+	arch := runtime.GOARCH
+	if arch == "amd64" {
+		arch = "x64"
+	}
+	for i, platform := range platforms {
+		platforms[i] = copilotPackage + "-" + platform + "-" + arch
+	}
+	return platforms
+}
+
+// lddPath is the ldd platformPackages reads the C library from. Tests replace
 // it.
 var lddPath = "/usr/bin/ldd"
 

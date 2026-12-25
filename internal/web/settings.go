@@ -379,12 +379,11 @@ func (c *settingsChange) customModelsChanged() bool {
 	return c.customKeysChanged || !reflect.DeepEqual(c.next.CustomModels, c.current.CustomModels)
 }
 
-// changesNothing reports whether there is nothing to save. Token prices that
-// are given are always saved.
+// changesNothing reports whether there is nothing to save.
 func (c *settingsChange) changesNothing() bool {
 	next, current := &c.next, &c.current
 	sameValues := !slices.ContainsFunc(valueSettings, func(v valueSetting) bool { return !v.same(next, current) })
-	return sameValues && c.patch.TokenPrices == nil &&
+	return sameValues &&
 		next.WebSwitches == current.WebSwitches &&
 		next.DecisionModel == current.DecisionModel &&
 		next.AllowAllLaunch == current.AllowAllLaunch &&

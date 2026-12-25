@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -79,19 +80,31 @@ func (p *cliFake) CLIRelease(context.Context) (agentapi.CLIRelease, error) {
 	return p.rel, p.relErr
 }
 
+func (p *cliFake) CLIInstalled(context.Context) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.rel.Installed, p.relErr
+}
+
 func (p *cliFake) releaseReads() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.reads
 }
 
-// The service never looks for a newer CLI by itself, at start or later; it
-// reads the releases only when the owner asks, in Settings.
+// The service never looks for a newer CLI by itself, at start, later or when
+// another one was installed outside uam; it reads the releases only when the
+// owner asks, in Settings.
 func TestCLIReleasesAreReadOnlyOnRequest(t *testing.T) {
 	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.96", Newer: true})
 	m, ts, auth := cliServer(t, prov)
 	m.followCLI("fake")
+	prov.mu.Lock()
+	prov.outdated = true
+	prov.mu.Unlock()
+	m.followCLI("fake")
+	waitUntil(t, "the restart", func() bool { return prov.restarted() == 1 })
 	time.Sleep(100 * time.Millisecond)
 	if n := prov.releaseReads(); n != 0 {
 		t.Fatalf("releases read %d times before anyone asked", n)
@@ -387,6 +400,27 @@ func TestCLIUpdateOfATooOldCLIMakesTheProviderAvailable(t *testing.T) {
 	}
 }
 
+// An offer from before a CLI was replaced outside uam ends with it, also when the
+// new one's version cannot be read, or a check that began before ends after it.
+func TestCLIReplacedOutsideUamEndsTheOffer(t *testing.T) {
+	t.Parallel()
+	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.90", Newer: true})
+	m, ts, auth := cliServer(t, prov)
+	if code, cli, body := cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1"); code != http.StatusOK || !cli.UpdateAvailable {
+		t.Fatalf("GET = %d %s", code, body)
+	}
+	_, conv := createSession(t, m, prov.Provider)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	prov.setRelease(agentapi.CLIRelease{Installed: "1.0.96"}, errors.New("timeout"))
+	prov.mu.Lock()
+	prov.outdated = true
+	prov.mu.Unlock()
+	m.followCLI("fake")
+	if got := m.cliUpdatesAvailable(); len(got) != 0 {
+		t.Errorf("still offered: %v", got)
+	}
+}
+
 // A CLI replaced outside uam restarts onto the new release as after an
 // update made here: once no Task works or waits, showing the release it
 // still runs meanwhile.
@@ -574,5 +608,38 @@ func TestCanceledCLICheckIsNotLogged(t *testing.T) {
 	cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1")
 	if !strings.Contains(logs.String(), msg) {
 		t.Fatalf("a failed check was not logged: %s", logs)
+	}
+}
+
+// A failed update is counted by its cause, and the page says what the provider
+// has for the owner in place of its log. A refused release can be tried again.
+func TestCLIUpdateFailureIsCountedByCause(t *testing.T) {
+	t.Parallel()
+	const text = "The package source does not give out this version yet. The installed version stays in use."
+	for _, tc := range []struct {
+		err         error
+		cause, want string
+	}{
+		{&agentapi.CLIUpdateError{Cause: agentapi.CLIRefused, Text: text, Err: errors.New("npm error code E403 host.example")}, "refused", text},
+		{&agentapi.CLIUpdateError{Cause: agentapi.CLIRoomOrRights, Err: errors.New("no space left on device")}, "room_or_rights", "no space left on device"},
+		{fmt.Errorf("%w: too new", agentapi.ErrCLIIncompatible), "incompatible", "Fake fake CLI 1.0.92 needs a newer uam: too new"},
+		{errors.New("copilot reports 1.0.80"), "other", "copilot reports 1.0.80"},
+	} {
+		prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
+		prov.setUpdate(func(context.Context, string) error { return tc.err })
+		m, ts, auth := cliServer(t, prov)
+		if code, _, body := cliCall(t, ts, auth, http.MethodPost, "/api/providers/fake/cli/update"); code != http.StatusOK {
+			t.Fatalf("POST = %d %s", code, body)
+		}
+		cli := waitCLI(t, m, cliFailed)
+		if cli.Error != tc.want || cli.Installed != "1.0.80" || cli.UpdateAvailable == (tc.cause == "incompatible") {
+			t.Errorf("%s: %+v", tc.cause, cli)
+		}
+		stats := m.uamStats()
+		for _, key := range []string{"uam.cli_update_failures", "uam.cli_update_failures_" + tc.cause} {
+			if !slices.Contains(stats, SessionStat{key, "1"}) {
+				t.Errorf("%s: no count %s in %v", tc.cause, key, stats)
+			}
+		}
 	}
 }

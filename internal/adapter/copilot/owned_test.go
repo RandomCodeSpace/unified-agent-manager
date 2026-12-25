@@ -273,3 +273,41 @@ func (c *C) owned() { c.goOwned("read", nil, c.read) }`, 0)
 		t.Errorf("starts = %q, want %q", got, want)
 	}
 }
+
+type hungLogSession struct {
+	*fakeSession
+	runtime hungRuntime
+}
+
+func (s hungLogSession) Log(ctx context.Context, _ string) error {
+	return s.runtime.hang(ctx, s.fakeSession, "log")
+}
+
+// A notice that the CLI does not take ends with the conversation, and the
+// detach waits for it. After the end there is none.
+func TestANoticeEndsWithTheConversation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		c := h.conv.(*conversation)
+		runtime := hungRuntime{fakeClient: h.fc, reads: make(chan string, 2)}
+		c.sess = hungLogSession{h.fs, runtime}
+		start := time.Now()
+		go c.logNotice("uam trail: a note")
+		<-runtime.reads
+		mustOK(t, c.Close(context.Background()))
+		if waited := time.Since(start); waited >= time.Second {
+			t.Errorf("the close waited %s for the notice", waited)
+		}
+		h.fs.mu.Lock()
+		calls := slices.Clone(h.fs.toolCalls)
+		h.fs.mu.Unlock()
+		if !slices.Contains(calls, "log given up") {
+			t.Errorf("the conversation is detached while its notice runs: %q", calls)
+		}
+		c.logNotice("uam trail: too late")
+		if len(runtime.reads) != 0 {
+			t.Error("a closed conversation logs a notice")
+		}
+	})
+}

@@ -152,9 +152,6 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	return &copilot.PreToolUseHookOutput{ModifiedArgs: out, AdditionalContext: strings.TrimSpace(note + "\n" + reason)}, nil
 }
 
-// logNotice records host context in the transcript: SDK hook context
-// reaches the model but is not in hook.end. A durable SDK notification uses
-// the existing notice mapper.
 // skillFile reports whether a view call's absolute path, with symlinks
 // resolved, names something inside one of the skill folders.
 func skillFile(dirs []string, args any) bool {
@@ -179,11 +176,18 @@ func skillFile(dirs []string, args any) bool {
 	return false
 }
 
+// logNotice records host context in the transcript: SDK hook context
+// reaches the model but is not in hook.end. A durable SDK notification uses
+// the existing notice mapper.
+// It ends with the conversation, which waits for it (begin).
 func (c *conversation) logNotice(text string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	err := c.sess.Log(ctx, text)
-	cancel()
-	if err != nil {
+	if !c.begin() {
+		return
+	}
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	defer cancel()
+	if err := c.sess.Log(ctx, text); err != nil {
 		log.Warn("persist notice failed", "conversation", c.id, "error", err)
 	}
 }

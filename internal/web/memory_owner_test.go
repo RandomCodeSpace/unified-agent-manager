@@ -510,6 +510,21 @@ func TestRewindKeepsTheNotesBeforeACutRecord(t *testing.T) {
 	if notes := memoryNotesOf(m, sum.ID); len(notes) != 1 || notes[0].ItemID != "older" {
 		t.Fatalf("notes = %+v", notes)
 	}
+	// One of which nothing is held tells of no note: they wait for the next read.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.items, s.memory.rewound = threadItems{truncated: true}, true
+	s.rewind = &store.WebRewind{State: rewindDone, Released: true, ReconcileFailed: true}
+	m.rereadRewindLocked(s)
+	if len(s.memory.notes) != 1 || !s.memory.rewound || !rereadOwed(s.rewind) {
+		t.Errorf("notes = %+v, rewind = %+v", s.memory.notes, s.rewind)
+	}
+	// Nor does it hold the thread back.
+	s.rewind = &store.WebRewind{State: rewindApplied}
+	m.rereadRewindLocked(s)
+	if s.rewind.State != rewindDone || !rereadOwed(s.rewind) {
+		t.Errorf("rewind = %+v", s.rewind)
+	}
 }
 
 func TestOwnerTextWithoutUAMsParts(t *testing.T) {

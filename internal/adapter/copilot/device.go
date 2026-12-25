@@ -225,12 +225,15 @@ func (p *webProvider) stopDetached(ctx context.Context, c sdkClient) error {
 	return err
 }
 
-// boundedBuffer keeps the first maxLoginOutput bytes written to it.
-type boundedBuffer struct{ bytes.Buffer }
+// boundedBuffer keeps the first maxLoginOutput bytes written to it. The buffer is
+// no embedded one: io.Copy would find its ReadFrom, which keeps all.
+type boundedBuffer struct{ kept bytes.Buffer }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
-	if room := maxLoginOutput - b.Len(); room > 0 {
-		b.Buffer.Write(p[:min(len(p), room)])
+	if room := maxLoginOutput - b.kept.Len(); room > 0 {
+		b.kept.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }
+
+func (b *boundedBuffer) String() string { return b.kept.String() }
