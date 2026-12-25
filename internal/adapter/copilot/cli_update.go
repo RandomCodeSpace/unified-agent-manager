@@ -884,6 +884,11 @@ func runCLI(ctx context.Context, timeout time.Duration, name string, args ...str
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(rctx, name, args...) // #nosec G204 -- the service owner's copilot and npm from PATH, or the copilot staged by uam, with fixed arguments and a validated version; no shell.
+	if filepath.Base(name) == "npm" {
+		// npm's global folder is that of the node it runs with, so that is the
+		// one beside it, also where another Node.js is first on PATH.
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(name)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
