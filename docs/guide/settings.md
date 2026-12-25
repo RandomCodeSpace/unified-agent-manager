@@ -110,7 +110,7 @@ hides its controls and keeps your choices.
 
 - **UAM and access** restarts UAM, signs out browsers and
   [[guide/running-the-service#Replace the access token|makes a new access token]].
-- **My browser** checks the [[guide/my-browser|connection to the browser on your computer]] and shows the Chrome on the server, when one of the two features is on.
+- **My browser** checks what the [[guide/my-browser|browsers for agents]] need, and shows how many threads use them, when one of the two features is on.
 - **My computer** has the [[guide/my-computer|script and the key of your Windows computer]], the list of allowed commands and the history, when the feature is on.
 - **Health** shows [[guide/running-the-service#Health|what works and what does not]].
 - **Alerts to a web address** sends notices to

@@ -45,7 +45,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/push/unsubscribe":     "browser push subscription",
 	"PATCH /api/alerts":              "settings, with an address that can hold a secret",
 	"POST /api/alerts/test":          "sends the owner's test alert to the outside",
-	"POST /api/browser/check":        "makes the owner's browser ask; an agent gets it with uam_browser",
+	"POST /api/browser/check":        "lets the owner's browser connect again after they disconnected it",
 	"POST /api/browser/disconnect":   "takes the owner's browser from every Thread",
 	"POST /api/server-browser/close": "closes the tabs of every Thread",
 	"POST /api/service/restart":      "restarts uam and every Thread",

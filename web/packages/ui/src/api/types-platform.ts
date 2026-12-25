@@ -779,17 +779,35 @@ export interface Health {
 export type AlertFormat = 'json' | 'text' | 'ntfy';
 export type AlertKind = 'question' | 'permission' | 'failed' | 'finished' | 'ship' | 'disk';
 
-/**
- * GET /api/browser: the setup of the owner's browser. Reading it never makes the browser ask; POST /api/browser/check
- * does, and `permission` is `waiting` until the owner presses Allow.
- */
+/** GET /api/browser: the setup of the two browsers that agents can use. To read it never makes the owner's browser ask. */
 export interface BrowserStatus {
+  cli: PlaywrightCli;
+  /** Absent while My browser is off. */
+  owner?: OwnerBrowser;
+  server: ServerBrowserStatus;
+}
+
+/** `playwright-cli` on the server, which both browsers need. */
+export interface PlaywrightCli {
+  state: 'ready' | 'missing' | 'old' | 'broken';
+  path?: string;
+  version?: string;
+  /** The oldest version that works. */
+  minimum: string;
+  /** For `missing` the folders where UAM looked, for `broken` what the program said. */
+  detail?: string;
+}
+
+/** The browser on the owner's computer, behind the forwarded port. */
+export interface OwnerBrowser {
   port: number;
   port_state: 'ready' | 'closed' | 'no_answer' | 'other';
-  permission: 'unknown' | 'waiting' | 'allowed' | 'refused' | 'timeout' | 'failed';
-  /** Edge or Chrome, and its version, while it is connected. */
-  browser?: string;
-  version?: string;
+  /** Whether it asks for Allow, for each thread. */
+  asks: boolean;
+  /** After Disconnect, a browser that does not ask waits for Check again. */
+  cut: boolean;
+  /** How many threads are connected. */
+  threads: number;
 }
 
 /** A command that agents run on the owner's Windows computer without a question; `exact` when a * in it is only a character. */
@@ -841,14 +859,13 @@ export interface ComputerCommand {
   ms: number;
 }
 
-/** GET /api/server-browser: the Chrome that UAM runs on the server, and why its last start failed. */
+/** The Chrome that UAM runs on the server, and why its last start failed. */
 export interface ServerBrowserStatus {
   /** The path of the program; absent when there is none. `version` is as `Chrome 149`. */
   program?: string;
   version?: string;
   runs: boolean;
-  /** The tabs of all threads and of `playwright-cli`. */
-  tabs: number;
+  threads: number;
   problem?: 'sandbox' | 'start';
   /** What Chrome said, for `start`. */
   detail?: string;

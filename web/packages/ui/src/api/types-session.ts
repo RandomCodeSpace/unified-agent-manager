@@ -52,12 +52,6 @@ export interface WaitingToStart {
   retry?: boolean;
 }
 
-/** A Thread's tab in a browser: the browser's name and the title of the page. */
-export interface ThreadBrowser {
-  name: string;
-  title: string;
-}
-
 /** The owner's Windows computer that a Thread used last, and how many commands it ran there. */
 export interface ThreadComputer {
   name: string;
@@ -242,10 +236,6 @@ export interface SessionSummary {
   sending?: boolean;
   /** Why the Thread waits to start its next turn; absent while it does not. */
   waiting?: WaitingToStart;
-  /** The tab in the owner's browser that the Thread uses; absent while it has none. */
-  browser?: ThreadBrowser;
-  /** Its tab in the Chrome on the server; absent while it has none. */
-  server_browser?: ThreadBrowser;
   /** The owner's Windows computer; absent until the Thread ran a command there. */
   computer?: ThreadComputer;
   state: SessionState;

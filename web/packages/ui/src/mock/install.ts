@@ -43,7 +43,7 @@ import { serviceMock } from './service';
 import { backupsMock } from './backups';
 import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
-import { mockBrowser, mockServerBrowser } from './browser';
+import { mockBrowser } from './browser';
 import { mockComputer } from './computer';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
@@ -421,9 +421,9 @@ export function install(): {
   // `?mock&secret=token` (or `git`, `host`) adds Thread t-secret, whose command waits for a value from the owner.
   const secret = new URLSearchParams(window.location.search).get('secret');
   if (secret !== null) st.tasks.push(secretTask(st.projects.find((p) => p.id === 'p1')!.dir, secret));
-  // `?mock&browser=port` (or `start`, `allow`, `on`) adds Thread t-browser, which uses the browser on the owner's computer.
-  const browser = new URLSearchParams(window.location.search).get('browser');
-  if (browser !== null) st.tasks.push(browserTask(st.projects.find((p) => p.id === 'p1')!.dir, browser));
+  // `?mock&browser` adds Thread t-browser, which waits for Allow in the browser on the owner's computer.
+  if (new URLSearchParams(window.location.search).has('browser'))
+    st.tasks.push(browserTask(st.projects.find((p) => p.id === 'p1')!.dir));
   // `?mock&computer=ask` (or `long`, `on`) adds Thread t-computer, which runs commands on the owner's computer.
   const computer = new URLSearchParams(window.location.search).get('computer');
   if (computer !== null) st.tasks.push(computerTask(st.projects.find((p) => p.id === 'p1')!.dir, computer));
@@ -1192,8 +1192,8 @@ export function install(): {
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
-    if (path.startsWith('/api/browser')) return mockBrowser(path, st.settings);
-    if (path.startsWith('/api/server-browser')) return mockServerBrowser(path, st.settings);
+    if (path.startsWith('/api/browser') || path.startsWith('/api/server-browser'))
+      return mockBrowser(path, st.settings);
     if (path.startsWith('/api/computer')) return mockComputer(method, url, body, st.settings);
     if (path === '/api/alerts') return mockAlerts(method, body);
     if (path === '/api/alerts/test') return json(200, { ok: true, text: 'The address took the test alert.' });

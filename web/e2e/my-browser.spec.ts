@@ -1,136 +1,123 @@
-// An agent uses the browser on the owner's computer (internal/web/browser): the card while a part is missing, the way on
-// by itself once the browser is there, the work column and Disconnect. A second Chromium with an open port stands for
-// the owner's browser behind the forwarding; it does not ask for Allow. The question of the browser's own switch is
-// covered by the Go tests with a fake browser.
+// The browsers for agents (internal/web/browser). The owner's one: the card while the browser asks for Allow, both ways
+// out of it, and Disconnect in Settings; a stub stands for playwright-cli, and a port that answers as such a browser does
+// for Edge. The one on the server: the agent's own shell reads and clicks a page with the real playwright-cli, where
+// the machine has it.
+import fs from 'node:fs';
 import http from 'node:http';
-import net, { type AddressInfo } from 'node:net';
-import { chromium } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { pickMode } from './activity-helpers';
+import { conversation, expect, newThread, openHome, send, startThread, test, toolResult } from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
+import { threadId } from './transcript-helpers';
+import { bash } from './workspace-helpers';
 
-const freePort = () =>
+const STUB = `#!/bin/sh
+case "$*" in
+--version) echo 0.1.26 ;;
+*attach*) trap 'exit 0' TERM; until [ -e "$HOME/allow" ]; do sleep 0.1; done; echo "$1" > "$HOME/session" ;;
+*list*) printf '{"browsers":[]}' ;;
+esac
+`;
+
+const listen = (server: http.Server) =>
   new Promise<number>((resolve) => {
-    const probe = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => resolve(port));
-    });
+    server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
   });
 
-const mail = `<!doctype html><title>Mail</title><main><h1>Inbox</h1><p>The engineer comes at 14:30.</p>
-<label>Reply <input id=t></label> <button onclick="s.textContent='Sent: '+t.value">Send</button><p id=s></p></main>`;
+const browserCall = (id: string) => ({ id, name: 'uam_browser', arguments: {} });
 
-test('a thread asks for the browser, goes on once it is there, works in its own tab, and Disconnect ends it', async ({
+test('a thread waits for Allow on a card, goes on without the browser or with it, and Disconnect ends it', async ({
   page,
   project,
   model,
   uam,
 }) => {
-  const site = http
-    .createServer((_, res) => res.setHeader('Content-Type', 'text/html').end(mail))
-    .listen(0, '127.0.0.1');
-  const port = await freePort();
+  const stub = path.join(uam.home, '.local/bin/playwright-cli');
+  fs.mkdirSync(path.dirname(stub), { recursive: true });
+  fs.writeFileSync(stub, STUB, { mode: 0o700 });
+  const edge = http.createServer((_, res) => res.writeHead(404).end());
   const restore = await keepSettings(uam, ['my_browser', 'browser_port']);
-  let owner: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
-    await uam.api('PATCH', '/api/settings', { my_browser: true, browser_port: port });
-    const call = (id: string, ...steps: { do: string; on?: string; text?: string }[]) => ({
-      id,
-      name: 'uam_browser',
-      arguments: { steps },
-    });
-    const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
-    const reply = [
-      { do: 'open', text: address },
-      { do: 'fill', on: 'Reply', text: 'Yes' },
-      { do: 'click', on: 'Send' },
-    ];
-    model.toolRound('answer the mail', [call('call_mail', ...reply)], 'I sent it.');
-    model.toolRound('is there more', [call('call_told', { do: 'read' })], 'You disconnected it.');
-    model.toolRound('look again', [call('call_again', { do: 'read' })], 'I go on without it.');
+    await uam.api('PATCH', '/api/settings', { my_browser: true, browser_port: await listen(edge) });
+    model.toolRound('answer the mail', [browserCall('call_without')], 'I go on without it.');
+    model.toolRound('try it now', [browserCall('call_with')], 'I have the browser.');
     await startThread(page, project, 'answer the mail');
-
-    await expect(page.getByText('This thread needs your browser')).toBeVisible();
-    await expect(page.getByRole('button', { name: `Copy -R ${port}:localhost:9222` })).toBeVisible();
-    owner = await chromium.launch({ args: [`--remote-debugging-port=${port}`] });
-    await expect(conversation(page).getByText('I sent it.', { exact: true })).toBeVisible();
-    await expect(page.getByText('This thread needs your browser')).toHaveCount(0);
-    expect(toolResult(model, 'call_mail')).toContain('The engineer comes at 14:30.');
-    expect(toolResult(model, 'call_mail')).toContain('Sent: Yes');
-    await expect(threadState(page, 'Finished')).toBeVisible();
-
-    const section = page.getByRole('region', { name: 'Browser' });
-    await expect(section.getByText('Tab: Mail')).toBeVisible();
-    await section.getByRole('button', { name: 'Disconnect' }).click();
-    await expect(section).toHaveCount(0);
-    await owner.close();
-    owner = undefined;
-
-    // The agent hears of it before UAM asks for the browser again.
-    await send(page, 'is there more');
-    await expect(conversation(page).getByText('You disconnected it.', { exact: true })).toBeVisible();
-    expect(toolResult(model, 'call_told')).toContain('the owner disconnected the browser');
-
-    await send(page, 'look again');
+    const card = page.getByText('This thread needs your browser');
+    await expect(card).toBeVisible();
+    await expect(page.getByText(/^Press Allow in Edge or Chrome/)).toBeVisible();
     await page.getByRole('button', { name: 'Continue without it' }).click();
     await expect(conversation(page).getByText('I go on without it.', { exact: true })).toBeVisible();
-    expect(toolResult(model, 'call_again')).toContain('the owner chose to continue without the browser');
-    // The card that waited is no question that stays: connected or not, no line of it is left.
+    expect(toolResult(model, 'call_without')).toContain('the owner chose to continue without the browser');
+    // The card that waited is no question that stays.
     await expect(conversation(page).getByText(/Not answered|Declined/)).toHaveCount(0);
 
+    await send(page, 'try it now');
+    await expect(card).toBeVisible();
+    fs.writeFileSync(path.join(uam.home, 'allow'), '');
+    await expect(conversation(page).getByText('I have the browser.', { exact: true })).toBeVisible();
+    await expect(card).toHaveCount(0);
+    const session = `-s=uam-${threadId(page).slice(0, 8)}-owner`;
+    expect(toolResult(model, 'call_with')).toContain(`playwright-cli ${session} <command>`);
+    expect(fs.readFileSync(path.join(uam.home, 'session'), 'utf8')).toBe(`${session}\n`);
+
     await openSettings(page, 'My browser');
-    await expect(page.getByText(`Port ${port} does not answer`)).toBeVisible();
+    await expect(page.getByText(`Version 0.1.26 at ${stub}`)).toBeVisible();
+    await expect(page.getByText('The browser asks you for each thread')).toBeVisible();
+    await expect(page.getByText('Connected: 1 thread')).toBeVisible();
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(page.getByText('Connected: 1 thread')).toHaveCount(0);
   } finally {
-    await owner?.close();
-    site.close();
+    edge.close();
+    fs.rmSync(stub);
     await restore();
   }
 });
 
-test('threads use the Chrome on the server, each in its own tab, and get the way for playwright-cli; Close it ends it', async ({
+test('an agent uses the Chrome on the server with playwright-cli in its shell, and Close it ends it', async ({
   page,
   project,
   model,
   uam,
 }) => {
-  const state = async () => (await uam.api('GET', '/api/server-browser')) as { program?: string; runs: boolean };
-  test.skip(!(await state()).program, 'no Chrome or Chromium here');
-  const site = http
-    .createServer((_, res) => res.setHeader('Content-Type', 'text/html').end(mail))
-    .listen(0, '127.0.0.1');
+  const state = async () =>
+    (await uam.api('GET', '/api/browser')) as {
+      cli: { state: string };
+      server: { program?: string; runs: boolean; problem?: string };
+    };
+  const has = await state();
+  test.skip(has.cli.state !== 'ready' || !has.server.program, 'needs playwright-cli and Chrome');
+  const site = http.createServer((_, res) =>
+    res
+      .setHeader('Content-Type', 'text/html')
+      .end(
+        `<title>Mail</title><input id=t> <button onclick="s.textContent='Sent: '+t.value">Send</button><p id=s></p>`,
+      ),
+  );
   const restore = await keepSettings(uam, ['server_browser']);
   try {
     await uam.api('PATCH', '/api/settings', { server_browser: true });
-    const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
-    const steps = [
-      { do: 'open', text: address },
-      { do: 'fill', on: 'Reply', text: 'Yes' },
-      { do: 'click', on: 'Send' },
-    ];
-    model.toolRound('try the page', [{ id: 'call_try', name: 'uam_browser', arguments: { steps } }], 'It works.');
-    model.toolRound(
-      'a different tool',
-      [{ id: 'call_cli', name: 'uam_browser', arguments: { steps: [{ do: 'cli' }] } }],
-      'It is the same.',
-    );
-    await startThread(page, project, 'try the page');
-    await expect(conversation(page).getByText('It works.', { exact: true })).toBeVisible();
-    const said = toolResult(model, 'call_try') ?? '';
-    test.skip(said.includes('cannot make its sandbox'), 'Chrome has no sandbox here');
-    expect(said).toContain('Sent: Yes');
-    const section = page.getByRole('region', { name: 'Browser on the server' });
-    await expect(section.getByText('Chrome on the server')).toBeVisible();
-    await expect(section.getByText('Tab: Mail')).toBeVisible();
-
-    await send(page, 'a different tool');
-    await expect(conversation(page).getByText('It is the same.', { exact: true })).toBeVisible();
-    const at = /PLAYWRIGHT_MCP_CDP_ENDPOINT=(\S+)/.exec(toolResult(model, 'call_cli') ?? '')?.[1];
-    expect(await (await fetch(`${at}/json/version`)).text()).toContain('webSocketDebuggerUrl');
+    const address = `http://127.0.0.1:${await listen(site)}/`;
+    model.toolRound('try the page', [browserCall('call_ready')], 'It is ready.');
+    await openHome(page);
+    await newThread(page, project);
+    await pickMode(page, 'Allow all');
+    await send(page, 'try the page');
+    await expect(conversation(page).getByText('It is ready.', { exact: true })).toBeVisible();
+    test.skip((await state()).server.problem === 'sandbox', 'Chrome has no sandbox here');
+    const cli = `playwright-cli -s=uam-${threadId(page).slice(0, 8)}`;
+    expect(toolResult(model, 'call_ready')).toContain(`${cli} <command>`);
+    const steps = [`goto ${address}`, "fill '#t' Yes", 'click button', 'find Sent'].map((s) => `${cli} ${s}`);
+    model.toolRound('send it', [bash('call_send', steps.join(' && '))], 'I sent it.');
+    await send(page, 'send it');
+    await expect(conversation(page).getByText('I sent it.', { exact: true })).toBeVisible();
+    expect(toolResult(model, 'call_send')).toContain('Sent: Yes');
 
     await openSettings(page, 'My browser');
-    await expect(page.getByText('Runs, 1 tab')).toBeVisible();
+    await expect(page.getByText('Runs, 1 thread')).toBeVisible();
     await page.getByRole('button', { name: 'Close it' }).click();
     await expect(page.getByRole('button', { name: 'Close it' })).toHaveCount(0);
-    expect((await state()).runs).toBe(false);
+    expect((await state()).server.runs).toBe(false);
   } finally {
     site.close();
     await restore();

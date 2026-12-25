@@ -77,8 +77,8 @@ type WebSwitches struct {
 	// ProviderIcons shows on each Thread's sidebar row the brands of the
 	// models it used (SessionSummary.Usage).
 	ProviderIcons bool `json:"provider_icons,omitempty"`
-	// MyBrowser gives Threads the uam_browser tool, which uses the browser on
-	// the owner's own computer (browser).
+	// MyBrowser gives Threads the uam_browser tool, which gets the browser on
+	// the owner's own computer ready for playwright-cli (browser).
 	MyBrowser bool `json:"my_browser,omitempty"`
 	// ServerBrowser gives Threads the same tool for a Chrome that uam runs on
 	// this server.
