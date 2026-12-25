@@ -54,6 +54,11 @@ type aimockRequest struct {
 	Body   struct {
 		Model    string           `json:"model"`
 		Messages []map[string]any `json:"messages"`
+		Tools    []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		} `json:"tools"`
 	} `json:"body"`
 	Response struct {
 		Status int `json:"status"`
@@ -339,6 +344,13 @@ func TestAimockPlainTurn(t *testing.T) {
 	chats := mock.chats(t)
 	if len(chats) != 1 || chats[0].Body.Model != aimockModel.ModelID || chats[0].Response.Status != http.StatusOK {
 		t.Fatalf("model calls = %+v, want one to %s", chats, aimockModel.ModelID)
+	}
+	var tools []string
+	for _, tool := range chats[0].Body.Tools {
+		tools = append(tools, tool.Function.Name)
+	}
+	if !slices.Contains(tools, "bash") || slices.ContainsFunc(tools, func(name string) bool { return strings.Contains(name, "workflow") }) {
+		t.Fatalf("tools of the request = %q, want the CLI's own without the workflow ones", tools)
 	}
 }
 

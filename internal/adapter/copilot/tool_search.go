@@ -16,3 +16,8 @@ func toolSearch() *copilot.ToolSearchConfig {
 	threshold := 0
 	return &copilot.ToolSearchConfig{Enabled: copilot.Bool(true), DeferThreshold: &threshold}
 }
+
+// unusableTools are the CLI's tools for workflows. They need extensions, which
+// uam leaves off, so every call of them fails. Their definitions are about a
+// third of what the CLI sends with each request of a main agent.
+var unusableTools = []string{"run_dynamic_workflow", "dynamic_workflows_manage"}
