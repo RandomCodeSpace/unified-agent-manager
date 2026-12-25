@@ -29,6 +29,8 @@ const UNSET: Record<string, unknown> = {
   spec_kit: false,
   secret_input: false,
   my_browser: false,
+  server_browser: false,
+  server_browser_no_sandbox: false,
   browser_port: null,
   my_computer: false,
   token_warning: false,

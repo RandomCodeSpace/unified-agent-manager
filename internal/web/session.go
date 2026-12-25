@@ -132,6 +132,8 @@ type webSession struct {
 	artifacts, artifactsRevision int
 	// browser is its tab in the owner's browser (browser).
 	browser ThreadBrowser
+	// serverBrowser is its tab in the Chrome on the server.
+	serverBrowser ThreadBrowser
 	// computer is what it ran on the owner's computer (computer).
 	computer ThreadComputer
 	// unseenEnd is set when the Task's turn ended while no visible page

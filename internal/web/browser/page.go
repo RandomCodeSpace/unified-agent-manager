@@ -35,7 +35,7 @@ const (
 // item is something on the page that a step can name: a control, a heading, a
 // part of the page, or a plain piece of text, which has no ref.
 type item struct {
-	ref        int
+	ref        string
 	kind       itemKind
 	role, name string
 	el         element
@@ -84,7 +84,7 @@ var (
 type reader struct {
 	tab  *tab
 	ctx  context.Context
-	refs *int
+	refs *counter
 
 	page   pageText
 	line   strings.Builder
@@ -434,9 +434,8 @@ func (w *treeWalk) item(n *accessibility.Node, kind itemKind, role, name string)
 	el := w.element(n)
 	w.tab.mu.Lock()
 	ref := w.tab.refs[el]
-	if ref == 0 {
-		*w.refs++
-		ref = *w.refs
+	if ref == "" {
+		ref = w.refs.next()
 		w.tab.refs[el] = ref
 	}
 	w.tab.mu.Unlock()
@@ -495,8 +494,8 @@ func editor(n *accessibility.Node) bool {
 	return property(n, "editable") == "richtext" && property(n, "focusable") == "true"
 }
 
-func label(ref int, role, name, state string) string {
-	text := fmt.Sprintf("[e%d %s", ref, role)
+func label(ref, role, name, state string) string {
+	text := "[" + ref + " " + role
 	if name != "" {
 		text += " " + clip(name, maxName)
 	}
@@ -539,13 +538,13 @@ func valueText(v *accessibility.Value) string {
 	if json.Unmarshal(v.Value, &s) != nil {
 		return string(v.Value)
 	}
-	if strings.Contains(s, "[e") { // only UAM writes refs
-		s = aRef.ReplaceAllString(s, "(e$1 ")
-	}
-	return s
+	return aRef.ReplaceAllString(s, "($1 ") // only UAM writes refs
 }
 
-var aRef = regexp.MustCompile(`\[e(\d+)\s`)
+var (
+	aRef    = regexp.MustCompile(`\[([es]\d+)\s`)
+	wantRef = regexp.MustCompile(`^\[?([es])(0|[1-9]\d*)\]?$`)
+)
 
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
@@ -566,17 +565,35 @@ func clipBytes(s string, limit int) string {
 
 // label is x as the lines show it, without its state.
 func (x item) label() string {
-	if x.ref == 0 {
+	if x.ref == "" {
 		return strings.TrimSpace(x.role + " " + clip(x.name, maxName))
 	}
 	return label(x.ref, x.role, x.name, "")
 }
 
-// refOf reads a ref as a step gives it: e12, or [e12].
-func refOf(on string) (int, bool) {
-	digits, ok := strings.CutPrefix(strings.Trim(on, "[]"), "e")
-	ref, err := strconv.Atoi(digits)
-	return ref, ok && err == nil && strconv.Itoa(ref) == digits
+// counter gives the refs of a Thread in one browser. Those of the two browsers
+// have different letters, so that a ref never fits a control of the other one.
+type counter struct {
+	letter string
+	n      int
+}
+
+const (
+	refOwner  = "e"
+	refServer = "s"
+)
+
+func (c *counter) next() string {
+	c.n++
+	return c.letter + strconv.Itoa(c.n)
+}
+
+// refOf reads a ref as a step gives it: e12, or [e12]. letter is its first one.
+func refOf(on string) (ref, letter string) {
+	if m := wantRef.FindStringSubmatch(on); m != nil {
+		return m[1] + m[2], m[1]
+	}
+	return "", ""
 }
 
 // named gives the items with the name on, among fits. The whole name counts, or

@@ -52,7 +52,7 @@ export interface WaitingToStart {
   retry?: boolean;
 }
 
-/** A Thread's tab in the browser on the owner's computer: the browser's name and the title of the page. */
+/** A Thread's tab in a browser: the browser's name and the title of the page. */
 export interface ThreadBrowser {
   name: string;
   title: string;
@@ -244,6 +244,8 @@ export interface SessionSummary {
   waiting?: WaitingToStart;
   /** The tab in the owner's browser that the Thread uses; absent while it has none. */
   browser?: ThreadBrowser;
+  /** Its tab in the Chrome on the server; absent while it has none. */
+  server_browser?: ThreadBrowser;
   /** The owner's Windows computer; absent until the Thread ran a command there. */
   computer?: ThreadComputer;
   state: SessionState;

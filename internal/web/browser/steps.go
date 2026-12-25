@@ -59,7 +59,7 @@ type run struct {
 	// given are the refs that this answer gives, with what it says of them
 	// (pageText.identity), and listed the tabs, nil without a list. Both count for
 	// the next call: the steps of this one were made before.
-	given  map[int]string
+	given  map[string]string
 	listed []target.Info
 }
 
@@ -109,7 +109,9 @@ func (r *run) steps(steps []step) agentapi.HostToolResult {
 	}
 	text := failed
 	r.f.mu.Lock()
-	if left := r.t.left; left != "" {
+	if left := r.t.left; left == leftNone && r.t.current != "" {
+		r.note("Your tab was closed. You are in a different tab now.")
+	} else if left != "" {
 		r.note("%s", left)
 	}
 	r.f.mu.Unlock()
@@ -131,7 +133,7 @@ func (r *run) answered(text string) {
 	if r.tab != nil {
 		r.tab.mu.Lock()
 		for ref, what := range r.given {
-			if strings.Contains(text, fmt.Sprintf("[e%d ", ref)) {
+			if strings.Contains(text, "["+ref+" ") {
 				r.tab.told[ref] = what
 			}
 		}
@@ -245,9 +247,9 @@ func (r *run) told(p *pageText, shown []piece, all bool) {
 	}
 	for _, x := range p.items {
 		// In a long line that was cut, a ref can be missing.
-		if x.ref > 0 && strings.Contains(given[x.line], fmt.Sprintf("[e%d ", x.ref)) {
+		if x.ref != "" && strings.Contains(given[x.line], "["+x.ref+" ") {
 			if r.given == nil {
-				r.given = map[int]string{}
+				r.given = map[string]string{}
 			}
 			r.given[x.ref] = p.identity(x)
 		}
@@ -257,6 +259,12 @@ func (r *run) told(p *pageText, shown []piece, all bool) {
 func (r *run) step(s step) error {
 	if err := r.ended(); err != nil {
 		return err
+	}
+	switch {
+	case s.Do == stepCLI:
+		return r.cli()
+	case r.f.server != nil && slices.Contains(tidySteps, s.Do):
+		return fmt.Errorf("%s works only with the owner's browser", s.Do)
 	}
 	if err := r.place(s); err != nil {
 		return err
@@ -512,22 +520,24 @@ func fits(do string, x item) bool {
 // whole one for a step that changes something, and must be the only one.
 func (r *run) pick(s step) (item, error) {
 	p := r.tab.page
-	if ref, ok := refOf(s.On); ok {
-		i := slices.IndexFunc(p.items, func(x item) bool { return ref > 0 && x.ref == ref })
+	if ref, letter := refOf(s.On); ref != "" {
+		i := slices.IndexFunc(p.items, func(x item) bool { return x.ref == ref })
 		r.tab.mu.Lock()
 		told := r.tab.told[ref]
 		r.tab.mu.Unlock()
 		switch {
+		case letter != r.t.refs.letter:
+			return item{}, fmt.Errorf("%s is a control in %s, and this call is for %s", ref, browserOf(letter), browserOf(r.t.refs.letter))
 		case i < 0:
-			return item{}, fmt.Errorf("e%d is not on the page any more", ref)
+			return item{}, fmt.Errorf("%s is not on the page any more", ref)
 		case told == "":
-			return item{}, fmt.Errorf("e%d is no ref that you got for this page. Read the page and use a ref from it", ref)
+			return item{}, fmt.Errorf("%s is no ref that you got for this page. Read the page and use a ref from it", ref)
 		case told != p.identity(p.items[i]):
 			text := r.lines(p.items[i : i+1])
 			if entry := p.items[i].entry; entry != "" {
 				text += fmt.Sprintf(", in the entry %q", entry)
 			}
-			return item{}, fmt.Errorf("e%d stands for something else now. Look at it before you use it: %s", ref, text)
+			return item{}, fmt.Errorf("%s stands for something else now. Look at it before you use it: %s", ref, text)
 		case !fits(s.Do, p.items[i]):
 			return item{}, fmt.Errorf("%s does not work on %s", s.Do, p.items[i].label())
 		}
@@ -548,6 +558,13 @@ func (r *run) pick(s step) (item, error) {
 	return item{}, errNoControl
 }
 
+func browserOf(letter string) string {
+	if letter == refServer {
+		return "the browser on the server"
+	}
+	return "the owner's browser"
+}
+
 var errNoControl = errors.New("no control on the page has this name")
 
 // lines gives the lines of the items, and notes that the model knows them.
@@ -558,7 +575,7 @@ func (r *run) lines(items []item) string {
 	for _, x := range items {
 		if len(out) < most && x.line < len(p.lines) && !slices.ContainsFunc(out, func(l piece) bool { return l.line == x.line }) {
 			text := clip(p.lines[x.line], 120)
-			if x.ref > 0 && !strings.Contains(text, fmt.Sprintf("[e%d ", x.ref)) {
+			if x.ref != "" && !strings.Contains(text, "["+x.ref+" ") {
 				text += " " + x.label()
 			}
 			out = append(out, piece{x.line, text})

@@ -841,6 +841,19 @@ export interface ComputerCommand {
   ms: number;
 }
 
+/** GET /api/server-browser: the Chrome that UAM runs on the server, and why its last start failed. */
+export interface ServerBrowserStatus {
+  /** The path of the program; absent when there is none. `version` is as `Chrome 149`. */
+  program?: string;
+  version?: string;
+  runs: boolean;
+  /** The tabs of all threads and of `playwright-cli`. */
+  tabs: number;
+  problem?: 'sandbox' | 'start';
+  /** What Chrome said, for `start`. */
+  detail?: string;
+}
+
 /** GET /api/alerts: the notices that also go to one web address, of which only the host is ever sent back. */
 export interface Alerts {
   on: boolean;
@@ -1041,6 +1054,10 @@ export interface Settings {
   secret_input?: boolean;
   /** Whether agents can use the browser on the owner's computer (`uam_browser`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off disconnects at once. */
   my_browser?: boolean;
+  /** Whether agents can use the Chrome that UAM runs on the server (`uam_browser` too); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off closes it at once. */
+  server_browser?: boolean;
+  /** Whether that Chrome starts without its sandbox, for a server on which it cannot make one; absent while off, the default. A change ends a Chrome that runs. */
+  server_browser_no_sandbox?: boolean;
   /** Whether agents can run PowerShell commands on the owner's Windows computer (`uam_powershell`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off ends the commands at once. */
   my_computer?: boolean;
   /** Whether the composer holds a message with a token of a known form (`lib/tokens.ts`) until the owner takes it out or sends it anyway; absent while off, the default. Only the browser reads the text. */

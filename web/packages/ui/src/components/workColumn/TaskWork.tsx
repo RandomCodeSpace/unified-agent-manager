@@ -10,7 +10,7 @@ import { useApp } from '../common';
 import type { TaskPanels } from '../task/TaskSidePanels';
 import { Sheet } from '../ui/dialog';
 import { AgentsSection } from './agents';
-import { BrowserSection } from './browser';
+import { BrowserSection, ServerBrowserSection } from './browser';
 import { ChangesSection } from './changes';
 import { ComputerSection } from './computer';
 import { LinksSection, type WorkActions } from './links';
@@ -48,6 +48,7 @@ export function TaskWork({
       {spec && <SpecSection feature={spec} onOpen={openChangedFile} />}
       {!noGit && <ChangesSection changes={changes} onOpen={actions.openChanges} />}
       {session.browser && <BrowserSection browser={session.browser} />}
+      {session.server_browser && <ServerBrowserSection browser={session.server_browser} />}
       {session.computer && <ComputerSection computer={session.computer} />}
       <LinksSection sessionId={session.id} links={links} actions={actions} />
     </>

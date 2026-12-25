@@ -1,9 +1,27 @@
 // The in-browser fake's browser on the owner's computer (Settings → Server → My browser): the forwarding is there, and the
 // owner presses Allow some seconds after Check again.
-import type { BrowserStatus, Settings } from '../api';
+import type { BrowserStatus, ServerBrowserStatus, Settings } from '../api';
 
 let permission: BrowserStatus['permission'] = 'unknown';
 let allowAt = Infinity;
+
+let serverTabs = 3;
+
+/** GET /api/server-browser and POST /api/server-browser/close: a Chrome that runs while the setting is on, until Close it. */
+export function mockServerBrowser(path: string, settings: Settings): Response {
+  if (path.endsWith('/close')) {
+    serverTabs = 0;
+    return new Response(null, { status: 204 });
+  }
+  const runs = !!settings.server_browser && serverTabs > 0;
+  const status: ServerBrowserStatus = {
+    program: '/usr/bin/google-chrome',
+    version: 'Chrome 149',
+    runs,
+    tabs: runs ? serverTabs : 0,
+  };
+  return Response.json(status);
+}
 
 /** GET /api/browser, POST /api/browser/check and POST /api/browser/disconnect. */
 export function mockBrowser(path: string, settings: Settings): Response {

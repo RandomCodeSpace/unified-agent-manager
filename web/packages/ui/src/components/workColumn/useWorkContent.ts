@@ -64,6 +64,7 @@ export function useWorkContent({
       agentsShown ||
       !!totals ||
       !!session.browser ||
+      !!session.server_browser ||
       !!session.computer ||
       linksShown,
   };

@@ -1,17 +1,20 @@
 import { Check, Circle, CircleAlert } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type BrowserStatus } from '../../api';
+import { describeError, type BrowserStatus, type ServerBrowserStatus } from '../../api';
 import { CopyRow, inspectAddresses } from '../CopyRow';
 import { Note, Skeleton, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
-import { NumberRow, Section, type AddSetting, type SettingsSave } from './parts';
+import { NumberRow, Section, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 const DEFAULT_PORT = 9222;
 /** How often the page looks while the browser asks, and while the owner starts the forwarding. */
 const LOOK_MS = 2000;
 const GUIDE = 'https://github.com/RandomCodeSpace/unified-agent-manager/blob/main/docs/guide/my-browser.md';
+
+export const SERVER_BROWSER_HELP =
+  'Agents can use a Chrome on this server, without your sign-ins. UAM starts it when an agent needs it, and closes it after 10 minutes without use. Turning this off closes it at once. A conversation that is open now gets this when it opens again. Off by default.';
 
 /** Where the browser's own switch is. The owner selects it: UAM cannot, and a link to the page is blocked. */
 const Box = () => (
@@ -119,26 +122,23 @@ function PermissionRow({ status: { permission, browser, version } }: Readonly<{ 
 }
 
 /**
- * Settings → Server → My browser: the two parts of the setup, each with its check. Opening the page only looks at the
- * port; Check again makes the browser ask.
+ * The state that `read` gives, when the page opens and after a change of `key`, then again and again: Allow, a lost
+ * connection, the start of the forwarding and the work of the agents all happen elsewhere.
  */
-export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
-  const api = useApi();
-  const settings = useSettings();
-  const [status, setStatus] = useState<BrowserStatus | null>(null);
+function useLook<T>(read: (signal: AbortSignal) => Promise<T>, key: unknown) {
+  const [status, setStatus] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'check' | 'disconnect' | null>(null);
-  const port = settings.browser_port ?? DEFAULT_PORT;
-
-  // Looks when the page opens and after another port, then again and again: Allow, a lost connection and the start of
-  // the forwarding all happen elsewhere.
+  const latest = useRef(read);
+  useEffect(() => {
+    latest.current = read;
+  });
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
     const look = async () => {
       if (!document.hidden)
         try {
-          const next = await api.browserStatus(controller.signal);
+          const next = await latest.current(controller.signal);
           if (controller.signal.aborted) return;
           setStatus(next);
           setError(null);
@@ -153,7 +153,20 @@ export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving'
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [api, port]);
+  }, [key]);
+  return { status, setStatus, error, setError };
+}
+
+/**
+ * Settings → Server → My browser: the two parts of the setup, each with its check. Opening the page only looks at the
+ * port; Check again makes the browser ask.
+ */
+export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
+  const api = useApi();
+  const settings = useSettings();
+  const [busy, setBusy] = useState<'check' | 'disconnect' | null>(null);
+  const port = settings.browser_port ?? DEFAULT_PORT;
+  const { status, setStatus, error, setError } = useLook<BrowserStatus>((signal) => api.browserStatus(signal), port);
 
   async function run(what: 'check' | 'disconnect') {
     setBusy(what);
@@ -222,18 +235,115 @@ export function MyBrowser({ saving, save }: Readonly<Pick<SettingsSave, 'saving'
   );
 }
 
-export function searchMyBrowser(add: AddSetting) {
-  add('my-browser', 'browser-port', 'Port', 'browser forwarding ssh remote debugging 9222');
+/** The Chrome on the server: what it is, what to do when it does not start, and the way to end it. */
+function ServerBrowserState({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
+  const api = useApi();
+  const settings = useSettings();
+  const { status, setStatus, error, setError } = useLook<ServerBrowserStatus>(
+    (signal) => api.serverBrowserStatus(signal),
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+  async function close() {
+    setBusy(true);
+    try {
+      await api.closeServerBrowser();
+      setStatus(await api.serverBrowserStatus());
+      setError(null);
+    } catch (e) {
+      setError(`Could not close it: ${describeError(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {status ? (
+        <ul aria-label="Browser on the server" aria-live="polite" className="flex flex-col">
+          {status.program ? (
+            <CheckRow mark="done" title={`${status.version || 'A browser'} at ${status.program}`} />
+          ) : (
+            <CheckRow mark="problem" title="No Chrome or Chromium found">
+              Install the package of Google Chrome or Chromium on the server. UAM does not install it.
+            </CheckRow>
+          )}
+          {status.problem === 'sandbox' && (
+            <CheckRow mark="problem" title="Chrome cannot make its sandbox">
+              Do not run UAM as root. Install the package of Google Chrome, or ask the administrator to permit user
+              namespaces for this program. If this is not possible, as in many containers, use the switch “Start Chrome
+              without its sandbox”.
+            </CheckRow>
+          )}
+          {status.problem === 'start' && (
+            <CheckRow mark="problem" title="Chrome did not start">
+              {status.detail}
+            </CheckRow>
+          )}
+          {status.runs && (
+            <CheckRow mark="done" title={`Runs, ${status.tabs} ${status.tabs === 1 ? 'tab' : 'tabs'}`}>
+              <div>
+                <Button size="sm" variant="secondary" loading={busy} onClick={() => void close()}>
+                  Close it
+                </Button>
+              </div>
+            </CheckRow>
+          )}
+        </ul>
+      ) : (
+        !error && <Skeleton label="Looking for the browser…" rows={1} />
+      )}
+      {(settings.server_browser_no_sandbox || status?.problem === 'sandbox') && (
+        <SwitchRow
+          id="server-browser-no-sandbox"
+          label="Start Chrome without its sandbox"
+          helpVisible
+          help="High risk: a page that breaks out of Chrome then has the rights of the user that runs UAM. Many containers need this."
+          checked={!!settings.server_browser_no_sandbox}
+          disabled={saving}
+          onChange={(server_browser_no_sandbox) => void save({ server_browser_no_sandbox })}
+        />
+      )}
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+    </>
+  );
+}
+
+export function searchMyBrowser(add: AddSetting, { settings }: SearchSources) {
+  if (settings.my_browser) add('my-browser', 'browser-port', 'Port', 'browser forwarding ssh remote debugging 9222');
 }
 
 export function MyBrowserPage(props: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
+  const settings = useSettings();
   return (
-    <Section
-      id="my-browser"
-      title="My browser"
-      subtitle="Agents on this server can use the Edge or Chrome on your own computer."
-    >
-      <MyBrowser {...props} />
-    </Section>
+    <div className="flex flex-col gap-8">
+      {settings.my_browser && (
+        <Section
+          id="my-browser"
+          title="My browser"
+          subtitle="Agents on this server can use the Edge or Chrome on your own computer."
+        >
+          <MyBrowser {...props} />
+        </Section>
+      )}
+      <Section
+        id="server-browser-state"
+        title="Browser on the server"
+        subtitle="Agents can use one Chrome on this server. It has none of your sign-ins, and each thread has its own tab."
+      >
+        <SwitchRow
+          id="server-browser-switch"
+          label="Browser on the server"
+          help={SERVER_BROWSER_HELP}
+          checked={!!settings.server_browser}
+          disabled={props.saving}
+          onChange={(server_browser) => void props.save({ server_browser })}
+        />
+        <ServerBrowserState {...props} />
+      </Section>
+    </div>
   );
 }
