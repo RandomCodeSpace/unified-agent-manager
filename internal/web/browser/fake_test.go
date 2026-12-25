@@ -94,6 +94,12 @@ func (c *testCore) SetBrowser(id, name, title string) {
 func (c *testCore) SeesImages(string) bool { return !c.blind }
 func (c *testCore) Count(name string)      { c.mu.Lock(); defer c.mu.Unlock(); c.counts[name]++ }
 
+func (c *testCore) counted() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.counts)
+}
+
 func (c *testCore) openCards() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()

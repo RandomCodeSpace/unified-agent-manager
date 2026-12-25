@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -124,11 +125,27 @@ func TestTheOwnerSeesWhatIsMissing(t *testing.T) {
 			if len(core.cards) != 1 || !strings.Contains(core.cards[0], c.card) {
 				t.Errorf("the cards were %q", core.cards)
 			}
-			if core.counts["browser_declined"] != 1 || core.counts["browser_calls"] != 0 {
+			if !maps.Equal(core.counted(), map[string]int{"browser_declined": 1, "browser_not_there": 1}) {
 				t.Errorf("counted %v", core.counts)
 			}
 		})
 	}
+}
+
+// The statistics say how much each of the two browsers is used.
+func TestTheUseIsCounted(t *testing.T) {
+	b, core := startFake(t), newCore(0)
+	core.port = b.port
+	mine, server := newFeature(t, core), newServer(t, core, startFake(t))
+	do(t, mine, "one", "read")
+	do(t, mine, "one", "close|owner", "window||a.example")
+	do(t, mine, "two", "click|Nothing")
+	do(t, server, "one", "read", "cli")
+	want := map[string]int{
+		"browser_connected": 1, "browser_calls": 3, "browser_threads": 2, "browser_failed": 1, "browser_tidied": 2,
+		"server_browser_connected": 1, "server_browser_calls": 1, "server_browser_threads": 1, "server_browser_cli": 1,
+	}
+	eventually(t, "the counts", func() bool { return maps.Equal(core.counted(), want) })
 }
 
 func TestACallGoesOnOnceTheBrowserIsThere(t *testing.T) {

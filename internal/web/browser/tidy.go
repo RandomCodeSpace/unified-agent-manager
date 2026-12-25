@@ -55,6 +55,7 @@ func (r *run) closeTab(on string) error {
 		case pageOf(pages, found.TargetID) == nil:
 			r.forget(found.TargetID)
 			r.quietly = true
+			r.f.count("browser_tidied")
 			r.extra += fmt.Sprintf("Closed: %s\n", name)
 			return nil
 		case time.Now().After(until):
@@ -91,6 +92,7 @@ func (r *run) showTab(on string) error {
 		return cmp.Or(r.ended(), err)
 	}
 	r.quietly = true
+	r.f.count("browser_tidied")
 	r.extra += fmt.Sprintf("In front now: %s\n", clip(squash(cmp.Or(found.Title, found.URL)), 100))
 	return nil
 }
@@ -117,6 +119,7 @@ func (r *run) openWindow(text string) error {
 		}
 	}
 	r.quietly = true
+	r.f.count("browser_tidied")
 	r.extra += fmt.Sprintf("Open in a new window: %d pages\n", len(addresses))
 	return nil
 }

@@ -130,6 +130,19 @@ Copilot's price factor of each call's model. They are not AI credits.
 In **Every counter**, `calls_only_todos` and `calls_only_read_agent` count the model
 calls of the main agent that only used its todo list or only read a subagent's result.
 
+The names that start with `uam.` count what UAM itself did. For the browser and your
+computer they start with:
+
+| Counter | Feature |
+|---|---|
+| `uam.browser_` | [[guide/my-browser|My browser]] |
+| `uam.server_browser_` | [[guide/my-browser#Browser on the server|Browser on the server]] |
+| `uam.computer_` | [[guide/my-computer|My computer]] |
+
+Each counts its `threads`, its `calls` or `commands`, how many of them `failed`, and
+`not_there`: how often an agent wanted it and did not get it. A counter that is still zero
+is not in the list.
+
 To share the counts from a computer that lets no file out, select **QR codes** and take one
 picture of the four codes. They hold the same lines as **Copy**, compressed but not
 encrypted. On the other computer, `uam stats read` turns the text of the codes back into

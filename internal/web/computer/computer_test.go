@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -262,7 +263,7 @@ func TestACommandOnTheListRunsWithoutAQuestion(t *testing.T) {
 	if e.Decided != decidedRule || e.Rule != "Get-ChildItem *" || e.Ended != endedDone || e.Thread != "Thread one" || e.ThreadID != "one" || e.Computer != "WORK-PC" || e.At.IsZero() {
 		t.Fatalf("history = %+v", e)
 	}
-	if core.computer["one"] != (used{"WORK-PC", 1}) || core.counts["computer_commands"] != 1 {
+	if core.computer["one"] != (used{"WORK-PC", 1}) || !maps.Equal(core.counts, map[string]int{"computer_commands": 1, "computer_by_rule": 1, "computer_threads": 1}) {
 		t.Fatalf("shown %v, counted %v", core.computer, core.counts)
 	}
 	if info, err := os.Stat(f.history.path); err != nil || info.Mode().Perm() != 0o600 {
@@ -414,8 +415,8 @@ func TestNotConnected(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &got); err != nil || code != 200 || got.State != c.state || got.HasKey != (c.key != "") {
 			t.Errorf("state = %d %s, want %s", code, body, c.state)
 		}
-		if len(s.commands()) != 0 || len(f.history.newest("")) != 0 {
-			t.Error("something ran, or is in the history")
+		if len(s.commands()) != 0 || len(f.history.newest("")) != 0 || !maps.Equal(core.counts, map[string]int{"computer_not_there": 1}) {
+			t.Errorf("something ran, or is in the history, or the counts are wrong: %v", core.counts)
 		}
 	}
 }
