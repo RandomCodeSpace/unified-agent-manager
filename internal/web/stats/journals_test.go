@@ -337,6 +337,62 @@ func TestLoneCalls(t *testing.T) {
 	assertExcludes(t, text(got), "secret")
 }
 
+// Subagents count by kind and by model. A call after a pause counts by who
+// paused, and as cold when the prompt cache had lost the context.
+func TestSubagentsAndPausesAreCounted(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	started := func(name string) string {
+		return `{"type":"subagent.started","timestamp":"2026-10-01T10:00:00Z","data":{"agentName":"` + name + `"}}`
+	}
+	call := func(at, agent, model string, input, cached int) string {
+		initiator := "agent"
+		if agent != "" {
+			initiator = "sub-agent"
+		}
+		return fmt.Sprintf(`{"type":"session.usage_record","timestamp":"2026-10-01T%sZ","agentId":%q,"data":{"usage":{"model":%q,"initiator":%q,"inputTokens":%d,"cacheReadTokens":%d,"copilotUsage":{"totalNanoAiu":2000000000}}}}`, at, agent, model, initiator, input, cached)
+	}
+	write := func(at, agent string) string {
+		return `{"type":"tool.execution_start","timestamp":"2026-10-01T` + at + `Z","data":{"toolCallId":"w` + at + `","toolName":"write_agent","arguments":{"agent_id":"` + agent + `"}}}`
+	}
+	journal(t, home, "a",
+		`{"type":"user.message","timestamp":"2026-10-01T10:00:00Z","data":{}}`,
+		started("explore"), started("explore"), started("the-owners-own"),
+		call("10:00:00", "", "opus", 1000, 0),
+		call("10:00:00", "s1", "luna", 1000, 0),
+		call("10:00:00", "s2", "opus", 1000, 0),
+		// Within the pause, and after it with the cache still there.
+		call("10:04:00", "", "opus", 1000, 0),
+		call("10:10:00", "", "opus", 1200, 1000),
+		// Cold: a subagent after a long command, then one that is continued.
+		call("10:10:00", "s1", "luna", 1100, 100),
+		write("10:20:00", "s1"),
+		call("10:20:01", "s1", "luna", 1200, 0),
+		write("10:20:00", "unknown"),
+		call("10:20:01", "s2", "opus", 1200, 1000),
+	)
+	got := count(t, home, time.Now())
+	assertRows(t, rowMap(got.All), map[string]string{
+		"subagent_kinds.explore":                  "2",
+		"subagent_kinds.custom":                   "1",
+		"subagent_model_calls.luna":               "3",
+		"subagent_model_calls.opus":               "2",
+		"subagent_model_ai_units.luna":            "6.00",
+		"model_calls.opus":                        "5",
+		"model_ai_units.opus":                     "10.00",
+		"pauses.main_calls":                       "1",
+		"pauses.main_cold_calls":                  "0",
+		"pauses.working_subagent_calls":           "2",
+		"pauses.working_subagent_cold_calls":      "1",
+		"pauses.working_subagent_cold_input":      "1000",
+		"pauses.continued_subagent_calls":         "1",
+		"pauses.continued_subagent_cold_calls":    "1",
+		"pauses.continued_subagent_cold_input":    "1200",
+		"pauses.continued_subagent_cold_ai_units": "2.00",
+	})
+	assertExcludes(t, text(got), "the-owners-own")
+}
+
 func TestPrefixToolSkillAndViewFailureCounts(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

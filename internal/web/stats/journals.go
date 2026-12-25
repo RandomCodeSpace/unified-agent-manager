@@ -145,7 +145,7 @@ type journalCount struct {
 
 func newJournalCount(t *tally, seen bool) *journalCount {
 	return &journalCount{t: t, seen: seen, js: &journalScan{tools: map[string]string{}, asked: map[string]time.Time{}, commands: map[[32]byte]bool{}, turns: map[string]*openTurn{}, turnsSince: -1, shell: map[string]map[[32]byte]bool{},
-		mainSince: -1, fetchHost: map[string]string{}, failedHosts: map[string]bool{}, called: map[string]bool{}}}
+		mainSince: -1, fetchHost: map[string]string{}, failedHosts: map[string]bool{}, last: map[string]*lastCall{}}}
 }
 
 func (c *journalCount) add(e *journalEvent) {

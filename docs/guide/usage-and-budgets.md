@@ -130,6 +130,15 @@ credits are those that Copilot reports. Your own models use none.
 In **Every counter**, `calls_only_todos` and `calls_only_read_agent` count the model
 calls of the main agent that only used its todo list or only read a subagent's result.
 
+Three groups tell how subagents work:
+
+- `subagent_kinds.` counts the subagents of each kind. Your own agents are `custom`;
+- `subagent_model_calls.` and `subagent_model_ai_units.` show which models they used and
+  what these cost;
+- `pauses.` counts model calls after a pause of 5 minutes or more. `cold` means that the
+  prompt cache had lost the context, so Copilot charged it again. `continued_subagent` is
+  a subagent that got a new message, `working_subagent` one that waited for a command.
+
 The other names tell which features are used:
 
 - `actions.` counts what you did in the web UI: `actions.sessions_pin` is how often you

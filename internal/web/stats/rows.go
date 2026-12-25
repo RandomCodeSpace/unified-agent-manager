@@ -165,17 +165,35 @@ func (t *tally) modelRows(out *rows) {
 	out.addF("models.ttfb_median_ms", quantile(t.Ttfb, 0.5), 0)
 	out.addF("models.ttfb_p90_ms", quantile(t.Ttfb, 0.9), 0)
 	out.add("models.rate_limit_switches", t.RateSwitches)
-	for _, kv := range ranked(t.Models, topModels) {
-		out.add("model_calls."+kv.k, kv.n)
+	out.spendRows("model", t.Models, t.Spend)
+	for _, kv := range ranked(t.SubKinds, 0) {
+		out.add("subagent_kinds."+kv.k, kv.n)
 	}
-	spend := func(model string) modelSpend {
-		if s := t.Spend[model]; s != nil {
-			return *s
+	out.spendRows("subagent_model", t.SubModels, t.SubSpend)
+	for _, who := range []string{"main", "continued_subagent", "working_subagent"} {
+		p := t.Pauses[who]
+		if p == nil {
+			p = &pauseSum{}
 		}
-		return modelSpend{}
+		out.add("pauses."+who+"_calls", p.Calls)
+		out.add("pauses."+who+"_cold_calls", p.Cold)
+		out.addF("pauses."+who+"_cold_input", p.ColdInput, 0)
+		out.addF("pauses."+who+"_cold_ai_units", p.ColdAiu, 2)
 	}
-	for _, kv := range ranked(t.Models, topModels) {
-		out.addF("model_ai_units."+kv.k, spend(kv.k).Aiu, 2)
+}
+
+// spendRows adds the calls and the AI units of the models used most.
+func (r *rows) spendRows(group string, calls map[string]int, spend map[string]*modelSpend) {
+	models := ranked(calls, topModels)
+	for _, kv := range models {
+		r.add(group+"_calls."+kv.k, kv.n)
+	}
+	for _, kv := range models {
+		var aiu float64
+		if s := spend[kv.k]; s != nil {
+			aiu = s.Aiu
+		}
+		r.addF(group+"_ai_units."+kv.k, aiu, 2)
 	}
 }
 
