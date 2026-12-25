@@ -85,6 +85,7 @@ hides its controls and keeps your choices.
 | **Retry failed turns** | On | [[guide/conversation#Failure recovery|Continues]] after a rate limit or a full context. |
 | **Offer Fusion when a model is rate-limited** | Off | Asks you if Fusion may [[guide/conversation#Failure recovery|finish the request]]. |
 | **Resume interrupted turns** | In Allow all | [[guide/running-the-service#Resume interrupted turns|Continues work]] that a stop of UAM cut. |
+| **Keep the cache while subagents work** | Off | [[guide/usage-and-budgets#Keep the cache|Saves the price of the whole context]] when subagents work for a long time. |
 | **Report child threads' checks and merge conflicts** | Off | Adds them to the [[guide/agents-and-automation#Threads started by an agent|note for the creator]]. |
 | **Type secrets for agents' commands** | Off | Lets you give a [[guide/approvals-and-safety#Passwords and tokens|password or token]] to one command. |
 | **Warn before you send a token** | Off | [[guide/approvals-and-safety#Passwords and tokens|Holds the text in the message box]] when it has a token, until you decide. |
