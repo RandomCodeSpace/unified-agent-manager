@@ -82,7 +82,7 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) err
 	}
 	c.mu.Lock()
 	closed, running = c.closed, c.turnRunning || c.keep.turn != nil
-	idles, generation := c.idles, c.tr.completions.generation
+	idles := c.idles
 	c.mu.Unlock()
 	if closed {
 		return agentapi.ErrClosed
@@ -116,7 +116,7 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) err
 	defer c.mu.Unlock()
 	// An idle may already have ended it, or a native foreground start may
 	// already have begun it. Preserve a receipt that arrived after that start.
-	if c.idles == idles && c.tr.completions.generation == generation {
+	if c.idles == idles && !c.turnBegun {
 		c.startTurnLocked()
 	}
 	c.abortStartedLocked()

@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,8 +22,9 @@ import (
 // of its model call and one note. The turn becomes a real one, reported as any
 // turn that Copilot starts by itself, as soon as something real happens in it.
 //
-// uam never aborts a silent turn: an abort also ends the subagents the main
-// agent waits for.
+// uam does not abort a silent turn while work goes on that the abort would end
+// too: the subagents and the background shells. Once a turn shows in its place,
+// that turn is as any other, also for the stall watch.
 const (
 	// keepSource marks the message on its user message, live and in the CLI's
 	// record. The session statistics know it too (stats.keepCacheSource).
@@ -78,6 +80,7 @@ type keepState struct {
 type silentTurn struct {
 	step       silentStep
 	done, late chan struct{}
+	tooLong    bool // late is closed
 	limit      *time.Timer
 }
 
@@ -171,6 +174,10 @@ func (c *conversation) mayKeepLocked() bool {
 	if c.usage.Used < keepContext && e2eCacheTTL == 0 {
 		return false
 	}
+	return c.subagentWorksLocked()
+}
+
+func (c *conversation) subagentWorksLocked() bool {
 	for id := range c.subs.byID {
 		if c.subagentRunsLocked(id) {
 			return true
@@ -210,20 +217,41 @@ func (c *conversation) sendKeep(ctx context.Context, sess sdkSession, t *silentT
 
 func (c *conversation) startSilentLocked() *silentTurn {
 	t := &silentTurn{done: make(chan struct{}), late: make(chan struct{})}
-	t.limit = time.AfterFunc(silentLimit, func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		switch {
-		case c.keep.turn != t:
-		case t.step == silentSent: // Copilot never took the message
-			c.endSilentLocked(false, time.Now())
-		default:
-			c.keep.over = true
-			close(t.late)
-		}
-	})
+	t.limit = time.AfterFunc(silentLimit, func() { c.checkSilent(t) })
 	c.keep.turn = t
 	return t
+}
+
+// checkSilent ends the wait, and frees what waits, when the silent turn t takes
+// longer than silentLimit. It looks again until t ends: a request that hangs is
+// aborted once nothing else runs that the abort would end too.
+func (c *conversation) checkSilent(t *silentTurn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.keep.turn != t {
+		return
+	}
+	if t.step != silentAsked { // no request runs: Copilot dropped the message, or lost its end
+		c.endSilentLocked(t.step == silentAnswered, time.Now())
+		return
+	}
+	if c.keep.over = true; !t.tooLong {
+		t.tooLong = true
+		close(t.late)
+	}
+	t.limit.Reset(silentLimit)
+	if c.turnRunning || c.subagentWorksLocked() || c.backgroundTasks != nil && slices.ContainsFunc(c.backgroundTasks.Tasks, agentapi.BackgroundTask.Running) {
+		return
+	}
+	log.Warn("copilot turn that keeps the cache active hangs; ending it", "conversation", c.id)
+	sess := c.sess
+	c.goOwned("copilot silent turn abort", nil, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, webStopRPCWait)
+		defer cancel()
+		if err := sess.Abort(ctx); err != nil {
+			log.Warn("copilot silent turn abort failed", "conversation", c.id, "error", errText(err))
+		}
+	})
 }
 
 // leaveSilentLocked ends the silent turn, if one runs, for the turn that takes
@@ -237,16 +265,17 @@ func (c *conversation) leaveSilentLocked() {
 }
 
 // endSilentLocked ends the silent turn, and with one that failed the wait. A
-// turn uam started meanwhile, for a subagent's result (expectWakeLocked) or
-// the owner's message (join), still waits for Copilot; any other that shows
-// came to its end before the message, and Copilot went on from it with no idle.
+// turn that shows but that Copilot has not begun, for a subagent's result
+// (expectWakeLocked) or the owner's message, still waits for Copilot. One it
+// had begun came to its end before the message, and Copilot went on from it with
+// no idle.
 func (c *conversation) endSilentLocked(answered bool, at time.Time) {
 	c.leaveSilentLocked()
 	c.tr.kept = nil
 	c.assistantIdleSeen = true // the session.idle that follows ends no turn
 	if c.wake != nil {
 		c.awaitWakeLocked()
-	} else if c.turnRunning && len(c.steers) == 0 {
+	} else if c.turnBegun {
 		c.finishTurnLocked(nil, at)
 	}
 	c.keep.over = c.keep.over || !answered
@@ -254,8 +283,8 @@ func (c *conversation) endSilentLocked(answered bool, at time.Time) {
 }
 
 // awaitIdle waits for the end of the silent turn, if one runs: what needs an
-// idle conversation never hears of it. One that takes too long is a running
-// turn as any other.
+// idle conversation never hears of it. One that takes too long, or becomes a
+// real one, is a running turn as any other.
 func (c *conversation) awaitIdle(ctx context.Context) error { return c.awaitSilent(ctx, nil) }
 
 // awaitSilent is awaitIdle that also gives up when patience does.
@@ -268,7 +297,11 @@ func (c *conversation) awaitSilent(ctx context.Context, patience <-chan time.Tim
 	}
 	select {
 	case <-t.done:
-		return nil
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if !c.turnRunning || c.closed {
+			return nil
+		}
 	case <-t.late:
 	case <-patience:
 	case <-ctx.Done():
@@ -377,12 +410,14 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 		return !c.stopPendingLocked()
 	case *rpc.AssistantIdleData:
 		aborted := d.Aborted != nil && *d.Aborted
-		if aborted && c.stopPendingLocked() {
-			// The owner's Stop of the turn that shows ended both.
+		answered := t.step == silentAnswered && !aborted
+		if aborted && c.stopPendingLocked() || !answered && c.showsLocked() {
+			// The owner's Stop, or the failure, ends the turn that shows too.
 			c.leaveSilentLocked()
+			c.keep.over = true
 			return false
 		}
-		c.endSilentLocked(t.step == silentAnswered && !aborted, ev.Timestamp)
+		c.endSilentLocked(answered, ev.Timestamp)
 		return true
 	case *rpc.SessionIdleData:
 		if t.step == silentAnswered {
@@ -390,7 +425,11 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 		}
 		return false
 	case *rpc.SessionErrorData:
-		return t.step != silentAnswered
+		if t.step == silentAnswered || c.showsLocked() {
+			return false
+		}
+		c.emitItemsLocked(ev)
+		return true
 	case *rpc.ModelCallFailureData, *rpc.AssistantTurnRetryData,
 		*rpc.AssistantIntentData, *rpc.AssistantReasoningData, *rpc.AssistantReasoningDeltaData, *rpc.AssistantMessageStartData,
 		*rpc.AssistantMessageDeltaData, *rpc.AssistantStreamingDeltaData, *rpc.AssistantToolCallDeltaData:
@@ -398,6 +437,10 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 	}
 	return false
 }
+
+// showsLocked reports whether a turn shows that ends with the silent one: not
+// the wake-up, which Copilot still starts for a subagent's result.
+func (c *conversation) showsLocked() bool { return c.turnRunning && c.wake == nil }
 
 // silentTakenLocked notes that Copilot took the message. It can come late,
 // after a turn that Copilot started by itself. A message that joins a turn, or
@@ -459,9 +502,10 @@ func workEnded(kind rpc.SystemNotification) bool {
 // keepUsageLocked takes over the cache that the main agent's model call d, made
 // at at, left. Only a time that Copilot reports counts: a wrong guess would pay
 // for the whole context with each message. So would a cache that is lost: a
-// silent call that read less than four fifths of its context from it ends the
-// wait.
-func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time) {
+// silent call ends the wait when it read less than four fifths of what it has in
+// common with the call before, which had before tokens. A part always comes from
+// the cache: other conversations begin with it too.
+func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time, before int64) {
 	k := &c.keep
 	k.expires = time.Time{}
 	if e2eCacheTTL > 0 || d.CacheExpiresAt != nil && (d.IsByok == nil || !*d.IsByok) {
@@ -469,7 +513,7 @@ func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time) 
 		k.life = k.expires.Sub(at)
 	}
 	if k.usageDue && e2eCacheTTL == 0 {
-		k.over = k.over || d.CacheReadTokens == nil || *d.CacheReadTokens*5 < orZero(d.InputTokens)*4
+		k.over = k.over || d.CacheReadTokens == nil || *d.CacheReadTokens*5 < min(orZero(d.InputTokens), before)*4
 	}
 	k.usageDue = false
 	if !c.turnRunning && k.turn == nil {
@@ -482,8 +526,9 @@ func (c *conversation) keepUsageLocked(d *rpc.AssistantUsageData, at time.Time) 
 type keptMessage struct {
 	note agentapi.Item
 	// asked is set once its model call runs, real once that call answers
-	// something else too, and answered once a part of the answer is there.
-	asked, real, answered bool
+	// something else too, answered once a part of the answer is there, and
+	// failed by an error before that.
+	asked, real, answered, failed bool
 	// text and parts are the answer so far: Copilot can report the answer of
 	// one model call in several messages.
 	text  string
@@ -531,7 +576,7 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 		}
 	case *rpc.AssistantTurnStartData:
 		t.news = false
-		if k != nil && k.asked {
+		if k != nil && (k.asked || k.failed) {
 			t.kept = nil
 		} else if k != nil {
 			k.asked = true
@@ -558,8 +603,18 @@ func (t *transcript) keptItems(ev copilot.SessionEvent) (out []agentapi.Item, do
 		if k != nil && k.answered {
 			t.kept = nil
 		}
-	case *rpc.SessionErrorData, *rpc.SessionWarningData:
+	case *rpc.SessionWarningData:
 		return nil, k != nil && !k.real && !k.answered
+	case *rpc.SessionErrorData:
+		if k == nil || k.real || k.answered {
+			return nil, false
+		}
+		if k.failed { // the next one is not the message's
+			t.kept = nil
+			return nil, false
+		}
+		k.failed = true
+		return nil, true
 	case *rpc.AbortData:
 		t.kept = nil
 	}

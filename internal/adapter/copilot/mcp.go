@@ -200,13 +200,16 @@ func (c *conversation) mcp() (mcpSession, error) {
 }
 
 func (c *conversation) ReloadCustomizations(ctx context.Context) error {
-	if err := c.awaitIdle(ctx); err != nil {
-		return err
-	}
 	c.control.Lock()
 	defer c.control.Unlock()
 	if c.isClosed() {
 		return agentapi.ErrClosed
+	}
+	c.mu.Lock()
+	silent := c.keep.turn != nil
+	c.mu.Unlock()
+	if silent {
+		return agentapi.ErrBusy
 	}
 	r, ok := c.sess.(interface {
 		ReloadCustomizations(context.Context) (*rpc.CustomizationsReloadResult, error)

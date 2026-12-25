@@ -43,10 +43,10 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 	// fresh is false for an event that came before.
 	completionCtx, fresh := c.tr.completions.observe(ev)
 	if agentID == "" {
+		c.noteModelWaitLocked(ev)
 		if c.silentEventLocked(ev, fresh) {
 			return
 		}
-		c.noteModelWaitLocked(ev)
 	} else {
 		c.noteSubagentWaitLocked(ev, agentID)
 	}

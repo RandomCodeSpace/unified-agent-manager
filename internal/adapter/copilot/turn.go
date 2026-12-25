@@ -65,6 +65,9 @@ func (c *conversation) startTurnLocked() {
 		c.forgetUnendedToolsLocked()
 		c.stopKeepLocked()
 		c.keep.usageDue = false
+		if !c.modelWaitAt.IsZero() && c.stall.timer == nil {
+			c.checkStallInLocked(webStallAfter) // a silent turn's request runs
+		}
 	}
 	c.startActivityLocked()
 	c.foregroundIdle, c.turnRunning = false, true
@@ -162,6 +165,7 @@ func (c *conversation) stepStartedLocked(agentID string, at time.Time, completio
 		return
 	}
 	c.startTurnLocked()
+	c.turnBegun = true
 	c.completionReady = completionCtx.userID != "" && completionCtx.userID == c.tr.completions.users[""]
 }
 
@@ -286,7 +290,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	}
 	c.emptyStop, c.emptyContinuation = "", ""
 	c.stopWakeLocked()
-	c.foregroundIdle, c.turnRunning = true, false
+	c.foregroundIdle, c.turnRunning, c.turnBegun = true, false, false
 	c.planStopped = true
 	c.expirePlansLocked()
 	c.stopModeRetryLocked()

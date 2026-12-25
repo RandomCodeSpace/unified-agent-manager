@@ -91,6 +91,9 @@ type conversation struct {
 	// refuses a prompt while it is: the CLI holds any prompt sent during a
 	// turn until session.idle, which never comes while a background shell runs.
 	turnRunning bool
+	// turnBegun is set once Copilot began a model call of the running turn: one
+	// that uam started for a message or a result can still wait for that.
+	turnBegun bool
 	// unsettled is open from a turn's start until the main agent's
 	// session.idle or conversation shutdown. Between assistant.idle and
 	// session.idle the CLI refuses rewind and workspace-diff as busy.

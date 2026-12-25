@@ -32,7 +32,7 @@ func (c *conversation) rewindable() (rewindSession, error) {
 		return nil, agentapi.ErrClosed
 	case !ok:
 		return nil, agentapi.ErrUnsupported
-	case c.turnRunning:
+	case c.turnRunning, c.keep.turn != nil:
 		return nil, agentapi.ErrBusy
 	}
 	return sess, nil
@@ -75,9 +75,6 @@ func (c *conversation) awaitSettled(ctx context.Context) {
 // PreviewRewind reads the exact persisted owner boundary, its native rewind
 // point and file preview. It sends nothing and never resumes a conversation.
 func (c *conversation) PreviewRewind(ctx context.Context, user string) (agentapi.RewindPreview, error) {
-	if err := c.awaitIdle(ctx); err != nil {
-		return agentapi.RewindPreview{}, err
-	}
 	deadline := time.Now().Add(settleWait)
 	c.awaitSettled(ctx)
 	for {
@@ -166,9 +163,6 @@ func (c *conversation) previewRewindOnce(ctx context.Context, user string) (agen
 func (c *conversation) Rewind(ctx context.Context, event, mode string) (agentapi.RewindResult, error) {
 	if event == "" || len(event) > 256 || mode != agentapi.RewindConversation && mode != agentapi.RewindConversationAndFiles {
 		return agentapi.RewindResult{}, errors.New("invalid rewind boundary or mode")
-	}
-	if err := c.awaitIdle(ctx); err != nil {
-		return agentapi.RewindResult{}, err
 	}
 	c.awaitSettled(ctx)
 	sess, err := c.rewindable()

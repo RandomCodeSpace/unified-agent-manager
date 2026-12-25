@@ -28,11 +28,11 @@ type waiting struct {
 	counts map[string]int
 	n      int // the model calls and turns so far, for the IDs
 	from   int // the sink's length when the wait began
-	stops  int // the aborts that the owner's Stop makes
+	aborts int // the aborts the test expects
 }
 
-// waits runs f with a conversation that waits. uam itself aborts nothing in
-// any of them: an abort also ends the subagents (Copilot CLI 1.0.129).
+// waits runs f with a conversation that waits. No abort goes that the test does
+// not expect: one also ends the subagents (Copilot CLI 1.0.129).
 func waits(t *testing.T, f func(t *testing.T, w *waiting)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
@@ -40,8 +40,8 @@ func waits(t *testing.T, f func(t *testing.T, w *waiting)) {
 		w.delegate()
 		f(t, w)
 		synctest.Wait()
-		if n := w.fs.abortCount(); n != w.stops {
-			t.Fatalf("aborts = %d, want only the owner's %d", n, w.stops)
+		if n := w.fs.abortCount(); n != w.aborts {
+			t.Fatalf("aborts = %d, want %d", n, w.aborts)
 		}
 	})
 }
@@ -640,6 +640,17 @@ func TestSubagentEndsDuringTheSilentTurn(t *testing.T) {
 			})
 		})
 	}
+	// The silent call fails: that is not the end of the wake-up.
+	waits(t, func(t *testing.T, w *waiting) {
+		w.asked()
+		w.subagentEnds()
+		w.on(&rpc.SessionErrorData{ErrorType: "query", Message: "the model is gone"})
+		w.on(&rpc.AssistantIdleData{})
+		w.wants("working")
+		w.news()
+		w.turn()
+		w.wants("working", "assistant:I wait.", "completed")
+	})
 	// Copilot never starts the wake-up: the turn that shows ends, as without
 	// the feature.
 	waits(t, func(t *testing.T, w *waiting) {
@@ -684,16 +695,10 @@ func TestSilentTurnHoldsWhatNeedsAnIdleConversation(t *testing.T) {
 			w.fs.invoke = &rpc.SlashCommandCompletedResult{}
 			return w.c.RunCommand(context.Background(), "compact", agentapi.Prompt{})
 		},
-		"an agent": func(w *waiting) error { return ignore(w.c.SelectAgent(context.Background(), "")) },
-		"a rewind": func(w *waiting) error {
-			_, err := w.c.PreviewRewind(context.Background(), "u")
-			return ignore(err)
-		},
 		"a branch": func(w *waiting) error {
 			_, err := w.p.ReadForkBoundary(context.Background(), agentapi.ForkBoundaryRequest{ConversationID: w.c.id, UserItemID: "u"})
 			return ignore(err)
 		},
-		"a reload": func(w *waiting) error { return ignore(w.c.ReloadCustomizations(context.Background())) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			waits(t, func(t *testing.T, w *waiting) {
@@ -731,6 +736,33 @@ func ignore(err error) error {
 	}
 	return nil
 }
+
+// What the host refuses while a subagent works does not wait: it is busy.
+func TestSilentTurnRefusesWhatDoesNotWait(t *testing.T) {
+	for name, do := range map[string]func(c *conversation) error{
+		"an agent": func(c *conversation) error { return c.SelectAgent(context.Background(), "") },
+		"a reload": func(c *conversation) error { return c.ReloadCustomizations(context.Background()) },
+		"a preview": func(c *conversation) error {
+			c.sess = &rewindFakeSession{fakeSession: c.sess.(*fakeSession)}
+			return ignoreValue(c.PreviewRewind(context.Background(), "u"))
+		},
+		"a rewind": func(c *conversation) error {
+			c.sess = &rewindFakeSession{fakeSession: c.sess.(*fakeSession)}
+			return ignoreValue(c.Rewind(context.Background(), "u", agentapi.RewindConversation))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.asked()
+				if err := do(w.c); !errors.Is(err, agentapi.ErrBusy) {
+					t.Fatalf("in a silent turn = %v", err)
+				}
+			})
+		})
+	}
+}
+
+func ignoreValue[T any](_ T, err error) error { return err }
 
 // asked starts a silent turn, up to its model call.
 func (w *waiting) asked() {
@@ -818,18 +850,12 @@ func TestMessageJoinsALongSilentTurn(t *testing.T) {
 			done := w.sends("hello")
 			sleep(silentPatience)
 			mustOK(t, <-done)
-			w.stops = 1
+			w.aborts = 1
 			mustOK(t, w.conv.Cancel(context.Background()))
 			w.on(&rpc.AbortData{Reason: "user_initiated"})
 			w.on(&rpc.AssistantIdleData{Aborted: option(true)})
 			w.wants("user:hello", "working", "user:hello", "cancelled")
-			told := false
-			for _, e := range w.sink.all()[w.from:] {
-				told = told || e.Kind == agentapi.EventItem && strings.HasPrefix(e.Item.Text, "Steer not delivered") && strings.Contains(e.Item.Text, "hello")
-			}
-			if !told {
-				t.Fatal("the message is lost without a word")
-			}
+			w.told("hello")
 		})
 	})
 }
@@ -927,44 +953,179 @@ func TestSilentTurnThatFailsShowsNothing(t *testing.T) {
 	})
 }
 
-// The stall watch leaves a silent turn alone: no continuation, no note.
-func TestStalledSilentTurnIsNotRetried(t *testing.T) {
-	shortStall(t)
-	for _, ends := range []bool{false, true} {
-		t.Run(fmt.Sprintf("a subagent ends %v", ends), func(t *testing.T) {
+// aborted is what Copilot reports of an abort.
+func (w *waiting) aborted() {
+	w.on(&rpc.AbortData{Reason: "user_initiated"})
+	w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+	w.on(&rpc.AssistantIdleData{Aborted: option(true)})
+	synctest.Wait()
+}
+
+// A silent request that hangs is left alone while a subagent or a shell works.
+// With nothing left to lose uam ends it, and the thread is free again.
+func TestHangingSilentTurnEndsWithTheWork(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.asked()
+		sleep(time.Hour)
+		w.c.mu.Lock()
+		w.c.backgroundTasks = &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "shell", Status: "running"}}}
+		w.c.mu.Unlock()
+		w.fs.onEvent(agentEv("failed", "agent-1", &rpc.SubagentFailedData{ToolCallID: "call_1", Error: "gone"}))
+		if sleep(time.Hour); w.fs.abortCount() != 0 {
+			t.Fatal("aborted with work at hand")
+		}
+		w.c.mu.Lock()
+		w.c.backgroundTasks = nil
+		w.c.mu.Unlock()
+		sleep(silentLimit)
+		w.aborts = 1
+		w.aborted()
+		w.wants()
+		mustOK(t, w.conv.SetModel(context.Background(), "other", "", "default"))
+	})
+}
+
+// Once a turn shows in which the silent request hangs, the stall watch works on
+// it as on any other: the thread does not hang.
+func TestStallWatchOfATurnThatShowsInASilentOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		show func(w *waiting)
+		want []string
+	}{
+		"the owner's message": {func(w *waiting) {
+			done := w.sends("hello")
+			sleep(silentPatience)
+			mustOK(w.t, <-done)
+		}, []string{"user:hello", "working", "user:hello", "assistant:I go on.", "completed"}},
+		"the wake-up":                 {(*waiting).subagentEnds, []string{"working", "assistant:I go on.", "completed"}},
+		"the wake-up after the bound": {func(w *waiting) { sleep(time.Hour); w.subagentEnds() }, []string{"working", "assistant:I go on.", "completed"}},
+	} {
+		t.Run(name, func(t *testing.T) {
 			waits(t, func(t *testing.T, w *waiting) {
-				var want []string
 				w.asked()
-				if ends { // which starts the turn that waits for its result
-					w.subagentEnds()
-					want = []string{"working"}
+				tc.show(w)
+				before := w.sent()
+				sleep(webStallAfter)
+				w.aborts = 1
+				w.aborted()
+				if msgs := w.fs.sentMessages(); w.sent() != before+1 || msgs[len(msgs)-1].Source != stallSource {
+					t.Fatalf("the request was not sent again: %+v", msgs)
 				}
-				if sleep(time.Hour); w.sent() != 1 {
-					t.Fatalf("messages = %d", w.sent())
+				w.on(&rpc.UserMessageData{Content: "again", Source: option(stallSource), Delivery: option(rpc.UserMessageDeliveryIdle)})
+				w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
+				w.message("I go on.")
+				w.on(&rpc.AssistantIdleData{})
+				w.wants(tc.want...)
+			})
+		})
+	}
+}
+
+// The silent call fails after the owner's message joined its turn: the turn
+// fails, and says that the message did not arrive.
+func TestSilentTurnFailsAfterAMessageJoined(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.asked()
+		done := w.sends("hello")
+		sleep(silentPatience)
+		mustOK(t, <-done)
+		w.on(&rpc.SessionErrorData{ErrorType: "query", Message: "the model is gone"})
+		w.on(&rpc.AssistantIdleData{})
+		w.wants("user:hello", "working", "user:hello", "failed")
+		w.told("hello")
+	})
+}
+
+// told wants the notice that the owner's message text did not arrive.
+func (w *waiting) told(text string) {
+	w.t.Helper()
+	for _, e := range w.sink.all()[w.from:] {
+		if e.Kind == agentapi.EventItem && strings.HasPrefix(e.Item.Text, "Steer not delivered") && strings.Contains(e.Item.Text, text) {
+			return
+		}
+	}
+	w.t.Fatal("the message is lost without a word")
+}
+
+// A model change that waited for a silent turn is refused when that became a
+// real one: the switch would be put off, and end the conversation.
+func TestModelChangeIsRefusedWhenTheSilentTurnBecameReal(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.asked()
+		done := make(chan error, 1)
+		go func() { done <- w.conv.SetModel(context.Background(), "other", "", "default") }()
+		synctest.Wait()
+		w.on(&rpc.ToolExecutionStartData{ToolCallID: "c", ToolName: "view"})
+		if err := <-done; !errors.Is(err, agentapi.ErrBusy) {
+			t.Fatalf("model change = %v", err)
+		}
+		w.fs.mu.Lock()
+		defer w.fs.mu.Unlock()
+		if len(w.fs.modelRequests) != 0 {
+			t.Fatal("the switch went all the same")
+		}
+	})
+}
+
+// Copilot held the silent message behind a wake-up, and the owner's next message
+// is on its way or behind it. The end of the silent turn is not the end of the
+// owner's, which Copilot has not begun.
+func TestSilentTurnBeforeTheOwnersTurn(t *testing.T) {
+	for _, during := range []bool{true, false} {
+		t.Run(fmt.Sprintf("taken during the send %v", during), func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.due()
+				w.subagentEnds()
+				w.news()
+				w.turn()
+				w.wants("working", "assistant:I wait.", "completed")
+				held := func(string) {
+					w.taken(rpc.UserMessageDeliveryQueued)
+					w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
 				}
-				w.wants(want...)
+				if during {
+					w.fs.mu.Lock()
+					w.fs.beforeReturn = held
+					w.fs.mu.Unlock()
+				}
+				mustOK(t, w.conv.Send(context.Background(), agentapi.Prompt{Text: "next"}))
+				if !during {
+					held("")
+				}
+				w.message("ok")
+				w.on(&rpc.AssistantTurnEndData{TurnID: "0"})
+				w.on(&rpc.AssistantIdleData{})
+				sleep(time.Minute)
+				w.wants("working", "assistant:I wait.", "completed", "working", "note")
+				w.steered("next", rpc.UserMessageDeliveryQueued)
+				w.turn()
+				w.wants("working", "assistant:I wait.", "completed", "working", "note", "user:next", "assistant:I wait.", "completed")
 			})
 		})
 	}
 }
 
 // A cache that was lost already is not paid for again: the call has to say
-// that it read four fifths of its context from there.
+// that it read four fifths of what it has in common with the call before.
 func TestKeepCacheStopsWhenTheCacheIsLost(t *testing.T) {
 	for name, tc := range map[string]struct {
+		prompt int64 // the call before had 50,000 tokens
 		cached *int64
 		want   int
 	}{
-		"four fifths":  {option(int64(40_000)), 2},
-		"less":         {option(int64(39_999)), 1},
-		"not reported": {nil, 1},
+		"four fifths":            {50_000, option(int64(40_000)), 2},
+		"less":                   {50_000, option(int64(39_999)), 1},
+		"not reported":           {50_000, nil, 1},
+		"a prompt that grew":     {80_000, option(int64(40_000)), 2},
+		"a prompt that shrank":   {30_000, option(int64(24_000)), 2},
+		"what others began with": {50_000, option(int64(29_000)), 1},
 	} {
 		for _, late := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, after the end %v", name, late), func(t *testing.T) {
 				waits(t, func(t *testing.T, w *waiting) {
 					usage := func() {
 						expires := time.Now().Add(w.life)
-						w.on(&rpc.AssistantUsageData{Model: "claude-x", InputTokens: option(int64(50_000)), CacheReadTokens: tc.cached, CacheExpiresAt: &expires})
+						w.on(&rpc.AssistantUsageData{Model: "claude-x", InputTokens: &tc.prompt, CacheReadTokens: tc.cached, CacheExpiresAt: &expires})
 					}
 					w.asked()
 					if !late {
@@ -1000,7 +1161,7 @@ func TestStopDuringTheSilentTurn(t *testing.T) {
 			waits(t, func(t *testing.T, w *waiting) {
 				w.asked()
 				tc.before(w)
-				w.stops = 1
+				w.aborts = 1
 				mustOK(t, w.conv.Cancel(context.Background()))
 				w.on(&rpc.AbortData{Reason: "user_initiated"})
 				w.on(&rpc.AssistantIdleData{Aborted: option(true)})
@@ -1041,7 +1202,7 @@ func TestStopOfAMessageThatWaitsForTheSilentTurn(t *testing.T) {
 		w.on(&rpc.AbortData{Reason: "user_initiated"})
 		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
 		mustOK(t, <-done)
-		w.stops = 2 // the silent turn's and the message's
+		w.aborts = 2 // the silent turn's and the message's
 		w.on(&rpc.AssistantIdleData{Aborted: option(true)})
 		w.wants("working", "cancelled")
 	})
@@ -1132,6 +1293,14 @@ func TestKeptCacheInTheRecord(t *testing.T) {
 	}
 	if got := texts(ev("w", &rpc.SessionWarningData{WarningType: "retry", Message: "slow"}), ev("err", &rpc.SessionErrorData{Message: "gone"}), end("e")); got != nil {
 		t.Fatalf("a failure = %q", got)
+	}
+	news := ev("n", &rpc.SystemNotificationData{Kind: &rpc.SystemNotificationAgentCompleted{AgentID: "agent-1", AgentType: "task", Status: rpc.SystemNotificationAgentCompletedStatusCompleted}})
+	failed := []copilot.SessionEvent{keep("k"), ev("err", &rpc.SessionErrorData{Message: "gone"}), news, start("s"), say("a", "The subagent is done."), end("e")}
+	if items := history(failed).Items; slices.ContainsFunc(items, func(it agentapi.Item) bool { return it.KeptCache }) || items[len(items)-1].Text != "The subagent is done." {
+		t.Fatalf("a wake-up after a failure before the call = %+v", items)
+	}
+	if got := texts(ev("err", &rpc.SessionErrorData{Message: "gone"}), end("e"), ev("later", &rpc.SessionErrorData{Message: "signed out"})); !slices.Equal(got, []string{"Error: signed out"}) {
+		t.Fatalf("an error after a failure = %q", got)
 	}
 	// The turn that follows shows, and is not settled while it runs.
 	journal = append(journal, start("s5"), say("a5", "The subagent is done."))

@@ -141,13 +141,10 @@ func (p *webProvider) abandonOpen(ctx context.Context, client sdkClient, c *conv
 // agent change builds the tool set again, and the next message proves the
 // uam tools again under the new agent.
 func (c *conversation) SelectAgent(ctx context.Context, id string) error {
-	if err := c.awaitIdle(ctx); err != nil {
-		return err
-	}
 	c.control.Lock()
 	defer c.control.Unlock()
 	c.mu.Lock()
-	closed, running := c.closed, c.turnRunning
+	closed, running := c.closed, c.turnRunning || c.keep.turn != nil
 	c.mu.Unlock()
 	if closed {
 		return agentapi.ErrClosed

@@ -74,6 +74,7 @@ func (c *conversation) usageSeenLocked(id string) bool {
 func (c *conversation) mainCallUsageLocked(d *rpc.AssistantUsageData, at time.Time) {
 	// Reported with the next context report.
 	c.usage.CacheExpiresAt = cacheExpiry(at, d)
+	before := c.usage.Prompt
 	if d.Model != "" {
 		c.turnModel = d.Model
 		if d.IsByok != nil && *d.IsByok {
@@ -88,7 +89,7 @@ func (c *conversation) mainCallUsageLocked(d *rpc.AssistantUsageData, at time.Ti
 		}
 		c.emitContextLocked()
 	}
-	c.keepUsageLocked(d, at)
+	c.keepUsageLocked(d, at, before)
 }
 
 // usageTotalLocked takes over the CLI's own accounting for the whole session:
