@@ -78,10 +78,12 @@ func (c *uamCounts) load(st *store.Store) {
 	if err == nil && json.Unmarshal(data, &c.n) != nil {
 		c.n = map[string]int{}
 	}
-	// The counts of the removed diagram editor, and of the removed refusals
-	// after a denied permission or web fetch.
+	// The counts of the removed diagram editor, of the removed refusals after a
+	// denied permission or web fetch, and of the steps in a browser that
+	// playwright-cli does now.
 	maps.DeleteFunc(c.n, func(name string, _ int) bool {
-		return strings.HasPrefix(name, "drawing.") || strings.HasPrefix(name, "fuse_")
+		browser, isBrowser := strings.CutPrefix(strings.TrimPrefix(name, "server_"), "browser_")
+		return strings.HasPrefix(name, "drawing.") || strings.HasPrefix(name, "fuse_") || isBrowser && browser != "calls"
 	})
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Warn("read the uam counts failed", "error", err)

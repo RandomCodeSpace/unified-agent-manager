@@ -23,7 +23,6 @@ import type {
   ComputerChange,
   ComputerCommand,
   ComputerStatus,
-  ServerBrowserStatus,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -181,16 +180,13 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */
     healthReport: () => download('/api/health/report'),
-    /** Settings → My browser: the state of the setup. */
+    /** Settings → My browser: the state of both browsers and of what they need. */
     browserStatus: (signal?: AbortSignal) => call<BrowserStatus>('GET', '/api/browser', undefined, false, signal),
-    /** Looks at the port again and connects: the browser asks its owner. */
+    /** Looks again, also at an installed program, and lets a browser that was disconnected connect. */
     checkBrowser: () => call<BrowserStatus>('POST', '/api/browser/check', {}),
-    /** Ends the connection of all threads; the tabs stay open. */
+    /** Takes the owner's browser from all threads; the tabs stay open. */
     disconnectBrowser: () => call<void>('POST', '/api/browser/disconnect', {}),
-    /** The Chrome on the server. */
-    serverBrowserStatus: (signal?: AbortSignal) =>
-      call<ServerBrowserStatus>('GET', '/api/server-browser', undefined, false, signal),
-    /** Closes it with the tabs of all threads; the next use starts it again. */
+    /** Closes the Chrome on the server with the tabs of all threads; the next use starts it again. */
     closeServerBrowser: () => call<void>('POST', '/api/server-browser/close', {}),
     /** Settings → My computer: looks at the port, and gives the list. */
     computer: (signal?: AbortSignal) => call<ComputerStatus>('GET', '/api/computer', undefined, false, signal),

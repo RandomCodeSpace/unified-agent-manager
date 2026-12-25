@@ -10,7 +10,6 @@ covers:
   - web/packages/ui/src/components/ComposerBrowser.tsx
   - web/packages/ui/src/components/CopyRow.tsx
   - web/packages/ui/src/components/settings/my-browser.tsx
-  - web/packages/ui/src/components/workColumn/browser.tsx
 ---
 
 # My browser
@@ -21,58 +20,72 @@ UAM runs on a server. The browser with your sign-ins is on your own computer. Wi
 **My browser**, an agent can use pages that need your account: it opens a tab in your
 Edge or Chrome, reads the page, fills in fields and presses buttons.
 
-**Off by default. Read [[#Risks]] before you turn it on.**
-
 For pages that do not need your sign-ins, agents can use a Chrome on the server. See
 [[#Browser on the server]].
 
-## Set it up
+**Both are off by default. Read [[#Risks]] before you turn one on.**
 
-You need Edge or Chrome, version 144 or later, and an SSH connection from your computer
-to the server.
+UAM connects the browser. The agent then uses it with the command `playwright-cli` of
+Microsoft, in its shell.
+
+## Install playwright-cli
+
+Both browsers need `playwright-cli` 0.1.20 or later on the server. UAM does not install
+it. As the user that runs UAM:
+
+```sh
+npm install -g @playwright/cli@latest
+```
+
+**Settings → Server → My browser** shows if UAM finds it. After an installation, press
+**Check again**.
+
+| UAM says | What to do |
+|---|---|
+| playwright-cli is not installed | Install it. If it works in your terminal, the service has a different `PATH`. Start UAM again from that terminal: `uam web stop`, then `uam web`. |
+| Version … is too old | Use the same command to update it. |
+| playwright-cli does not start | Read the text below it. Frequently, Node.js is not on the `PATH` of the service. |
+
+## Set up your browser
+
+You need Edge or Chrome and an SSH connection from your computer to the server.
 
 1. Turn on **Settings → Features → My browser**.
-2. On your computer, open this page in the browser that the agents must use. Copy the
-   address and paste it in the address bar. A link to it does not work.
-   - Edge: `edge://inspect/#remote-debugging`
-   - Chrome: `chrome://inspect/#remote-debugging`
-3. Select the box **Allow remote debugging for this browser instance**. The browser
-   remembers this. If the box is not there, your company does not permit it.
-4. Forward the port to the server. Add one of these to the SSH connection that you have:
+2. Start the browser in one of these two ways:
+
+   | | With a start option | With the box in the browser |
+   |---|---|---|
+   | How | Start it with `--remote-debugging-port=9222 --user-data-dir=C:\agent-browser` | Open `edge://inspect/#remote-debugging` or `chrome://inspect/#remote-debugging` and select **Allow remote debugging for this browser instance** once |
+   | Profile | One of its own. Sign in there once | Your usual one |
+   | Question | None | **Allow remote debugging?** for each thread |
+   | Version | All | 144 or later |
+
+   The browser opens its own page only when you paste the address in the address bar. If
+   the box is not there, your company does not permit it.
+3. Forward the port to the server. Add one of these to the SSH connection that you have:
    - in the command: `-R 9222:localhost:9222`
    - in the SSH config, below the host: `RemoteForward 9222 localhost:9222`
 
-   VS Code with Remote-SSH uses the SSH config too. With the second line, the port is there
-   when VS Code is connected, and you need no other SSH connection. Connect again after you
-   change the file. The **Ports** view of VS Code forwards only in the other direction.
-5. Open **Settings → Server → My browser** and press **Check again**.
-6. The browser asks **Allow remote debugging?**. Press **Allow**.
-
-The page then shows the name and the version of the browser.
-
-You can use one browser for the agents and a different one for yourself. Select the box
-only in the browser for the agents. For example, use Edge for the agents and Chrome for
-your own work.
+   VS Code with Remote-SSH uses the SSH config too. Connect again after you change the
+   file. The **Ports** view of VS Code forwards only in the other direction.
+4. Open **Settings → Server → My browser**. The page shows what it finds.
 
 If port 9222 is not free on the server, use a different first number, for example
-`-R 9333:localhost:9222`. Set the same number in **Settings → Server → My browser → Port**.
-
-### What the checks mean
+`-R 9333:localhost:9222`. Set the same number in **Port** on that page.
 
 | UAM says | What to do |
 |---|---|
 | Port 9222 does not answer | Start the SSH connection with the forwarding. |
-| Port 9222 is open, but no browser answers | Start the browser. Make sure that the box is selected. |
+| Port 9222 is open, but no browser answers | Start the browser in one of the two ways. |
 | A different program answers on port 9222 | Stop that program on the server, or use a different port. |
-| Nobody pressed Allow | Press **Cancel** in the old question in the browser. Then press **Check again**. |
 
-## Start the forwarding with Windows
+### Start it with Windows
 
-This script is only an example. Change `you@server`. It starts Edge and connects again
-when the connection stops.
+This script is only an example. Change `you@server`. It starts Edge with a profile of its
+own, and connects again when the connection stops.
 
 ```powershell
-Start-Process msedge
+Start-Process msedge '--remote-debugging-port=9222 --user-data-dir=C:\agent-browser'
 while ($true) {
   ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 9222:localhost:9222 you@server
   Start-Sleep -Seconds 5
@@ -88,135 +101,81 @@ powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\path\to\my-brow
 
 ## Use it
 
-Ask for the page in your message, for example: "Look in my mail when the engineer
-comes." The agent opens its own tab in the background. Your tabs stay as they are.
+Ask for the page in your message, for example: "Look in my mail when the engineer comes."
 
-If a part is missing, the thread shows **This thread needs your browser** and what to
-do. UAM looks again every few seconds and continues when the browser is there. To
-continue without the browser, press **Continue without it**. After 3 minutes the agent
-continues without it.
+- **If the browser asks**, the thread shows **This thread needs your browser**. Press
+  **Allow** in the browser. To go on without it, press **Continue without it**. After 3
+  minutes the agent goes on without it.
+- If an older question is open in the browser, close it with **Cancel** first.
+- If a part of the setup is missing, the agent tells you and goes on without the browser.
 
-One **Allow** is for all threads. It is valid until the connection ends.
+The agent gets a tab of its own, and your browser shows it in front. UAM tells the agent to
+use your tabs only if you ask for it, and to close its own tabs at the end. Do not close
+the agent's tab while it works: its next page can then load in one of your tabs.
 
-| The agent can | The agent cannot |
-|---|---|
-| Open web addresses, go back, load a page again | Open files or the pages of the browser itself |
-| Read a page, also frames and long lists | Run its own scripts in a page |
-| Click, type, press keys, choose from a list, scroll | Read cookies, saved passwords or network traffic |
-| Answer the questions that a page shows | Choose a file to upload |
-| Look at a screenshot, if its model can read images | |
-| Use a tab that you have open, if you ask for it | Use a tab of a different thread |
-| Tidy up your tabs, if you ask for it | Move a tab, or make a group |
-
-Only the main agent of a thread can use the browser. Subagents cannot.
-
-**UAM does not ask for approval before each click. This applies to all permission
-modes.**
-
-A click can open a new tab, and the agent goes to it. Your browser can then show this tab
-in front. The agent does not go to a tab that you open.
-
-When something is not clear, the agent's step stops, and nothing is clicked or typed.
-Examples: a button got a different name, something covers it, two buttons have the same
-name, the page scales a frame, or the tab was closed.
-
-### A tab of yours
-
-The agent uses a tab of yours only if you ask for it. **In that tab, a click of the agent
-can leave the page or close the tab, as your own click can.** UAM itself does not load
-the page again or go back.
-
-If you go to a different page in that tab, the agent's next call stops and does not read
-that page. A tab that one thread uses is not in the list of the other threads.
-
-### Tidy up your tabs
-
-Ask for it, for example: "Close the double tabs", or "Open the three Azure pages in a new
-window and close the old ones". The agent can list your tabs, close a tab, bring one to the
-front, and open pages in a new window.
-
-- A tab with text that was not saved stays open, and the agent tells you.
-- A closed tab comes back with Ctrl+Shift+T.
-- A page that the agent opens in a new window starts again: its earlier pages and the text
-  that you typed there do not come with it.
-
-The browser lets only an extension move tabs or make groups. Edge can make groups itself:
-open the tab actions menu and choose **Organize tabs**, if your company permits it.
+Only the main agent of a thread can connect a browser.
 
 ## Stop it
 
-- **Disconnect** in the work column of the thread or in **Settings → Server → My
-  browser** ends the connection and the work in the browser for all threads. The tabs
-  stay open. The next time an agent wants the browser, UAM first tells it that you
-  disconnected. A browser that does not ask for Allow connects again only
-  after **Check again** in Settings.
-- **Stop waiting** in the settings ends the question to the browser. Then press
-  **Cancel** in the browser, or the question stays there.
-- Close the browser, or stop the forwarding. This also ends the connection.
-- **Stop** ends the work of the agent. The connection stays.
-- Turn off **Settings → Features → My browser**.
+- **Disconnect** in **Settings → Server → My browser** takes the browser from all threads.
+  They get it again only after **Check again**, or after a new start of UAM. To keep it
+  away, turn off the feature.
+- Settle, archive or delete the thread, or turn off the feature.
+- Close the browser, or stop the forwarding.
+- After 1 hour without a command, the connection of a thread ends by itself.
 
-When you settle, archive or delete a thread, UAM closes the tabs that it opened for the
-thread. If the browser is not connected at that time, the tabs stay open.
+The tabs stay open. UAM then removes the files that the connection wrote on the server,
+for example the text of pages. A screenshot that the agent saved in your project stays.
+
+**Stop** ends the turn, also while it waits for **Allow**. A connection that is there stays.
 
 ## Risks
 
-- **After Allow, the agents can use everything that this browser is signed in to**: your
-  mail, your chats and the systems of your company. They act with your name.
+- **A connected agent can do and read everything in this browser**: your mail, your chats,
+  the systems of your company, and also cookies. It acts with your name. UAM tells it to
+  leave your other tabs, cookies and passwords alone, but nothing prevents it.
+- **The permission mode of the thread decides about each command.** In **Safe** and
+  **Assisted**, Copilot can ask you. In **Allow all**, no command asks. See
+  [[guide/approvals-and-safety]].
 - **A page can try to give the agent instructions.** UAM tells the agent that text on a
   page is not an instruction, but this is not a guarantee. Do not send an agent to pages
   that you do not trust.
 - The agent sends the text of the pages that it reads to the model.
+- **A browser with the start option asks nobody.** Each program and each user on the server
+  that can reach the port can control it. Do not use this on a server that you share. With
+  the box in the browser, it asks you for each connection. Press **Allow** only when a
+  thread waits for it.
 - UAM trusts the program that answers on the port. Make sure that it is your browser.
-- Other users and programs on the server can possibly reach the forwarded port. The
-  browser asks you for each new connection. Press **Allow** only when UAM waits for it.
-  A browser that you start with `--remote-debugging-port` does not ask: do not use that
-  on a server that you share.
 - Follow the rules of your company.
 
-To keep the risk small, use a browser or a browser profile that is signed in only to
-what the agents need.
+To keep the risk small, use a browser or a profile that is signed in only to what the
+agents need.
 
 ## Browser on the server
 
 UAM can also run a Chrome on its own server. Use it for public pages and for the pages of
 your project, for example `http://localhost:3000`. It has none of your sign-ins, and you
-do not see a window. **Off by default.**
+do not see a window.
 
-1. Install Google Chrome or Chromium on the server, if it is not there. UAM uses the one
+1. Install `playwright-cli`. See [[#Install playwright-cli]].
+2. Install Google Chrome or Chromium on the server, if it is not there. UAM uses the one
    on `PATH`, or else the newest one that Playwright downloaded. UAM downloads nothing.
-2. Turn on **Settings → Features → Browser on the server**.
+3. Turn on **Settings → Features → Browser on the server**.
 
-The steps are the same as in [[#Use it]], and there is no question to you. When both
-browsers are on, the agent uses the one on the server, and yours only for a page that needs
-your sign-in.
+There is no question to you. When both browsers are on, the agent uses this one, and yours
+only for a page that needs your sign-in.
 
 - **There is one Chrome for all threads.** Each thread has its own tabs, sign-ins and
-  storage in it. UAM starts it when an agent needs it. It ends after 10 minutes without
-  use, and with UAM.
-- The tabs of a thread close when you settle, archive or delete the thread, and after 30
-  minutes without use.
-- The profile is empty at each start. `uam_browser` puts no files on the server;
-  `playwright-cli` can.
-- **Settings → Server → My browser** shows the program and the number of tabs. **Close it**
-  ends Chrome and the work in it for all threads. The next use starts it again.
-
-### playwright-cli
-
-For a step that UAM does not have, for example the upload of a file, an agent can use the
-command `playwright-cli`, if it is installed. UAM tells the agent how: a session with the
-name of the thread, in the same Chrome, with a tab and sign-ins of its own. The agent runs
-the command in its shell, with the permission mode of the thread.
-
-UAM does not close this session. If its tab is open, Chrome ends 60 minutes after the last
-use of `uam_browser`. Your test suites start their own browsers, as before.
-
-### If Chrome does not start
+  storage in it. The profile is empty at each start.
+- The tabs of a thread close when you settle, archive or delete it, and after 10 minutes
+  without a command. Chrome ends with the last of them.
+- **Settings → Server → My browser** shows how many threads use it. **Close it** ends
+  Chrome for all threads. The next use starts it again.
 
 | UAM says | What to do |
 |---|---|
 | No Chrome or Chromium found | Install the package of Google Chrome or Chromium. |
-| Chrome cannot make its sandbox | Do not run UAM as root. Install the package of Google Chrome, or ask the administrator to permit user namespaces for the program. If this is not possible, as in many containers, turn on **Start Chrome without its sandbox**. The switch is below the message, in **Settings → Server → My browser**. Read the risk first. |
+| Chrome cannot make its sandbox | Do not run UAM as root. Install the package of Google Chrome, or ask the administrator to permit user namespaces for the program. If this is not possible, as in many containers, turn on **Start Chrome without its sandbox**. The switch is below the message. Read the risk first. |
 | Chrome did not start | Read the text below it. A library can be missing. |
 
 ### Risks of the browser on the server

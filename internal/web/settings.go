@@ -154,8 +154,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	// Last, once mu is free again; settingsMu keeps the changes in their order.
 	defer func() {
 		m.features.terminal.SettingsChanged(c.next.Terminal)
-		m.features.browser.SettingsChanged(c.next.MyBrowser, c.next.browserPort() == c.current.browserPort())
-		m.features.serverBrowser.SettingsChanged(c.next.ServerBrowser, c.next.ServerBrowserNoSandbox == c.current.ServerBrowserNoSandbox)
+		m.features.browser.SettingsChanged(c.next.browserPort() == c.current.browserPort(), c.next.ServerBrowserNoSandbox == c.current.ServerBrowserNoSandbox)
 		m.features.computer.SettingsChanged(c.next.MyComputer)
 	}()
 	m.mu.Lock()

@@ -6,8 +6,6 @@ require (
 	github.com/RandomCodeSpace/aiusage-core v0.1.2
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/chromedp/cdproto v0.161.4
-	github.com/chromedp/chromedp v0.24.8
 	github.com/coder/websocket v1.8.16
 	github.com/creack/pty v1.1.24
 	github.com/dustin/go-humanize v1.1.0

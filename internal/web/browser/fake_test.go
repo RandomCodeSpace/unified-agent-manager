@@ -1,78 +1,72 @@
 package browser
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // testCore stands for the service.
 type testCore struct {
-	mu     sync.Mutex
-	off    bool
-	port   int
-	blind  bool
-	column map[string]string // what the work column shows, by Thread
-	open   []string          // the cards that are open
-	cards  []string          // all cards there were
-	counts map[string]int
-	end    context.CancelCauseFunc // of the last call
-	goOn   chan struct{}           // presses the button of a card
-	ended  func()                  // runs at the end of a call
-	noBox  bool                    // starts Chrome without its sandbox
+	mu                       sync.Mutex
+	owner, server, noSandbox bool
+	port                     int
+	workdir                  string
+	cards                    []string
+	asked                    int                                // for a Thread, just before a call takes its session
+	open                     int                                // cards on a Thread now
+	goOn                     chan struct{}                      // presses the button of a card
+	stops                    map[string]context.CancelCauseFunc // by Thread
+	counts                   map[string]int
 }
 
-func newCore(port int) *testCore {
-	return &testCore{port: port, column: map[string]string{}, counts: map[string]int{}, goOn: make(chan struct{})}
+func (c *testCore) BrowserOn() bool       { c.mu.Lock(); defer c.mu.Unlock(); return c.owner }
+func (c *testCore) ServerBrowserOn() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.server }
+func (c *testCore) ServerBrowserNoSandbox() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.noSandbox
+}
+func (c *testCore) BrowserPort() int  { c.mu.Lock(); defer c.mu.Unlock(); return c.port }
+func (c *testCore) Count(name string) { c.mu.Lock(); defer c.mu.Unlock(); c.counts[name]++ }
+
+func (c *testCore) Thread(id string) (feature.Thread, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asked++
+	return feature.Thread{ID: id, Workdir: c.workdir}, nil
 }
 
-func (c *testCore) BrowserOn() bool  { c.mu.Lock(); defer c.mu.Unlock(); return !c.off }
-func (c *testCore) BrowserPort() int { c.mu.Lock(); defer c.mu.Unlock(); return c.port }
-
-func (c *testCore) ServerBrowserOn() bool                   { return c.BrowserOn() }
-func (c *testCore) SetServerBrowser(id, name, title string) { c.SetBrowser(id, name, title) }
-
-func (c *testCore) ServerBrowserNoSandbox() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.noBox }
-
-func (c *testCore) StartTurnCall(ctx context.Context, _ string) (context.Context, func(), error) {
+func (c *testCore) StartTurnCall(ctx context.Context, id string) (context.Context, func(), error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.end = cancel
-	return ctx, func() {
-		cancel(nil)
-		if c.ended != nil {
-			c.ended()
-		}
-	}, nil
+	c.stops[id] = cancel
+	return ctx, func() { cancel(nil) }, nil
 }
 
-func (c *testCore) AskOwner(ctx context.Context, _, _, _, text, choice string) error {
+func (c *testCore) AskOwner(ctx context.Context, _, _, _, text, _ string) error {
+	change := func(n int) { c.mu.Lock(); defer c.mu.Unlock(); c.open += n }
+	change(1)
+	defer change(-1)
 	c.mu.Lock()
-	c.open, c.cards = append(c.open, text), append(c.cards, text)
+	c.cards = append(c.cards, text)
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.open = slices.DeleteFunc(c.open, func(s string) bool { return s == text })
-	}()
-	if choice != "Continue without it" {
-		return fmt.Errorf("the choice is %q", choice)
-	}
 	select {
 	case <-c.goOn:
 		return nil
@@ -81,298 +75,187 @@ func (c *testCore) AskOwner(ctx context.Context, _, _, _, text, choice string) e
 	}
 }
 
-func (c *testCore) SetBrowser(id, name, title string) {
+func (c *testCore) cardsNow() (open, all int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if name == "" {
-		delete(c.column, id)
-		return
-	}
-	c.column[id] = name + ": " + title
+	return c.open, len(c.cards)
 }
 
-func (c *testCore) SeesImages(string) bool { return !c.blind }
-func (c *testCore) Count(name string)      { c.mu.Lock(); defer c.mu.Unlock(); c.counts[name]++ }
+// fakeCLI is a playwright-cli that logs what it is asked. Like the real one, it
+// leaves a process with its arguments for each session, which here ends with the file
+// of the session beside it. While the file ask is there, a connection waits for allow.
+const fakeCLI = `#!/bin/sh
+here=$(dirname "$0")
+if [ "$1" = --version ]; then echo asked >> "$here/versions"; cat "$here/version"; exit; fi
+name= verb=
+for a; do case $a in -s=*) name=${a#-s=} ;; attach|open|tab-list|tab-new) verb=$a ;; esac; done
+[ $verb = tab-list ] || echo "$*" >> "$here/log"
+case $verb in
+attach|open)
+  trap 'echo "stopped $name" >> "$here/log"; exit 0' TERM
+  env | grep ^PLAYWRIGHT_ | sort > "$here/env-$name"
+  if [ -e "$here/ask" ]; then
+    while [ ! -e "$here/allow" ]; do sleep 0.02; done
+  fi
+  if [ -e "$here/fail" ]; then cat "$here/fail"; exit 1; fi
+  echo 'the page of the owner' > "$PLAYWRIGHT_MCP_OUTPUT_DIR/page.yml"
+  : > "$here/session-$name"
+  "$here/session" "$here/session-$name" "$@" >/dev/null 2>&1 & ;;
+tab-list) [ ! -e "$here/deaf" ] && [ -e "$here/session-$name" ] ;;
+esac
+`
 
-func (c *testCore) counted() map[string]int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return maps.Clone(c.counts)
+const fakeSession = `#!/bin/sh
+while [ -e "$1" ]; do sleep 0.02; done
+`
+
+// fakeChrome writes its port in the profile, and ends at a signal.
+const fakeChrome = `#!/bin/sh
+if [ "$1" = --version ]; then echo 'Google Chrome 149.0.1'; exit; fi
+here=$(dirname "$0")
+if [ -e "$here/chrome-fails" ]; then cat "$here/chrome-fails" >&2; exit 1; fi
+echo "$*" >> "$here/chromes"
+for a; do case $a in --user-data-dir=*) printf '4567\n/devtools/browser/x' > "${a#*=}/DevToolsActivePort" ;; esac; done
+trap 'echo ended >> "$here/chromes"; exit 0' TERM
+while :; do sleep 0.02; done
+`
+
+type fixture struct {
+	*Feature
+	t    *testing.T
+	core *testCore
+	bin  string // the folder of the fake programs, with what they log
 }
 
-func (c *testCore) openCards() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.open)
-}
-
-func (c *testCore) shown() map[string]string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return maps.Clone(c.column)
-}
-
-// newFeature is a feature with short waits, stopped at the end of the test.
-func newFeature(t *testing.T, core Core) *Feature {
+func newFixture(t *testing.T, port int) *fixture {
 	t.Helper()
-	f := New(core)
-	f.look, f.grace = 20*time.Millisecond, 20*time.Millisecond
+	bin := t.TempDir()
+	core := &testCore{owner: true, server: true, port: port, workdir: t.TempDir(), goOn: make(chan struct{}), stops: map[string]context.CancelCauseFunc{}, counts: map[string]int{}}
+	f := &fixture{New(core, filepath.Join(t.TempDir(), "browser")), t, core, bin}
+	f.write(cliName, fakeCLI)
+	f.write("session", fakeSession)
+	f.write("chrome", fakeChrome)
+	f.write("version", minCLI)
+	f.find = func(name string) (string, error) { return exec.LookPath(filepath.Join(bin, name)) }
+	f.findChrome = func() string { return filepath.Join(bin, "chrome") }
 	t.Cleanup(func() {
 		f.Stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		f.Wait(ctx)
-		if ctx.Err() != nil {
-			t.Error("the connection did not end")
+		if left, _ := os.ReadDir(f.dir); len(left) > 0 || f.sessionsRun() > 0 || ctx.Err() != nil {
+			t.Errorf("left after the stop: %v, %d sessions, %v", left, f.sessionsRun(), ctx.Err())
 		}
 	})
 	return f
 }
 
-// do runs the steps for the Thread id. A step is "click|Send" or "fill|Reply|Hello".
-func do(t *testing.T, f *Feature, id string, steps ...string) agentapi.HostToolResult {
-	t.Helper()
-	return f.Call(t.Context(), id, toolCall(id, steps...))
-}
-
-func toolCall(id string, steps ...string) agentapi.HostToolCall {
-	list := []step{}
-	for _, s := range steps {
-		p := append(strings.SplitN(s, "|", 3), "", "")
-		list = append(list, step{Do: p[0], On: p[1], Text: p[2]})
-	}
-	args, _ := json.Marshal(map[string]any{"steps": list})
-	return agentapi.HostToolCall{TaskID: id, CallID: "call", Arguments: args}
-}
-
-func wants(t *testing.T, r agentapi.HostToolResult, failed bool, texts ...string) {
-	t.Helper()
-	if r.Failed != failed {
-		t.Errorf("failed is %v", r.Failed)
-	}
-	for _, text := range texts {
-		if !strings.Contains(r.Text, text) {
-			t.Errorf("the answer lacks %q", text)
-		}
-	}
-	if t.Failed() {
-		t.Fatalf("the answer:\n%s", r.Text)
+func (f *fixture) write(name, text string) {
+	f.t.Helper()
+	// Linux starts no program that is open for writing, also not when a process
+	// that another test starts now has the open file too.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	path := filepath.Join(f.bin, name)
+	if err := errors.Join(os.WriteFile(path+".new", []byte(text), 0o700), os.Rename(path+".new", path)); err != nil { // #nosec G306 -- a program.
+		f.t.Fatal(err)
 	}
 }
 
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for until := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(until) {
-			t.Fatalf("not in time: %s", what)
-		}
-	}
-}
-
-// fakeBrowser answers the protocol as far as chromedp and this package need it
-// for a page that has one button. Its first tab is the owner's.
-type fakeBrowser struct {
-	port int
-
-	mu sync.Mutex
-	// allow holds each handshake until it gets the owner's answer; nil accepts.
-	allow chan bool
-	// info is the body of /json/version; "" is the browser's own switch.
-	info   string
-	silent string // the method that gets no answer
-	broken string // the method that fails, with "broken" or why
-	late   string // the method whose next answer waits for goOn
-	goOn   chan struct{}
-	why    string
-	tabs   []string
-	urls   map[string]string   // what a tab shows, if not its first page
-	opener map[string]string   // the tab that a tab came from
-	places map[string]string   // the browser context of a tab, if not the first one
-	spaces []string            // the browser contexts that were made
-	hook   func(method string) // runs before the answer
-	name   string              // of the button
-	made   int
-	dials  int
-	path   string
-	calls  []string // "method target"
-	conns  []*websocket.Conn
-}
-
-func startFake(t *testing.T) *fakeBrowser {
-	t.Helper()
-	b := &fakeBrowser{tabs: []string{"owner"}, places: map[string]string{}, spaces: []string{}}
-	s := httptest.NewServer(b)
-	b.port = s.Listener.Addr().(*net.TCPAddr).Port
-	t.Cleanup(func() { b.cut(); s.Close() })
-	return b
-}
-
-// cut ends the connections, as a forwarding that stops.
-func (b *fakeBrowser) cut() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, c := range b.conns {
-		_ = c.CloseNow()
-	}
-	b.conns = nil
-}
-
-func (b *fakeBrowser) set(change func()) { b.mu.Lock(); defer b.mu.Unlock(); change() }
-
-func (b *fakeBrowser) url(tab string) string {
-	return cmp.Or(b.urls[tab], "https://example.com/"+tab)
-}
-
-func (b *fakeBrowser) open() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return slices.Clone(b.tabs)
-}
-
-func (b *fakeBrowser) count(call string) (n int) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, c := range b.calls {
-		if strings.HasPrefix(c, call) {
-			n++
+// sessionsRun is how many processes of sessions run.
+func (f *fixture) sessionsRun() (n int) {
+	for _, id := range []string{threadA, threadB} {
+		for _, owner := range []bool{true, false} {
+			n += len(processes(configArg + filepath.Join(f.dir, key{id, owner}.name(), configName)))
 		}
 	}
 	return n
 }
 
-func (b *fakeBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	b.mu.Lock()
-	info, allow := b.info, b.allow
-	b.mu.Unlock()
-	if r.Header.Get("Upgrade") == "" {
-		if info == "" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_, _ = w.Write([]byte(info))
-		return
-	}
-	b.set(func() { b.dials++; b.path = r.URL.Path })
-	if allow != nil {
-		select {
-		case ok := <-allow:
-			if !ok {
-				http.Error(w, "Connection rejected", http.StatusForbidden)
-				return
-			}
-		case <-r.Context().Done():
-			return
-		}
-	}
-	c, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return
-	}
-	c.SetReadLimit(1 << 20)
-	b.set(func() { b.conns = append(b.conns, c) })
-	for {
-		_, data, err := c.Read(context.Background())
-		if err != nil {
-			return
-		}
-		b.answer(c, data)
+func (f *fixture) remove(name string) { _ = os.Remove(filepath.Join(f.bin, name)) }
+
+func (f *fixture) read(name string) string {
+	text, _ := os.ReadFile(filepath.Join(f.bin, name))
+	return string(text)
+}
+
+const (
+	threadA = "aaaaaaaa-0000-4000-8000-000000000000"
+	threadB = "bbbbbbbb-0000-4000-8000-000000000000"
+)
+
+func (f *fixture) use(id, browser string) agentapi.HostToolResult {
+	args, _ := json.Marshal(map[string]string{"browser": browser})
+	return f.Call(context.Background(), Offer{Owner: true, Server: true}, id, agentapi.HostToolCall{Name: ToolName, TaskID: id, CallID: "call", Arguments: args})
+}
+
+// start is use in the background.
+func (f *fixture) start(id, browser string) <-chan agentapi.HostToolResult {
+	done := make(chan agentapi.HostToolResult, 1)
+	go func() { done <- f.use(id, browser) }()
+	return done
+}
+
+func (f *fixture) must(res agentapi.HostToolResult, failed bool, words ...string) {
+	f.t.Helper()
+	if res.Failed != failed || slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(res.Text, w) }) {
+		f.t.Fatalf("failed %v: %s\nwant failed %v with %q", res.Failed, res.Text, failed, words)
 	}
 }
 
-func (b *fakeBrowser) answer(c *websocket.Conn, data []byte) {
-	var in struct {
-		ID      int            `json:"id"`
-		Session string         `json:"sessionId"`
-		Method  string         `json:"method"`
-		Params  map[string]any `json:"params"`
+func (f *fixture) result(done <-chan agentapi.HostToolResult) agentapi.HostToolResult {
+	f.t.Helper()
+	select {
+	case res := <-done:
+		return res
+	case <-time.After(20 * time.Second):
+		f.t.Fatal("the call did not return")
+		return agentapi.HostToolResult{}
 	}
-	_ = json.Unmarshal(data, &in)
-	send := func(v map[string]any) {
-		if in.Session != "" {
-			v["sessionId"] = in.Session
-		}
-		text, _ := json.Marshal(v)
-		_ = c.Write(context.Background(), websocket.MessageText, text)
-	}
-	b.mu.Lock()
-	hook := b.hook
-	b.mu.Unlock()
-	if hook != nil {
-		hook(in.Method)
-	}
-	b.mu.Lock()
-	tab := strings.TrimPrefix(in.Session, "on-")
-	id, _ := in.Params["targetId"].(string)
-	b.calls = append(b.calls, strings.TrimSpace(in.Method+" "+tab+id))
-	silent, broken := b.silent == in.Method, b.broken == in.Method
-	result := map[string]any{}
-	switch in.Method {
-	case "Browser.getVersion":
-		result = map[string]any{"product": "Chrome/149.0.1.2", "userAgent": "Mozilla/5.0 Chrome/149.0.0.0 Safari/537.36 Edg/149.0.4022.52"}
-	case "Target.getTargets":
-		infos := []any{}
-		for _, t := range b.tabs {
-			infos = append(infos, map[string]any{"targetId": t, "type": "page", "title": "Tab of " + t, "url": b.url(t), "attached": false, "canAccessOpener": false, "openerId": b.opener[t], "browserContextId": cmp.Or(b.places[t], "first")})
-		}
-		result["targetInfos"] = infos
-	case "Target.createTarget":
-		b.made++
-		b.tabs = append(b.tabs, fmt.Sprintf("tab%d", b.made))
-		result["targetId"] = b.tabs[len(b.tabs)-1]
-		if place, _ := in.Params["browserContextId"].(string); place != "" {
-			b.places[b.tabs[len(b.tabs)-1]] = place
-		}
-	case "Target.createBrowserContext":
-		b.spaces = append(b.spaces, fmt.Sprintf("space%d", len(b.calls)))
-		result["browserContextId"] = b.spaces[len(b.spaces)-1]
-	case "Target.getBrowserContexts":
-		result["browserContextIds"] = b.spaces
-	case "Target.disposeBrowserContext":
-		place, _ := in.Params["browserContextId"].(string)
-		b.spaces = slices.DeleteFunc(b.spaces, func(s string) bool { return s == place })
-		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return b.places[t] == place })
-	case "Target.closeTarget":
-		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return t == id })
-		result["success"] = true
-	case "Page.close":
-		b.tabs = slices.DeleteFunc(b.tabs, func(t string) bool { return t == tab })
-	case "Target.attachToTarget":
-		result["sessionId"] = "on-" + id
-	case "Page.getFrameTree":
-		result["frameTree"] = map[string]any{"frame": map[string]any{"id": tab, "loaderId": "l", "url": "about:blank", "domainAndRegistry": "", "securityOrigin": "", "mimeType": "text/html"}}
-	case "Runtime.evaluate":
-		result["result"] = map[string]any{"type": "object", "className": "Window"}
-	case "Page.navigate":
-		result = map[string]any{"frameId": tab, "loaderId": "l2"}
-	case "DOM.getDocument":
-		result["root"] = map[string]any{"nodeId": 1, "backendNodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "nodeValue": ""}
-	case "Page.captureScreenshot":
-		result["data"] = "c2hvdA=="
-	case "Accessibility.getFullAXTree":
-		text := func(s string) map[string]any { return map[string]any{"type": "string", "value": s} }
-		result["nodes"] = []any{
-			map[string]any{"nodeId": "1", "ignored": false, "role": text("RootWebArea"), "name": text("Page of " + tab), "childIds": []string{"2", "3"}, "backendDOMNodeId": 1,
-				"properties": []any{map[string]any{"name": "url", "value": text(b.url(tab))}}},
-			map[string]any{"nodeId": "2", "ignored": false, "role": text("button"), "name": text(cmp.Or(b.name, "Send")), "childIds": []string{}, "backendDOMNodeId": 7},
-			map[string]any{"nodeId": "3", "ignored": false, "role": text("StaticText"), "name": text("Hello"), "childIds": []string{}, "backendDOMNodeId": 8},
+}
+
+func (f *fixture) until(what string, is func() bool) {
+	f.t.Helper()
+	for end := time.Now().Add(20 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			f.t.Fatalf("no %s\n%s", what, f.read("log"))
 		}
 	}
-	why := cmp.Or(b.why, "broken")
-	late := b.late == in.Method
-	if late {
-		b.late = ""
+}
+
+// http answers a request to a route of the feature.
+func (f *fixture) http(method, path string) status {
+	f.t.Helper()
+	mux := http.NewServeMux()
+	f.Routes(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(method, path, http.NoBody))
+	var s status
+	if w.Code == http.StatusOK {
+		if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil {
+			f.t.Fatal(err)
+		}
+	} else if w.Code != http.StatusNoContent {
+		f.t.Fatalf("%s %s = %d %s", method, path, w.Code, w.Body)
 	}
-	b.mu.Unlock()
-	switch {
-	case late:
-		go func() {
-			<-b.goOn
-			send(map[string]any{"id": in.ID, "result": result})
-		}()
-	case silent:
-	case broken:
-		send(map[string]any{"id": in.ID, "error": map[string]any{"code": -32000, "message": why}})
-	default:
-		send(map[string]any{"id": in.ID, "result": result})
-	}
+	return s
+}
+
+// port listens like a browser that answers /json/version with code and body.
+func port(t *testing.T, code int, body string) int {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(s.Close)
+	return s.Listener.Addr().(*net.TCPAddr).Port
+}
+
+// asks is a browser with the switch in its settings, and quiet one that was
+// started with a port. The latter names an address on the owner's computer.
+func asks(t *testing.T) int { return port(t, http.StatusNotFound, "") }
+
+func quiet(t *testing.T) int {
+	return port(t, http.StatusOK, `{"webSocketDebuggerUrl":"ws://localhost:9229/devtools/browser/12-ab"}`)
 }

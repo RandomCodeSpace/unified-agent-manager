@@ -247,12 +247,32 @@ function SpecKitSettings({ saving, save }: Readonly<Pick<SettingsSave, 'saving' 
   );
 }
 
+/** At the switch of a browser that agents cannot use yet, because the server has no `playwright-cli` that works. */
+const NoPlaywright = () => (
+  <Note tone="warn">
+    This does not work yet: UAM finds no <code className="font-mono text-code-sm">playwright-cli</code> on this server
+    that it can use. The page below shows what to do.
+  </Note>
+);
+
 export function FeaturesPage({
   saving,
   save,
   open,
 }: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { open: (id: SettingsPage, target?: string) => void }>) {
   const { settings, loaded } = useApp();
+  const api = useApi();
+  const browsers = !!settings.my_browser || !!settings.server_browser;
+  const [noPlaywright, setNoPlaywright] = useState(false);
+  useEffect(() => {
+    if (!browsers) return;
+    const controller = new AbortController();
+    api.browserStatus(controller.signal).then(
+      (s) => setNoPlaywright(s.cli.state !== 'ready'),
+      () => {},
+    );
+    return () => controller.abort();
+  }, [api, browsers]);
   return loaded ? (
     <Section id="features" title="Features" subtitle="Turning a feature off hides its settings and keeps your choices.">
       <div className="flex flex-col gap-3">
@@ -320,6 +340,7 @@ export function FeaturesPage({
             disabled={saving}
             onChange={(my_browser) => void save({ my_browser })}
           />
+          {settings.my_browser && noPlaywright && <NoPlaywright />}
         </FeatureRow>
         <FeatureRow
           icon={Globe}
@@ -341,6 +362,7 @@ export function FeaturesPage({
             disabled={saving}
             onChange={(server_browser) => void save({ server_browser })}
           />
+          {settings.server_browser && noPlaywright && <NoPlaywright />}
         </FeatureRow>
         <FeatureRow
           icon={Laptop}

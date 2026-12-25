@@ -166,17 +166,14 @@ The other names tell which features are used:
 - `config.` shows your settings, with every switch;
 - `uam.` counts what UAM itself did, and `uam.agent_op_` what agents asked of it.
 
-A counter that is still zero is not in the list. For the browser and your computer the
-names start with:
+A counter that is still zero is not in the list. For the browsers and your computer the
+names are:
 
-| Counter | Feature |
+| Counter | What it counts |
 |---|---|
-| `uam.browser_` | [[guide/my-browser|My browser]] |
-| `uam.server_browser_` | [[guide/my-browser#Browser on the server|Browser on the server]] |
-| `uam.computer_` | [[guide/my-computer|My computer]] |
-
-Each counts its `threads`, its `calls` or `commands`, how many of them `failed`, and
-`not_there`: how often an agent wanted it and did not get it.
+| `uam.browser_calls` | How often an agent got [[guide/my-browser|your browser]] |
+| `uam.server_browser_calls` | How often an agent got the [[guide/my-browser#Browser on the server|browser on the server]] |
+| `uam.computer_` | [[guide/my-computer|My computer]]: its `threads`, its `commands`, how many of them `failed`, and `not_there`: how often an agent wanted it and did not get it |
 
 To share the counts from a computer that lets no file out, select **QR codes** and take one
 picture of the four codes. They hold the same lines as **Copy**, compressed but not

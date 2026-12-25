@@ -138,11 +138,14 @@ func TestUAMCountsRoundTrip(t *testing.T) {
 	m.countN("nothing", 0)
 	m.count("drawing.save") // older versions' counts
 	m.count("fuse_permission")
+	m.count("browser_threads")
+	m.count("server_browser_failed")
+	m.count("server_browser_calls")
 	m.counts.save()
 
 	var back uamCounts
 	back.load(m.store)
-	if len(back.n) != 2 || back.n["forks"] != 2 || back.n["trail_notes"] != 3 {
+	if len(back.n) != 3 || back.n["server_browser_calls"] != 1 || back.n["forks"] != 2 || back.n["trail_notes"] != 3 {
 		t.Fatalf("counts read back = %v", back.n)
 	}
 	got, err := m.SessionStats(context.Background())

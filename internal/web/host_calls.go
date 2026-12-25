@@ -137,9 +137,9 @@ func (m *Manager) tieCall(ctx context.Context, id string, turn bool) (context.Co
 }
 
 // endCalls cancels the host tool calls of the Task id in progress and
-// returns once they have all returned. It also closes its tabs in the
-// browsers. The caller has moved the Task out of
-// the active stage, so no new call starts.
+// returns once they have all returned and its sessions in the browsers have
+// ended. The caller has moved the Task out of the active stage, so no new call
+// starts.
 func (m *Manager) endCalls(id string) {
 	m.mu.Lock()
 	calls := m.calls[id]
@@ -151,7 +151,7 @@ func (m *Manager) endCalls(id string) {
 	for call := range calls {
 		<-call.done
 	}
-	m.features.browserEnded(id)
+	m.features.browser.ThreadEnded(id)
 }
 
 // endTurnCallsLocked ends the calls of the Thread id that belong to the turn

@@ -624,11 +624,6 @@ type SessionSummary struct {
 	// Waiting says why the Thread waits to start its next turn
 	// (thread_limit.go); omitted while it does not.
 	Waiting WaitingToStart `json:"waiting,omitzero"`
-	// Browser is the tab in the owner's browser that the Thread uses; omitted
-	// while it has none. Live only, never persisted.
-	Browser ThreadBrowser `json:"browser,omitzero"`
-	// ServerBrowser is the same in the Chrome on the server.
-	ServerBrowser ThreadBrowser `json:"server_browser,omitzero"`
 	// Computer is the owner's Windows computer when the Thread ran a command
 	// there; omitted otherwise. The history of the commands keeps it.
 	Computer ThreadComputer `json:"computer,omitzero"`
@@ -639,13 +634,6 @@ type SessionSummary struct {
 type ThreadComputer struct {
 	Name     string `json:"name"`
 	Commands int    `json:"commands"`
-}
-
-// ThreadBrowser is a Thread's tab in a browser: Name is Edge or
-// Chrome, and Title the title of the page after the agent's last call.
-type ThreadBrowser struct {
-	Name  string `json:"name"`
-	Title string `json:"title"`
 }
 
 // WaitingToStart is why a Thread waits to start: Reason is "limit" while as

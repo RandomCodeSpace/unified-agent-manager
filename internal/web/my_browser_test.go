@@ -6,6 +6,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,27 +18,40 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 )
 
-// browserFixture has a Thread and the setting on, with a port that nothing
-// listens on.
-func browserFixture(t *testing.T) approvalFixture {
+// browserCLI is a playwright-cli that waits as for Allow while the file wait is
+// beside it.
+const browserCLI = `#!/bin/sh
+here=$(dirname "$0")
+case "$*" in
+--version) echo 0.1.26 ;;
+*attach*) trap 'exit 0' TERM; while [ -e "$here/wait" ]; do sleep 0.02; done ;;
+esac
+`
+
+// browserFixture has a Thread and both settings on. The browser of the owner asks
+// for Allow, and nobody presses it. bin has the stub of playwright-cli.
+func browserFixture(t *testing.T) (f approvalFixture, bin string) {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	noErr(t, err)
-	port := new(l.Addr().(*net.TCPAddr).Port)
-	noErr(t, l.Close())
+	bin = t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(bin, "wait"), nil, 0o600))
+	noErr(t, os.WriteFile(filepath.Join(bin, "playwright-cli"), []byte(browserCLI), 0o700)) // #nosec G306 -- a program.
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
+	t.Cleanup(edge.Close)
+	port := new(edge.Listener.Addr().(*net.TCPAddr).Port)
 	m, prov, _ := newTestManager(t)
-	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true}, BrowserPort: &port})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true, "server_browser": true}, BrowserPort: &port})
 	noErr(t, err)
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, dir), Provider: prov.Name(), Mode: "yolo"})
 	noErr(t, err)
-	return approvalFixture{m, budgetSession(t, m, sum.ID), taskConv(t, prov, sum.ID), dir}
+	return approvalFixture{m, budgetSession(t, m, sum.ID), taskConv(t, prov, sum.ID), dir}, bin
 }
 
-// browserCall starts a uam_browser call and waits for its card.
-func (f approvalFixture) browserCall(t *testing.T) (agentapi.Interaction, <-chan agentapi.HostToolResult) {
+// browserCall starts a uam_browser call for the owner's browser.
+func (f approvalFixture) browserCall(t *testing.T) <-chan agentapi.HostToolResult {
 	t.Helper()
-	call := agentapi.HostToolCall{Name: browser.ToolName, TaskID: f.s.id, CallID: mustUUID(t), Arguments: json.RawMessage(`{"steps":[{"do":"read"}]}`)}
+	call := agentapi.HostToolCall{Name: browser.ToolName, TaskID: f.s.id, CallID: mustUUID(t), Arguments: json.RawMessage(`{"browser":"owner"}`)}
 	done := make(chan agentapi.HostToolResult, 1)
 	go func() {
 		res, err := f.conv.CallTool(context.Background(), call)
@@ -44,7 +60,13 @@ func (f approvalFixture) browserCall(t *testing.T) (agentapi.Interaction, <-chan
 		}
 		done <- res
 	}()
-	return f.browserCard(t, 1)[0], done
+	return done
+}
+
+// browserSessions are the folders of the sessions that did not end.
+func (f approvalFixture) browserSessions() []os.DirEntry {
+	left, _ := os.ReadDir(filepath.Join(f.m.configDir(), "browser"))
+	return left
 }
 
 func (f approvalFixture) browserCard(t *testing.T, want int) (cards []agentapi.Interaction) {
@@ -58,27 +80,29 @@ func (f approvalFixture) browserCard(t *testing.T, want int) (cards []agentapi.I
 	return cards
 }
 
-func TestBrowserSetting(t *testing.T) {
+func TestBrowserSettings(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	project := addProject(t, m, t.TempDir())
-	offered := func() (on, mainOnly bool) {
+	offered := func() (tool agentapi.HostTool) {
 		sum, err := m.Create(CreateRequest{ProjectID: project, Provider: prov.Name()})
 		noErr(t, err)
 		for _, tool := range taskConv(t, prov, sum.ID).Request().Tools {
 			if tool.Name == browser.ToolName {
-				return true, tool.MainAgentOnly
+				return tool
 			}
 		}
-		return false, false
+		return tool
 	}
-	if on, _ := offered(); on || m.Settings().browserPort() != 9222 {
-		t.Fatal("the browser is on by default, or has a different port")
+	if tool := offered(); tool.Name != "" || m.Settings().browserPort() != 9222 {
+		t.Fatal("a browser is on by default, or has a different port")
 	}
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true}})
-	noErr(t, err)
-	if on, main := offered(); !on || !main {
-		t.Fatalf("turned on: offered %v, to the main agent only %v", on, main)
+	for name, says := range map[string]string{"my_browser": "the owner's own computer", "server_browser": "a Chrome on this server"} {
+		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": name == "my_browser", "server_browser": name == "server_browser"}})
+		noErr(t, err)
+		if tool := offered(); !tool.MainAgentOnly || !strings.Contains(tool.Description, says) {
+			t.Fatalf("%s offers %+v", name, tool)
+		}
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	noErr(t, err)
@@ -91,9 +115,9 @@ func TestBrowserSetting(t *testing.T) {
 		{http.MethodPatch, "/api/settings", `{"browser_port":80}`, http.StatusBadRequest},
 		{http.MethodPatch, "/api/settings", `{"browser_port":9333}`, http.StatusOK},
 		{http.MethodGet, "/api/browser", "", http.StatusOK},
+		{http.MethodPost, "/api/browser/check", "", http.StatusOK},
 		{http.MethodPost, "/api/browser/disconnect", "", http.StatusNoContent},
-		{http.MethodPatch, "/api/settings", `{"my_browser":false}`, http.StatusOK},
-		{http.MethodPost, "/api/browser/check", "", http.StatusConflict},
+		{http.MethodPost, "/api/server-browser/close", "", http.StatusNoContent},
 	} {
 		if w := ts.do(c.method, c.path, c.body, withCookie(ts)); w.Code != c.want {
 			t.Errorf("%s %s %s = %d %s, want %d", c.method, c.path, c.body, w.Code, w.Body, c.want)
@@ -101,59 +125,69 @@ func TestBrowserSetting(t *testing.T) {
 	}
 }
 
-func TestBrowserCard(t *testing.T) {
-	t.Parallel()
-	f := browserFixture(t)
-	ix, done := f.browserCall(t)
-	if ix.Title != "This thread needs your browser" || len(ix.Questions) != 1 || !strings.Contains(ix.Questions[0].Text, "does not answer") {
-		t.Fatalf("card = %+v", ix)
-	}
-	_, err := f.m.Answer(f.s.id, ix.ID, agentapi.Answer{Answers: [][]string{ix.Questions[0].Choices}})
-	noErr(t, err)
-	if res := awaitResult(t, done); !res.Failed || !strings.Contains(res.Text, "continue without the browser") {
-		t.Fatalf("result = %+v", res)
-	}
-}
-
-func TestStopAndSettingEndABrowserCall(t *testing.T) {
-	t.Parallel()
+// What ends a call that waits for Allow, and the session after it.
+func TestTheEndOfABrowserSession(t *testing.T) {
 	for name, c := range map[string]struct {
-		end  func(f approvalFixture) error
+		end  func(f approvalFixture, card agentapi.Interaction) error
 		want string
 	}{
-		"stop": {func(f approvalFixture) error { _, err := f.m.Cancel(f.s.id); return err }, "the turn was stopped"},
-		"off": {func(f approvalFixture) error {
+		"without": {func(f approvalFixture, card agentapi.Interaction) error {
+			_, err := f.m.Answer(f.s.id, card.ID, agentapi.Answer{Answers: [][]string{card.Questions[0].Choices}})
+			return err
+		}, "continue without the browser"},
+		"stop": {func(f approvalFixture, _ agentapi.Interaction) error { _, err := f.m.Cancel(f.s.id); return err }, "the turn was stopped"},
+		"off": {func(f approvalFixture, _ agentapi.Interaction) error {
 			_, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": false}})
 			return err
 		}, "turned off in Settings"},
-		"shutdown": {func(f approvalFixture) error {
+		"shutdown": {func(f approvalFixture, _ agentapi.Interaction) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			return f.m.Shutdown(ctx)
 		}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := browserFixture(t)
+			f, _ := browserFixture(t)
 			_, err := f.m.Submit(f.s.id, PromptRequest{Text: "look at my mail", RequestID: mustUUID(t)})
 			noErr(t, err)
-			_, done := f.browserCall(t)
-			noErr(t, c.end(f))
+			done := f.browserCall(t)
+			card := f.browserCard(t, 1)[0]
+			if len(f.browserSessions()) != 1 {
+				t.Fatal("no folder of the session")
+			}
+			if card.Title != "This thread needs your browser" || !strings.Contains(card.Questions[0].Text, "Press Allow") {
+				t.Fatalf("card = %+v", card)
+			}
+			noErr(t, c.end(f, card))
 			if res := awaitResult(t, done); !res.Failed || !strings.Contains(res.Text, c.want) {
 				t.Fatalf("result = %+v", res)
 			}
 			if name != "shutdown" {
 				f.browserCard(t, 0)
 			}
+			waitUntil(t, "the end of the session", func() bool {
+				return len(f.browserSessions()) == 0
+			})
 		})
 	}
+	t.Run("settle", func(t *testing.T) {
+		f, bin := browserFixture(t)
+		noErr(t, os.Remove(filepath.Join(bin, "wait")))
+		if res := awaitResult(t, f.browserCall(t)); res.Failed || !strings.Contains(res.Text, f.dir) {
+			t.Fatalf("result = %+v", res)
+		}
+		_, err := f.m.Settle(f.s.id)
+		noErr(t, err)
+		if left := f.browserSessions(); len(left) > 0 {
+			t.Fatalf("Settle left %v", left)
+		}
+	})
 }
 
 // TestNoBrowserCallAfterAStop: a call that comes late from the turn that the
 // owner stopped does not start, and the owner's next message lets calls start.
 func TestNoBrowserCallAfterAStop(t *testing.T) {
-	t.Parallel()
-	f := browserFixture(t)
+	f, _ := browserFixture(t)
 	c := core{m: f.m}
 	_, err := f.m.Submit(f.s.id, PromptRequest{Text: "look at my mail", RequestID: mustUUID(t)})
 	noErr(t, err)
@@ -186,35 +220,10 @@ func TestSettingsSnapshotCopiesTheBrowserPort(t *testing.T) {
 	}
 }
 
-func TestBrowserInTheSummary(t *testing.T) {
-	t.Parallel()
-	f := browserFixture(t)
-	c := core{m: f.m}
-	c.SetBrowser(f.s.id, "Edge", "Inbox")
-	c.SetBrowser("none", "Edge", "Inbox")
-	summary := func() (ThreadBrowser, string) {
-		sum := detail(t, f.m, f.s.id).SessionSummary
-		text, err := json.Marshal(sum)
-		noErr(t, err)
-		return sum.Browser, string(text)
-	}
-	if b, text := summary(); b != (ThreadBrowser{Name: "Edge", Title: "Inbox"}) || !strings.Contains(text, `"browser":{"name":"Edge","title":"Inbox"}`) {
-		t.Fatalf("the summary has %+v: %s", b, text)
-	}
-	c.SetBrowser(f.s.id, "", "")
-	if _, text := summary(); strings.Contains(text, `"browser"`) {
-		t.Fatalf("the summary still has it: %s", text)
-	}
-	if !c.SeesImages(f.s.id) || c.SeesImages("none") {
-		t.Fatal("a model that does not say takes images, and no Thread takes none")
-	}
-}
-
 // An answer that the service took counts, also when the question ends at the
 // same moment.
 func TestAnAnswerAtTheEndCounts(t *testing.T) {
-	t.Parallel()
-	f := browserFixture(t)
+	f, _ := browserFixture(t)
 	for name, answer := range map[string]agentapi.Answer{"choice": {Answers: [][]string{{"No"}}}, "closed": {Reject: true}} {
 		ctx, cancel := context.WithCancel(t.Context())
 		reply := make(chan error, 1)

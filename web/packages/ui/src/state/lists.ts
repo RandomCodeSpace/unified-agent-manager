@@ -80,8 +80,6 @@ export const SUMMARY_KEYS = Object.keys({
   queue_paused: 1,
   sending: 1,
   waiting: 1,
-  browser: 1,
-  server_browser: 1,
   computer: 1,
   state: 1,
   state_detail: 1,

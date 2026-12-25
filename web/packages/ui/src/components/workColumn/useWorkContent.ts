@@ -65,16 +65,7 @@ export function useWorkContent({
     links,
     counts,
     /** Whether the column has anything at all. */
-    any:
-      !!spec ||
-      !!todos.view ||
-      todoTurns.length > 0 ||
-      agentsShown ||
-      !!totals ||
-      !!session.browser ||
-      !!session.server_browser ||
-      !!session.computer ||
-      linksShown,
+    any: !!spec || !!todos.view || todoTurns.length > 0 || agentsShown || !!totals || !!session.computer || linksShown,
   };
 }
 export type WorkContent = ReturnType<typeof useWorkContent>;
