@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <style>
+    path { fill: #16202a }
+    .tip { fill: #4864e8 }
+    @media (prefers-color-scheme: dark) {
+      path { fill: #f6f8fb }
+      .tip { fill: #8ca1ff }
+    }
+  </style>
+  <path d="M2 2h5v10a5 5 0 0 0 10 0v-1l5-5v6a10 10 0 0 1-20 0Z"/>
+  <path d="M9.5 2H22L9.5 14.5l2-7.5Z" class="tip"/>
+</svg>
