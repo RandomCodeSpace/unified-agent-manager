@@ -447,6 +447,7 @@ func TestAStartOnAFullDiskHoldsRetriesAndQueues(t *testing.T) {
 	if timer() || len(p.Opens()) != 0 || queueTexts(d) != "ship it" || d.QueuePaused || d.State != StateCompleted && d.State != StateIdle {
 		t.Fatalf("on a full disk: retry armed %t, %d opened, queue %q, paused %t, state %s", timer(), len(p.Opens()), queueTexts(d), d.QueuePaused, d.State)
 	}
+	setNow(m, time.Now()) // the clock stands: the retry, spread from now on, falls due only below
 	free()
 	waitUntil(t, "the message that waited", func() bool { return strings.Join(sentIn(p, waits), ",") == "ship it" })
 	waitUntil(t, "the retry to be armed", timer)
