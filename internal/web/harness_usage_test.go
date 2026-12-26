@@ -60,16 +60,20 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 		harnessTestEvent("copilot", "adopted-session", "after-adoption", now.Add(90*time.Second), 100, 20),
 		harnessTestEvent("copilot", "unknown-session", "ambiguous", now.Add(time.Second), 100, 20),
 	}
-	events[2].Raw = `{"prompt":"PRIVATE-CANARY"}`
-	usageStore := usageOnlyStore{Ledger: ledger, m: m}
-	for range 2 {
-		_, err := usageStore.ApplyBatch(context.Background(), corestore.ObservationBatch{
+	events[2].Raw, events[2].Project = `{"prompt":"PRIVATE-CANARY"}`, "/PRIVATE-CANARY"
+	batch := func() corestore.ObservationBatch {
+		return corestore.ObservationBatch{
 			Events:       slices.Clone(events),
 			Activity:     []coremodel.ActivityEvent{{Tool: "copilot", Name: "PRIVATE-CANARY"}},
 			TurnContexts: []coremodel.TurnContext{{}}, CodeChanges: []coremodel.CodeChange{{}},
-		})
-		noErr(t, err)
+		}
 	}
+	usageStore := usageOnlyStore{Ledger: ledger, m: m}
+	results, err := usageStore.ApplyBatches(context.Background(), []corestore.ObservationBatch{batch()})
+	noErr(t, err)
+	noErr(t, results[0].Err)
+	_, err = usageStore.ApplyBatch(context.Background(), batch())
+	noErr(t, err)
 	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	got := m.TokenUsage()
 	if got.Periods["today"].Total.Total != 144 || got.Collection.Status != "partial" {
@@ -80,8 +84,8 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 		t.Fatalf("stored rows: %d, %v", len(rows), err)
 	}
 	for _, row := range rows {
-		if row.Raw != "" {
-			t.Fatal("usage stored raw content")
+		if row.Raw != "" || row.Project != "" {
+			t.Fatal("usage stored raw content or a path")
 		}
 	}
 	noErr(t, m.flush())

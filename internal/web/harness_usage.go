@@ -210,6 +210,25 @@ func (s usageOnlyStore) Checkpoint(ctx context.Context, tool, path string) (*cor
 }
 
 func (s usageOnlyStore) ApplyBatch(ctx context.Context, b corestore.ObservationBatch) (corestore.Applied, error) {
+	if err := s.usageOnly(&b); err != nil {
+		return corestore.Applied{}, err
+	}
+	return s.Ledger.ApplyBatch(ctx, b)
+}
+
+// ApplyBatches is ApplyBatch for several sources. The collector prefers it, and
+// the ledger's own would store what usageOnly drops.
+func (s usageOnlyStore) ApplyBatches(ctx context.Context, batches []corestore.ObservationBatch) ([]corestore.BatchResult, error) {
+	for i := range batches {
+		if err := s.usageOnly(&batches[i]); err != nil {
+			return nil, err
+		}
+	}
+	return s.Ledger.ApplyBatches(ctx, batches)
+}
+
+// usageOnly drops from b what uam does not store.
+func (s usageOnlyStore) usageOnly(b *corestore.ObservationBatch) error {
 	for i := range b.Events {
 		b.Events[i].Raw, b.Events[i].Project = "", ""
 	}
@@ -217,11 +236,11 @@ func (s usageOnlyStore) ApplyBatch(ctx context.Context, b corestore.ObservationB
 	if slices.ContainsFunc(b.Events, func(e coremodel.UsageEvent) bool { return e.Tool == coremodel.ToolCopilot }) {
 		var err error
 		if b.Events, err = s.externalCalls(b.Events); err != nil {
-			return corestore.Applied{}, err
+			return err
 		}
 	}
 	b.Activity, b.TurnContexts, b.CodeChanges = nil, nil, nil
-	return s.Ledger.ApplyBatch(ctx, b)
+	return nil
 }
 
 // externalCalls drops from events the Copilot calls that uam counts itself.
