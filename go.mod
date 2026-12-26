@@ -3,7 +3,7 @@ module github.com/RandomCodeSpace/unified-agent-manager
 go 1.26.12
 
 require (
-	github.com/RandomCodeSpace/aiusage-core v0.1.4
+	github.com/RandomCodeSpace/aiusage-core v0.1.5
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/coder/websocket v1.8.16
