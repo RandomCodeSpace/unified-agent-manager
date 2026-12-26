@@ -217,6 +217,29 @@ func TestHarnessUsageFailedOwnershipDoesNotHideTerminalUsage(t *testing.T) {
 	}
 }
 
+// The marker for incomplete coverage must be on the disk before its rows are.
+func TestHarnessUsageStoresNothingWithoutItsMarker(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
+	m, ledger := harnessTestManager(t, now)
+	noErr(t, os.RemoveAll(m.tokenLedgerPath()))
+	noErr(t, os.Mkdir(m.tokenLedgerPath(), 0700))
+	usageStore := usageOnlyStore{Ledger: ledger, m: m}
+	batch := corestore.ObservationBatch{Events: []coremodel.UsageEvent{
+		harnessTestEvent("copilot", "external-session", "external", now.Add(time.Second), 10, 0),
+		harnessTestEvent("copilot", "unknown-session", "ambiguous", now.Add(time.Second), 10, 0),
+	}}
+	if _, err := usageStore.ApplyBatch(context.Background(), batch); err == nil {
+		t.Error("one batch was stored without the marker")
+	}
+	if _, err := usageStore.ApplyBatches(context.Background(), []corestore.ObservationBatch{batch}); err == nil {
+		t.Error("a group was stored without the marker")
+	}
+	if rows, err := ledger.ListEvents(context.Background(), corestore.Filter{}); err != nil || len(rows) != 0 {
+		t.Errorf("stored rows: %d, %v", len(rows), err)
+	}
+}
+
 // Discovery is pinned to fixture sources so tests never consult real HOME or
 // configured harness roots. Parsing/checkpoints remain the library's code.
 type fixtureHarness struct {
