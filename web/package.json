@@ -22,8 +22,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "1.59.2",
-    "@playwright/test": "1.66.0",
+    "@copilotkit/aimock": "1.60.0",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/node": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
@@ -36,12 +36,12 @@
     "@vitest/coverage-v8": "5.1.2",
     "axe-core": "4.14.1",
     "happy-dom": "21.0.4",
-    "jscpd": "5.4.3",
+    "jscpd": "5.4.4",
     "katex": "0.19.1",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "tailwindcss": "4.3.5",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vite": "8.4.4",
     "vitest": "5.1.2"
   },

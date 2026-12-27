@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "1.10.0",
     "@fontsource-variable/figtree": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@xyflow/react": "13.1.0",
@@ -21,7 +21,7 @@
     "html-url-attributes": "3.0.1",
     "katex": "0.19.1",
     "lowlight": "3.3.0",
-    "lucide-react": "1.93.0",
+    "lucide-react": "1.94.0",
     "mermaid": "11.17.2",
     "pele": "1.13.0",
     "react-markdown": "10.1.0",
