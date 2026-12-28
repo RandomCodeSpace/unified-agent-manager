@@ -72,7 +72,7 @@ func TestSubagentStartHookOnCreateAndResume(t *testing.T) {
 		}
 	}
 	for _, rule := range []string{"Do not write plans or step lists to Markdown files in the project",
-		"Do the work yourself: do not start uam threads (uam_create_task)", "inspect files, Git history and UAM data across Projects", "Keep edits within scope."} {
+		"Do the work yourself: do not start uam threads (uam_create_task)", "Stay in the Thread's Project unless your assignment names another", "Keep edits within scope."} {
 		if !strings.Contains(subagentSystem, rule) {
 			t.Errorf("subagentSystem lacks %q", rule)
 		}

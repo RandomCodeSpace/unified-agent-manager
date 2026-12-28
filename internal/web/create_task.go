@@ -406,7 +406,7 @@ func (m *Manager) checkLaunchLocked(ctx context.Context, l *spawnLaunch) error {
 	case err != nil:
 		return err
 	case late && !l.budgeted:
-		return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
+		return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, which counts toward the budget")
 	case l.skipCard && !m.launchesFreeLocked(current),
 		(l.skipCard || l.dest.pending != nil) && (!current.allowAllAgent(l.call.AgentID) || current.modeChange.leftYolo != l.req.creatorLeftYolo):
 		return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")

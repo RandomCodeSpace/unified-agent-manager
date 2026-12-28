@@ -158,7 +158,7 @@ func (p *commandProvider) Open(ctx context.Context, req agentapi.OpenRequest) (a
 	return &commandConversation{Conversation: conv, p: p}, nil
 }
 
-func (c *commandConversation) ExecuteCommand(_ context.Context, name string, prompt agentapi.Prompt) (*agentapi.CommandResult, error) {
+func (c *commandConversation) ExecuteCommand(ctx context.Context, name string, prompt agentapi.Prompt) (*agentapi.CommandResult, error) {
 	if c.p.during != nil {
 		c.p.during(c.Conversation.(*agenttest.Conversation))
 	}
@@ -167,6 +167,9 @@ func (c *commandConversation) ExecuteCommand(_ context.Context, name string, pro
 	c.p.commands = append(c.p.commands, name+" "+prompt.Text)
 	if c.p.fail != nil {
 		return nil, c.p.fail
+	}
+	if name == "fleet" {
+		return c.Conversation.(*agenttest.Conversation).PromptCommand(ctx, name, prompt)
 	}
 	return &agentapi.CommandResult{Kind: "completed"}, nil
 }
@@ -323,6 +326,90 @@ func TestRoutineSubagentsAreByChoice(t *testing.T) {
 	mustSubmit(t, m, again.TaskID, "go on", mustUUID(t), ModeSend, SubmissionAccepted)
 	if !starts(m, again.TaskID) {
 		t.Fatal("the owner's next message did not end the block")
+	}
+}
+
+// Only words of the owner that the agent has end the block: none that it
+// refused, and no choice that says nothing to it.
+func TestRoutineSubagentsWaitForTheOwnersWords(t *testing.T) {
+	t.Parallel()
+	m, prov, project := newCommandRoutineManager(t)
+	prov.SetCommands([]agentapi.Command{{Name: "autopilot"}, {Name: "fleet"}, {Name: "context"}}, nil)
+	starts := func(id string) bool {
+		return m.preToolUse(t.Context(), budgetSession(t, m, id), agentapi.ToolUse{Tool: "task"}).Deny == ""
+	}
+	refused := errors.New("the agent refused it")
+	command := func(id, name, args string) {
+		sub, err := m.executeCommand(budgetSession(t, m, id), CommandRequest{RequestID: mustUUID(t), Name: name, Arguments: args})
+		if err != nil || sub.Status != SubmissionAccepted {
+			t.Fatalf("/%s = %+v, %v", name, sub, err)
+		}
+	}
+	answer := func(conv *agenttest.Conversation, id string, ix agentapi.Interaction, a agentapi.Answer) {
+		conv.Emit(agentapi.Event{Kind: agentapi.EventInteraction, Interaction: &ix})
+		_, err := m.Answer(id, ix.ID, a)
+		noErr(t, err)
+	}
+	plan := agentapi.Interaction{ID: "p", Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending,
+		Plan: &agentapi.PlanReview{RequestID: "p", Content: "One step", Actions: []agentapi.PlanAction{agentapi.PlanInteractive}}}
+	for _, tc := range []struct {
+		name string
+		do   func(id string, conv *agenttest.Conversation)
+		ends bool
+	}{
+		{"refused message", func(id string, conv *agenttest.Conversation) {
+			conv.EmitTurn(agentapi.TurnCompleted, "")
+			conv.SetSendHook(func(context.Context, string) error { return refused })
+			mustSubmit(t, m, id, "use subagents", mustUUID(t), ModeSend, SubmissionRejected)
+		}, false},
+		{"refused steer", func(id string, conv *agenttest.Conversation) {
+			conv.SetSteerHook(func(context.Context, string) error {
+				if starts(id) {
+					t.Error("the block ended before the agent had the message")
+				}
+				return refused
+			})
+			mustSubmit(t, m, id, "use subagents", mustUUID(t), ModeSteer, SubmissionRejected)
+		}, false},
+		{"command that starts a turn", func(id string, conv *agenttest.Conversation) {
+			conv.EmitTurn(agentapi.TurnCompleted, "")
+			command(id, "fleet", "use subagents")
+		}, true},
+		{"command that only reads", func(id string, conv *agenttest.Conversation) {
+			conv.EmitTurn(agentapi.TurnCompleted, "")
+			command(id, "context", "")
+		}, false},
+		{"plan feedback", func(id string, conv *agenttest.Conversation) {
+			answer(conv, id, plan, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "use subagents"}})
+		}, true},
+		{"answer", func(id string, conv *agenttest.Conversation) {
+			answer(conv, id, question("q"), agentapi.Answer{Answers: [][]string{{"use subagents"}}})
+		}, true},
+		{"declined question", func(id string, conv *agenttest.Conversation) {
+			answer(conv, id, question("q"), agentapi.Answer{Reject: true})
+		}, false},
+	} {
+		run := runNow(t, m, project, mustRoutine(t, m, project, hourly(tc.name)).ID)
+		tc.do(run.TaskID, taskConv(t, prov.Provider, run.TaskID))
+		if starts(run.TaskID) != tc.ends {
+			t.Errorf("%s: subagents allowed = %t, want %t", tc.name, !tc.ends, tc.ends)
+		}
+	}
+
+	// A run that waits for its place starts with the words the owner put there.
+	setLimit(t, m, 1)
+	id := runNow(t, m, project, mustRoutine(t, m, project, hourly("Waiting")).ID).TaskID
+	queue := detail(t, m, id).Queue
+	if len(queue) != 1 || starts(id) {
+		t.Fatalf("a run past the limit: queue = %+v", queue)
+	}
+	noErr(t, m.EditQueued(id, queue[0].RequestID, queue[0].Text))
+	if starts(id) {
+		t.Fatal("an edit that changed nothing ended the block")
+	}
+	noErr(t, m.EditQueued(id, queue[0].RequestID, "use subagents"))
+	if !starts(id) {
+		t.Fatal("the owner's own first message did not end the block")
 	}
 }
 

@@ -73,7 +73,8 @@ Give a password or a token to one command without writing it in a message.
 3. **Read the command.** Then type the value, or choose **Decline**.
 
 This works for Git, SSH and sudo, and for one command that the agent proposes,
-such as `npm publish`. Only the main agent of a Thread that you started can ask.
+such as `npm publish`. Only the main agent of a Thread can ask, but not in the run of a
+routine.
 
 UAM gives the value to that command only, hides it in the output and does not
 save it. **This does not make the command safe:**
@@ -114,8 +115,10 @@ outside the Project and open web pages without asking.
 A command on [[guide/my-computer|your own computer]] is the exception: UAM asks you in Allow all
 too, if the command is not on your list.
 
-- In a Thread that you started, the main agent can also add Projects, make folders,
-  and [[#Launch confirmations|start Threads]], also outside your home folder.
+- The main agent can also add Projects and make folders, also outside your home folder,
+  but not in the run of a routine.
+- In a Thread that you started, the main agent can also
+  [[#Launch confirmations|start Threads]].
 - All agents can work and use Git in other Projects, also subagents, child Threads and
   routines.
 - **When you switch to Allow all, UAM can approve waiting requests at once**, also
@@ -223,9 +226,9 @@ that are not merged, `git push --force`, `-f` or `+branch`, and deleting a branc
 a remote. The refusal names a safer command. This applies in every mode and in every
 folder. `--force-with-lease` is allowed.
 
-**A merged branch on a remote** may go. In an Allow all Thread that you started,
-the main agent can run `git push <remote> --delete <branch>`, for one or more
-branches. UAM deletes them only if all of this is true for each branch:
+**A merged branch on a remote** may go. In an Allow all Thread, but not in the run of
+a routine, the main agent can run `git push <remote> --delete <branch>`, for one or
+more branches. UAM deletes them only if all of this is true for each branch:
 
 - The default branch on the remote has its last commit, or your Git host says that
   a request with exactly that commit was merged.
@@ -238,8 +241,8 @@ If one branch does not pass, none is deleted, and the refusal gives the reason. 
 a branch gets a new commit before Git deletes it, it stays. `--mirror` and `--prune`
 stay refused.
 
-**One time approval.** In an Allow all Thread that you started, the main agent
-can ask you to allow one of these:
+**One time approval.** In an Allow all Thread, but not in the run of a routine, the
+main agent can ask you to allow one of these:
 
 - throw away all changes of the current checkout;
 - delete a local branch with commits that are nowhere else;

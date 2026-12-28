@@ -284,11 +284,16 @@ func (m *Manager) runProviderCommand(s *webSession, c providerCommand) (*agentap
 	if err == nil && autopilot {
 		m.count("autopilot_started")
 	}
-	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case err == nil:
+		if lifted && !c.routine {
+			m.ownerWroteLocked(s)
+		}
+	case !errors.Is(err, agentapi.ErrSubmissionUncertain):
 		// The command was refused, so the owner's Stop still stands.
-		m.mu.Lock()
 		m.restoreStopLocked(s, lift)
-		m.mu.Unlock()
 	}
 	return result, err
 }

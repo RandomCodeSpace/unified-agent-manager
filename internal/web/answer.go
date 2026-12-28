@@ -137,10 +137,13 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		m.markUsed(s, images)
 	}
 	out, err := m.respond(s, ix, conv, interactionID, answer)
-	if err != nil {
-		m.mu.Lock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case err != nil:
 		m.restoreStopLocked(s, lift)
-		m.mu.Unlock()
+	case state == agentapi.InteractionAnswered && ix.Kind != agentapi.InteractionPermission:
+		m.ownerWroteLocked(s)
 	}
 	return out, err
 }

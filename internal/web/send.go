@@ -181,6 +181,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	defer func() {
 		if failed == nil {
 			m.logMessage(s, in, reqID, false, sub, t.refused)
+			m.agentHas(s, in, reqID, sub)
 		}
 	}()
 	if sub, found, err := m.checkedPrompt(s, reqID); found || err != nil {
@@ -406,9 +407,6 @@ func (m *Manager) startWorkingLocked(t *turnSend) {
 		t.fallback = s.title
 	}
 	owner := in.fromOwner(t.reqID)
-	if owner && !in.launch && in.resend == nil {
-		m.ownerWroteLocked(s)
-	}
 	s.loops.endGateLocked(owner)
 	s.retry.cancelLocked(owner)
 	m.nameNextTurnLocked(t, owner)
@@ -438,13 +436,25 @@ func (m *Manager) startWorkingLocked(t *turnSend) {
 	m.changedLocked(s, before)
 }
 
-// ownerWroteLocked lets a routine's Thread start subagents once the owner
-// writes in it: the routine's switch is for the runs nobody watches. The caller
+// agentHas notes the owner's message once the agent surely has it. The first
+// message of a new Thread is not theirs.
+func (m *Manager) agentHas(s *webSession, in turnInput, reqID string, sub Submission) {
+	if sub.Status != SubmissionAccepted || !in.fromOwner(reqID) || in.launch {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ownerWroteLocked(s)
+}
+
+// ownerWroteLocked lets a routine's Thread start subagents once the agent has
+// words of the owner: a message, a command, an answer or an edit of its first
+// message. The routine's switch is for the runs nobody watches. The caller
 // holds mu.
 func (m *Manager) ownerWroteLocked(s *webSession) {
 	if s.origin.noSubagents {
 		s.origin.noSubagents = false
-		m.dirty[s.id] = struct{}{}
+		m.persistLocked(s)
 	}
 }
 
@@ -687,6 +697,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	defer func() {
 		if failed == nil {
 			m.logMessage(s, in, reqID, true, sub, nil)
+			m.agentHas(s, in, reqID, sub)
 		}
 	}()
 	if conv == nil {
@@ -697,9 +708,6 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	}
 	m.mu.Lock()
 	workdir, waiting := s.workdir, len(s.sends.steered)
-	if in.fromOwner(reqID) {
-		m.ownerWroteLocked(s)
-	}
 	m.mu.Unlock()
 	if waiting >= maxQueue {
 		return Submission{}, newError(http.StatusConflict, "%d messages already wait for the agent's next step; send this one after that", waiting)

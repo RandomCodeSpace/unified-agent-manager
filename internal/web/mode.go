@@ -347,10 +347,11 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 }
 
 // safeChildrenLocked runs after a change of s's mode from was. When s left
-// yolo, the Tasks it started that still have the yolo they took from it
-// (modeChange.inherited, and in yolo now) go to safe, so ending the creator's free
-// run ends theirs. One whose mode the owner set keeps it, and one whose
-// mode is unknown allows nothing on its own until the owner sets it.
+// yolo, what the owner approved for that free run ends, and the Tasks it
+// started that still have the yolo they took from it (modeChange.inherited,
+// and in yolo now) leave yolo too, to safe. One whose mode the owner set
+// keeps it, and one whose mode is unknown allows nothing on its own until the
+// owner sets it.
 func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 	if was != string(store.ModeYolo) || s.mode == store.ModeYolo && !s.modeChange.unknown {
 		return
@@ -366,6 +367,7 @@ func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 		before := m.summaryLocked(c)
 		c.mode, c.modeChange.inherited = store.ModeSafe, false
 		m.changedLocked(c, before)
+		m.safeChildrenLocked(c, before.Mode) // it left yolo too
 	}
 }
 
