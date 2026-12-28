@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -16,7 +17,7 @@ func (a sdkSessionAdapter) SetAllowedModels(ctx context.Context, ids []string) e
 }
 
 // SetHiddenModels replaces the models the owner hid. A session hears of it
-// before its next message.
+// with its next message.
 func (p *webProvider) SetHiddenModels(ids []string) {
 	p.customMu.Lock()
 	defer p.customMu.Unlock()
@@ -29,42 +30,41 @@ func (p *webProvider) hiddenModels() []string {
 	return p.hidden // replaced, never changed
 }
 
-// accountModels are the IDs Models last listed for the account, without the
-// custom models.
-func (p *webProvider) accountModels(ctx context.Context) ([]string, error) {
-	if p.account.Load() == nil {
-		if _, err := p.Models(ctx); err != nil {
-			return nil, err
-		}
-	}
-	return *p.account.Load(), nil
-}
-
 // limitModels tells the CLI which models may run in the session when the
 // owner hid one (experimental session.model.setAllowedModels). The CLI then
 // offers the agent no other model for a subagent, and a subagent whose agent
 // has another one runs on the Thread's model. next is a model the session is
-// about to use. A failure leaves the last list, and the conversation says so.
-func (c *conversation) limitModels(ctx context.Context, next string) {
+// about to change to.
+//
+// The conversation says once that a list was not applied. The error is for a
+// caller that needs a model the last list may not have: it is nil when the
+// session never had a list, so a CLI without the function limits nothing.
+func (c *conversation) limitModels(ctx context.Context, next string) error {
 	ids, err := c.allowedModels(ctx, next)
 	c.mu.Lock()
-	same := slices.Equal(ids, c.allowed)
+	// After a failure the CLI can have either list, so the next one is sent.
+	same := !c.limitFailed && slices.Equal(ids, c.allowed)
 	c.mu.Unlock()
 	if err == nil && !same {
 		err = c.sess.SetAllowedModels(ctx, ids)
 	}
 	c.mu.Lock()
-	first := err != nil && !c.limitFailed
+	told, limited := c.limitFailed, c.allowed != nil
 	if c.limitFailed = err != nil; err == nil {
 		c.allowed = ids
 	}
 	c.mu.Unlock()
-	if err != nil {
-		log.Warn("copilot model list not applied", "conversation", c.id, "error", err)
+	if err == nil {
+		return nil
 	}
-	if first {
+	log.Warn("copilot model list not applied", "conversation", c.id, "error", err)
+	if !told {
 		c.logNotice("Copilot did not take the list of the visible models, so a subagent can use a hidden model: " + errText(err))
 	}
+	if !limited {
+		return nil
+	}
+	return fmt.Errorf("copilot did not take the list of the visible models: %s", errText(err))
 }
 
 // allowedModels are the models that may run in the session, sorted; nil for
@@ -78,6 +78,8 @@ func (c *conversation) allowedModels(ctx context.Context, next string) ([]string
 	if len(hidden) == 0 {
 		return nil, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, webCheckTimeout)
+	defer cancel()
 	current, err := c.sess.CurrentModel(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the current model: %w", err)
@@ -85,30 +87,44 @@ func (c *conversation) allowedModels(ctx context.Context, next string) ([]string
 	if current == nil || deref(current.ModelID) == "" || *current.ModelID == fusionModel || next == fusionModel {
 		return nil, nil
 	}
-	account, err := c.p.accountModels(ctx)
+	models, err := c.p.Models(ctx) // the CLI keeps them, so this is a local call
 	if err != nil {
 		return nil, err
 	}
-	ids := slices.Clone(account)
 	c.mu.Lock()
-	// The CLI refuses a list with a custom model the session does not have.
-	for _, m := range c.p.customModels() {
-		if _, ok := c.byom.models[m.SelectionID()]; ok {
-			ids = append(ids, m.SelectionID())
+	registered, reviewer := maps.Clone(c.byom.models), c.reviewer
+	c.mu.Unlock()
+	var ids []string
+	limit := false
+	for _, m := range models {
+		// The CLI refuses a list with a custom model the session does not have.
+		_, has := registered[m.ID]
+		_, custom := c.p.customModel(m.ID)
+		switch {
+		case custom && !has, m.ID == fusionModel:
+		case slices.Contains(hidden, m.ID):
+			limit = true
+		default:
+			ids = append(ids, m.ID)
 		}
 	}
-	used := []string{*current.ModelID, next, c.assistedModel}
-	c.mu.Unlock()
-	isHidden := func(id string) bool { return slices.Contains(hidden, id) }
-	if !slices.ContainsFunc(ids, isHidden) {
+	if !limit {
 		return nil, nil
 	}
-	ids = slices.DeleteFunc(ids, func(id string) bool { return id == fusionModel || isHidden(id) })
-	for _, id := range used {
+	for _, id := range []string{*current.ModelID, next, reviewer} {
 		if id != "" {
 			ids = append(ids, id)
 		}
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids), nil
+}
+
+// mayReview puts the model that can review requests from now on, "" for
+// none, on the session's list.
+func (c *conversation) mayReview(ctx context.Context, model string) error {
+	c.mu.Lock()
+	c.reviewer = model
+	c.mu.Unlock()
+	return c.limitModels(ctx, "")
 }

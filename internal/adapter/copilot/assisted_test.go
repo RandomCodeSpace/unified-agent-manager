@@ -21,6 +21,7 @@ func (s *fakeSession) SetPermissionMode(_ context.Context, req *rpc.PermissionsS
 		s.sentAtPermMode = len(s.sent)
 	}
 	s.permModes = append(s.permModes, req)
+	s.toolCalls = append(s.toolCalls, "mode "+string(req.Mode))
 	hook := s.permMode
 	s.mu.Unlock()
 	if hook != nil {

@@ -120,13 +120,10 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 		return hookAnswer(background, note), nil
 	}
 	var allowed []string
-	hidden := c.p.hiddenModels()
 	for _, m := range c.p.customModels() {
-		if id := m.SelectionID(); id == task || !slices.Contains(hidden, id) {
-			allowed = append(allowed, id)
-		}
+		allowed = append(allowed, m.SelectionID())
 	}
-	why := "Copilot is signed out, so subagents can use only the visible custom models"
+	why := "Copilot is signed out, so subagents can use only the custom models"
 	model := c.p.subagentModel(allowed, requested, task)
 	if model == "" {
 		return &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: "No custom model is usable for subagents while Copilot is signed out: a custom model's API key is missing. Do the work without a subagent.", AdditionalContext: note}, nil

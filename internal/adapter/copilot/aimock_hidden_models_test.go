@@ -60,12 +60,13 @@ func signInAimock(t *testing.T, mock *aimockServer, models ...string) {
 }
 
 // taskModels are the models the task tool offers for a subagent in the first
-// request.
-func taskModels(t *testing.T, mock *aimockServer) []string {
+// request with prompt.
+func taskModels(t *testing.T, mock *aimockServer, prompt string) []string {
 	t.Helper()
 	var all []struct {
 		Body struct {
-			Tools []struct {
+			Messages json.RawMessage `json:"messages"`
+			Tools    []struct {
 				Function struct {
 					Name       string `json:"name"`
 					Parameters struct {
@@ -81,6 +82,9 @@ func taskModels(t *testing.T, mock *aimockServer) []string {
 	}
 	mustOK(t, json.Unmarshal([]byte(mock.rawJournal()), &all))
 	for _, r := range all {
+		if !strings.Contains(string(r.Body.Messages), prompt) {
+			continue
+		}
 		for _, tool := range r.Body.Tools {
 			if tool.Function.Name == taskTool {
 				return tool.Function.Parameters.Properties.Model.Enum
@@ -90,17 +94,19 @@ func taskModels(t *testing.T, mock *aimockServer) []string {
 	return nil
 }
 
-// The CLI keeps a hidden model out of the Thread: it is no choice for a
-// subagent, and a built-in agent whose own model it is runs on the Thread's
-// model. After the model is shown again, that agent takes it. The agent's
-// choices stay those of the first message, so a model hidden later can still
-// be asked for: the first model of the list then runs. If this test fails, a
-// hidden model spends credits again.
+// The CLI keeps a hidden model out of the Thread: a built-in agent whose own
+// model it is runs on the Thread's model. The agent's choices for a subagent
+// stay those of the first message, so a model hidden later can still be asked
+// for: the first model of the list then runs. A Thread whose first message
+// comes after has the model not among the choices, and the reviewer of
+// Assisted keeps its hidden model. If this test fails, a hidden model spends
+// credits again, or another model than the owner's works.
 func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 	requireAimockE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	const main, own, other = "gpt-6.1-sol", "gpt-6-luna", "claude-sonnet-5" // own is the explore agent's
+	const review = "Apply the policy to the concrete mechanics"
 	explore := func(prompt, id, model string) []mockFixture {
 		args := map[string]any{"name": "finder", "description": "Find it", "prompt": "find the needle", "agent_type": "explore"}
 		if model != "" {
@@ -109,8 +115,9 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 		return toolRound(prompt, id, "Started.", toolCall(id, taskTool, args))
 	}
 	mock := startAimock(t, slices.Concat(
-		[]mockFixture{reply("<system_notification>", "Noted."), reply("find the needle", "RESULT")},
-		explore("look while hidden", "call_hidden", ""), explore("look while shown", "call_shown", ""), explore("look on "+own, "call_named", own)))
+		[]mockFixture{reply("<system_notification>", "Noted."), reply("find the needle", "RESULT"), reply("say hello", "Hello."), reply(review, "ALLOW: asked for")},
+		explore("look while shown", "call_shown", ""), explore("look while hidden", "call_hidden", ""), explore("look on "+own, "call_named", own),
+		toolRound("write the file", "call_write", "Written.", toolCall("call_write", "bash", map[string]any{"command": "echo hi > out.txt", "description": "Write out.txt"}))))
 	signInAimock(t, mock, main, own, other)
 	p := newWebProvider(newSDKClient, webPingInterval)
 	p.swept = true
@@ -121,38 +128,43 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 			t.Errorf("Shutdown: %v", err)
 		}
 	})
-	th := aimockThread{p: p, sink: &recSink{}, dir: t.TempDir()}
-	conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: uuid.NewString(), Workdir: th.dir, Model: main, Events: th.sink})
-	mustOK(t, err)
-	th.conv = conv
+	open := func() aimockThread {
+		th := aimockThread{p: p, sink: &recSink{}, dir: t.TempDir()}
+		conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: uuid.NewString(), Workdir: th.dir, Model: main, Events: th.sink})
+		mustOK(t, err)
+		th.conv = conv
+		return th
+	}
+	// ranOn is the model of the first request from seen on that has text and
+	// not prompt.
+	ranOn := func(seen int, text, prompt string) string {
+		for ; ctx.Err() == nil; time.Sleep(50 * time.Millisecond) {
+			for _, r := range mock.chats(t)[seen:] {
+				if all := requestText(r); strings.Contains(all, text) && !strings.Contains(all, prompt) {
+					return r.Body.Model
+				}
+			}
+		}
+		t.Fatalf("%s: no request with %q", prompt, text)
+		return ""
+	}
 
-	seen := 0
+	th, seen := open(), 0
 	for _, step := range []struct {
 		prompt string
 		hidden []string
 		runsOn string
 	}{
-		{"look while hidden", []string{own}, main},
 		{"look while shown", nil, own},
+		{"look while hidden", []string{own}, main},
 		{"look on " + own, []string{own}, other},
 	} {
 		p.SetHiddenModels(step.hidden)
 		if turn := th.send(t, ctx, step.prompt); turn.State != agentapi.TurnCompleted {
 			t.Fatalf("%s: turn = %+v", step.prompt, turn)
 		}
-		subagent := ""
-		for ; subagent == ""; time.Sleep(50 * time.Millisecond) {
-			if ctx.Err() != nil {
-				t.Fatalf("%s: no subagent ran", step.prompt)
-			}
-			for _, r := range mock.chats(t)[seen:] {
-				if all := requestText(r); strings.Contains(all, "find the needle") && !strings.Contains(all, step.prompt) && !strings.Contains(all, "look while") {
-					subagent = r.Body.Model
-				}
-			}
-		}
-		if subagent != step.runsOn {
-			t.Errorf("%s: the subagent ran on %s, want %s", step.prompt, subagent, step.runsOn)
+		if got := ranOn(seen, "find the needle", step.prompt); got != step.runsOn {
+			t.Errorf("%s: the subagent ran on %s, want %s", step.prompt, got, step.runsOn)
 		}
 		// The CLI answers the subagent's note in a turn of its own.
 		for quiet := 0; quiet < 10; time.Sleep(100 * time.Millisecond) {
@@ -163,7 +175,19 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 			}
 		}
 	}
-	if got, want := taskModels(t, mock), []string{other, main}; !slices.Equal(got, want) {
-		t.Errorf("the agent can choose %q for a subagent, want %q", got, want)
+
+	th = open()
+	th.send(t, ctx, "say hello")
+	for prompt, want := range map[string][]string{"look while shown": {other, own, main}, "say hello": {other, main}} {
+		if got := taskModels(t, mock, prompt); !slices.Equal(got, want) {
+			t.Errorf("%s: the agent can choose %q for a subagent, want %q", prompt, got, want)
+		}
+	}
+	mustOK(t, th.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(ctx, own))
+	from := len(th.sink.all())
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write the file"}))
+	perm := th.awaitPermission(t, ctx, from)
+	if got := ranOn(seen, review, "find the needle"); got != own || perm.Assisted.Recommendation != "approve" {
+		t.Errorf("the reviewer ran on %s and answered %+v, want an approval by %s", got, perm.Assisted, own)
 	}
 }

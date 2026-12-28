@@ -123,8 +123,6 @@ type webProvider struct {
 	hidden   []string
 	gitRules string
 	coauthor bool
-	// account is what accountModels returns; nil until Models listed them.
-	account atomic.Pointer[[]string]
 	// quotaMu guards live, the quota snapshots by type from the latest model
 	// call's response since this CLI started. account.getQuota keeps
 	// returning what the CLI read at sign-in, so these supersede it. It also

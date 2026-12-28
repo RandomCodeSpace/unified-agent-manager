@@ -373,8 +373,9 @@ type ProviderSettings struct {
 	// CustomModels are the models the owner brought. Provider.Models lists
 	// them next to the provider's own.
 	CustomModels []CustomModel
-	// HiddenModels are the model IDs the owner hid, by provider. A Thread
-	// keeps the one it is on; nothing else in it may use them.
+	// HiddenModels are the model IDs the owner hid, by provider. A Thread's
+	// subagents may not use them. The provider keeps the exceptions it needs:
+	// a Thread's own model, its reviewer and an automatic model choice.
 	HiddenModels map[string][]string
 	// AutoModeRecovery lets the runtime offer to finish a rate-limited
 	// request on its automatic model choice. The offer is a question the

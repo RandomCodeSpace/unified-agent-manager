@@ -85,6 +85,7 @@ func (c *conversation) confirmAuto(req copilot.AutoModeSwitchRequest, inv copilo
 	current := !c.closed && in.State == agentapi.InteractionAnswered
 	c.mu.Unlock()
 	if current && r.err == nil && !r.resp.WasFreeform && r.resp.Answer == "Yes" {
+		_ = c.limitModels(c.ctx, fusionModel)
 		return rpc.AutoModeSwitchResponseYes, nil
 	}
 	return rpc.AutoModeSwitchResponseNo, nil

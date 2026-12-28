@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -33,13 +34,14 @@ func openLimited(t *testing.T, model string, hidden ...string) webHarness {
 	return h
 }
 
-// lists are the model lists and the model switches the session got, in order.
+// lists are the model lists, the model switches and the permission modes the
+// session got, in order.
 func (h webHarness) lists() []string {
 	h.fs.mu.Lock()
 	defer h.fs.mu.Unlock()
 	var out []string
 	for _, call := range h.fs.toolCalls {
-		if strings.HasPrefix(call, "allow ") || strings.HasPrefix(call, "model ") {
+		if strings.HasPrefix(call, "allow ") || strings.HasPrefix(call, "model ") || strings.HasPrefix(call, "mode ") {
 			out = append(out, call)
 		}
 	}
@@ -96,7 +98,8 @@ func TestModelListLeavesOutACustomModelAddedLater(t *testing.T) {
 }
 
 // A Thread keeps its own hidden model, and a model it changes to is on the
-// list before the change: the CLI would take another one instead.
+// list before the change: the CLI would take another one instead. The model
+// it leaves goes from the list at once, also after a refused change.
 func TestModelListHasTheThreadsOwnModels(t *testing.T) {
 	t.Parallel()
 	h := openLimited(t, "luna", "luna", "astra")
@@ -104,9 +107,14 @@ func TestModelListHasTheThreadsOwnModels(t *testing.T) {
 	h.say(t)
 	h.wantLists(t, "the Thread's hidden model", `allow ["luna" "sol"]`)
 	mustOK(t, h.conv.SetModel(context.Background(), "astra", "", "default"))
-	h.wantLists(t, "a change to a hidden model", `allow ["astra" "luna" "sol"]`, "model astra")
+	h.wantLists(t, "a change to a hidden model", `allow ["astra" "luna" "sol"]`, "model astra", `allow ["astra" "sol"]`)
 	h.say(t)
-	h.wantLists(t, "after the change", `allow ["astra" "sol"]`)
+	h.wantLists(t, "after the change")
+	h.fs.modelErr = &copilot.RPCError{Code: -32603, Message: "no"}
+	if err := h.conv.SetModel(context.Background(), "luna", "", "default"); err == nil {
+		t.Fatal("the refused change succeeded")
+	}
+	h.wantLists(t, "a refused change", `allow ["astra" "luna" "sol"]`, `allow ["astra" "sol"]`)
 }
 
 // The CLI would replace Fusion's choices with the first model of a list.
@@ -117,37 +125,138 @@ func TestFusionHasNoModelList(t *testing.T) {
 	h.say(t)
 	h.wantLists(t, "a Thread on Fusion")
 	mustOK(t, h.conv.SetModel(context.Background(), "sol", "", "default"))
-	h.wantLists(t, "from Fusion", "model sol")
-	h.say(t)
-	h.wantLists(t, "on another model", `allow ["luna" "sol"]`)
+	h.wantLists(t, "from Fusion", "model sol", `allow ["luna" "sol"]`)
 	mustOK(t, h.conv.SetModel(context.Background(), fusionModel, "", "default"))
 	h.wantLists(t, "back to Fusion", `allow []`, "model auto")
 }
 
-// The reviewer of Assisted is on the list before it reviews.
-func TestModelListHasTheReviewerOfAssisted(t *testing.T) {
-	t.Parallel()
-	h := openLimited(t, "sol", "luna")
-	h.p.SetCustomModels(nil)
-	h.say(t)
-	h.wantLists(t, "Safe", `allow ["astra" "sol"]`)
-	assisted := h.conv.(agentapi.AssistedPermissionSetter)
-	mustOK(t, assisted.SetAssistedPermissions(context.Background(), "luna"))
-	h.wantLists(t, "Assisted", `allow ["astra" "luna" "sol"]`)
-	h.say(t)
-	h.wantLists(t, "a message in Assisted")
-	mustOK(t, assisted.SetAssistedPermissions(context.Background(), ""))
-	h.say(t)
-	h.wantLists(t, "Safe again", `allow ["astra" "sol"]`)
-}
-
-// A list the CLI does not take does not stop the message. The conversation
-// says it once, and the next message tries again.
-func TestRefusedModelListIsToldOnce(t *testing.T) {
+// The CLI goes to Fusion itself when the owner accepts it after a rate limit.
+func TestFusionAfterARateLimitHasNoModelList(t *testing.T) {
 	t.Parallel()
 	h := openLimited(t, "sol", "astra")
 	h.p.SetCustomModels(nil)
-	h.fs.allowErr = errors.New("no such method")
+	h.say(t)
+	h.wantLists(t, "before the limit", `allow ["luna" "sol"]`)
+	previous := ""
+	for _, tc := range []struct {
+		answer string
+		want   []string
+	}{{"No", nil}, {"Yes", []string{`allow []`}}} {
+		done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
+		waitFor(t, "the offer", func() bool {
+			q := h.sink.question()
+			return q != nil && q.State == agentapi.InteractionPending && q.ID != previous
+		})
+		previous = h.sink.question().ID
+		mustOK(t, h.conv.Respond(context.Background(), previous, agentapi.Answer{Answers: [][]string{{tc.answer}}}))
+		<-done
+		h.wantLists(t, tc.answer, tc.want...)
+	}
+}
+
+// The reviewer of Assisted is on the list from before it reviews until it
+// does no more.
+func TestModelListHasTheReviewerOfAssisted(t *testing.T) {
+	t.Parallel()
+	const without, with = `allow ["astra" "sol"]`, `allow ["astra" "luna" "sol"]`
+	ctx := context.Background()
+	open := func(t *testing.T) (webHarness, agentapi.AssistedPermissionSetter) {
+		h := openLimited(t, "sol", "luna")
+		h.p.SetCustomModels(nil)
+		h.say(t)
+		h.wantLists(t, "Safe", without)
+		return h, h.conv.(agentapi.AssistedPermissionSetter)
+	}
+	lost := func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
+		return nil, errors.New("connection lost")
+	}
+	t.Run("on and off", func(t *testing.T) {
+		h, assisted := open(t)
+		mustOK(t, assisted.SetAssistedPermissions(ctx, "luna"))
+		h.wantLists(t, "Assisted", with, "mode assisted")
+		h.say(t)
+		h.wantLists(t, "a message in Assisted")
+		mustOK(t, assisted.SetAssistedPermissions(ctx, ""))
+		h.wantLists(t, "Safe again", "mode manual", without)
+	})
+	t.Run("refused", func(t *testing.T) {
+		h, assisted := open(t)
+		h.fs.permMode = func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
+			return &rpc.PermissionsSetModeResult{Mode: rpc.PermissionModeManual, Success: true}, nil
+		}
+		if err := assisted.SetAssistedPermissions(ctx, "luna"); !errors.Is(err, agentapi.ErrUnsupported) {
+			t.Fatalf("error = %v", err)
+		}
+		h.wantLists(t, "refused", with, "mode assisted", without)
+	})
+	t.Run("a lost answer to on", func(t *testing.T) {
+		h, assisted := open(t)
+		h.fs.permMode = lost
+		if err := assisted.SetAssistedPermissions(ctx, "luna"); err == nil {
+			t.Fatal("no error")
+		}
+		h.say(t)
+		if on, err := assisted.AssistedPermissionsOn(ctx); err != nil || !on {
+			t.Fatalf("on = %t, %v", on, err)
+		}
+		h.say(t)
+		h.wantLists(t, "the reviewer stays", with, "mode assisted")
+	})
+	t.Run("a lost change to on", func(t *testing.T) {
+		h, assisted := open(t)
+		h.fs.permMode = lost
+		h.fs.getMode = func() (*rpc.PermissionsGetModeResult, error) {
+			return &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeManual}, nil
+		}
+		if err := assisted.SetAssistedPermissions(ctx, "luna"); err == nil {
+			t.Fatal("no error")
+		}
+		if on, err := assisted.AssistedPermissionsOn(ctx); err != nil || on {
+			t.Fatalf("on = %t, %v", on, err)
+		}
+		h.wantLists(t, "the reviewer goes", with, "mode assisted", without)
+	})
+}
+
+// A steer can start a turn, so it brings the list too.
+func TestSteerBringsTheModelList(t *testing.T) {
+	t.Parallel()
+	h := openLimited(t, "sol")
+	h.p.SetCustomModels(nil)
+	h.p.SetHiddenModels([]string{"astra"})
+	mustOK(t, h.conv.(*conversation).Steer(context.Background(), agentapi.Prompt{Text: "go"}))
+	h.wantLists(t, "a steer", `allow ["luna" "sol"]`)
+}
+
+// The list follows the models of the account: after a restart of the CLI or
+// another sign-in they can be others.
+func TestModelListFollowsTheAccount(t *testing.T) {
+	t.Parallel()
+	h := openLimited(t, "sol", "new")
+	h.p.SetCustomModels(nil)
+	h.say(t)
+	h.wantLists(t, "the account does not have it")
+	h.fc.mu.Lock()
+	h.fc.models = append(h.fc.models, rpc.Model{ID: "new", Name: "new"})
+	h.fc.mu.Unlock()
+	h.say(t)
+	h.wantLists(t, "the account has it", `allow ["astra" "luna" "sol"]`)
+}
+
+// A list the CLI does not take does not stop a message. The conversation
+// says it once, and the next message tries again, also with the old list:
+// the CLI can have taken the new one. A change that needs another list fails
+// before it: with the old one the CLI would take another model.
+func TestRefusedModelList(t *testing.T) {
+	t.Parallel()
+	h := openLimited(t, "sol", "astra")
+	h.p.SetCustomModels(nil)
+	refuse := func(err error) {
+		h.fs.mu.Lock()
+		defer h.fs.mu.Unlock()
+		h.fs.allowErr = err
+	}
+	refuse(errors.New("no such method"))
 	h.say(t)
 	h.say(t)
 	h.wantLists(t, "refused", `allow ["luna" "sol"]`, `allow ["luna" "sol"]`)
@@ -160,10 +269,30 @@ func TestRefusedModelListIsToldOnce(t *testing.T) {
 	if told != 1 || len(h.fs.sent) != 2 {
 		t.Fatalf("told %d times, sent %q; notices %q", told, h.fs.sent, notices(h.sink.all()))
 	}
+	mustOK(t, h.conv.SetModel(context.Background(), "luna", "", "default"))
+	mustOK(t, h.conv.SetModel(context.Background(), "sol", "", "default"))
+	refuse(nil)
 	h.fs.mu.Lock()
-	h.fs.allowErr = nil
+	h.fs.toolCalls = nil
 	h.fs.mu.Unlock()
 	h.say(t)
 	h.say(t)
 	h.wantLists(t, "accepted", `allow ["luna" "sol"]`)
+
+	refuse(errors.New("lost"))
+	h.p.SetHiddenModels(nil)
+	h.say(t)
+	if err := h.conv.SetModel(context.Background(), "astra", "", "default"); err == nil {
+		t.Fatal("changed the model without the list for it")
+	}
+	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "astra"); err == nil {
+		t.Fatal("turned Assisted on without the list for its reviewer")
+	}
+	refuse(nil)
+	h.p.SetHiddenModels([]string{"astra"})
+	h.wantLists(t, "lost", `allow []`, `allow []`, `allow []`)
+	if on, err := h.conv.(agentapi.AssistedPermissionSetter).AssistedPermissionsOn(context.Background()); on || err != nil {
+		t.Fatalf("on = %t, %v", on, err)
+	}
+	h.wantLists(t, "the old list again", `allow ["luna" "sol"]`)
 }

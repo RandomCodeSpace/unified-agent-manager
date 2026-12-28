@@ -183,9 +183,12 @@ type conversation struct {
 	// byom is what the session has of the custom models.
 	byom registered
 	// allowed is the list limitModels last gave the session, nil for none;
-	// limitFailed is set while the CLI does not take it. Guarded by mu.
+	// limitFailed is set while the CLI does not take a new one. reviewer is
+	// the model that can review requests: assistedModel, or the one a change
+	// not confirmed yet asked for. Guarded by mu.
 	allowed     []string
 	limitFailed bool
+	reviewer    string
 	// selected is the model this client last selected: at create or by
 	// SetModel; "" until then on a resumed session.
 	selected string
