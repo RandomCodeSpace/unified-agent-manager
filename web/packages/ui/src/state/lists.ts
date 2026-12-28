@@ -147,9 +147,13 @@ export function removeSession(state: State, id: string): State {
 const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** The order of every list of Projects: No Project first, then by name. */
-export function inNameOrder(projects: readonly Project[]): Project[] {
+export function inNameOrder<P extends Pick<Project, 'id' | 'name' | 'dir' | 'scratch'>>(projects: readonly P[]): P[] {
   return [...projects].sort(
-    (a, b) => Number(!!b.scratch) - Number(!!a.scratch) || NAMES.compare(a.name, b.name) || NAMES.compare(a.dir, b.dir),
+    (a, b) =>
+      Number(!!b.scratch) - Number(!!a.scratch) ||
+      NAMES.compare(a.name, b.name) ||
+      NAMES.compare(a.dir, b.dir) ||
+      (a.id < b.id ? -1 : 1),
   );
 }
 

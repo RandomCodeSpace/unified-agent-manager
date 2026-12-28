@@ -327,11 +327,25 @@ describe('edit project', () => {
     expect(img()).toBeNull();
     rerender(at('connected'));
     expect(img()).toBeNull();
+    // Not while the service is away; once it is back, and the picture then stays.
     rerender(at('reconnecting'));
-    fireEvent.error(img()!);
     expect(img()).toBeNull();
     rerender(at('connected'));
     expect(img()?.getAttribute('src')).toBe(badge.image!.url);
+    fireEvent.load(img()!);
+    rerender(at('connecting'));
+    rerender(at('connected'));
+    expect(img()).toBeTruthy();
+    // The stream can outlive a request that failed as a phone woke.
+    for (const [target, event] of [
+      [window, 'online'],
+      [document, 'visibilitychange'],
+    ] as const) {
+      fireEvent.error(img()!);
+      expect(img()).toBeNull();
+      fireEvent(target, new Event(event));
+      expect(img(), event).toBeTruthy();
+    }
   });
 
   test('project icons preview without saving, cancel cleanly and save a manual icon and colour', async () => {

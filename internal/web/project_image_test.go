@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -53,6 +56,15 @@ func TestProjectImageFiles(t *testing.T) {
 	if got := findProjectImage(t.Context(), "p", dir); got == nil || got.Path != "public/favicon.png" || got.mime != "image/png" {
 		t.Fatalf("expected valid public favicon, got %v", got)
 	}
+	// As drawing programs write them.
+	for name, svg := range map[string]string{
+		"latin-1":  "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><svg xmlns=\"http://www.w3.org/2000/svg\"><title>\xe9t\xe9</title></svg>",
+		"entities": `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd" [ <!ENTITY ns_svg "http://www.w3.org/2000/svg"> ]><svg xmlns="&ns_svg;"/>`,
+	} {
+		if got := projectImageType(".svg", []byte(svg)); got != "image/svg+xml" {
+			t.Errorf("%s SVG = %q", name, got)
+		}
+	}
 	writeProjectFile(t, dir, "icon.webp", webpBytes)
 	if got := findProjectImage(t.Context(), "p", dir); got == nil || got.mime != "image/webp" {
 		t.Fatalf("expected WebP, got %v", got)
@@ -94,6 +106,18 @@ func TestProjectImageInTheTrackedFiles(t *testing.T) {
 	has("")
 	add("internal/ui/static/favicon.svg")
 	has("internal/ui/static/favicon.svg")
+	// In a conflict git names the file three times.
+	blob := gitOutput(t, dir, "hash-object", "-w", "internal/ui/static/favicon.svg")
+	conflict := exec.Command("git", "-C", dir, "update-index", "--index-info")
+	stages := "0 " + strings.Repeat("0", len(blob)) + "\tinternal/ui/static/favicon.svg\n"
+	for stage := 1; stage <= 3; stage++ {
+		stages += fmt.Sprintf("100644 %s %d\tinternal/ui/static/favicon.svg\n", blob, stage)
+	}
+	conflict.Stdin = strings.NewReader(stages)
+	noErr(t, conflict.Run())
+	if got := trackedProjectImages(t.Context(), dir); !slices.Equal(got, []string{"internal/ui/static/favicon.svg"}) {
+		t.Fatalf("files in a conflict = %q", got)
+	}
 	add("docs/images/logo.svg", "docs/static/favicon.svg")
 	has("docs/static/favicon.svg")
 	// One that is no image does not hide the next one.
@@ -103,6 +127,11 @@ func TestProjectImageInTheTrackedFiles(t *testing.T) {
 	has("public/favicon.svg")
 	if images := projectImages(t.Context(), map[string]store.WebProject{"p": {Dir: dir}, "none": {Scratch: true}, "gone": {Dir: dir + "/gone"}}); images["p"] == nil || images["none"] != nil || images["gone"] != nil {
 		t.Fatalf("images = %v", images)
+	}
+	late, cancel := context.WithCancel(t.Context())
+	cancel()
+	if images := projectImages(late, map[string]store.WebProject{"p": {Dir: dir}}); images["p"] != nil {
+		t.Fatal("looked for an icon after the time was over")
 	}
 }
 

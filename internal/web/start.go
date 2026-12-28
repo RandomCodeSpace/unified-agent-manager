@@ -182,9 +182,15 @@ func (m *Manager) installedSkillDirs() []string {
 	return []string{skills}
 }
 
+// projectImagesTimeout bounds projectImages: the service starts without the
+// images that a slow disk still keeps.
+const projectImagesTimeout = 10 * time.Second
+
 // projectImages finds the image of each of projects that has a folder, a few
 // at a time: a Project can need two runs of git.
 func projectImages(ctx context.Context, projects map[string]store.WebProject) map[string]*projectImage {
+	ctx, cancel := context.WithTimeout(ctx, projectImagesTimeout)
+	defer cancel()
 	images := make(map[string]*projectImage)
 	var mu sync.Mutex
 	var wg sync.WaitGroup

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -46,6 +47,9 @@ var projectImageNames = []string{
 // locations, then in the files that git tracks. Never walk a checkout, run
 // project code or follow remote links.
 func findProjectImage(ctx context.Context, id, dir string) *projectImage {
+	if ctx.Err() != nil {
+		return nil
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil
@@ -112,6 +116,7 @@ func trackedProjectImages(ctx context.Context, dir string) []string {
 			cmp.Compare(slices.Index(projectImageNames, filepath.Base(a)), slices.Index(projectImageNames, filepath.Base(b))),
 			cmp.Compare(a, b))
 	})
+	paths = slices.Compact(paths) // git names a file in conflict once for each side
 	return paths[:min(len(paths), maxTrackedImages)]
 }
 
@@ -145,7 +150,7 @@ func projectImageType(ext string, data []byte) string {
 		var svg struct {
 			XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"`
 		}
-		if xml.Unmarshal(data, &svg) == nil {
+		if svgDecoder(data).Decode(&svg) == nil {
 			return "image/svg+xml"
 		}
 	case ".png":
@@ -165,6 +170,29 @@ func projectImageType(ext string, data []byte) string {
 		}
 	}
 	return ""
+}
+
+var svgEntity = regexp.MustCompile(`<!ENTITY\s+([\w.:-]+)\s+(?:"([^"]*)"|'([^']*)')`)
+
+// svgDecoder reads what drawing programs write too: an older encoding, and
+// names for its namespaces.
+func svgDecoder(data []byte) *xml.Decoder {
+	d := xml.NewDecoder(bytes.NewReader(data))
+	d.Entity = make(map[string]string)
+	for _, m := range svgEntity.FindAllSubmatch(data, -1) {
+		d.Entity[string(m[1])] = string(m[2]) + string(m[3])
+	}
+	d.CharsetReader = func(_ string, in io.Reader) (io.Reader, error) {
+		// Each byte as a letter of its own: the tags are ASCII, and no other
+		// word of the file is used.
+		raw, err := io.ReadAll(in)
+		text := make([]rune, len(raw))
+		for i, b := range raw {
+			text[i] = rune(b)
+		}
+		return strings.NewReader(string(text)), err
+	}
+	return d
 }
 
 func (img *projectImage) same(other *projectImage) bool {
