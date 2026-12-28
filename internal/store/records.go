@@ -86,22 +86,14 @@ func (r *Records) key(create bool) ([]byte, error) {
 }
 
 func readRecord(q queryer, name string) ([]byte, error) {
-	rows, err := q.Query("SELECT data FROM records WHERE path=? ORDER BY seq", name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	var data []byte
+	var part sql.RawBytes
 	found := false
-	for rows.Next() {
-		var b sql.RawBytes
-		if err := rows.Scan(&b); err != nil {
-			return nil, err
-		}
-		data = append(data, b...)
+	if err := eachRow(q, []any{&part}, func() error {
+		data = append(data, part...)
 		found = true
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}, "SELECT data FROM records WHERE path=? ORDER BY seq", name); err != nil {
 		return nil, err
 	}
 	if !found {
@@ -144,12 +136,14 @@ func (r *Records) put(tx *sql.Tx, name string, data []byte) error {
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrSealed, err)
 		}
-		if old, err := readRecord(tx, name); err == nil {
-			if _, err := openKey(key, string(old)); err != nil {
-				// Another key sealed it. It opens again if that key comes back.
-				if _, err := tx.Exec("UPDATE records SET path=? WHERE path=?", orphanTree+rand.Text()+"/"+name, name); err != nil {
-					return err
-				}
+		old, err := readRecord(tx, name)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if _, sealed := openKey(key, string(old)); err == nil && sealed != nil {
+			// Another key sealed it. It opens again if that key comes back.
+			if _, err := tx.Exec("UPDATE records SET path=? WHERE path=?", orphanTree+rand.Text()+"/"+name, name); err != nil {
+				return err
 			}
 		}
 		sealed, err := sealKey(key, string(data))
@@ -282,20 +276,13 @@ func (r *Records) Walk(tree string, visit func(string, []byte) error) error {
 }
 
 func (r *Records) paths(tree string) ([]string, error) {
-	rows, err := r.db.Query("SELECT DISTINCT path FROM records WHERE path>=? AND path<? ORDER BY path", tree+"/", tree+"0")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
+	var name string
+	err := eachRow(r.db, []any{&name}, func() error {
 		names = append(names, name)
-	}
-	return names, rows.Err()
+		return nil
+	}, "SELECT DISTINCT path FROM records WHERE path>=? AND path<? ORDER BY path", tree+"/", tree+"0")
+	return names, err
 }
 
 // IsolateOrphans moves the records of Threads that are not in sessions out of
@@ -343,10 +330,14 @@ func (r *Records) IsolateOrphans(sessions map[string]SessionRecord) error {
 		}
 		for _, from := range isolated {
 			name := strings.TrimPrefix(from, orphanTree)
-			if _, err := readRecord(tx, name); err == nil {
+			_, err := readRecord(tx, name)
+			if err == nil {
 				continue // what the Thread has now is newer
 			}
-			if err := move(from, name); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				err = move(from, name)
+			}
+			if err != nil {
 				return err
 			}
 		}

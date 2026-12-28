@@ -64,7 +64,7 @@ func stopOlderVersions(path string) error {
 	err := os.Mkdir(path, 0o700)
 	if errors.Is(err, fs.ErrExist) {
 		if info, err := os.Lstat(path); err == nil && !info.IsDir() {
-			log.Warn("sessions.json is not read any more: uam.db has the state", "path", path)
+			log.Warn("the old state file is not read, the database has the state", "path", path)
 		}
 		return nil
 	}
@@ -387,38 +387,32 @@ type pendingMove struct {
 // pendingMoves are the files of the table migration. Each must still be what
 // was imported.
 func pendingMoves(tx *sql.Tx, root *os.Root) ([]pendingMove, error) {
-	rows, err := tx.Query("SELECT path,destination,digest FROM migration")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	var files []pendingMove
-	for rows.Next() {
-		var f pendingMove
-		var digest []byte
-		if err = rows.Scan(&f.src, &f.dst, &digest); err != nil {
-			return nil, err
-		}
+	var src, dst string
+	var digest []byte
+	err := eachRow(tx, []any{&src, &dst, &digest}, func() error {
+		f := pendingMove{src: src, dst: dst}
 		folder, rel, hasDir := strings.Cut(f.dst, "/")
 		known := f.src == LegacyName || f.src == usageName || slices.Contains(localRecords, f.src) || metadata(f.src)
 		if !known || !fs.ValidPath(f.src) || !hasDir || !strings.HasPrefix(folder, "before-sqlite-") || rel != f.src {
-			return nil, errors.New("invalid pending migration")
+			return errors.New("invalid pending migration")
 		}
 		file := f.src
-		if _, err = root.Lstat(f.src); errors.Is(err, fs.ErrNotExist) {
+		if _, err := root.Lstat(f.src); errors.Is(err, fs.ErrNotExist) {
 			f.moved, file = true, f.dst
 		}
 		data, err := root.ReadFile(file)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		hash := sha256.Sum256(data)
 		if !bytes.Equal(hash[:], digest) {
-			return nil, fmt.Errorf("%s changed during import", file)
+			return fmt.Errorf("%s changed during import", file)
 		}
 		files = append(files, f)
-	}
-	return files, rows.Err()
+		return nil
+	}, "SELECT path,destination,digest FROM migration")
+	return files, err
 }
 
 // ledgerObject checks the containers split into indexed rows. The web

@@ -40,6 +40,9 @@ const schema = `
  CREATE TABLE migration (path TEXT PRIMARY KEY, destination TEXT NOT NULL, digest BLOB NOT NULL);
  PRAGMA user_version=1;`
 
+// sqlDriver is another one only in the tests that let statements fail.
+var sqlDriver = "sqlite"
+
 type Records struct {
 	db  *sql.DB
 	tx  *sql.Tx // only for the duration of an UpdateSessions callback
@@ -116,7 +119,7 @@ func connect(path string, readOnly bool, pragmas ...string) (*sql.DB, error) {
 		q.Set("_txlock", "immediate")
 	}
 	uri := url.URL{Scheme: "file", Path: abs, RawQuery: q.Encode()}
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := sql.Open(sqlDriver, uri.String())
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +206,24 @@ type queryer interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
+// eachRow puts every row of a query in dest, in turn, and calls take for it.
+func eachRow(q queryer, dest []any, take func() error, query string, args ...any) error {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return err
+		}
+		if err := take(); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // Split the growing maps into keyed rows. Other fields, including unknown
 // ones, retain their original names and JSON representation.
 var configMaps = []string{"web_projects", "web_routines", "web_account_links", "web_forks", "web_gitlab", "web_message_pairs", "web_branches"}
@@ -226,25 +247,17 @@ func writeMaps(tx *sql.Tx, kind string, data []byte, fields []string) error {
 				root[field] = json.RawMessage("{}")
 			}
 		}
-		rows, err := tx.Query("SELECT name,value FROM state WHERE kind=?", field)
-		if err != nil {
-			return err
-		}
 		var removed []string
-		for rows.Next() {
-			var key string
-			var old []byte
-			if err := rows.Scan(&key, &old); err != nil {
-				_ = rows.Close()
-				return err
-			}
+		var key string
+		var old []byte
+		if err := eachRow(tx, []any{&key, &old}, func() error {
 			if v, ok := entries[key]; !ok {
 				removed = append(removed, key)
 			} else if bytes.Equal(v, old) {
 				delete(entries, key)
 			}
-		}
-		if err := rows.Err(); err != nil {
+			return nil
+		}, "SELECT name,value FROM state WHERE kind=?", field); err != nil {
 			return err
 		}
 		for _, key := range removed {
@@ -266,6 +279,18 @@ func writeMaps(tx *sql.Tx, kind string, data []byte, fields []string) error {
 	return err
 }
 
+// readRows gives the values of a query by their names.
+func readRows(q queryer, query string, args ...any) (map[string]json.RawMessage, error) {
+	entries := map[string]json.RawMessage{}
+	var name string
+	var value []byte
+	err := eachRow(q, []any{&name, &value}, func() error {
+		entries[name] = value
+		return nil
+	}, query, args...)
+	return entries, err
+}
+
 func readMaps(q queryer, kind string, fields []string) ([]byte, error) {
 	var data []byte
 	if err := q.QueryRow("SELECT value FROM state WHERE kind=? AND name=''", kind).Scan(&data); err != nil {
@@ -279,21 +304,8 @@ func readMaps(q queryer, kind string, fields []string) ([]byte, error) {
 		if _, ok := root[field]; !ok {
 			continue
 		}
-		rows, err := q.Query("SELECT name,value FROM state WHERE kind=?", field)
+		entries, err := readRows(q, "SELECT name,value FROM state WHERE kind=?", field)
 		if err != nil {
-			return nil, err
-		}
-		entries := map[string]json.RawMessage{}
-		for rows.Next() {
-			var name string
-			var data []byte
-			if err := rows.Scan(&name, &data); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			entries[name] = data
-		}
-		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 		if len(entries) > 0 {
@@ -336,26 +348,18 @@ func (s *Store) readConfig(tx *sql.Tx) (Config, []byte, error) {
 		c.rows, c.version = read, version
 		cfg.Sessions = cloneMap(read, cloneSessionRecord)
 	}
-	rows, err := tx.Query("SELECT name,value FROM threads")
-	if err != nil {
-		return cfg, nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	var invalid []string
-	for rows.Next() {
-		var k string
-		var b []byte
+	var name string
+	var value []byte
+	if err := eachRow(tx, []any{&name, &value}, func() error {
 		var rec SessionRecord
-		if err := rows.Scan(&k, &b); err != nil {
-			return cfg, nil, err
+		if rec.UnmarshalJSON(value) != nil || validateRecord(rec) != "" {
+			invalid = append(invalid, name)
+		} else {
+			read[name] = rec
 		}
-		if rec.UnmarshalJSON(b) != nil || validateRecord(rec) != "" {
-			invalid = append(invalid, k)
-			continue
-		}
-		read[k] = rec
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}, "SELECT name,value FROM threads"); err != nil {
 		return cfg, nil, err
 	}
 	if cfg.ReadOnly {
@@ -369,7 +373,7 @@ func (s *Store) readConfig(tx *sql.Tx) (Config, []byte, error) {
 		if _, err = tx.Exec("DELETE FROM threads WHERE name=?", k); err != nil {
 			return cfg, nil, err
 		}
-		log.Warn("kept an invalid thread in uam.db, table invalid_threads", "key", k)
+		log.Warn("kept an invalid thread in the table invalid_threads", "key", k)
 	}
 	keep()
 	return cfg, data, nil
@@ -424,25 +428,11 @@ func (s *Store) Snapshot() ([]byte, error) {
 	if err = json.Unmarshal(data, &root); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query("SELECT name,value FROM threads")
+	sessions, err := readRows(tx, "SELECT name,value FROM threads")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	sessions := map[string]json.RawMessage{}
-	for rows.Next() {
-		var key string
-		var v []byte
-		if err = rows.Scan(&key, &v); err != nil {
-			return nil, err
-		}
-		sessions[key] = v
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	root["sessions"], err = json.Marshal(sessions)
-	if err != nil {
+	if root["sessions"], err = json.Marshal(sessions); err != nil {
 		return nil, err
 	}
 	return json.Marshal(root)

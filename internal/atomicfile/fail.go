@@ -12,8 +12,8 @@ import (
 var failing sync.Map
 
 // FailWrites has every write of a file under dir, or of the file dir, fail with err once its
-// content is in the temporary file, as a disk without space does, until end is
-// called. Only tests call it.
+// content is in the temporary file, as a disk without space does, and every
+// SyncDir of these folders, until end is called. Only tests call it.
 func FailWrites(dir string, err error) (end func()) {
 	failing.Store(dir, err)
 	return func() { failing.Delete(dir) }
