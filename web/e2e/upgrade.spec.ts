@@ -79,7 +79,7 @@ async function kept(api: Api) {
       name,
       dir,
     })),
-    routines: await api('GET', '/api/routines'),
+    routines: (await api<{ routines: Thread[] }>('GET', '/api/routines')).routines,
     threads: list.map(({ id, project_id, name, conversation_id, workdir, created_at, model, mode, state, stage }) => ({
       id,
       project_id,
@@ -223,6 +223,8 @@ for (const old of older.length ? older : ['an older release']) {
         await turn(api, 'prompt three', { id: first });
         await turn(api, 'prompt four', { project_id: project.id });
         await api('PATCH', '/api/settings', { thread_limit: 3, resume_turns: 'always', ship: true });
+        // A switch of a routine that v0.24.40-beta.40 does not know, which would let its runs do more when it was lost.
+        await api('PATCH', `/api/routines/${before.routines[0].id}`, { subagents: false });
         after = await kept(api);
         expect(after.settings).toMatchObject({ thread_limit: 3, resume_turns: 'always', ship: true });
       });
@@ -234,15 +236,22 @@ for (const old of older.length ? older : ['an older release']) {
         await service(old, root, async (api) => {
           const back = await kept(api);
           expect(back.settings).toMatchObject(before.settings);
-          expect({ ...back, settings: 0 }).toEqual({ ...after, settings: 0 });
+          expect({ ...back, settings: 0, routines: 0 }).toEqual({ ...after, settings: 0, routines: 0 });
+          // This version may have added fields to a routine; what the older one says of it is the same.
+          expect(after.routines).toMatchObject(back.routines);
           // It writes its state, as an owner who stays with it does.
           await turn(api, 'prompt five', { id: first });
+          await api('PATCH', `/api/routines/${back.routines[0].id}`, { max_minutes: 30 });
         });
 
       await service(binary(), root, async (api) => {
         const again = await kept(api);
         expect(again.settings, 'settings that the older uam does not know').toEqual(after.settings);
         expect(again.threads).toEqual(after.threads);
+        const changed = originals ? {} : { max_minutes: 30 };
+        expect(again.routines, 'a switch that the older uam does not know').toEqual([
+          { ...after.routines[0], ...changed },
+        ]);
         if (originals) expect(again.said).toEqual(after.said);
         else expect(again.said['prompt one'].slice(-2)).toEqual(['user: prompt five', 'assistant: Reply five.']);
       });
