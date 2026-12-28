@@ -223,6 +223,7 @@ var knownDifferences = []struct{ how, why, fields string }{
 	{goAlwaysSends, "only the compact form has it, and the type is for the whole form too", `
 		Representation.epoch Representation.representation`},
 	{goAlwaysSends, "a page an older version stored in the browser has none, which is not the same as empty", `HistoryPage.after`},
+	{goAlwaysSends, "an older server sends none, and its runs can always start subagents", `RoutineInput.subagents`},
 	{goAlwaysSends, "the browser hides the control until the snapshot has it (DEFAULT_SETTINGS)", `
 		Settings.allow_all_launch Settings.utility_daily_limit`},
 }

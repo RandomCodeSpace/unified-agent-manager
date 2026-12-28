@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,8 +138,8 @@ type commandProvider struct {
 	*agenttest.Provider
 	mu       sync.Mutex
 	commands []string
-	// fail, when set, is what every command returns.
-	fail error
+	// fail, when set, is what every command returns, and failSend every send.
+	fail, failSend error
 	// noAutopilot is each sent prompt's NoAutopilot, in order.
 	noAutopilot []bool
 	// during, when set, runs while a command is with the provider.
@@ -174,8 +175,9 @@ func (c *commandConversation) ExecuteCommand(_ context.Context, name string, pro
 func (c *commandConversation) Send(ctx context.Context, prompt agentapi.Prompt) error {
 	c.p.mu.Lock()
 	c.p.noAutopilot = append(c.p.noAutopilot, prompt.NoAutopilot)
+	fail := c.p.failSend
 	c.p.mu.Unlock()
-	return c.Conversation.Send(ctx, prompt)
+	return cmp.Or(fail, c.Conversation.Send(ctx, prompt))
 }
 
 func (p *commandProvider) sentNoAutopilot() []bool {
@@ -277,6 +279,79 @@ func TestRoutineAutopilotIsByChoice(t *testing.T) {
 	// An edit that says nothing of autopilot keeps the routine's choice.
 	if edited, err := m.features.routines.Update(r.ID, routines.Input{Name: ptr("Renamed")}, nil); err != nil || !edited.Autopilot {
 		t.Fatalf("edit = %+v, %v", edited, err)
+	}
+}
+
+// Subagents are a routine's own choice too: a new one has none, and one from
+// before the choice keeps them. The switch counts for the run that goes on, as
+// it is now. After the run its Thread is one like any other.
+func TestRoutineSubagentsAreByChoice(t *testing.T) {
+	t.Parallel()
+	m, prov, project := newCommandRoutineManager(t)
+	starts := func(run store.WebRoutineRun) bool {
+		return m.preToolUse(t.Context(), budgetSession(t, m, run.TaskID), agentapi.ToolUse{Tool: "task"}).Deny == ""
+	}
+	edit := func(id string, in routines.Input) routines.Routine {
+		edited, err := m.features.routines.Update(id, in, nil)
+		noErr(t, err)
+		return edited
+	}
+	in := hourly("With subagents")
+	in.Subagents = ptr(true)
+	with := mustRoutine(t, m, project, in)
+	if run := runNow(t, m, project, with.ID); !with.Subagents || !starts(run) {
+		t.Fatalf("a routine that allows subagents = %+v", with)
+	}
+	r := mustRoutine(t, m, project, hourly("Alone"))
+	run := runNow(t, m, project, r.ID)
+	if r.Subagents || starts(run) {
+		t.Fatalf("a new routine has subagents: %+v", r)
+	}
+	if edit(r.ID, routines.Input{Name: ptr("Renamed")}).Subagents {
+		t.Fatal("an edit of the name changed the choice")
+	}
+	noErr(t, m.flush())
+	cfg, err := m.store.Load()
+	noErr(t, err)
+	if !cfg.WebRoutines[r.ID].NoSubagents || cfg.WebRoutines[with.ID].NoSubagents {
+		t.Fatal("the choice was not saved")
+	}
+	// The owner's message in the run is part of it. Their switch counts at once.
+	mustSubmit(t, m, run.TaskID, "use subagents for it", mustUUID(t), ModeSteer, SubmissionAccepted)
+	if starts(run) {
+		t.Fatal("a message in the run gave it subagents")
+	}
+	for _, on := range []bool{true, false} {
+		if edit(r.ID, routines.Input{Subagents: &on}); starts(run) != on {
+			t.Fatalf("switch %t during the run: subagents = %t", on, !on)
+		}
+	}
+	conv := taskConv(t, prov.Provider, run.TaskID)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	checkRoutines(m)
+	if !starts(run) {
+		t.Fatal("the Thread has no subagents after its run")
+	}
+	if next := runNow(t, m, project, r.ID); next.TaskID == run.TaskID || starts(next) || !starts(run) {
+		t.Fatal("the next run has subagents, or it took them from the Thread before")
+	}
+	// Nobody knows if the agent has the first message, and the run counts as
+	// failed. The turn that starts then is the run's.
+	prov.mu.Lock()
+	prov.failSend = agentapi.ErrSubmissionUncertain
+	prov.mu.Unlock()
+	late := mustRoutine(t, m, project, hourly("Late"))
+	run = runNow(t, m, project, late.ID)
+	checkRoutines(m)
+	if got := routine(t, m, project, late.ID).Runs[0].Outcome; got != "failed" {
+		t.Fatalf("a run with an uncertain first message = %q", got)
+	}
+	conv = taskConv(t, prov.Provider, run.TaskID)
+	for _, turn := range []agentapi.TurnState{agentapi.TurnWorking, agentapi.TurnCompleted} {
+		if conv.EmitTurn(turn, ""); starts(run) != (turn == agentapi.TurnCompleted) {
+			t.Fatalf("first turn %s: subagents = %t", turn, starts(run))
+		}
 	}
 }
 

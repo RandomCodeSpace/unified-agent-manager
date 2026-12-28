@@ -72,10 +72,10 @@ func (a uamRoutineArgs) input() (routines.Input, error) {
 	return in, nil
 }
 
-// ownerCallerLocked is the Thread of a call only the main agent of an
-// owner-started Thread may make: not once the owner stopped it. The caller
-// holds mu.
-func (m *Manager) ownerCallerLocked(ctx context.Context, call agentapi.HostToolCall) (*webSession, error) {
+// mainCallerLocked is the Thread of a call only the main agent may make, in no
+// automated run, and not once the owner stopped the Thread. The caller holds
+// mu.
+func (m *Manager) mainCallerLocked(ctx context.Context, call agentapi.HostToolCall) (*webSession, error) {
 	caller, err := m.uamCallerLocked(ctx, call.TaskID)
 	if err != nil {
 		return nil, err
@@ -83,10 +83,21 @@ func (m *Manager) ownerCallerLocked(ctx context.Context, call agentapi.HostToolC
 	if caller.stop.ownerSeq != 0 {
 		return nil, errors.New("the owner stopped this thread")
 	}
-	if !caller.ownerAgent(call.AgentID) {
-		return nil, errors.New("only the main agent in an owner-started thread can add projects, start threads or manage routines")
+	if !caller.mainAgent(call.AgentID) {
+		return nil, errors.New("only the main agent can add projects, start threads or manage routines, and an automated run cannot")
 	}
 	return caller, nil
+}
+
+// ownerCallerLocked is mainCallerLocked for a call that starts Threads, now or
+// through a routine: a child asks the Thread that started it. The caller holds
+// mu.
+func (m *Manager) ownerCallerLocked(ctx context.Context, call agentapi.HostToolCall) (*webSession, error) {
+	caller, err := m.mainCallerLocked(ctx, call)
+	if err == nil && !caller.ownerAgent(call.AgentID) {
+		return nil, errors.New("a thread that another thread started cannot start threads or manage routines: ask the thread that started you, with uam_send when it is offered, else first in your final reply")
+	}
+	return caller, err
 }
 
 // uamRoutine runs the routine op.
@@ -112,7 +123,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		m.mu.Unlock()
 		return "", err
 	}
-	project, across, leftYolo := caller.projectID, caller.allowAllOwnerThread(), caller.modeChange.leftYolo
+	project, across, leftYolo := caller.projectID, caller.allowAllThread(), caller.modeChange.leftYolo
 	budgeted := caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0
 	free := m.launchesFreeLocked(caller)
 	scratch := m.projects[project] != nil && m.projects[project].Scratch
@@ -138,9 +149,9 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		switch {
 		case err != nil:
 			return err
-		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == string(store.ModeYolo) && !caller.allowAllOwnerThread():
+		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == string(store.ModeYolo) && !caller.allowAllThread():
 			return errRoutineAboveMode
-		case !card && (!caller.allowAllOwnerThread() || caller.modeChange.leftYolo != leftYolo || !lowers && (caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
+		case !card && (!caller.allowAllThread() || caller.modeChange.leftYolo != leftYolo || !lowers && (caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
 			return errors.New("what this thread may do without asking changed, and the owner was not asked: try again")
 		}
 		return nil

@@ -3,7 +3,7 @@
 Skip questions that repeat a tool confirmation.
 
 Use `uam_request_approval` for supported Git losses and budget increases
-in an owner-started Allow all Thread. An `ask_user` answer cannot release
+in an Allow all Thread that is no automated run. An `ask_user` answer cannot release
 a guarded operation.
 
 For other decisions use `ask_user`, in the form your instructions give.

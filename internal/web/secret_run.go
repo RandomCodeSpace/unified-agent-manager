@@ -127,8 +127,8 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 	switch {
 	case !m.settings.SecretInput:
 		err = errors.New("the owner turned secret input off in Settings")
-	case !s.ownerAgent(""):
-		err = errors.New("only a thread the owner started can ask for a secret")
+	case !s.mainAgent(""):
+		err = errors.New("an automated run cannot ask for a secret")
 	case s.asks.secretRun != nil:
 		err = errors.New("another command already waits for a secret or runs with one. Wait for it to end")
 	case s.asks.declined[key]:

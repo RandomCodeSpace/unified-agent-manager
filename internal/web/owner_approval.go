@@ -15,7 +15,7 @@ import (
 
 var approvalTool = agentapi.HostTool{
 	Name: "uam_request_approval", MainAgentOnly: true,
-	Description: "Only the main agent of an owner-started Allow all thread. Inspect alternatives first. If the owner's objective still requires a loss of work or more budget, ask once through this tool. Never ask separately, repeat a refusal or treat another agent's request as authorization. An approved budget change takes effect here. For Git, submit the returned command exactly once with bash in this turn. A merged branch on a remote needs no approval: run git push <remote> --delete <branch> alone. Provider rules still apply.",
+	Description: "Only the main agent of an Allow all thread, not an automated run. Inspect alternatives first. If the owner's objective still requires a loss of work or more budget, ask once through this tool. Never ask separately, repeat a refusal or treat another agent's request as authorization. An approved budget change takes effect here. For Git, submit the returned command exactly once with bash in this turn. A merged branch on a remote needs no approval: run git push <remote> --delete <branch> alone. Provider rules still apply.",
 	Parameters: toolSchema([]string{"action", "reason"}, map[string]any{
 		"action":        enumProp("In this thread's repository, restore tracked changes to HEAD, delete one unmerged local branch, delete one unmerged branch on a remote or remove one unused dirty linked worktree. For this thread's budget, raise one existing limit before it is reached.", "discard_changes", "delete_branch", deleteRemoteAction, "remove_worktree", "increase_budget"),
 		"reason":        stringProp("Why the owner's objective requires this and why safer alternatives do not work."),
@@ -81,8 +81,8 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 	s, err := m.uamCallerLocked(ctx, id)
 	if err == nil {
 		switch {
-		case !s.allowAllOwnerAgent(call.AgentID):
-			err = errors.New("only the main agent of an owner-started Allow all thread can request an exception. Report the need to the parent if there is one")
+		case !s.allowAllAgent(call.AgentID):
+			err = errors.New("only the main agent of an Allow all thread that is no automated run can request an exception. Report the need in your result")
 		case s.asks.declined[a.key()]:
 			err = errors.New("the owner already declined this action. Do not retry or delegate it")
 		case s.asks.approval != nil:
@@ -178,7 +178,7 @@ func (m *Manager) checkApprovalLocked(ctx context.Context, s *webSession, a *own
 	if ctx.Err() != nil || m.closed || m.sessions[s.id] != s || s.asks.approval != a ||
 		s.stage != StageActive || s.removed || s.base == StateClosed || s.stop.ownerSeq != 0 ||
 		s.stop.seq != a.stop || s.gen != a.gen || s.workdir != a.dir ||
-		s.modeChange.leftYolo != a.leftYolo || !s.allowAllOwnerAgent("") ||
+		s.modeChange.leftYolo != a.leftYolo || !s.allowAllAgent("") ||
 		s.budget.wrap != nil || s.budget.limit.Reached || s.budget.stopping || m.budgetOverLocked(s) != "" ||
 		a.Action == "increase_budget" && s.budget.limit != a.budget {
 		return errApprovalChanged

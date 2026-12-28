@@ -54,6 +54,12 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   await dialog.getByRole('spinbutton', { name: 'Daily run limit' }).fill('1');
   // Autopilot is the routine's own choice, off until chosen.
   await dialog.getByRole('switch', { name: 'Autopilot' }).click();
+  // So are subagents.
+  const subagents = dialog.getByRole('switch', { name: 'Subagents' });
+  await expect(subagents).not.toBeChecked();
+  await subagents.click();
+  await expect(dialog.getByText('when the message asks for them')).toBeVisible();
+  await subagents.click();
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
   try {
@@ -68,6 +74,7 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
 
     await toggleRow(card, name);
     await expect(card).toContainText('At most 1 run a day');
+    await expect(card).toContainText('without subagents');
     await card.getByRole('button', { name: 'Open thread' }).click();
     await expect(conversation(page).getByText('check deps', { exact: true })).toBeVisible();
     await expect(conversation(page).getByText('Dependencies checked: all current.')).toBeVisible();

@@ -575,7 +575,7 @@ func TestUAMDelegatedAccess(t *testing.T) {
 			noErr(t, err)
 			return r
 		}
-		across := tc.parent == "" && tc.routine == ""
+		across := tc.routine == ""
 		if r := call(`{"op":"projects"}`); r.Failed || strings.Contains(r.Text, other.ProjectID) != across || !strings.Contains(r.Text, caller.ProjectID) {
 			t.Fatalf("%+v: %+v", tc, r)
 		}
@@ -597,12 +597,9 @@ func TestUAMDelegatedAccess(t *testing.T) {
 				}
 			}
 		}
-		if tc.routine == "" && m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "task", AgentID: tc.agent}).Deny == "" {
-			t.Fatalf("nested delegation: %+v", tc)
+		// Only a subagent cannot start one: a child has the rights of any Thread.
+		if deny := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "task", AgentID: tc.agent}).Deny; (deny != "") != (tc.agent != "") {
+			t.Fatalf("starts a subagent %+v: %q", tc, deny)
 		}
-	}
-	setSession(m, caller.ID, func(s *webSession) { s.origin.routineID = "" })
-	if deny := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "task"}).Deny; deny != "" {
-		t.Fatalf("parent: %s", deny)
 	}
 }

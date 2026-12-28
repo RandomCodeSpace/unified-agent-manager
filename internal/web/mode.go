@@ -52,19 +52,27 @@ type threadModeChange struct {
 	leftYolo, creatorLeftYolo int
 }
 
-// Only the main agent in an owner-started Thread can manage Projects or
-// start Threads. A child can inherit Allow all, but never this authority.
+// mainAgent reports whether a call is the main agent's of a Thread that is no
+// automated run. A Thread that another one started has the same rights as one
+// the owner started, but for ownerAgent's.
+func (s *webSession) mainAgent(agentID string) bool {
+	return agentID == "" && s.origin.routineID == "" && !s.origin.autoInvestigation
+}
+
+// ownerAgent is mainAgent in a Thread the owner started. Only it starts
+// Threads, also through a routine: a child asks the Thread that started it, so
+// that each Thread has its place under the one the owner works in.
 func (s *webSession) ownerAgent(agentID string) bool {
-	return agentID == "" && s.origin.spawnedBy == "" && s.origin.routineID == "" && !s.origin.autoInvestigation
+	return s.mainAgent(agentID) && s.origin.spawnedBy == ""
 }
 
-// Subagents in an owner-started Allow all Thread share its read scope.
-func (s *webSession) allowAllOwnerThread() bool {
-	return s.ownerAgent("") && s.mode == store.ModeYolo && !s.modeChange.unknown
+// Subagents in an Allow all Thread share its read scope.
+func (s *webSession) allowAllThread() bool {
+	return s.mainAgent("") && s.mode == store.ModeYolo && !s.modeChange.unknown
 }
 
-func (s *webSession) allowAllOwnerAgent(agentID string) bool {
-	return agentID == "" && s.allowAllOwnerThread()
+func (s *webSession) allowAllAgent(agentID string) bool {
+	return agentID == "" && s.allowAllThread()
 }
 
 // launchesFreeLocked reports whether s's turn may start Threads and routine
@@ -339,10 +347,11 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 }
 
 // safeChildrenLocked runs after a change of s's mode from was. When s left
-// yolo, the Tasks it started that still have the yolo they took from it
-// (modeChange.inherited, and in yolo now) go to safe, so ending the creator's free
-// run ends theirs. One whose mode the owner set keeps it, and one whose
-// mode is unknown allows nothing on its own until the owner sets it.
+// yolo, what the owner approved for that free run ends, and the Tasks it
+// started that still have the yolo they took from it (modeChange.inherited,
+// and in yolo now) leave yolo too, to safe. One whose mode the owner set
+// keeps it, and one whose mode is unknown allows nothing on its own until the
+// owner sets it.
 func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 	if was != string(store.ModeYolo) || s.mode == store.ModeYolo && !s.modeChange.unknown {
 		return
@@ -358,6 +367,7 @@ func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 		before := m.summaryLocked(c)
 		c.mode, c.modeChange.inherited = store.ModeSafe, false
 		m.changedLocked(c, before)
+		m.safeChildrenLocked(c, before.Mode) // it left yolo too
 	}
 }
 

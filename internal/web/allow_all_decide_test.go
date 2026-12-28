@@ -62,11 +62,10 @@ func TestAllowAllDecideNote(t *testing.T) {
 	}{
 		{store.ModeSafe, "", "", false, ""},
 		{store.ModeAssisted, "", "", false, ""},
-		{store.ModeYolo, "parent", "", false, ""},
 		{store.ModeYolo, "", "schedule", false, ""},
-		{store.ModeYolo, "", "", false, allowAllDecideOn},
+		{store.ModeYolo, "", "", false, fmt.Sprintf(allowAllDecideOn, allowAllDecideOwner)},
 		{store.ModeYolo, "", "", true, allowAllDecideOff},
-		{store.ModeYolo, "", "", false, allowAllDecideOn},
+		{store.ModeYolo, "parent", "", false, fmt.Sprintf(allowAllDecideOn, allowAllDecideChild)},
 		{store.ModeSafe, "", "", false, allowAllDecideOff},
 	} {
 		setSession(m, sum.ID, func(s *webSession) {

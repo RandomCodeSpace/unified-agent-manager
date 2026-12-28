@@ -171,6 +171,31 @@ func TestRoutineOldHistoryAndLocalMidnight(t *testing.T) {
 	}
 }
 
+// The switch counts for the Thread of the run that goes on, and for the first
+// turn of any of the routine's Threads.
+func TestRoutineRunWithoutSubagents(t *testing.T) {
+	t.Parallel()
+	f, _ := newFake(t)
+	r := &store.WebRoutine{ID: "r", NoSubagents: true}
+	f.list["r"] = r
+	check := func(when string, thread, other, first bool) {
+		t.Helper()
+		if got := [3]bool{f.Alone("r", "a", false), f.Alone("r", "b", false), f.Alone("r", "b", true)}; got != [3]bool{thread, other, first} {
+			t.Errorf("%s: the run's Thread, another one, its first turn = %t", when, got)
+		}
+	}
+	check("no run", false, false, true)
+	f.active["r"] = &activeRun{id: "run"}
+	check("the Thread is made", false, false, true)
+	f.active["r"].thread = "a"
+	check("the run goes on", true, false, true)
+	r.NoSubagents = false
+	check("switched on", false, false, false)
+	if f.Alone("", "a", true) {
+		t.Error("a Thread of no routine has no subagents")
+	}
+}
+
 func TestRoutineRestartWithOnlySkipsInHistory(t *testing.T) {
 	t.Parallel()
 	f, c := newFake(t)

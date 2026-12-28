@@ -96,7 +96,7 @@ describe('routines', () => {
     expect(fact(row, 'Prompt')).toMatch(/^Check go\.mod .* open no pull request\.$/);
     // The prompt is there once: in full under the row, not also cut on it.
     expect(row.getAllByText(/^Check go\.mod/)).toHaveLength(1);
-    expect(fact(row, 'Limits')).toBe('At most 2 runs a day, stopped after 30 min');
+    expect(fact(row, 'Limits')).toBe('At most 2 runs a day, stopped after 30 min, without subagents');
     expect(fact(row, 'Runs in')).toBe('Project folder');
     const runs = within(row.getByRole('list', { name: 'Dependency check runs' }));
     expect(runs.getAllByRole('listitem')).toHaveLength(4);
@@ -217,6 +217,74 @@ describe('routines', () => {
     expect(card.getByText('Allow all with autopilot')).toBeTruthy();
     expect(card.getAllByText(/Allow all with autopilot/)).toHaveLength(1);
     expect(card.getByText(/Every weekday at 09:00/)).toBeTruthy();
+  });
+
+  test('a new routine has no subagents until its switch is on, which says what they cost', async () => {
+    const { user } = renderRoutines('p1');
+    await screen.findByRole('region', { name: 'Dependency check' });
+    const sent = vi.spyOn(api, 'createRoutine');
+    onTestFinished(() => sent.mockRestore());
+    const create = async (name: string, on: boolean) => {
+      await user.click(screen.getByRole('button', { name: 'New routine' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+      const subagents = dialog.getByRole('switch', { name: 'Subagents' });
+      expect(subagents.getAttribute('aria-checked')).toBe('false');
+      expect(dialog.getByText('The agent does all the work itself.')).toBeTruthy();
+      expect(dialog.queryByText(/They cost more/)).toBeNull();
+      if (on) {
+        await user.click(subagents);
+        expect(subagents.getAttribute('aria-checked')).toBe('true');
+        expect(dialog.getByText(/They cost more and use the budget of the run\./)).toBeTruthy();
+        expect(dialog.queryByText('The agent does all the work itself.')).toBeNull();
+      }
+      await user.type(dialog.getByRole('textbox', { name: 'Name' }), name);
+      await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
+      await user.click(dialog.getByRole('button', { name: 'Create routine' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+      return sent.mock.calls.at(-1)![1];
+    };
+    expect(await create('Alone', false)).toMatchObject({ name: 'Alone', subagents: false });
+    // The switch is off again for the next routine.
+    expect(await create('With help', true)).toMatchObject({ name: 'With help', subagents: true });
+    expect(await create('Alone again', false)).toMatchObject({ name: 'Alone again', subagents: false });
+  });
+
+  test('an edit keeps whether a routine has subagents; its details say only when it has none', async () => {
+    install();
+    // From a service that does not send the field: its runs always have subagents.
+    const old = await api.createRoutine('p1', {
+      name: 'Old service',
+      prompt: 'Sweep the flaky tests.',
+      model: 'gpt-5-mini',
+      schedule: { kind: 'daily', time: '09:00' },
+      enabled: true,
+      mode: 'yolo',
+      autopilot: false,
+      max_runs_per_day: 1,
+      max_minutes: 30,
+    });
+    expect(old.subagents).toBeUndefined();
+    render(<Routines scope="p1" />);
+    const user = userEvent.setup();
+    const update = vi.spyOn(api, 'updateRoutine');
+    onTestFinished(() => update.mockRestore());
+    for (const [name, on] of [
+      ['Dependency check', false],
+      ['Flaky test sweep', true],
+      ['Old service', true],
+    ] as const) {
+      const row = within(await screen.findByRole('region', { name }));
+      await user.click(row.getByRole('button', { name }));
+      const says = () => fact(row, 'Limits')!.endsWith(', without subagents');
+      expect(says(), name).toBe(!on);
+      await choose(user, row, 'Edit');
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+      expect(dialog.getByRole('switch', { name: 'Subagents' }).getAttribute('aria-checked'), name).toBe(String(on));
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+      expect(update.mock.calls.at(-1)![1], name).toHaveProperty('subagents', on);
+      expect(says(), name).toBe(!on);
+    }
   });
 
   test('a routine’s budget for each run is set in its form, shown on its card, and removed by emptying it', async () => {

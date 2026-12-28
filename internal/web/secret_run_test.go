@@ -171,10 +171,10 @@ func TestRunWithSecretRefusals(t *testing.T) {
 	}
 
 	f.m.mu.Lock()
-	f.s.origin.spawnedBy = "parent"
+	f.s.origin.routineID = "routine"
 	f.m.mu.Unlock()
-	if ix, done := f.secretCall(t, "echo two"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "only a thread the owner started") {
-		t.Fatal("a child thread asked for a secret")
+	if ix, done := f.secretCall(t, "echo two"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "an automated run cannot") {
+		t.Fatal("a routine's run asked for a secret")
 	}
 
 	off := false
@@ -327,10 +327,10 @@ func TestSecretInputSetting(t *testing.T) {
 	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().SecretInput {
 		t.Fatal("the setting did not survive a restart")
 	}
-	// A Thread the owner did not start gets neither.
-	tools, call := m.taskToolsLocked("child", true)
+	// An automated run gets neither.
+	tools, call := m.taskToolsLocked("run", false, true)
 	if slices.Contains(toolNames(tools), secretTool.Name) || !call(context.Background(), agentapi.HostToolCall{Name: secretTool.Name}).Failed {
-		t.Fatal("a child thread can ask for a secret")
+		t.Fatal("an automated run can ask for a secret")
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	noErr(t, err)

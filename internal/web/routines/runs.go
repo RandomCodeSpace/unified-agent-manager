@@ -239,6 +239,17 @@ func (f *Feature) OverLimit(routine, thread string) bool {
 	return run != nil && r != nil && run.thread == thread && f.core.Now().Sub(run.started) >= time.Duration(r.MaxMinutes)*time.Minute
 }
 
+// Alone reports whether the routine allows its Thread thread no subagents now:
+// while its run goes on, and in its first turn. That one is always the run's,
+// also before the run has its Thread, and when the run was taken for failed as
+// its first message went out. After the run its Thread is one like any other.
+func (f *Feature) Alone(routine, thread string, first bool) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	run, r := f.active[routine], f.list[routine]
+	return r != nil && r.NoSubagents && (first || run != nil && run.thread == thread)
+}
+
 // endRun records how r's run id ended.
 func endRun(r *store.WebRoutine, id, outcome, reason string, now time.Time) {
 	if r.LastTask.RunID == id {

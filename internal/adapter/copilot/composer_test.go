@@ -119,8 +119,9 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"folded away. Put what the owner needs in your reply",
 		"Load the uam skill before you show the owner a file, image, diagram or chart, or start another Thread.",
 		// Delegation means subagents; outside Allow all a new Thread needs the owner's explicit ask.
-		"start Copilot subagents with the task tool when the owner says delegate, parallelize, split the work or use agents: they run inside this Thread, in the background",
-		"Give each one the constraints it needs: it does not have these rules.",
+		"Start Copilot subagents with the task tool only when the owner, or the task that a parent Thread or a routine gave you, says delegate, parallelize, split the work or use agents: they run inside this Thread, in the background",
+		"Give each one the constraints it needs: it does not have these rules. Give a new reviewer the original task and the earlier findings, and fix small findings yourself.",
+		"Only an owner-started Thread starts other Threads. A child Thread asks its parent for one.",
 		// A wait on a subagent would hold the Thread; uam wakes the agent instead.
 		"you are woken with each one's result when it finishes. Do not wait for a subagent or poll it.",
 		"Use the request, prior decisions and available tools to resolve routine details.",

@@ -16,12 +16,14 @@ const maxAskedCalls = 64
 
 // preToolUse is shared by the Task and its subagents. Lint never holds mu.
 func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.ToolUse) agentapi.ToolVerdict {
+	// Asked first: the routines take mu inside their own lock.
+	alone := use.Tool == "task" && m.runsAlone(s)
 	m.mu.Lock()
 	if m.closed || s.removed || s.base == StateClosed || m.sessions[s.id] != s {
 		m.mu.Unlock()
 		return agentapi.ToolVerdict{Deny: "uam: the thread has closed"}
 	}
-	out := m.localPreToolUseLocked(s, use)
+	out := m.localPreToolUseLocked(s, use, alone)
 	gitDeny := m.gitDenyLocked(s, use)
 	// The CLI runs some shell commands without a request, and others once the
 	// owner allowed their kind for the session. One that uses UAM must raise a
@@ -90,7 +92,7 @@ func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(contex
 	if s.folder.place != nil && s.folder.place.Mode == placeWorktree {
 		worktree = s.folder.place.Worktree
 	}
-	approvable := s.allowAllOwnerAgent(use.AgentID)
+	approvable := s.allowAllAgent(use.AgentID)
 	folder := s.workdir
 	return func(ctx context.Context) (string, bool) {
 		deny := gitGuardToolUse(use, gitGuard{
@@ -105,7 +107,9 @@ func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(contex
 	}
 }
 
-func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) agentapi.ToolVerdict {
+// localPreToolUseLocked is what the Thread itself says of the call; alone is
+// runsAlone's answer. The caller holds mu.
+func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse, alone bool) agentapi.ToolVerdict {
 	out := agentapi.ToolVerdict{Context: m.trailContextLocked(s, use)}
 	if use.AgentID == "" {
 		// First, so the adapter records it as a notice (uam thread:).
@@ -117,13 +121,12 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) age
 		out.Deny = deny
 		return out
 	}
-	if use.Tool == "task" {
-		switch {
-		case use.AgentID != "":
-			out.Deny = "Report any need for more agents to your main agent in your result."
-		case s.origin.spawnedBy != "":
-			out.Deny = "Ask the thread that started you for assistance: in your final reply, or with uam_send when it is offered. It decides whether to delegate."
-		}
+	switch {
+	case use.Tool != "task":
+	case use.AgentID != "":
+		out.Deny = "Report any need for more agents to your main agent in your result."
+	case alone:
+		out.Deny = "The Subagents switch of this routine is off, so its run cannot start one now. Do the work yourself. If the owner asks for subagents, say that they can turn the switch on, also during the run."
 	}
 	return out
 }

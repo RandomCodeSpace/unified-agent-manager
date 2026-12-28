@@ -239,12 +239,10 @@ func TestRemoteDeletionIsOnlyForTheOwnersMainAgent(t *testing.T) {
 	f := h.yolo()
 	asked := h.ran("")
 	command := "git push origin --delete old"
-	for _, who := range []string{"subagent", "child", "routine", "investigation", "safe", "assisted", "unknown"} {
+	for _, who := range []string{"subagent", "routine", "investigation", "safe", "assisted", "unknown"} {
 		setSession(h.m, h.id, func(s *webSession) {
-			s.origin.spawnedBy, s.origin.routineID, s.mode, s.modeChange.unknown, s.origin.autoInvestigation = "", "", store.ModeYolo, who == "unknown", who == "investigation"
+			s.origin.routineID, s.mode, s.modeChange.unknown, s.origin.autoInvestigation = "", store.ModeYolo, who == "unknown", who == "investigation"
 			switch who {
-			case "child":
-				s.origin.spawnedBy = "parent"
 			case "routine":
 				s.origin.routineID = "routine"
 			case "safe", "assisted":
@@ -259,7 +257,8 @@ func TestRemoteDeletionIsOnlyForTheOwnersMainAgent(t *testing.T) {
 			t.Errorf("%s: %q", who, d)
 		}
 	}
-	setSession(h.m, h.id, func(s *webSession) { s.modeChange.unknown = false })
+	// A child in Allow all may do it as any other Thread.
+	setSession(h.m, h.id, func(s *webSession) { s.modeChange.unknown, s.origin.spawnedBy = false, "parent" })
 	h.yolo()
 	for _, refused := range []string{"git push --mirror origin", "git push --prune origin", "git push --prune origin --delete old"} {
 		if d := f.deny(t, refused, ""); !strings.Contains(d, "--mirror and --prune") {

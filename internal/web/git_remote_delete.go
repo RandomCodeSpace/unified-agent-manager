@@ -21,7 +21,7 @@ import (
 )
 
 // The way through the git guard for a branch on a remote. The main agent of an
-// owner-started Allow all Thread may delete a branch that is proven merged
+// Allow all Thread that is no automated run may delete a branch that is proven merged
 // (deleteMergedRemote), and one that is not with the owner's approval for it
 // (previewGit). In both cases uam runs the command it made itself, in the
 // repository it read and for the commit it checked.
@@ -353,7 +353,7 @@ func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use age
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !s.allowAllOwnerAgent(use.AgentID) || s.stop.seq != stop {
+	if !s.allowAllAgent(use.AgentID) || s.stop.seq != stop {
 		return nil, pushDeletes
 	}
 	args = maps.Clone(use.Args)

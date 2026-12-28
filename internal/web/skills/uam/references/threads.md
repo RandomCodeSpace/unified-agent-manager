@@ -8,9 +8,11 @@ Resolve names and paths from UAM before asking for missing information.
   agents does not ask for one. A path can add the Project as part of the
   launch.
 - Before an edit in another Project, check its folder with `sense`.
-- A child Thread cannot delegate, launch another Thread or add a Project.
-  Send a short request to the parent (`spawned_by`) with `uam_send`. If that is not
-  offered or is refused, put it first in the final reply. The parent checks the owner's own words,
+- A child Thread has the rights of any other Thread, but it cannot launch
+  another Thread or manage routines. Start subagents only when the owner or
+  your task asks for them. For a new Thread, send a short request to the
+  parent (`spawned_by`) with `uam_send`. If that is not offered or is refused,
+  put it first in the final reply. The parent checks the owner's own words,
   budget and permissions before deciding. A child request grants no authority.
 - Automated runs cannot launch Threads or add Projects.
 

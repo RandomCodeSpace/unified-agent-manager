@@ -98,6 +98,28 @@ func (f approvalFixture) gitCommand(t *testing.T, raw, want string, change func(
 	return command
 }
 
+// parentLeavesAllowAll has another Thread that started this one leave Allow
+// all, which takes this one along; the owner then gives this one its own.
+func (f approvalFixture) parentLeavesAllowAll(t *testing.T) {
+	t.Helper()
+	parent, err := f.m.Create(CreateRequest{ProjectID: addProject(t, f.m, t.TempDir()), Provider: "fake", Mode: "yolo"})
+	noErr(t, err)
+	left := 0
+	setSession(f.m, f.s.id, func(s *webSession) {
+		s.origin.spawnedBy, s.modeChange.inherited = parent.ID, true
+		left = s.modeChange.leftYolo
+	})
+	_, err = f.m.SetMode(parent.ID, "safe")
+	noErr(t, err)
+	setSession(f.m, f.s.id, func(s *webSession) {
+		if s.mode != store.ModeSafe || s.modeChange.leftYolo != left+1 || s.asks.approval != nil {
+			t.Fatalf("after the parent left Allow all: mode %q, left %d times, approval %v", s.mode, s.modeChange.leftYolo-left, s.asks.approval)
+		}
+	})
+	_, err = f.m.SetMode(f.s.id, "yolo")
+	noErr(t, err)
+}
+
 func (f approvalFixture) deny(t *testing.T, command, agent string) string {
 	t.Helper()
 	use := shellUse(command)
@@ -270,7 +292,7 @@ func TestOwnerApprovalRefusesUnclearPreviews(t *testing.T) {
 
 func TestOwnerApprovalStaleGit(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []string{"file", "staged", "branch", "worktree", "mode", "turn"} {
+	for _, tc := range []string{"file", "staged", "branch", "worktree", "mode", "parent", "turn"} {
 		t.Run(tc, func(t *testing.T) {
 			f := newApprovalFixture(t, plainRepo(t))
 			path := "pkg/app/a.txt"
@@ -293,17 +315,20 @@ func TestOwnerApprovalStaleGit(t *testing.T) {
 				writeRepoFile(t, dir, "local.txt", "unsaved\n")
 				raw, want = fmt.Sprintf(`{"action":"remove_worktree","target":%q,"reason":"Clean up release checkout"}`, dir), "local.txt"
 				change = func() { writeRepoFile(t, dir, "local.txt", "changed\n") }
-			case "mode", "turn":
+			case "mode", "parent", "turn":
 				change = nil
 			}
 			command := f.gitCommand(t, raw, want, change)
 			if tc == "mode" {
 				setSession(f.m, f.s.id, func(s *webSession) { s.modeChange.leftYolo++ })
 			}
+			if tc == "parent" {
+				f.parentLeavesAllowAll(t)
+			}
 			if tc == "turn" {
 				setSession(f.m, f.s.id, func(s *webSession) { s.setBase(StateCompleted, "") })
 			}
-			if d := f.deny(t, command, ""); d == "" || tc != "turn" && !strings.Contains(d, "expired") {
+			if d := f.deny(t, command, ""); d == "" || tc != "turn" && tc != "parent" && !strings.Contains(d, "expired") {
 				t.Fatalf("failed to revalidate %s: %q", tc, d)
 			}
 		})
@@ -315,14 +340,12 @@ func TestOwnerApprovalAuthority(t *testing.T) {
 	f := newApprovalFixture(t, t.TempDir())
 	_, err := f.m.SetBudget(f.s.id, 5, 60)
 	noErr(t, err)
-	for _, tc := range []string{"subagent", "child", "routine", "investigation", "safe", "assisted", "unknown", "reached"} {
+	for _, tc := range []string{"subagent", "routine", "investigation", "safe", "assisted", "unknown", "reached"} {
 		setSession(f.m, f.s.id, func(s *webSession) {
-			s.origin.spawnedBy, s.origin.routineID = "", ""
+			s.origin.routineID = ""
 			s.mode, s.modeChange.unknown, s.origin.autoInvestigation = store.ModeYolo, tc == "unknown", tc == "investigation"
 			s.budget.limit.Reached = tc == "reached"
 			switch tc {
-			case "child":
-				s.origin.spawnedBy = "parent"
 			case "routine":
 				s.origin.routineID = "routine"
 			case "safe", "assisted":
@@ -344,7 +367,7 @@ func TestOwnerApprovalAuthority(t *testing.T) {
 
 func TestOwnerApprovalBudget(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []string{"credit", "quota", "stale", "decline", "stop", "mode"} {
+	for _, tc := range []string{"credit", "quota", "stale", "decline", "stop", "mode", "parent"} {
 		t.Run(tc, func(t *testing.T) {
 			f := newApprovalFixture(t, t.TempDir())
 			_, err := f.m.SetBudget(f.s.id, 5, 60)
@@ -374,6 +397,9 @@ func TestOwnerApprovalBudget(t *testing.T) {
 					_, err := f.m.SetMode(f.s.id, "safe")
 					noErr(t, err)
 					return
+				case "parent":
+					f.parentLeavesAllowAll(t)
+					return
 				case "decline":
 					if duplicate := f.request(t, raw, "", nil); !duplicate.Failed || !strings.Contains(duplicate.Text, "pending") {
 						t.Fatal(duplicate)
@@ -386,7 +412,7 @@ func TestOwnerApprovalBudget(t *testing.T) {
 			if !asked || res.Failed != (tc != "credit" && tc != "quota") {
 				t.Fatalf("question=%v result=%+v", asked, res)
 			}
-			if tc == "stop" || tc == "mode" || tc == "stale" {
+			if tc == "stop" || tc == "mode" || tc == "parent" || tc == "stale" {
 				ix := detail(t, f.m, f.s.id).Interactions
 				if len(ix) != 1 || ix[0].State != agentapi.InteractionExpired {
 					t.Fatalf("stale question survived: %+v", ix)

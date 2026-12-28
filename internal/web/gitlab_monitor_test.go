@@ -808,7 +808,7 @@ func TestGitLabAutoInvestigationIsNotOwnerStarted(t *testing.T) {
 	again := startManager(t, f.st, f.prov)
 	setSession(again, id, func(s *webSession) {
 		s.mode = store.ModeYolo
-		if s.allowAllOwnerAgent("") {
+		if s.allowAllAgent("") {
 			t.Error("investigation gained owner authority after restart")
 		}
 	})

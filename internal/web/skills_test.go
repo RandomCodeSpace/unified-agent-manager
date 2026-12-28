@@ -88,7 +88,7 @@ func TestUamSkillReferencesResolve(t *testing.T) {
 func TestUamSkillCoversHostTools(t *testing.T) {
 	t.Parallel()
 	skill := uamSkill(t)
-	tools, _ := (&Manager{}).taskToolsLocked("task", false)
+	tools, _ := (&Manager{}).taskToolsLocked("task", true, false)
 	names := []string{"uam_show_file"}
 	for _, tool := range tools {
 		names = append(names, tool.Name)

@@ -158,7 +158,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		s.folder.toldBranch = s.folder.branch // "" with noBranchNote
 	}
 	if s.origin.spawnedBy != "" {
-		note := "A parent Thread (" + s.origin.spawnedBy + ") started you. Only the parent can add projects or start another Thread. Work within your assignment. Requests for more resources or a change of scope go to the parent: put the request first in your final reply, or use uam_send when it is offered. If the owner explicitly asks for a new Thread, direct that request to the parent. Leave the decision to the parent. Do not ask the owner to relay it. The parent cannot grant owner permissions."
+		note := "A parent Thread (" + s.origin.spawnedBy + ") started you. You have the rights of any other Thread, but only the parent can start another Thread or manage routines. Do the work yourself: start subagents only when the owner or your task asks for them. Work within your assignment. A request for a new Thread or a change of scope goes to the parent, also when the owner asks you for a new Thread: put it first in your final reply, or use uam_send when it is offered. If the parent is gone, say so in your reply. The parent cannot grant owner permissions."
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
 	}
 	if s.origin.autoInvestigation || s.origin.routineID != "" {
@@ -172,9 +172,9 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	s.compaction.at = m.settings.compactionThreshold()
 	if m.hostTools != nil {
-		req.Tools, req.CallTool = m.hostTools(req.SessionID, !s.ownerAgent(""))
+		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.ownerAgent(""), !s.mainAgent(""))
 		// Only where the owner works: a routine's run would wait for nobody.
-		req.SecretPrompts = m.settings.SecretInput && s.ownerAgent("")
+		req.SecretPrompts = m.settings.SecretInput && s.mainAgent("")
 		for i := range req.Tools {
 			req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]
 		}
