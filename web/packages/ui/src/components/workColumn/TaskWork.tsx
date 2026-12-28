@@ -1,14 +1,20 @@
-// The work column of the thread on screen, beside the conversation or in a sheet, with each section that has something
-// to show: the todos, the agents, the spec, the changes, the owner's browser and computer, the checks and links.
+// The work column of the thread on screen, beside the conversation, a tab beside open panels or in a sheet, with each
+// section that has something to show: the todos, the agents, the spec, the changes, the owner's browser and computer,
+// the checks and links.
 
+import { useEffect, useRef } from 'react';
 import { readOnly, type Project, type SessionDetail } from '../../api';
 import { cn } from '../../lib/cn';
+import { inPanels } from '../../lib/overlays';
+import { WORK } from '../../lib/panelTabs';
 import { turnBusy } from '../../lib/turnState';
 import { SpecSection } from '../SpecKit';
 import { WorkColumn } from '../WorkColumn';
 import { useApp } from '../common';
-import type { TaskPanels } from '../task/TaskSidePanels';
+import { TabStrip } from '../task/TabStrip';
+import { panelId, type TaskPanels } from '../task/TaskSidePanels';
 import { Sheet } from '../ui/dialog';
+import { focusBack, focusLost } from '../ui/side-panel';
 import { AgentsSection } from './agents';
 import { ChangesSection } from './changes';
 import { ComputerSection } from './computer';
@@ -20,10 +26,10 @@ import type { WorkContent } from './useWorkContent';
 export function TaskWork({
   session,
   noGit,
-  content: { todos, spec, links, counts },
+  content: { todos, spec, links, counts, tab: work },
   actions,
-  column: { columnMounted, columnShown, workSheet, leaveWorkSheet, dropWorkSheet },
-  panels: { changes, openChangedFile },
+  column: { columnMounted, columnShown, tabbed, workSheet, leaveWorkSheet, dropWorkSheet },
+  panels: { id, panels, changes, openChangedFile, showPanel, closePanel, close },
 }: Readonly<{
   session: SessionDetail;
   noGit: Project['no_git'];
@@ -33,6 +39,41 @@ export function TaskWork({
   panels: TaskPanels;
 }>) {
   const { narrow } = useApp();
+  const tab = useRef<HTMLButtonElement>(null);
+  const inFront = tabbed && columnShown;
+  // The tab takes the focus from the row that it was in before, as the tab of a panel does.
+  useEffect(() => {
+    if (!inFront || panels.focus !== 'tab') return;
+    const here = document.activeElement;
+    if (focusLost(here) || inPanels(here)) tab.current?.focus({ preventScroll: true });
+  }, [inFront, panels]);
+  /** The row of tabs goes with the last panel. The column stays, so the focus goes to its first control. */
+  const leaveRow = () =>
+    requestAnimationFrame(() => focusBack(document.querySelector('aside[data-work-column] :is(button, a)')));
+  const rowId = `${id}-work`;
+  const tabs = tabbed
+    ? {
+        row: inFront && (
+          <TabStrip
+            id={rowId}
+            panelId={(key) => panelId(id, key)}
+            tabs={panels.tabs}
+            work={work}
+            front={WORK}
+            frontRef={tab}
+            changes={changes}
+            onShow={showPanel}
+            onClose={(key) => {
+              closePanel(key);
+              leaveRow();
+            }}
+          />
+        ),
+        many: panels.tabs.length > 1,
+        panel: panelId(id, WORK),
+        tab: `${rowId}0`,
+      }
+    : null;
   const working = turnBusy(session.state);
   const fusion = !!session.turn_activity?.fusion || (session.model === 'auto' && !!session.turn_timings?.length);
   const sections = (
@@ -59,7 +100,18 @@ export function TaskWork({
   );
   return (
     <>
-      {columnMounted && <WorkColumn hidden={!columnShown}>{sections}</WorkColumn>}
+      {columnMounted && (
+        <WorkColumn
+          hidden={!columnShown}
+          tabs={tabs}
+          onClose={() => {
+            close();
+            leaveRow();
+          }}
+        >
+          {sections}
+        </WorkColumn>
+      )}
       {workSheet && (
         <Sheet
           open={workSheet.open}

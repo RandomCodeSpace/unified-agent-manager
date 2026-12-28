@@ -8,6 +8,7 @@ import { changedTurns } from '../../lib/todos';
 import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
 import { hasGitLab } from '../GitLabStrip';
 import type { WorkCounts } from '../StatusLine';
+import type { WorkTab } from '../task/TabStrip';
 import { useSpecFeature } from '../task/useSpecFeature';
 import { TaskList } from '../taskActions';
 import { childRow } from '../transcript/childThread';
@@ -59,13 +60,18 @@ export function useWorkContent({
     changes: totals ?? undefined,
     links: linksShown,
   };
+  const any =
+    !!spec || !!todos.view || todoTurns.length > 0 || agentsShown || !!totals || !!session.computer || linksShown;
+  const tab = useSame<WorkTab | undefined>(any ? { todos: counts.todos } : undefined);
   return {
     todos,
     spec,
     links,
     counts,
     /** Whether the column has anything at all. */
-    any: !!spec || !!todos.view || todoTurns.length > 0 || agentsShown || !!totals || !!session.computer || linksShown,
+    any,
+    /** What its tab says; none without content. */
+    tab,
   };
 }
 export type WorkContent = ReturnType<typeof useWorkContent>;

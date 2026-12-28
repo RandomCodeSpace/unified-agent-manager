@@ -8,9 +8,11 @@
 // column from the conversation. Each section renders on its own; only the clocks of running agents tick.
 
 import { X } from 'lucide-react';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { cn } from '../lib/cn';
 import { readJSON, writeJSON } from '../lib/storage';
 import type { WorkSection } from './StatusLine';
+import { PanelClose, PanelEdge, PanelHeader, TabRow, usePanelEscape, usePanelRef, type Tabbed } from './ui/side-panel';
 import { showRow } from './workColumn/parts';
 
 const COLUMN_KEY = 'uam.workColumn';
@@ -26,18 +28,22 @@ export function useWorkColumnOpen(): [boolean, (open: boolean) => void] {
 }
 
 /**
- * The column's frame: inline, an aside at the conversation's right with one hairline between them; in a sheet (a
- * narrow pane, a phone), the same sections under a head with a close button. `children` are the sections.
+ * The column's frame: inline, an aside at the conversation's right with one hairline between them, or beside open
+ * panels one of their tabs; in a sheet (a narrow pane, a phone), the same sections under a head with a close button.
+ * `children` are the sections.
  */
 export function WorkColumn({
   sheet,
-  hidden,
   onClose,
   children,
+  ...inline
 }: Readonly<{
   sheet?: boolean;
   /** A panel holds the column's place: the column keeps its state (folds, scroll, the focus a panel gives back) under it. */
   hidden?: boolean;
+  /** While panels are open. */
+  tabs?: Tabbed | null;
+  /** Closes the sheet, or the open panels. */
   onClose?: () => void;
   children: ReactNode;
 }>) {
@@ -77,14 +83,52 @@ export function WorkColumn({
       </div>
     );
   return (
+    <InlineColumn {...inline} onClose={onClose}>
+      {children}
+    </InlineColumn>
+  );
+}
+
+/** One box for both, so that the sections stay as they are when the column becomes a tab and back. */
+function InlineColumn({
+  hidden,
+  tabs,
+  onClose = () => {},
+  children,
+}: Readonly<{ hidden?: boolean; tabs?: Tabbed | null; onClose?: () => void; children: ReactNode }>) {
+  const inside = useRef<HTMLDivElement>(null);
+  const panelRef = usePanelRef();
+  const inFront = !!tabs?.row;
+  usePanelEscape(inside, inFront, onClose);
+  return (
     <aside
+      ref={inFront ? panelRef : undefined}
       aria-label="Work"
       hidden={hidden}
       data-work-column=""
-      className="relative w-78 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-l border-hairline px-4.5 pt-2"
+      className={cn(
+        'relative flex shrink-0 flex-col',
+        tabs ? 'w-[var(--panel-w,var(--details-slot))]' : 'w-78 border-l border-hairline',
+      )}
     >
-      <h2 className="sr-only">Work</h2>
-      {children}
+      <div
+        ref={inside}
+        className="flex min-h-0 flex-1 flex-col"
+        {...(tabs && { role: 'tabpanel', id: tabs.panel, 'aria-labelledby': inFront ? tabs.tab : undefined })}
+      >
+        {inFront ? (
+          <TabRow value={tabs}>
+            <PanelEdge>
+              <PanelHeader title={null} end={<PanelClose label="Close the open panel" onClick={onClose} />} />
+            </PanelEdge>
+          </TabRow>
+        ) : (
+          <h2 className="sr-only">Work</h2>
+        )}
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4.5 pt-2">
+          {children}
+        </div>
+      </div>
     </aside>
   );
 }

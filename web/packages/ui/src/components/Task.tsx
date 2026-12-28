@@ -36,7 +36,7 @@ import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
 import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
-import { TaskColumns } from './ui/side-panel';
+import { PanelWidth, TaskColumns } from './ui/side-panel';
 import { TaskWork } from './workColumn/TaskWork';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
@@ -329,23 +329,26 @@ export const Task = memo(
               />
             </TaskDock>
           </div>
-          <TaskWork
-            session={session}
-            noGit={noGit}
-            content={work}
-            actions={workActions}
-            column={column}
-            panels={panels}
-          />
-          <TaskSidePanels
-            session={session}
-            active={active}
-            expanded={expanded}
-            onExpand={onExpand}
-            sidePanelInline={sidePanelInline}
-            evidence={evidence}
-            panels={panels}
-          />
+          <PanelWidth open={panels.panels.tabs.length > 0}>
+            <TaskWork
+              session={session}
+              noGit={noGit}
+              content={work}
+              actions={workActions}
+              column={column}
+              panels={panels}
+            />
+            <TaskSidePanels
+              session={session}
+              active={active}
+              expanded={expanded}
+              onExpand={onExpand}
+              sidePanelInline={sidePanelInline}
+              evidence={evidence}
+              panels={panels}
+              work={work.tab}
+            />
+          </PanelWidth>
         </TaskColumns>
       </TaskLinks>
     );

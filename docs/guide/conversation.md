@@ -118,6 +118,9 @@ and its checks and links. A section is there only when it has something.
   you something, its question is there with **Answer**.
 - The square on a running command stops it, after a question.
 
+While a file, Changes or another panel is open, the column is the tab **Work**
+beside it. See [[#Side panels]].
+
 The panel button in the header closes and opens the column. When the column is
 closed, or on a phone, the line above the message box counts the same things,
 such as **Todos 3 of 6**. That line also tells why a turn stopped by itself, and
@@ -492,15 +495,20 @@ the checks in the work column, or open **Changes → Evidence**.
 Changes, a file, an output and pages open in a panel at the right. Drag
 the line beside the panel to change its width. A double click resets it.
 
-To see the work column again, close the panel or select the panel button in the
-header. The button keeps what is open: select it once more to go back, or open
-the next thing from the column.
+Each open thing has a tab, and it stays where you left it until you load the page
+again. A Thread keeps up to five tabs: a sixth replaces the one you did not look
+at for the longest time. **×** on a tab closes that tab, and **X** at the right end
+closes them all. A narrow window has no tabs and shows the last one.
 
-When you open a second one, each gets a tab, and it stays where you left it until
-you load the page again. A Thread keeps up to five tabs: a sixth replaces the one
-you did not look at for the longest time. **×** on a tab closes that tab, and
-**X** at the right end closes them all. A narrow window has no tabs and shows the
-last one.
+The first tab is **Work**, with the number of finished todos, such as **3/8**. It
+shows the [[#Work column]] in the panel. What you open from there gets a tab beside
+it. The panel button in the header goes to **Work** and back to the last tab.
+**Work** has no **×** and is not one of the five. It is not there when the work
+column has nothing to show. Then one open thing has no tab.
+
+When you close the last tab, the work column is at its place again. If you closed
+the column before, it stays closed, but **Work** is still a tab while something is
+open.
 
 A page behind another tab rests: it makes no sound, and it goes on when you come
 back to it.

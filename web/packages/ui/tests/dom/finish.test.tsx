@@ -348,6 +348,15 @@ describe('evidence inside Changes', () => {
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
     await user.click(row.isConnected ? row : await checks());
     expect((await evidence()).querySelector('details')!.open).toBe(true);
+    // Work and back leaves it open; once folded, the row opens it again.
+    await user.click(screen.getByRole('tab', { name: 'Work' }));
+    await user.click(screen.getByRole('tab', { name: 'Changes' }));
+    const details = (await evidence()).querySelector('details')!;
+    expect(details.open).toBe(true);
+    details.open = false;
+    await user.click(screen.getByRole('tab', { name: 'Work' }));
+    await user.click(await checks());
+    expect((await evidence()).querySelector('details')!.open).toBe(true);
   });
 
   test('claims with no checks show the claims and one line saying nothing ran, and no empty rows', async () => {

@@ -52,8 +52,8 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   const changes = await changesPanel(page);
   const long = await changedFile(changes, 'long.txt');
   await expect(long).toContainText('line 200');
-  // One thing open has no tabs.
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  // One thing open is a tab beside Work.
+  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes/]);
   const inChanges = await scroll(long);
   const link = conv.getByRole('link', { name: 'Open notes.txt', exact: true });
   const beside = await link.boundingBox();
@@ -62,7 +62,7 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   const file = page.getByRole('complementary', { name: 'Preview notes.txt' });
   await expect(file).toContainText('note 200');
   await expect(changes).toBeHidden();
-  await expect(page.getByRole('tab')).toHaveText([/^Changes\s?\+401$/, 'notes.txt']);
+  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes\s?\+401$/, 'notes.txt']);
   // The edge follows the pointer, and a double click puts it back.
   const width = async () => (await file.boundingBox())!.width;
   const edge = file.getByRole('separator', { name: 'Resize panel' });
@@ -86,15 +86,27 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   expect(await place(file)).toBe(inFile);
   expect(await link.boundingBox()).toEqual(beside);
 
-  // One tab less is one thing again; Esc closes the panel.
+  // Work is as wide as the file, and the conversation stays where it is.
+  const work = page.getByRole('complementary', { name: 'Work' });
+  await page.keyboard.press('Home');
+  await expect(work).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Work' })).toBeFocused();
+  expect((await work.boundingBox())!.width).toBe(wide);
+  expect(await link.boundingBox()).toEqual(beside);
+  await page.keyboard.press('End');
+  await expect(file).toBeVisible();
+
+  // One tab less leaves the file beside Work; Esc closes the panel.
   await page.getByTitle('Close tab Changes').click();
-  await expect(page.getByRole('tab')).toHaveCount(0);
-  await expect(file.getByRole('heading', { name: 'notes.txt' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveText(['Work', 'notes.txt']);
+  await expect(file).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(file).toHaveCount(0);
+  await expect(work).toBeVisible();
+  await expect.poll(async () => (await work.boundingBox())!.width).toBe(312);
 });
 
-test("two things opened from the work column stand side by side, and the column's button goes between it and them", async ({
+test("two things opened from the work column stand beside its tab, and the column's button goes between it and them", async ({
   page,
   project,
   model,
@@ -130,7 +142,7 @@ test("two things opened from the work column stand side by side, and the column'
   await openIn(/^Count to 400 .*background command, running/);
   const output = page.getByRole('region', { name: 'Output of seq 1 400; sleep 60' });
   await expect(output).toContainText('400');
-  await expect(tab).toHaveText([/^Changes/, 'seq 1 400; sleep 60']);
+  await expect(tab).toHaveText(['Work', /^Changes/, 'seq 1 400; sleep 60']);
   // Not with the wheel: for a moment after it no tip opens.
   const left = await output.evaluate((el) => {
     el.scrollTop = 600;
@@ -138,10 +150,10 @@ test("two things opened from the work column stand side by side, and the column'
   });
   expect(left).toBeGreaterThan(400);
 
-  // The column and back: the tabs, the one in front and its place are as they were.
+  // Work and back: the tabs and the place of the one in front are as they were.
   await button.click();
   await expect(column).toBeVisible();
-  await expect(tab).toHaveCount(0);
+  await expect(page.getByRole('tab', { selected: true })).toHaveText('Work');
   await page.mouse.move(700, 500);
   await button.hover();
   await expect(tip).toBeVisible();
@@ -153,12 +165,12 @@ test("two things opened from the work column stand side by side, and the column'
   // Esc in the message box is not for the panels.
   await page.getByRole('textbox', { name: 'Message' }).click();
   await page.keyboard.press('Escape');
-  await expect(tab).toHaveCount(2);
+  await expect(tab).toHaveCount(3);
 
   // What is open already comes to the front; closing all of them gives the column back.
   await button.click();
   await openIn(/^Changes .*Show them$/);
-  await expect(tab).toHaveCount(2);
+  await expect(tab).toHaveCount(3);
   await expect(page.getByRole('tab', { selected: true })).toHaveText(/^Changes/);
   await page.getByRole('button', { name: 'Close all tabs' }).click();
   await expect(tab).toHaveCount(0);
@@ -265,7 +277,8 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   const width = (px: number) => page.setViewportSize({ width: px, height: 800 });
   const second = page.url();
   await go(first);
-  await expect(page.getByRole('tab')).toHaveCount(5);
+  // Five, and Work.
+  await expect(page.getByRole('tab')).toHaveCount(6);
   await there();
 
   // Narrow, the file in front is a sheet, and Changes behind it is gone from the page.
@@ -274,7 +287,7 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   await width(900);
   await expect(page.getByRole('dialog', { name: 'Preview five.txt' })).toBeVisible();
   await width(1440);
-  await expect(page.getByRole('tab')).toHaveCount(5);
+  await expect(page.getByRole('tab')).toHaveCount(6);
   await tab('Changes').click();
   await there();
 
@@ -286,7 +299,7 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   await expect(conv.getByText(/^Wrote/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await width(1440);
-  await expect(page.getByRole('tab')).toHaveCount(5);
+  await expect(page.getByRole('tab')).toHaveCount(6);
   await there();
 });
 
@@ -322,14 +335,14 @@ test.describe('on a touch screen', () => {
     await expect(page.getByRole('complementary', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 200`);
     await link(names[1]).tap();
     const tab = page.getByRole('tab');
-    await expect(tab).toHaveCount(2);
+    await expect(tab).toHaveCount(3);
     for (const part of [...(await tab.all()), ...(await page.getByTitle(/^Close tab /).all())]) {
       const box = (await part.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
     // A link to a line of the file behind brings its tab to the front, at that line.
     await link(`${names[0]} at line 150`).tap();
-    await expect(tab).toHaveCount(2);
+    await expect(tab).toHaveCount(3);
     await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(names[0]);
     const cited = page.locator('[data-marked]').filter({ visible: true });
     await expect(cited).toHaveText('150');
