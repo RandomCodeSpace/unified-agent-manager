@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type Badge } from '../../src/api';
 import { AppProvider, ProjectBadge, type AppContextValue } from '../../src/components/common';
+import type { Connection } from '../../src/state';
 import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
 import { install } from '../../src/mock/install';
 import { openMenu, openSearch, openTask, pickInSubmenu, renderApp, sidebar, type User } from './render';
@@ -310,9 +311,9 @@ describe('edit project', () => {
     });
   });
 
-  test('an icon that did not load is asked for again when the connection changes', () => {
+  test('an icon that did not load is asked for again after a lost connection, not for another Thread', () => {
     const badge = { text: 'NS', color: 'teal', image: { path: 'icon.svg', url: '/api/projects/p3/icon?v=1' } } as Badge;
-    const at = (connection: 'connected' | 'reconnecting') => (
+    const at = (connection: Connection) => (
       <AppProvider value={{ meta: null } as AppContextValue} connection={connection}>
         <ProjectBadge badge={badge} />
       </AppProvider>
@@ -320,6 +321,11 @@ describe('edit project', () => {
     const { container, rerender } = render(at('connected'));
     const img = () => container.querySelector('img');
     fireEvent.error(img()!);
+    expect(img()).toBeNull();
+    // Another Thread opens its own stream; the service was there all the time.
+    rerender(at('connecting'));
+    expect(img()).toBeNull();
+    rerender(at('connected'));
     expect(img()).toBeNull();
     rerender(at('reconnecting'));
     fireEvent.error(img()!);

@@ -298,8 +298,9 @@ export function projectIcon(badge: Badge) {
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
   const connection = useConnection();
   const [failed, setFailed] = useState<string>();
-  // A picture that did not load, for example while the service restarts, is asked for again when the connection changes.
-  const attempt = `${connection} ${badge.image?.url}`;
+  // A picture that did not load, for example while the service restarts, is asked for again when the connection is lost
+  // and when it is back. Another Thread's stream (`connecting`) is no reason.
+  const attempt = `${connection === 'reconnecting' || connection === 'offline'} ${badge.image?.url}`;
   const image = !badge.pinned && attempt !== failed ? badge.image : undefined;
   const [icon, , Glyph] = projectIcon(badge);
   return (
