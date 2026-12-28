@@ -322,74 +322,103 @@ func (r *Records) archive() error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	ready := map[string]bool{}
 	return r.write(func(tx *sql.Tx) error {
-		rows, err := tx.Query("SELECT path,destination,digest FROM migration")
+		files, err := pendingMoves(tx, root)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var src, dst string
-			var digest []byte
-			if err = rows.Scan(&src, &dst, &digest); err != nil {
+		// Each folder is on disk before a file leaves its place for it, and each
+		// new place before the old one is gone. A folder is synced once: a state
+		// can have thousands.
+		parents, to, from := map[string]bool{}, map[string]bool{}, map[string]bool{".": true}
+		for _, f := range files {
+			if err = root.MkdirAll(filepath.Dir(f.dst), 0700); err != nil {
 				return err
 			}
-			folder, rel, hasDir := strings.Cut(dst, "/")
-			known := src == LegacyName || src == usageName || slices.Contains(localRecords, src) || metadata(src)
-			if !known || !fs.ValidPath(src) || !hasDir || !strings.HasPrefix(folder, "before-sqlite-") || rel != src {
-				return errors.New("invalid pending migration")
-			}
-			_, err = root.Lstat(src)
-			moved := errors.Is(err, fs.ErrNotExist)
-			file := src
-			if moved {
-				file = dst
-			}
-			data, err := root.ReadFile(file)
-			if err != nil {
-				return err
-			}
-			hash := sha256.Sum256(data)
-			if !bytes.Equal(hash[:], digest) {
-				return fmt.Errorf("%s changed during import", file)
-			}
-			if !moved {
-				if err = root.MkdirAll(filepath.Dir(dst), 0700); err != nil {
-					return err
-				}
-				if _, err = root.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
-					return fmt.Errorf("cannot archive %s over an existing file", src)
-				}
-				// New folders are on disk before a file leaves its place for them.
-				if leaf := filepath.Dir(dst); !ready[leaf] {
-					for folder := leaf; folder != "."; {
-						folder = filepath.Dir(folder)
-						if err = atomicfile.SyncDir(filepath.Join(r.dir, folder)); err != nil {
-							return err
-						}
-					}
-					ready[leaf] = true
-				}
-				if err = root.Rename(src, dst); err != nil {
-					return err
-				}
-				for _, name := range []string{dst, src} {
-					if err = atomicfile.SyncDir(filepath.Join(r.dir, filepath.Dir(name))); err != nil {
-						return err
-					}
-				}
+			to[filepath.Dir(f.dst)] = true
+			for dir := filepath.Dir(f.dst); dir != "."; {
+				dir = filepath.Dir(dir)
+				parents[dir] = true
 			}
 		}
-		if err := rows.Err(); err != nil {
+		if err = r.syncDirs(parents); err != nil {
 			return err
 		}
-		if err = atomicfile.SyncDir(r.dir); err != nil {
+		for _, f := range files {
+			if f.moved {
+				continue
+			}
+			if _, err = root.Lstat(f.dst); !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("cannot archive %s over an existing file", f.src)
+			}
+			if err = root.Rename(f.src, f.dst); err != nil {
+				return err
+			}
+			from[filepath.Dir(f.src)] = true
+		}
+		if err = r.syncDirs(to); err != nil {
+			return err
+		}
+		if err = r.syncDirs(from); err != nil {
 			return err
 		}
 		_, err = tx.Exec("DELETE FROM migration")
 		return err
 	})
+}
+
+// syncDirs puts the names in each of dirs, folders below the config folder, on
+// disk.
+func (r *Records) syncDirs(dirs map[string]bool) error {
+	for dir := range dirs {
+		if err := atomicfile.SyncDir(filepath.Join(r.dir, dir)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pendingMove is an imported file that goes to the folder of the originals.
+type pendingMove struct {
+	src, dst string
+	moved    bool // by a start that did not come to its end
+}
+
+// pendingMoves are the files of the table migration. Each must still be what
+// was imported.
+func pendingMoves(tx *sql.Tx, root *os.Root) ([]pendingMove, error) {
+	rows, err := tx.Query("SELECT path,destination,digest FROM migration")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var files []pendingMove
+	for rows.Next() {
+		var f pendingMove
+		var digest []byte
+		if err = rows.Scan(&f.src, &f.dst, &digest); err != nil {
+			return nil, err
+		}
+		folder, rel, hasDir := strings.Cut(f.dst, "/")
+		known := f.src == LegacyName || f.src == usageName || slices.Contains(localRecords, f.src) || metadata(f.src)
+		if !known || !fs.ValidPath(f.src) || !hasDir || !strings.HasPrefix(folder, "before-sqlite-") || rel != f.src {
+			return nil, errors.New("invalid pending migration")
+		}
+		file := f.src
+		if _, err = root.Lstat(f.src); errors.Is(err, fs.ErrNotExist) {
+			f.moved, file = true, f.dst
+		}
+		data, err := root.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		hash := sha256.Sum256(data)
+		if !bytes.Equal(hash[:], digest) {
+			return nil, fmt.Errorf("%s changed during import", file)
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
 }
 
 // ledgerObject checks the containers split into indexed rows. The web
