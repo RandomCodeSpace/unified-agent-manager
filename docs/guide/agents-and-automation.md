@@ -134,7 +134,7 @@ default, the note waits for the creator's next step. If the agent asked for it,
 the result starts a new turn. A child that waits for an answer of its creator is not
 finished: UAM sends no note until it is.
 
-**Agents** in the work column has each child with its state. Select it to open the child.
+**Threads** in the work column has each child with its state. Select it to open the child.
 If the child asks you something, its question is there with **Answer**. The end of a child
 is in the details of the turn: its name, how it ended and the first words of its last
 reply. Select the name to open the child. Select the rest of the line to read the reply.
@@ -211,8 +211,8 @@ for each. There is no line for a result that the main agent waited for.
 
 ## Background tasks
 
-Commands can run on after the turn, for example a server. The work column lists
-them. Select one to see its output. Copilot does not keep the output for ever, so
+Commands can run on after the turn, for example a server. **Commands** in the work
+column lists them. Select one to see its output. Copilot does not keep the output for ever, so
 save what you need.
 
 The square stops a command. **Stop requested** means that it still runs. If

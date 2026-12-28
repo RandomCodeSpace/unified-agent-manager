@@ -159,15 +159,16 @@ export const readIt = () => act(() => new Promise<void>((resolve) => setTimeout(
 /** The transcript's log region. */
 export const log = () => within(document.querySelector<HTMLElement>('[role="log"]') ?? screen.getByRole('log'));
 
-/** Opens the agents sheet (the subagent index) from the work column's Agents head and returns it. */
-export async function openSubagentIndex(user: User) {
-  // The work column's Agents head; at the default 1024px window, in the column's sheet the count line opens.
+/** Opens the agents sheet (the subagent index) from the work column's Agents or Commands head and returns it. */
+export async function openSubagentIndex(user: User, from: 'Agents' | 'Commands' = 'Agents') {
+  const opens = from === 'Agents' ? 'Show the subagents' : 'Show the commands';
+  // The section's head; at the default 1024px window, in the column's sheet the count line opens.
   const head = await screen.findByRole('button', {
-    name: (label) => /Show the subagents$/.test(label) || /^Agents, .*Show them$/.test(label),
+    name: (label) => label.endsWith(opens) || (label.startsWith(`${from}, `) && label.endsWith('Show them')),
   });
   await user.click(head);
-  if (!head.textContent.endsWith('Show the subagents'))
-    await user.click(await screen.findByRole('button', { name: /Show the subagents$/ }));
+  if (!head.textContent.endsWith(opens))
+    await user.click(await screen.findByRole('button', { name: (label) => label.endsWith(opens) }));
   const el = await waitFor(() => {
     const found = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Agents and commands"]');
     expect(found).not.toBeNull();

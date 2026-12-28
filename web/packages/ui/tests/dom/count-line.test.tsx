@@ -73,41 +73,47 @@ test('the counts are plain text buttons, each only for what the column holds, an
   const onOpen = vi.fn();
   const counts: WorkCounts = {
     todos: { done: 3, total: 6 },
-    agents: { running: true, subagents: 3, commands: 1 },
+    agents: { running: true, n: 3 },
+    threads: { running: false, n: 2 },
+    commands: { running: true, n: 1 },
     changes: { files: 4, additions: 96, deletions: 12, known: true },
     links: true,
   };
   const view = render(draw(task(), { counts, onOpen }));
   expect(names()).toEqual([
     'Todos, 3 of 6 done. Show them',
-    'Agents, 3 running · 1 command. Show them',
+    'Agents, 3 running. Show them',
+    'Threads, 2. Show them',
+    'Commands, 1 running. Show them',
     'Changes, +96 −12, 4 files. Show them',
     'Links. Show the checks and links',
   ]);
   expect(screen.getByRole('button', { name: /^Todos/ }).textContent).toBe('Todos 3 of 6');
-  expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 3');
   expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toBe('Changes +96 −12');
-  fireEvent.click(screen.getByRole('button', { name: /^Agents/ }));
-  expect(onOpen).toHaveBeenCalledWith('agents', expect.any(HTMLElement));
+  for (const [name, section] of [
+    ['Agents 3', 'agents'],
+    ['Threads 2', 'threads'],
+    ['Commands 1', 'commands'],
+  ] as const) {
+    const count = screen.getByRole('button', { name: new RegExp(`^${name.split(' ')[0]}`) });
+    expect(count.textContent).toBe(name);
+    fireEvent.click(count);
+    expect(onOpen).toHaveBeenLastCalledWith(section, count);
+  }
   // Only what exists: no running agent counts them all, a side with no lines is left out.
   view.rerender(
     draw(task(), {
       counts: {
-        agents: { running: false, subagents: 2, commands: 0 },
+        agents: { running: false, n: 2 },
         changes: { files: 1, additions: 34, deletions: 0, known: true },
       },
     }),
   );
   expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 2');
   expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toBe('Changes +34');
-  // Commands alone are named: no agent runs.
-  view.rerender(draw(task(), { counts: { agents: { running: true, subagents: 0, commands: 1 } } }));
-  expect(names()).toEqual(['Agents, 1 command running. Show them']);
-  expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 1 command');
-  // So are the threads that this one started.
-  view.rerender(draw(task(), { counts: { agents: { running: true, subagents: 0, commands: 0, threads: 2 } } }));
-  expect(names()).toEqual(['Agents, 2 threads running. Show them']);
-  expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 2 threads');
+  // Commands alone are no agents.
+  view.rerender(draw(task(), { counts: { commands: { running: true, n: 1 } } }));
+  expect(names()).toEqual(['Commands, 1 running. Show them']);
   // While the column is open it holds the counts: the line repeats none of them.
   view.rerender(draw(task(), { counts, showCounts: false }));
   expect(names()).toEqual([]);
@@ -517,7 +523,7 @@ test('a turn starting says nothing of the last one, and a turn a restart cut off
 
 test('with Fusion turns and no agent the count line says "Agents" without a number, and opens the steps', () => {
   const onOpen = vi.fn();
-  render(draw(task(), { counts: { agents: { running: 0, total: 0 } }, onOpen }));
+  render(draw(task(), { counts: { agents: { running: false, n: 0 } }, onOpen }));
   const agents = screen.getByRole('button', { name: 'Agents. Show the Fusion steps' });
   expect(agents.textContent?.trim()).toBe('Agents');
   fireEvent.click(agents);

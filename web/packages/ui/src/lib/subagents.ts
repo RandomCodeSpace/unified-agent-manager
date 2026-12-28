@@ -1,5 +1,4 @@
 import type { BackgroundTasks, Fusion, Item, OutlineItem, Subagent, SubagentStatus, TurnTiming } from '../api';
-import { plural } from './plural.ts';
 import { duration, toolKind } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
 
@@ -235,39 +234,19 @@ export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) =>
 export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] =>
   tasks?.known ? tasks.tasks.filter((c) => !c.sync) : [];
 
-/** What the Agents head counts: the subagents and background commands that run, or all of them when none does. */
-export interface AgentCounts {
+/** What a section of the work column (Agents, Threads, Commands) counts: what runs, or all when nothing does. */
+export interface WorkCount {
   running: boolean;
-  subagents: number;
-  commands: number;
-  /** The threads this one started. */
-  threads: number;
+  n: number;
 }
 
-export function agentCounts(
-  subagents: readonly Pick<Subagent, 'status'>[],
-  commands: readonly Pick<BackgroundCommand, 'status'>[],
-  threads: readonly { running: boolean }[] = [],
-): AgentCounts {
-  const at = subagents.filter((s) => s.status === 'running').length;
-  const on = commands.filter(commandRunning).length;
-  const work = threads.filter((t) => t.running).length;
-  return at + on + work > 0
-    ? { running: true, subagents: at, commands: on, threads: work }
-    : { running: false, subagents: subagents.length, commands: commands.length, threads: threads.length };
+export function workCount(running: readonly boolean[]): WorkCount {
+  const now = running.filter(Boolean).length;
+  return now ? { running: true, n: now } : { running: false, n: running.length };
 }
 
-/**
- * "2 running · 1 command", "2", "1 command running": the number is of the subagents, and commands are named. A
- * subagent runs commands of its own, so without the word they would read as more agents. "" with nothing to count.
- */
-export function agentCountText({ running, subagents, commands, threads }: AgentCounts): string {
-  const others = [commands > 0 && plural(commands, 'command'), threads > 0 && plural(threads, 'thread')]
-    .filter(Boolean)
-    .join(' · ');
-  if (!subagents) return others && running ? `${others} running` : others;
-  return [running ? `${subagents} running` : `${subagents}`, others].filter(Boolean).join(' · ');
-}
+/** "2 running", or "3" when none runs; "" with nothing to count. */
+export const workCountText = ({ running, n }: WorkCount) => (n ? `${n}${running ? ' running' : ''}` : '');
 
 /** An ISO time as milliseconds, whatever its zone or fraction; NaN when absent or unreadable. */
 export const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);

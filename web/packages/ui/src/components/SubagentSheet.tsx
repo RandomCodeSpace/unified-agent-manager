@@ -81,7 +81,7 @@ export function SubagentSheetBody({
   const [query, setQuery] = useState('');
   // Null until a chip is pressed: Running while any runs, else All.
   const [picked, setFilter] = useState<IndexFilter | null>(null);
-  const [kind, setKind] = useState<RowKind>('all');
+  const [kind, setKind] = useState<RowKind>(to?.kind ?? 'all');
   const [reply, setReply] = useState(to?.reply ?? null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const list = useRef<HTMLDivElement>(null);

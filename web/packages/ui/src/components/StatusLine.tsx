@@ -1,12 +1,12 @@
 // The count line (DESIGN.md Count line): one quiet line over the composer. While the work column is closed or
 // cannot sit beside the conversation, and on a phone, it counts what the column holds ("Todos 3 of 6",
-// "Agents 3", "Changes +96 −12"), each a plain text button that opens the column (or its
+// "Agents 3", "Commands 1", "Changes +96 −12"), each a plain text button that opens the column (or its
 // sheet) at that section. It also keeps what the owner must see whatever the column does: why a turn
 // stopped, a paused Autopilot, a retried model call, background work that ended, and "Jump to bottom" while
 // the reader is away from the bottom. The live step and the turn's clock are in the transcript.
 // It sits in the dock's overlap, outside the scroller, so coming and going never moves the composer
 // or the transcript. Nothing on it moves. It also hosts the agents sheet, which a reply's chip and the
-// column's Agents head open.
+// column's Agents and Commands heads open.
 
 import { ArrowDown, Check, CircleStop, Minus, Pause, RotateCw, Workflow, X } from 'lucide-react';
 import {
@@ -25,7 +25,7 @@ import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDe
 import { cn } from '../lib/cn';
 import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
-import { agentCountText, backgroundCommands, commandRunning, subagentName, type AgentCounts } from '../lib/subagents';
+import { backgroundCommands, commandRunning, subagentName, workCountText, type WorkCount } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import { todoCue, type TodoCue } from '../lib/todos';
 import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } from '../lib/transcript';
@@ -252,12 +252,14 @@ const Sep = ({ className }: Readonly<{ className?: string }>) => (
 );
 
 /** The work column's sections, in their order; the count line and the header's menu open the column at one. */
-export type WorkSection = 'todos' | 'agents' | 'spec' | 'changes' | 'links';
+export type WorkSection = 'todos' | 'agents' | 'threads' | 'commands' | 'spec' | 'changes' | 'links';
 
-/** What the count line counts, each only when the column holds it: the current todo list, the agents, the changes, and that it has checks and links. */
+/** What the count line counts, each only when the column holds it: the current todo list, the agents, the threads this one started, the background commands, the changes, and that it has checks and links. */
 export interface WorkCounts {
   todos?: { done: number; total: number };
-  agents?: AgentCounts;
+  agents?: WorkCount;
+  threads?: WorkCount;
+  commands?: WorkCount;
   /** The Spec Kit feature, with its tasks once they are written. */
   spec?: SpecFeature;
   changes?: { files: number; additions: number; deletions: number; known: boolean };
@@ -268,6 +270,11 @@ export interface WorkCounts {
 const COUNT =
   'flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong pointer-coarse:h-11';
 const NUM = 'font-medium tabular-nums text-ink';
+const RUNS = [
+  ['agents', 'Agents'],
+  ['threads', 'Threads'],
+  ['commands', 'Commands'],
+] as const;
 
 /**
  * The count line: the counts (`counts`, while `showCounts`: the column is not on screen), then what stopped
@@ -307,9 +314,13 @@ export const CountLine = memo(
     const cue = useCue(hidden ? null : line, session, timing?.id ?? '');
     const shown = hidden ? null : exceptional(line);
     const row = useRef<HTMLDivElement>(null);
-    const { todos, agents, spec, changes, links } = showCounts && !hidden ? counts : NO_COUNTS;
-    const any = !!(todos || agents || spec || changes || links);
-    const agentWords = agents && agentCountText(agents);
+    const shownCounts = showCounts && !hidden ? counts : NO_COUNTS;
+    const { todos, spec, changes, links } = shownCounts;
+    const runs = RUNS.flatMap(([section, label]) => {
+      const count = shownCounts[section];
+      return count ? [{ section, label, n: count.n, words: workCountText(count) }] : [];
+    });
+    const any = !!(todos || runs.length || spec || changes || links);
     const rowShown = any || !!shown;
     const arrow = (
       <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
@@ -354,7 +365,11 @@ export const CountLine = memo(
                 </span>
               )}
               {any && (
-                <div data-counts="" className="flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
+                // The end fades: over its own padding while all fit, over a count when more follow.
+                <div
+                  data-counts=""
+                  className="flex min-w-0 items-center gap-3 overflow-x-auto mask-r-from-[calc(100%-1.5rem)] pr-6 [scrollbar-width:none] max-sm:gap-1"
+                >
                   {todos && (
                     <button
                       type="button"
@@ -365,23 +380,18 @@ export const CountLine = memo(
                       Todos <span className={NUM}>{`${todos.done} of ${todos.total}`}</span>
                     </button>
                   )}
-                  {agents && (
+                  {runs.map(({ section, label, n, words }) => (
                     <button
+                      key={section}
                       type="button"
                       className={COUNT}
                       // Fusion turns alone: the sheet has their steps, and there is no agent to count.
-                      aria-label={agentWords ? `Agents, ${agentWords}. Show them` : 'Agents. Show the Fusion steps'}
-                      onClick={(e) => onOpen('agents', e.currentTarget)}
+                      aria-label={words ? `${label}, ${words}. Show them` : `${label}. Show the Fusion steps`}
+                      onClick={(e) => onOpen(section, e.currentTarget)}
                     >
-                      Agents{' '}
-                      {agentWords && (
-                        <span className={NUM}>
-                          {agents.subagents ||
-                            (agents.commands ? plural(agents.commands, 'command') : plural(agents.threads, 'thread'))}
-                        </span>
-                      )}
+                      {label} {n > 0 && <span className={NUM}>{n}</span>}
                     </button>
-                  )}
+                  ))}
                   {spec && (
                     <button
                       type="button"
@@ -487,7 +497,7 @@ function retrySentence(retry: Retry): string {
 
 /**
  * The agents sheet (DESIGN.md subagent sheet): the Thread's subagents, background commands and Fusion turns,
- * opened by the work column's Agents head or a reply's chip (`useSheetRequest`), on that reply's list; a
+ * opened by the work column's Agents or Commands head or a reply's chip (`useSheetRequest`), on that reply's list; a
  * subagent itself opens in the Conversation pane, and a jump into the conversation closes the sheet.
  */
 function AgentsSheet({

@@ -3,7 +3,7 @@
 
 import { use } from 'react';
 import type { Changes, GitLabPipelineState, Project, SessionDetail } from '../../api';
-import { agentCounts, backgroundCommands } from '../../lib/subagents';
+import { backgroundCommands, commandRunning, workCount } from '../../lib/subagents';
 import { changedTurns } from '../../lib/todos';
 import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
 import { hasGitLab } from '../GitLabStrip';
@@ -35,7 +35,7 @@ export function useWorkContent({
   const todos = useCurrentTodos(session);
   const todoTurns = changedTurns(todos.timings);
   const todoCounts = todos.view?.counts ?? todoTurns.at(-1)?.todo;
-  const agentsShown = hasAgents(session);
+  const commands = backgroundCommands(session.background_tasks);
   // Only a thread that started others follows the list for them.
   const sessions = session.child_threads?.length ? use(TaskList).sessions : [];
   const threads = session.child_threads?.map((t) => childRow(t, sessions));
@@ -53,15 +53,21 @@ export function useWorkContent({
   const linksShown = hasLinks(links, hasGitLab(gitlabState));
   const counts: WorkCounts = {
     todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
-    agents: agentsShown
-      ? agentCounts(session.subagents, backgroundCommands(session.background_tasks), threads)
-      : undefined,
+    agents: hasAgents(session) ? workCount(session.subagents.map((s) => s.status === 'running')) : undefined,
+    threads: threads?.length ? workCount(threads.map((t) => t.running)) : undefined,
+    commands: commands.length ? workCount(commands.map(commandRunning)) : undefined,
     spec: spec ?? undefined,
     changes: totals ?? undefined,
     links: linksShown,
   };
   const any =
-    !!spec || !!todos.view || todoTurns.length > 0 || agentsShown || !!totals || !!session.computer || linksShown;
+    !!spec ||
+    !!todos.view ||
+    todoTurns.length > 0 ||
+    !!(counts.agents || counts.threads || counts.commands) ||
+    !!totals ||
+    !!session.computer ||
+    linksShown;
   const tab = useSame<WorkTab | undefined>(any ? { todos: counts.todos } : undefined);
   return {
     todos,

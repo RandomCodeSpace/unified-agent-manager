@@ -488,23 +488,25 @@ describe('attachments', () => {
   });
 });
 
-describe("background commands (the work column's Agents section)", () => {
-  const section = async () => within(await screen.findByRole('region', { name: 'Agents' }));
+describe("background commands (the work column's Commands section)", () => {
+  const section = async () => within(await screen.findByRole('region', { name: 'Commands' }));
   const STOP = 'Stop background command: Repeat the redraw tests';
 
   test('a running command is stopped from its row after a question, and focus stays in the section', async () => {
     wide();
     const { user } = await openTask('t1');
-    const agents = await section();
-    await user.click(agents.getByRole('button', { name: STOP }));
+    const commands = await section();
+    await user.click(commands.getByRole('button', { name: STOP }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Stop “Repeat the redraw tests”?' });
     expect(within(confirm).getByText('go test ./internal/vterm/... -run Redraw -count=200')).toBeTruthy();
     await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
-    await waitFor(() => expect(agents.queryByRole('button', { name: STOP })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents / })));
-    await user.click(agents.getByRole('button', { name: '2 finished · 1 stopped' }));
+    await waitFor(() => expect(commands.queryByRole('button', { name: STOP })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(commands.getByRole('button', { name: /^Commands / })));
+    await user.click(commands.getByRole('button', { name: '2 finished · 1 stopped' }));
     expect(
-      agents.getByRole('button', { name: /^Repeat the redraw tests .*background command, stopped\. Show its output$/ }),
+      commands.getByRole('button', {
+        name: /^Repeat the redraw tests .*background command, stopped\. Show its output$/,
+      }),
     ).toBeTruthy();
   });
 
@@ -514,18 +516,18 @@ describe("background commands (the work column's Agents section)", () => {
     onTestFinished(() => vi.restoreAllMocks());
     wide();
     const { user, mock } = await openTask('t1');
-    const agents = await section();
-    await user.click(agents.getByRole('button', { name: STOP }));
+    const commands = await section();
+    await user.click(commands.getByRole('button', { name: STOP }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop command' }));
-    expect((await agents.findByRole('alert')).textContent).toBe(refusal);
+    expect((await commands.findByRole('alert')).textContent).toBe(refusal);
     // The command ends by itself; the service lists it as completed.
     const tasks = mockData.seed().tasks.find((t) => t.id === 't1')!.background_tasks!.tasks;
     mock.broadcast('background_tasks', {
       session_id: 't1',
       background_tasks: { known: true, tasks: tasks.map((t) => ({ ...t, status: 'completed' })) },
     });
-    await agents.findByRole('button', { name: '3 finished' });
-    expect(agents.queryByRole('alert')).toBeNull();
+    await commands.findByRole('button', { name: '3 finished' });
+    expect(commands.queryByRole('alert')).toBeNull();
   });
 
   test('a command its agent waits on is a step of the turn, so it is not listed; one without a description shows its command', async () => {
@@ -542,21 +544,21 @@ describe("background commands (the work column's Agents section)", () => {
     onTestFinished(() => vi.restoreAllMocks());
     wide();
     const { user } = await openTask('t1');
-    const agents = await section();
-    expect(agents.queryByText('Run the unit tests')).toBeNull();
-    expect(agents.getAllByText('npm run watch')).toHaveLength(1);
-    await user.click(agents.getByRole('button', { name: 'Stop background command: npm run watch' }));
+    const commands = await section();
+    expect(commands.queryByText('Run the unit tests')).toBeNull();
+    expect(commands.getAllByText('npm run watch')).toHaveLength(1);
+    await user.click(commands.getByRole('button', { name: 'Stop background command: npm run watch' }));
     expect(await screen.findByRole('alertdialog', { name: 'Stop this command?' })).toBeTruthy();
   });
 
   test("in a narrow window the question opens over the work column's sheet, which stays", async () => {
     const { user } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: /^Agents/ }));
-    const agents = await section();
-    await user.click(agents.getByRole('button', { name: STOP }));
+    await user.click(await screen.findByRole('button', { name: /^Commands/ }));
+    const commands = await section();
+    await user.click(commands.getByRole('button', { name: STOP }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.getByRole('region', { name: 'Agents' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Commands' })).toBeTruthy();
   });
 });
 
@@ -592,9 +594,9 @@ describe('stopping', () => {
     onTestFinished(() => vi.restoreAllMocks());
     wide();
     await openTask('t1');
-    const agents = within(await screen.findByRole('region', { name: 'Agents' }));
-    expect(agents.getByText(withUam('UAM cannot stop it. It runs until it ends.'))).toBeTruthy();
-    expect(agents.queryByRole('button', { name: /^Stop background command/ })).toBeNull();
+    const commands = within(await screen.findByRole('region', { name: 'Commands' }));
+    expect(commands.getByText(withUam('UAM cannot stop it. It runs until it ends.'))).toBeTruthy();
+    expect(commands.queryByRole('button', { name: /^Stop background command/ })).toBeNull();
   });
 });
 

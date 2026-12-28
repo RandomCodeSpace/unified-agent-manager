@@ -110,13 +110,16 @@ still loads. Send waits until it has loaded.
 ## Work column
 
 The column at the right of the conversation shows the Thread's **Todos**,
-**Agents**, **Changes**, the commands that it ran on [[guide/my-computer|your computer]],
-and its checks and links. A section is there only when it has something.
+**Agents**, **Threads**, **Commands**, **Changes**, the commands that it ran on
+[[guide/my-computer|your computer]], and its checks and links. A section is there only
+when it has something.
 
-- Select an item to open it. Select **Agents** to see all agents and commands.
-- **Agents** also has the Threads that this one started, with their state. If one asks
+- Select an item to open it.
+- **Agents** has the subagents. Select the word **Agents** to see all of them.
+- **Threads** has the Threads that this one started, with their state. If one asks
   you something, its question is there with **Answer**.
-- The square on a running command stops it, after a question.
+- **Commands** has the commands that run in the background. Select the word **Commands**
+  to see all of them. The square on a running command stops it, after a question.
 
 While a file, Changes or another panel is open, the column is the tab **Work**
 beside it. See [[#Side panels]].

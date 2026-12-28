@@ -12,7 +12,7 @@ import {
   toggleDetails,
   turnDetails,
 } from './harness';
-import { agentsSection, script, spawn, startLaunched } from './activity-helpers';
+import { threadsSection, script, spawn, startLaunched } from './activity-helpers';
 
 const WAKE = '[uam] A thread you started';
 
@@ -43,7 +43,7 @@ test('a started Thread has a row with Answer in the work column and a live card 
   await expect(conv.getByText('Helper started.')).toBeVisible();
 
   // The child waits for the owner: the work column says so, and the conversation has only the agent's words.
-  const listed = agentsSection(page).getByRole('button', { name: /^Port helper Which port\?.*Open it$/ });
+  const listed = threadsSection(page).getByRole('button', { name: /^Port helper Which port\?.*Open it$/ });
   await expect(listed).toBeVisible();
   const card = conv.getByRole('region', { name: 'Started thread Port helper' });
   await expect(card).toHaveCount(0);
@@ -92,7 +92,7 @@ test('a started Thread has a row with Answer in the work column and a live card 
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Answer opens the child, where the question is answered.
-  await agentsSection(page).getByRole('button', { name: 'Answer in Port helper' }).click();
+  await threadsSection(page).getByRole('button', { name: 'Answer in Port helper' }).click();
   await expect(childRow).toBeVisible();
   const question = page.getByRole('group', { name: 'Which port?' });
   // The recommended option arrives staged: Answer sends it.
@@ -148,8 +148,8 @@ test("stopping a started Thread does not wake its parent: the work column says S
   const conv = conversation(page);
   await expect(conv.getByText('Slow helper started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const listed = agentsSection(page).getByRole('button', { name: /^Slow helper .*Open it$/ });
-  await expect(listed).toContainText('Thread · Working');
+  const listed = threadsSection(page).getByRole('button', { name: /^Slow helper .*Open it$/ });
+  await expect(listed).toContainText('Working');
 
   await listed.click();
   await expect(threadState(page, 'Working')).toBeVisible();
@@ -157,8 +157,8 @@ test("stopping a started Thread does not wake its parent: the work column says S
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
   await page.goto(parent);
-  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
-  await expect(listed).toContainText('Thread · Stopped by you');
+  await threadsSection(page).getByRole('button', { name: '1 stopped' }).click();
+  await expect(listed).toContainText('Stopped by you');
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // The owner's next message brings the note; no wake turn ran before it.

@@ -71,6 +71,8 @@ test('the list shows Fusion phases and commands with the subagents, filters them
   expect(list.getByRole('searchbox', { name: 'Search agents and commands' }).getAttribute('placeholder')).toMatch(
     /^Search \d+ items$/,
   );
+  // The Agents head opens it at the subagents; the pressed chip gives the whole list.
+  await user.click(kinds.getByRole('button', { name: /^Subagents /, pressed: true }));
   expect(list.getByRole('button', { name: / background Race tests .*, running\. Show its output$/ })).toBeTruthy();
 
   await user.click(kinds.getByRole('button', { name: 'Fusion 3' }));
@@ -99,7 +101,7 @@ test('a Thread with commands and no subagent opens the list from the work column
   task.subagents = [];
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t1');
-  const list = await openSubagentIndex(user);
+  const list = await openSubagentIndex(user, 'Commands');
   expect(
     await list.findByRole('button', {
       name: / background Repeat the redraw tests .*, running\. Show its output$/,

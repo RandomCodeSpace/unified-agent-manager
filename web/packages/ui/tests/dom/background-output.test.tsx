@@ -21,9 +21,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The work column's Agents section, beside the conversation on a wide screen, with its finished rows shown. */
-async function agents(user: User) {
-  const section = within(await screen.findByRole('region', { name: 'Agents' }));
+/** The work column's Commands section, beside the conversation on a wide screen, with its finished rows shown. */
+async function commands(user: User) {
+  const section = within(await screen.findByRole('region', { name: 'Commands' }));
   const fold = section.getByRole('button', { name: /finished$/ });
   if (fold.getAttribute('aria-expanded') === 'false') await user.click(fold);
   return section;
@@ -31,7 +31,9 @@ async function agents(user: User) {
 
 async function openOutput(user: User, task: string, command: string) {
   await user.click(
-    (await agents(user)).getByRole('button', { name: new RegExp(`^${task} .*background command, .*Show its output$`) }),
+    (await commands(user)).getByRole('button', {
+      name: new RegExp(`^${task} .*background command, .*Show its output$`),
+    }),
   );
   return within(await screen.findByRole('region', { name: `Output of ${command}` }));
 }
@@ -39,7 +41,7 @@ async function openOutput(user: User, task: string, command: string) {
 test('only a command whose output can be read opens it; a snapshot without the field keeps it', async () => {
   wide();
   const { user } = await openTask('t1');
-  const section = await agents(user);
+  const section = await commands(user);
   // The mock's lint shell is attached: listed, and its row opens nothing.
   expect(section.getByRole('group', { name: 'Background command Lint the web package, finished' })).toBeTruthy();
   expect(section.queryByRole('button', { name: /Lint the web package/ })).toBeNull();
@@ -62,7 +64,7 @@ test('a running background command opens to its output, loads more on request, t
     'go test ./internal/vterm/... -run Redraw -count=200',
   );
   // The column gives way to the panel, which reads one chunk from the start and no more.
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Commands' })).toBeNull());
   await waitFor(() => expect(lines()).toHaveLength(40));
   expect(lines().at(-1)).toBe('bg-watch output line 40');
   expect(new Set(cursors(fetch))).toEqual(new Set(['']));
