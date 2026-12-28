@@ -41,7 +41,7 @@ func (r *Records) name(path string) (string, error) {
 // older backups. A missing database record is never read from an old file.
 func (r *Records) Read(path string) ([]byte, error) {
 	if r == nil {
-		return os.ReadFile(path)
+		return os.ReadFile(path) // #nosec G304 -- a path the service builds in its own config folder.
 	}
 	name, err := r.name(path)
 	if err != nil {
@@ -112,7 +112,7 @@ func readRecord(q queryer, name string) ([]byte, error) {
 
 func (r *Records) Open(path string) (io.ReadCloser, error) {
 	if r == nil {
-		return os.Open(path)
+		return os.Open(path) // #nosec G304 -- a path the service builds in its own config folder.
 	}
 	data, err := r.Read(path)
 	if err != nil {

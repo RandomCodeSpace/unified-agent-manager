@@ -422,7 +422,7 @@ func (s *Store) RestoreDaily() error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s must be a regular file", path)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- a fixed name in the config folder, checked above to be a regular file.
 	if err != nil {
 		return err
 	}
