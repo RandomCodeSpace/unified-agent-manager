@@ -365,7 +365,7 @@ export interface RoutineInput {
   mode: 'safe' | 'yolo';
   /** Each run's Task turns autopilot on before its first message. */
   autopilot: boolean;
-  /** Whether a run can start subagents; absent from a server that always lets it. */
+  /** Whether a run can start subagents; absent from older servers, where it always can. */
   subagents?: boolean;
   max_runs_per_day: number;
   max_minutes: number;
