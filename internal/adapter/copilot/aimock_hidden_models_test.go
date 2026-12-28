@@ -116,7 +116,7 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 	}
 	mock := startAimock(t, slices.Concat(
 		[]mockFixture{reply("<system_notification>", "Noted."), reply("find the needle", "RESULT"), reply("say hello", "Hello."), reply(review, "ALLOW: asked for")},
-		explore("look while shown", "call_shown", ""), explore("look while hidden", "call_hidden", ""), explore("look on "+own, "call_named", own),
+		explore("look while shown", "call_shown", ""), explore("look while hidden", "call_hidden", ""), explore("look on "+own, "call_named", own), explore("look first", "call_first", ""),
 		toolRound("write the file", "call_write", "Written.", toolCall("call_write", "bash", map[string]any{"command": "echo hi > out.txt", "description": "Write out.txt"}))))
 	signInAimock(t, mock, main, own, other)
 	p := newWebProvider(newSDKClient, webPingInterval)
@@ -128,9 +128,9 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 			t.Errorf("Shutdown: %v", err)
 		}
 	})
-	open := func() aimockThread {
+	open := func(model string) aimockThread {
 		th := aimockThread{p: p, sink: &recSink{}, dir: t.TempDir()}
-		conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: uuid.NewString(), Workdir: th.dir, Model: main, Events: th.sink})
+		conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: uuid.NewString(), Workdir: th.dir, Model: model, Events: th.sink})
 		mustOK(t, err)
 		th.conv = conv
 		return th
@@ -149,7 +149,7 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 		return ""
 	}
 
-	th, seen := open(), 0
+	th, seen := open(main), 0
 	for _, step := range []struct {
 		prompt string
 		hidden []string
@@ -176,7 +176,7 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 		}
 	}
 
-	th = open()
+	th = open(main)
 	th.send(t, ctx, "say hello")
 	for prompt, want := range map[string][]string{"look while shown": {other, own, main}, "say hello": {other, main}} {
 		if got := taskModels(t, mock, prompt); !slices.Equal(got, want) {
@@ -189,5 +189,13 @@ func TestAimockHiddenModelRunsNoSubagent(t *testing.T) {
 	perm := th.awaitPermission(t, ctx, from)
 	if got := ranOn(seen, review, "find the needle"); got != own || perm.Assisted.Recommendation != "approve" {
 		t.Errorf("the reviewer ran on %s and answered %+v, want an approval by %s", got, perm.Assisted, own)
+	}
+	// A Thread that chose no model: the CLI takes one of the visible ones.
+	seen, th = len(mock.chats(t)), open("")
+	if turn := th.send(t, ctx, "look first"); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("look first: turn = %+v", turn)
+	}
+	if got := ranOn(seen, "find the needle", "look first"); got == own {
+		t.Errorf("the subagent of a first message ran on hidden %s", got)
 	}
 }

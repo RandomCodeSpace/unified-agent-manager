@@ -38,33 +38,49 @@ func (p *webProvider) hiddenModels() []string {
 //
 // The conversation says once that a list was not applied. The error is for a
 // caller that needs a model the last list may not have: it is nil when the
-// session never had a list, so a CLI without the function limits nothing.
+// session cannot have one, so a CLI without the function limits nothing.
 func (c *conversation) limitModels(ctx context.Context, next string) error {
-	ids, err := c.allowedModels(ctx, next)
-	c.mu.Lock()
-	// After a failure the CLI can have either list, so the next one is sent.
-	same := !c.limitFailed && slices.Equal(ids, c.allowed)
-	c.mu.Unlock()
-	if err == nil && !same {
-		err = c.sess.SetAllowedModels(ctx, ids)
-	}
-	c.mu.Lock()
-	told, limited := c.limitFailed, c.allowed != nil
-	if c.limitFailed = err != nil; err == nil {
-		c.allowed = ids
-	}
-	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, webCheckTimeout)
+	defer cancel()
+	told, limited, err := c.applyLimit(ctx, next)
 	if err == nil {
 		return nil
 	}
 	log.Warn("copilot model list not applied", "conversation", c.id, "error", err)
 	if !told {
-		c.logNotice("Copilot did not take the list of the visible models, so a subagent can use a hidden model: " + errText(err))
+		c.logNotice("Copilot did not update the list of the models that may run here. The last list can still apply: " + errText(err))
 	}
 	if !limited {
 		return nil
 	}
-	return fmt.Errorf("copilot did not take the list of the visible models: %s", errText(err))
+	return fmt.Errorf("copilot did not update the list of the models that may run: %s", errText(err))
+}
+
+// applyLimit reads what the session uses and sets the list for it, one at a
+// time, so that no older reading wins. told is whether the last one failed
+// too, limited whether the session can have a list.
+func (c *conversation) applyLimit(ctx context.Context, next string) (told, limited bool, err error) {
+	c.limiting.Lock()
+	defer c.limiting.Unlock()
+	ids, err := c.allowedModels(ctx, next)
+	c.mu.Lock()
+	told = c.limitFailed
+	// After a failure the CLI can have either list, so the next one is sent.
+	same := !told && slices.Equal(ids, c.allowed)
+	c.mu.Unlock()
+	if err == nil && !same {
+		err = c.sess.SetAllowedModels(ctx, ids)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.limitFailed = err != nil
+	switch {
+	case err == nil:
+		c.allowed, c.limited = ids, ids != nil
+	case ids != nil && !isRPCError(err):
+		c.limited = true // it can have arrived; an error the CLI answers with means that it did not apply
+	}
+	return told, c.limited, err
 }
 
 // allowedModels are the models that may run in the session, sorted; nil for
@@ -75,16 +91,20 @@ func (c *conversation) limitModels(ctx context.Context, next string) error {
 // Fusion. Probed on CLI 1.0.129.
 func (c *conversation) allowedModels(ctx context.Context, next string) ([]string, error) {
 	hidden := c.p.hiddenModels()
-	if len(hidden) == 0 {
+	if len(hidden) == 0 || next == fusionModel {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, webCheckTimeout)
-	defer cancel()
 	current, err := c.sess.CurrentModel(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the current model: %w", err)
 	}
-	if current == nil || deref(current.ModelID) == "" || *current.ModelID == fusionModel || next == fusionModel {
+	// Empty before the first message of a Thread that chose none: the CLI
+	// then takes one of the list.
+	own := ""
+	if current != nil {
+		own = deref(current.ModelID)
+	}
+	if own == fusionModel {
 		return nil, nil
 	}
 	models, err := c.p.Models(ctx) // the CLI keeps them, so this is a local call
@@ -111,13 +131,13 @@ func (c *conversation) allowedModels(ctx context.Context, next string) ([]string
 	if !limit {
 		return nil, nil
 	}
-	for _, id := range []string{*current.ModelID, next, reviewer} {
+	for _, id := range []string{own, next, reviewer} {
 		if id != "" {
 			ids = append(ids, id)
 		}
 	}
 	slices.Sort(ids)
-	return slices.Compact(ids), nil
+	return slices.Compact(ids), nil // nil when nothing is left: the CLI refuses an empty list
 }
 
 // mayReview puts the model that can review requests from now on, "" for

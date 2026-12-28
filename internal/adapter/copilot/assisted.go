@@ -78,7 +78,13 @@ func (a sdkSessionAdapter) GetPermissionMode(ctx context.Context) (*rpc.Permissi
 // is "". The returned post-mutation mode must be the one asked for.
 func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel string) error {
 	if approvalModel != "" && !c.isClosed() {
+		c.mu.Lock()
+		before := c.reviewer
+		c.mu.Unlock()
 		if err := c.mayReview(ctx, approvalModel); err != nil {
+			c.mu.Lock()
+			c.reviewer = before // the mode was not touched
+			c.mu.Unlock()
 			return err
 		}
 	}
