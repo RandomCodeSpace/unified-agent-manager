@@ -84,7 +84,7 @@ func providerSettings(saved store.WebSettings) agentapi.ProviderSettings {
 		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, Efforts: slices.Clone(c.Efforts), WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey, KeyError: c.KeyError})
 	}
 	rules, providerCoAuthor := Settings{CommitPrompt: saved.CommitPrompt, GitLabMRPrompt: saved.GitLabMRPrompt, CoAuthor: saved.CoAuthor}.gitRules()
-	return agentapi.ProviderSettings{CustomModels: models, AutoModeRecovery: saved.AutoModeRecovery, GitRules: rules, ProviderCoAuthor: providerCoAuthor}
+	return agentapi.ProviderSettings{CustomModels: models, HiddenModels: saved.HiddenModels, AutoModeRecovery: saved.AutoModeRecovery, GitRules: rules, ProviderCoAuthor: providerCoAuthor}
 }
 
 // configureProviders gives every provider the saved settings.

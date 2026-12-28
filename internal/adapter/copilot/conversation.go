@@ -182,6 +182,15 @@ type conversation struct {
 	todos todoReads
 	// byom is what the session has of the custom models.
 	byom registered
+	// limiting serializes limitModels; it is taken before mu. allowed is the
+	// list the session got last, nil for none; limited is set while it can
+	// have one, limitFailed after an update that failed. reviewer is the
+	// model that can review requests: assistedModel, or the one a change not
+	// confirmed yet asked for. All guarded by mu.
+	limiting             sync.Mutex
+	allowed              []string
+	limited, limitFailed bool
+	reviewer             string
 	// selected is the model this client last selected: at create or by
 	// SetModel; "" until then on a resumed session.
 	selected string

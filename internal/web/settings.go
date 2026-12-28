@@ -113,9 +113,10 @@ type settingsChange struct {
 
 // UpdateSettings applies p. An invalid value is refused with 400 and changes
 // nothing. A change is stored and sent as a settings frame; no change writes
-// nothing. Hidden models are a display preference: nothing else checks them.
-// A Utility model must be one the provider lists now, and the provider must
-// have the titles capability; neither is needed to unset it or opt out.
+// nothing. A hidden model is not refused here; the provider keeps it from
+// subagents. A Utility model must be one the provider lists now, and the
+// provider must have the titles capability; neither is needed to unset it or
+// opt out.
 func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	c := settingsChange{patch: p}
 	if err := m.cleanSettings(&c); err != nil {

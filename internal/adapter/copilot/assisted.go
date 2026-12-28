@@ -77,6 +77,30 @@ func (a sdkSessionAdapter) GetPermissionMode(ctx context.Context) (*rpc.Permissi
 // c.assistedRules added to its system prompt; or to manual when approvalModel
 // is "". The returned post-mutation mode must be the one asked for.
 func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel string) error {
+	if approvalModel != "" && !c.isClosed() {
+		c.mu.Lock()
+		before := c.reviewer
+		c.mu.Unlock()
+		if err := c.mayReview(ctx, approvalModel); err != nil {
+			c.mu.Lock()
+			c.reviewer = before // the mode was not touched
+			c.mu.Unlock()
+			return err
+		}
+	}
+	err := c.setAssistedPermissions(ctx, approvalModel)
+	// After any other error the CLI can review with either model until
+	// AssistedPermissionsOn reads the mode back.
+	if err == nil || errors.Is(err, agentapi.ErrUnsupported) {
+		c.mu.Lock()
+		reviewer := c.assistedModel
+		c.mu.Unlock()
+		_ = c.mayReview(ctx, reviewer)
+	}
+	return err
+}
+
+func (c *conversation) setAssistedPermissions(ctx context.Context, approvalModel string) error {
 	if c.isClosed() {
 		return agentapi.ErrClosed
 	}
@@ -160,8 +184,16 @@ func (c *conversation) AssistedPermissionsOn(ctx context.Context) (bool, error) 
 	case res == nil:
 		return false, errors.New("the runtime reported no permission mode")
 	case res.Mode == rpc.PermissionModeAssisted:
+		// A change whose answer was lost took effect.
+		c.mu.Lock()
+		c.assistedModel = c.reviewer
+		c.mu.Unlock()
 		return true, nil
 	case res.Mode == rpc.PermissionModeManual:
+		c.mu.Lock()
+		c.assistedModel = ""
+		c.mu.Unlock()
+		_ = c.mayReview(ctx, "")
 		return false, nil
 	}
 	return false, fmt.Errorf("the runtime reports permission mode %q", res.Mode)

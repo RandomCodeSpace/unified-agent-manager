@@ -257,6 +257,15 @@ func (c *conversation) applyModel(ctx context.Context, model, effort, contextSiz
 	if err := c.registerCustom(ctx, model); err != nil {
 		return err
 	}
+	if err := c.limitModels(ctx, model); err != nil {
+		return err
+	}
+	// The model the change leaves, or did not get, is an exception no more.
+	defer func() {
+		if !c.isClosed() {
+			_ = c.limitModels(ctx, "")
+		}
+	}()
 	tier := rpc.ContextTier(contextSize)
 	req := &rpc.ModelSwitchToRequest{ModelID: model, ContextTier: &tier, RunCompactionPreflight: copilot.Bool(true)}
 	custom, isCustom := c.p.customModel(model)

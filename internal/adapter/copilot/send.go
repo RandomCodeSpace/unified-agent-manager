@@ -81,6 +81,7 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions, acc
 	if err := c.refreshCustomVision(ctx); err != nil {
 		return err
 	}
+	_ = c.limitModels(ctx, "") // the conversation says when it failed
 	if silent {
 		return c.join(ctx, msg, idles, accepted)
 	}
@@ -150,6 +151,7 @@ func (c *conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error 
 			break
 		}
 	}
+	_ = c.limitModels(ctx, "") // it can start a turn
 	return c.steer(ctx, copilot.MessageOptions{Prompt: prompt.Text, Attachments: attachments(prompt)}, prompt.SteerAccepted)
 }
 
