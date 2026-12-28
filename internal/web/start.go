@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -66,7 +67,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	skillDirs := m.installedSkillDirs()
 	// Read files before taking the manager lock. Subsequent title checks
 	// refresh only the Project that owns the Thread.
-	images := projectImages(cfg.WebProjects)
+	images := projectImages(ctx, cfg.WebProjects)
 	projects, threads := loadedProjects(cfg.WebProjects, images), loadedThreads(cfg.Sessions)
 
 	m.mu.Lock()
@@ -181,14 +182,33 @@ func (m *Manager) installedSkillDirs() []string {
 	return []string{skills}
 }
 
-// projectImages finds the image of each of projects that has a folder.
-func projectImages(projects map[string]store.WebProject) map[string]*projectImage {
+// projectImagesTimeout bounds projectImages: the service starts without the
+// images that a slow disk still keeps.
+const projectImagesTimeout = 10 * time.Second
+
+// projectImages finds the image of each of projects that has a folder, a few
+// at a time: a Project can need two runs of git.
+func projectImages(ctx context.Context, projects map[string]store.WebProject) map[string]*projectImage {
+	ctx, cancel := context.WithTimeout(ctx, projectImagesTimeout)
+	defer cancel()
 	images := make(map[string]*projectImage)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	places := make(chan struct{}, 8)
 	for id, p := range projects {
-		if !p.Scratch {
-			images[id] = findProjectImage(id, p.Dir)
+		if p.Scratch {
+			continue
 		}
+		wg.Go(func() {
+			places <- struct{}{}
+			defer func() { <-places }()
+			image := findProjectImage(ctx, id, p.Dir)
+			mu.Lock()
+			defer mu.Unlock()
+			images[id] = image
+		})
 	}
+	wg.Wait()
 	return images
 }
 

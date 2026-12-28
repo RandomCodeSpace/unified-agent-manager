@@ -77,7 +77,7 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 			link = &detected
 		}
 	}
-	image := findProjectImage(id, canonical)
+	image := findProjectImage(m.ctx, id, canonical)
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	m.mu.Lock()

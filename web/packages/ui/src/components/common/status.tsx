@@ -25,7 +25,7 @@ import {
   Square,
   TriangleAlert,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
@@ -33,7 +33,7 @@ import type { ShownState } from '../../lib/tasks';
 import type { BlockTone } from '../ui/blocks';
 import { chipVariants } from '../ui/chip';
 import { Spinner } from '../ui/spinner';
-import { useSettings } from './primitives';
+import { useSettings, useStreamLost } from './primitives';
 import { uamText } from '../ui/uam';
 
 export const STATE_LABELS: Record<ShownState, string> = {
@@ -297,6 +297,26 @@ export function projectIcon(badge: Badge) {
 /** The adjacent project name supplies the accessible label. */
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
   const [failed, setFailed] = useState<string>();
+  // A picture that did not load, for example while the service restarts or a phone wakes, is asked for again when the
+  // stream is back, and when the page is online or looked at again.
+  const lost = useStreamLost();
+  const [wasLost, setWasLost] = useState(lost);
+  if (wasLost !== lost) {
+    setWasLost(lost);
+    if (!lost) setFailed(undefined);
+  }
+  useEffect(() => {
+    if (!failed) return;
+    const again = () => {
+      if (document.visibilityState === 'visible') setFailed(undefined);
+    };
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [failed]);
   const image = !badge.pinned && badge.image?.url !== failed ? badge.image : undefined;
   const [icon, , Glyph] = projectIcon(badge);
   return (

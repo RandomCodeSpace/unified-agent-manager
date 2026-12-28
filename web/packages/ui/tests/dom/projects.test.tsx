@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, ApiError } from '../../src/api';
+import { api, ApiError, type Badge } from '../../src/api';
+import { AppProvider, ProjectBadge, type AppContextValue } from '../../src/components/common';
+import type { Connection } from '../../src/state';
 import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
 import { install } from '../../src/mock/install';
 import { openMenu, openSearch, openTask, pickInSubmenu, renderApp, sidebar, type User } from './render';
@@ -309,6 +311,43 @@ describe('edit project', () => {
     });
   });
 
+  test('an icon that did not load is asked for again after a lost connection, not for another Thread', () => {
+    const badge = { text: 'NS', color: 'teal', image: { path: 'icon.svg', url: '/api/projects/p3/icon?v=1' } } as Badge;
+    const at = (connection: Connection) => (
+      <AppProvider value={{ meta: null } as AppContextValue} connection={connection}>
+        <ProjectBadge badge={badge} />
+      </AppProvider>
+    );
+    const { container, rerender } = render(at('connected'));
+    const img = () => container.querySelector('img');
+    fireEvent.error(img()!);
+    expect(img()).toBeNull();
+    // Another Thread opens its own stream; the service was there all the time.
+    rerender(at('connecting'));
+    expect(img()).toBeNull();
+    rerender(at('connected'));
+    expect(img()).toBeNull();
+    // Not while the service is away; once it is back, and the picture then stays.
+    rerender(at('reconnecting'));
+    expect(img()).toBeNull();
+    rerender(at('connected'));
+    expect(img()?.getAttribute('src')).toBe(badge.image!.url);
+    fireEvent.load(img()!);
+    rerender(at('connecting'));
+    rerender(at('connected'));
+    expect(img()).toBeTruthy();
+    // The stream can outlive a request that failed as a phone woke.
+    for (const [target, event] of [
+      [window, 'online'],
+      [document, 'visibilitychange'],
+    ] as const) {
+      fireEvent.error(img()!);
+      expect(img()).toBeNull();
+      fireEvent(target, new Event(event));
+      expect(img(), event).toBeTruthy();
+    }
+  });
+
   test('project icons preview without saving, cancel cleanly and save a manual icon and colour', async () => {
     const { user } = renderApp();
     const suggest = vi.spyOn(api, 'suggestProjectIcon');
@@ -494,7 +533,7 @@ describe('project filter', () => {
     const { box, dialog } = await openSearch(user);
     const dotfiles = dialog.getByRole('button', { name: 'dotfiles' });
     await user.keyboard('{ArrowDown}{ArrowDown}');
-    expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'unified-agent-manager' }));
+    expect(document.activeElement).toBe(dotfiles);
     await user.click(dotfiles);
     await user.type(box, 'release');
     expect(await dialog.findByText('No thread names match')).toBeTruthy();
@@ -516,7 +555,7 @@ describe('project filter', () => {
     const opener = side.getByRole('button', { name: 'Search threads' });
     const { box, dialog } = await openSearch(user);
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(dialog.getByRole('button', { name: 'unified-agent-manager' }).getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.getByRole('button', { name: 'dotfiles' }).getAttribute('aria-pressed')).toBe('true');
     expect(document.activeElement).toBe(box);
     await user.keyboard('{Backspace}');
     expect(dialog.getByRole('button', { name: 'All projects' }).getAttribute('aria-pressed')).toBe('true');

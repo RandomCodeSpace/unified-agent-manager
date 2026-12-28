@@ -2,6 +2,7 @@ import { ChevronDown, FolderOpen, TriangleAlert } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import type { BackupPreview } from '../../../api';
 import { cn } from '../../../lib/cn';
+import { inNameOrder } from '../../../state/lists';
 import { Button, corner } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { Mark, Heading } from './parts';
@@ -14,8 +15,9 @@ export function ProjectFolders({
   remap,
   onRemap,
 }: Readonly<{ preview: BackupPreview; remap: Record<string, string>; onRemap: (id: string, dir: string) => void }>) {
-  const found = preview.projects.filter((p) => p.found);
-  const missing = preview.projects.filter((p) => !p.found);
+  const projects = inNameOrder(preview.projects);
+  const found = projects.filter((p) => p.found);
+  const missing = projects.filter((p) => !p.found);
   const [showFound, setShowFound] = useState(false);
   const [choosing, setChoosing] = useState<string | null>(null);
   return (
