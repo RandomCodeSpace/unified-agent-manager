@@ -119,6 +119,7 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 	key := inv.SessionID + "\x00" + inv.AgentID + "\x00" + inv.ToolCallID
 	h.mu.Lock()
 	if !h.ready || h.closed || inv.SessionID != h.session {
+		h.countNotReadyLocked()
 		h.mu.Unlock()
 		return copilot.ToolResult{}, fmt.Errorf("%s is unavailable; continue without it", name)
 	}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -75,6 +76,70 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 	}
 	if got, err := validate(context.Background(), filepath.Join(tempDir, "alias", "anything")); err == nil {
 		t.Fatalf("accepted runtime alias %q", got)
+	}
+}
+
+// The tool shows the files that a link in a reply opens, and it counts why it
+// refused one.
+func TestDeclarationValidatorFollowsTheLinksOfAReply(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	id, projectDir, worktree := worktreeTask(t, ts)
+	noErr(t, os.WriteFile(filepath.Join(projectDir, "only-project.txt"), []byte("project"), 0o600))
+	other, outside := t.TempDir(), t.TempDir()
+	addProject(t, ts.m, other)
+	for _, path := range []string{filepath.Join(other, "docs", "plan.md"), filepath.Join(other, ".env"), filepath.Join(other, ".git", "config"), filepath.Join(outside, "a.txt")} {
+		noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		noErr(t, os.WriteFile(path, []byte("text"), 0o600))
+	}
+	noErr(t, os.Symlink(filepath.Join(outside, "a.txt"), filepath.Join(other, "to-outside.txt")))
+	// The folders of this test are in the temporary folder, whose files all open.
+	ts.m.mu.Lock()
+	clear(ts.m.fileGrants)
+	ts.m.mu.Unlock()
+	validate := ts.m.declarationValidator(id, worktree)
+	plan := filepath.Join(other, "docs", "plan.md")
+	relative, err := filepath.Rel(worktree, plan)
+	noErr(t, err)
+
+	for path, want := range map[string]string{
+		"only.txt":         filepath.Join(worktree, "only.txt"),
+		"only-project.txt": filepath.Join(worktree, "only-project.txt"),
+		filepath.Join(projectDir, "only-project.txt"): filepath.Join(projectDir, "only-project.txt"),
+		plan: plan,
+		filepath.Join(other, "docs", "..", "docs", "plan.md"): plan,
+	} {
+		got, err := validate(t.Context(), path)
+		if err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+			continue
+		}
+		// The page opens the path that the card gives it.
+		found, err := ts.m.resolveFiles(t.Context(), id, []string{got}, true)
+		noErr(t, err)
+		if found[0].Kind != "file" {
+			t.Errorf("the page does not open %s: %+v", got, found[0])
+		}
+	}
+
+	refused := map[error][]string{
+		errShowMissing: {"gone.txt", filepath.Join(other, "gone.txt")},
+		errShowFolder:  {"page", other, filepath.Join(other, "docs")},
+		errShowOutside: {
+			relative, filepath.Join(outside, "a.txt"), filepath.Join(other, "to-outside.txt"),
+			filepath.Join(other, ".env"), filepath.Join(other, ".git", "config"),
+			filepath.Join(projectDir, ".env"), filepath.Join(projectDir, "to-worktree.txt"),
+		},
+	}
+	for want, paths := range refused {
+		for _, path := range paths {
+			if got, err := validate(t.Context(), path); got != "" || !errors.Is(err, want) {
+				t.Errorf("%s = %q, %v; want %v", path, got, err, want)
+			}
+		}
+		if n := ts.m.counted(showCounts[want]); n != len(paths) {
+			t.Errorf("%s = %d, want %d", showCounts[want], n, len(paths))
+		}
 	}
 }
 
