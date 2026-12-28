@@ -22,6 +22,13 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load web sessions: %w", err)
 	}
+	// The state of a newer UAM can have Threads that this version does not know.
+	// Their files stay as they are.
+	if !cfg.ReadOnly {
+		if err := m.store.Records().IsolateOrphans(cfg.Sessions); err != nil {
+			log.Warn("the records of threads that are gone were not set apart", "error", err)
+		}
+	}
 	if err := m.features.start(); err != nil {
 		return fmt.Errorf("start the features: %w", err)
 	}
@@ -31,7 +38,12 @@ func (m *Manager) Start(ctx context.Context) error {
 	removeTempFiles(filepath.Dir(m.store.Path()), ".token-usage-", ".worktrees-", ".uam-counts-", ".fetch-fuses-", utilityLogFile+".tmp.")
 	// The web hosts that earlier versions skipped after a refusal.
 	_ = os.Remove(filepath.Join(filepath.Dir(m.store.Path()), "fetch-fuses.json"))
-	m.loadTokenLedger()
+	if err := m.loadTokenLedger(); err != nil {
+		return err
+	}
+	if cfg.ReadOnly {
+		m.tokens.saved = m.tokens.revision // a fresh ledger is no change to save
+	}
 	usageLedger, err := m.prepareHarnessUsage()
 	if err != nil {
 		return err
@@ -86,7 +98,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}()
 	m.features.routines.Load(cfg.WebRoutines)
 	m.features.computer.Load()
-	m.loadUploads()
+	m.loadUploads(cfg.ReadOnly)
 	m.sweepUploads()
 	m.loadUtilityLog()
 	if usageLedger != nil {

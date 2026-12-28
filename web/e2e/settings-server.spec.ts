@@ -1,3 +1,4 @@
+import { savedStats } from './state';
 // Settings about the server itself: the Copilot CLI card, the UAM version and session stats.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -197,8 +198,8 @@ test.describe('session stats', () => {
 
       await openSettings(page, 'Session stats');
       const section = page.getByRole('region', { name: 'Session stats', exact: true });
-      const file = path.join(uam.home, '..', 'config', 'session-stats.txt');
-      await expect(section.getByText(path.resolve(file), { exact: true })).toBeVisible();
+      const config = path.join(uam.home, '..', 'config');
+      await expect(section.getByText(path.resolve(config, 'uam.db'), { exact: true })).toBeVisible();
       await section.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Every counter' }).click();
       // Every counter opens over the whole screen with the page's controls: its columns fill the height and run sideways.
       const sheet = page.getByRole('dialog', { name: 'Session stats' });
@@ -226,7 +227,7 @@ test.describe('session stats', () => {
         .getByText('prompts', { exact: true })
         .locator('xpath=following-sibling::*[1]');
       await expect(counted).toHaveText(String(before + 1));
-      expect(fs.readFileSync(file, 'utf8')).toContain(`\nwork.prompts=${before + 1}\n`);
+      expect(savedStats(config)).toContain(`\nwork.prompts=${before + 1}\n`);
 
       // Another prompt is counted, and the stored scan moves on, but the page shows it only once it scans again.
       await uam.api('POST', `/api/sessions/${thread}/prompt`, {
@@ -237,7 +238,7 @@ test.describe('session stats', () => {
       await expect(counted).toHaveText(String(before + 1));
       await sheet.getByRole('button', { name: 'Scan again' }).click();
       await expect(counted).toHaveText(String(before + 2));
-      expect(fs.readFileSync(file, 'utf8')).toContain(`\nwork.prompts=${before + 2}\n`);
+      expect(savedStats(config)).toContain(`\nwork.prompts=${before + 2}\n`);
 
       await sheet.getByRole('button', { name: 'Copy', exact: true }).click();
       await expect(sheet.getByRole('button', { name: 'Copied' })).toBeVisible();

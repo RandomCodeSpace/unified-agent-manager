@@ -112,8 +112,7 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 	if got := m.Settings(); got.TaskDefaults != (TaskDefaults{}) {
 		t.Fatalf("task defaults before any = %+v", got.TaskDefaults)
 	}
-	started, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	started := onDisk(t, st)
 	for _, d := range []TaskDefaults{
 		{Provider: "missing", Mode: "safe"},
 		{Provider: "fake", Model: "gpt-9", Mode: "safe"},
@@ -128,8 +127,8 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 			t.Fatalf("UpdateSettings with task defaults %+v = %v, want 400", d, err)
 		}
 	}
-	if now, err := os.ReadFile(st.Path()); err != nil || string(now) != string(started) {
-		t.Fatalf("a refused change wrote the store: %v", err)
+	if onDisk(t, st) != started {
+		t.Fatal("a refused change wrote the store")
 	}
 	sub, _, err := m.Subscribe("")
 	noErr(t, err)
@@ -148,13 +147,12 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 	if err != nil || bare.TaskDefaults != (TaskDefaults{Provider: "plain", Model: "auto", ContextSize: "default", Mode: "safe"}) {
 		t.Fatalf("bare task defaults = %+v, %v", bare, err)
 	}
-	before, err := os.Stat(st.Path())
-	noErr(t, err)
+	before := onDisk(t, st)
 	if same, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "plain", Model: "auto", ContextSize: "default", Mode: "safe"}}); err != nil || same.TaskDefaults != bare.TaskDefaults {
 		t.Fatalf("no change = %+v, %v", same, err)
 	}
-	if after, err := os.Stat(st.Path()); err != nil || !os.SameFile(before, after) {
-		t.Fatalf("an unchanged setting rewrote the store: %v", err)
+	if onDisk(t, st) != before {
+		t.Fatal("an unchanged setting rewrote the store")
 	}
 	if cfg, err := st.Load(); err != nil || cfg.WebSettings.TaskDefaults != store.WebTaskDefaults(bare.TaskDefaults) {
 		t.Fatalf("stored task defaults = %+v, %v", cfg.WebSettings.TaskDefaults, err)
@@ -169,7 +167,6 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 // load: the newest Project's valid ones, once, and the Projects lose them.
 func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
 	project := func(id, created, defaults string) string {
 		return `"` + id + `":{"id":"` + id + `","name":"` + id + `","dir":"/tmp/` + id + `","created_at":"` + created + `","defaults":` + defaults + `}`
 	}
@@ -178,7 +175,7 @@ func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 		project("new", "2026-09-20T00:00:00Z", `{"provider":"fake","model":"b","effort":"high","context_size":"","mode":"yolo"}`),
 		project("newest-invalid", "2026-09-24T00:00:00Z", `{"provider":"","model":"c","effort":"","context_size":"default","mode":"safe"}`),
 	}, ",") + `}}`
-	noErr(t, os.WriteFile(st.Path(), []byte(raw), 0o600))
+	st := importStore(t, raw, nil)
 	fake := agenttest.NewProvider("fake", allCaps)
 	fake.SetModels(selectionModels(), nil)
 	m := startManager(t, st, fake)
@@ -191,8 +188,7 @@ func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 	if _, err := m.UpdateProject("old", "renamed"); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	data := stateJSON(t, st)
 	var saved struct {
 		WebProjects map[string]map[string]json.RawMessage `json:"web_projects"`
 		WebSettings struct {
@@ -434,11 +430,9 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 	}
 	noErr(t, m.RemoveProject(byDir[lone].ID))
 	noErr(t, m.Shutdown(context.Background()))
-	before, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	before := stateJSON(t, st)
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	after, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	after := stateJSON(t, st)
 	if string(before) != string(after) || len(m2.Projects()) != 4 {
 		t.Fatalf("second start changed the store or projects (%d)", len(m2.Projects()))
 	}
@@ -448,7 +442,6 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 // version's writes.
 func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
 	dir := t.TempDir()
 	id, projectID := mustUUID(t), mustUUID(t)
 	key := store.Key("fake", id)
@@ -458,7 +451,7 @@ func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 		"last_seen_at":"2026-09-01T00:00:00Z","status":"active","provider_session_id":"conv_1","surface":"web",
 		"web":{"turn":"completed","updated_at":"2026-09-01T00:00:00Z","project_id":%q,"sort":7}}}}`,
 		store.CurrentSchemaVersion, projectID, projectID, dir, key, id, dir, projectID)
-	noErr(t, os.WriteFile(st.Path(), []byte(raw), 0o600))
+	st := importStore(t, raw, nil)
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if _, err := m.Rename(id, "new name"); err != nil {
 		t.Fatal(err)
@@ -469,8 +462,7 @@ func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 	if _, err := m.Close(id); err != nil { // flushes synchronously
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	data := stateJSON(t, st)
 	var decoded struct {
 		WebProjects map[string]map[string]any `json:"web_projects"`
 		Sessions    map[string]struct {

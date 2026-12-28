@@ -166,14 +166,14 @@ func artifactVersionDir(root, id string, version int) string {
 
 // readArtifacts returns the artifacts stored under root, the latest
 // published first.
-func readArtifacts(root string) []Artifact {
+func (m *Manager) readArtifacts(root string) []Artifact {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return []Artifact{}
 	}
 	out := []Artifact{}
 	for _, e := range entries {
-		if a, err := readArtifact(root, e.Name()); err == nil {
+		if a, err := m.readArtifact(root, e.Name()); err == nil {
 			out = append(out, a)
 		}
 	}
@@ -183,12 +183,12 @@ func readArtifacts(root string) []Artifact {
 	return out
 }
 
-func readArtifact(root, id string) (Artifact, error) {
+func (m *Manager) readArtifact(root, id string) (Artifact, error) {
 	var a Artifact
 	if !artifactIDRE.MatchString(id) {
 		return a, newError(http.StatusNotFound, "artifact not found")
 	}
-	data, err := os.ReadFile(filepath.Join(root, id, artifactMetaFile)) // #nosec G304 -- uam's own directory; the name matched an artifact id.
+	data, err := m.store.Records().Read(filepath.Join(root, id, artifactMetaFile)) // #nosec G304 -- uam's own directory; the name matched an artifact id.
 	if err != nil || json.Unmarshal(data, &a) != nil || a.ID != id || len(a.Versions) == 0 {
 		return Artifact{}, newError(http.StatusNotFound, "artifact not found")
 	}
@@ -469,7 +469,7 @@ func (m *Manager) publish(ctx context.Context, taskID string, call agentapi.Host
 		log.Warn("make the artifacts directory failed", "thread", taskID, "error", err)
 		return "", errors.New("uam could not store the artifact; try again")
 	}
-	list := reconcileArtifacts(root)
+	list := m.reconcileArtifacts(root)
 	i := slices.IndexFunc(list, func(a Artifact) bool { return a.ID == args.ID || args.ID == "" && a.Title == title })
 	var a Artifact
 	switch {
@@ -516,14 +516,14 @@ func (m *Manager) publish(ctx context.Context, taskID string, call agentapi.Host
 		a.Versions = a.Versions[1:]
 	}
 	// The metadata commits the version; old versions go only after it.
-	if err := writePrivateJSON(m.uploadRoot(), filepath.Join(root, a.ID, artifactMetaFile), a); err != nil {
+	if err := m.writePrivateJSON(m.uploadRoot(), filepath.Join(root, a.ID, artifactMetaFile), a); err != nil {
 		// Only metadata read back without the version proves it uncommitted;
 		// an unreadable one is left for reconcileArtifacts.
-		if stored, rerr := readArtifact(root, a.ID); rerr == nil && !slices.ContainsFunc(stored.Versions, func(v ArtifactVersion) bool { return v.Version == version }) {
+		if stored, rerr := m.readArtifact(root, a.ID); rerr == nil && !slices.ContainsFunc(stored.Versions, func(v ArtifactVersion) bool { return v.Version == version }) {
 			_ = os.RemoveAll(dir)
 		}
 		// The rename may have committed it before a later sync failed.
-		m.artifactsChanged(taskID, len(readArtifacts(root)))
+		m.artifactsChanged(taskID, len(m.readArtifacts(root)))
 		log.Warn("store an artifact failed", "thread", taskID, "error", err)
 		return "", errors.New("uam could not store the artifact; try again")
 	}
@@ -531,7 +531,7 @@ func (m *Manager) publish(ctx context.Context, taskID string, call agentapi.Host
 		_ = os.RemoveAll(artifactVersionDir(root, a.ID, v))
 	}
 	if !m.artifactsChanged(taskID, len(list)) {
-		removeUploads(m.taskUploadDir(taskID))
+		m.removeUploads(m.taskUploadDir(taskID))
 		return "", newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	text := fmt.Sprintf("Published %q as version %d (%d files, %d KiB). The card shows the page and version. Skip the caption and publishing confirmation. Mention any problems or other requested findings. Its artifact id is %q. Use this id or the same title for a new version.",
@@ -565,7 +565,7 @@ func listed(prefix string, items []string) string {
 // (staging folders, versions the metadata does not list, an artifact whose
 // first metadata was never written) and returns the artifacts. The caller
 // holds the Thread's artifactMu.
-func reconcileArtifacts(root string) []Artifact {
+func (m *Manager) reconcileArtifacts(root string) []Artifact {
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
 		dir := filepath.Join(root, e.Name())
@@ -576,9 +576,11 @@ func reconcileArtifacts(root string) []Artifact {
 		if !artifactIDRE.MatchString(e.Name()) {
 			continue
 		}
-		a, err := readArtifact(root, e.Name())
+		a, err := m.readArtifact(root, e.Name())
 		if err != nil {
-			if _, err := os.Lstat(filepath.Join(dir, artifactMetaFile)); errors.Is(err, fs.ErrNotExist) {
+			if m.store.Records() != nil {
+				log.Warn("kept artifact files without readable metadata", "dir", dir)
+			} else if _, err := os.Lstat(filepath.Join(dir, artifactMetaFile)); errors.Is(err, fs.ErrNotExist) {
 				_ = os.RemoveAll(dir)
 			}
 			continue
@@ -590,7 +592,7 @@ func reconcileArtifacts(root string) []Artifact {
 			}
 		}
 	}
-	return readArtifacts(root)
+	return m.readArtifacts(root)
 }
 
 // artifactsChanged records that the Thread taskID has n artifacts, for its
@@ -615,7 +617,7 @@ func (m *Manager) Artifacts(id string) ([]Artifact, error) {
 	if _, err := m.lookup(id); err != nil {
 		return nil, err
 	}
-	return readArtifacts(m.artifactRoot(id)), nil
+	return m.readArtifacts(m.artifactRoot(id)), nil
 }
 
 // DeleteArtifact removes version of the Thread taskID's artifact id, or the
@@ -628,7 +630,7 @@ func (m *Manager) DeleteArtifact(taskID, id string, version int) error {
 	s.artifactMu.Lock()
 	defer s.artifactMu.Unlock()
 	root := m.artifactRoot(taskID)
-	a, err := readArtifact(root, id)
+	a, err := m.readArtifact(root, id)
 	if err != nil {
 		return err
 	}
@@ -637,16 +639,18 @@ func (m *Manager) DeleteArtifact(taskID, id string, version int) error {
 	case version != 0 && i < 0:
 		return newError(http.StatusNotFound, "artifact version not found")
 	case version == 0 || len(a.Versions) == 1:
-		err = os.RemoveAll(filepath.Join(root, id))
+		if err = m.store.Records().Delete(filepath.Join(root, id)); err == nil {
+			err = os.RemoveAll(filepath.Join(root, id))
+		}
 	default:
 		a.Last = max(a.Last, a.Versions[len(a.Versions)-1].Version)
 		a.Versions = slices.Delete(a.Versions, i, i+1)
-		if err = writePrivateJSON(m.uploadRoot(), filepath.Join(root, id, artifactMetaFile), a); err == nil {
+		if err = m.writePrivateJSON(m.uploadRoot(), filepath.Join(root, id, artifactMetaFile), a); err == nil {
 			err = os.RemoveAll(artifactVersionDir(root, id, version))
 		}
 	}
 	// Also on failure: the metadata may have changed before a later step failed.
-	m.artifactsChanged(taskID, len(readArtifacts(root)))
+	m.artifactsChanged(taskID, len(m.readArtifacts(root)))
 	if err != nil {
 		log.Warn("delete an artifact failed", "thread", taskID, "error", err)
 		return newError(http.StatusInternalServerError, "uam could not delete the artifact")
@@ -660,7 +664,7 @@ func (m *Manager) artifactVersion(taskID, id string, version int) (ArtifactVersi
 	if _, err := m.lookup(taskID); err != nil {
 		return ArtifactVersion{}, err
 	}
-	a, err := readArtifact(m.artifactRoot(taskID), id)
+	a, err := m.readArtifact(m.artifactRoot(taskID), id)
 	if err != nil {
 		return ArtifactVersion{}, err
 	}

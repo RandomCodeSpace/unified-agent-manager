@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -28,6 +27,7 @@ const uamCountsFile = "uam-counts.json"
 var countsDelay = 10 * time.Second
 
 type uamCounts struct {
+	records *store.Records
 	// writeMu orders the writes, so an older snapshot never lands last.
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -73,8 +73,9 @@ func (c *uamCounts) load(st *store.Store) {
 	if st == nil {
 		return
 	}
+	c.records = st.Records()
 	c.path = filepath.Join(filepath.Dir(st.Path()), uamCountsFile)
-	data, err := os.ReadFile(c.path)
+	data, err := c.records.Read(c.path)
 	if err == nil && json.Unmarshal(data, &c.n) != nil {
 		c.n = map[string]int{}
 	}
@@ -103,7 +104,7 @@ func (c *uamCounts) save() {
 		return
 	}
 	// A folder gone with its store leaves nothing to keep.
-	if err := atomicfile.Write(path, ".uam-counts-*", data); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := c.records.Write(path, ".uam-counts-*", data); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Warn("write the uam counts failed", "error", err)
 	}
 }

@@ -36,8 +36,8 @@ type features struct {
 }
 
 func newFeatures(c core) features {
-	return features{search: search.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c),
-		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c, filepath.Join(c.m.configDir(), "browser")), computer: computer.New(c, c.m.configDir())}
+	return features{search: search.New(c), charts: charts.NewWithRecords(c, c.m.store.Records()), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c),
+		routines: routines.New(c.m.ctx, c.m.routineWake, c), browser: browser.New(c, filepath.Join(c.m.configDir(), "browser")), computer: computer.NewWithRecords(c, c.m.configDir(), c.m.store.Records())}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -211,7 +211,7 @@ func (c core) ThreadWritten(id string) error {
 	removed := c.m.sessions[id] == nil
 	c.m.mu.Unlock()
 	if removed {
-		removeUploads(c.m.taskUploadDir(id))
+		c.m.removeUploads(c.m.taskUploadDir(id))
 		return newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	return nil

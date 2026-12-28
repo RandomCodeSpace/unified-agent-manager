@@ -11,18 +11,18 @@ func TestDefaultPathBranches(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("UAM_CONFIG_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if got := DefaultPath(); got != filepath.Join(dir, "uam", "sessions.json") {
+	if got := DefaultPath(); got != filepath.Join(dir, "uam", "uam.db") {
 		t.Fatalf("xdg path=%s", got)
 	}
 	// Without either variable the user config directory under HOME is used,
 	// and without HOME a relative directory.
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", dir)
-	if base, err := os.UserConfigDir(); err != nil || !strings.HasPrefix(base, dir) || DefaultPath() != filepath.Join(base, "uam", "sessions.json") {
+	if base, err := os.UserConfigDir(); err != nil || !strings.HasPrefix(base, dir) || DefaultPath() != filepath.Join(base, "uam", "uam.db") {
 		t.Fatalf("home path=%s (user config dir %s, %v)", DefaultPath(), base, err)
 	}
 	t.Setenv("HOME", "")
-	if got := DefaultPath(); got != filepath.Join(".uam", "sessions.json") {
+	if got := DefaultPath(); got != filepath.Join(".uam", "uam.db") {
 		t.Fatalf("fallback path=%s", got)
 	}
 }
@@ -30,12 +30,13 @@ func TestDefaultPathBranches(t *testing.T) {
 func TestPathsUpdateAndHelpers(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("UAM_CONFIG_DIR", dir)
-	if got := DefaultPath(); got != filepath.Join(dir, "sessions.json") {
+	if got := DefaultPath(); got != filepath.Join(dir, "uam.db") {
 		t.Fatalf("path=%s", got)
 	}
 	s, err := Open("")
 	ok(t, err)
-	if s.Path() != filepath.Join(dir, "sessions.json") {
+	defer func() { _ = s.Close() }()
+	if s.Path() != filepath.Join(dir, "uam.db") {
 		t.Fatal(s.Path())
 	}
 	if ShortID("123456789") != "12345678" || Key("Claude", "abcdefghi") != "claude:abcdefgh" {

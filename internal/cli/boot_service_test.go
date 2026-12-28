@@ -237,7 +237,7 @@ func TestBootServiceKeyFile(t *testing.T) {
 		`{"name":"lab","base_url":"https://lab.example","model_id":"m","api_key_env":"UAM_BYOM_LAB"},` +
 		`{"name":"gone","base_url":"https://gone.example","model_id":"m","api_key_env":"UAM_BYOM_GONE"},` +
 		`{"name":"saved","base_url":"https://saved.example","model_id":"m","api_key_env":"","api_key":"sealed"}]}}`
-	if err := os.WriteFile(store.DefaultPath(), []byte(cfg), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(filepath.Dir(store.DefaultPath()), store.LegacyName), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	opts := webOptions{listen: "127.0.0.1:8260"}
@@ -270,11 +270,25 @@ func TestBootServiceKeyFile(t *testing.T) {
 		t.Fatalf("key file rewritten inside the unit: %q", after)
 	}
 
-	// No model reads a key from the environment: the file goes.
+	// Settings that cannot be read say nothing about the keys: the file stays.
 	if err := os.WriteFile(selfCgroup, []byte("0::/user.slice/user-1000.slice/session-1.scope\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(store.DefaultPath(), []byte(`{}`), 0o600); err != nil {
+	if err := os.WriteFile(store.DefaultPath(), []byte("not a database, and long enough to be read as one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBootEnv(); err == nil {
+		t.Fatal("a damaged database gave settings")
+	}
+	if after, _ := os.ReadFile(bootEnvPath()); string(after) != string(data) {
+		t.Fatalf("key file rewritten without the settings: %q", after)
+	}
+	if err := os.Remove(store.DefaultPath()); err != nil {
+		t.Fatal(err)
+	}
+
+	// No model reads a key from the environment: the file goes.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(store.DefaultPath()), store.LegacyName), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	installBootService("/usr/bin/uam", opts)
@@ -375,7 +389,7 @@ func TestAgentShellStartKeepsBootKeys(t *testing.T) {
 	cfg := `{"web_settings":{"custom_models":[` +
 		`{"name":"lab","base_url":"https://lab.example","model_id":"m","api_key_env":"UAM_BYOM_LAB"},` +
 		`{"name":"new","base_url":"https://new.example","model_id":"m","api_key_env":"UAM_BYOM_NEW"}]}}`
-	if err := os.WriteFile(store.DefaultPath(), []byte(cfg), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(filepath.Dir(store.DefaultPath()), store.LegacyName), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	unset := func(names ...string) {

@@ -24,7 +24,7 @@ import (
 
 // The monitor follows a Thread's branch: its latest UAM commit there, from
 // receipts written by UAM's commit action and agent hooks retained in
-// sessions.json, or else the branch's HEAD commit, so any branch shows its
+// the state, or else the branch's HEAD commit, so any branch shows its
 // pipeline. Only UAM commits are investigated automatically.
 type gitLabMonitor struct {
 	work    sync.Mutex // serializes task reservation; never held with m.mu

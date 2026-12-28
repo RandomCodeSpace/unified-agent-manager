@@ -148,7 +148,7 @@ func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
 	}
 	// The list is kept in memory first and written to its file after.
 	waitUntil(t, "removal log file", func() bool {
-		data, err := os.ReadFile(ts.m.removedLogPath())
+		data, err := ts.m.store.Records().Read(ts.m.removedLogPath())
 		return err == nil && strings.Contains(string(data), branch)
 	})
 

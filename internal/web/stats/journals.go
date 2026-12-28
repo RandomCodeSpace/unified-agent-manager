@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/gob"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -20,7 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/go-json-experiment/json/v1"
 )
 
 // recentWindow is the window of Counts.Recent.
@@ -36,6 +36,7 @@ type Stat struct {
 // events of the last 7 days.
 type Counts struct {
 	All, Recent []Stat
+	records     *store.Records
 	cacheFile   string
 	cache       journalCache
 }
@@ -45,8 +46,14 @@ type Counts struct {
 // in the recent window, whose counts move with the clock; the others' counts
 // come from cacheFile.
 func Count(ctx context.Context, paths []string, cacheFile string, now time.Time) (*Counts, error) {
+	return CountWithRecords(ctx, paths, cacheFile, now, nil)
+}
+
+// CountWithRecords is Count with the cacheFile in records, or on disk when
+// records is nil.
+func CountWithRecords(ctx context.Context, paths []string, cacheFile string, now time.Time, records *store.Records) (*Counts, error) {
 	since := now.Add(-recentWindow)
-	cached := loadCache(cacheFile)
+	cached := loadCache(records, cacheFile)
 	kept := journalCache{Shape: cacheShape, Journals: make(map[string]cachedJournal, len(paths))}
 	t, recent := newTally(), newTally()
 	read := 0
@@ -81,7 +88,7 @@ func Count(ctx context.Context, paths []string, cacheFile string, now time.Time)
 	}
 	all := slices.Insert(t.stats(now), 2, Stat{"scan.journals", strconv.Itoa(len(paths))}, Stat{"scan.journals_read", strconv.Itoa(read)})
 	last := slices.DeleteFunc(recent.stats(now), func(s Stat) bool { return strings.HasPrefix(s.Key, "scan.") })
-	return &Counts{All: all, Recent: last, cacheFile: cacheFile, cache: kept}, nil
+	return &Counts{All: all, Recent: last, cacheFile: cacheFile, records: records, cache: kept}, nil
 }
 
 // SaveCache writes the counts of each journal to the cacheFile of Count.
@@ -90,7 +97,7 @@ func (c *Counts) SaveCache() error {
 	if err := gob.NewEncoder(&cache).Encode(c.cache); err != nil {
 		return err
 	}
-	return atomicfile.Write(c.cacheFile, ".session-stats-cache-*", cache.Bytes())
+	return c.records.Write(c.cacheFile, ".session-stats-cache-*", cache.Bytes())
 }
 
 // cachedJournal is one journal's counts and the size and modification time
@@ -122,8 +129,8 @@ type journalCache struct {
 
 // loadCache is the cached counts by journal path, none when the file is
 // missing, unreadable or of another shape.
-func loadCache(path string) map[string]cachedJournal {
-	f, err := os.Open(path) // #nosec G304 -- uam's own file beside its store.
+func loadCache(records *store.Records, path string) map[string]cachedJournal {
+	f, err := records.Open(path) // #nosec G304 -- uam's own file beside its store.
 	if err != nil {
 		return nil
 	}

@@ -262,7 +262,7 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 		return nil
 	}
 	if err := m.register(s, nil, rec, unlinked); err != nil {
-		removeUploads(m.taskUploadDir(s.id))
+		m.removeUploads(m.taskUploadDir(s.id))
 		return SessionSummary{}, err
 	}
 	m.logThread(id, "thread imported", "provider", name)

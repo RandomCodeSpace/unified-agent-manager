@@ -576,8 +576,7 @@ func TestHealthChangesNothing(t *testing.T) {
 			set(p.healthProvider)
 			known := func() ProviderInfo { ts.m.mu.Lock(); defer ts.m.mu.Unlock(); return ts.m.infos["fake"] }
 			before := known()
-			saved, err := os.ReadFile(ts.m.store.Path())
-			noErr(t, err)
+			saved := stateJSON(t, ts.m.store)
 			p.touched.Store(0)
 			for range 2 {
 				ts.want(t, http.StatusOK, http.MethodGet, "/api/health", "", withCookie(ts))
@@ -591,8 +590,8 @@ func TestHealthChangesNothing(t *testing.T) {
 			if !ts.m.host.LacksSignIn("gitlab.example.test") {
 				t.Error("the GitLab backoff was lifted")
 			}
-			if after, _ := os.ReadFile(ts.m.store.Path()); !bytes.Equal(after, saved) {
-				t.Error("the state file changed")
+			if after := stateJSON(t, ts.m.store); !bytes.Equal(after, saved) {
+				t.Error("the saved state changed")
 			}
 		})
 	}

@@ -3,13 +3,14 @@ package stats
 import (
 	"cmp"
 	"crypto/sha256"
-	"encoding/json"
 	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/go-json-experiment/json/v1"
 )
 
 // mcpToolsRow counts the calls of every MCP server's tools as one tool, so

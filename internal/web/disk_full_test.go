@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -320,8 +319,7 @@ func TestAFullDiskLosesNothing(t *testing.T) {
 	_, err := m.UpdateSettings(SettingsPatch{ThreadLimit: new(3)})
 	noErr(t, err)
 	noErr(t, m.flush())
-	good, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	good := stateJSON(t, st)
 
 	free := fillDisk(t, st)
 	_, err = m.UpdateSettings(SettingsPatch{ThreadLimit: new(5)})
@@ -348,8 +346,8 @@ func TestAFullDiskLosesNothing(t *testing.T) {
 	if got := saveError(m); !strings.Contains(got, "no space left on device") {
 		t.Fatalf("the page is told %q", got)
 	}
-	if got, err := os.ReadFile(st.Path()); err != nil || string(got) != string(good) {
-		t.Fatalf("the state file changed on a full disk (%v)", err)
+	if got := stateJSON(t, st); string(got) != string(good) {
+		t.Fatalf("the saved state changed on a full disk: %s", got)
 	}
 	// A save that is tried again at this moment has one until it failed.
 	waitUntil(t, "no temporary file left", func() bool {

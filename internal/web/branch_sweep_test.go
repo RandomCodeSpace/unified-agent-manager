@@ -224,15 +224,7 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 		}))
 	}
 	unread := func(t *testing.T, h *shipHost) {
-		path := h.m.store.Path()
-		state, err := os.ReadFile(path)
-		noErr(t, err)
-		noErr(t, os.Remove(path))
-		noErr(t, os.Mkdir(path, 0o700))
-		t.Cleanup(func() { // before the Manager stops and saves
-			noErr(t, os.Remove(path))
-			noErr(t, os.WriteFile(path, state, 0o600))
-		})
+		noErr(t, h.m.store.Close())
 	}
 	for name, need := range map[string]func(*testing.T, *shipHost){"another Thread chose it": chosen, "a branch request": waits, "the requests cannot be read": unread, "nothing": func(*testing.T, *shipHost) {}} {
 		for how, remove := range map[string]func(t *testing.T, h *shipHost){

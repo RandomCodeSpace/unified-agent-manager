@@ -121,7 +121,7 @@ func TestAcceptanceDaemonStartupFailureLeavesNoRunningState(t *testing.T) {
 				noErr(t, os.WriteFile(blocked, []byte("x"), 0o600))
 				t.Setenv("UAM_CONFIG_DIR", blocked)
 			case "store":
-				want = "load web sessions"
+				want = "is missing"
 				noErr(t, os.Mkdir(filepath.Join(configDir, "sessions.json"), 0o700))
 			case "occupied port":
 				want = "listen on"

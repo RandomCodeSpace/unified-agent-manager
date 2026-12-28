@@ -647,7 +647,7 @@ func TestStoredTurnChangesLeaveOutFilesOutsideTheFolder(t *testing.T) {
 	s.turn.timings[len(s.turn.timings)-1].Changes = &counts
 	s.turn.changesOwned = false
 	m.mu.Unlock()
-	noErr(t, os.WriteFile(path, append(line, '\n'), 0o600))
+	noErr(t, m.store.Records().Write(path, "", append(line, '\n')))
 
 	got, err := m.TurnChanges(sum.ID, timing.ID)
 	if err != nil || len(got.Files) != 1 || got.Files[0].Path != own.Path || got.Counts.Files != 1 || got.Counts.Additions != 2 {

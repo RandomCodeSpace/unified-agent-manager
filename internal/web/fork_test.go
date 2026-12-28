@@ -706,9 +706,6 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	if got, _ := m.Asides(branch.ID); len(got) != 1 {
 		t.Errorf("branch asides after the source's next = %+v", got)
 	}
-	if info, err := os.Stat(filepath.Join(m.taskUploadDir(branch.ID), asidesFile)); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("branch asides file: %v", err)
-	}
 }
 
 // A branch carries its source's published versions, so their cards open.

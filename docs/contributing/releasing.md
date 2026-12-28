@@ -182,7 +182,7 @@ bundle, and runs govulncheck. A source commit without one (a run still going, or
 an unmerged alpha or beta source) runs the whole CI first.
 
 At the same time `upgrade.yml` moves the state of the last stable release and of the
-last beta to the tag and back ([[testing/overview#Nightly checks]]). When it fails,
+last beta to the tag, and checks the way back ([[testing/overview#Nightly checks]]). When it fails,
 nothing is published: an owner could not go to this version, or not back.
 
 After it published, the release workflow calls `check-release.yml`. On an amd64

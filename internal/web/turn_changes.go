@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -227,6 +226,14 @@ type keptTurnChanges struct {
 }
 
 func (m *Manager) appendTurnChanges(k keptTurnChanges) {
+	failed, err := m.writeTurnChanges(m.store.Records(), k)
+	if err != nil {
+		log.Warn("keep native turn changes failed", "thread", k.s.id, "error", err)
+	}
+	m.finishTurnChanges(k, failed)
+}
+
+func (m *Manager) writeTurnChanges(records *store.Records, k keptTurnChanges) (bool, error) {
 	dir := m.taskUploadDir(k.s.id)
 	var data []byte
 	for _, r := range k.records {
@@ -236,21 +243,22 @@ func (m *Manager) appendTurnChanges(k keptTurnChanges) {
 		}
 	}
 	path := filepath.Join(dir, turnChangesFile)
-	size, err := appendPrivate(m.uploadRoot(), dir, path, data)
+	size, err := appendHistory(records, m.uploadRoot(), dir, path, data)
 	failed := err != nil
 	if err == nil && size > maxTurnTodosBytes {
-		err = compactTurnRecords(path, k.timings, keptTurnTodosBytes, ".turn-changes-*")
+		err = compactTurnRecords(records, path, k.timings, keptTurnTodosBytes, ".turn-changes-*")
 	}
-	if err != nil {
-		log.Warn("keep native turn changes failed", "thread", k.s.id, "error", err)
-	}
+	return failed, err
+}
+
+func (m *Manager) finishTurnChanges(k keptTurnChanges, failed bool) {
 	m.mu.Lock()
 	k.s.turn.unsavedChanges = afterAppend(k.s.turn.unsavedChanges, len(k.records), failed)
 	removed := k.s.removed
 	m.retryAppendLocked(k.s, failed)
 	m.mu.Unlock()
 	if removed {
-		removeUploads(dir)
+		m.removeUploads(m.taskUploadDir(k.s.id))
 	}
 }
 
@@ -281,7 +289,7 @@ func (m *Manager) TurnChanges(id, timingID string) (TurnChanges, error) {
 	}
 	if queued < 0 {
 		var ok bool
-		record, ok = readTurnChanges(path, timingID)
+		record, ok = m.readTurnChanges(path, timingID)
 		if !ok {
 			return TurnChanges{}, newError(http.StatusNotFound, "this turn's native file rows are no longer kept")
 		}
@@ -316,7 +324,7 @@ func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
 	go func() {
 		defer log.Recover("turn changes", &m.mu)
 		defer m.wg.Done()
-		kept := readAllTurnChanges(path)
+		kept := m.readAllTurnChanges(path)
 		targets := turnFileTargets(slices.Collect(maps.Values(kept))...)
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -342,9 +350,9 @@ func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
 }
 
 // readAllTurnChanges reads path's last record of each turn.
-func readAllTurnChanges(path string) map[string]TurnChanges {
+func (m *Manager) readAllTurnChanges(path string) map[string]TurnChanges {
 	out := map[string]TurnChanges{}
-	f, err := os.Open(path) // #nosec G304 -- UAM's own snapshot path.
+	f, err := m.store.Records().Open(path) // #nosec G304 -- UAM's own snapshot path.
 	if err != nil {
 		return out
 	}
@@ -360,8 +368,8 @@ func readAllTurnChanges(path string) map[string]TurnChanges {
 	return out
 }
 
-func readTurnChanges(path, id string) (TurnChanges, bool) {
-	f, err := os.Open(path) // #nosec G304 -- UAM's own snapshot path.
+func (m *Manager) readTurnChanges(path, id string) (TurnChanges, bool) {
+	f, err := m.store.Records().Open(path) // #nosec G304 -- UAM's own snapshot path.
 	if err != nil {
 		return TurnChanges{}, false
 	}

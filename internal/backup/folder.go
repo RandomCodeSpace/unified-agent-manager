@@ -199,7 +199,7 @@ const KeyFileName = "byom.key"
 // replaceable reports whether a plan may name name: the UAM data an archive
 // carries, or the key file a restore staged itself.
 func replaceable(name string) bool {
-	return slices.Contains(uamFiles, name) || slices.Contains(uamTrees, name) || name == KeyFileName
+	return slices.Contains(uamFiles, name) || slices.Contains(uamTrees, name) || name == KeyFileName || name == store.DatabaseName
 }
 
 // Imported is the record of the last restore applied.
@@ -327,6 +327,11 @@ func applyStaged(configDir, copilotHome string, step func(string) error) (bool, 
 	plan, err := readPlan(staging)
 	if err != nil {
 		return false, err
+	}
+	if slices.Contains(plan.Included, store.DatabaseName) {
+		if err := store.PreserveLocal(configDir, filepath.Join(staging, "uam")); err != nil {
+			return false, fmt.Errorf("preserve local history: %w", err)
+		}
 	}
 	// Copilot first: it only adds folders, so a failure there leaves UAM's
 	// data as it was.

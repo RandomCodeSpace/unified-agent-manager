@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -647,12 +646,7 @@ func TestGitLabMonitorLogsAStoreLoadFailure(t *testing.T) {
 	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { uamlog.SetLogger(previous) })
 	m, _, st := newTestManager(t)
-	// A directory in the store's place cannot be read.
-	if err := os.Remove(st.Path()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	noErr(t, os.Mkdir(st.Path(), 0o700))
-	t.Cleanup(func() { _ = os.Remove(st.Path()) }) // let the closing flush write again
+	noErr(t, st.Close())
 	m.gitLabMonitorPass(t.Context())
 	if !strings.Contains(logs.String(), "GitLab monitor could not load the store") {
 		t.Fatalf("logs = %s", logs)

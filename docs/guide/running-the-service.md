@@ -174,21 +174,41 @@ space again. [[#Health]] looks at the percentage only, so it can warn you earlie
 UAM tries again after 30 seconds, and starts no turn that it cannot save.
 **Until the warning goes away, a restart can lose the last changes.**
 
-**A broken file.** If UAM cannot read `sessions.json`, it renames it to
-`sessions.json.bak.<number>` and saves nothing until the next start.
+**Saved data.** UAM keeps its settings, Projects, Threads and history in
+`uam.db` in the config folder. Use local storage. Keep `uam.db-wal` and
+`uam.db-shm` with the database if they exist. To move the data, use
+[[guide/backups|Backups]]. Copying the database alone can lose recent changes.
 
-1. Copy new work that you need to another place.
-2. Run `uam web stop`.
-3. Put a good copy at the place of `sessions.json`. UAM keeps
-   [[guide/backups#Daily copies|a copy of each of the last seven days]] on which it
-   changed. Without a file, UAM starts empty.
-4. Run `uam web`.
+The first start after an upgrade imports the old files. UAM checks the database
+and moves the original files into a private `before-sqlite-…` folder. Keep that
+folder private. It can contain credentials. Uploaded files, published files,
+`byom.key`, browser sign-ins and Copilot conversations stay in their usual places.
+The detailed usage database `web-token-usage.db` stays separate.
 
-**One broken Thread.** UAM leaves it out and starts with the others. The log names a
-file `sessions.json.dropped.<hash>` with its record.
+UAM keeps recovery folders until you remove them. They can contain the original
+push key and data from Threads that you later deleted. After you check your data
+and a backup, you can stop UAM and remove the `before-sqlite-…` folder. Keep it
+if you need to go back to the old version.
+
+**If the import stops**, correct the problem in the error message and start
+UAM again. UAM finishes any pending moves. If the old `sessions.json` is
+unreadable, UAM sets it aside as `sessions.json.bak.<number>` and refuses saves.
+Stop UAM and put a good copy at `sessions.json` before the next start.
+UAM does not read a file named `sessions.json` when there is a database.
+
+**If the database cannot open**, stop UAM and keep a copy of the entire config
+folder. Check the disk and folder permissions. UAM refuses to replace a damaged
+database with an empty one. See [[guide/backups#Daily copies]] for recovery of
+settings and Threads when the database opens.
+
+**One broken Thread.** If UAM cannot read one Thread, it keeps the original
+record in the `invalid_threads` table and opens the other Threads. It keeps
+files that have no matching Thread in the private folder `orphan-uploads`. If the
+Thread comes back, for example from another daily copy, UAM puts its files back.
+Check that folder before you remove it.
 
 **An older version of UAM** can find entries that it does not know, such as a new
-kind of routine. It keeps them in the file and works without them. A notice tells how
+kind of routine. It keeps them in the database and works without them. A notice tells how
 many there are. They work again after an update.
 
 ## Stop
@@ -277,7 +297,9 @@ installation and run `uam web`.
 
 ## Go back to the version before
 
-Your data stays. Put an older [release](https://github.com/RandomCodeSpace/unified-agent-manager/releases)
+If the older version is from before `uam.db`, use
+[[#A version from before uam.db|a copy of your data]]. With all other versions your data
+stays. Put an older [release](https://github.com/RandomCodeSpace/unified-agent-manager/releases)
 in the place of `uam`:
 
 ```sh
@@ -289,6 +311,22 @@ curl -fL "https://github.com/RandomCodeSpace/unified-agent-manager/releases/down
 
 Then restart UAM as above, or run `uam web` if it does not run. The older version keeps
 [[#When Threads cannot be saved|what it does not know]] for your next update.
+
+### A version from before uam.db
+
+Such a version does not start on your config folder. UAM puts a folder with the name
+`sessions.json` there to stop it. **Do not remove that folder to make the old version
+start.** The old version finds no Threads then, and deletes the uploads and published
+pages of all of them.
+
+1. Stop UAM and copy the whole config folder to a new private folder.
+2. In the copy, remove `uam.db`, `uam.db-wal`, `uam.db-shm` and the folder
+   `sessions.json`.
+3. In the copy, move everything from `before-sqlite-…` back to its place.
+4. Start the old version with `UAM_CONFIG_DIR` set to the copy.
+
+The copy has only the data from before the upgrade. The original folder keeps the
+newer data for the new version.
 
 ## Access token and sign-ins
 

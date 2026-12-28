@@ -60,11 +60,9 @@ func TestNoProjectIsMadeOnceAndKeptAcrossRestarts(t *testing.T) {
 	}
 	addProject(t, m, t.TempDir())
 	noErr(t, m.Shutdown(context.Background()))
-	before, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	before := stateJSON(t, st)
 	again := startManager(t, st)
-	after, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	after := stateJSON(t, st)
 	if string(before) != string(after) || scratchOf(t, again).ID != p.ID {
 		t.Fatal("a restart made No Project again or rewrote the store")
 	}

@@ -8,12 +8,18 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // WritePrivateJSON replaces path with v's JSON, owner-only, creating its
 // directories under root.
 func WritePrivateJSON(root, path string, v any) error {
+	return WriteRecord(nil, root, path, v)
+}
+
+// WriteRecord is WritePrivateJSON with v's JSON in records, or on disk when
+// records is nil.
+func WriteRecord(records *store.Records, root, path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -32,7 +38,7 @@ func WritePrivateJSON(root, path string, v any) error {
 			return fmt.Errorf("%s is not a directory", dir)
 		}
 	}
-	return atomicfile.Write(path, ".chart-*", data)
+	return records.Write(path, ".chart-*", data)
 }
 
 // WorktreesFolder is the folder inside a repository that holds the worktrees uam

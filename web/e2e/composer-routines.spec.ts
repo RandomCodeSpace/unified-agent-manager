@@ -1,6 +1,6 @@
+import { writeRoutines } from './state';
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines).
 import type { Locator, Page } from '@playwright/test';
-import fs from 'node:fs';
 import path from 'node:path';
 import { MOCK_MODEL, conversation, expect, newThread, openHome, openRoutines, send, test, toPhone } from './harness';
 import { script } from './activity-helpers';
@@ -373,7 +373,7 @@ test('one-time routines whose time came while UAM was off: one runs at the start
 }) => {
   model.reply('Run the long tests.', 'All long tests pass.');
   const own = await ownService(browser, uam.mock.url, workdir);
-  const file = path.join(own.root, 'config', 'sessions.json');
+  const config = path.join(own.root, 'config');
   const due = (hours: number) => {
     const at = new Date(Date.now() - hours * 3_600_000);
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -408,9 +408,8 @@ test('one-time routines whose time came while UAM was off: one runs at the start
   try {
     const { page } = own;
     await own.restart(() => {
-      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
       const web_routines = { r1: planned('r1', 'Ran late', 1), r2: planned('r2', 'Too late', 13) };
-      fs.writeFileSync(file, JSON.stringify({ ...state, web_routines }));
+      writeRoutines(config, web_routines);
     });
     await page.goto('/#routines');
     const ran = page.getByRole('region', { name: 'Ran late' });

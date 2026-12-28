@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -213,6 +213,11 @@ type UtilityLog struct {
 // running ones included. pauseLogged holds the paused purposes whose
 // skipped call is logged today: a pause is logged once.
 type utilityLog struct {
+	records *store.Records
+	// writeMu orders the writes and is taken before mu. m.mu can be held as mu
+	// is taken, so mu is never held during a write: the store calls code that
+	// waits for m.mu.
+	writeMu     sync.Mutex
 	mu          sync.Mutex
 	path        string
 	calls       []UtilityCall
@@ -385,11 +390,23 @@ func (l *utilityLog) rollLocked(now time.Time) {
 // retention once a day. Of the calls skipped for a paused purpose, only the
 // pause's first is logged.
 func (l *utilityLog) add(call UtilityCall) {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+	if data, whole := l.record(call); whole {
+		l.rewrite(data)
+	} else if len(data) > 0 {
+		l.append(data)
+	}
+}
+
+// record adds call to the calls in memory and returns what to write: its line,
+// or the whole log when old calls went.
+func (l *utilityLog) record(call UtilityCall) (data []byte, whole bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if call.Outcome == utilitySkipped && call.Reason == skippedInvalid && dayOf(call.At) == l.day {
 		if l.pauseLogged[call.Purpose] {
-			return
+			return nil, false
 		}
 		l.pauseLogged[call.Purpose] = true
 	}
@@ -400,20 +417,30 @@ func (l *utilityLog) add(call UtilityCall) {
 	cutoff := utilityCutoff(call.At)
 	if l.calls[0].At.Before(cutoff) || len(l.calls) > maxUtilityCalls {
 		l.pruneLocked(cutoff)
-		l.rewriteLocked()
-		return
-	}
-	if l.path == "" {
-		return
+		return l.linesLocked(), true
 	}
 	line, err := json.Marshal(call)
 	if err != nil {
+		return nil, false
+	}
+	return append(line, '\n'), false
+}
+
+// append adds line to the log. The caller holds writeMu.
+func (l *utilityLog) append(line []byte) {
+	if l.path == "" {
 		return
 	}
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
-	if err == nil {
-		_, err = f.Write(append(line, '\n'))
-		err = errors.Join(err, f.Close())
+	var err error
+	if l.records != nil {
+		_, err = l.records.Append(l.path, line)
+	} else {
+		var f *os.File
+		f, err = os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if err == nil {
+			_, err = f.Write(line)
+			err = errors.Join(err, f.Close())
+		}
 	}
 	if err != nil {
 		log.Warn("append to the utility log failed", "error", err)
@@ -430,19 +457,22 @@ func (l *utilityLog) pruneLocked(cutoff time.Time) {
 	}
 }
 
-// rewriteLocked replaces the file with the calls kept. The caller holds mu.
-func (l *utilityLog) rewriteLocked() {
-	if l.path == "" {
-		return
-	}
+// linesLocked are the calls kept, as the log holds them. The caller holds mu.
+func (l *utilityLog) linesLocked() []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	for _, c := range l.calls {
-		if err := enc.Encode(c); err != nil {
-			return
-		}
+		_ = enc.Encode(c) // a call always encodes, and nothing fails to write to buf
 	}
-	if err := atomicfile.Write(l.path, utilityLogFile+".tmp.*", buf.Bytes()); err != nil {
+	return buf.Bytes()
+}
+
+// rewrite replaces the log with data. The caller holds writeMu.
+func (l *utilityLog) rewrite(data []byte) {
+	if l.path == "" {
+		return
+	}
+	if err := l.records.Write(l.path, utilityLogFile+".tmp.*", data); err != nil {
 		log.Warn("rewrite the utility log failed", "error", err)
 	}
 }
@@ -451,10 +481,11 @@ func (l *utilityLog) rewriteLocked() {
 // read, and drops the days past retention.
 func (m *Manager) loadUtilityLog() {
 	l := &m.utility
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+	l.records = m.store.Records()
 	l.path = filepath.Join(filepath.Dir(m.store.Path()), utilityLogFile)
-	f, err := os.Open(l.path)
+	f, err := l.records.Open(l.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
@@ -463,6 +494,17 @@ func (m *Manager) loadUtilityLog() {
 		return
 	}
 	defer func() { _ = f.Close() }()
+	data, stale := l.read(f, m.now())
+	if stale {
+		l.rewrite(data)
+	}
+}
+
+// read takes the calls of f. stale reports that the log needs data in place of
+// what it has.
+func (l *utilityLog) read(f io.Reader, now time.Time) (data []byte, stale bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	dropped := false
@@ -478,11 +520,10 @@ func (m *Manager) loadUtilityLog() {
 	if err := sc.Err(); err != nil {
 		log.Warn("read the utility log failed", "error", err)
 	}
-	now := m.now()
 	n := len(l.calls)
 	l.pruneLocked(utilityCutoff(now))
 	if dropped || len(l.calls) != n {
-		l.rewriteLocked()
+		data, stale = l.linesLocked(), true
 	}
 	l.rollLocked(now)
 	for _, c := range l.calls {
@@ -497,6 +538,7 @@ func (m *Manager) loadUtilityLog() {
 			l.pauseLogged[c.Purpose] = true
 		}
 	}
+	return data, stale
 }
 
 // UtilityLog returns today's use, the totals of every day kept and up to

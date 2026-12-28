@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -147,7 +148,7 @@ func (m *Manager) collectBackup(ctx context.Context, b *backup.Builder, opts bac
 	}
 	defer func() { _ = configRoot.Close() }()
 
-	sessions, secrets, err := m.backupSessions(cfg, configRoot, opts)
+	sessions, secrets, err := m.backupSessions(cfg, opts)
 	if err != nil {
 		return backup.Manifest{}, nil, err
 	}
@@ -156,7 +157,29 @@ func (m *Manager) collectBackup(ctx context.Context, b *backup.Builder, opts bac
 		func() error {
 			return b.Add(ctx, backup.UAMTree+"sessions.json", int64(len(sessions)), strings.NewReader(string(sessions)))
 		},
-		func() error { return addConfigFile(ctx, b, configRoot, usageJSONName) },
+		func() error {
+			r := m.store.Records()
+			if r == nil {
+				return addConfigFile(ctx, b, configRoot, usageJSONName)
+			}
+			add := func(name string, data []byte) error {
+				return b.Add(ctx, backup.UAMTree+name, int64(len(data)), bytes.NewReader(data))
+			}
+			data, err := r.Read(m.tokenLedgerPath())
+			if err == nil {
+				if err = add(usageJSONName, data); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			for _, tree := range []string{agentapi.UploadsDir, charts.Dir} {
+				if err = r.Walk(tree, add); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		func() error {
 			if !opts.usageDetail {
 				return nil
@@ -180,9 +203,9 @@ func (m *Manager) collectBackup(ctx context.Context, b *backup.Builder, opts bac
 // automatic backup, whose sealed keys open with this machine's key file;
 // without keys for an export. With a passphrase it also returns the keys
 // and tokens to seal.
-func (m *Manager) backupSessions(cfg store.Config, configRoot *os.Root, opts backupOptions) (sessions, secrets []byte, err error) {
+func (m *Manager) backupSessions(cfg store.Config, opts backupOptions) (sessions, secrets []byte, err error) {
 	if opts.kind == backup.KindAutomatic {
-		sessions, err = configRoot.ReadFile(filepath.Base(m.store.Path()))
+		sessions, err = m.store.Snapshot()
 		return sessions, nil, err
 	}
 	var plain backupSecrets
@@ -293,7 +316,10 @@ func addConfigTree(ctx context.Context, b *backup.Builder, configRoot *os.Root, 
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return b.AddTree(ctx, backup.UAMTree+tree+"/", root, nil)
+	prefix := backup.UAMTree + tree + "/"
+	// The record in the database counts, not a file that somebody put back
+	// under its old name.
+	return b.AddTree(ctx, prefix, root, func(rel string, _ fs.DirEntry) bool { return b.Has(prefix + rel) })
 }
 
 // addUsageDetail adds the usage database, copied with VACUUM INTO so the

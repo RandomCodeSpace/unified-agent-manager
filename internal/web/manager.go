@@ -93,7 +93,7 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	// persistMu orders sessions.json writes: each write snapshots state after
+	// persistMu orders the state writes: each write snapshots state after
 	// taking it, so a later write never carries older state. A write appends
 	// the queued turn records outside mu and then takes them from the queues'
 	// front, so anything else that removes queued records (a rewind) holds
@@ -426,6 +426,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 	m.hostTools = m.taskToolsLocked
 	m.features = newFeatures(core{m})
 	if st != nil {
+		m.push.records = st.Records()
 		m.push.path = filepath.Join(filepath.Dir(st.Path()), pushFileName)
 	}
 	return m

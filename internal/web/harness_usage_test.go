@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	coremodel "github.com/RandomCodeSpace/aiusage-core/model"
 	corestore "github.com/RandomCodeSpace/aiusage-core/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -191,17 +193,15 @@ func TestHarnessUsageFailedOwnershipDoesNotHideTerminalUsage(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
-	path := m.tokenLedgerPath()
-	noErr(t, os.Rename(path, path+".saved"))
-	noErr(t, os.Mkdir(path, 0700))
+	repair := atomicfile.FailWrites(m.tokenLedgerPath(), syscall.EIO)
+	t.Cleanup(repair)
 	if err := m.recordCopilotUsageSession("failed-session", true); err == nil {
 		t.Fatal("ownership accepted failed persistence")
 	}
 	if m.copilotOwnedAtLocked("failed-session", now.Add(time.Second)) {
 		t.Fatal("failed start retained ownership")
 	}
-	noErr(t, os.Remove(path))
-	noErr(t, os.Rename(path+".saved", path))
+	repair()
 	noErr(t, m.flush())
 	if _, err := (usageOnlyStore{Ledger: ledger, m: m}).ApplyBatch(context.Background(), corestore.ObservationBatch{Events: []coremodel.UsageEvent{harnessTestEvent("copilot", "failed-session", "terminal", now.Add(time.Second), 10, 0)}}); err != nil {
 		t.Fatal(err)
@@ -222,8 +222,7 @@ func TestHarnessUsageStoresNothingWithoutItsMarker(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
-	noErr(t, os.RemoveAll(m.tokenLedgerPath()))
-	noErr(t, os.Mkdir(m.tokenLedgerPath(), 0700))
+	t.Cleanup(atomicfile.FailWrites(m.tokenLedgerPath(), syscall.EIO))
 	usageStore := usageOnlyStore{Ledger: ledger, m: m}
 	batch := corestore.ObservationBatch{Events: []coremodel.UsageEvent{
 		harnessTestEvent("copilot", "external-session", "external", now.Add(time.Second), 10, 0),

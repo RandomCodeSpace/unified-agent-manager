@@ -95,7 +95,10 @@ func TestAFailedReopenLeavesTheThreadSettled(t *testing.T) {
 		"a file is not there": {fail: func(t *testing.T, _ *testServer, repo string, was SessionSummary) func() {
 			return func() {
 				tip := gitOutput(t, repo, "rev-parse", "feature")
-				waitUntil(t, "the worktree to go again", func() bool { return worktreeGone(was.Worktree.Path) })
+				// Git forgets the worktree after its folder is gone.
+				waitUntil(t, "the worktree to go again", func() bool {
+					return worktreeGone(was.Worktree.Path) && !strings.Contains(gitOutput(t, repo, "worktree", "list"), was.Worktree.Path)
+				})
 				gitIn(t, repo, "branch", "-f", was.Worktree.Branch, tip)
 			}
 		}, change: func(r *PromptRequest) { r.Files = []string{"feature-only.go"} }, status: http.StatusBadRequest, cause: "does not exist"},
@@ -232,10 +235,9 @@ func TestAReopenTheServiceStopsInLeavesTheThreadSettled(t *testing.T) {
 	wantAsSettled(t, ts.m, was, id)
 	cfg, err := ts.m.store.Load()
 	noErr(t, err)
-	saved, err := os.ReadFile(ts.m.store.Path())
-	noErr(t, err)
-	if web := cfg.Sessions[store.Key(ts.prov.Name(), was.ID)].Web; web.Stage != StageSettled || !web.SettledAt.Equal(was.SettledAt) || web.SettledBy != was.SettledBy || web.Turn != was.State || strings.Contains(string(saved), id) {
-		t.Errorf("saved = %q since %v by %q, turn %q, the prompt %t", web.Stage, web.SettledAt, web.SettledBy, web.Turn, strings.Contains(string(saved), id))
+	saved := onDisk(t, ts.m.store)
+	if web := cfg.Sessions[store.Key(ts.prov.Name(), was.ID)].Web; web.Stage != StageSettled || !web.SettledAt.Equal(was.SettledAt) || web.SettledBy != was.SettledBy || web.Turn != was.State || strings.Contains(saved, id) {
+		t.Errorf("saved = %q since %v by %q, turn %q, the prompt %t", web.Stage, web.SettledAt, web.SettledBy, web.Turn, strings.Contains(saved, id))
 	}
 }
 
@@ -264,9 +266,7 @@ func TestAStopAroundTheRecordOfAReopeningPromptRecordsNothing(t *testing.T) {
 			}
 		}
 		wantAsSettled(t, ts.m, was, id)
-		state, err := os.ReadFile(ts.m.store.Path())
-		noErr(t, err)
-		if strings.Contains(string(state), id) {
+		if strings.Contains(string(stateJSON(t, ts.m.store)), id) {
 			t.Errorf("recorded before the stop %t: the saved state still names the prompt", recorded)
 		}
 	}

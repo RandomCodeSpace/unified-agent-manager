@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { refuseThreadWrites, savedThreads } from './state';
 import path from 'node:path';
 import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
 import { conversation, expect, openHome, send, startThread, test, threadState, type Project, rowName } from './harness';
@@ -431,18 +431,18 @@ test('a save the service refuses shows a strip over the pane until a save succee
     const strip = page.getByText(/^Threads could not be saved: .*UAM tries again every 30 seconds\.$/);
     await expect(strip).toHaveCount(0);
 
-    fs.chmodSync(config, 0o500);
+    refuseThreadWrites(config, true);
     await api('PATCH', `/api/sessions/${id}`, { name: 'Save refused' });
     await expect(strip).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Save refused' })).toBeVisible();
-    fs.chmodSync(config, 0o700);
+    refuseThreadWrites(config, false);
     await api('PATCH', `/api/sessions/${id}`, { name: 'Save accepted' });
     await expect(page.getByRole('heading', { level: 1, name: 'Save accepted' })).toBeVisible();
     await expect(strip).toHaveCount(0);
     // The page has the name at once; the file is written a moment later, with whatever else changed.
-    await expect.poll(() => fs.readFileSync(path.join(config, 'sessions.json'), 'utf8')).toContain('Save accepted');
+    await expect.poll(() => JSON.stringify(savedThreads(config))).toContain('Save accepted');
   } finally {
-    fs.chmodSync(config, 0o700);
+    refuseThreadWrites(config, false);
     await own.stop();
   }
 });

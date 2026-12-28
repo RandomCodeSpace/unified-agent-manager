@@ -406,7 +406,7 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 	}
 	out.Files = m.turnFiles.files(ctx, workdir, edits, facts)
 	if nativeOK && !queued {
-		native, nativeOK = readTurnChanges(path, timing.ID)
+		native, nativeOK = m.readTurnChanges(path, timing.ID)
 		nativeOK = nativeOK && native.EndedAt.Equal(timing.EndedAt)
 	}
 	if nativeOK {

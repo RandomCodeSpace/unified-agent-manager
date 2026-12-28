@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -184,7 +183,7 @@ func (m *Manager) keepAside(s *webSession, a *Aside) error {
 		return err
 	}
 	dir := m.taskUploadDir(s.id)
-	_, err = appendPrivate(m.uploadRoot(), dir, filepath.Join(dir, asidesFile), append(line, '\n'))
+	_, err = m.appendPrivate(m.uploadRoot(), dir, filepath.Join(dir, asidesFile), append(line, '\n'))
 	m.mu.Lock()
 	removed := s.removed
 	if err == nil && !removed {
@@ -193,7 +192,7 @@ func (m *Manager) keepAside(s *webSession, a *Aside) error {
 	}
 	m.mu.Unlock()
 	if removed {
-		removeUploads(dir)
+		m.removeUploads(dir)
 		return errors.New("the thread was deleted")
 	}
 	return err
@@ -207,7 +206,7 @@ func (m *Manager) Asides(id string) ([]Aside, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(m.taskUploadDir(s.id), asidesFile)) // #nosec G304 -- UAM's own directory and file name.
+	data, err := m.store.Records().Read(filepath.Join(m.taskUploadDir(s.id), asidesFile)) // #nosec G304 -- UAM's own directory and file name.
 	out := []Aside{}
 	if errors.Is(err, fs.ErrNotExist) {
 		return out, nil

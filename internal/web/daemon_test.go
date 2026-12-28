@@ -459,6 +459,7 @@ func TestDaemonTakesThePortBeforeItWrites(t *testing.T) {
 	noErr(t, err)
 	st, err := store.Open(store.DefaultPath())
 	noErr(t, err)
+	defer func() { _ = st.Close() }()
 	noErr(t, st.Update(func(cfg *store.Config) error {
 		cfg.PutSession("fake:t1", store.SessionRecord{ID: "t1", Agent: "fake", Workdir: t.TempDir(), Surface: store.SurfaceWeb, Web: &store.WebState{Turn: StateWorking}})
 		return nil

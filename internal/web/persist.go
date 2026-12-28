@@ -14,7 +14,7 @@ import (
 )
 
 // changedLocked publishes s's queue when it changed and its summary when it
-// changed since before, and schedules a sessions.json write when its durable
+// changed since before, and schedules a state write when its durable
 // part or its queue changed.
 func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.updateTurnTimingPauseLocked(s)
@@ -92,7 +92,7 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 // lazyFlushDelay is also how long a failed save waits for its retry (noteSave).
 // It bounds how long a model call's token counts wait in memory:
 // the next flush writes them, or one this long after the first unsaved count.
-// Model calls come too often to rewrite sessions.json and the token ledger for
+// Model calls come too often to write the state and the token ledger for
 // each; Shutdown's flush writes what is left.
 var lazyFlushDelay = 30 * time.Second
 
@@ -247,17 +247,27 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			patches[i].web.QueueOpenAt = patches[i].updated
 		}
 	}
-	// Turn todo snapshots land before the counts that point at them.
-	for _, k := range kept {
-		m.appendTurnTodos(k)
+	// Legacy stores append each history separately. With SQLite, acknowledge
+	// the in-memory queues only once the entire turn has committed.
+	if m.store.Records() == nil {
+		for _, k := range kept {
+			m.appendTurnTodos(k)
+		}
+		for _, k := range keptChanges {
+			m.appendTurnChanges(k)
+		}
+		for _, k := range keptPlans {
+			m.appendPlanReviews(k)
+		}
 	}
-	for _, k := range keptChanges {
-		m.appendTurnChanges(k)
+	var keys []string
+	if !writeDeclined {
+		keys = make([]string, len(patches))
+		for i, p := range patches {
+			keys[i] = store.Key(p.provider, p.id)
+		}
 	}
-	for _, k := range keptPlans {
-		m.appendPlanReviews(k)
-	}
-	err = m.store.Update(func(cfg *store.Config) error {
+	err = m.store.UpdateSessions(keys, func(cfg *store.Config, records *store.Records) error {
 		for _, p := range patches {
 			key := store.Key(p.provider, p.id)
 			rec, ok := cfg.Sessions[key]
@@ -284,8 +294,46 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		if writeDeclined {
 			cfg.WebMessagePairs = declined
 		}
+		if records != nil {
+			owns := func(s *webSession) bool {
+				rec, ok := cfg.Sessions[store.Key(s.provider, s.id)]
+				return ok && rec.ID == s.id && rec.Surface == store.SurfaceWeb
+			}
+			for _, k := range kept {
+				if owns(k.s) {
+					if _, err := m.writeTurnTodos(records, k); err != nil {
+						return err
+					}
+				}
+			}
+			for _, k := range keptChanges {
+				if owns(k.s) {
+					if _, err := m.writeTurnChanges(records, k); err != nil {
+						return err
+					}
+				}
+			}
+			for _, k := range keptPlans {
+				if owns(k.s) {
+					if _, err := m.writePlanReviews(records, k); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		return nil
 	})
+	if m.store.Records() != nil {
+		for _, k := range kept {
+			m.finishTurnTodos(k, err != nil)
+		}
+		for _, k := range keptChanges {
+			m.finishTurnChanges(k, err != nil)
+		}
+		for _, k := range keptPlans {
+			m.finishPlanReviews(k, err != nil)
+		}
+	}
 	if err != nil {
 		// Retry with the next change, or later (noteSave), rather than spinning
 		// on a store that refuses writes (for example a read-only newer schema).

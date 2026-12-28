@@ -20,11 +20,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 func encoded(t *testing.T, enc func(*bytes.Buffer, image.Image) error) []byte {
@@ -55,6 +57,14 @@ var mediaModels = []agentapi.Model{
 	{ID: "vision", Name: "Vision", Media: &agentapi.Media{Images: true, Types: []string{"image/png", "image/jpeg"}}},
 	{ID: "docs", Name: "Docs", Media: &agentapi.Media{Images: true, PDF: true}},
 	{ID: "blind", Name: "Blind", Media: &agentapi.Media{}},
+}
+
+// storedRecords counts the records of the Thread id's uploads.
+func storedRecords(t *testing.T, m *Manager, id string) int {
+	t.Helper()
+	n := 0
+	noErr(t, m.store.Records().Walk(uploadsDir+"/"+id, func(string, []byte) error { n++; return nil }))
+	return n
 }
 
 func uploadTask(t *testing.T, model string) (*Manager, *agenttest.Provider, SessionSummary, *agenttest.Conversation, *storeDir) {
@@ -144,8 +154,8 @@ func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
 		}
 	}
 	files, _ := os.ReadDir(dirs.task(sum.ID))
-	if len(files) != 42 {
-		t.Fatalf("stored %d files, want 21 uploads and 21 records", len(files))
+	if n := storedRecords(t, m, sum.ID); len(files) != 21 || n != 21 {
+		t.Fatalf("stored %d files and %d records, want 21 uploads", len(files), n)
 	}
 	for _, f := range files {
 		if info, _ := f.Info(); info.Mode().Perm() != 0o600 {
@@ -270,11 +280,11 @@ func TestPromptAttachmentsSendOnceAndStay(t *testing.T) {
 		t.Fatalf("retry = %+v, %v, sends %d", again, err, len(conv.Prompts()))
 	}
 	files, _ := os.ReadDir(dirs.task(sum.ID))
-	if len(files) != 16 {
-		t.Fatalf("stored %d files after a retry, want 8 uploads and 8 records", len(files))
+	if n := storedRecords(t, m, sum.ID); len(files) != 8 || n != 8 {
+		t.Fatalf("stored %d files and %d records after a retry, want 8 uploads", len(files), n)
 	}
 	var record upload
-	data, _ := os.ReadFile(filepath.Join(dirs.task(sum.ID), a.ID+".json"))
+	data := []byte(savedRecord(t, m, filepath.Join(dirs.task(sum.ID), a.ID+".json")))
 	if json.Unmarshal(data, &record) != nil || record.UsedAt.IsZero() || record.SHA256 != sha(img) {
 		t.Fatalf("record after send = %s", data)
 	}
@@ -715,8 +725,8 @@ func TestToolImagesAreSniffedDedupedAndKeptWithTheTask(t *testing.T) {
 
 	// Stored beside the uploads, owner-only, with a record marked tool.
 	files, _ := os.ReadDir(dirs.task(sum.ID))
-	if len(files) != 6 {
-		t.Fatalf("stored %d files, want 3 images and 3 records", len(files))
+	if n := storedRecords(t, m, sum.ID); len(files) != 3 || n != 3 {
+		t.Fatalf("stored %d files and %d records, want 3 images", len(files), n)
 	}
 	for _, f := range files {
 		if info, _ := f.Info(); info.Mode().Perm() != 0o600 {
@@ -724,7 +734,7 @@ func TestToolImagesAreSniffedDedupedAndKeptWithTheTask(t *testing.T) {
 		}
 	}
 	var record upload
-	data, _ := os.ReadFile(filepath.Join(dirs.task(sum.ID), got[0].ID+".json"))
+	data := []byte(savedRecord(t, m, filepath.Join(dirs.task(sum.ID), got[0].ID+".json")))
 	if json.Unmarshal(data, &record) != nil || !record.Tool || record.SHA256 != sha(img) || record.Name != "shot.png" {
 		t.Fatalf("record = %s", data)
 	}
@@ -822,15 +832,15 @@ func TestToolImagesStopAtTheTaskCap(t *testing.T) {
 	if got := items[1]; len(got.Images) != 1 || got.Images[0].ID != items[0].Images[7].ID || got.ImagesNote != fmt.Sprintf("1 image not kept: a thread keeps at most %d MiB of images", maxToolImageTotal>>20) {
 		t.Fatalf("item past the cap = %+v", got)
 	}
-	if files, _ := os.ReadDir(dirs.task(sum.ID)); len(files) != 2*keep {
-		t.Fatalf("stored %d files, want %d", len(files), 2*keep)
+	if files, _ := os.ReadDir(dirs.task(sum.ID)); len(files) != keep {
+		t.Fatalf("stored %d files, want %d", len(files), keep)
 	}
 	// A subagent's images have their own budget, so the main agent's full one does not stop them.
 	prov.Last().EmitSubagent(agentapi.Subagent{ID: "sub-1", Name: "helper", Status: agentapi.SubagentRunning})
 	conv.EmitItem(toolItem("t3", "sub-1", toolImage("", append(append([]byte{}, img...), 0xfe, 0xfe))))
 	m.imageWG.Wait()
-	if files, _ := os.ReadDir(dirs.task(sum.ID)); len(files) != 2*keep+2 {
-		t.Fatalf("after a subagent's image stored %d files, want %d", len(files), 2*keep+2)
+	if files, _ := os.ReadDir(dirs.task(sum.ID)); len(files) != keep+1 {
+		t.Fatalf("after a subagent's image stored %d files, want %d", len(files), keep+1)
 	}
 	// Uploads do not count against the cap, and the cap does not stop them.
 	mustUpload(t, m, sum.ID, "note.txt", []byte("note"))
@@ -1058,8 +1068,7 @@ func TestUploadRecordsLoadOnlyWhole(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	root := filepath.Join(filepath.Dir(st.Path()), uploadsDir)
 	task := filepath.Join(root, sum.ID)
-	record, err := os.ReadFile(filepath.Join(task, kept.ID+".json"))
-	noErr(t, err)
+	record := []byte(savedRecord(t, m, filepath.Join(task, kept.ID+".json")))
 	garbled, renamed := mustUUID(t), mustUUID(t)
 	for name, data := range map[string][]byte{
 		garbled + ".json": []byte("{not json"),
@@ -1067,7 +1076,11 @@ func TestUploadRecordsLoadOnlyWhole(t *testing.T) {
 		renamed + ".json": record, // names kept, not renamed
 		renamed:           []byte("kept"),
 	} {
-		noErr(t, os.WriteFile(filepath.Join(task, name), data, 0o600))
+		if path := filepath.Join(task, name); strings.HasSuffix(name, ".json") {
+			noErr(t, st.Records().Write(path, "", data))
+		} else {
+			noErr(t, os.WriteFile(path, data, 0o600))
+		}
 	}
 	noErr(t, os.Remove(filepath.Join(task, lost.ID)))
 	noErr(t, os.Remove(filepath.Join(task, moved.ID)))
@@ -1138,7 +1151,8 @@ func TestUploadStorageWithoutPermissions(t *testing.T) {
 	noErr(t, err)
 	unlisted := mustUpload(t, m, other.ID, "b.txt", []byte("b"))
 	noErr(t, m.Shutdown(context.Background()))
-	locked := filepath.Join(root, mustUUID(t), "locked")
+	gone := mustUUID(t)
+	locked := filepath.Join(root, gone, "locked")
 	noErr(t, os.MkdirAll(locked, 0o700))
 	noErr(t, os.WriteFile(filepath.Join(locked, "file"), []byte("x"), 0o600))
 	otherTask := filepath.Join(root, other.ID)
@@ -1149,8 +1163,12 @@ func TestUploadStorageWithoutPermissions(t *testing.T) {
 		_ = os.Chmod(otherTask, 0o700)
 	})
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	if _, err := os.Stat(filepath.Join(locked, "file")); err != nil {
-		t.Fatalf("an orphan that cannot be removed: %v", err)
+	orphans, err := m2.orphanUploadRoot(false)
+	noErr(t, err)
+	apart := filepath.Join(orphans, gone, "locked")
+	t.Cleanup(func() { _ = os.Chmod(apart, 0o700) })
+	if _, err := os.Stat(filepath.Join(apart, "file")); err != nil {
+		t.Fatalf("the files of a thread that is gone: %v", err)
 	}
 	if _, _, _, err := m2.Attachment(other.ID, unlisted.ID); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("upload of an unlistable directory = %v", err)
@@ -1158,7 +1176,7 @@ func TestUploadStorageWithoutPermissions(t *testing.T) {
 }
 
 // A PDF still goes, as bytes without a path, when its named copy cannot be
-// made, and the prompt is sent even when its upload cannot be marked used.
+// made, and its upload is marked used.
 func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -1170,11 +1188,10 @@ func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 		what     string
 		mode     os.FileMode
 		lockCopy bool // the named copy's directory exists, read-only
-		marked   bool
 	}{
-		{"task directory without read", 0o100, false, false},
-		{"task directory without write", 0o500, false, false},
-		{"read-only named copy directory", 0o700, true, true},
+		{"task directory without read", 0o100, false},
+		{"task directory without write", 0o500, false},
+		{"read-only named copy directory", 0o700, true},
 	} {
 		a := mustUpload(t, m, sum.ID, "doc.pdf", pdfBytes)
 		copyDir := filepath.Join(task, a.ID+".d")
@@ -1196,8 +1213,8 @@ func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 			t.Fatalf("%s: named copy = %v", tc.what, err)
 		}
 		var record upload
-		data, _ := os.ReadFile(filepath.Join(task, a.ID+".json"))
-		if json.Unmarshal(data, &record) != nil || record.UsedAt.IsZero() == tc.marked {
+		data := []byte(savedRecord(t, m, filepath.Join(task, a.ID+".json")))
+		if json.Unmarshal(data, &record) != nil || record.UsedAt.IsZero() {
 			t.Fatalf("%s: record = %s", tc.what, data)
 		}
 		conv.EmitTurn(agentapi.TurnCompleted, "")
@@ -1525,7 +1542,7 @@ func TestUploadWithoutARecordLeavesNoBytes(t *testing.T) {
 	u := &upload{ID: mustUUID(t), Name: "a.txt", MIME: mimeText, Size: 1, CreatedAt: time.Now()}
 	// A folder that is not empty where the record goes: nothing replaces it.
 	noErr(t, os.MkdirAll(filepath.Join(dir, u.ID+".json", "x"), 0o700))
-	if err := writeUpload(root, dir, u, []byte("a")); err == nil {
+	if err := (&Manager{}).writeUpload(root, dir, u, []byte("a")); err == nil {
 		t.Fatal("an upload was stored without its record")
 	}
 	entries, err := os.ReadDir(dir)
@@ -1562,25 +1579,24 @@ func TestUploadUseIsRecordedByTheNextSweep(t *testing.T) {
 	m, _, sum, _, dirs := uploadTask(t, "docs")
 	a := mustUpload(t, m, sum.ID, "a.txt", []byte("a"))
 	record := filepath.Join(dirs.task(sum.ID), a.ID+".json")
-	// A folder that is not empty in the record's place: nothing replaces it.
-	noErr(t, os.Remove(record))
-	noErr(t, os.MkdirAll(filepath.Join(record, "x"), 0o700))
+	repair := atomicfile.FailWrites(record, syscall.EIO)
+	t.Cleanup(repair)
 	if sub, err := m.Submit(sum.ID, PromptRequest{Text: "x", RequestID: mustUUID(t), Attachments: []string{a.ID}}); err != nil || sub.Status != SubmissionAccepted {
 		t.Fatalf("prompt = %+v, %v", sub, err)
 	}
 	m.sweepUploads()
-	if _, err := os.Stat(filepath.Join(record, "x")); err != nil {
-		t.Fatalf("the record was written through a folder: %v", err)
+	if u := m.readUploads(dirs.task(sum.ID))[a.ID]; u == nil || !u.UsedAt.IsZero() {
+		t.Fatalf("record after a failed write = %+v", u)
 	}
-	noErr(t, os.RemoveAll(record))
+	repair()
 	m.sweepUploads()
-	if u := readUploads(dirs.task(sum.ID))[a.ID]; u == nil || u.UsedAt.IsZero() {
+	if u := m.readUploads(dirs.task(sum.ID))[a.ID]; u == nil || u.UsedAt.IsZero() {
 		t.Fatalf("record after the sweep = %+v", u)
 	}
 	// Written, it is not written again.
-	noErr(t, os.Remove(record))
+	noErr(t, m.store.Records().Delete(record))
 	m.sweepUploads()
-	if _, err := os.Stat(record); !os.IsNotExist(err) {
+	if _, err := m.store.Records().Read(record); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a saved record was written again: %v", err)
 	}
 }

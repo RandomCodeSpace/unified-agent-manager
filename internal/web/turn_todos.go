@@ -12,13 +12,13 @@ import (
 	"slices"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // A turn that changed the todo list keeps it as it left it. Its counts go
 // on the turn's timing, which the turn's end writes anyway; its rows, too
-// many for sessions.json, go to an append-only file beside the Task's
+// many for the Thread's record, go to an append-only record beside the Task's
 // uploads, one TurnTodos a line, read when a reply's foot opens them.
 const (
 	turnTodosFile = "turn-todos.jsonl"
@@ -152,6 +152,14 @@ type keptTodos struct {
 // counts; the snapshots stay queued, and readable, until it has appended
 // them. A Task deleted meanwhile keeps nothing.
 func (m *Manager) appendTurnTodos(k keptTodos) {
+	failed, err := m.writeTurnTodos(m.store.Records(), k)
+	if err != nil {
+		log.Warn("keep the turn's todo list failed", "thread", k.s.id, "error", err)
+	}
+	m.finishTurnTodos(k, failed)
+}
+
+func (m *Manager) writeTurnTodos(records *store.Records, k keptTodos) (bool, error) {
 	dir := m.taskUploadDir(k.s.id)
 	var data []byte
 	for _, r := range k.records {
@@ -162,20 +170,21 @@ func (m *Manager) appendTurnTodos(k keptTodos) {
 		data = append(append(data, line...), '\n')
 	}
 	path := filepath.Join(dir, turnTodosFile)
-	size, err := appendPrivate(m.uploadRoot(), dir, path, data)
+	size, err := appendHistory(records, m.uploadRoot(), dir, path, data)
 	failed := err != nil
 	if err == nil && size > maxTurnTodosBytes {
-		err = compactTurnTodos(path, k.timings)
+		err = compactTurnTodos(records, path, k.timings)
 	}
 	if err == nil && k.live.Known {
 		var live []byte
 		if live, err = json.Marshal(k.live); err == nil {
-			err = atomicfile.Write(filepath.Join(dir, todosFile), ".todos-*", live)
+			err = records.Write(filepath.Join(dir, todosFile), ".todos-*", live)
 		}
 	}
-	if err != nil {
-		log.Warn("keep the turn's todo list failed", "thread", k.s.id, "error", err)
-	}
+	return failed, err
+}
+
+func (m *Manager) finishTurnTodos(k keptTodos, failed bool) {
 	m.mu.Lock()
 	// Only flush, one at a time, takes from the queue's front.
 	k.s.todos.unsaved = afterAppend(k.s.todos.unsaved, len(k.records), failed)
@@ -183,7 +192,7 @@ func (m *Manager) appendTurnTodos(k keptTodos) {
 	m.retryAppendLocked(k.s, failed)
 	m.mu.Unlock()
 	if removed {
-		removeUploads(dir)
+		m.removeUploads(m.taskUploadDir(k.s.id))
 	}
 }
 
@@ -213,6 +222,16 @@ func (m *Manager) retryAppendLocked(s *webSession, failed bool) {
 // appendPrivate appends data to path, owner-only, creating it and its
 // directories, syncs it and returns its size. A last line a crash cut short
 // is ended first, so data starts a line of its own.
+func (m *Manager) appendPrivate(root, dir, path string, data []byte) (int64, error) {
+	return appendHistory(m.store.Records(), root, dir, path, data)
+}
+
+func appendHistory(r *store.Records, root, dir, path string, data []byte) (int64, error) {
+	if r != nil {
+		return r.Append(path, data)
+	}
+	return appendPrivate(root, dir, path, data)
+}
 func appendPrivate(root, dir, path string, data []byte) (int64, error) {
 	if err := privateDirs(root, dir); err != nil {
 		return 0, err
@@ -249,13 +268,13 @@ func appendPrivate(root, dir, path string, data []byte) (int64, error) {
 // compactTurnTodos rewrites path with the last record of each turn the
 // Task still holds a timing for, newest first until keptTurnTodosBytes,
 // in the turns' order.
-func compactTurnTodos(path string, timings []TurnTiming) error {
-	return compactTurnRecords(path, timings, keptTurnTodosBytes, ".turn-todos-*")
+func compactTurnTodos(records *store.Records, path string, timings []TurnTiming) error {
+	return compactTurnRecords(records, path, timings, keptTurnTodosBytes, ".turn-todos-*")
 }
 
 // Both turn snapshot files bind records by timing_id and keep only held turns.
-func compactTurnRecords(path string, timings []TurnTiming, limit int, pattern string) error {
-	data, err := os.ReadFile(path) // #nosec G304 -- UAM's own file.
+func compactTurnRecords(records *store.Records, path string, timings []TurnTiming, limit int, pattern string) error {
+	data, err := records.Read(path) // #nosec G304 -- UAM's own file.
 	if err != nil {
 		return err
 	}
@@ -282,7 +301,7 @@ func compactTurnRecords(path string, timings []TurnTiming, limit int, pattern st
 		kept = append(kept, line)
 	}
 	slices.Reverse(kept)
-	return atomicfile.Write(path, pattern, bytes.Join(kept, nil))
+	return records.Write(path, pattern, bytes.Join(kept, nil))
 }
 
 // TurnTodos returns the todo list as the turn timingID of Task id left it.
@@ -306,7 +325,7 @@ func (m *Manager) TurnTodos(id, timingID string) (TurnTodos, error) {
 	case i >= 0:
 		return queued, nil
 	default:
-		if rec, ok := readTurnTodos(path, timingID); ok {
+		if rec, ok := m.readTurnTodos(path, timingID); ok {
 			return rec, nil
 		}
 	}
@@ -315,8 +334,8 @@ func (m *Manager) TurnTodos(id, timingID string) (TurnTodos, error) {
 
 // readTurnTodos scans path for timingID's records: the last whole one
 // wins.
-func readTurnTodos(path, timingID string) (TurnTodos, bool) {
-	f, err := os.Open(path) // #nosec G304 -- UAM's own file.
+func (m *Manager) readTurnTodos(path, timingID string) (TurnTodos, bool) {
+	f, err := m.store.Records().Open(path) // #nosec G304 -- UAM's own file.
 	if err != nil {
 		return TurnTodos{}, false
 	}
@@ -356,7 +375,7 @@ func (m *Manager) TodoHistory(id string) (TodoHistory, error) {
 	live := s.turn.activity.Todos
 	dir := m.taskUploadDir(s.id)
 	m.mu.Unlock()
-	last := readAllTurnTodos(filepath.Join(dir, turnTodosFile))
+	last := m.readAllTurnTodos(filepath.Join(dir, turnTodosFile))
 	for _, r := range queued {
 		last[r.TimingID] = r
 	}
@@ -368,7 +387,7 @@ func (m *Manager) TodoHistory(id string) (TodoHistory, error) {
 	}
 	if live.Known {
 		h.Live = &live
-	} else if data, err := os.ReadFile(filepath.Join(dir, todosFile)); err == nil { // #nosec G304 -- UAM's own file.
+	} else if data, err := m.store.Records().Read(filepath.Join(dir, todosFile)); err == nil { // #nosec G304 -- UAM's own file.
 		var v TodoView
 		if json.Unmarshal(data, &v) == nil && v.Known {
 			h.Live = &v
@@ -378,9 +397,9 @@ func (m *Manager) TodoHistory(id string) (TodoHistory, error) {
 }
 
 // readAllTurnTodos reads path's last whole record of each turn.
-func readAllTurnTodos(path string) map[string]TurnTodos {
+func (m *Manager) readAllTurnTodos(path string) map[string]TurnTodos {
 	last := map[string]TurnTodos{}
-	f, err := os.Open(path) // #nosec G304 -- UAM's own file.
+	f, err := m.store.Records().Open(path) // #nosec G304 -- UAM's own file.
 	if err != nil {
 		return last
 	}

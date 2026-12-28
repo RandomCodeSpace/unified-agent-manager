@@ -1,4 +1,4 @@
-// Package store reads and writes sessions.json, the saved state of UAM: the
+// Package store reads and writes uam.db, the saved state of UAM: the
 // settings, the Projects and the Threads.
 //
 // To find a fault, start with docs/contributing/find-a-fault.md.
@@ -30,7 +30,11 @@ import (
 
 const CurrentSchemaVersion = 4
 
-const configFileName = "sessions.json"
+const (
+	DatabaseName   = "uam.db"
+	configFileName = DatabaseName
+	LegacyName     = "sessions.json"
+)
 
 // DefaultAgentName is the fallback agent when an older config has none or
 // names a retired agent.
@@ -1559,6 +1563,7 @@ func (r *SessionRecord) UnmarshalJSON(data []byte) error {
 }
 
 type Store struct {
+	records         *Records
 	path            string
 	migrationBackup func() error
 	migrationWrite  func(Config) error
@@ -1578,6 +1583,8 @@ type Store struct {
 	noted      map[string]bool
 }
 
+// Open uses SQLite for the service database. Explicit JSON paths are
+// retained for the portable archive reader and legacy migration.
 func Open(path string) (*Store, error) {
 	if path == "" {
 		path = DefaultPath()
@@ -1585,7 +1592,13 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	return &Store{path: path}, nil
+	s := &Store{path: path}
+	if filepath.Base(path) == DatabaseName {
+		if err := s.openSQLite(); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 func (s *Store) Path() string { return s.path }
@@ -1643,6 +1656,9 @@ func ShortID(id string) string {
 }
 
 func (s *Store) Load() (Config, error) {
+	if s.records != nil {
+		return s.loadSQLite()
+	}
 	var cfg Config
 	err := s.withLock(func() error {
 		s.sweepTemp()
@@ -1674,6 +1690,9 @@ func (s *Store) sweepTemp() {
 }
 
 func (s *Store) Update(fn func(*Config) error) error {
+	if s.records != nil {
+		return s.UpdateSessions(nil, func(c *Config, _ *Records) error { return fn(c) })
+	}
 	return s.withLock(func() error {
 		cfg, err := s.loadNoLock()
 		if err != nil {
@@ -1689,7 +1708,9 @@ func (s *Store) Update(fn func(*Config) error) error {
 	})
 }
 
-func (s *Store) loadNoLock() (Config, error) {
+func (s *Store) loadNoLock() (Config, error) { return s.loadFile(false) }
+
+func (s *Store) loadFile(importing bool) (Config, error) {
 	if snap := s.remembered(); snap != nil {
 		return cloneConfig(snap.cfg), nil
 	}
@@ -1745,6 +1766,12 @@ func (s *Store) loadNoLock() (Config, error) {
 	// erroring or clobbering it on the next save (F33).
 	if cfg.SchemaVersion > CurrentSchemaVersion {
 		cfg.ReadOnly = true
+		return normalize(cfg), nil
+	}
+	if importing {
+		// SQLite commits the migrated representation. The recovery copy must
+		// remain exactly as it was, including data from older schemas.
+		cfg.SchemaVersion = CurrentSchemaVersion
 		return normalize(cfg), nil
 	}
 	if cfg.SchemaVersion < CurrentSchemaVersion {
@@ -2121,22 +2148,8 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return nil, err
 	}
-	// Saved custom model keys, GitLab host tokens, the alert address and the key of
-	// the owner's computer never reach the file in clear.
-	sealed, err := s.sealCustomKeys(cfg.WebSettings.CustomModels)
+	cfg, err := s.sealConfig(cfg)
 	if err != nil {
-		return nil, err
-	}
-	cfg.WebSettings.CustomModels = sealed
-	sealedHosts, err := s.sealGitLabTokens(cfg.WebSettings.GitLabHosts)
-	if err != nil {
-		return nil, err
-	}
-	cfg.WebSettings.GitLabHosts = sealedHosts
-	if cfg.WebSettings.Alerts, err = s.sealAlertURL(cfg.WebSettings.Alerts); err != nil {
-		return nil, err
-	}
-	if cfg.WebSettings.Computer, err = s.sealComputerKey(cfg.WebSettings.Computer); err != nil {
 		return nil, err
 	}
 	keyFile := stat(s.keyPath()) // before encode reads the key
@@ -2226,4 +2239,27 @@ func (s *Store) copyBackup() error {
 func (s *Store) moveAside() (string, error) {
 	backup := s.backupPath()
 	return backup, os.Rename(s.path, backup)
+}
+
+func (s *Store) sealConfig(cfg Config) (Config, error) {
+	// Saved custom model keys, GitLab host tokens, the alert address and the key of
+	// the owner's computer never reach the file in clear.
+	sealed, err := s.sealCustomKeys(cfg.WebSettings.CustomModels)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.WebSettings.CustomModels = sealed
+	sealedHosts, err := s.sealGitLabTokens(cfg.WebSettings.GitLabHosts)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.WebSettings.GitLabHosts = sealedHosts
+	if cfg.WebSettings.Alerts, err = s.sealAlertURL(cfg.WebSettings.Alerts); err != nil {
+		return cfg, err
+	}
+	if cfg.WebSettings.Computer, err = s.sealComputerKey(cfg.WebSettings.Computer); err != nil {
+		return cfg, err
+	}
+
+	return cfg, nil
 }

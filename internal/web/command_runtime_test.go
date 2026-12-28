@@ -268,19 +268,7 @@ func TestCommandRuntimeFailedReservationNeverInvokes(t *testing.T) {
 	if err := m.flush(); err != nil {
 		t.Fatal(err)
 	}
-	backup := st.Path() + ".saved"
-	if err := os.Rename(st.Path(), backup); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(st.Path(), 0700); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		_ = os.Remove(st.Path())
-		if err := os.Rename(backup, st.Path()); err != nil {
-			t.Error(err)
-		}
-	}()
+	breakStore(t, st)
 	if _, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "autopilot"}); err == nil || calls.Load() != 0 {
 		t.Fatalf("failed persistence invoked: %v calls=%d", err, calls.Load())
 	}

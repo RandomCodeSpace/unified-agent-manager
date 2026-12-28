@@ -1,3 +1,4 @@
+import { sealedSettings } from './state';
 // Service settings: saved at once, still there after a reload, refused with the reason.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -207,7 +208,7 @@ test('a typed API key is never shown or returned again, is not stored in plain t
     expect(entry).toMatchObject({ model_id: 'keyed-1', key_present: true });
     expect(entry).not.toHaveProperty('api_key');
     const config = path.join(uam.home, '..', 'config');
-    expect(fs.readFileSync(path.join(config, 'sessions.json'), 'utf8')).not.toContain(key);
+    expect(sealedSettings(config)).not.toContain(key);
     expect(fs.statSync(path.join(config, 'byom.key')).mode & 0o777).toBe(0o600);
 
     await saved.getByRole('button', { name: 'Edit' }).click();

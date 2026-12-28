@@ -46,9 +46,61 @@ func writeProgram(tb testing.TB, path, text string) {
 
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "sessions.json"))
+	st, err := store.Open(filepath.Join(t.TempDir(), store.DatabaseName))
+	noErr(t, err)
+	t.Cleanup(func() { noErr(t, st.Close()) })
+	return st
+}
+
+// importStore opens the database over what an earlier version left: raw as its
+// sessions.json, and the text of other files by their names.
+func importStore(t *testing.T, raw string, files map[string]string) *store.Store {
+	t.Helper()
+	dir := t.TempDir()
+	writeBackupFile(t, filepath.Join(dir, store.LegacyName), raw)
+	for name, text := range files {
+		writeBackupFile(t, filepath.Join(dir, name), text)
+	}
+	st, err := store.Open(filepath.Join(dir, store.DatabaseName))
+	noErr(t, err)
+	t.Cleanup(func() { noErr(t, st.Close()) })
+	return st
+}
+
+// openFileStore opens a sessions.json. UAM still shows one that it cannot import.
+func openFileStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), store.LegacyName))
 	noErr(t, err)
 	return st
+}
+
+// stateJSON is the state of st as a backup would have it.
+func stateJSON(t *testing.T, st *store.Store) []byte {
+	t.Helper()
+	data, err := st.Snapshot()
+	noErr(t, err)
+	return data
+}
+
+// savedRecord is what the database has for the file path of the older layout.
+func savedRecord(t *testing.T, m *Manager, path string) string {
+	t.Helper()
+	data, err := m.store.Records().Read(path)
+	noErr(t, err)
+	return string(data)
+}
+
+// onDisk is every byte of the database, with its write-ahead log.
+func onDisk(t *testing.T, st *store.Store) string {
+	t.Helper()
+	var all []byte
+	for _, suffix := range []string{"", "-wal"} {
+		data, err := os.ReadFile(st.Path() + suffix)
+		noErr(t, err)
+		all = append(all, data...)
+	}
+	return string(all)
 }
 
 func startManager(t *testing.T, st *store.Store, providers ...agentapi.Provider) *Manager {
@@ -1000,30 +1052,27 @@ func TestFailedSaveIsShownUntilASaveSucceeds(t *testing.T) {
 		m.Unsubscribe(late)
 		return saveError(parseFrame(t, snapshot))
 	}
-	// The store cannot be read: a folder where its file was.
 	path := st.Path()
-	noErr(t, os.Rename(path, path+".kept"))
-	noErr(t, os.Mkdir(path, 0o700))
+	repair := breakStore(t, st)
 	m.mu.Lock()
 	m.dirty[sum.ID] = struct{}{}
 	m.mu.Unlock()
 	if err := m.flush(); err == nil {
-		t.Fatal("flush into a folder succeeded")
+		t.Fatal("flush into a broken store succeeded")
 	}
 	if msg := saveError(frameOf(t, sub, "save_status")); !strings.Contains(msg, path) {
 		t.Fatalf("save_error = %q", msg)
 	}
 	// The failed patch was queued again; the same failure sends nothing new.
 	if err := m.flush(); err == nil {
-		t.Fatal("retry into a folder succeeded")
+		t.Fatal("retry into a broken store succeeded")
 	}
 	noFrame(t, sub, "the same failure again")
 	if msg := snapshotError(); msg == "" {
 		t.Fatal("snapshot lacks the save error")
 	}
 
-	noErr(t, os.Remove(path))
-	noErr(t, os.Rename(path+".kept", path))
+	repair()
 	noErr(t, m.flush())
 	if msg := saveError(frameOf(t, sub, "save_status")); msg != "" {
 		t.Fatalf("frame after a good save = %q", msg)

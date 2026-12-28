@@ -524,7 +524,7 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	}
 	m.mu.Unlock()
 	from, to := m.taskUploadDir(source.id), m.taskUploadDir(branch.id)
-	if _, err := os.Stat(from); err != nil {
+	if _, err := os.Stat(from); err != nil && (m.store.Records() == nil || !errors.Is(err, fs.ErrNotExist)) {
 		return
 	}
 	if err := privateDirs(m.uploadRoot(), to); err != nil {
@@ -534,14 +534,18 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	copied := map[string]*upload{}
 	for i := range kept {
 		u := &kept[i]
-		if err := copyUpload(from, to, u); err != nil {
+		if err := m.copyUpload(from, to, u); err != nil {
 			log.Warn("copy branch attachment failed", "thread", branch.id, "error", err)
 			continue
 		}
 		copied[u.ID] = u
 	}
+	copyState := copyThreadFile
+	if r := m.store.Records(); r != nil {
+		copyState = r.CopyTree
+	}
 	for _, name := range threadFiles {
-		if err := copyThreadFile(filepath.Join(from, name), filepath.Join(to, name)); err != nil {
+		if err := copyState(filepath.Join(from, name), filepath.Join(to, name)); err != nil {
 			log.Warn("copy branch file failed", "thread", branch.id, "file", name, "error", err)
 		}
 	}
@@ -562,7 +566,7 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	}
 	m.mu.Unlock()
 	if removed {
-		removeUploads(to)
+		m.removeUploads(to)
 	}
 }
 
@@ -571,7 +575,7 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 // how many artifacts it copied. A version that cannot be copied is left out.
 func (m *Manager) copyArtifacts(from, to string) int {
 	n := 0
-	for _, a := range readArtifacts(from) {
+	for _, a := range m.readArtifacts(from) {
 		var kept []ArtifactVersion
 		for _, v := range a.Versions {
 			if err := copyTree(artifactVersionDir(from, a.ID, v.Version), artifactVersionDir(to, a.ID, v.Version)); err != nil {
@@ -585,7 +589,7 @@ func (m *Manager) copyArtifacts(from, to string) int {
 		}
 		a.Last = max(a.Last, a.Versions[len(a.Versions)-1].Version)
 		a.Versions = kept
-		if err := writePrivateJSON(m.uploadRoot(), filepath.Join(to, a.ID, artifactMetaFile), a); err != nil {
+		if err := m.writePrivateJSON(m.uploadRoot(), filepath.Join(to, a.ID, artifactMetaFile), a); err != nil {
 			log.Warn("copy branch artifact failed", "artifact", a.ID, "error", err)
 			continue
 		}
@@ -616,7 +620,7 @@ func copyTree(src, dst string) error {
 }
 
 // copyUpload links or copies one stored upload's bytes and writes its record.
-func copyUpload(from, to string, u *upload) error {
+func (m *Manager) copyUpload(from, to string, u *upload) error {
 	src, dst := filepath.Join(from, u.ID), filepath.Join(to, u.ID)
 	if err := os.Link(src, dst); err != nil {
 		data, err := os.ReadFile(src) // #nosec G304 -- UAM's own directory; the ID is a stored UUID.
@@ -626,9 +630,14 @@ func copyUpload(from, to string, u *upload) error {
 		if int64(len(data)) != u.Size {
 			return fmt.Errorf("attachment %s changed size", u.ID)
 		}
-		return writeUpload(filepath.Dir(to), to, u, data)
+		return m.writeUpload(filepath.Dir(to), to, u, data)
 	}
-	return writeUploadRecord(to, u)
+	if m.store.Records() != nil {
+		if err := atomicfile.SyncDir(to); err != nil {
+			return err
+		}
+	}
+	return m.writeUploadRecord(to, u)
 }
 
 // copyThreadFile copies the file src, or the files of the folder src, to

@@ -102,8 +102,12 @@ type Feature struct {
 }
 
 // New builds the feature over core. dir is UAM's config folder.
-func New(core Core, dir string) *Feature {
-	return &Feature{core: core, history: history{path: filepath.Join(dir, historyFile), now: time.Now},
+func New(core Core, dir string) *Feature { return NewWithRecords(core, dir, nil) }
+
+// NewWithRecords is New with the history in records, or on disk when records is
+// nil.
+func NewWithRecords(core Core, dir string, records *store.Records) *Feature {
+	return &Feature{core: core, history: history{records: records, path: filepath.Join(dir, historyFile), now: time.Now},
 		client: client{extra: 15 * time.Second, stopEvery: time.Second, stopWait: 10 * time.Second},
 		calls:  map[*context.CancelCauseFunc]struct{}{}}
 }

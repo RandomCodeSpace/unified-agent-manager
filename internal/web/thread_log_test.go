@@ -559,7 +559,7 @@ func TestRepeatedFailuresAreLoggedOnce(t *testing.T) {
 	logs := catchLog(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(nil, errors.New("offline"))
-	st := openTestStore(t)
+	st := openFileStore(t)
 	m := startManager(t, st, prov)
 	readModels := func() {
 		m.mu.Lock()
@@ -567,15 +567,13 @@ func TestRepeatedFailuresAreLoggedOnce(t *testing.T) {
 		m.mu.Unlock()
 		<-m.RefreshModels()
 	}
-	if err := os.Remove(st.Path()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	noErr(t, os.Mkdir(st.Path(), 0o700)) // a folder cannot be read as the store
+	noErr(t, st.Update(func(*store.Config) error { return nil }))
+	restore := unreadableFile(t, st)
 	for range 2 {
 		readModels()
 		m.tidyGitLabCommits(t.Context())
 	}
-	noErr(t, os.Remove(st.Path()))
+	restore()
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}}, nil)
 	for range 2 {
 		readModels()

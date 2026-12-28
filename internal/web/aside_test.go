@@ -412,10 +412,6 @@ func TestAskAsideKeepsAnsweredAsides(t *testing.T) {
 	if list, err := m.Asides(sum.ID); err != nil || questions(list) != "why?,and then?,now?" || !sameAside(list[0], during) {
 		t.Fatalf("asides = %+v, %v", list, err)
 	}
-	path := filepath.Join(m.taskUploadDir(sum.ID), asidesFile)
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("asides file = %v, %v", info, err)
-	}
 
 	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, p)
@@ -427,7 +423,7 @@ func TestAskAsideKeepsAnsweredAsides(t *testing.T) {
 		t.Fatal(err)
 	}
 	noErr(t, m.Delete(sum.ID))
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
+	if _, err := st.Records().Read(filepath.Join(m.taskUploadDir(sum.ID), asidesFile)); !os.IsNotExist(err) {
 		t.Fatalf("deleted Task's asides: %v", err)
 	}
 }
@@ -472,10 +468,8 @@ func TestAskAsideKeepsOnlyAnsweredAndBounded(t *testing.T) {
 		t.Fatalf("long answer kept as %d bytes, truncated %v, %v", len(got.Aside.Answer), got.Aside.Truncated, err)
 	}
 	// A line a crash cut short is skipped.
-	f, err := os.OpenFile(filepath.Join(m.taskUploadDir(sum.ID), asidesFile), os.O_APPEND|os.O_WRONLY, 0)
+	_, err = m.store.Records().Append(filepath.Join(m.taskUploadDir(sum.ID), asidesFile), []byte(`{"id":"cut","question":"x"`))
 	noErr(t, err)
-	_, _ = f.WriteString(`{"id":"cut","question":"x"`)
-	_ = f.Close()
 	if list, err := m.Asides(sum.ID); err != nil || len(list) != 1 || list[0].ID != got.Aside.ID {
 		t.Fatalf("asides with a cut line = %+v, %v", list, err)
 	}

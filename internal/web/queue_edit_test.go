@@ -3,8 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -30,14 +28,9 @@ func TestEditQueuedIsSavedBeforeItIsReported(t *testing.T) {
 		t.Fatalf("saved queue after the edit = %s", saved)
 	}
 	// An edit that cannot be saved is refused and the prompt keeps its words.
-	dir := filepath.Dir(st.Path())
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	repair := breakStore(t, st)
 	err := m.EditQueued(sum.ID, id, "never saved")
-	if chmodErr := os.Chmod(dir, 0o700); chmodErr != nil {
-		t.Fatal(chmodErr)
-	}
+	repair()
 	if statusOf(err) != http.StatusServiceUnavailable {
 		t.Fatalf("edit that could not be saved = %v, want 503", err)
 	}

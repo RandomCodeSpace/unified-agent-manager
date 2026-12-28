@@ -31,7 +31,7 @@ func freezeStore(t *testing.T, st *store.Store) []byte {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	frozen, err := os.ReadFile(st.Path())
+	frozen, err := st.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func freezeStore(t *testing.T, st *store.Store) []byte {
 
 func wantUnchanged(t *testing.T, st *store.Store, frozen []byte) {
 	t.Helper()
-	if now, err := os.ReadFile(st.Path()); err != nil || !bytes.Equal(now, frozen) {
+	if now, err := st.Snapshot(); err != nil || !bytes.Equal(now, frozen) {
 		t.Fatalf("a store that refuses writes changed: %v", err)
 	}
 }
@@ -145,7 +145,8 @@ func TestStoreRefusingWritesAtStartAndShutdown(t *testing.T) {
 // none of the Threads.
 func TestFlushReportsAStateFileSetAsideWhileRunning(t *testing.T) {
 	t.Parallel()
-	m, prov, st := newTestManager(t)
+	st, prov := openFileStore(t), agenttest.NewProvider("fake", allCaps)
+	m := startManager(t, st, prov)
 	sum, _ := createSession(t, m, prov)
 	if err := m.flush(); err != nil {
 		t.Fatal(err)
@@ -174,10 +175,7 @@ func TestFlushReportsAStateFileSetAsideWhileRunning(t *testing.T) {
 // with nothing to write must not clear it.
 func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
-	if err := os.WriteFile(st.Path(), []byte(`{"sessions": `), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	st := importStore(t, `{"sessions": `, nil)
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if err := m.flush(); err != nil {
 		t.Fatalf("flush with nothing to write = %v", err)

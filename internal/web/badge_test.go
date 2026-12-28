@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -79,10 +78,7 @@ func TestReadOnlyStoreBadgeFallbackIsStableAcrossRestarts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := stateJSON(t, st)
 	m := startManager(t, st)
 	// A store this version cannot write keeps No Project for the run only.
 	first := userProjects(m.Projects())
@@ -98,9 +94,8 @@ func TestReadOnlyStoreBadgeFallbackIsStableAcrossRestarts(t *testing.T) {
 			t.Fatalf("restart changed fallback badges: %+v -> %+v", first, second)
 		}
 	}
-	after, err := os.ReadFile(st.Path())
-	if err != nil || string(before) != string(after) {
-		t.Fatalf("read-only store changed: %v", err)
+	if after := stateJSON(t, st); string(before) != string(after) {
+		t.Fatalf("read-only store changed: %s", after)
 	}
 }
 
@@ -271,17 +266,10 @@ func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.Stat(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := stateJSON(t, st)
 	again := startManager(t, st).Projects()
-	after, err := os.Stat(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
-		t.Fatal("second start rewrote the store")
+	if string(stateJSON(t, st)) != string(before) {
+		t.Fatal("second start changed the store")
 	}
 	badges := func(ps []Project) map[string]Badge {
 		out := map[string]Badge{}

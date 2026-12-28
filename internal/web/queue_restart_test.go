@@ -185,16 +185,19 @@ func TestQueuedPromptTakenForSendingWhenTheServiceStopsIsKept(t *testing.T) {
 	}
 }
 
-// crashCopy is the state file as a kill would leave it now, opened as a store
-// of its own.
+// crashCopy is the database as a kill would leave it now, with the commits that
+// are only in its write-ahead log, opened as a store of its own.
 func crashCopy(t *testing.T, st *store.Store) *store.Store {
 	t.Helper()
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
 	path := filepath.Join(t.TempDir(), filepath.Base(st.Path()))
-	noErr(t, os.WriteFile(path, data, 0600))
+	for _, suffix := range []string{"", "-wal"} {
+		data, err := os.ReadFile(st.Path() + suffix)
+		noErr(t, err)
+		noErr(t, os.WriteFile(path+suffix, data, 0600))
+	}
 	copied, err := store.Open(path)
 	noErr(t, err)
+	t.Cleanup(func() { noErr(t, copied.Close()) })
 	return copied
 }
 

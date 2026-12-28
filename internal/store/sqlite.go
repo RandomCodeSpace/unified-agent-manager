@@ -1,0 +1,532 @@
+package store
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"syscall"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"modernc.org/sqlite"
+)
+
+// Keep the web record as a unit. A queue, its receipt and its turn state
+// must change together. Keys are the same as in the portable JSON format.
+const databaseVersion = 1
+
+// Result codes of SQLite.
+const (
+	sqliteFull         = 13         // SQLITE_FULL
+	sqliteIOErrShmSize = 10 | 19<<8 // SQLITE_IOERR_SHMSIZE
+	sqliteIOErrShmOpen = 10 | 18<<8 // SQLITE_IOERR_SHMOPEN
+)
+
+const schema = `
+ CREATE TABLE state (kind TEXT NOT NULL, name TEXT NOT NULL, value BLOB NOT NULL,
+   PRIMARY KEY(kind,name)) WITHOUT ROWID;
+ CREATE TABLE threads (name TEXT PRIMARY KEY, value BLOB NOT NULL);
+ CREATE TABLE records (path TEXT NOT NULL, seq INTEGER NOT NULL, data BLOB NOT NULL,
+   PRIMARY KEY(path,seq));
+ CREATE TABLE invalid_threads (name TEXT NOT NULL,value BLOB NOT NULL,reason TEXT NOT NULL);
+ CREATE TABLE migration (path TEXT PRIMARY KEY, destination TEXT NOT NULL, digest BLOB NOT NULL);
+ PRAGMA user_version=1;`
+
+type Records struct {
+	db  *sql.DB
+	tx  *sql.Tx // only for the duration of an UpdateSessions callback
+	dir string
+}
+
+func (s *Store) Records() *Records {
+	if s == nil {
+		return nil
+	}
+	return s.records
+}
+
+func (s *Store) Close() error {
+	if s.records == nil {
+		return nil
+	}
+	return s.records.db.Close()
+}
+
+// connect opens the database at path. pragmas are for every connection to it,
+// before its first read.
+func connect(path string, readOnly bool, pragmas ...string) (*sql.DB, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{"_pragma": append([]string{"busy_timeout(5000)"}, pragmas...)}
+	if readOnly {
+		q.Set("mode", "ro")
+	} else {
+		q.Set("mode", "rw")
+		q.Add("_pragma", "synchronous(FULL)")
+		// Deleted text must not stay readable in unused pages.
+		q.Add("_pragma", "secure_delete(ON)")
+		q.Set("_txlock", "immediate")
+	}
+	uri := url.URL{Scheme: "file", Path: abs, RawQuery: q.Encode()}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// BootSettings must also work before the first daemon start. It must not
+// migrate data, create keys or apply a pending restore.
+func BootSettings(path string) ([]byte, error) {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return os.ReadFile(filepath.Join(filepath.Dir(path), LegacyName))
+	}
+	db, err := connect(path, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	var data []byte
+	err = db.QueryRow("SELECT value FROM state WHERE kind='config' AND name=''").Scan(&data)
+	return data, err
+}
+
+// change is write for the service: the records of a newer version's state stay
+// as they are.
+func (r *Records) change(fn func(*sql.Tx) error) error {
+	return r.write(func(tx *sql.Tx) error {
+		if r.tx == nil {
+			if err := writable(tx); err != nil {
+				return err
+			}
+		}
+		return fn(tx)
+	})
+}
+
+// writable is ErrReadOnly when a newer version wrote the state.
+func writable(tx *sql.Tx) error {
+	var version int
+	err := tx.QueryRow("SELECT json_extract(CAST(value AS TEXT),'$.schema_version') FROM state WHERE kind='config' AND name=''").Scan(&version)
+	if err == nil && version > CurrentSchemaVersion {
+		err = ErrReadOnly
+	}
+	return err
+}
+
+func (r *Records) write(fn func(*sql.Tx) error) error {
+	if r.tx != nil {
+		return fn(r.tx)
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return noSpace(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = fn(tx); err != nil {
+		return noSpace(err)
+	}
+	if err = atomicfile.Failure(filepath.Join(r.dir, DatabaseName)); err != nil {
+		return err
+	}
+	return noSpace(tx.Commit())
+}
+
+// noIndexFile reports that SQLite could not make the file for the index of its
+// write-ahead log, as on a full disk.
+func noIndexFile(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && (e.Code() == sqliteFull || e.Code() == sqliteIOErrShmSize || e.Code() == sqliteIOErrShmOpen)
+}
+
+// noSpace gives SQLite's error of a full disk the cause that a write of a file
+// has, so the owner reads the same reason.
+func noSpace(err error) error {
+	var e *sqlite.Error
+	if errors.As(err, &e) && e.Code()&0xff == sqliteFull {
+		return fmt.Errorf("%w: %w", err, syscall.ENOSPC)
+	}
+	return err
+}
+
+type queryer interface {
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
+// Split the growing maps into keyed rows. Other fields, including unknown
+// ones, retain their original names and JSON representation.
+var configMaps = []string{"web_projects", "web_routines", "web_account_links", "web_forks", "web_gitlab", "web_message_pairs", "web_branches"}
+var usageMaps = []string{"days", "copilot_sessions"}
+
+func writeMaps(tx *sql.Tx, kind string, data []byte, fields []string) error {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(data, &root); err != nil {
+		return err
+	}
+	if root == nil {
+		return errors.New("expected an object")
+	}
+	for _, field := range fields {
+		var entries map[string]json.RawMessage
+		if raw, ok := root[field]; ok {
+			if err := json.Unmarshal(raw, &entries); err != nil {
+				return err
+			}
+			if entries != nil {
+				root[field] = json.RawMessage("{}")
+			}
+		}
+		rows, err := tx.Query("SELECT name,value FROM state WHERE kind=?", field)
+		if err != nil {
+			return err
+		}
+		var removed []string
+		for rows.Next() {
+			var key string
+			var old []byte
+			if err := rows.Scan(&key, &old); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if v, ok := entries[key]; !ok {
+				removed = append(removed, key)
+			} else if bytes.Equal(v, old) {
+				delete(entries, key)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, key := range removed {
+			if _, err := tx.Exec("DELETE FROM state WHERE kind=? AND name=?", field, key); err != nil {
+				return err
+			}
+		}
+		for key, v := range entries {
+			if _, err := tx.Exec("INSERT OR REPLACE INTO state VALUES(?,?,?)", field, key, []byte(v)); err != nil {
+				return err
+			}
+		}
+	}
+	base, err := json.Marshal(root)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("INSERT OR REPLACE INTO state VALUES(?, '', ?)", kind, base)
+	return err
+}
+
+func readMaps(q queryer, kind string, fields []string) ([]byte, error) {
+	var data []byte
+	if err := q.QueryRow("SELECT value FROM state WHERE kind=? AND name=''", kind).Scan(&data); err != nil {
+		return nil, err
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(data, &root); err != nil {
+		return nil, err
+	}
+	for _, field := range fields {
+		if _, ok := root[field]; !ok {
+			continue
+		}
+		rows, err := q.Query("SELECT name,value FROM state WHERE kind=?", field)
+		if err != nil {
+			return nil, err
+		}
+		entries := map[string]json.RawMessage{}
+		for rows.Next() {
+			var name string
+			var data []byte
+			if err := rows.Scan(&name, &data); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			entries[name] = data
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if len(entries) > 0 {
+			if root[field], err = json.Marshal(entries); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return json.Marshal(root)
+}
+
+// Isolate individual damaged rows in the same transaction as the load.
+// Their original bytes stay private and out of portable exports.
+func readConfig(tx *sql.Tx) (Config, []byte, error) {
+	data, err := readMaps(tx, "config", configMaps)
+	var cfg Config
+	if err == nil {
+		err = cfg.UnmarshalJSON(data)
+	}
+	if err != nil {
+		return cfg, nil, err
+	}
+	if cfg.SchemaVersion < CurrentSchemaVersion {
+		return cfg, nil, fmt.Errorf("unsupported configuration schema %d", cfg.SchemaVersion)
+	}
+	// A newer UAM wrote it. This version shows what it knows and changes nothing.
+	cfg.ReadOnly = cfg.SchemaVersion > CurrentSchemaVersion
+	cfg.Sessions = map[string]SessionRecord{}
+	rows, err := tx.Query("SELECT name,value FROM threads")
+	if err != nil {
+		return cfg, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var invalid []string
+	for rows.Next() {
+		var k string
+		var b []byte
+		var rec SessionRecord
+		if err := rows.Scan(&k, &b); err != nil {
+			return cfg, nil, err
+		}
+		if rec.UnmarshalJSON(b) != nil || validateRecord(rec) != "" {
+			invalid = append(invalid, k)
+			continue
+		}
+		cfg.Sessions[k] = rec
+	}
+	if err := rows.Err(); err != nil {
+		return cfg, nil, err
+	}
+	if cfg.ReadOnly {
+		return cfg, data, nil
+	}
+	for _, k := range invalid {
+		if _, err = tx.Exec("INSERT INTO invalid_threads SELECT name,value,'invalid thread' FROM threads WHERE name=?", k); err != nil {
+			return cfg, nil, err
+		}
+		if _, err = tx.Exec("DELETE FROM threads WHERE name=?", k); err != nil {
+			return cfg, nil, err
+		}
+		log.Warn("kept an invalid thread in uam.db, table invalid_threads", "key", k)
+	}
+	return cfg, data, nil
+}
+
+func (s *Store) config(tx *sql.Tx) (Config, error) {
+	cfg, data, err := readConfig(tx)
+	if err != nil {
+		return Config{}, err
+	}
+	if dropped, _ := s.clean(&cfg, data); len(dropped) > 0 {
+		return Config{}, fmt.Errorf("invalid stored thread records (%d)", len(dropped))
+	}
+	return normalize(cfg), nil
+}
+
+func (s *Store) loadSQLite() (Config, error) {
+	tx, err := s.records.db.Begin()
+	if err != nil {
+		return Config{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	cfg, err := s.config(tx)
+	if err != nil {
+		return Config{}, err
+	}
+	return cfg, tx.Commit()
+}
+
+// Snapshot returns the sealed configuration, never the plaintext model keys.
+func (s *Store) Snapshot() ([]byte, error) {
+	if s.records == nil {
+		return os.ReadFile(s.path)
+	}
+	tx, err := s.records.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Keep the raw representation, including fields of unknown routine kinds.
+	data, err := readMaps(tx, "config", configMaps)
+	if err != nil {
+		return nil, err
+	}
+	var root map[string]json.RawMessage
+	if err = json.Unmarshal(data, &root); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query("SELECT name,value FROM threads")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	sessions := map[string]json.RawMessage{}
+	for rows.Next() {
+		var key string
+		var v []byte
+		if err = rows.Scan(&key, &v); err != nil {
+			return nil, err
+		}
+		sessions[key] = v
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	root["sessions"], err = json.Marshal(sessions)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(root)
+}
+
+func saveThread(tx *sql.Tx, name string, r SessionRecord) error {
+	if reason := validateRecord(r); reason != "" {
+		return fmt.Errorf("cannot save thread %q: %s", name, reason)
+	}
+	data, err := r.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("INSERT OR REPLACE INTO threads(name,value) VALUES(?,?)", name, data)
+	return err
+}
+
+func (s *Store) saveConfig(tx *sql.Tx, c Config, old map[string]SessionRecord) error {
+	for k := range old {
+		if _, ok := c.Sessions[k]; !ok {
+			// Delete metadata with its owner. No file-system cleanup is required
+			// to keep deleted history out of a later export.
+			if rec := old[k]; rec.Surface == SurfaceWeb && fs.ValidPath(rec.ID) && filepath.Base(rec.ID) == rec.ID && rec.ID != "." {
+				if err := deleteRecords(tx, "web-attachments/"+rec.ID); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec("DELETE FROM threads WHERE name=?", k); err != nil {
+				return err
+			}
+		}
+	}
+	for k, r := range c.Sessions {
+		if prev, ok := old[k]; ok && reflect.DeepEqual(prev, r) {
+			continue
+		}
+		if err := saveThread(tx, k, r); err != nil {
+			return err
+		}
+	}
+	c.Sessions = map[string]SessionRecord{}
+	c, err := s.sealConfig(c)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return writeMaps(tx, "config", data, configMaps)
+}
+
+// UpdateSessions updates thread snapshots and their associated history in
+// one transaction. Pass nil keys to also change settings. A partial update
+// never loads unrelated archived threads. The callback must use only the
+// supplied records and must not retain them beyond the call. Never wait
+// for the store while holding a manager lock taken by an update callback.
+func (s *Store) UpdateSessions(keys []string, fn func(*Config, *Records) error) error {
+	if s.records == nil {
+		return s.Update(func(c *Config) error { return fn(c, nil) })
+	}
+	return s.records.write(func(tx *sql.Tx) error {
+		records := &Records{dir: s.records.dir, tx: tx}
+		if keys == nil {
+			cfg, err := s.config(tx)
+			if err != nil {
+				return err
+			}
+			if cfg.ReadOnly {
+				return ErrReadOnly
+			}
+			old := cloneConfig(cfg).Sessions
+			if err = fn(&cfg, records); err != nil {
+				return err
+			}
+			return s.saveConfig(tx, normalize(cfg), old)
+		}
+		if err := writable(tx); err != nil {
+			return err
+		}
+		cfg := DefaultConfig()
+		for _, k := range keys {
+			var data []byte
+			err := tx.QueryRow("SELECT value FROM threads WHERE name=?", k).Scan(&data)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			var r SessionRecord
+			if err = r.UnmarshalJSON(data); err != nil {
+				return err
+			}
+			cfg.Sessions[k] = r
+		}
+		if len(dropInvalidRecords(&cfg)) > 0 {
+			return errors.New("invalid stored thread")
+		}
+		cfg = normalize(cfg)
+		existing := make([]string, 0, len(cfg.Sessions))
+		for k := range cfg.Sessions {
+			existing = append(existing, k)
+		}
+		if err := fn(&cfg, records); err != nil {
+			return err
+		}
+		for _, k := range existing {
+			if r, ok := cfg.Sessions[k]; ok {
+				if err := saveThread(tx, k, r); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// CloseForMove is for a database built in isolation. A successful Close
+// alone does not prove that all committed pages made it into the main file.
+func (s *Store) CloseForMove() error {
+	if s.records == nil {
+		return errors.New("missing staged database")
+	}
+	return checkpointAndClose(s.records.db, s.path)
+}
+
+func checkpointAndClose(db *sql.DB, path string) error {
+	var busy, frames, copied int
+	err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &copied)
+	if err == nil && (busy != 0 || frames != copied) {
+		err = errors.New("database checkpoint incomplete")
+	}
+	if err = errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	info, err := os.Stat(path + "-wal")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Size() != 0 {
+		return errors.New("database still has a write-ahead log")
+	}
+	return nil
+}

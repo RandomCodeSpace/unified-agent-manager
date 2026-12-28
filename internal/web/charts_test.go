@@ -40,7 +40,7 @@ func chartCall(t *testing.T, conv *agenttest.Conversation, callID, args string) 
 func storeChart(t *testing.T, m *Manager, taskID, callID string, c charts.Chart) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(callID))
-	noErr(t, writePrivateJSON(m.uploadRoot(), filepath.Join(m.taskUploadDir(taskID), charts.Dir, hex.EncodeToString(sum[:16])+".json"), c))
+	noErr(t, m.writePrivateJSON(m.uploadRoot(), filepath.Join(m.taskUploadDir(taskID), charts.Dir, hex.EncodeToString(sum[:16])+".json"), c))
 }
 
 func writeFile(t *testing.T, path, text string) {
@@ -53,13 +53,12 @@ func writeFile(t *testing.T, path, text string) {
 func TestPinnedChartsStayInTheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	st := openTestStore(t)
 	const pins = `[
 		{"id":"c1","title":"Commits","kind":"line","x":"day","y":["commits"],"command":"cat rows.csv","format":"csv","pinned_at":"2026-12-01T00:00:00Z","task_id":"t1","call_id":"call-1","by_owner":true},
 		{"id":"c2","title":"From a newer uam","kind":"radar","x":"a","y":["b"],"pinned_at":"2026-12-02T00:00:00Z","shape":{"polygon":true}}]`
-	writeFile(t, st.Path(), fmt.Sprintf(`{"schema_version":4,"default_agent":"copilot","sessions":{},"web_projects":{"p1":{"id":"p1","name":"work","dir":%q,"created_at":"2026-12-01T00:00:00Z","charts":%s}}}`, dir, pins))
-	rows := filepath.Join(filepath.Dir(st.Path()), charts.Dir, "c1.json")
-	noErr(t, writePrivateJSON(filepath.Dir(st.Path()), rows, map[string]any{"labels": []string{"09-01"}}))
+	const labels = `{"labels":["09-01"]}`
+	st := importStore(t, fmt.Sprintf(`{"schema_version":4,"default_agent":"copilot","sessions":{},"web_projects":{"p1":{"id":"p1","name":"work","dir":%q,"created_at":"2026-12-01T00:00:00Z","charts":%s}}}`, dir, pins),
+		map[string]string{charts.Dir + "/c1.json": labels})
 
 	var want any
 	noErr(t, json.Unmarshal([]byte(pins), &want))
@@ -70,8 +69,7 @@ func TestPinnedChartsStayInTheFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		noErr(t, m.Shutdown(context.Background()))
-		data, err := os.ReadFile(st.Path())
-		noErr(t, err)
+		data := stateJSON(t, st)
 		var file struct {
 			Projects map[string]struct {
 				Name   string
@@ -82,8 +80,8 @@ func TestPinnedChartsStayInTheFile(t *testing.T) {
 		if p := file.Projects["p1"]; p.Name != name || !reflect.DeepEqual(p.Charts, want) {
 			t.Fatalf("saved project = %q with the charts %v; want %q with %v", p.Name, p.Charts, name, want)
 		}
-		if _, err := os.Stat(rows); err != nil {
-			t.Fatalf("the rows of a pinned chart: %v", err)
+		if rows := savedRecord(t, m, filepath.Join(filepath.Dir(st.Path()), charts.Dir, "c1.json")); rows != labels {
+			t.Fatalf("the rows of a pinned chart: %s", rows)
 		}
 		name = "renamed again"
 	}

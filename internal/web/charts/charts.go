@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -42,7 +42,7 @@ const (
 	maxChartField = 64
 	maxChartValue = 80
 	// Dir holds a Task's charts in its upload directory. Beside
-	// sessions.json it holds the rows of the charts that earlier versions
+	// uam.db it holds the rows of the charts that earlier versions
 	// pinned to a Project: nothing reads them, and a backup includes them.
 	Dir = "charts"
 )
@@ -90,10 +90,19 @@ type Core interface {
 }
 
 // Feature draws the Threads' charts.
-type Feature struct{ core Core }
+type Feature struct {
+	core    Core
+	records *store.Records
+}
 
 // New builds the charts over core.
-func New(core Core) *Feature { return &Feature{core: core} }
+func New(core Core) *Feature { return NewWithRecords(core, nil) }
+
+// NewWithRecords is New with the charts in records, or on disk when records is
+// nil.
+func NewWithRecords(core Core, records *store.Records) *Feature {
+	return &Feature{core: core, records: records}
+}
 
 // ChartSpec is what a chart shows and where its rows come from: Command,
 // when set (a chart drawn before uam_chart dropped it), printed them in
@@ -403,7 +412,7 @@ func (f *Feature) draw(ctx context.Context, threadID string, call agentapi.HostT
 	if err != nil {
 		return "", err
 	}
-	if err := feature.WritePrivateJSON(filepath.Dir(f.core.ThreadDir(threadID)), f.chartFile(threadID, call.CallID), Chart{ChartSpec: spec, ChartData: data}); err != nil {
+	if err := feature.WriteRecord(f.records, filepath.Dir(f.core.ThreadDir(threadID)), f.chartFile(threadID, call.CallID), Chart{ChartSpec: spec, ChartData: data}); err != nil {
 		log.Warn("store a chart failed", "thread", threadID, "error", err)
 		return "", errors.New("uam could not store the chart; try again")
 	}
@@ -421,7 +430,7 @@ func (f *Feature) Chart(id, callID string) (Chart, error) {
 	if callID == "" || len(callID) > feature.MaxCallID {
 		return Chart{}, feature.Errorf(http.StatusNotFound, "chart not found")
 	}
-	data, err := os.ReadFile(f.chartFile(id, callID))
+	data, err := f.records.Read(f.chartFile(id, callID))
 	var c Chart
 	if err != nil || json.Unmarshal(data, &c) != nil {
 		return Chart{}, feature.Errorf(http.StatusNotFound, "chart not found")

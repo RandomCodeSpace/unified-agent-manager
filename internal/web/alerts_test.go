@@ -100,8 +100,8 @@ func TestAlertsRoute(t *testing.T) {
 			t.Fatal("an answer has the address")
 		}
 	}
-	if data, err := os.ReadFile(ts.m.store.Path()); err != nil || strings.Contains(string(data), secret) || !strings.Contains(string(data), `"skip": [`) {
-		t.Fatalf("state file with the address, or without the settings: %v", err)
+	if strings.Contains(onDisk(t, ts.m.store), secret) || !strings.Contains(string(stateJSON(t, ts.m.store)), `"skip":[`) {
+		t.Fatal("the database has the address, or lacks the settings")
 	}
 	if d, err := ts.m.Summary(sum.ID); err != nil || d.State != StateFailed || d.StateDetail != "the model is gone" {
 		t.Fatalf("the Thread after a failed alert = %s %q, %v", d.State, d.StateDetail, err)

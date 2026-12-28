@@ -55,9 +55,7 @@ func reach[T any](t *testing.T, entered <-chan struct{}, done <-chan T) {
 func savedState(t *testing.T, m *Manager) string {
 	t.Helper()
 	noErr(t, m.flush())
-	data, err := os.ReadFile(m.store.Path())
-	noErr(t, err)
-	return string(data)
+	return string(stateJSON(t, m.store))
 }
 
 func refusedByJob(t *testing.T, what, kind string, err error) {
@@ -152,7 +150,7 @@ func TestAJobAndWorkThatChangesDataExcludeEachOther(t *testing.T) {
 			close(release)
 			noErr(t, <-done)
 			// A rewind records that it is done after its answer.
-			waitUntil(t, "the work to be recorded", func() bool { return !strings.Contains(savedState(t, m), `"state": "applied"`) })
+			waitUntil(t, "the work to be recorded", func() bool { return !strings.Contains(savedState(t, m), `"state":"applied"`) })
 			for kind := range jobSays {
 				startJob(t, m, kind)
 				before := savedState(t, m)
