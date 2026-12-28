@@ -48,17 +48,8 @@ import { CommandOutputPanel, outputHeading, type CommandOutput } from '../Comman
 import { sameOutsideTranscript } from '../../state/same';
 import { IMAGE_FILE, Skeleton } from '../common';
 import { Contained } from '../VisualBoundary';
-import {
-  PANEL_CLOSE,
-  PanelClose,
-  PanelHeader,
-  PanelWidth,
-  SidePanel,
-  TabRow,
-  TakesFocus,
-  focusLost,
-} from '../ui/side-panel';
-import { TabStrip } from './TabStrip';
+import { PANEL_CLOSE, PanelClose, PanelHeader, SidePanel, TabRow, TakesFocus, focusLost } from '../ui/side-panel';
+import { TabStrip, type WorkTab } from './TabStrip';
 
 // The panels load apart from the Thread, each with its first opening.
 /** The Changes sheet brings the diff library: it loads with the first sheet opened, or in the idle time after a Task renders. */
@@ -92,6 +83,7 @@ export function useTaskSidePanels({
   scrollerRef: RefObject<HTMLElement | null>;
 }) {
   const api = useApi();
+  const id = useId();
   const [changes, setChanges] = useState<ChangesData | null>(null);
   const [changesError, setChangesError] = useState<string | null>(null);
   const [changesTick, setChangesTick] = useState(0);
@@ -155,9 +147,11 @@ export function useTaskSidePanels({
   const closePanel = useCallback((key: string) => setPanels((p) => shut(p, key)), [shut]);
   // Closes the panel, every tab of it, without returning focus to what opened it.
   const closeSidePanels = useCallback(() => setPanels(closeTabs), []);
-  // The work column's turn: the panels wait behind it, as one tab behind another.
+  // The work column's turn: its tab is in front of theirs.
   const setPanelsAside = useCallback(() => setPanels(setAside), []);
   const bringPanelsBack = useCallback(() => setPanels(bringBack), []);
+  /** The tab in front takes the focus, which went with what had it. */
+  const focusTab = useCallback(() => setPanels((p) => (p.active === null ? p : { ...p, focus: 'tab' })), []);
   const { remember, giveBack } = useChangesSheet({ open: sheetOpen, by: panels.focus, expanded, onCover });
   const close = useCallback(() => {
     closeSidePanels();
@@ -347,13 +341,16 @@ export function useTaskSidePanels({
   const anyMounted = panels.tabs.length > 0 && !panels.aside;
 
   return {
+    /** The start of the ids of its panels and tabs. */
+    id,
     anyOpen,
     anyMounted,
     dropClosed,
-    /** How many wait behind the work column. */
+    /** How many wait behind the tab of the work column. */
     waiting: panels.aside ? panels.tabs.length : 0,
     setPanelsAside,
     bringPanelsBack,
+    focusTab,
     openChangesAt,
     changes,
     setChanges,
@@ -386,6 +383,9 @@ export function useTaskSidePanels({
 }
 
 export type TaskPanels = ReturnType<typeof useTaskSidePanels>;
+
+/** The id of a panel, which its tab names. */
+export const panelId = (id: string, key: string) => `${id}-${encodeURIComponent(key)}`;
 
 /** One open thing. Behind another it keeps what it last drew, at its place, and does nothing: the conversation's steps do not reach it. */
 const Panel = memo(
@@ -422,6 +422,8 @@ interface TaskSidePanelsProps {
   sidePanelInline: boolean;
   evidence: ReactNode;
   panels: TaskPanels;
+  /** The work column's tab, while it has something to show. */
+  work?: WorkTab;
 }
 
 /** What is open at the right of a Thread. A streamed step of the conversation does not draw it again. */
@@ -437,14 +439,15 @@ function OpenPanels({
   sidePanelInline: inline,
   evidence,
   panels: p,
+  work,
 }: Readonly<TaskSidePanelsProps>) {
   const { tabs, active: front, aside, seen, focus } = p.panels;
-  const { before, drawn } = p;
-  const id = useId();
+  const { id, before, drawn } = p;
   const root = useRef<HTMLDivElement>(null);
   const tab = useRef<HTMLButtonElement>(null);
   // A closed panel shows until its exit has run.
   const last = front ?? (aside ? undefined : seen.at(-1));
+  const hasRow = inline && (tabs.length > 1 || !!work);
   // After the panels' own: the focus is the tab's, or the panel's when the row of tabs has gone. It moves once the
   // panel in front is drawn, unless the reader took it out of the panels meanwhile.
   useEffect(() => {
@@ -453,17 +456,17 @@ function OpenPanels({
     if (!focusLost(here) && !root.current?.contains(here)) return;
     const at = tab.current ?? root.current?.querySelector<HTMLElement>(PANEL_CLOSE);
     at?.focus({ preventScroll: true });
-  }, [p.panels, focus, front, before, drawn]);
-  const panelId = (key: string) => `${id}-${encodeURIComponent(key)}`;
+  }, [p.panels, focus, front, before, drawn, hasRow]);
   /** A tab's place among the others. Two panels show for a moment, each with its own row. */
   const inRow = (key: string, i: number) => {
-    if (!inline || tabs.length < 2 || !last) return null;
+    if (!hasRow || !last) return null;
     const rowId = `${id}-${key === last ? 'row' : 'before'}`;
     const row = (key === last || key === before) && (
       <TabStrip
         id={rowId}
-        panelId={panelId}
+        panelId={panelId(id, last)}
         tabs={tabs}
+        work={work}
         front={last}
         frontRef={key === last ? tab : undefined}
         changes={p.changes}
@@ -471,7 +474,7 @@ function OpenPanels({
         onClose={p.closePanel}
       />
     );
-    return { row, panel: panelId(key), tab: rowId + i };
+    return { row, many: tabs.length > 1, panel: panelId(id, key), tab: rowId + (work ? i + 1 : i) };
   };
   const draw = (tab: PanelTab) => {
     // Inline, the one before is still open while the one in front loads.
@@ -530,14 +533,14 @@ function OpenPanels({
   };
   if (!tabs.length && !p.image) return null;
   return (
-    <PanelWidth>
+    <>
       <div ref={root} data-panels="" className="contents">
         {tabs.map((tab, i) => {
           const shown = tab.key === last || tab.key === before;
           if (!inline && !shown) return null;
           const row = inRow(tab.key, i);
           // What opens first slides in, once it is there.
-          const waits = inline && tab.key === front && !before && (row || focus !== 'panel');
+          const waits = inline && tab.key === front && !before && (row?.many || focus !== 'panel');
           return (
             <Panel key={tab.key} shown={shown}>
               <TabRow value={row}>
@@ -581,6 +584,6 @@ function OpenPanels({
           />
         </Suspense>
       )}
-    </PanelWidth>
+    </>
   );
 }

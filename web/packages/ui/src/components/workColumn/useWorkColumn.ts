@@ -1,5 +1,5 @@
-// Where the work column is and what opens it: beside the conversation, under a panel that holds its place, or in a sheet
-// on a narrow pane; the header's button; and the move to one section from the count line.
+// Where the work column is and what opens it: beside the conversation, a tab beside open panels, or in a sheet on a
+// narrow pane; the header's button; and the move to one section from the count line.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WorkSection } from '../StatusLine';
@@ -13,23 +13,28 @@ export function useWorkColumn(
   sidePanelInline: boolean,
   panels: TaskPanels,
 ) {
+  const { anyOpen, setPanelsAside, bringPanelsBack, waiting } = panels;
+  // Beside open panels the column is a tab, also for an owner who keeps the column itself closed: a tab takes no room.
+  const tabbed = anyOpen || waiting > 0;
   // The column stays mounted under a panel, which holds its place while open; as the panel closes the column comes
   // back at once, the panel leaving without its slide, so the conversation takes one width step.
-  const columnMounted = sidePanelInline && columnOpen && workShown;
-  const columnShown = columnMounted && !panels.anyOpen;
+  const columnMounted = sidePanelInline && (columnOpen || tabbed) && workShown;
+  const columnShown = columnMounted && !anyOpen;
   if (columnShown && panels.anyMounted) panels.dropClosed();
-  const { setPanelsAside, bringPanelsBack, waiting } = panels;
-  // The count line and the header open the column at a section: inline, in place of any panel; else as a sheet.
+  // A column with nothing to show has no tab: a panel is in front again, so that none is out of sight. The last thing in
+  // it can go, or be gone or not read yet as the Thread, or a wide window, comes back at that tab.
+  if (waiting && !workShown) bringPanelsBack();
+  // The count line and the header open the column at a section: inline, as the tab in front when panels are open; else as
+  // a sheet. Only without panels do they change whether the owner keeps the column open.
   const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);
   if (workSheet && (sidePanelInline || !workShown)) setWorkSheet(null);
   const leaveWorkSheet = useCallback(() => setWorkSheet((s) => s && { open: false }), []);
   const [seek, setSeek] = useState<{ section: WorkSection; n: number } | null>(null);
   const openColumn = useCallback(() => {
-    if (sidePanelInline) {
-      setPanelsAside();
-      setColumnOpen(true);
-    } else setWorkSheet({ open: true });
-  }, [sidePanelInline, setPanelsAside, setColumnOpen]);
+    if (!sidePanelInline) setWorkSheet({ open: true });
+    else if (tabbed) setPanelsAside();
+    else setColumnOpen(true);
+  }, [sidePanelInline, tabbed, setPanelsAside, setColumnOpen]);
   const openSection = useCallback(
     (section: WorkSection) => {
       openColumn();
@@ -42,12 +47,9 @@ export function useWorkColumn(
     const frame = requestAnimationFrame(() => showSection(document.querySelector('[data-work-column]'), seek.section));
     return () => cancelAnimationFrame(frame);
   }, [seek]);
-  const anyOpen = panels.anyOpen;
   const toggleColumn = useCallback(() => {
-    if (anyOpen) {
-      setPanelsAside();
-      setColumnOpen(true);
-    } else if (waiting) bringPanelsBack();
+    if (anyOpen) setPanelsAside();
+    else if (waiting) bringPanelsBack();
     else setColumnOpen(!columnOpen);
   }, [anyOpen, waiting, setPanelsAside, bringPanelsBack, setColumnOpen, columnOpen]);
   const columnButton = useMemo(
@@ -59,6 +61,7 @@ export function useWorkColumn(
   return {
     columnMounted,
     columnShown,
+    tabbed,
     columnButton,
     openColumn,
     openSection,

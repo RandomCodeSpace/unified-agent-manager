@@ -33,9 +33,9 @@ export type PanelTab = { key: string; place: PanelPlace } & (
 /** What is open at the right of a Thread: its tabs, and the one that shows. */
 export interface PanelTabs {
   tabs: PanelTab[];
-  /** None once the panel closes, when the one that showed last leaves with its tabs, or while they are set aside. */
+  /** None once the panel closes, when the one that showed last leaves with its tabs, or while Work is in front. */
   active: string | null;
-  /** The work column shows in their place. What opens next brings them back, with itself in front. */
+  /** The tab of the work column is in front of them. What opens next goes in front of it. */
   aside?: boolean;
   /** Every tab's key, the one looked at last at the end. */
   seen: string[];
@@ -44,6 +44,8 @@ export interface PanelTabs {
 }
 
 export const NO_PANELS: PanelTabs = { tabs: [], active: null, seen: [] };
+/** The key of the work column's tab. It is not one of `tabs`: it takes no place of theirs, and nothing closes it. */
+export const WORK = 'work';
 /** A sixth takes the place of the one not looked at for the longest time. */
 export const MAX_TABS = 5;
 
@@ -77,23 +79,26 @@ export function openTab(state: PanelTabs, tab: PanelTab): PanelTabs {
   return front({ ...p, tabs: p.tabs.map((t) => (t.key === oldest ? tab : t)), seen }, tab.key, 'panel');
 }
 
-export const showTab = (p: PanelTabs, key: string): PanelTabs => (p.active === null ? p : front(p, key, 'tab'));
+export function showTab(p: PanelTabs, key: string): PanelTabs {
+  if (isClosed(p)) return p;
+  return key === WORK ? { ...setAside(p), focus: 'tab' } : front(p, key, 'tab');
+}
 
-/** Shows the work column in their place. */
+/** Brings Work to the front; the focus stays where it is. */
 export const setAside = (p: PanelTabs): PanelTabs =>
   p.active === null ? p : { ...p, active: null, aside: true, focus: undefined };
 
 /** The tabs again, as they were; the focus stays on what brought them back. */
 export const bringBack = (p: PanelTabs): PanelTabs => (p.aside ? front(p, p.seen.at(-1)!) : p);
 
-/** Closes one: its neighbour takes the front from it. The last one closes the panel. */
+/** Closes one: its neighbour takes the front from it, and Work stays there. The last one closes the panel. */
 export function closeTab(p: PanelTabs, key: string): PanelTabs {
   const at = p.tabs.findIndex((t) => t.key === key);
   if (at < 0 || (p.active === null && !p.aside)) return p;
   if (p.tabs.length === 1) return p.aside ? NO_PANELS : closeTabs(p);
   const tabs = p.tabs.filter((t) => t.key !== key);
   const seen = p.seen.filter((k) => k !== key);
-  if (p.aside) return { ...p, tabs, seen };
+  if (p.aside) return { ...p, tabs, seen, focus: 'tab' };
   return front(
     { tabs, active: p.active, seen },
     p.active && p.active !== key ? p.active : (tabs[at] ?? tabs[at - 1]).key,
@@ -101,7 +106,9 @@ export function closeTab(p: PanelTabs, key: string): PanelTabs {
   );
 }
 
-export const closeTabs = (p: PanelTabs): PanelTabs => (p.active === null ? p : { ...p, active: null });
+/** Closes them all. Behind Work none of them has an exit to run. */
+export const closeTabs = (p: PanelTabs): PanelTabs =>
+  p.aside ? NO_PANELS : p.active === null ? p : { ...p, active: null };
 
 /** Whether nothing is open; its tabs stay until the panel's exit has run. */
 export const isClosed = (p: PanelTabs): boolean => p.active === null && !p.aside;

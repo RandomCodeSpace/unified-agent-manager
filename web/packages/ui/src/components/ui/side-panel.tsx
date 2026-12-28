@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { cn } from '../../lib/cn';
 import { THREAD_ACTIONS, popupOpen, threadCovered } from '../../lib/overlays';
@@ -26,8 +27,14 @@ const Width = createContext<Resizable | null>(null);
 const Wide = createContext<Pick<Resizable, 'wide' | 'toggleWide'> | null>(null);
 /** The panel's wide state, for a panel that offers it in a menu; null where it has one width. */
 export const usePanelWidth = () => useContext(Wide);
-/** A panel as one of several tabs: their row while it shows, its own id, and that of its tab in the row. */
-export const TabRow = createContext<{ row: ReactNode; panel: string; tab: string } | null>(null);
+/** A panel as one of several tabs: their row while it shows, whether other panels are open (Work is none), its own id, and that of its tab in the row. */
+export interface Tabbed {
+  row: ReactNode;
+  many: boolean;
+  panel: string;
+  tab: string;
+}
+export const TabRow = createContext<Tabbed | null>(null);
 /** Whether a panel takes the focus as it shows: not one that comes back by its tab or with its Thread. */
 export const TakesFocus = createContext(true);
 
@@ -62,7 +69,7 @@ export const focusLost = (at: Element | null) =>
   !at?.isConnected || at === document.body || !!at.closest('[hidden], [inert]');
 
 /** Gives a closed panel's focus back to what opened it, else to the Thread's actions menu; one that went elsewhere stays. */
-function focusBack(opener: Element | null) {
+export function focusBack(opener: Element | null) {
   if (!focusLost(document.activeElement)) return;
   const back = focusLost(opener) ? document.getElementById(THREAD_ACTIONS) : opener;
   if (back instanceof HTMLElement) back.focus({ preventScroll: true });
@@ -115,9 +122,56 @@ function PanelWidthButton() {
 }
 
 /** The width of the inline panels: one for all, so that the conversation stays where it is when another one shows. */
-export function PanelWidth({ children }: Readonly<{ children: ReactNode }>) {
+export function PanelWidth({ open = true, children }: Readonly<{ open?: boolean; children: ReactNode }>) {
   const room = useContext(Room);
-  return <Width value={useResizable('changes', panelWidth(room), PANEL_MIN, 'x', room)}>{children}</Width>;
+  const width = useResizable('changes', panelWidth(room), PANEL_MIN, 'x', room);
+  // Widen lasts as long as something is open.
+  if (!open && width.wide) width.toggleWide();
+  return <Width value={width}>{children}</Width>;
+}
+
+/** Goes on the box that has the width of the panels, while it shows. */
+export const usePanelRef = () => useContext(Width)!.panelRef;
+
+/** The edge that sets the width of an inline panel; `children` can offer the wider one. */
+export function PanelEdge({ expanded = false, children }: Readonly<{ expanded?: boolean; children: ReactNode }>) {
+  const { handleProps, width, max, wide, toggleWide } = useContext(Width)!;
+  return (
+    <>
+      <div
+        {...handleProps}
+        hidden={expanded}
+        className="group/handle absolute inset-y-0 -left-1 z-10 flex w-2 cursor-col-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus"
+        title="Drag to resize · double-click to reset"
+      >
+        <span
+          aria-hidden="true"
+          className="fade-rule-y h-full w-px flex-none transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none"
+        />
+      </div>
+      <Wide value={!expanded && (wide || width < max) ? { wide, toggleWide } : null}>{children}</Wide>
+    </>
+  );
+}
+
+/**
+ * Beside the conversation a panel is no dialog. Esc closes it from inside it or with nothing focused, unless a popup owns
+ * the key or a view covers the Thread; in the conversation and the composer the key is theirs.
+ */
+export function usePanelEscape(inside: RefObject<HTMLElement | null>, open: boolean, onClose: () => void) {
+  const escape = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || popupOpen() || threadCovered()) return;
+    const at = document.activeElement;
+    if (!focusLost(at) && !inside.current?.contains(at)) return;
+    e.preventDefault();
+    onClose();
+  });
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => escape(e);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 }
 
 /**
@@ -148,28 +202,14 @@ export function SidePanel({
   focusSheet?: boolean;
 }>) {
   const { narrow } = useApp();
-  const { panelRef, handleProps, width, max, wide, toggleWide } = useContext(Width)!;
+  const panelRef = usePanelRef();
   // The slide starts one frame after mount, so the first paint is off-screen. One that opens as a tab takes the place of
   // the panel before it, with no slide.
   const tabs = useContext(TabRow);
   const takesFocus = useContext(TakesFocus);
-  const [shown, setShown] = useState(!!tabs || !takesFocus);
+  const [shown, setShown] = useState(!!tabs?.many || !takesFocus);
   const inside = useRef<HTMLDivElement>(null);
-  // Beside the conversation it is no dialog. Esc closes it from inside it or with nothing focused, unless a popup owns
-  // the key or a view covers the Thread; in the conversation and the composer the key is theirs.
-  const escape = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || popupOpen() || threadCovered()) return;
-    const at = document.activeElement;
-    if (!focusLost(at) && !inside.current?.contains(at)) return;
-    e.preventDefault();
-    onClose();
-  });
-  useEffect(() => {
-    if (!inline || !open) return;
-    const onKey = (e: KeyboardEvent) => escape(e);
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [inline, open]);
+  usePanelEscape(inside, inline && open, onClose);
   useEffect(() => {
     if (!inline) return;
     const frame = requestAnimationFrame(() => setShown(open));
@@ -228,7 +268,6 @@ export function SidePanel({
       </Sheet>
     );
   }
-  const control = !expanded && (wide || width < max) ? { wide, toggleWide } : null;
   return (
     <aside
       ref={panelRef}
@@ -247,26 +286,15 @@ export function SidePanel({
         inert={!open}
         {...(tabs && { role: 'tabpanel', id: tabs.panel, 'aria-labelledby': tabs.row ? tabs.tab : undefined })}
       >
-        <div
-          {...handleProps}
-          hidden={expanded}
-          className="group/handle absolute inset-y-0 -left-1 z-10 flex w-2 cursor-col-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus"
-          title="Drag to resize · double-click to reset"
-        >
-          <span
-            aria-hidden="true"
-            className="fade-rule-y h-full w-px flex-none transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none"
-          />
-        </div>
-        <Wide value={control}>{children}</Wide>
+        <PanelEdge expanded={expanded}>{children}</PanelEdge>
       </div>
     </aside>
   );
 }
 
-/** Closes the panel. Beside other tabs it says that they go with it; `esc` is false where Esc does something else first. */
+/** Closes the panel. Beside other panels it says that they go with it; `esc` is false where Esc does something else first. */
 export function PanelClose({ label, esc = true, ...props }: Readonly<ButtonProps & { label: string; esc?: boolean }>) {
-  const name = useContext(TabRow)?.row ? 'Close all tabs' : label;
+  const name = useContext(TabRow)?.many ? 'Close all tabs' : label;
   return (
     <Button size="icon-md" aria-label={name} title={esc ? `${name} (Esc)` : name} className="text-muted" {...props}>
       <X />

@@ -26,7 +26,7 @@ test('two files opened while their code loads leave the panel that is drawn in i
   await user.click(await within(changes).findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
   await user.click(await changedRow('internal/vterm/redraw.go'));
   await user.click(await within(changes).findByRole('button', { name: 'Open internal/vterm/redraw.go' }));
-  expect(tabs()).toEqual(['Changes', 'ci.yml', 'redraw.go']);
+  expect(tabs()).toEqual(['Work', 'Changes', 'ci.yml', 'redraw.go']);
   expect(front().getAttribute('aria-label')).toBe('redraw.go');
   expect(screen.getByRole('complementary', { name: 'Changes' })).toBe(changes);
 });
@@ -42,14 +42,14 @@ test('while the code of a tab loads, the row of tabs stays with a panel under it
   const changes = await screen.findByRole('complementary', { name: 'Changes' });
   await user.click(await within(changes).findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
   // The old one stays, the new one's tab in front of its row.
-  await waitFor(() => expect(tabs()).toEqual(['Changes', 'ci.yml']));
+  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'ci.yml']));
   expect(front().getAttribute('aria-label')).toBe('ci.yml');
   expect(screen.getByRole('complementary', { name: 'Changes' })).toBe(changes);
   // By its tab, too, and by the arrow keys.
   await user.click(screen.getByRole('tab', { name: 'Changes' }));
   expect(document.activeElement).toBe(front());
   await user.keyboard('{ArrowRight}');
-  expect(tabs()).toEqual(['Changes', 'ci.yml']);
+  expect(tabs()).toEqual(['Work', 'Changes', 'ci.yml']);
   expect(front().getAttribute('aria-label')).toBe('ci.yml');
   expect(changes.contains(document.activeElement)).toBe(true);
   // With a third one in front closed there is no old one: the row stands in a panel that loads.
@@ -58,7 +58,7 @@ test('while the code of a tab loads, the row of tabs stays with a panel under it
   await user.click(screen.getByRole('tab', { name: 'Published pages' }));
   await user.click(screen.getByRole('tab', { name: 'Changes' }));
   await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['ci.yml', 'Published pages']);
+  expect(tabs()).toEqual(['Work', 'ci.yml', 'Published pages']);
   const loading = screen.getByRole('complementary', { name: 'Loading' });
   expect(loading.contains(document.activeElement)).toBe(true);
   expect(document.activeElement).toBe(front());

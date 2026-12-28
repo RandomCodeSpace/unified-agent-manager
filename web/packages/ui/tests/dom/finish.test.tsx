@@ -348,6 +348,21 @@ describe('evidence inside Changes', () => {
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
     await user.click(row.isConnected ? row : await checks());
     expect((await evidence()).querySelector('details')!.open).toBe(true);
+    // Work and back leaves it open; once folded, the row opens it again.
+    await user.click(screen.getByRole('tab', { name: 'Work' }));
+    await user.click(screen.getByRole('tab', { name: 'Changes' }));
+    const details = (await evidence()).querySelector('details')!;
+    expect(details.open).toBe(true);
+    details.open = false;
+    await user.click(screen.getByRole('tab', { name: 'Work' }));
+    await user.click(await checks());
+    expect((await evidence()).querySelector('details')!.open).toBe(true);
+    // Closed and opened from the menu it is folded, also when another tab stayed open.
+    await user.click((await screen.findAllByRole('button', { name: /^Open .+\..+/ }))[0]);
+    const file = await screen.findByRole('complementary', { name: /^Preview / });
+    await user.click(within(file).getByTitle('Close tab Changes'));
+    await openFromMenu(user, /^Changes/);
+    expect((await evidence()).querySelector('details')!.open).toBe(false);
   });
 
   test('claims with no checks show the claims and one line saying nothing ran, and no empty rows', async () => {

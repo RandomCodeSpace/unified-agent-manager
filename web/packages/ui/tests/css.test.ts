@@ -685,8 +685,8 @@ const LOOKS = [
   ],
   [
     'components/WorkColumn.tsx',
-    /aria-label="Work"\s+hidden=\{hidden\}\s+data-work-column=""\s+className="relative w-78 shrink-0 [^"]*\bborder-l border-hairline\b/,
-    'the work column is 312px wide, parted from the conversation by one hairline and no box',
+    /aria-label="Work"\s+hidden=\{hidden\}\s+data-work-column=""\s+className=\{cn\(\s*'relative flex shrink-0 flex-col',\s*tabs \? 'w-\[var\(--panel-w,var\(--details-slot\)\)\]' : 'w-78 border-l border-hairline',/,
+    'the work column is 312px wide, parted from the conversation by one hairline and no box; as a tab it is as wide as the panels',
   ],
   [
     'components/workColumn/todos.tsx',

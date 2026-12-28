@@ -16,14 +16,16 @@ export function useEvidence(
 ) {
   const { openChangesAt, toggleArtifacts } = panels;
   // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
-  const [evidenceAsked, setEvidenceAsked] = useState(false);
-  if (evidenceAsked && !panels.anyMounted) setEvidenceAsked(false);
-  const evidenceOpen = evidenceAsked || !filesShown;
+  // Each press draws it anew, so that it opens again after a reader folded it.
+  const [evidenceAsked, setEvidenceAsked] = useState(0);
+  if (evidenceAsked && !panels.panels.tabs.some((t) => t.kind === 'changes')) setEvidenceAsked(0);
+  const evidenceOpen = evidenceAsked > 0 || !filesShown;
   // Held while it has nothing to show, whatever the turn streams.
   const evidence = useMemo(
     () =>
       (turnEvidence.evidence || turnEvidence.error) && (
         <FinishEvidence
+          key={evidenceAsked}
           evidence={turnEvidence.evidence}
           error={turnEvidence.error}
           open={evidenceOpen}
@@ -31,14 +33,17 @@ export function useEvidence(
           onShowOutput={panels.showOutput}
         />
       ),
-    [turnEvidence.evidence, turnEvidence.error, evidenceOpen, liveItems, panels.showOutput],
+    [turnEvidence.evidence, turnEvidence.error, evidenceAsked, evidenceOpen, liveItems, panels.showOutput],
   );
   const workActions = useMemo<WorkActions>(
     () => ({
-      openChanges: openChangesAt,
+      openChanges: (path) => {
+        openChangesAt(path);
+        setEvidenceAsked(0);
+      },
       openEvidence: () => {
         openChangesAt();
-        setEvidenceAsked(true);
+        setEvidenceAsked((n) => n + 1);
       },
       toggleArtifacts,
     }),
