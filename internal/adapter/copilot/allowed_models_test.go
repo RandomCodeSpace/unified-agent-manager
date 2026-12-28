@@ -384,8 +384,8 @@ func TestModelListsAreSetOneAtATime(t *testing.T) {
 	select {
 	case <-started:
 		t.Fatal("the second update did not wait")
-	case <-second:
-		t.Fatal("the second update did not see the first one")
+	case err := <-second:
+		t.Fatalf("the second update did not see the first one: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)
