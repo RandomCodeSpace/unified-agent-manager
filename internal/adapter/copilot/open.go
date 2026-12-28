@@ -102,6 +102,9 @@ func (p *webProvider) newConversation(client sdkClient, req agentapi.OpenRequest
 	if err != nil {
 		return nil, err
 	}
+	if gate != nil {
+		gate.count = req.Hooks.Count
+	}
 	c.ctx, c.end = context.WithCancel(context.Background())
 	c.tools, c.uamTools = gate, uamTools
 	if req.ConversationID == "" {

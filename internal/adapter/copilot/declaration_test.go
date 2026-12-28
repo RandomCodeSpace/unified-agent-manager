@@ -36,12 +36,12 @@ func TestDeclarationHandlerMetadataCorrectionAndBounds(t *testing.T) {
 	file := filepath.Join(workdir, "report.txt")
 	d, tool := readyDeclaration(t, func(_ context.Context, path string) (string, error) {
 		if path != "report.txt" {
-			return "", errors.New("missing")
+			return "", errors.New("there is no such file")
 		}
 		return file, nil
 	})
 	defer d.stop()
-	if _, err := invokeFile(tool, "bad", map[string]any{"path": "missing.txt"}); err == nil || !strings.Contains(err.Error(), "correct the path") {
+	if _, err := invokeFile(tool, "bad", map[string]any{"path": "missing.txt"}); err == nil || !strings.Contains(err.Error(), "there is no such file") {
 		t.Fatalf("missing path error = %v", err)
 	}
 	result, err := invokeFile(tool, "good", map[string]any{"path": "report.txt", "title": "Report", "type_hint": "text"})
@@ -252,13 +252,22 @@ func TestOpenDoesNotWaitForTheFirstProof(t *testing.T) {
 	}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	var notReady atomic.Int32
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{},
+		Hooks: agentapi.ToolHooks{Count: func(name string) {
+			if name == "tools_not_ready" {
+				notReady.Add(1)
+			}
+		}},
 		Tools: notesTools(), CallTool: (&hostCalls{}).call, ValidateFile: func(_ context.Context, p string) (string, error) { return filepath.Join("/tmp", p), nil }})
 	mustOK(t, err)
 	<-reading
 	tools := fc.create[0].Tools.Definitions
 	if toolsAnswer(t, tools, "unproved") {
 		t.Fatal("uam's tools answered before the first proof passed")
+	}
+	if n := notReady.Load(); n != 2 { // uam_show_file and notes_get
+		t.Fatalf("counted %d refused calls, want 2", n)
 	}
 	sent := make(chan error, 1)
 	go func() { sent <- conv.Send(context.Background(), agentapi.Prompt{Text: "first"}) }()

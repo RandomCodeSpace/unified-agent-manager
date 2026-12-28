@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -60,6 +61,9 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 	if len(g.entries) != 0 {
 		t.Fatal("declaration minted a temporary grant")
 	}
+	if _, err := validate(context.Background(), filepath.Join(tempDir, "missing")); !errors.Is(err, errShowMissing) {
+		t.Fatalf("missing temporary file = %v", err)
+	}
 	for _, candidate := range []string{tempDir, runtimeDir, filepath.Join(tempDir, "missing"), filepath.Join(t.TempDir(), "outside")} {
 		if got, err := validate(context.Background(), candidate); err == nil {
 			t.Fatalf("accepted %q as %q", candidate, got)
@@ -70,11 +74,121 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 			t.Fatalf("accepted dot-segment temporary path %q as %q", candidate, got)
 		}
 	}
+	// A temporary file with a second name cannot be granted, and one of a closed
+	// server's folder cannot either.
+	twice := filepath.Join(tempDir, "twice.txt")
+	noErr(t, os.WriteFile(twice, []byte("text"), 0o600))
+	noErr(t, os.Link(twice, filepath.Join(tempDir, "again.txt")))
+	closed := &tempGrants{manager: m, ctx: ctx, cancel: cancel, ops: make(chan struct{}, 1), closed: true}
+	for g, path := range map[*tempGrants]string{g: twice, closed: tempFile, nil: tempFile} {
+		if got, err := g.shown(t.Context(), path); got != "" || !errors.Is(err, errShowOutside) {
+			t.Fatalf("temporary file %q = %q, %v", path, got, err)
+		}
+	}
 	if err := os.Symlink(runtimeDir, filepath.Join(tempDir, "alias")); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := validate(context.Background(), filepath.Join(tempDir, "alias", "anything")); err == nil {
 		t.Fatalf("accepted runtime alias %q", got)
+	}
+}
+
+// The tool shows the files that a link in a reply opens, and it counts why it
+// refused one.
+func TestDeclarationValidatorFollowsTheLinksOfAReply(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	id, projectDir, worktree := worktreeTask(t, ts)
+	noErr(t, os.WriteFile(filepath.Join(projectDir, "only-project.txt"), []byte("project"), 0o600))
+	other, outside := t.TempDir(), t.TempDir()
+	addProject(t, ts.m, other)
+	for _, path := range []string{filepath.Join(other, "docs", "plan.md"), filepath.Join(other, ".env"), filepath.Join(other, ".git", "config"), filepath.Join(outside, "a.txt")} {
+		noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		noErr(t, os.WriteFile(path, []byte("text"), 0o600))
+	}
+	noErr(t, os.Symlink(filepath.Join(outside, "a.txt"), filepath.Join(other, "to-outside.txt")))
+	// The folders of this test are in the temporary folder, whose files all open.
+	ts.m.mu.Lock()
+	clear(ts.m.fileGrants)
+	ts.m.mu.Unlock()
+	validate := ts.m.declarationValidator(id, worktree)
+	plan := filepath.Join(other, "docs", "plan.md")
+	relative, err := filepath.Rel(worktree, plan)
+	noErr(t, err)
+
+	for path, want := range map[string]string{
+		"only.txt":         filepath.Join(worktree, "only.txt"),
+		"only-project.txt": filepath.Join(worktree, "only-project.txt"),
+		filepath.Join(projectDir, "only-project.txt"): filepath.Join(projectDir, "only-project.txt"),
+		plan: plan,
+		filepath.Join(other, "docs", "..", "docs", "plan.md"): plan,
+	} {
+		got, err := validate(t.Context(), path)
+		if err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+			continue
+		}
+		// The page opens the path that the card gives it.
+		found, err := ts.m.resolveFiles(t.Context(), id, []string{got}, true)
+		noErr(t, err)
+		if found[0].Kind != "file" {
+			t.Errorf("the page does not open %s: %+v", got, found[0])
+		}
+	}
+
+	refused := map[error][]string{
+		errShowMissing: {"gone.txt", filepath.Join(other, "gone.txt")},
+		errShowFolder:  {"page", other, filepath.Join(other, "docs")},
+		errShowOutside: {
+			relative, filepath.Join(outside, "a.txt"), filepath.Join(other, "to-outside.txt"),
+			filepath.Join(other, ".env"), filepath.Join(other, ".git", "config"),
+			filepath.Join(projectDir, ".env"), filepath.Join(projectDir, "to-worktree.txt"),
+			// The answer does not tell whether something is there.
+			outside, filepath.Join(outside, "gone.txt"), filepath.Join(other, ".git", "gone"),
+		},
+	}
+	for want, paths := range refused {
+		for _, path := range paths {
+			if got, err := validate(t.Context(), path); got != "" || !errors.Is(err, want) {
+				t.Errorf("%s = %q, %v; want %v", path, got, err, want)
+			}
+		}
+		if n := ts.m.counted(showCounts[want]); n != len(paths) {
+			t.Errorf("%s = %d, want %d", showCounts[want], n, len(paths))
+		}
+	}
+}
+
+// A call that cannot be judged is refused, and nothing is counted for it.
+func TestDeclarationValidatorRefusesWhatItCannotJudge(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	workdir := m.sessions[sum.ID].workdir
+	noErr(t, os.WriteFile(filepath.Join(workdir, "a.txt"), []byte("text"), 0o600))
+	validate := m.declarationValidator(sum.ID, workdir)
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	for name, call := range map[string]func() (string, error){
+		"no path":                func() (string, error) { return validate(t.Context(), "") },
+		"a path that is no text": func() (string, error) { return validate(t.Context(), "a\xff.txt") },
+		"a stopped call":         func() (string, error) { return validate(stopped, "a.txt") },
+		"another folder":         func() (string, error) { return m.declarationValidator(sum.ID, t.TempDir())(t.Context(), "a.txt") },
+		"an unknown thread":      func() (string, error) { return m.declarationValidator("gone", workdir)(t.Context(), "a.txt") },
+	} {
+		if got, err := call(); got != "" || err == nil {
+			t.Errorf("%s = %q, %v", name, got, err)
+		}
+	}
+	for _, count := range showCounts {
+		if n := m.counted(count); n != 0 {
+			t.Errorf("%s = %d", count, n)
+		}
+	}
+	// A folder that is gone has no files, and says no more.
+	noErr(t, os.RemoveAll(workdir))
+	if _, err := validate(t.Context(), "a.txt"); !errors.Is(err, errShowOutside) {
+		t.Errorf("a removed folder = %v", err)
 	}
 }
 

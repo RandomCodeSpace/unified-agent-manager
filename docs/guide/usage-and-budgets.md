@@ -173,6 +173,8 @@ names are:
 |---|---|
 | `uam.browser_calls` | How often an agent got [[guide/my-browser|your browser]] |
 | `uam.server_browser_calls` | How often an agent got the [[guide/my-browser#Browser on the server|browser on the server]] |
+| `uam.show_file_` | How often UAM did not show the owner a file, by reason: `missing`, `folder`, or `outside` of the folders that [[guide/conversation#File previews|UAM opens]] |
+| `uam.tools_not_ready` | How often an agent called a UAM tool while UAM checked the tools again |
 | `uam.computer_` | [[guide/my-computer|My computer]]: its `threads`, its `commands`, how many of them `failed`, and `not_there`: how often an agent wanted it and did not get it |
 
 To share the counts from a computer that lets no file out, select **QR codes** and take one

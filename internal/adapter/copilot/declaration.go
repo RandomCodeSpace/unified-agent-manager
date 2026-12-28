@@ -64,6 +64,16 @@ type toolGate struct {
 	changes uint64
 	// calls is every uam tool's call idempotence for the session.
 	calls toolCalls
+	// count counts for the host's statistics; nil counts nothing.
+	count func(name string)
+}
+
+// countNotReadyLocked counts a call refused because the tools are not proven
+// (catalog) in a session that goes on. The caller holds mu.
+func (d *toolGate) countNotReadyLocked() {
+	if d.count != nil && !d.closed {
+		d.count("tools_not_ready")
+	}
 }
 
 // maxToolCalls bounds the calls a session remembers for idempotence; the
@@ -213,6 +223,7 @@ func (d *declarationTool) tool() copilot.Tool {
 		key := inv.SessionID + "\x00" + inv.ToolCallID
 		d.mu.Lock()
 		if !d.ready || d.closed || inv.SessionID != d.session {
+			d.countNotReadyLocked()
 			d.mu.Unlock()
 			return copilot.ToolResult{}, errors.New("file declaration is unavailable; continue without a declaration")
 		}
@@ -233,6 +244,7 @@ func (d *declarationTool) tool() copilot.Tool {
 		result, err := typed(inv)
 		d.mu.Lock()
 		if d.closed || !d.ready {
+			d.countNotReadyLocked()
 			result, err = copilot.ToolResult{}, errors.New("file declaration is unavailable; continue without a declaration")
 		} else if err == nil {
 			if d.successes >= maxDeclarationSuccess {
@@ -258,7 +270,7 @@ func (d *declarationTool) declare(in declarationInput, inv copilot.ToolInvocatio
 	}
 	path, err := d.validate(ctx, in.Path)
 	if err != nil {
-		return copilot.ToolResult{}, errors.New("file is unavailable or outside the allowed workdir and temporary-file scope; correct the path")
+		return copilot.ToolResult{}, fmt.Errorf("the owner cannot be shown this file: %w", err)
 	}
 	if !filepath.IsAbs(path) || !declarationText(path, maxDeclarationPath) {
 		return copilot.ToolResult{}, errors.New("normalized file path is unavailable")
