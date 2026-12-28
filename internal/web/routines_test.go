@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,8 +138,8 @@ type commandProvider struct {
 	*agenttest.Provider
 	mu       sync.Mutex
 	commands []string
-	// fail, when set, is what every command returns.
-	fail error
+	// fail, when set, is what every command returns, and failSend every send.
+	fail, failSend error
 	// noAutopilot is each sent prompt's NoAutopilot, in order.
 	noAutopilot []bool
 	// during, when set, runs while a command is with the provider.
@@ -174,8 +175,9 @@ func (c *commandConversation) ExecuteCommand(_ context.Context, name string, pro
 func (c *commandConversation) Send(ctx context.Context, prompt agentapi.Prompt) error {
 	c.p.mu.Lock()
 	c.p.noAutopilot = append(c.p.noAutopilot, prompt.NoAutopilot)
+	fail := c.p.failSend
 	c.p.mu.Unlock()
-	return c.Conversation.Send(ctx, prompt)
+	return cmp.Or(fail, c.Conversation.Send(ctx, prompt))
 }
 
 func (p *commandProvider) sentNoAutopilot() []bool {
@@ -324,13 +326,32 @@ func TestRoutineSubagentsAreByChoice(t *testing.T) {
 			t.Fatalf("switch %t during the run: subagents = %t", on, !on)
 		}
 	}
-	taskConv(t, prov.Provider, run.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+	conv := taskConv(t, prov.Provider, run.TaskID)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
 	checkRoutines(m)
 	if !starts(run) {
 		t.Fatal("the Thread has no subagents after its run")
 	}
 	if next := runNow(t, m, project, r.ID); next.TaskID == run.TaskID || starts(next) || !starts(run) {
 		t.Fatal("the next run has subagents, or it took them from the Thread before")
+	}
+	// Nobody knows if the agent has the first message, and the run counts as
+	// failed. The turn that starts then is the run's.
+	prov.mu.Lock()
+	prov.failSend = agentapi.ErrSubmissionUncertain
+	prov.mu.Unlock()
+	late := mustRoutine(t, m, project, hourly("Late"))
+	run = runNow(t, m, project, late.ID)
+	checkRoutines(m)
+	if got := routine(t, m, project, late.ID).Runs[0].Outcome; got != "failed" {
+		t.Fatalf("a run with an uncertain first message = %q", got)
+	}
+	conv = taskConv(t, prov.Provider, run.TaskID)
+	for _, turn := range []agentapi.TurnState{agentapi.TurnWorking, agentapi.TurnCompleted} {
+		if conv.EmitTurn(turn, ""); starts(run) != (turn == agentapi.TurnCompleted) {
+			t.Fatalf("first turn %s: subagents = %t", turn, starts(run))
+		}
 	}
 }
 

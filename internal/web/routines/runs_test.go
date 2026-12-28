@@ -3,7 +3,6 @@ package routines
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,34 +171,28 @@ func TestRoutineOldHistoryAndLocalMidnight(t *testing.T) {
 	}
 }
 
-// A run's Thread works before the run has its ID: until then every Thread of
-// the routine counts as the run's.
+// The switch counts for the Thread of the run that goes on, and for the first
+// turn of any of the routine's Threads.
 func TestRoutineRunWithoutSubagents(t *testing.T) {
 	t.Parallel()
 	f, _ := newFake(t)
-	f.list["r"] = &store.WebRoutine{ID: "r", NoSubagents: true}
-	alone := func(threads ...string) (got []string) {
-		for _, thread := range threads {
-			if f.Alone("r", thread) {
-				got = append(got, thread)
-			}
+	r := &store.WebRoutine{ID: "r", NoSubagents: true}
+	f.list["r"] = r
+	check := func(when string, thread, other, first bool) {
+		t.Helper()
+		if got := [3]bool{f.Alone("r", "a", false), f.Alone("r", "b", false), f.Alone("r", "b", true)}; got != [3]bool{thread, other, first} {
+			t.Errorf("%s: the run's Thread, another one, its first turn = %t", when, got)
 		}
-		return got
 	}
-	if got := alone("a", "b"); got != nil || f.Alone("", "a") {
-		t.Fatalf("with no run: %q", got)
-	}
+	check("no run", false, false, true)
 	f.active["r"] = &activeRun{id: "run"}
-	if got := alone("a", "b"); !slices.Equal(got, []string{"a", "b"}) {
-		t.Fatalf("while the Thread is made: %q", got)
-	}
+	check("the Thread is made", false, false, true)
 	f.active["r"].thread = "a"
-	if got := alone("a", "b"); !slices.Equal(got, []string{"a"}) {
-		t.Fatalf("while the run goes on: %q", got)
-	}
-	f.list["r"].NoSubagents = false
-	if got := alone("a", "b"); got != nil {
-		t.Fatalf("a routine with subagents: %q", got)
+	check("the run goes on", true, false, true)
+	r.NoSubagents = false
+	check("switched on", false, false, false)
+	if f.Alone("", "a", true) {
+		t.Error("a Thread of no routine has no subagents")
 	}
 }
 

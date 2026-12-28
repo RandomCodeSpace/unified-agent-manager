@@ -126,7 +126,7 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse, alo
 	case use.AgentID != "":
 		out.Deny = "Report any need for more agents to your main agent in your result."
 	case alone:
-		out.Deny = "This run of a routine has no subagents. Do the work yourself. If the owner asks for them, say that the routine's Subagents switch allows them, also during the run."
+		out.Deny = "The Subagents switch of this routine is off, so its run cannot start one now. Do the work yourself. If the owner asks for subagents, say that they can turn the switch on, also during the run."
 	}
 	return out
 }

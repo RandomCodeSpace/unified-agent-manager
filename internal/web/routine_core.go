@@ -36,13 +36,14 @@ func (m *Manager) routineOverLimit(s *webSession) bool {
 	return m.features.routines.OverLimit(id, s.id)
 }
 
-// runsAlone reports whether s is the Thread of a routine's run that goes on
-// now without subagents. The caller does not hold mu.
+// runsAlone reports whether s works on a routine's run without subagents. The
+// caller does not hold mu.
 func (m *Manager) runsAlone(s *webSession) bool {
 	m.mu.Lock()
-	id := s.origin.routineID
+	id, turns := s.origin.routineID, s.turn.timings
+	first := len(turns) == 0 || len(turns) == 1 && turns[0].EndedAt.IsZero()
 	m.mu.Unlock()
-	return m.features.routines.Alone(id, s.id)
+	return m.features.routines.Alone(id, s.id, first)
 }
 
 // Go runs run in the background, and the stop waits for it: false when the
