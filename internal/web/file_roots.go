@@ -198,24 +198,30 @@ type fileProject struct {
 // ofProject finds the file that the absolute path p names in the folder of
 // one of projects, the innermost one.
 func ofProject(projects []Project, p string) (*fileProject, string) {
+	in, _, target := projectAround(projects, p)
+	if in == nil || !isProjectFile(in.Dir, target) {
+		return nil, ""
+	}
+	return &fileProject{in.ID, in.Name}, target
+}
+
+// projectAround finds the innermost of projects whose folder, inDir, has the
+// absolute path p at target, unless that is private there. It looks only at
+// the names.
+func projectAround(projects []Project, p string) (in *Project, inDir, target string) {
 	p = filepath.Clean(p)
-	var in *Project
-	inDir, target := "", ""
 	for i := range projects {
 		if projects[i].Scratch { // the folders of the Threads without a Project
 			continue
 		}
 		for _, dir := range []string{projects[i].Dir, resolvedPath(projects[i].Dir)} {
 			rel, err := filepath.Rel(dir, p)
-			if err == nil && rel != "." && filepath.IsLocal(rel) && !privatePath(rel) && len(dir) > len(inDir) {
+			if err == nil && filepath.IsLocal(rel) && !privatePath(rel) && len(dir) > len(inDir) {
 				in, inDir, target = &projects[i], dir, filepath.ToSlash(rel)
 			}
 		}
 	}
-	if in == nil || !isProjectFile(in.Dir, target) {
-		return nil, ""
-	}
-	return &fileProject{in.ID, in.Name}, target
+	return in, inDir, target
 }
 
 // ViewProjectFile opens the one file at rel for the Thread id: of its own

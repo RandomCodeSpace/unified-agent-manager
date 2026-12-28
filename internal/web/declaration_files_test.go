@@ -61,6 +61,9 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 	if len(g.entries) != 0 {
 		t.Fatal("declaration minted a temporary grant")
 	}
+	if _, err := validate(context.Background(), filepath.Join(tempDir, "missing")); !errors.Is(err, errShowMissing) {
+		t.Fatalf("missing temporary file = %v", err)
+	}
 	for _, candidate := range []string{tempDir, runtimeDir, filepath.Join(tempDir, "missing"), filepath.Join(t.TempDir(), "outside")} {
 		if got, err := validate(context.Background(), candidate); err == nil {
 			t.Fatalf("accepted %q as %q", candidate, got)
@@ -129,6 +132,8 @@ func TestDeclarationValidatorFollowsTheLinksOfAReply(t *testing.T) {
 			relative, filepath.Join(outside, "a.txt"), filepath.Join(other, "to-outside.txt"),
 			filepath.Join(other, ".env"), filepath.Join(other, ".git", "config"),
 			filepath.Join(projectDir, ".env"), filepath.Join(projectDir, "to-worktree.txt"),
+			// The answer does not tell whether something is there.
+			outside, filepath.Join(outside, "gone.txt"), filepath.Join(other, ".git", "gone"),
 		},
 	}
 	for want, paths := range refused {
