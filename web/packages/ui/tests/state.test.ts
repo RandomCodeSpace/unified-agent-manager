@@ -284,6 +284,31 @@ test('subagent output deltas replay against fetched output and unopened agents r
   assert.deepEqual(state.detail.items, []);
 });
 
+test('projects are in the order of their names, No Project first, also after one comes or gets a new name', () => {
+  const project = (id, name, more = {}) => ({ id, name, dir: `/srv/${id}`, ...more });
+  const names = (state) => state.projects.map((p) => p.name);
+  let state = reducer(initialState, {
+    type: 'snapshot',
+    data: {
+      seq: 10,
+      projects: [
+        project('a', 'site-10'),
+        project('b', 'notes'),
+        project('none', 'No Project', { scratch: true }),
+        project('c', 'Archive'),
+        project('d', 'site-2'),
+      ],
+      sessions: [],
+      session: null,
+    },
+  });
+  assert.deepEqual(names(state), ['No Project', 'Archive', 'notes', 'site-2', 'site-10']);
+  state = update(state, { name: 'project', seq: 11, project: project('e', 'blog') });
+  assert.deepEqual(names(state), ['No Project', 'Archive', 'blog', 'notes', 'site-2', 'site-10']);
+  state = update(state, { name: 'project', seq: 12, project: project('c', 'Old archive') });
+  assert.deepEqual(names(state), ['No Project', 'blog', 'notes', 'Old archive', 'site-2', 'site-10']);
+});
+
 test('usage follows snapshots and frames while retaining explicit stale state', () => {
   const usage = { quotas: [{ provider: 'copilot', remaining_percent: 88 }], stale: false };
   let state = reducer(initialState, {

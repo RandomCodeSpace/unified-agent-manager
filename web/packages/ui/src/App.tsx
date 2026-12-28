@@ -356,7 +356,7 @@ function Checking() {
 /** What every part of the page can read: the catalogs and settings, the threads, and what can be done with a thread. */
 function PageContexts({
   app,
-  state: { usage, modelCalls },
+  state: { usage, modelCalls, connection },
   onCodeLost,
   taskList,
   taskActions,
@@ -370,7 +370,7 @@ function PageContexts({
   children: React.ReactNode;
 }>) {
   return (
-    <AppProvider value={app} usage={usage} onCodeLost={onCodeLost}>
+    <AppProvider value={app} usage={usage} connection={connection} onCodeLost={onCodeLost}>
       <ModelCallsContext.Provider value={modelCalls}>
         <TaskList.Provider value={taskList}>
           <TaskActionsContext.Provider value={taskActions}>

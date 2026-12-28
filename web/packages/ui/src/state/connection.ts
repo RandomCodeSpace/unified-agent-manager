@@ -4,6 +4,7 @@
 import { initialWindow } from '../lib/historyState.ts';
 import type { Settings } from '../api';
 import type { ActionOf, Connection, State } from '../state.ts';
+import { inNameOrder } from './lists.ts';
 import { keepSame, same } from './same.ts';
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
@@ -71,7 +72,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     ...state,
     loaded: true,
     // A reopened stream starts with a snapshot; unchanged rows keep their objects, so they do not re-render.
-    projects: keepSame(state.projects, projects ?? []),
+    projects: keepSame(state.projects, inNameOrder(projects ?? [])),
     sessions: keepSame(state.sessions, sessions),
     detail,
     previous: pending ? state.previous : null,

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 const testProjectSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle r="8" fill="red"/></svg>`
@@ -29,7 +30,7 @@ func writeProjectFile(t *testing.T, dir, name string, data []byte) {
 func TestProjectImageFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if got := findProjectImage("p", filepath.Join(dir, "missing")); got != nil {
+	if got := findProjectImage(t.Context(), "p", filepath.Join(dir, "missing")); got != nil {
 		t.Fatal("image from missing folder")
 	}
 	outside := t.TempDir()
@@ -42,18 +43,18 @@ func TestProjectImageFiles(t *testing.T) {
 	writeProjectFile(t, dir, "logo.svg", append([]byte(testProjectSVG), bytes.Repeat([]byte(" "), maxProjectImageBytes)...))
 	writeProjectFile(t, dir, "favicon.ico", []byte{0, 0, 1, 0})
 	writeProjectFile(t, dir, "icon.webp", []byte("not webp"))
-	if got := findProjectImage("p", dir); got != nil {
+	if got := findProjectImage(t.Context(), "p", dir); got != nil {
 		t.Fatalf("accepted unsafe or invalid icon %s", got.Path)
 	}
 	var buf bytes.Buffer
 	noErr(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 24, 24))))
 	writeProjectFile(t, dir, "public/favicon.png", buf.Bytes())
 	writeProjectFile(t, dir, "assets/logo.svg", []byte(testProjectSVG))
-	if got := findProjectImage("p", dir); got == nil || got.Path != "public/favicon.png" || got.mime != "image/png" {
+	if got := findProjectImage(t.Context(), "p", dir); got == nil || got.Path != "public/favicon.png" || got.mime != "image/png" {
 		t.Fatalf("expected valid public favicon, got %v", got)
 	}
 	writeProjectFile(t, dir, "icon.webp", webpBytes)
-	if got := findProjectImage("p", dir); got == nil || got.mime != "image/webp" {
+	if got := findProjectImage(t.Context(), "p", dir); got == nil || got.mime != "image/webp" {
 		t.Fatalf("expected WebP, got %v", got)
 	}
 	// One 24px PNG in an ICO directory.
@@ -61,8 +62,47 @@ func TestProjectImageFiles(t *testing.T) {
 	ico = binary.LittleEndian.AppendUint32(ico, uint32(buf.Len()))
 	ico = binary.LittleEndian.AppendUint32(ico, 22)
 	writeProjectFile(t, dir, "favicon.ico", append(ico, buf.Bytes()...))
-	if got := findProjectImage("p", dir); got == nil || got.mime != "image/x-icon" {
+	if got := findProjectImage(t.Context(), "p", dir); got == nil || got.mime != "image/x-icon" {
 		t.Fatalf("expected ICO, got %v", got)
+	}
+}
+
+// An icon in a folder that only the Project knows is found through git: the
+// nearest one, then the best name, and none of tests or of other code.
+func TestProjectImageInTheTrackedFiles(t *testing.T) {
+	t.Parallel()
+	dir := gitRepoFixture(t)
+	has := func(want string) {
+		t.Helper()
+		got := ""
+		if image := findProjectImage(t.Context(), "p", dir); image != nil {
+			got = image.Path
+		}
+		if got != want {
+			t.Fatalf("icon = %q, want %q", got, want)
+		}
+	}
+	add := func(names ...string) {
+		t.Helper()
+		for _, name := range names {
+			writeProjectFile(t, dir, name, []byte(testProjectSVG))
+			gitIn(t, dir, "add", "-f", name)
+		}
+	}
+	add("node_modules/lib/logo.svg", "internal/testdata/icon.svg", "vendor/x/favicon.svg")
+	writeProjectFile(t, dir, "page/icon.svg", []byte(testProjectSVG)) // not tracked
+	has("")
+	add("internal/ui/static/favicon.svg")
+	has("internal/ui/static/favicon.svg")
+	add("docs/images/logo.svg", "docs/static/favicon.svg")
+	has("docs/static/favicon.svg")
+	// One that is no image does not hide the next one.
+	writeProjectFile(t, dir, "docs/static/favicon.svg", []byte("<html/>"))
+	has("docs/images/logo.svg")
+	add("public/favicon.svg")
+	has("public/favicon.svg")
+	if images := projectImages(t.Context(), map[string]store.WebProject{"p": {Dir: dir}, "none": {Scratch: true}, "gone": {Dir: dir + "/gone"}}); images["p"] == nil || images["none"] != nil || images["gone"] != nil {
+		t.Fatalf("images = %v", images)
 	}
 }
 

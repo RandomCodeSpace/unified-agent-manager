@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { type AccountUsage, type Meta, type Settings } from '../../api';
 import { cn } from '../../lib/cn';
-import type { Action } from '../../state';
+import type { Action, Connection } from '../../state';
 import { DEFAULT_SETTINGS } from '../../state/connection';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -53,17 +53,20 @@ const AppContext = createContext<AppContextValue>({
 
 const SettingsContext = createContext<Settings>(DEFAULT_SETTINGS);
 const UsageContext = createContext<AccountUsage | null>(null);
+const ConnectionContext = createContext<Connection>('connecting');
 const CodeLostContext = createContext<() => void>(() => {});
 
 /** Apart, so that new usage draws only what shows it, and a new catalog nothing that reads the settings alone. */
 export function AppProvider({
   value,
   usage = null,
+  connection = 'connecting',
   onCodeLost = () => {},
   children,
 }: Readonly<{
   value: AppContextValue;
   usage?: AccountUsage | null;
+  connection?: Connection;
   onCodeLost?: () => void;
   children: ReactNode;
 }>) {
@@ -71,7 +74,9 @@ export function AppProvider({
     <AppContext value={value}>
       <SettingsContext value={value.settings}>
         <UsageContext value={usage}>
-          <CodeLostContext value={onCodeLost}>{children}</CodeLostContext>
+          <ConnectionContext value={connection}>
+            <CodeLostContext value={onCodeLost}>{children}</CodeLostContext>
+          </ConnectionContext>
         </UsageContext>
       </SettingsContext>
     </AppContext>
@@ -83,6 +88,8 @@ export const useApp = () => useContext(AppContext);
 export const useSettings = () => useContext(SettingsContext);
 /** The accounts' usage: read again and again while the page is open. */
 export const useUsage = () => useContext(UsageContext);
+/** The state of the live stream: what did not load without it can be asked for again. */
+export const useConnection = () => useContext(ConnectionContext);
 /** What to call when code that a press waits for did not come: the page says so, or gives way to a new version's. */
 export const useCodeLost = () => useContext(CodeLostContext);
 

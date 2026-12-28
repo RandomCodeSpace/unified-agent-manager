@@ -33,7 +33,7 @@ import type { ShownState } from '../../lib/tasks';
 import type { BlockTone } from '../ui/blocks';
 import { chipVariants } from '../ui/chip';
 import { Spinner } from '../ui/spinner';
-import { useSettings } from './primitives';
+import { useConnection, useSettings } from './primitives';
 import { uamText } from '../ui/uam';
 
 export const STATE_LABELS: Record<ShownState, string> = {
@@ -296,8 +296,11 @@ export function projectIcon(badge: Badge) {
 
 /** The adjacent project name supplies the accessible label. */
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
+  const connection = useConnection();
   const [failed, setFailed] = useState<string>();
-  const image = !badge.pinned && badge.image?.url !== failed ? badge.image : undefined;
+  // A picture that did not load, for example while the service restarts, is asked for again when the connection changes.
+  const attempt = `${connection} ${badge.image?.url}`;
+  const image = !badge.pinned && attempt !== failed ? badge.image : undefined;
   const [icon, , Glyph] = projectIcon(badge);
   return (
     <span
@@ -315,7 +318,7 @@ export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; clas
           src={image.url}
           alt=""
           className="size-full rounded-[inherit] object-contain"
-          onError={() => setFailed(image.url)}
+          onError={() => setFailed(attempt)}
         />
       ) : Glyph ? (
         <Glyph className="size-[0.95em]!" strokeWidth={2.25} />

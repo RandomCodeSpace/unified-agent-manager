@@ -144,8 +144,17 @@ export function removeSession(state: State, id: string): State {
   return { ...state, sessions, previous, previousCached: !!previous && state.previousCached };
 }
 
+const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/** The order of every list of Projects: No Project first, then by name. */
+export function inNameOrder(projects: readonly Project[]): Project[] {
+  return [...projects].sort(
+    (a, b) => Number(!!b.scratch) - Number(!!a.scratch) || NAMES.compare(a.name, b.name) || NAMES.compare(a.dir, b.dir),
+  );
+}
+
 export function upsertProject(state: State, project: Project): State {
-  return { ...state, projects: upsert(state.projects, project) };
+  return { ...state, projects: inNameOrder(upsert(state.projects, project)) };
 }
 
 export function removeProject(state: State, id: string): State {
