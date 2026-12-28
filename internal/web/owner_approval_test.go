@@ -315,14 +315,12 @@ func TestOwnerApprovalAuthority(t *testing.T) {
 	f := newApprovalFixture(t, t.TempDir())
 	_, err := f.m.SetBudget(f.s.id, 5, 60)
 	noErr(t, err)
-	for _, tc := range []string{"subagent", "child", "routine", "investigation", "safe", "assisted", "unknown", "reached"} {
+	for _, tc := range []string{"subagent", "routine", "investigation", "safe", "assisted", "unknown", "reached"} {
 		setSession(f.m, f.s.id, func(s *webSession) {
-			s.origin.spawnedBy, s.origin.routineID = "", ""
+			s.origin.routineID = ""
 			s.mode, s.modeChange.unknown, s.origin.autoInvestigation = store.ModeYolo, tc == "unknown", tc == "investigation"
 			s.budget.limit.Reached = tc == "reached"
 			switch tc {
-			case "child":
-				s.origin.spawnedBy = "parent"
 			case "routine":
 				s.origin.routineID = "routine"
 			case "safe", "assisted":

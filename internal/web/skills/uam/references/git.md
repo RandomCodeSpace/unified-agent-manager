@@ -15,7 +15,7 @@ scope. Inspect the status, diff and branch history first. Use a separate
 checkout for a busy branch. `git add -A` and `git commit -a` are refused
 only while another Thread works in the folder.
 
-The main agent of an owner-started Allow all Thread can delete merged
+The main agent of an Allow all Thread, but no automated run, can delete merged
 branches on a remote: run `git push <remote> --delete <branch>...` alone in
 one Bash call. UAM checks that each is merged, is not the default branch and
 that no other Thread works on it. A refusal names the reason. `--mirror` and

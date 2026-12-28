@@ -52,19 +52,27 @@ type threadModeChange struct {
 	leftYolo, creatorLeftYolo int
 }
 
-// Only the main agent in an owner-started Thread can manage Projects or
-// start Threads. A child can inherit Allow all, but never this authority.
+// mainAgent reports whether a call is the main agent's of a Thread that is no
+// automated run. A Thread that another one started has the same rights as one
+// the owner started, but for ownerAgent's.
+func (s *webSession) mainAgent(agentID string) bool {
+	return agentID == "" && s.origin.routineID == "" && !s.origin.autoInvestigation
+}
+
+// ownerAgent is mainAgent in a Thread the owner started. Only it starts
+// Threads, also through a routine: a child asks the Thread that started it, so
+// that each Thread has its place under the one the owner works in.
 func (s *webSession) ownerAgent(agentID string) bool {
-	return agentID == "" && s.origin.spawnedBy == "" && s.origin.routineID == "" && !s.origin.autoInvestigation
+	return s.mainAgent(agentID) && s.origin.spawnedBy == ""
 }
 
-// Subagents in an owner-started Allow all Thread share its read scope.
-func (s *webSession) allowAllOwnerThread() bool {
-	return s.ownerAgent("") && s.mode == store.ModeYolo && !s.modeChange.unknown
+// Subagents in an Allow all Thread share its read scope.
+func (s *webSession) allowAllThread() bool {
+	return s.mainAgent("") && s.mode == store.ModeYolo && !s.modeChange.unknown
 }
 
-func (s *webSession) allowAllOwnerAgent(agentID string) bool {
-	return agentID == "" && s.allowAllOwnerThread()
+func (s *webSession) allowAllAgent(agentID string) bool {
+	return agentID == "" && s.allowAllThread()
 }
 
 // launchesFreeLocked reports whether s's turn may start Threads and routine

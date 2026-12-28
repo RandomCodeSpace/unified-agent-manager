@@ -52,8 +52,8 @@ of its budget is left. It can read the Threads, the routines and the pipeline
 state of its Project.
 
 **An agent can search conversations and read user prompts and replies** of its
-Project. In a Thread in Allow all that you started, the main agent and its
-subagents can read all Projects. Think of this before you write private data in
+Project. In a Thread in Allow all, the main agent and its subagents can read all
+Projects. The runs of routines cannot. Think of this before you write private data in
 a Thread.
 
 UAM warns an agent when it edits a file that another active Thread also edits.
@@ -63,13 +63,13 @@ The record can be incomplete, so a match is a hint and not a proof.
 
 Ask the main agent to add a Project by its folder. In Safe and Assisted, UAM asks
 you first, and the folder must be under the home folder. In Allow all, the main
-agent of a Thread you started can add any folder without a question.
+agent can add any folder without a question. The runs of routines cannot add one.
 
 The main agent can also change these things in UAM. Subagents can only read.
 
 - **Its own Thread:** the name. It can add a budget or make it smaller. Only you can
-  raise or remove one. In an Allow all Thread that you started, it can ask you for
-  more before the limit. You decide on the card.
+  raise or remove one. In Allow all, it can ask you for more before the
+  limit, but not in the run of a routine. You decide on the card.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
   change, pause, start and delete them. In Allow all this needs no card, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
@@ -118,7 +118,11 @@ What to know about a child Thread:
   others.
 - **Number.** One creator can have five active children. A finished child counts
   until you settle, archive or delete it.
-- **Limits.** A child cannot start Threads or subagents.
+- **Rights.** A child can do what a Thread that you started can do, but it cannot start
+  Threads or change routines. It asks its creator for a new Thread, also when you ask the
+  child for one. So each Thread keeps its place under the Thread you work in. If the
+  creator is gone, start the Thread yourself.
+- **Subagents.** A child starts them only when you, or its task, ask for them.
 - **Questions.** With [[#Messages between Threads|Thread messaging]] on, it can write to
   its creator, if the creator does not have more permissions. If not, its question is in
   its last reply.
@@ -182,8 +186,8 @@ message box, with the name of its sender. You can cancel it there.
 
 ## Subagents
 
-Subagents work inside the Thread, at the same time, and use its budget. You can
-talk to the main agent while they work.
+Subagents work inside the Thread, at the same time, and use its budget. The agent starts
+them only when you ask for them. You can talk to the main agent while they work.
 
 - Open **Agents** in the work column to see each one: its task, its steps, its
   permissions and its result.
@@ -293,6 +297,11 @@ answer still uses the run's time allowance.
 
 **Autopilot** lets a run continue turn after turn. It is off by default and costs
 more. A routine can use it also when Autopilot is off in Settings.
+
+**Subagents** lets a run start [[#Subagents|subagents]] when the message asks for them.
+It is off in a new routine, because each subagent costs more while nobody watches. A
+routine from before this switch keeps its subagents. When you write in the Thread of a
+run yourself, its agent can use subagents again.
 
 **Runs in** decides the folder.
 

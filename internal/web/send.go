@@ -406,6 +406,9 @@ func (m *Manager) startWorkingLocked(t *turnSend) {
 		t.fallback = s.title
 	}
 	owner := in.fromOwner(t.reqID)
+	if owner && !in.launch && in.resend == nil {
+		m.ownerWroteLocked(s)
+	}
 	s.loops.endGateLocked(owner)
 	s.retry.cancelLocked(owner)
 	m.nameNextTurnLocked(t, owner)
@@ -433,6 +436,16 @@ func (m *Manager) startWorkingLocked(t *turnSend) {
 	// Read last, so a setting turned off while this send waited counts.
 	t.noAutopilot = !in.routine && !m.settings.Autopilot
 	m.changedLocked(s, before)
+}
+
+// ownerWroteLocked lets a routine's Thread start subagents once the owner
+// writes in it: the routine's switch is for the runs nobody watches. The caller
+// holds mu.
+func (m *Manager) ownerWroteLocked(s *webSession) {
+	if s.origin.noSubagents {
+		s.origin.noSubagents = false
+		m.dirty[s.id] = struct{}{}
+	}
 }
 
 // nameNextTurnLocked says whose turn the prompt starts, and what it is for. The
@@ -684,6 +697,9 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	}
 	m.mu.Lock()
 	workdir, waiting := s.workdir, len(s.sends.steered)
+	if in.fromOwner(reqID) {
+		m.ownerWroteLocked(s)
+	}
 	m.mu.Unlock()
 	if waiting >= maxQueue {
 		return Submission{}, newError(http.StatusConflict, "%d messages already wait for the agent's next step; send this one after that", waiting)

@@ -148,7 +148,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.files.native = web.NativeChanges
 		s.origin.createRequest = web.CreateRequest
 		s.origin.spawnedBy, s.family.wakeCreator = web.SpawnedBy, web.WakeCreator
-		s.origin.autoInvestigation = web.AutoInvestigation
+		s.origin.autoInvestigation, s.origin.noSubagents = web.AutoInvestigation, web.NoSubagents
 		s.modeChange.inherited = web.ModeInherited && s.origin.spawnedBy != "" && s.mode == store.ModeYolo
 		s.execution.lastMode, s.execution.leaveAutopilot = web.ExecutionMode, web.LeaveAutopilot
 		s.peers.steeredItems = slices.Clone(web.SteeredPeers[max(0, len(web.SteeredPeers)-maxItems):])

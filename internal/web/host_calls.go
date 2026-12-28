@@ -19,10 +19,13 @@ import (
 // spawned (that tool or a routine's run created the Task), uam_chart
 // (charts), uam_browser while one of its settings is on (browser), uam_powershell while its setting is on (computer), uam_publish (artifacts.go) and the uam read tool.
 // CallTool dispatches by tool name. The caller holds mu.
-func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
+func (m *Manager) taskToolsLocked(taskID string, starts, automated bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
-	if !spawned {
-		tools = append(tools, createTaskTool, addProjectTool, approvalTool)
+	if starts {
+		tools = append(tools, createTaskTool)
+	}
+	if !automated {
+		tools = append(tools, addProjectTool, approvalTool)
 		if m.settings.SecretInput {
 			tools = append(tools, secretTool)
 		}
@@ -46,13 +49,13 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 			return m.chartCall(ctx, taskID, call)
 		case call.Name == publishToolName:
 			return m.publishCall(ctx, taskID, call)
-		case call.Name == approvalTool.Name && !spawned:
+		case call.Name == approvalTool.Name && !automated:
 			return m.approvalCall(ctx, taskID, call)
-		case call.Name == secretTool.Name && !spawned:
+		case call.Name == secretTool.Name && !automated:
 			return m.runWithSecret(ctx, taskID, call)
-		case call.Name == addProjectToolName && !spawned:
+		case call.Name == addProjectToolName && !automated:
 			return m.addProjectCall(ctx, taskID, call)
-		case call.Name == createTaskToolName && !spawned:
+		case call.Name == createTaskToolName && starts:
 			return m.createTask(ctx, taskID, call)
 		case call.Name == browser.ToolName:
 			return m.browserCall(ctx, browsers, taskID, call)

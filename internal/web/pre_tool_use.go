@@ -90,7 +90,7 @@ func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(contex
 	if s.folder.place != nil && s.folder.place.Mode == placeWorktree {
 		worktree = s.folder.place.Worktree
 	}
-	approvable := s.allowAllOwnerAgent(use.AgentID)
+	approvable := s.allowAllAgent(use.AgentID)
 	folder := s.workdir
 	return func(ctx context.Context) (string, bool) {
 		deny := gitGuardToolUse(use, gitGuard{
@@ -121,8 +121,8 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) age
 		switch {
 		case use.AgentID != "":
 			out.Deny = "Report any need for more agents to your main agent in your result."
-		case s.origin.spawnedBy != "":
-			out.Deny = "Ask the thread that started you for assistance: in your final reply, or with uam_send when it is offered. It decides whether to delegate."
+		case s.origin.noSubagents:
+			out.Deny = "This routine runs without subagents: its owner did not allow them. Do the work yourself."
 		}
 	}
 	return out

@@ -23,7 +23,7 @@ const (
 )
 
 // Input is the body of a routine's create (every field but Model,
-// Enabled, Mode, Autopilot, Place, Budget and the limits required) or edit
+// Enabled, Mode, Autopilot, Subagents, Place, Budget and the limits required) or edit
 // (only the fields given change). Place takes mode current (the Project's
 // folder, also when a create leaves it out) or worktree, with its base.
 // Budget takes credits and quota_percent as a Thread's budget does: a limit
@@ -36,6 +36,7 @@ type Input struct {
 	Enabled       *bool                  `json:"enabled"`
 	Mode          *string                `json:"mode"`
 	Autopilot     *bool                  `json:"autopilot"`
+	Subagents     *bool                  `json:"subagents"`
 	MaxRunsPerDay *int                   `json:"max_runs_per_day"`
 	MaxMinutes    *int                   `json:"max_minutes"`
 	Place         *Place                 `json:"place"`
@@ -93,6 +94,9 @@ func (f *Feature) apply(r *store.WebRoutine, in Input, create bool, now time.Tim
 	}
 	if in.Autopilot != nil {
 		r.Autopilot = *in.Autopilot
+	}
+	if in.Subagents != nil {
+		r.NoSubagents = !*in.Subagents
 	}
 	if in.MaxRunsPerDay != nil {
 		if *in.MaxRunsPerDay < 1 || *in.MaxRunsPerDay > store.MaxRoutineRunsPerDay {
@@ -210,7 +214,7 @@ func (f *Feature) made(projectID string, in Input) (store.WebRoutine, error) {
 		return store.WebRoutine{}, err
 	}
 	now := f.core.Now()
-	r := store.WebRoutine{ID: id, ProjectID: projectID, Enabled: true, Mode: store.ModeYolo, MaxRunsPerDay: defaultRunsPerDay, MaxMinutes: defaultMinutes, CreatedAt: now}
+	r := store.WebRoutine{ID: id, ProjectID: projectID, Enabled: true, Mode: store.ModeYolo, NoSubagents: true, MaxRunsPerDay: defaultRunsPerDay, MaxMinutes: defaultMinutes, CreatedAt: now}
 	r.Provider, r.Model = f.core.NewThreadModel()
 	if in.Enabled != nil {
 		r.Enabled = *in.Enabled

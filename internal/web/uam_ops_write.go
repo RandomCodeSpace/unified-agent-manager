@@ -60,7 +60,7 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 		}
 		if _, err := m.setBudget(id, args.Credits, args.QuotaPercent, func(s *webSession) error {
 			err := budgetTightens(s.budget.limit, s.budgetSpent(), args.Credits, args.QuotaPercent)
-			if err != nil && s.allowAllOwnerAgent("") && !s.budget.limit.Reached {
+			if err != nil && s.allowAllAgent("") && !s.budget.limit.Reached {
 				return fmt.Errorf("%w. If the owner's goal requires more, use uam_request_approval for a specific increase before the limit", err)
 			}
 			return err

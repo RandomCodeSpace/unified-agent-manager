@@ -50,7 +50,7 @@ var createTaskTool = agentapi.HostTool{
 		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread. "+
 		"Give project or path, not both. A path uses its containing project or adds one, creating a missing folder. Outside Allow all, new projects must be under home. "+
 		"UAM handles required confirmations. Do not ask again with ask_user. If the owner chooses subagents instead, use the task tool here and do not retry. "+
-		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. It cannot delegate or add projects. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
+		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. It can use subagents and cannot start threads: it asks you for one. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"In this thread's project it runs by default on a new branch in a git worktree; pass worktree false only when the owner asks for the project's own folder. In another project it runs by default in that project's own folder; pass worktree true for a worktree. "+
 		"A new thread spends outside your thread's budget, and subagents count toward it: while your thread has a budget the owner is asked whether to start the thread outside it, and once the budget is reached the call is refused. "+
@@ -227,7 +227,7 @@ func (m *Manager) readSpawnCaller(ctx context.Context, l *spawnLaunch) error {
 		return err
 	}
 	l.caller = caller
-	allowAll := caller.allowAllOwnerAgent(l.call.AgentID)
+	allowAll := caller.allowAllAgent(l.call.AgentID)
 	if allowAll {
 		l.req.Mode, l.req.creatorLeftYolo = string(store.ModeYolo), caller.modeChange.leftYolo
 	}
@@ -348,7 +348,7 @@ func (m *Manager) allowSpawn(ctx context.Context, l *spawnLaunch) error {
 	}
 	l.budgeted = budgeted
 	// An Add project confirmation promises a separate launch decision.
-	l.skipCard = m.launchesFreeLocked(l.caller) && !l.dest.asked && !budgeted && l.mode == store.ModeYolo && l.caller.allowAllOwnerAgent(l.call.AgentID) && l.caller.modeChange.leftYolo == l.req.creatorLeftYolo
+	l.skipCard = m.launchesFreeLocked(l.caller) && !l.dest.asked && !budgeted && l.mode == store.ModeYolo && l.caller.allowAllAgent(l.call.AgentID) && l.caller.modeChange.leftYolo == l.req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(l.req.Provider, l.req.Model).Name, l.req.Model, "the provider's default model")
 	m.mu.Unlock()
 	if l.skipCard {
@@ -408,7 +408,7 @@ func (m *Manager) checkLaunchLocked(ctx context.Context, l *spawnLaunch) error {
 	case late && !l.budgeted:
 		return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
 	case l.skipCard && !m.launchesFreeLocked(current),
-		(l.skipCard || l.dest.pending != nil) && (!current.allowAllOwnerAgent(l.call.AgentID) || current.modeChange.leftYolo != l.req.creatorLeftYolo):
+		(l.skipCard || l.dest.pending != nil) && (!current.allowAllAgent(l.call.AgentID) || current.modeChange.leftYolo != l.req.creatorLeftYolo):
 		return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")
 	}
 	return nil
@@ -567,7 +567,7 @@ func (l *spawnLaunch) afterStart() string {
 // projectToolCallerLocked checks authority and limits before adding a
 // Project or launching a Thread, including after an approval. The caller holds mu.
 func (m *Manager) projectToolCallerLocked(ctx context.Context, call agentapi.HostToolCall, launch bool) (*webSession, bool, error) {
-	caller, err := m.ownerCallerLocked(ctx, call)
+	caller, err := m.mainCallerLocked(ctx, call)
 	if err != nil {
 		return nil, false, err
 	}

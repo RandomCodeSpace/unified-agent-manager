@@ -210,6 +210,7 @@ type Routine struct {
 	Enabled       bool                  `json:"enabled"`
 	Mode          string                `json:"mode"`
 	Autopilot     bool                  `json:"autopilot"`
+	Subagents     bool                  `json:"subagents"`
 	MaxRunsPerDay int                   `json:"max_runs_per_day"`
 	MaxMinutes    int                   `json:"max_minutes"`
 	Place         *Place                `json:"place,omitempty"`
@@ -243,7 +244,7 @@ func view(r *store.WebRoutine) Routine {
 		place = &Place{Mode: p.Mode, Base: p.Base, Remote: p.Remote}
 	}
 	return Routine{ID: r.ID, ProjectID: r.ProjectID, Name: r.Name, Prompt: r.Prompt, Provider: r.Provider, Model: r.Model, Schedule: r.Schedule,
-		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: place, Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, DoneRun: r.DoneRun, Runs: runs}
+		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, Subagents: !r.NoSubagents, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: place, Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, DoneRun: r.DoneRun, Runs: runs}
 }
 
 // Load takes the saved routines, by their ID, once the service has its

@@ -365,6 +365,8 @@ export interface RoutineInput {
   mode: 'safe' | 'yolo';
   /** Each run's Task turns autopilot on before its first message. */
   autopilot: boolean;
+  /** Whether a run can start subagents; absent from a server that always lets it. */
+  subagents?: boolean;
   max_runs_per_day: number;
   max_minutes: number;
   /** Where each run's Thread works (`routine-place-v1`): the Project folder when absent or `current`, or `worktree`, a new worktree for every run from `base`. */

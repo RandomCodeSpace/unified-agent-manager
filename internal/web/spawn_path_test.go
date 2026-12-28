@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -292,7 +293,7 @@ func TestAllowAllProjectAndThreadTools(t *testing.T) {
 		t.Fatalf("missing parent instructions: %q", req.Instructions)
 	}
 	for _, tool := range req.Tools {
-		if tool.Name == addProjectToolName || tool.Name == createTaskToolName {
+		if tool.Name == createTaskToolName {
 			t.Fatalf("child got %s", tool.Name)
 		}
 	}
@@ -429,5 +430,46 @@ func TestAllowAllStoppedCallerCannotCreate(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("stopped caller created folder: %v", err)
+	}
+}
+
+// A Thread that another one started has the rights of any other Thread, but it
+// cannot start Threads: each keeps its place under the one the owner works in.
+func TestAChildDoesAllButStartThreads(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m, prov, _ := newTestManager(t)
+	secretOn(t, m)
+	parent, _ := createTask(t, m, prov, "yolo")
+	child := launchNamed(t, m, parent.ProjectID, "child", func(r *CreateRequest) { r.spawnedBy, r.Mode = parent.ID, "yolo" })
+	conv := taskConv(t, prov, child.ID)
+	req := conv.Request()
+	names := toolNames(req.Tools)
+	for _, name := range []string{addProjectToolName, approvalTool.Name, secretTool.Name} {
+		if !slices.Contains(names, name) {
+			t.Errorf("a child has no %s: %v", name, names)
+		}
+	}
+	if slices.Contains(names, createTaskToolName) || !req.SecretPrompts {
+		t.Errorf("tools %v, secret prompts %v", names, req.SecretPrompts)
+	}
+	if !strings.Contains(req.Instructions, "only the parent can start another Thread") || !strings.Contains(req.Instructions, "start subagents only when the owner or your task asks") {
+		t.Errorf("instructions = %q", req.Instructions)
+	}
+	call := func(name, args string) agentapi.HostToolResult {
+		t.Helper()
+		res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: name, CallID: mustUUID(t), Arguments: json.RawMessage(args)})
+		noErr(t, err)
+		return res
+	}
+	if res := call(addProjectToolName, fmt.Sprintf(`{"path":%q}`, filepath.Join(t.TempDir(), "new"))); res.Failed {
+		t.Errorf("a child cannot add a project: %+v", res)
+	}
+	before := len(m.List())
+	if res := call(uamToolName, `{"op":"routine","args":{"do":"create",`+nightlyRoutine+`}}`); !res.Failed || !strings.Contains(res.Text, "ask the thread that started you") {
+		t.Errorf("a child made a routine: %+v", res)
+	}
+	_, err := m.startSpawn(t.Context(), child.ID, agentapi.HostToolCall{TaskID: child.ID, Name: createTaskToolName, CallID: "launch", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, child.ProjectID))})
+	if err == nil || !strings.Contains(err.Error(), "ask the thread that started you") || len(m.List()) != before {
+		t.Errorf("launch = %v, %d threads after %d", err, len(m.List()), before)
 	}
 }

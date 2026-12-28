@@ -258,7 +258,7 @@ func (s *webSession) routineBusyLocked(limited bool) bool {
 // change (beginChange).
 func (c core) StartRun(r store.WebRoutine, name, prompt string) (thread string, err error) {
 	m := c.m
-	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: name, Prompt: prompt, Mode: string(r.Mode), routineID: r.ID, autopilot: r.Autopilot}
+	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: name, Prompt: prompt, Mode: string(r.Mode), routineID: r.ID, autopilot: r.Autopilot, noSubagents: r.NoSubagents}
 	if p := r.Place; p != nil {
 		req.Place = &PlaceRequest{Mode: p.Mode, Base: p.Base, Remote: p.Remote}
 	}

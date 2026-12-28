@@ -165,7 +165,8 @@ type WebRoutineEvents struct {
 // starts a Task with Prompt on Model. NextRun is the next due firing, zero
 // while paused; Runs is the newest MaxRoutineRuns firings, oldest first.
 // Autopilot turns autopilot on in each run's Task: it keeps working until
-// the agent calls task_complete or the run's time limit stops it. Place is
+// the agent calls task_complete or the run's time limit stops it. NoSubagents
+// keeps a run from starting subagents; a routine from before it has them. Place is
 // where each run's Task works: nil is the Project's folder; Mode "worktree"
 // is a new worktree and branch for every run, started from Base ("" starts
 // where a new Task's worktree does). Its Branch, Worktree and Named are a
@@ -184,6 +185,7 @@ type WebRoutine struct {
 	Enabled       bool            `json:"enabled"`
 	Mode          Mode            `json:"mode"`
 	Autopilot     bool            `json:"autopilot,omitempty"`
+	NoSubagents   bool            `json:"no_subagents,omitempty"`
 	MaxRunsPerDay int             `json:"max_runs_per_day"`
 	MaxMinutes    int             `json:"max_minutes"`
 	Place         *WebPlace       `json:"place,omitempty"`

@@ -522,6 +522,7 @@ function RoutineRow({
               {r.max_minutes} min
               {r.budget?.credits ? `, budget ${r.budget.credits} AI credits a run` : ''}
               {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
+              {r.subagents === false ? ', without subagents' : ''}
             </dd>
             <dt className="text-muted">Runs in</dt>
             <dd className="text-body [overflow-wrap:anywhere]">{placeLabel(r.place, scratch)}</dd>
@@ -634,6 +635,7 @@ function RoutineDialog({
   const [hours, setHours] = useState(String(s?.kind === 'hours' ? s.hours : 6));
   const [mode, setMode] = useState<RoutineMode>(routine?.mode ?? 'yolo');
   const [autopilot, setAutopilot] = useState(routine?.autopilot ?? false);
+  const [subagents, setSubagents] = useState(routine ? routine.subagents !== false : false);
   const modeHint = ROUTINE_MODES.find((m) => m.value === mode)?.hint;
   const [perDay, setPerDay] = useState(String(routine?.max_runs_per_day ?? 24));
   const [minutes, setMinutes] = useState(String(routine?.max_minutes ?? 30));
@@ -661,6 +663,7 @@ function RoutineDialog({
       schedule: scheduleOf(kind, time, weekday, Number(hours), label, date),
       mode,
       autopilot,
+      subagents,
       max_runs_per_day: Number(perDay),
       max_minutes: Number(minutes),
       place,
@@ -875,6 +878,22 @@ function RoutineDialog({
           ) : (
             <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
           )}
+        </div>
+        <div className="flex flex-col gap-1">
+          <div className="flex min-h-8 items-center gap-2">
+            <span className="flex-1 text-caption text-muted">Subagents</span>
+            <Switch
+              aria-label="Subagents"
+              aria-describedby="routine-subagents-hint"
+              checked={subagents}
+              onCheckedChange={setSubagents}
+            />
+          </div>
+          <Note id="routine-subagents-hint">
+            {subagents
+              ? 'The agent can start subagents when the message asks for them. They cost more and use the budget of the run.'
+              : 'The agent does all the work itself.'}
+          </Note>
         </div>
         {target && placeable && (
           <div className="flex flex-col gap-1">

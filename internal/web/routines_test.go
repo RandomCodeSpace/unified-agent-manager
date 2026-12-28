@@ -280,6 +280,52 @@ func TestRoutineAutopilotIsByChoice(t *testing.T) {
 	}
 }
 
+// Subagents are a routine's own choice too: a new one has none, and one from
+// before the choice keeps them. The block ends when the owner writes in the
+// Thread of a run, and holds after a restart until then.
+func TestRoutineSubagentsAreByChoice(t *testing.T) {
+	t.Parallel()
+	m, prov, project := newCommandRoutineManager(t)
+	starts := func(m *Manager, id string) bool {
+		return m.preToolUse(t.Context(), budgetSession(t, m, id), agentapi.ToolUse{Tool: "task"}).Deny == ""
+	}
+	in := hourly("With subagents")
+	in.Subagents = ptr(true)
+	with := mustRoutine(t, m, project, in)
+	if run := runNow(t, m, project, with.ID); !with.Subagents || !starts(m, run.TaskID) {
+		t.Fatalf("a routine that allows subagents = %+v", with)
+	}
+	r := mustRoutine(t, m, project, hourly("Alone"))
+	run := runNow(t, m, project, r.ID)
+	conv := taskConv(t, prov.Provider, run.TaskID)
+	if r.Subagents || starts(m, run.TaskID) || !strings.Contains(conv.Request().Instructions, "without subagents") {
+		t.Fatalf("a new routine = %+v, instructions %q", r, conv.Request().Instructions)
+	}
+	if edited, err := m.features.routines.Update(r.ID, routines.Input{Name: ptr("Renamed")}, nil); err != nil || edited.Subagents {
+		t.Fatalf("edit = %+v, %v", edited, err)
+	}
+	noErr(t, m.flush())
+	cfg, err := m.store.Load()
+	noErr(t, err)
+	if !cfg.WebRoutines[r.ID].NoSubagents || cfg.WebRoutines[with.ID].NoSubagents || !cfg.Sessions[store.Key(prov.Name(), run.TaskID)].Web.NoSubagents {
+		t.Fatal("the choice was not saved")
+	}
+	// A message that joins the run counts as one that starts a turn.
+	mustSubmit(t, m, run.TaskID, "use subagents for it", mustUUID(t), ModeSteer, SubmissionAccepted)
+	if !starts(m, run.TaskID) {
+		t.Fatal("the owner's message did not end the block")
+	}
+	again := runNow(t, m, project, mustRoutine(t, m, project, hourly("Later")).ID)
+	taskConv(t, prov.Provider, again.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+	if starts(m, again.TaskID) {
+		t.Fatal("the end of the run ended the block")
+	}
+	mustSubmit(t, m, again.TaskID, "go on", mustUUID(t), ModeSend, SubmissionAccepted)
+	if !starts(m, again.TaskID) {
+		t.Fatal("the owner's next message did not end the block")
+	}
+}
+
 // A run whose autopilot cannot be turned on fails with the reason: it never
 // starts as one ordinary turn. Its Thread stays linked, with nothing sent.
 func TestRoutineRunFailsWhenAutopilotCannotStart(t *testing.T) {
