@@ -128,7 +128,7 @@ func TestComputerQuestionInAllowAll(t *testing.T) {
 
 	// The history shows it again after a restart, with the Thread's name.
 	f.s.computer = ThreadComputer{}
-	again := computer.New(core{m: f.m}, f.m.configDir())
+	again := computer.NewWithRecords(core{m: f.m}, f.m.configDir(), f.m.store.Records())
 	again.Load()
 	if got := detail(t, f.m, f.s.id).Computer; got != want {
 		t.Fatalf("after a restart: %+v", got)

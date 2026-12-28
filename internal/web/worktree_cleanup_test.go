@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -384,23 +383,20 @@ func TestSettledWorktreeThreadKeepsItsBranch(t *testing.T) {
 func TestRemovedLogKeepsAnUnreadableFile(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)
-	path := m.removedLogPath()
 	m.logRemoved(RemovedWorktree{Path: "/first"})
-	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "/first") {
-		t.Fatalf("missing log not written: %q %v", data, err)
+	if data := savedRecord(t, m, m.removedLogPath()); !strings.Contains(data, "/first") {
+		t.Fatalf("missing log not written: %q", data)
 	}
 
 	other, _, _ := newTestManager(t)
-	bad := []byte("{not json")
-	if err := os.WriteFile(other.removedLogPath(), bad, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	const bad = "{not json"
+	noErr(t, other.store.Records().Write(other.removedLogPath(), "", []byte(bad)))
 	other.logRemoved(RemovedWorktree{Path: "/second"})
 	if got := other.removedLog(); len(got) != 1 || got[0].Path != "/second" {
 		t.Fatalf("removed = %+v", got)
 	}
-	if data, err := os.ReadFile(other.removedLogPath()); err != nil || string(data) != string(bad) {
-		t.Fatalf("unreadable log overwritten: %q %v", data, err)
+	if data := savedRecord(t, other, other.removedLogPath()); data != bad {
+		t.Fatalf("unreadable log overwritten: %q", data)
 	}
 }
 
@@ -815,18 +811,28 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 // holds up no Thread.
 func TestRemovedLogIsReadWithoutTheLock(t *testing.T) {
 	t.Parallel()
-	m, _, _ := newTestManager(t)
-	noErr(t, syscall.Mkfifo(m.removedLogPath(), 0o600)) // a read waits for the writer
+	m, _, st := newTestManager(t)
+	noErr(t, st.Records().Write(m.removedLogPath(), "", []byte(`[{"path":"/first"}]`)))
+	busy, disk, saved := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		saved <- st.Update(func(*store.Config) error { close(busy); <-disk; return nil }) // a read waits for the end of the save
+	}()
+	<-busy
 	read := make(chan []RemovedWorktree, 1)
 	go func() { read <- m.removedLog() }()
-	disk, err := os.OpenFile(m.removedLogPath(), os.O_WRONLY, 0) // the read has begun
-	noErr(t, err)
+	waitUntil(t, "the read to begin", func() bool {
+		begun := !m.worktrees.logging.TryLock()
+		if !begun {
+			m.worktrees.logging.Unlock()
+		}
+		return begun
+	})
 	free := lockWithin(&m.mu, 5*time.Second)
 	if free {
 		m.mu.Unlock()
 	}
-	_, err = disk.WriteString(`[{"path":"/first"}]`)
-	noErr(t, errors.Join(err, disk.Close()))
+	close(disk)
+	noErr(t, <-saved)
 	if got := <-read; !free || len(got) != 1 || got[0].Path != "/first" {
 		t.Fatalf("lock free while it is read %v, removed = %+v", free, got)
 	}

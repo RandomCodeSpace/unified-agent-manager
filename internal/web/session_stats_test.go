@@ -120,9 +120,8 @@ func TestSessionStatsRecentCountsTheLastSevenDays(t *testing.T) {
 	if _, ok := last["uam.settle"]; ok || last["config.threads"] != "" {
 		t.Errorf("recent holds uam or config keys: %v", last)
 	}
-	data, err := os.ReadFile(got.Path)
-	noErr(t, err)
-	if !strings.Contains(string(data), "\nwork.prompts=2\n") || !strings.Contains(string(data), "\n7d.work.prompts=1\n") || strings.Contains(string(data), "7d.scan.") {
+	data := assertStatsFileExcludes(t, m)
+	if !strings.Contains(data, "\nwork.prompts=2\n") || !strings.Contains(data, "\n7d.work.prompts=1\n") || strings.Contains(data, "7d.scan.") {
 		t.Fatalf("file:\n%s", data)
 	}
 }
