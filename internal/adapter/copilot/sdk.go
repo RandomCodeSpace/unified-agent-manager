@@ -65,6 +65,9 @@ type sdkSession interface {
 	// session through the experimental session.provider.add.
 	AddProviders(ctx context.Context, providers []copilot.NamedProviderConfig, models []copilot.ProviderModelConfig) error
 	SetEffort(ctx context.Context, effort string) error
+	// SetAllowedModels replaces the models that may run in the session; nil
+	// allows every one.
+	SetAllowedModels(ctx context.Context, ids []string) error
 	// CurrentModel reads the session's model selection.
 	CurrentModel(ctx context.Context) (*rpc.CurrentModel, error)
 	// ToolCatalog verifies the declaration's visible name and MCP tool kinds.

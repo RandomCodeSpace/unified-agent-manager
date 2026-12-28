@@ -256,6 +256,7 @@ type fakeSession struct {
 	returnID          *string
 	models            []string
 	modelErr          error
+	allowErr          error
 	modelRequests     []*rpc.ModelSwitchToRequest
 	modelResult       *rpc.ModelSwitchToResult
 	effortResets      int
@@ -532,6 +533,13 @@ func (s *fakeSession) SwitchModel(_ context.Context, req *rpc.ModelSwitchToReque
 	}
 	status := "applied"
 	return &rpc.ModelSwitchToResult{Status: &status, ModelID: &req.ModelID, ModelState: &rpc.CurrentModel{ModelID: &req.ModelID, ReasoningEffort: req.ReasoningEffort, ContextTier: req.ContextTier}}, nil
+}
+
+func (s *fakeSession) SetAllowedModels(_ context.Context, ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.toolCalls = append(s.toolCalls, fmt.Sprintf("allow %q", ids))
+	return s.allowErr
 }
 
 func (s *fakeSession) SetEffort(_ context.Context, effort string) error {

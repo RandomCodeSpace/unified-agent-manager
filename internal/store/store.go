@@ -1104,8 +1104,9 @@ type WebSettings struct {
 	// anyone signed in. Off when absent.
 	Terminal bool `json:"terminal,omitempty"`
 	// HiddenModels lists, by provider, the model IDs the browser does not
-	// offer: sorted, without duplicates, at most MaxHiddenModels each. It is
-	// a display preference, never a check on requests.
+	// offer: sorted, without duplicates, at most MaxHiddenModels each. The
+	// agents may not use them either; the owner's own request for one is
+	// never refused.
 	HiddenModels map[string][]string `json:"hidden_models,omitempty"`
 	// TitleModel maps a provider to its Utility model: the model UAM uses for
 	// its own small AI jobs, such as titling new Tasks. The key keeps its

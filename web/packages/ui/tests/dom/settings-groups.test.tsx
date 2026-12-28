@@ -174,7 +174,7 @@ test('on a phone a page shows its title once, in the head, and a switch sits on 
   await user.click(screen.getByRole('button', { name: 'All settings' }));
   await user.click(rail().getByRole('button', { name: /^Models/ }));
   const models = await screen.findByRole('region', { name: 'Models' });
-  expect(models.querySelector('[data-page-help]')?.textContent).toBe('Hidden models leave the selection menus.');
+  expect(models.querySelector('[data-page-help]')?.textContent).toBe('Hidden models leave the selection menus, and agents cannot use them for subagents.');
   expect(within(models).getByRole('button', { name: 'About Models' })).toBeTruthy();
   expect(models.querySelector('[data-page-head]')).toBeNull();
 });

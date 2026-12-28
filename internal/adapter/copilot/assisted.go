@@ -86,6 +86,7 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 	}
 	req := &rpc.PermissionsSetModeRequest{Mode: rpc.PermissionModeManual}
 	if approvalModel != "" {
+		c.limitModels(ctx, approvalModel)
 		// Configure on every enable, including resume. Until this succeeds
 		// no mode change was attempted, so a mode read-back cannot confirm it.
 		rules, err := setter.ConfigurePermissions(ctx, &rpc.PermissionsConfigureParams{AssistedApprovalInstructions: copilot.String(c.assistedRules)})

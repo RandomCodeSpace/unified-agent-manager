@@ -182,6 +182,10 @@ type conversation struct {
 	todos todoReads
 	// byom is what the session has of the custom models.
 	byom registered
+	// allowed is the list limitModels last gave the session, nil for none;
+	// limitFailed is set while the CLI does not take it. Guarded by mu.
+	allowed     []string
+	limitFailed bool
 	// selected is the model this client last selected: at create or by
 	// SetModel; "" until then on a resumed session.
 	selected string

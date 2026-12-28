@@ -26,6 +26,7 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 	list, err := client.ListModels(ctx)
 	if err != nil && p.signedOut(ctx) {
 		p.decisions.Store(&decisionStatus{why: "Copilot is signed out"})
+		p.account.Store(&[]string{})
 		return customCatalog(p.customModels()), nil
 	}
 	if err != nil {
@@ -36,7 +37,7 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 		list = &rpc.ModelList{}
 	}
 	p.decisions.Store(defaultDecisionModel(list.DecisionModels))
-	out := []agentapi.Model{}
+	out, account := []agentapi.Model{}, []string{}
 	for _, m := range list.Models {
 		if m.ID == "" || (m.Policy != nil && m.Policy.State != rpc.ModelPolicyStateEnabled) {
 			continue
@@ -64,8 +65,9 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 				mo.ContextSizes = append(mo.ContextSizes, agentapi.ContextSize{ID: "long_context", Tokens: *prices.LongContext.MaxPromptTokens})
 			}
 		}
-		out = append(out, mo)
+		out, account = append(out, mo), append(account, m.ID)
 	}
+	p.account.Store(&account)
 	return append(out, customCatalog(p.customModels())...), nil
 }
 
@@ -257,6 +259,7 @@ func (c *conversation) applyModel(ctx context.Context, model, effort, contextSiz
 	if err := c.registerCustom(ctx, model); err != nil {
 		return err
 	}
+	c.limitModels(ctx, model)
 	tier := rpc.ContextTier(contextSize)
 	req := &rpc.ModelSwitchToRequest{ModelID: model, ContextTier: &tier, RunCompactionPreflight: copilot.Bool(true)}
 	custom, isCustom := c.p.customModel(model)

@@ -220,7 +220,8 @@ type Settings struct {
 	Terminal bool `json:"terminal"`
 	// HiddenModels lists, by provider, the model IDs the browser does not
 	// offer, sorted; omitted when none is hidden. IDs the provider no longer
-	// lists are kept. The service never refuses a hidden model.
+	// lists are kept. The agents may not use them either; the service never
+	// refuses the owner one.
 	HiddenModels map[string][]string `json:"hidden_models,omitempty"`
 	// TitleModel maps a provider to its Utility model, the model UAM uses for
 	// its own small AI jobs such as titling new Tasks: a model ID, or

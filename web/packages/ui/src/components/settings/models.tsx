@@ -82,7 +82,7 @@ export function ModelsPage({
         <Section
           id="models"
           title="Models"
-          help="Hidden models leave the selection menus. Threads already using one keep it. New models appear automatically."
+          help="Hidden models leave the selection menus, and agents cannot use them for subagents. Threads already using one keep it. New models appear automatically."
         >
           <CatalogError />
           {meta && groups.length === 0 && <Note>No models are available.</Note>}

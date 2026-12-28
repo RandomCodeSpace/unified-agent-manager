@@ -74,11 +74,22 @@ Threads → New threads** sets the model for new Threads.
 
 ## Model visibility
 
-**Settings → Models & AI → Models** hides models from the menus. A Thread keeps a hidden
-model and can still spend with it. The top of its model menu then says **You hid this
-model** and opens this page. If you hide the model of your new Threads, they start on
-Fusion, or on the first visible model if Fusion is hidden too. The **New threads** page
-tells which one.
+**Settings → Models & AI → Models** hides models from the menus, and from the agents: a
+subagent cannot use a hidden model. If an agent file or Copilot itself names one, the
+subagent gets a visible model, usually the model of the Thread. **That model can cost
+more** than a small one that you hid. An open Thread follows a change from its next
+message.
+
+These uses stay:
+
+- A Thread keeps a hidden model and can still spend with it, also in its subagents. The
+  top of its model menu then says **You hid this model** and opens this page.
+- A Thread on Fusion has no limit: Copilot chooses the models itself, also for the
+  subagents.
+- **Assisted** keeps GPT-6 Luna, which reviews the approvals.
+
+If you hide the model of your new Threads, they start on Fusion, or on the first visible
+model if Fusion is hidden too. The **New threads** page tells which one.
 
 ## Effort
 

@@ -81,6 +81,7 @@ func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions, acc
 	if err := c.refreshCustomVision(ctx); err != nil {
 		return err
 	}
+	c.limitModels(ctx, "")
 	if silent {
 		return c.join(ctx, msg, idles, accepted)
 	}
