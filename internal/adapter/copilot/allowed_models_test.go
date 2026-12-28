@@ -292,21 +292,24 @@ func TestRefusedModelList(t *testing.T) {
 	h.say(t)
 	h.say(t)
 	h.wantLists(t, "refused", `allow ["luna" "sol"]`, "send", `allow ["luna" "sol"]`, "send")
-	told := 0
-	for _, n := range notices(h.sink.all()) {
-		if strings.Contains(n, "did not update the list") && strings.Contains(n, "no such method") {
-			told++
+	told := func() (n int) {
+		for _, text := range notices(h.sink.all()) {
+			if strings.Contains(text, "did not update the list") && strings.Contains(text, "no such method") {
+				n++
+			}
 		}
+		return n
 	}
-	if told != 1 {
-		t.Fatalf("told %d times; notices %q", told, notices(h.sink.all()))
-	}
+	waitFor(t, "the notice", func() bool { return told() > 0 })
 	mustOK(t, h.conv.SetModel(context.Background(), "luna", "", "default"))
 	h.refuseLists(nil)
 	h.wantLists(t, "a change of the model", `allow ["luna" "sol"]`, "model luna", `allow ["luna" "sol"]`)
 	h.say(t)
 	h.say(t)
 	h.wantLists(t, "accepted", `allow ["luna" "sol"]`, "send", "send")
+	if n := told(); n != 1 {
+		t.Fatalf("told %d times; notices %q", n, notices(h.sink.all()))
+	}
 }
 
 // A list whose answer was lost can apply. A change that needs another one
@@ -381,6 +384,8 @@ func TestModelListsAreSetOneAtATime(t *testing.T) {
 	select {
 	case <-started:
 		t.Fatal("the second update did not wait")
+	case <-second:
+		t.Fatal("the second update did not see the first one")
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)

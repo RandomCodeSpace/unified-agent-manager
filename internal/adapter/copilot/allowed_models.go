@@ -48,7 +48,8 @@ func (c *conversation) limitModels(ctx context.Context, next string) error {
 	}
 	log.Warn("copilot model list not applied", "conversation", c.id, "error", err)
 	if !told {
-		c.logNotice("Copilot did not update the list of the models that may run here. The last list can still apply: " + errText(err))
+		// Not waited for: a CLI that does not answer holds this up too.
+		go c.logNotice("Copilot did not update the list of the models that may run here. The last list can still apply: " + errText(err))
 	}
 	if !limited {
 		return nil
