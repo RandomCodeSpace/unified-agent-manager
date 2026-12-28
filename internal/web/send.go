@@ -181,7 +181,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submissio
 	defer func() {
 		if failed == nil {
 			m.logMessage(s, in, reqID, false, sub, t.refused)
-			m.agentHas(s, in, reqID, sub)
 		}
 	}()
 	if sub, found, err := m.checkedPrompt(s, reqID); found || err != nil {
@@ -436,28 +435,6 @@ func (m *Manager) startWorkingLocked(t *turnSend) {
 	m.changedLocked(s, before)
 }
 
-// agentHas notes the owner's message once the agent surely has it. The first
-// message of a new Thread is not theirs.
-func (m *Manager) agentHas(s *webSession, in turnInput, reqID string, sub Submission) {
-	if sub.Status != SubmissionAccepted || !in.fromOwner(reqID) || in.launch {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.ownerWroteLocked(s)
-}
-
-// ownerWroteLocked lets a routine's Thread start subagents once the agent has
-// words of the owner: a message, a command, an answer or an edit of its first
-// message. The routine's switch is for the runs nobody watches. The caller
-// holds mu.
-func (m *Manager) ownerWroteLocked(s *webSession) {
-	if s.origin.noSubagents {
-		s.origin.noSubagents = false
-		m.persistLocked(s)
-	}
-}
-
 // nameNextTurnLocked says whose turn the prompt starts, and what it is for. The
 // caller holds mu.
 func (m *Manager) nameNextTurnLocked(t *turnSend, owner bool) {
@@ -697,7 +674,6 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	defer func() {
 		if failed == nil {
 			m.logMessage(s, in, reqID, true, sub, nil)
-			m.agentHas(s, in, reqID, sub)
 		}
 	}()
 	if conv == nil {

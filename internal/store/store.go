@@ -701,9 +701,6 @@ type WebState struct {
 	// SpawnedBy is the ID of the Task whose uam_create_task call created
 	// this one; empty for a Task the owner created or imported.
 	SpawnedBy string `json:"spawned_by,omitempty"`
-	// NoSubagents is set in the Thread of a routine that allows none, until the
-	// owner writes there.
-	NoSubagents bool `json:"no_subagents,omitempty"`
 	// AutoInvestigation marks a Thread started by the GitLab monitor without the owner.
 	AutoInvestigation bool `json:"auto_investigation,omitempty"`
 	// ModeInherited is set while such a Task still has the yolo mode it

@@ -3,6 +3,7 @@ package routines
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,6 +169,37 @@ func TestRoutineOldHistoryAndLocalMidnight(t *testing.T) {
 	}
 	if s, ok := f.fire(r, byEvent, now.Add(time.Minute)); !ok || r.RunsOnDay != 1 {
 		t.Fatalf("event at local midnight: %+v, counted %d", s.run, r.RunsOnDay)
+	}
+}
+
+// A run's Thread works before the run has its ID: until then every Thread of
+// the routine counts as the run's.
+func TestRoutineRunWithoutSubagents(t *testing.T) {
+	t.Parallel()
+	f, _ := newFake(t)
+	f.list["r"] = &store.WebRoutine{ID: "r", NoSubagents: true}
+	alone := func(threads ...string) (got []string) {
+		for _, thread := range threads {
+			if f.Alone("r", thread) {
+				got = append(got, thread)
+			}
+		}
+		return got
+	}
+	if got := alone("a", "b"); got != nil || f.Alone("", "a") {
+		t.Fatalf("with no run: %q", got)
+	}
+	f.active["r"] = &activeRun{id: "run"}
+	if got := alone("a", "b"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("while the Thread is made: %q", got)
+	}
+	f.active["r"].thread = "a"
+	if got := alone("a", "b"); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("while the run goes on: %q", got)
+	}
+	f.list["r"].NoSubagents = false
+	if got := alone("a", "b"); got != nil {
+		t.Fatalf("a routine with subagents: %q", got)
 	}
 }
 

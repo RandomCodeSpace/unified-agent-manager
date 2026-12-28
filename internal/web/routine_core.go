@@ -36,6 +36,15 @@ func (m *Manager) routineOverLimit(s *webSession) bool {
 	return m.features.routines.OverLimit(id, s.id)
 }
 
+// runsAlone reports whether s is the Thread of a routine's run that goes on
+// now without subagents. The caller does not hold mu.
+func (m *Manager) runsAlone(s *webSession) bool {
+	m.mu.Lock()
+	id := s.origin.routineID
+	m.mu.Unlock()
+	return m.features.routines.Alone(id, s.id)
+}
+
 // Go runs run in the background, and the stop waits for it: false when the
 // service stops. A panic in run goes to the log with what.
 func (c core) Go(what string, run func()) bool {
@@ -258,7 +267,7 @@ func (s *webSession) routineBusyLocked(limited bool) bool {
 // change (beginChange).
 func (c core) StartRun(r store.WebRoutine, name, prompt string) (thread string, err error) {
 	m := c.m
-	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: name, Prompt: prompt, Mode: string(r.Mode), routineID: r.ID, autopilot: r.Autopilot, noSubagents: r.NoSubagents}
+	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: name, Prompt: prompt, Mode: string(r.Mode), routineID: r.ID, autopilot: r.Autopilot}
 	if p := r.Place; p != nil {
 		req.Place = &PlaceRequest{Mode: p.Mode, Base: p.Base, Remote: p.Remote}
 	}

@@ -104,12 +104,18 @@ func (f approvalFixture) parentLeavesAllowAll(t *testing.T) {
 	t.Helper()
 	parent, err := f.m.Create(CreateRequest{ProjectID: addProject(t, f.m, t.TempDir()), Provider: "fake", Mode: "yolo"})
 	noErr(t, err)
-	setSession(f.m, f.s.id, func(s *webSession) { s.origin.spawnedBy, s.modeChange.inherited = parent.ID, true })
+	left := 0
+	setSession(f.m, f.s.id, func(s *webSession) {
+		s.origin.spawnedBy, s.modeChange.inherited = parent.ID, true
+		left = s.modeChange.leftYolo
+	})
 	_, err = f.m.SetMode(parent.ID, "safe")
 	noErr(t, err)
-	if got := modeOf(t, f.m, f.s.id); got != "safe" {
-		t.Fatalf("mode after the parent left Allow all = %q", got)
-	}
+	setSession(f.m, f.s.id, func(s *webSession) {
+		if s.mode != store.ModeSafe || s.modeChange.leftYolo != left+1 || s.asks.approval != nil {
+			t.Fatalf("after the parent left Allow all: mode %q, left %d times, approval %v", s.mode, s.modeChange.leftYolo-left, s.asks.approval)
+		}
+	})
 	_, err = f.m.SetMode(f.s.id, "yolo")
 	noErr(t, err)
 }

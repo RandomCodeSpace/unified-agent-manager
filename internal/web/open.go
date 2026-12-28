@@ -164,9 +164,6 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	if s.origin.autoInvestigation || s.origin.routineID != "" {
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\nThis is an automated run. Stay within its assigned Project and instructions. You cannot add Projects or launch Threads. Report unmet prerequisites in your result.")
 	}
-	if s.origin.noSubagents {
-		req.Instructions += " Do the work yourself, without subagents, unless the owner asks for them here."
-	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skills.choice
 	req.AdditionalDirectories = m.directoriesLocked(s)

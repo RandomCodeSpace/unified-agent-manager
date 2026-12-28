@@ -168,20 +168,15 @@ func (m *Manager) EditQueued(id, reqID, text string) error {
 		// As in Submit: a message of only files or uploads goes with no text.
 		text = ""
 	}
-	s, was, text, err := m.setQueuedText(id, reqID, text)
+	s, old, text, err := m.setQueuedText(id, reqID, text)
 	if err != nil {
 		return err
 	}
-	err = m.saveState()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err == nil {
-		if was.Launch && was.Text != text {
-			// The first message is the owner's from here on.
-			m.ownerWroteLocked(s)
-		}
+	if err = m.saveState(); err == nil {
 		return nil
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if i < 0 {
 		// Sent meanwhile, with the edit.
@@ -189,7 +184,7 @@ func (m *Manager) EditQueued(id, reqID, text string) error {
 	}
 	if s.queue.prompts[i].Text == text {
 		before := m.summaryLocked(s)
-		s.queue.prompts[i].Text = was.Text
+		s.queue.prompts[i].Text = old
 		s.queue.changed = true
 		m.changedLocked(s, before)
 	}
@@ -197,46 +192,46 @@ func (m *Manager) EditQueued(id, reqID, text string) error {
 }
 
 // setQueuedText is EditQueued's change in memory. It returns the Thread, the
-// prompt as it was and the text it has now.
-func (m *Manager) setQueuedText(id, reqID, text string) (s *webSession, was QueuedPrompt, now string, err error) {
+// text it replaced and the one it has now.
+func (m *Manager) setQueuedText(id, reqID, text string) (s *webSession, old, now string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s = m.sessions[id]
 	switch {
 	case s == nil:
-		return nil, QueuedPrompt{}, "", newError(http.StatusNotFound, msgSessionNotFound)
+		return nil, "", "", newError(http.StatusNotFound, msgSessionNotFound)
 	case m.closed:
-		return nil, QueuedPrompt{}, "", errShuttingDown
+		return nil, "", "", errShuttingDown
 	case s.stage != StageActive:
-		return nil, QueuedPrompt{}, "", s.readOnlyLocked()
+		return nil, "", "", s.readOnlyLocked()
 	}
 	i := slices.IndexFunc(s.queue.prompts, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if i < 0 {
 		if _, ok := s.findRequest(reqID); ok || (s.queue.sending != nil && s.queue.sending.RequestID == reqID) {
-			return nil, QueuedPrompt{}, "", newError(http.StatusConflict, "the prompt is no longer waiting")
+			return nil, "", "", newError(http.StatusConflict, "the prompt is no longer waiting")
 		}
-		return nil, QueuedPrompt{}, "", newError(http.StatusNotFound, "queued prompt not found")
+		return nil, "", "", newError(http.StatusNotFound, "queued prompt not found")
 	}
 	q := &s.queue.prompts[i]
 	if q.From != nil || isPeerRequest(reqID) || q.resume != nil || q.Text == speckit.Constitution {
-		return nil, QueuedPrompt{}, "", newError(http.StatusConflict, "only your own waiting messages can be edited")
+		return nil, "", "", newError(http.StatusConflict, "only your own waiting messages can be edited")
 	}
 	if text == "" && len(q.Files) == 0 && len(q.Attachments) == 0 {
-		return nil, QueuedPrompt{}, "", newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
+		return nil, "", "", newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
 	}
 	_, choice := speckit.Split(q.Text)
 	if choice != "" {
 		text = speckit.Message(text, choice)
 	}
 	if specKitTooLong(text, q.SpecKit) {
-		return nil, QueuedPrompt{}, "", newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
+		return nil, "", "", newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
 	}
 	before := m.summaryLocked(s)
-	was = *q
+	old = q.Text
 	q.Text = text
 	s.queue.changed = true
 	m.changedLocked(s, before)
-	return s, was, text, nil
+	return s, old, text, nil
 }
 
 // ClearQueue removes every queued prompt, as CancelQueued does one.

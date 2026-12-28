@@ -53,8 +53,8 @@ state of its Project.
 
 **An agent can search conversations and read user prompts and replies** of its
 Project. In a Thread in Allow all, the main agent and its subagents can read all
-Projects. The runs of routines cannot. Think of this before you write private data in
-a Thread.
+Projects. The Threads of routines and of automatic investigations cannot. Think of this
+before you write private data in a Thread.
 
 UAM warns an agent when it edits a file that another active Thread also edits.
 The record can be incomplete, so a match is a hint and not a proof.
@@ -63,13 +63,15 @@ The record can be incomplete, so a match is a hint and not a proof.
 
 Ask the main agent to add a Project by its folder. In Safe and Assisted, UAM asks
 you first, and the folder must be under the home folder. In Allow all, the main
-agent can add any folder without a question. The runs of routines cannot add one.
+agent can add any folder without a question. The Threads of routines and of automatic
+investigations cannot add one.
 
 The main agent can also change these things in UAM. Subagents can only read.
 
 - **Its own Thread:** the name. It can add a budget or make it smaller. Only you can
   raise or remove one. In Allow all, it can ask you for more before the
-  limit, but not in the run of a routine. You decide on the card.
+  limit, but not in the Thread of a routine or of an automatic investigation. You decide
+  on the card.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
   change, pause, start and delete them. In Allow all this needs no card, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
@@ -300,8 +302,9 @@ more. A routine can use it also when Autopilot is off in Settings.
 
 **Subagents** lets a run start [[#Subagents|subagents]] when the message asks for them.
 It is off in a new routine, because each subagent costs more while nobody watches. A
-routine from before this switch keeps its subagents. When you write in the Thread of a
-run yourself, its agent can use subagents again.
+routine from before this switch keeps its subagents. The switch counts until the run ends,
+also for what you write during the run. You can change it while a run works. After the run,
+its agent can use subagents when you ask for them, as in any other Thread.
 
 **Runs in** decides the folder.
 

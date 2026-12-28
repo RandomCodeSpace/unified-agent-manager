@@ -29,9 +29,6 @@ type threadOrigin struct {
 	// routineID is the routine whose run created this Task. Such a Task does
 	// not get uam_create_task either.
 	routineID string
-	// noSubagents is set when that routine allows none, until the owner writes
-	// in this Task (ownerWroteLocked).
-	noSubagents bool
 	// autoInvestigation is set when uam started it for a failed pipeline
 	// without the owner (gitlab_monitor.go).
 	autoInvestigation bool
@@ -88,11 +85,10 @@ type CreateRequest struct {
 	// spawnCall is that call's ID: its tool item in the creator's transcript.
 	spawnCall string
 	// routineID is the routine whose run creates this Task, and autopilot
-	// whether the run turns autopilot on before the first message;
-	// noSubagents is a routine's that allows none. Only a run sets them.
-	routineID   string
-	autopilot   bool
-	noSubagents bool
+	// whether the run turns autopilot on before the first message; only a
+	// run sets them.
+	routineID string
+	autopilot bool
 	// budget is the budget the Task starts with (its Credits and
 	// QuotaPercent); only a run sets it, from its routine.
 	budget store.Budget
@@ -370,7 +366,7 @@ func (m *Manager) buildThread(n *newThread) {
 	s.origin.createRequest = req.RequestID
 	s.origin.spawnedBy, s.family.wakeCreator = req.spawnedBy, req.wakeCreator
 	s.modeChange.inherited, s.modeChange.creatorLeftYolo = req.spawnedBy != "" && n.mode == store.ModeYolo, req.creatorLeftYolo
-	s.origin.routineID, s.origin.noSubagents = req.routineID, req.noSubagents
+	s.origin.routineID = req.routineID
 	s.origin.autoInvestigation = req.autoInvestigation
 	s.budget.limit = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent, QuotaFromPending: req.budget.QuotaPercent > 0}
 	s.origin.rerunOf, s.origin.issue, s.limit.startAfter = req.rerunOf, n.issue, n.startAfter
@@ -438,7 +434,7 @@ func (m *Manager) registerNewThread(n *newThread) error {
 	rec := store.SessionRecord{
 		ID: s.id, Agent: n.prov.Name(), Name: req.Name, Mode: n.mode, Workdir: n.workdir,
 		CreatedAt: s.createdAt, LastSeenAt: s.createdAt, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: n.conv.ID(), Web: &store.WebState{Turn: StateIdle, UpdatedAt: s.createdAt, ProjectID: req.ProjectID, Issue: n.issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, NoSubagents: req.noSubagents, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
+		ProviderSessionID: n.conv.ID(), Web: &store.WebState{Turn: StateIdle, UpdatedAt: s.createdAt, ProjectID: req.ProjectID, Issue: n.issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {
