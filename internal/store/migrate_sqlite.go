@@ -223,7 +223,7 @@ func (s *Store) initialize(legacy *Store) error {
 	if result != "ok" {
 		return fmt.Errorf("database integrity check: %s", result)
 	}
-	if err = r.write(func(tx *sql.Tx) error { _, _, err := readConfig(tx); return err }); err != nil {
+	if err = r.write(func(tx *sql.Tx) error { _, _, err := (&Store{}).readConfig(tx); return err }); err != nil {
 		return err
 	}
 	if err = checkpointAndClose(db, tmp); err != nil {
@@ -445,7 +445,8 @@ func (s *Store) RestoreDaily() error {
 	if err = atomicfile.Write(filepath.Join(backup, LegacyName), ".state-*", before); err != nil {
 		return err
 	}
-	if err = s.records.write(func(tx *sql.Tx) error {
+	if err = s.transact(func(tx *sql.Tx) error {
+		s.threads.rows = nil
 		if _, err := tx.Exec("DELETE FROM threads"); err != nil {
 			return err
 		}

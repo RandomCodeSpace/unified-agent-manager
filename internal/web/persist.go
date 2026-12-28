@@ -175,6 +175,70 @@ func (m *Manager) saveState() error {
 	return err
 }
 
+// keptRecords are the histories of the turns that a flush writes.
+type keptRecords struct {
+	todos   []keptTodos
+	changes []keptTurnChanges
+	plans   []keptPlanReviews
+}
+
+// appendKept appends each history to its own file, for a store of files.
+func (m *Manager) appendKept(kept keptRecords) {
+	for _, k := range kept.todos {
+		m.appendTurnTodos(k)
+	}
+	for _, k := range kept.changes {
+		m.appendTurnChanges(k)
+	}
+	for _, k := range kept.plans {
+		m.appendPlanReviews(k)
+	}
+}
+
+// writeKept writes the histories of the Threads in cfg, in its transaction.
+func (m *Manager) writeKept(cfg *store.Config, records *store.Records, kept keptRecords) error {
+	owns := func(s *webSession) bool {
+		rec, ok := cfg.Sessions[store.Key(s.provider, s.id)]
+		return ok && rec.ID == s.id && rec.Surface == store.SurfaceWeb
+	}
+	for _, k := range kept.todos {
+		if owns(k.s) {
+			if _, err := m.writeTurnTodos(records, k); err != nil {
+				return err
+			}
+		}
+	}
+	for _, k := range kept.changes {
+		if owns(k.s) {
+			if _, err := m.writeTurnChanges(records, k); err != nil {
+				return err
+			}
+		}
+	}
+	for _, k := range kept.plans {
+		if owns(k.s) {
+			if _, err := m.writePlanReviews(records, k); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// finishKept takes the histories out of the queues in memory, which happens
+// only once the whole transaction ended.
+func (m *Manager) finishKept(kept keptRecords, failed bool) {
+	for _, k := range kept.todos {
+		m.finishTurnTodos(k, failed)
+	}
+	for _, k := range kept.changes {
+		m.finishTurnChanges(k, failed)
+	}
+	for _, k := range kept.plans {
+		m.finishPlanReviews(k, failed)
+	}
+}
+
 // flushParts is flush with the sessions' and the token ledger's errors apart.
 func (m *Manager) flushParts() (err, ledgerErr error) {
 	m.persistMu.Lock()
@@ -183,9 +247,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 	defer func() { ledgerErr = m.flushTokenLedger() }()
 	m.mu.Lock()
 	patches := make([]recordPatch, 0, len(m.dirty))
-	var kept []keptTodos
-	var keptChanges []keptTurnChanges
-	var keptPlans []keptPlanReviews
+	var kept keptRecords
 	for id := range m.dirty {
 		s := m.sessions[id]
 		if s == nil {
@@ -193,13 +255,13 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		}
 		timings := store.CloneTurnTimings(s.turn.timings)
 		if len(s.todos.unsaved) > 0 {
-			kept = append(kept, keptTodos{s: s, records: slices.Clone(s.todos.unsaved), timings: timings, live: s.turn.activity.Todos})
+			kept.todos = append(kept.todos, keptTodos{s: s, records: slices.Clone(s.todos.unsaved), timings: timings, live: s.turn.activity.Todos})
 		}
 		if len(s.turn.unsavedChanges) > 0 {
-			keptChanges = append(keptChanges, keptTurnChanges{s: s, records: cloneTurnChanges(s.turn.unsavedChanges), timings: timings})
+			kept.changes = append(kept.changes, keptTurnChanges{s: s, records: cloneTurnChanges(s.turn.unsavedChanges), timings: timings})
 		}
 		if len(s.plan.unsaved) > 0 {
-			keptPlans = append(keptPlans, keptPlanReviews{s: s, records: slices.Clone(s.plan.unsaved)})
+			kept.plans = append(kept.plans, keptPlanReviews{s: s, records: slices.Clone(s.plan.unsaved)})
 		}
 		key := s.key()
 		ownerStop := s.stop.ownerSeq
@@ -247,18 +309,8 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			patches[i].web.QueueOpenAt = patches[i].updated
 		}
 	}
-	// Legacy stores append each history separately. With SQLite, acknowledge
-	// the in-memory queues only once the entire turn has committed.
 	if m.store.Records() == nil {
-		for _, k := range kept {
-			m.appendTurnTodos(k)
-		}
-		for _, k := range keptChanges {
-			m.appendTurnChanges(k)
-		}
-		for _, k := range keptPlans {
-			m.appendPlanReviews(k)
-		}
+		m.appendKept(kept)
 	}
 	var keys []string
 	if !writeDeclined {
@@ -295,44 +347,12 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			cfg.WebMessagePairs = declined
 		}
 		if records != nil {
-			owns := func(s *webSession) bool {
-				rec, ok := cfg.Sessions[store.Key(s.provider, s.id)]
-				return ok && rec.ID == s.id && rec.Surface == store.SurfaceWeb
-			}
-			for _, k := range kept {
-				if owns(k.s) {
-					if _, err := m.writeTurnTodos(records, k); err != nil {
-						return err
-					}
-				}
-			}
-			for _, k := range keptChanges {
-				if owns(k.s) {
-					if _, err := m.writeTurnChanges(records, k); err != nil {
-						return err
-					}
-				}
-			}
-			for _, k := range keptPlans {
-				if owns(k.s) {
-					if _, err := m.writePlanReviews(records, k); err != nil {
-						return err
-					}
-				}
-			}
+			return m.writeKept(cfg, records, kept)
 		}
 		return nil
 	})
 	if m.store.Records() != nil {
-		for _, k := range kept {
-			m.finishTurnTodos(k, err != nil)
-		}
-		for _, k := range keptChanges {
-			m.finishTurnChanges(k, err != nil)
-		}
-		for _, k := range keptPlans {
-			m.finishPlanReviews(k, err != nil)
-		}
+		m.finishKept(kept, err != nil)
 	}
 	if err != nil {
 		// Retry with the next change, or later (noteSave), rather than spinning

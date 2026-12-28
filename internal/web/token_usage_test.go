@@ -22,7 +22,7 @@ func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
 	m := NewManager(st, nil)
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m.now = func() time.Time { return now }
-	m.loadTokenLedger()
+	noErr(t, m.loadTokenLedger())
 	for _, days := range []int{0, 1, 6, 7, 29, 30} {
 		m.recordTokensLocked("copilot", agentapi.TokenUsage{Model: "model-a", Time: now.AddDate(0, 0, -days), Input: 100, Output: 20, CacheRead: 70, CacheWrite: 10})
 	}
@@ -39,7 +39,7 @@ func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
 	noErr(t, m.flush())
 	again := NewManager(st, nil)
 	again.now = m.now
-	again.loadTokenLedger()
+	noErr(t, again.loadTokenLedger())
 	if actual := again.TokenUsage(); !actual.Since.Equal(got.Since) || !reflect.DeepEqual(actual.Periods, got.Periods) {
 		t.Fatalf("restart: %+v != %+v", actual, got)
 	}
@@ -83,7 +83,7 @@ func TestTokenUsageWriteFailureAndInvalidLedger(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
 	m := NewManager(st, nil)
-	m.loadTokenLedger()
+	noErr(t, m.loadTokenLedger())
 	repair := atomicfile.FailWrites(m.tokenLedgerPath(), syscall.EIO)
 	t.Cleanup(repair)
 	m.recordTokensLocked("p", agentapi.TokenUsage{Model: "m", Input: 1})
@@ -93,13 +93,13 @@ func TestTokenUsageWriteFailureAndInvalidLedger(t *testing.T) {
 	repair()
 	noErr(t, m.flush())
 	again := NewManager(st, nil)
-	again.loadTokenLedger()
+	noErr(t, again.loadTokenLedger())
 	if again.TokenUsage().Periods["lifetime"].Total.Input != 1 {
 		t.Fatal("failed write lost tokens")
 	}
 	noErr(t, st.Records().Write(m.tokenLedgerPath(), "", []byte(`{"version":9,"days":{}}`)))
 	damaged := NewManager(st, nil)
-	damaged.loadTokenLedger()
+	noErr(t, damaged.loadTokenLedger())
 	if damaged.tokens.Version != 1 || len(damaged.tokens.Days) != 0 {
 		t.Fatalf("invalid ledger accepted: %+v", damaged.tokens)
 	}
@@ -129,7 +129,7 @@ func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
 			m.mu.Unlock()
 			noErr(t, m.flush())
 			again := NewManager(st, nil)
-			again.loadTokenLedger()
+			noErr(t, again.loadTokenLedger())
 			if again.TokenUsage().Periods["lifetime"].Total.Input != 1 {
 				t.Fatal("the fresh ledger was not saved")
 			}

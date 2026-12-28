@@ -12,10 +12,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 func newDatabase(t *testing.T, dir string) *Store {
@@ -349,8 +353,10 @@ func TestSQLiteRejectsUnsafeWritesAndKeepsBadRows(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted unsafe thread")
 	}
-	_, err = st.records.db.Exec("INSERT INTO threads VALUES('b',?),('c',?)", []byte(`{"id":"b","workdir":"relative"}`), []byte("{"))
+	other, err := connect(st.Path(), false)
 	ok(t, err)
+	_, err = other.Exec("INSERT INTO threads VALUES('b',?),('c',?)", []byte(`{"id":"b","workdir":"relative"}`), []byte("{"))
+	ok(t, errors.Join(err, other.Close()))
 	cfg, err := st.Load()
 	ok(t, err)
 	if len(cfg.Sessions) != 1 || cfg.Sessions["a"].ID != "a" {
@@ -638,8 +644,10 @@ func TestSQLiteStateOfANewerVersionIsReadOnly(t *testing.T) {
 		c.Sessions["a"] = SessionRecord{ID: "a", Agent: "test", Mode: ModeSafe}
 		return nil
 	}))
-	_, err := st.records.db.Exec("INSERT INTO threads VALUES('b','{\"id\":\"b\",\"workdir\":\"relative\"}')")
+	other, err := connect(st.Path(), false)
 	ok(t, err)
+	_, err = other.Exec("INSERT INTO threads VALUES('b','{\"id\":\"b\",\"workdir\":\"relative\"}')")
+	ok(t, errors.Join(err, other.Close()))
 	cfg, err := st.Load()
 	ok(t, err)
 	if !cfg.ReadOnly || cfg.Sessions["a"].ID != "a" {
@@ -681,5 +689,75 @@ func TestSQLiteRestoreKeepsPushWithANewKeyFile(t *testing.T) {
 	st := newDatabase(t, staged)
 	if data, err := st.records.Read(filepath.Join(staged, pushName)); err != nil || string(data) != `{"n":1}` {
 		t.Fatalf("%s, %v", data, err)
+	}
+}
+
+// The threads kept in memory are always those of the database: after each kind
+// of write, after one that failed, and after another program wrote.
+func TestSQLiteKeptThreadsAreThoseOfTheDatabase(t *testing.T) {
+	dir := t.TempDir()
+	st := newDatabase(t, dir)
+	same := func(step string) Config {
+		t.Helper()
+		kept, err := st.Load()
+		ok(t, err)
+		db, err := connect(st.Path(), true)
+		ok(t, err)
+		defer func() { _ = db.Close() }()
+		read, err := (&Store{path: st.path, records: &Records{db: db, dir: dir}}).loadSQLite()
+		ok(t, err)
+		if !reflect.DeepEqual(kept.Sessions, read.Sessions) {
+			t.Fatalf("%s: kept %+v, the database has %+v", step, kept.Sessions, read.Sessions)
+		}
+		return kept
+	}
+	add := func(id string) func(*Config) error {
+		return func(c *Config) error {
+			c.Sessions[id] = SessionRecord{ID: id, Agent: "test", Surface: SurfaceWeb, CreatedAt: time.Now(), Web: &WebState{Directories: []string{"/a"}}}
+			return nil
+		}
+	}
+	name := func(to string, end error) func(*Config, *Records) error {
+		return func(c *Config, _ *Records) error {
+			rec := c.Sessions["a"]
+			rec.Name, rec.Web.Title = to, to
+			c.Sessions["a"] = rec
+			return end
+		}
+	}
+	ok(t, st.Update(add("a")))
+	ok(t, st.Update(add("b")))
+	same("two saves")
+	ok(t, st.UpdateSessions([]string{"a"}, name("one", nil)))
+	if got := same("a save of one"); got.Sessions["a"].Name != "one" || len(got.Sessions) != 2 {
+		t.Fatalf("%+v", got.Sessions)
+	}
+	ok(t, st.Update(func(c *Config) error { delete(c.Sessions, "b"); return nil }))
+	same("a deletion")
+
+	failed := errors.New("refused")
+	if err := st.UpdateSessions([]string{"a"}, name("two", failed)); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	same("a refused save")
+	repair := atomicfile.FailWrites(st.Path(), syscall.EIO)
+	for _, err := range []error{st.UpdateSessions([]string{"a"}, name("three", nil)), st.Update(add("c"))} {
+		if !errors.Is(err, syscall.EIO) {
+			t.Fatal(err)
+		}
+	}
+	repair()
+	same("a failed commit")
+	got := same("a load from memory")
+	got.Sessions["a"].Web.Directories[0] = "/changed by a reader"
+	if got = same("a change of what a load gave"); got.Sessions["a"].Name != "one" {
+		t.Fatalf("%+v", got.Sessions)
+	}
+	other, err := connect(st.Path(), false)
+	ok(t, err)
+	_, err = other.Exec(`UPDATE threads SET value=CAST(json_set(CAST(value AS TEXT),'$.name','other') AS BLOB)`)
+	ok(t, errors.Join(err, other.Close()))
+	if got = same("a write of another program"); got.Sessions["a"].Name != "other" {
+		t.Fatalf("%+v", got.Sessions)
 	}
 }

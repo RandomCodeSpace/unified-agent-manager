@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"syscall"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
@@ -43,6 +44,44 @@ type Records struct {
 	db  *sql.DB
 	tx  *sql.Tx // only for the duration of an UpdateSessions callback
 	dir string
+}
+
+// threadCache keeps the decoded rows of the table threads, so a load decodes
+// only what changed. Its users get copies.
+type threadCache struct {
+	// mu is held for a whole transaction, with its commit, and taken before the
+	// connection.
+	mu sync.Mutex
+	// rows are all threads that this version can read; nil: not read yet.
+	rows map[string]SessionRecord
+	// version is SQLite's data_version of rows. Only the writes of another
+	// connection change it.
+	version int64
+	// changed are the threads that the transaction under way wrote; nil: deleted.
+	changed map[string]*SessionRecord
+}
+
+// transact is write for the settings and the threads.
+func (s *Store) transact(fn func(*sql.Tx) error) error {
+	c := &s.threads
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changed = map[string]*SessionRecord{}
+	defer func() { c.changed = nil }()
+	if err := s.records.write(fn); err != nil {
+		c.rows = nil // what a failed commit leaves is read again
+		return err
+	}
+	if c.rows != nil {
+		for name, rec := range c.changed {
+			if rec == nil {
+				delete(c.rows, name)
+			} else {
+				c.rows[name] = *rec
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) Records() *Records {
@@ -267,8 +306,9 @@ func readMaps(q queryer, kind string, fields []string) ([]byte, error) {
 }
 
 // Isolate individual damaged rows in the same transaction as the load.
-// Their original bytes stay private and out of portable exports.
-func readConfig(tx *sql.Tx) (Config, []byte, error) {
+// Their original bytes stay private and out of portable exports. The caller
+// holds threads.mu.
+func (s *Store) readConfig(tx *sql.Tx) (Config, []byte, error) {
 	data, err := readMaps(tx, "config", configMaps)
 	var cfg Config
 	if err == nil {
@@ -282,7 +322,20 @@ func readConfig(tx *sql.Tx) (Config, []byte, error) {
 	}
 	// A newer UAM wrote it. This version shows what it knows and changes nothing.
 	cfg.ReadOnly = cfg.SchemaVersion > CurrentSchemaVersion
-	cfg.Sessions = map[string]SessionRecord{}
+	var version int64
+	if err := tx.QueryRow("PRAGMA data_version").Scan(&version); err != nil {
+		return cfg, nil, err
+	}
+	c := &s.threads
+	if c.rows != nil && c.version == version {
+		cfg.Sessions = cloneMap(c.rows, cloneSessionRecord)
+		return cfg, data, nil
+	}
+	read := map[string]SessionRecord{}
+	keep := func() {
+		c.rows, c.version = read, version
+		cfg.Sessions = cloneMap(read, cloneSessionRecord)
+	}
 	rows, err := tx.Query("SELECT name,value FROM threads")
 	if err != nil {
 		return cfg, nil, err
@@ -300,12 +353,13 @@ func readConfig(tx *sql.Tx) (Config, []byte, error) {
 			invalid = append(invalid, k)
 			continue
 		}
-		cfg.Sessions[k] = rec
+		read[k] = rec
 	}
 	if err := rows.Err(); err != nil {
 		return cfg, nil, err
 	}
 	if cfg.ReadOnly {
+		keep()
 		return cfg, data, nil
 	}
 	for _, k := range invalid {
@@ -317,11 +371,12 @@ func readConfig(tx *sql.Tx) (Config, []byte, error) {
 		}
 		log.Warn("kept an invalid thread in uam.db, table invalid_threads", "key", k)
 	}
+	keep()
 	return cfg, data, nil
 }
 
 func (s *Store) config(tx *sql.Tx) (Config, error) {
-	cfg, data, err := readConfig(tx)
+	cfg, data, err := s.readConfig(tx)
 	if err != nil {
 		return Config{}, err
 	}
@@ -332,16 +387,22 @@ func (s *Store) config(tx *sql.Tx) (Config, error) {
 }
 
 func (s *Store) loadSQLite() (Config, error) {
+	s.threads.mu.Lock()
+	defer s.threads.mu.Unlock()
 	tx, err := s.records.db.Begin()
 	if err != nil {
 		return Config{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	cfg, err := s.config(tx)
+	if err == nil {
+		err = tx.Commit()
+	}
 	if err != nil {
+		s.threads.rows = nil
 		return Config{}, err
 	}
-	return cfg, tx.Commit()
+	return cfg, nil
 }
 
 // Snapshot returns the sealed configuration, never the plaintext model keys.
@@ -387,13 +448,21 @@ func (s *Store) Snapshot() ([]byte, error) {
 	return json.Marshal(root)
 }
 
-func saveThread(tx *sql.Tx, name string, r SessionRecord) error {
+func (s *Store) saveThread(tx *sql.Tx, name string, r SessionRecord) error {
 	if reason := validateRecord(r); reason != "" {
 		return fmt.Errorf("cannot save thread %q: %s", name, reason)
 	}
 	data, err := r.MarshalJSON()
 	if err != nil {
 		return err
+	}
+	if s.threads.changed != nil {
+		// As the next start reads it, not as the caller has it.
+		var saved SessionRecord
+		if err := saved.UnmarshalJSON(data); err != nil {
+			return err
+		}
+		s.threads.changed[name] = &saved
 	}
 	_, err = tx.Exec("INSERT OR REPLACE INTO threads(name,value) VALUES(?,?)", name, data)
 	return err
@@ -412,13 +481,16 @@ func (s *Store) saveConfig(tx *sql.Tx, c Config, old map[string]SessionRecord) e
 			if _, err := tx.Exec("DELETE FROM threads WHERE name=?", k); err != nil {
 				return err
 			}
+			if s.threads.changed != nil {
+				s.threads.changed[k] = nil
+			}
 		}
 	}
 	for k, r := range c.Sessions {
 		if prev, ok := old[k]; ok && reflect.DeepEqual(prev, r) {
 			continue
 		}
-		if err := saveThread(tx, k, r); err != nil {
+		if err := s.saveThread(tx, k, r); err != nil {
 			return err
 		}
 	}
@@ -443,7 +515,7 @@ func (s *Store) UpdateSessions(keys []string, fn func(*Config, *Records) error) 
 	if s.records == nil {
 		return s.Update(func(c *Config) error { return fn(c, nil) })
 	}
-	return s.records.write(func(tx *sql.Tx) error {
+	return s.transact(func(tx *sql.Tx) error {
 		records := &Records{dir: s.records.dir, tx: tx}
 		if keys == nil {
 			cfg, err := s.config(tx)
@@ -491,7 +563,7 @@ func (s *Store) UpdateSessions(keys []string, fn func(*Config, *Records) error) 
 		}
 		for _, k := range existing {
 			if r, ok := cfg.Sessions[k]; ok {
-				if err := saveThread(tx, k, r); err != nil {
+				if err := s.saveThread(tx, k, r); err != nil {
 					return err
 				}
 			}

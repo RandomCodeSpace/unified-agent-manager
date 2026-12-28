@@ -1564,6 +1564,7 @@ func (r *SessionRecord) UnmarshalJSON(data []byte) error {
 
 type Store struct {
 	records         *Records
+	threads         threadCache
 	path            string
 	migrationBackup func() error
 	migrationWrite  func(Config) error
