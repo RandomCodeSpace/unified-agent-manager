@@ -74,6 +74,17 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 			t.Fatalf("accepted dot-segment temporary path %q as %q", candidate, got)
 		}
 	}
+	// A temporary file with a second name cannot be granted, and one of a closed
+	// server's folder cannot either.
+	twice := filepath.Join(tempDir, "twice.txt")
+	noErr(t, os.WriteFile(twice, []byte("text"), 0o600))
+	noErr(t, os.Link(twice, filepath.Join(tempDir, "again.txt")))
+	closed := &tempGrants{manager: m, ctx: ctx, cancel: cancel, ops: make(chan struct{}, 1), closed: true}
+	for g, path := range map[*tempGrants]string{g: twice, closed: tempFile, nil: tempFile} {
+		if got, err := g.shown(t.Context(), path); got != "" || !errors.Is(err, errShowOutside) {
+			t.Fatalf("temporary file %q = %q, %v", path, got, err)
+		}
+	}
 	if err := os.Symlink(runtimeDir, filepath.Join(tempDir, "alias")); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +156,39 @@ func TestDeclarationValidatorFollowsTheLinksOfAReply(t *testing.T) {
 		if n := ts.m.counted(showCounts[want]); n != len(paths) {
 			t.Errorf("%s = %d, want %d", showCounts[want], n, len(paths))
 		}
+	}
+}
+
+// A call that cannot be judged is refused, and nothing is counted for it.
+func TestDeclarationValidatorRefusesWhatItCannotJudge(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	workdir := m.sessions[sum.ID].workdir
+	noErr(t, os.WriteFile(filepath.Join(workdir, "a.txt"), []byte("text"), 0o600))
+	validate := m.declarationValidator(sum.ID, workdir)
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	for name, call := range map[string]func() (string, error){
+		"no path":                func() (string, error) { return validate(t.Context(), "") },
+		"a path that is no text": func() (string, error) { return validate(t.Context(), "a\xff.txt") },
+		"a stopped call":         func() (string, error) { return validate(stopped, "a.txt") },
+		"another folder":         func() (string, error) { return m.declarationValidator(sum.ID, t.TempDir())(t.Context(), "a.txt") },
+		"an unknown thread":      func() (string, error) { return m.declarationValidator("gone", workdir)(t.Context(), "a.txt") },
+	} {
+		if got, err := call(); got != "" || err == nil {
+			t.Errorf("%s = %q, %v", name, got, err)
+		}
+	}
+	for _, count := range showCounts {
+		if n := m.counted(count); n != 0 {
+			t.Errorf("%s = %d", count, n)
+		}
+	}
+	// A folder that is gone has no files, and says no more.
+	noErr(t, os.RemoveAll(workdir))
+	if _, err := validate(t.Context(), "a.txt"); !errors.Is(err, errShowOutside) {
+		t.Errorf("a removed folder = %v", err)
 	}
 }
 
