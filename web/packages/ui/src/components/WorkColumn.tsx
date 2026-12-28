@@ -8,7 +8,7 @@
 // column from the conversation. Each section renders on its own; only the clocks of running agents tick.
 
 import { X } from 'lucide-react';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { readJSON, writeJSON } from '../lib/storage';
 import type { WorkSection } from './StatusLine';
@@ -45,6 +45,8 @@ export function WorkColumn({
   tabs?: Tabbed | null;
   /** Closes the sheet, or the open panels. */
   onClose?: () => void;
+  /** The column goes with the focus in it. */
+  onFocusGone?: () => void;
   children: ReactNode;
 }>) {
   if (sheet)
@@ -89,17 +91,47 @@ export function WorkColumn({
   );
 }
 
+const STAY = () => {};
+
 /** One box for both, so that the sections stay as they are when the column becomes a tab and back. */
 function InlineColumn({
   hidden,
   tabs,
-  onClose = () => {},
+  onClose = STAY,
+  onFocusGone = STAY,
   children,
-}: Readonly<{ hidden?: boolean; tabs?: Tabbed | null; onClose?: () => void; children: ReactNode }>) {
+}: Readonly<{
+  hidden?: boolean;
+  tabs?: Tabbed | null;
+  onClose?: () => void;
+  onFocusGone?: () => void;
+  children: ReactNode;
+}>) {
   const inside = useRef<HTMLDivElement>(null);
   const panelRef = usePanelRef();
   const inFront = !!tabs?.row;
   usePanelEscape(inside, inFront, onClose);
+  const focusGone = useEffectEvent(onFocusGone);
+  useLayoutEffect(() => {
+    const box = inside.current;
+    return () => {
+      if (box?.contains(document.activeElement)) focusGone();
+    };
+  }, []);
+  // One element while its tabs stay the same, so that the steps of the conversation, which draw the column, end here.
+  const head = useMemo(
+    () =>
+      tabs?.row ? (
+        <TabRow value={tabs}>
+          <PanelEdge>
+            <PanelHeader title={null} end={<PanelClose label="Close the open panel" onClick={onClose} />} />
+          </PanelEdge>
+        </TabRow>
+      ) : (
+        <h2 className="sr-only">Work</h2>
+      ),
+    [tabs, onClose],
+  );
   return (
     <aside
       ref={inFront ? panelRef : undefined}
@@ -116,15 +148,7 @@ function InlineColumn({
         className="flex min-h-0 flex-1 flex-col"
         {...(tabs && { role: 'tabpanel', id: tabs.panel, 'aria-labelledby': inFront ? tabs.tab : undefined })}
       >
-        {inFront ? (
-          <TabRow value={tabs}>
-            <PanelEdge>
-              <PanelHeader title={null} end={<PanelClose label="Close the open panel" onClick={onClose} />} />
-            </PanelEdge>
-          </TabRow>
-        ) : (
-          <h2 className="sr-only">Work</h2>
-        )}
+        {head}
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4.5 pt-2">
           {children}
         </div>

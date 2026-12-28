@@ -18,7 +18,7 @@ export function useEvidence(
   // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
   // Each press draws it anew, so that it opens again after a reader folded it.
   const [evidenceAsked, setEvidenceAsked] = useState(0);
-  if (evidenceAsked && !panels.panels.tabs.length) setEvidenceAsked(0);
+  if (evidenceAsked && !panels.panels.tabs.some((t) => t.kind === 'changes')) setEvidenceAsked(0);
   const evidenceOpen = evidenceAsked > 0 || !filesShown;
   // Held while it has nothing to show, whatever the turn streams.
   const evidence = useMemo(

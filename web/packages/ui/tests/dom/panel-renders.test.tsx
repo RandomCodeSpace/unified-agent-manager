@@ -6,7 +6,7 @@ import { useResizable } from '../../src/lib/useResizable';
 import { seed } from '../../src/mock/data';
 import { changedRow, log, openFromMenu, openTask, wide } from './render';
 
-/** How often each panel, the rows of the diff and the code of a file were drawn. */
+/** How often each panel, a panel's head and its row of tabs, the rows of the diff and the code of a file were drawn. */
 const drawn = vi.hoisted(() => ({ count: {} as Record<string, number> }));
 const counted = vi.hoisted(() => (name: string) => {
   drawn.count[name] = (drawn.count[name] ?? 0) + 1;
@@ -18,6 +18,20 @@ vi.mock('../../src/components/ui/side-panel', async (original) => {
     SidePanel: (props: Parameters<typeof actual.SidePanel>[0]) => {
       counted(props.label);
       return actual.SidePanel(props);
+    },
+    PanelHeader: (props: Parameters<typeof actual.PanelHeader>[0]) => {
+      counted('head');
+      return actual.PanelHeader(props);
+    },
+  };
+});
+vi.mock('../../src/components/task/TabStrip', async (original) => {
+  const actual = await original<typeof import('../../src/components/task/TabStrip')>();
+  return {
+    ...actual,
+    TabStrip: (props: Parameters<typeof actual.TabStrip>[0]) => {
+      counted('tabs');
+      return actual.TabStrip(props);
     },
   };
 });
@@ -93,6 +107,9 @@ test('streamed words draw no panel, whichever tab is in front, and no tab reads 
   expect(await screen.findByText(/^Change 1 of/)).toBeTruthy();
   await frame(200);
   expect(await stream(300)).toEqual({});
+  await user.click(screen.getByRole('tab', { name: 'Work' }));
+  await frame(200);
+  expect(await stream(400)).toEqual({});
   expect(diffs).toHaveBeenCalledTimes(read);
 });
 

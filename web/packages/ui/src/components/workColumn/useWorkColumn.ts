@@ -21,12 +21,9 @@ export function useWorkColumn(
   const columnMounted = sidePanelInline && (columnOpen || tabbed) && workShown;
   const columnShown = columnMounted && !anyOpen;
   if (columnShown && panels.anyMounted) panels.dropClosed();
-  // The last thing in the column can go while its tab is in front: a panel is in front again, so that none is out of sight.
-  const [hadWork, setHadWork] = useState(workShown);
-  if (hadWork !== workShown) {
-    setHadWork(workShown);
-    if (!workShown) bringPanelsBack();
-  }
+  // A column with nothing to show has no tab: a panel is in front again, so that none is out of sight. The last thing in
+  // it can go, or be gone or not read yet as the Thread, or a wide window, comes back at that tab.
+  if (waiting && !workShown) bringPanelsBack();
   // The count line and the header open the column at a section: inline, as the tab in front when panels are open; else as
   // a sheet. Only without panels do they change whether the owner keeps the column open.
   const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);

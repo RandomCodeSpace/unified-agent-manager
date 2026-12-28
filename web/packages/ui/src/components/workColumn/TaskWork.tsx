@@ -2,7 +2,7 @@
 // section that has something to show: the todos, the agents, the spec, the changes, the owner's browser and computer,
 // the checks and links.
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { readOnly, type Project, type SessionDetail } from '../../api';
 import { cn } from '../../lib/cn';
 import { inPanels } from '../../lib/overlays';
@@ -23,13 +23,17 @@ import { TodosSection } from './todos';
 import type { WorkColumnPlace } from './useWorkColumn';
 import type { WorkContent } from './useWorkContent';
 
+/** The row of tabs goes with the last panel. The column stays, so the focus goes to its first control. */
+const leaveRow = () =>
+  requestAnimationFrame(() => focusBack(document.querySelector('aside[data-work-column] :is(button, a)')));
+
 export function TaskWork({
   session,
   noGit,
   content: { todos, spec, links, counts, tab: work },
   actions,
   column: { columnMounted, columnShown, tabbed, workSheet, leaveWorkSheet, dropWorkSheet },
-  panels: { id, panels, changes, openChangedFile, showPanel, closePanel, close },
+  panels: { id, panels, changes, openChangedFile, showPanel, closePanel, close, focusTab },
 }: Readonly<{
   session: SessionDetail;
   noGit: Project['no_git'];
@@ -47,33 +51,37 @@ export function TaskWork({
     const here = document.activeElement;
     if (focusLost(here) || inPanels(here)) tab.current?.focus({ preventScroll: true });
   }, [inFront, panels]);
-  /** The row of tabs goes with the last panel. The column stays, so the focus goes to its first control. */
-  const leaveRow = () =>
-    requestAnimationFrame(() => focusBack(document.querySelector('aside[data-work-column] :is(button, a)')));
-  const rowId = `${id}-work`;
-  const tabs = tabbed
-    ? {
-        row: inFront && (
-          <TabStrip
-            id={rowId}
-            panelId={(key) => panelId(id, key)}
-            tabs={panels.tabs}
-            work={work}
-            front={WORK}
-            frontRef={tab}
-            changes={changes}
-            onShow={showPanel}
-            onClose={(key) => {
-              closePanel(key);
-              leaveRow();
-            }}
-          />
-        ),
-        many: panels.tabs.length > 1,
-        panel: panelId(id, WORK),
-        tab: `${rowId}0`,
-      }
-    : null;
+  // Kept while nothing in it changed: a streamed step of the conversation does not draw the row again.
+  const tabs = useMemo(() => {
+    if (!tabbed) return null;
+    const rowId = `${id}-work`;
+    const panel = panelId(id, WORK);
+    return {
+      row: inFront && (
+        <TabStrip
+          id={rowId}
+          panelId={panel}
+          tabs={panels.tabs}
+          work={work}
+          front={WORK}
+          frontRef={tab}
+          changes={changes}
+          onShow={showPanel}
+          onClose={(key) => {
+            closePanel(key);
+            leaveRow();
+          }}
+        />
+      ),
+      many: panels.tabs.length > 1,
+      panel,
+      tab: `${rowId}0`,
+    };
+  }, [tabbed, inFront, id, panels.tabs, work, changes, showPanel, closePanel]);
+  const closeAll = useCallback(() => {
+    close();
+    leaveRow();
+  }, [close]);
   const working = turnBusy(session.state);
   const fusion = !!session.turn_activity?.fusion || (session.model === 'auto' && !!session.turn_timings?.length);
   const sections = (
@@ -101,14 +109,7 @@ export function TaskWork({
   return (
     <>
       {columnMounted && (
-        <WorkColumn
-          hidden={!columnShown}
-          tabs={tabs}
-          onClose={() => {
-            close();
-            leaveRow();
-          }}
-        >
+        <WorkColumn hidden={!columnShown} tabs={tabs} onClose={closeAll} onFocusGone={focusTab}>
           {sections}
         </WorkColumn>
       )}

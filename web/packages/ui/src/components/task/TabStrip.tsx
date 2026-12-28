@@ -63,7 +63,8 @@ export function TabStrip({
 }: Readonly<{
   /** The start of each tab's id; its place in the row follows. */
   id: string;
-  panelId: (key: string) => string;
+  /** The id of the panel in front. */
+  panelId: string;
   tabs: PanelTab[];
   /** None while the work column has nothing to show. */
   work?: WorkTab;
@@ -136,7 +137,8 @@ export function TabStrip({
               role="tab"
               id={`${id}${i}`}
               aria-selected={chosen}
-              aria-controls={panelId(tab.key)}
+              // The panel of another tab can be out of the page, so no other tab names its own.
+              aria-controls={chosen ? panelId : undefined}
               aria-label={label}
               aria-describedby={closes ? `${id}-close` : undefined}
               aria-keyshortcuts={closes ? 'Delete' : undefined}

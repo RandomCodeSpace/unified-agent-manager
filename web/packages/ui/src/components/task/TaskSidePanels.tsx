@@ -150,6 +150,8 @@ export function useTaskSidePanels({
   // The work column's turn: its tab is in front of theirs.
   const setPanelsAside = useCallback(() => setPanels(setAside), []);
   const bringPanelsBack = useCallback(() => setPanels(bringBack), []);
+  /** The tab in front takes the focus, which went with what had it. */
+  const focusTab = useCallback(() => setPanels((p) => (p.active === null ? p : { ...p, focus: 'tab' })), []);
   const { remember, giveBack } = useChangesSheet({ open: sheetOpen, by: panels.focus, expanded, onCover });
   const close = useCallback(() => {
     closeSidePanels();
@@ -348,6 +350,7 @@ export function useTaskSidePanels({
     waiting: panels.aside ? panels.tabs.length : 0,
     setPanelsAside,
     bringPanelsBack,
+    focusTab,
     openChangesAt,
     changes,
     setChanges,
@@ -444,6 +447,7 @@ function OpenPanels({
   const tab = useRef<HTMLButtonElement>(null);
   // A closed panel shows until its exit has run.
   const last = front ?? (aside ? undefined : seen.at(-1));
+  const hasRow = inline && (tabs.length > 1 || !!work);
   // After the panels' own: the focus is the tab's, or the panel's when the row of tabs has gone. It moves once the
   // panel in front is drawn, unless the reader took it out of the panels meanwhile.
   useEffect(() => {
@@ -452,15 +456,15 @@ function OpenPanels({
     if (!focusLost(here) && !root.current?.contains(here)) return;
     const at = tab.current ?? root.current?.querySelector<HTMLElement>(PANEL_CLOSE);
     at?.focus({ preventScroll: true });
-  }, [p.panels, focus, front, before, drawn]);
+  }, [p.panels, focus, front, before, drawn, hasRow]);
   /** A tab's place among the others. Two panels show for a moment, each with its own row. */
   const inRow = (key: string, i: number) => {
-    if (!inline || (tabs.length < 2 && !work) || !last) return null;
+    if (!hasRow || !last) return null;
     const rowId = `${id}-${key === last ? 'row' : 'before'}`;
     const row = (key === last || key === before) && (
       <TabStrip
         id={rowId}
-        panelId={(to) => panelId(id, to)}
+        panelId={panelId(id, last)}
         tabs={tabs}
         work={work}
         front={last}

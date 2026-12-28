@@ -46,6 +46,13 @@ function withPages(id = 't1') {
   onTestFinished(() => vi.restoreAllMocks());
 }
 
+/** The service says how many pages t17 has published. */
+const pages = (mock: Awaited<ReturnType<typeof openTask>>['mock'], artifacts: number) => {
+  const session = mockData.seed().tasks.find((t) => t.id === 't17')!;
+  session.artifacts = artifacts;
+  act(() => mock.broadcast('session', { session: { ...session } }));
+};
+
 /** Opens the output of a background command from the work column. */
 const openOutput = (user: User) => openFromColumn(user, /^Repeat the redraw tests .*background command/);
 const OUTPUT = 'go test ./internal/vterm/... -run Redraw -count=200';
@@ -263,6 +270,8 @@ test('Work is the first tab, with the count of the todos and no ×; its rows ope
   await user.click(
     within(workColumn().getByRole('region', { name: 'Changes' })).getByRole('button', { name: /post\.html/ }),
   );
+  expect(front()).toBe('Changes');
+  expect((await changedRow('templates/post.html')).getAttribute('aria-current')).toBe('true');
   await openFile(user, 'templates/post.html');
   expect(tabs()).toEqual(['Work', 'Changes', 'post.html']);
   expect(front()).toBe('post.html');
@@ -328,19 +337,63 @@ test('without anything to show there is no Work tab, and as its last thing goes 
   expect(tabs()).toEqual([]);
   unmount();
 
-  const state = mockData.seed();
-  state.tasks.find((t) => t.id === 't17')!.artifacts = 1;
-  vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  onTestFinished(() => vi.restoreAllMocks());
+  // Its page is all that Work has.
+  withPages('t17');
   const again = await openTask('t17');
   await openFromColumn(again.user, /^Published pages/);
   await again.user.click(await screen.findByRole('tab', { name: 'Work' }));
   expect(columnShown()).toBe(true);
-  act(() =>
-    again.mock.broadcast('session', { session: { ...state.tasks.find((t) => t.id === 't17')!, artifacts: 0 } }),
-  );
-  await screen.findByRole('complementary', { name: 'Published pages' });
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Work' }));
+  pages(again.mock, 0);
+  const shown = await screen.findByRole('complementary', { name: 'Published pages' });
   expect(tabs()).toEqual([]);
+  // The focus went with Work: the panel has it, as it has no tab.
+  const closes = () => within(shown).getByRole('button', { name: 'Close published pages' });
+  await waitFor(() => expect(document.activeElement).toBe(closes()));
+  // With its tab, too.
+  pages(again.mock, 1);
+  await again.user.click(await screen.findByRole('tab', { name: 'Published pages' }));
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Published pages' }));
+  pages(again.mock, 0);
+  await waitFor(() => expect(tabs()).toEqual([]));
+  await waitFor(() => expect(document.activeElement).toBe(closes()));
+  // Of two tabs the one in front has it; a focus elsewhere stays there.
+  await openFromMenu(again.user, /^Changes/);
+  pages(again.mock, 1);
+  await again.user.click(await screen.findByRole('tab', { name: 'Work' }));
+  pages(again.mock, 0);
+  await waitFor(() => expect(tabs()).toEqual(['Published pages', 'Changes']));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Changes' })));
+  pages(again.mock, 1);
+  await again.user.click(await screen.findByRole('tab', { name: 'Work' }));
+  act(() => screen.getByRole('button', { name: 'Thread actions' }).focus());
+  pages(again.mock, 0);
+  await waitFor(() => expect(tabs()).toEqual(['Published pages', 'Changes']));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thread actions' }));
+});
+
+test('a thread left at its Work tab comes back at a panel when Work has nothing to show', async () => {
+  wide();
+  withPages('t17');
+  const { user, mock } = await openTask('t17');
+  const atWork = async () => {
+    await user.click(await screen.findByRole('tab', { name: 'Work' }));
+    expect(columnShown()).toBe(true);
+  };
+  await openFromColumn(user, /^Published pages/);
+  await atWork();
+  await goTo('t3');
+  pages(mock, 0);
+  await goTo('t17');
+  expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
+  // So does a window that was narrow meanwhile.
+  pages(mock, 1);
+  await atWork();
+  resize(1000);
+  await waitFor(() => expect(columnShown()).toBe(false));
+  pages(mock, 0);
+  resize();
+  expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
 });
 
 test('a thread left at its Work tab comes back at it, with the tabs beside it', async () => {
@@ -536,7 +589,10 @@ test('each tab leads to its panel, which has its name', async () => {
   for (const name of ['redraw_test.go', 'Work', 'Changes']) {
     await user.click(screen.getByRole('tab', { name }));
     const shown = await screen.findByRole('tabpanel', { name });
-    expect(screen.getByRole('tab', { name }).getAttribute('aria-controls')).toBe(shown.id);
+    // No other tab names a panel, as that one can be out of the page.
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('aria-controls'))).toEqual(
+      tabs().map((label) => (label === name ? shown.id : null)),
+    );
   }
 });
 
@@ -788,7 +844,7 @@ function strip(open: PanelTab[]) {
   render(
     <TabStrip
       id="t"
-      panelId={String}
+      panelId="panel"
       tabs={open}
       front={open.at(-1)!.key}
       changes={null}
