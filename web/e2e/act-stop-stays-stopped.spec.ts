@@ -1,7 +1,7 @@
 // A Thread the owner stopped stays stopped: a detached shell that outlives the stopped turn cannot
 // wake it, and uam says plainly that it cannot stop that shell. A call the stop cut reads as stopped.
 import { conversation, expect, send, test, threadState } from './harness';
-import { agentsSection } from './activity-helpers';
+import { commandsSection } from './activity-helpers';
 import { startYoloThread } from './workspace-helpers';
 
 const slow = (word: string) => Array.from({ length: 60 }, (_, i) => `${word} line ${i + 1}`).join('\n\n');
@@ -40,8 +40,10 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
   );
   await startYoloThread(page, project, 'start a detached shell');
   await expect(conversation(page).getByText('essay line 1', { exact: true })).toBeVisible();
-  const agents = agentsSection(page);
-  const shell = agents.getByRole('button', { name: /^Wait detached .*background command, running\. Show its output$/ });
+  const commands = commandsSection(page);
+  const shell = commands.getByRole('button', {
+    name: /^Wait detached .*background command, running\. Show its output$/,
+  });
   await expect(shell).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
@@ -54,11 +56,11 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
       /UAM cannot stop this shell: Copilot refused the stop and still lists it as running, so it keeps running until it ends\./,
     ),
   ).toBeVisible();
-  // Its row in Agents says so, and offers no Stop.
+  // Its row in Commands says so, and offers no Stop.
   await expect(shell).toHaveAccessibleDescription('UAM cannot stop it. It runs until it ends.');
-  await expect(agents.getByText('cannot stop it. It runs until it ends.')).toBeVisible();
+  await expect(commands.getByText('cannot stop it. It runs until it ends.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop thread' })).toBeHidden();
-  await expect(agents.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
+  await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
 
   // The shell ends: the turn Copilot starts for it is stopped at once, with a notice.
   await expect(

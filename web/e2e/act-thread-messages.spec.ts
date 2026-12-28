@@ -14,7 +14,7 @@ import {
   type Model,
   type Project,
 } from './harness';
-import { agentsSection, script, spawn } from './activity-helpers';
+import { commandsSection, script, spawn } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 
 type Uam = Parameters<typeof keepSettings>[0] & { url: string };
@@ -403,14 +403,16 @@ test('Stop ends a background shell after the foreground turn finishes', async ({
   const id = await fixtureThread(uam, project.id, 'Background worker', 'start a background sleeper', 'yolo');
   await page.goto(uam.url + '/#task=' + id);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const agents = agentsSection(page);
+  const commands = commandsSection(page);
   await expect(
-    agents.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
+    commands.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Stop thread' }).click();
-  await expect(agents.getByRole('button', { name: /^Agents 1 command ?\. Show the subagents$/ })).toBeVisible();
-  await agents.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
+  await expect(commands.getByRole('button', { name: /^Commands 1 ?\. Show the commands$/ })).toBeVisible();
+  await commands.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
   await expect(
-    agents.getByRole('button', { name: /^Sleeper .*background command, (stopped|failed|finished)\. Show its output$/ }),
+    commands.getByRole('button', {
+      name: /^Sleeper .*background command, (stopped|failed|finished)\. Show its output$/,
+    }),
   ).toBeVisible();
 });

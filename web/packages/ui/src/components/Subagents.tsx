@@ -57,6 +57,7 @@ import { Blocks } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import type { CommandOutput } from './CommandOutput';
+import type { RowKind } from './subagents/listRows';
 import { SidePanel, PanelHeader } from './ui/side-panel';
 import { ToolText, uamText } from './ui/uam';
 export { SidePanel, PanelHeader };
@@ -106,10 +107,10 @@ export const clock = (iso?: string) => {
 
 /**
  * Where the agents sheet opens (DESIGN.md subagent sheet): the list, filtered to one reply's
- * subagents with `reply` (its message's id, "start" before any). A subagent opens in the
- * Conversation pane instead (`show`).
+ * subagents with `reply` (its message's id, "start" before any), or to one `kind` of row. A subagent
+ * opens in the Conversation pane instead (`show`).
  */
-export type SheetTo = { reply?: string };
+export type SheetTo = { reply?: string; kind?: RowKind };
 
 /** The last request to open the agents sheet (`to`) or close it (null); `n` counts them, so asking twice still opens it. */
 export interface SheetRequest {

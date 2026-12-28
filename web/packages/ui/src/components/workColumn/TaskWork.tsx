@@ -1,6 +1,6 @@
 // The work column of the thread on screen, beside the conversation, a tab beside open panels or in a sheet, with each
-// section that has something to show: the todos, the agents, the spec, the changes, the owner's browser and computer,
-// the checks and links.
+// section that has something to show: the todos, the agents, the started threads, the commands, the spec, the changes,
+// the owner's browser and computer, the checks and links.
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { readOnly, type Project, type SessionDetail } from '../../api';
@@ -17,8 +17,10 @@ import { Sheet } from '../ui/dialog';
 import { focusBack, focusLost } from '../ui/side-panel';
 import { AgentsSection } from './agents';
 import { ChangesSection } from './changes';
+import { CommandsSection } from './commands';
 import { ComputerSection } from './computer';
 import { LinksSection, type WorkActions } from './links';
+import { ThreadsSection } from './threads';
 import { TodosSection } from './todos';
 import type { WorkColumnPlace } from './useWorkColumn';
 import type { WorkContent } from './useWorkContent';
@@ -92,14 +94,9 @@ export function TaskWork({
         working={working}
         {...todos}
       />
-      {counts.agents && (
-        <AgentsSection
-          sessionId={session.id}
-          threads={session.child_threads}
-          fusion={fusion}
-          locked={readOnly(session)}
-        />
-      )}
+      {counts.agents && <AgentsSection sessionId={session.id} fusion={fusion} />}
+      {!!session.child_threads?.length && <ThreadsSection sessionId={session.id} threads={session.child_threads} />}
+      {counts.commands && <CommandsSection sessionId={session.id} locked={readOnly(session)} />}
       {spec && <SpecSection feature={spec} onOpen={openChangedFile} />}
       {!noGit && <ChangesSection changes={changes} onOpen={actions.openChanges} />}
       {session.computer && <ComputerSection computer={session.computer} />}

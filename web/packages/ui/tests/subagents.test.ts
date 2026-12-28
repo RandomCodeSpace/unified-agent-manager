@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  agentCounts,
-  agentCountText,
   countParts,
   countSubagents,
   families,
@@ -18,6 +16,8 @@ import {
   runLines,
   subagentName,
   totalTokens,
+  workCount,
+  workCountText,
 } from '../src/lib/subagents.ts';
 
 const at = (m) => `2026-10-02T17:${String(m).padStart(2, '0')}:00Z`;
@@ -49,25 +49,11 @@ test('a reply counts its subagents: finished is completed or idle, stopped is ca
   assert.deepEqual(countParts(countSubagents([agent('a', 'c1')])), [{ text: '1 finished', tone: 'success' }]);
 });
 
-test('the Agents head counts the subagents, and names the commands and the started threads: what runs, or all when nothing does', () => {
-  const words = (subagents, commands, threads = []) =>
-    agentCountText(
-      agentCounts(
-        subagents.map((status) => ({ status })),
-        commands.map((status) => ({ status })),
-        threads.map((running) => ({ running })),
-      ),
-    );
-  assert.equal(words(['running', 'running'], []), '2 running');
-  assert.equal(words(['running', 'running', 'completed'], ['running', 'completed']), '2 running · 1 command');
-  assert.equal(words(['completed'], ['running', 'running']), '2 commands running');
-  assert.equal(words(['completed', 'failed'], ['completed', 'cancelled']), '2 · 2 commands');
-  assert.equal(words(['completed'], []), '1');
-  assert.equal(words([], ['completed']), '1 command');
-  assert.equal(words([], []), '');
-  assert.equal(words(['running'], [], [true, false]), '1 running · 1 thread');
-  assert.equal(words([], [], [true, true, false]), '2 threads running');
-  assert.equal(words(['completed'], ['completed'], [false, false]), '1 · 1 command · 2 threads');
+test('a section of the work column counts what runs, or all when nothing does', () => {
+  const words = (...running) => workCountText(workCount(running));
+  assert.equal(words(true, true, false), '2 running');
+  assert.equal(words(false, false), '2');
+  assert.equal(words(), '');
 });
 
 test('one call shared by two subagent records keeps the later', () => {

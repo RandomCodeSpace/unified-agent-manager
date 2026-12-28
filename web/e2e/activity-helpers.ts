@@ -93,9 +93,12 @@ export async function pickMode(page: Page, item: string) {
   await expect(page.getByRole('menu', { name: /^Permissions:/ })).toBeHidden();
 }
 
-/** The work column's Agents section: a row per subagent and background command, running first, ended ones folded. */
-export const agentsSection = (page: Page) =>
-  page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Agents' });
+/** One of the work column's sections of work: a row per subagent, started thread or background command, running first, ended ones folded. */
+const workSection = (page: Page, name: string) =>
+  page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name });
+export const agentsSection = (page: Page) => workSection(page, 'Agents');
+export const threadsSection = (page: Page) => workSection(page, 'Threads');
+export const commandsSection = (page: Page) => workSection(page, 'Commands');
 
 /** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(finished|stopped)$/). */
 export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>

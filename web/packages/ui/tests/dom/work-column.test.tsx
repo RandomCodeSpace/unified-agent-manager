@@ -583,7 +583,7 @@ test('Agents: running first, failed next with its reason, the finished ones fold
 test("a background command opens its output, and the count line opens the column's sheet at a section on a narrow screen", async () => {
   const { user } = await openTask('t1');
   expect(document.querySelector('aside[data-work-column]')).toBeNull();
-  const work = await openWork(user, /^Agents, /);
+  const work = await openWork(user, /^Commands, /);
   const sheet = await screen.findByRole('dialog', { name: 'Work' });
   await user.click(
     work.getByRole('button', { name: /^Repeat the redraw tests .*background command, running\. Show its output$/ }),
@@ -691,23 +691,51 @@ test('the fold of the ended agents says how each ended, as the agents sheet does
   expect(await screen.findByRole('group', { name: 'State: Finished' })).toBeTruthy();
 });
 
-test('a command beside subagents is named, and not counted as one more agent', async () => {
+test('subagents and commands have a section each, and the head of one opens the sheet with its kind alone', async () => {
   wide();
   const state = mockData.seed();
   const task = state.tasks.find((t) => t.id === 't8')!;
-  const command = (id: string, status: 'running' | 'completed') => ({ id, command: 'sleep 40', status });
-  task.background_tasks = { known: true, tasks: [command('on', 'running'), command('done', 'completed')] };
+  const command = (id: string, status: 'running' | 'completed') => ({ id, command: `sleep ${id}`, status });
+  task.background_tasks = { known: true, tasks: [command('40', 'running'), command('10', 'completed')] };
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
-  await openTask('t8');
+  const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+  const commands = within(screen.getByRole('region', { name: 'Commands' }));
+  const head = commands.getByRole('button', { name: /Show the commands$/ });
   expect(agents.getByRole('button', { name: /Show the subagents$/ }).textContent).toBe(
-    'Agents 3 running · 1 command. Show the subagents',
+    'Agents 3 running. Show the subagents',
   );
-  expect(agents.getByRole('button', { name: '1 finished · 1 command' })).toBeTruthy();
+  expect(head.textContent).toBe('Commands 1 running. Show the commands');
+  expect(agents.queryByText(/^sleep/)).toBeNull();
+  expect(agents.getByRole('button', { name: '1 finished' })).toBeTruthy();
+  expect(commands.getByRole('button', { name: '1 finished' })).toBeTruthy();
+
+  const kinds = async () => {
+    const chips = within(
+      within(await screen.findByRole('dialog', { name: 'Agents and commands' })).getByRole('group', {
+        name: 'Show by kind',
+      }),
+    );
+    return chips.getAllByRole('button', { pressed: true }).map((b) => b.textContent);
+  };
+  await user.click(head);
+  expect(await kinds()).toEqual(['Commands 2']);
+  const sheet = within(screen.getByRole('dialog', { name: 'Agents and commands' }));
+  expect(sheet.getAllByRole('button', { name: /Show its output$/ })).toHaveLength(1);
+  // A search that finds only the other kind has no chip to change the kind with: it shows what it finds.
+  const other = task.subagents.find((s) => s.status === 'running')!;
+  await user.type(sheet.getByRole('searchbox'), other.name);
+  await waitFor(() => expect(sheet.queryByRole('group', { name: 'Show by kind' })).toBeNull());
+  expect(document.querySelector(`[data-subagent-row="${other.id}"]`)).toBeTruthy();
+  await user.keyboard('{Escape}{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Agents and commands' })).toBeNull());
+
+  await user.click(agents.getByRole('button', { name: /Show the subagents$/ }));
+  expect(await kinds()).toEqual([expect.stringMatching(/^Subagents /)]);
 });
 
-test('a thread that this one started has a row with its state, also as the only agent; one that waits has its question and Answer', async () => {
+test('the threads that this one started have a section of their own, with their state; one that waits has its question and Answer', async () => {
   wide();
   const state = mockData.seed();
   const task = state.tasks.find((t) => t.id === 't2')!;
@@ -729,20 +757,21 @@ test('a thread that this one started has a row with its state, also as the only 
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
   const { user } = await openTask('t2');
-  const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+  const threads = within(await screen.findByRole('region', { name: 'Threads' }));
+  expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull();
   // The sheet lists no threads, so the head opens nothing.
-  expect(agents.getByRole('heading', { level: 3 }).textContent).toBe('Agents 2 threads running');
-  expect(agents.queryByRole('button', { name: /Show the/ })).toBeNull();
-  const rows = () => agents.getAllByRole('button', { name: /Open it$/ }).map((b) => b.textContent);
+  expect(threads.getByRole('heading', { level: 3 }).textContent).toBe('Threads 2 running');
+  expect(threads.queryByRole('button', { name: /Show the/ })).toBeNull();
+  const rows = () => threads.getAllByRole('button', { name: /Open it$/ }).map((b) => b.textContent);
   expect(rows()).toEqual([
     expect.stringMatching(/^Check the installer Which system\? .*, thread, Waiting for you\. Open it$/),
-    expect.stringMatching(/^Move the port Thread · Working .*\. Open it$/),
-    expect.stringMatching(/^Build the site Thread · Failed 6m 0s\. Open it$/),
+    expect.stringMatching(/^Move the port Working .*\. Open it$/),
+    expect.stringMatching(/^Build the site Failed 6m 0s\. Open it$/),
   ]);
-  await user.click(agents.getByRole('button', { name: '1 finished · 1 stopped' }));
-  expect(rows()).toContain('Write the notes Thread · Completed 4m 0s. Open it');
-  expect(rows()).toContain('Read the log Thread · Stopped by you 7m 0s. Open it');
-  await user.click(agents.getByRole('button', { name: 'Answer in Check the installer' }));
+  await user.click(threads.getByRole('button', { name: '1 finished · 1 stopped' }));
+  expect(rows()).toContain('Write the notes Completed 4m 0s. Open it');
+  expect(rows()).toContain('Read the log Stopped by you 7m 0s. Open it');
+  await user.click(threads.getByRole('button', { name: 'Answer in Check the installer' }));
   expect(window.location.hash).toBe('#task=asks');
 });
 

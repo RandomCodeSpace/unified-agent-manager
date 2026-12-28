@@ -1,6 +1,6 @@
 // What the agent is doing: live tool steps, model and local phases, background shells, retries.
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { agentsSection, pickMode, script } from './activity-helpers';
+import { commandsSection, pickMode, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';
@@ -95,7 +95,7 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
   await expect(live).toHaveCount(0);
 });
 
-test("a background shell is a row of the work column's Agents, streams into the output panel, and stopping it leaves the Thread working", async ({
+test("a background shell is a row of the work column's Commands, streams into the output panel, and stopping it leaves the Thread working", async ({
   page,
   project,
   model,
@@ -119,10 +119,10 @@ test("a background shell is a row of the work column's Agents, streams into the 
   await send(page, 'start the ticker');
   await expect(conversation(page).getByText('Ticker started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // The turn ended and the shell runs on: Agents counts it, and its row opens its output.
-  const agents = agentsSection(page);
-  await expect(agents.getByRole('button', { name: /^Agents 1 command running ?\. Show the subagents$/ })).toBeVisible();
-  const live = agents.getByRole('button', { name: /^Ticker .*background command, running\. Show its output$/ });
+  // The turn ended and the shell runs on: Commands counts it, and its row opens its output.
+  const commands = commandsSection(page);
+  await expect(commands.getByRole('button', { name: /^Commands 1 running ?\. Show the commands$/ })).toBeVisible();
+  const live = commands.getByRole('button', { name: /^Ticker .*background command, running\. Show its output$/ });
   await expect(live).toContainText(ticker);
   await live.click();
   const panel = page.getByRole('complementary', { name: 'Command output' });
@@ -132,16 +132,16 @@ test("a background shell is a row of the work column's Agents, streams into the 
   await page.getByRole('button', { name: 'Close command output' }).click();
 
   // Stop asks first, then the row leaves for the finished ones.
-  await agents.getByRole('button', { name: 'Stop background command: Ticker' }).click();
+  await commands.getByRole('button', { name: 'Stop background command: Ticker' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await expect(live).toHaveCount(0);
-  await expect(agents.getByRole('button', { name: /^Agents 1 command ?\. Show the subagents$/ })).toBeVisible();
-  await agents.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
+  await expect(commands.getByRole('button', { name: /^Commands 1 ?\. Show the commands$/ })).toBeVisible();
+  await commands.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
   await expect(
-    agents.getByRole('button', { name: /^Ticker .*background command, (stopped|failed)\. Show its output$/ }),
+    commands.getByRole('button', { name: /^Ticker .*background command, (stopped|failed)\. Show its output$/ }),
   ).toBeVisible();
   // Stopped, nothing else is at work, and the line above the composer says how it ended.
-  await expect(agents.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
+  await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
   await expect(page.getByText(/^Ticker stopped/).first()).toBeVisible();
 
   await send(page, 'still there');
@@ -151,7 +151,7 @@ test("a background shell is a row of the work column's Agents, streams into the 
   await expect(page.getByText(/^Ticker stopped/)).toHaveCount(0);
 });
 
-test('the command an agent waits on is not a background command: Agents neither counts nor lists it', async ({
+test('the command an agent waits on is not a background command: Commands neither counts nor lists it', async ({
   page,
   project,
   model,
@@ -185,13 +185,13 @@ test('the command an agent waits on is not a background command: Agents neither 
     )
     .toEqual(['sleep 12 sync', 'sleep 40']);
 
-  const agents = agentsSection(page);
-  await expect(agents.getByRole('button', { name: /^Agents 1 command running ?\. Show the subagents$/ })).toBeVisible();
-  await expect(agents.getByRole('button', { name: / background command, / })).toHaveCount(1);
+  const commands = commandsSection(page);
+  await expect(commands.getByRole('button', { name: /^Commands 1 running ?\. Show the commands$/ })).toBeVisible();
+  await expect(commands.getByRole('button', { name: / background command, / })).toHaveCount(1);
   await expect(
-    agents.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
+    commands.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
   ).toBeVisible();
-  await expect(agents.getByRole('button', { name: /^Stop background command/ })).toHaveCount(1);
+  await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(1);
   await expect(conversation(page).getByText('Waited.')).toBeVisible();
 });
 

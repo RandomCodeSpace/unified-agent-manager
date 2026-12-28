@@ -68,7 +68,9 @@ export function listRows(
   };
   // Kind chips only where the list holds more than one kind.
   const mixed = [kinds.fusion, kinds.subagents, kinds.commands].filter(Boolean).length > 1;
-  const showsKind = (k: RowKind) => kind === 'all' || kind === k;
+  // A kind that the search finds none of has no chip to lift it: then the others show.
+  const only = mixed && kind !== 'all' && kinds[kind] > 0 ? kind : null;
+  const showsKind = (k: RowKind) => !only || only === k;
   const c = countSubagents([
     ...(showsKind('subagents') ? found : []),
     ...(showsKind('fusion') ? [...foundPhases].flatMap(phaseState) : []),
