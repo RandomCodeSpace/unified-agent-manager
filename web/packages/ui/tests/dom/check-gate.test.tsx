@@ -30,22 +30,23 @@ describe('Check gate', () => {
     await user.click(features.getByRole('button', { name: 'Check commands' }));
     const card = within(await screen.findByRole('region', { name: 'Check commands' }));
     const rows = within(await card.findByRole('list', { name: 'Check commands' }));
-    await waitFor(() => expect(rows.getAllByRole('listitem')[0].textContent).toMatch(/Found in Makefile/));
-    const [first, second, third] = rows.getAllByRole('listitem').map((li) => within(li));
-    expect(first.getByText('make test')).toBeTruthy();
-    expect(first.getByRole('button', { name: 'Change the check command of unified-agent-manager' })).toBeTruthy();
-    expect(second.getByText('Found in package.json')).toBeTruthy();
-    expect(second.getByText('pnpm test')).toBeTruthy();
-    expect(third.getByText('No check command found; the gate skips this Project.')).toBeTruthy();
-    await user.click(third.getByRole('button', { name: 'Set the check command of notes-site' }));
-    const field = third.getByRole('textbox', { name: 'Check command of notes-site' });
+    await waitFor(() => expect(rows.getAllByRole('listitem')[2].textContent).toMatch(/Found in Makefile/));
+    // By name, whatever the order the service has them in.
+    const [dotfiles, notes, uam] = rows.getAllByRole('listitem').map((li) => within(li));
+    expect(uam.getByText('make test')).toBeTruthy();
+    expect(uam.getByRole('button', { name: 'Change the check command of unified-agent-manager' })).toBeTruthy();
+    expect(dotfiles.getByText('Found in package.json')).toBeTruthy();
+    expect(dotfiles.getByText('pnpm test')).toBeTruthy();
+    expect(notes.getByText('No check command found; the gate skips this Project.')).toBeTruthy();
+    await user.click(notes.getByRole('button', { name: 'Set the check command of notes-site' }));
+    const field = notes.getByRole('textbox', { name: 'Check command of notes-site' });
     expect(document.activeElement).toBe(field);
     await user.type(field, 'go test ./...{Enter}');
     await waitFor(() =>
       expect(patched(fetch.mock.calls, '/api/projects/p3', '{"check_command":"go test ./..."}')).toBe(true),
     );
-    await waitFor(() => expect(third.getByText('Set here')).toBeTruthy());
-    expect(third.getByText('go test ./...')).toBeTruthy();
+    await waitFor(() => expect(notes.getByText('Set here')).toBeTruthy());
+    expect(notes.getByText('go test ./...')).toBeTruthy();
   });
 
   test('a failed check is a note in the error tone with its output a click away; a pass is one line; the prompt has no bubble', async () => {
