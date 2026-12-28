@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,29 +18,17 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Fail store writes deterministically even when the test runs as root.
-func blockAcceptanceStore(t *testing.T, st *store.Store) func() {
+// unreadableFile makes every read and write of a store from openFileStore fail:
+// a folder is in the place of its file. The returned func repairs it.
+func unreadableFile(t *testing.T, st *store.Store) func() {
 	t.Helper()
-	backup := st.Path() + ".saved"
-	if err := os.Rename(st.Path(), backup); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(st.Path(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	restored := false
-	restore := func() {
-		if restored {
-			return
-		}
-		if err := os.Remove(st.Path()); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(backup, st.Path()); err != nil {
-			t.Fatal(err)
-		}
-		restored = true
-	}
+	kept := st.Path() + ".saved"
+	noErr(t, os.Rename(st.Path(), kept))
+	noErr(t, os.Mkdir(st.Path(), 0o700))
+	restore := sync.OnceFunc(func() {
+		noErr(t, os.Remove(st.Path()))
+		noErr(t, os.Rename(kept, st.Path()))
+	})
 	t.Cleanup(restore)
 	return restore
 }
@@ -92,7 +81,7 @@ func TestFinalAcceptanceCreateFailureDoesNotPublishTask(t *testing.T) {
 				}
 			case "persistence":
 				want = http.StatusInternalServerError
-				p.afterOpen = func() { restore = blockAcceptanceStore(t, st) }
+				p.afterOpen = func() { restore = breakStore(t, st) }
 			}
 			_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "must not send", RequestID: mustUUID(t)})
 			if statusOf(err) != want {
@@ -118,7 +107,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 	m, _, st := newTestManager(t)
 	id := addProject(t, m, t.TempDir())
 	original := userProjects(m.Projects())[0]
-	restore := blockAcceptanceStore(t, st)
+	restore := breakStore(t, st)
 	if _, err := m.AddProject(t.TempDir(), "unsaved"); err == nil {
 		t.Fatal("unsaved project reported success")
 	}
@@ -201,7 +190,8 @@ func TestFinalAcceptanceRestoredTaskCannotReplaceMissingProviderIdentity(t *test
 
 func TestFinalAcceptanceRecentWorkdirsUsesLatestDistinctHistory(t *testing.T) {
 	t.Parallel()
-	m, _, st := newTestManager(t)
+	st := openFileStore(t)
+	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	root := t.TempDir()
 	now := time.Now().UTC()
 	want := []string{}
@@ -232,7 +222,7 @@ func TestFinalAcceptanceRecentWorkdirsUsesLatestDistinctHistory(t *testing.T) {
 	if got := m.RecentWorkdirs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("recent workdirs = %q, want %q", got, want)
 	}
-	restore := blockAcceptanceStore(t, st)
+	restore := unreadableFile(t, st)
 	if got := m.RecentWorkdirs(); len(got) != 0 {
 		t.Fatalf("unreadable history reported paths: %q", got)
 	}

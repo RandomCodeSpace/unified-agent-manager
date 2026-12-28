@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/stats"
 )
@@ -68,7 +66,7 @@ func (m *Manager) LastSessionStats(rescan bool, extra ...SessionStat) SessionSta
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Under the lock: a scan that has ended has written its file.
-	out, ok := readSessionStats(filepath.Join(filepath.Dir(m.store.Path()), sessionStatsFile))
+	out, ok := m.readSessionStats(filepath.Join(filepath.Dir(m.store.Path()), sessionStatsFile))
 	var at time.Time
 	for _, stat := range out.Stats {
 		if stat.Key == "scan.at" {
@@ -105,9 +103,12 @@ func (m *Manager) LastSessionStats(rescan bool, extra ...SessionStat) SessionSta
 
 // readSessionStats reads a scan back from its file; ok is false when there
 // is none.
-func readSessionStats(path string) (SessionStats, bool) {
+func (m *Manager) readSessionStats(path string) (SessionStats, bool) {
 	out := SessionStats{Path: path, Stats: []SessionStat{}, Recent: []SessionStat{}}
-	data, err := os.ReadFile(path) // #nosec G304 -- uam's own file beside its store.
+	if m.store.Records() != nil {
+		out.Path = m.store.Path()
+	}
+	data, err := m.store.Records().Read(path) // #nosec G304 -- uam's own file beside its store.
 	if err != nil {
 		return out, false
 	}
@@ -136,7 +137,7 @@ func (m *Manager) SessionStats(ctx context.Context, extra ...SessionStat) (Sessi
 	}
 	journals, _ := filepath.Glob(filepath.Join(scope.base, "session-state", "*", "events.jsonl"))
 	dir := filepath.Dir(m.store.Path())
-	counts, err := stats.Count(ctx, journals, filepath.Join(dir, sessionStatsCacheFile), time.Now())
+	counts, err := stats.CountWithRecords(ctx, journals, filepath.Join(dir, sessionStatsCacheFile), time.Now(), m.store.Records())
 	if err != nil {
 		return SessionStats{}, err
 	}
@@ -158,13 +159,13 @@ func (m *Manager) SessionStats(ctx context.Context, extra ...SessionStat) (Sessi
 		write("7d.", SessionStat(s))
 	}
 	path := filepath.Join(dir, sessionStatsFile)
-	if err := atomicfile.Write(path, ".session-stats-*", []byte(b.String())); err != nil {
+	if err := m.store.Records().Write(path, ".session-stats-*", []byte(b.String())); err != nil {
 		return SessionStats{}, err
 	}
 	if err := counts.SaveCache(); err != nil {
 		return SessionStats{}, err
 	}
-	out, _ := readSessionStats(path)
+	out, _ := m.readSessionStats(path)
 	return out, nil
 }
 

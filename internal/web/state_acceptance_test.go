@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -180,30 +179,7 @@ func TestAcceptancePersistenceFailureRetriesAndNeverRecreatesRemovedRecord(t *te
 	if err := m.flush(); err != nil {
 		t.Fatal(err)
 	}
-	// A directory at the store path produces a deterministic I/O failure,
-	// including when tests run as root. All paths belong to this test.
-	backup := st.Path() + ".saved"
-	if err := os.Rename(st.Path(), backup); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(st.Path(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	restored := false
-	restore := func() {
-		if !restored {
-			// Keep the background writer from treating the temporary gap
-			// between Remove and Rename as an intentionally empty store.
-			m.persistMu.Lock()
-			defer m.persistMu.Unlock()
-			_ = os.Remove(st.Path())
-			if err := os.Rename(backup, st.Path()); err != nil {
-				t.Errorf("restore test store: %v", err)
-			}
-			restored = true
-		}
-	}
-	defer restore()
+	restore := breakStore(t, st)
 	if _, err := m.Rename(sum.ID, "retained through failure"); err != nil {
 		t.Fatal(err)
 	}

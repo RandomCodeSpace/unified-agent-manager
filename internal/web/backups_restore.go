@@ -401,6 +401,22 @@ func (m *Manager) restore(ctx context.Context, id, path, kind string, a *backup.
 			plan.Replace = append(plan.Replace, backup.KeyFileName)
 		}
 	}
+	if m.store.Records() != nil {
+		// Archives only carry portable records. Build and close a new database
+		// before arming the restart, so a bad import cannot replace live state.
+		dir := filepath.Join(root.Name(), "uam")
+		if _, err := root.Lstat(filepath.Join("uam", store.LegacyName)); err != nil {
+			return err
+		}
+		staged, err := store.Open(filepath.Join(dir, store.DatabaseName))
+		if err != nil {
+			return err
+		}
+		if err = errors.Join(staged.SetAside(), staged.CloseForMove()); err != nil {
+			return err
+		}
+		plan.Replace = append(plan.Replace, store.DatabaseName)
+	}
 	for _, name := range plan.Replace {
 		if _, err := root.Lstat(filepath.Join("uam", name)); err == nil {
 			plan.Included = append(plan.Included, name)

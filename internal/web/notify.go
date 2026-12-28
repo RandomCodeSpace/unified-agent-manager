@@ -24,8 +24,8 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
@@ -500,10 +500,11 @@ type pushFile struct {
 
 // pushStore keeps web-push.json; it is read on first use.
 type pushStore struct {
-	mu     sync.Mutex
-	path   string
-	loaded bool
-	file   pushFile
+	records *store.Records
+	mu      sync.Mutex
+	path    string
+	loaded  bool
+	file    pushFile
 	// unsaved is file.FullDisks while the file cannot be read (disk_low.go).
 	unsaved []string
 	// dirty is set while the last save failed: the disk check saves again
@@ -520,9 +521,12 @@ func (p *pushStore) loadLocked() error {
 	if p.path == "" {
 		return errors.New("push settings have no location")
 	}
-	data, err := os.ReadFile(p.path) // #nosec G304 -- UAM's own file next to its config.
+	data, err := p.records.Read(p.path) // #nosec G304 -- UAM's own file next to its config.
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, store.ErrSealed):
+		// The next save keeps the old value aside.
+		log.Warn("the saved push settings cannot be opened; browsers must turn on notifications again", "error", err)
 	case err != nil:
 		return fmt.Errorf("read push settings: %w", err)
 	default:
@@ -544,7 +548,7 @@ func (p *pushStore) saveLocked() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create push settings directory: %w", err)
 	}
-	if err := atomicfile.Write(p.path, pushFileName+".tmp.*", data); err != nil {
+	if err := p.records.Write(p.path, pushFileName+".tmp.*", data); err != nil {
 		return fmt.Errorf("write push settings: %w", err)
 	}
 	p.dirty = false

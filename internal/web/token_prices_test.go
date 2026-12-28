@@ -2,11 +2,8 @@ package web
 
 import (
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"math"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -84,20 +81,17 @@ func TestBundledTokenPricesAndOverrides(t *testing.T) {
 func TestEqualTokenPricesAreNotSaved(t *testing.T) {
 	t.Parallel()
 	m, _, st := newTestManager(t)
-	set := func(input float64) {
-		t.Helper()
+	set := func(input float64) error {
 		_, err := m.UpdateSettings(SettingsPatch{TokenPrices: &map[string]map[string]store.WebTokenPrice{"fake": {"model": {Input: new(input), Output: new(10.0)}}}})
-		noErr(t, err)
+		return err
 	}
-	set(2)
-	noErr(t, os.Remove(st.Path()))
-	set(2)
-	if _, err := os.Stat(st.Path()); !errors.Is(err, fs.ErrNotExist) {
+	noErr(t, set(2))
+	breakStore(t, st) // now only a change without a save succeeds
+	if err := set(2); err != nil {
 		t.Fatalf("equal prices were saved again: %v", err)
 	}
-	set(3)
-	if _, err := os.Stat(st.Path()); err != nil {
-		t.Fatalf("other prices were not saved: %v", err)
+	if set(3) == nil {
+		t.Fatal("other prices were not saved")
 	}
 }
 

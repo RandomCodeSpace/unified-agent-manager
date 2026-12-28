@@ -61,6 +61,9 @@ func place(path, pattern string, fill func(*os.File) error, publish func(from, t
 // SyncDir syncs dir, so the names just made, renamed or removed in it survive
 // a power loss. A file system that cannot sync a folder has nothing to sync.
 func SyncDir(dir string) error {
+	if err := Failure(dir); err != nil {
+		return err
+	}
 	f, err := os.Open(dir) // #nosec G304 -- a folder of UAM's own data.
 	if err != nil {
 		return err

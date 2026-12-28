@@ -220,7 +220,7 @@ func (ix *interaction) public() agentapi.Interaction {
 	return out
 }
 
-// persistKey is the durable part of a session; sessions.json is written only
+// persistKey is the durable part of a session; its record is written only
 // when it changes, never per streamed token.
 type persistKey struct {
 	timingRevision                                                                                                   uint64

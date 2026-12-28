@@ -88,13 +88,16 @@ func (m *Manager) tokenLedgerPath() string {
 // loadTokenLedger reads the saved totals. A file that cannot be read or is not
 // a ledger this version knows is set aside under a .bak name and a fresh
 // ledger starts: statistics never keep the service from starting.
-func (m *Manager) loadTokenLedger() {
+func (m *Manager) loadTokenLedger() error {
 	path := m.tokenLedgerPath()
 	fresh := tokenLedger{Version: 1, Since: m.now(), Days: map[string]tokenDay{}, revision: 1}
-	data, err := os.ReadFile(path) // #nosec G304 -- uam's own file beside the store.
+	data, err := m.store.Records().Read(path) // #nosec G304 -- uam's own file beside the store.
 	if errors.Is(err, os.ErrNotExist) {
 		m.tokens = fresh
-		return
+		return nil
+	}
+	if err != nil && m.store.Records() != nil {
+		return fmt.Errorf("read token totals: %w", err)
 	}
 	var loaded tokenLedger
 	if err == nil {
@@ -103,16 +106,21 @@ func (m *Manager) loadTokenLedger() {
 	known := loaded.Version == 1 || (loaded.Version == 2 && !loaded.CopilotSince.IsZero())
 	if err == nil && known && !loaded.Since.IsZero() && loaded.Days != nil {
 		m.tokens = loaded
-		return
+		return nil
 	}
 	// The decode error can quote the file, so only the paths are logged. If
 	// the move fails, the next save replaces the file with the fresh ledger.
 	backup := fmt.Sprintf("%s.bak.%d", path, time.Now().UnixNano())
-	if err := os.Rename(path, backup); err != nil {
+	if m.store.Records() != nil {
+		if err := atomicfile.Write(backup, ".token-usage-*", data); err != nil {
+			return fmt.Errorf("keep unreadable token totals: %w", err)
+		}
+	} else if err := os.Rename(path, backup); err != nil {
 		backup = ""
 	}
 	log.Error("token usage file could not be read; started a fresh ledger", "path", path, "backup", backup)
 	m.tokens = fresh
+	return nil
 }
 
 // Called under m.mu. Disk writes stay in the existing persistence worker.
@@ -151,7 +159,7 @@ func (m *Manager) flushTokenLedger() error {
 	data, err := json.Marshal(m.tokens)
 	m.mu.Unlock()
 	if err == nil {
-		err = atomicfile.Write(m.tokenLedgerPath(), ".token-usage-*", data)
+		err = m.store.Records().Write(m.tokenLedgerPath(), ".token-usage-*", data)
 	}
 	if err != nil {
 		return fmt.Errorf("persist token usage: %w", err)

@@ -238,6 +238,9 @@ func (b *Builder) Add(ctx context.Context, name string, size int64, r io.Reader)
 	return nil
 }
 
+// Has reports whether name was added.
+func (b *Builder) Has(name string) bool { return b.seen[name] }
+
 // AddFile adds the regular file rel of root as name.
 func (b *Builder) AddFile(ctx context.Context, name string, root *os.Root, rel string) error {
 	f, err := root.Open(rel)

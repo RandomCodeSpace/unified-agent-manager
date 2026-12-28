@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,18 +15,17 @@ import (
 
 // saveRawSettings puts keys into the stored web settings as an earlier
 // version wrote them.
-func saveRawSettings(t *testing.T, st *store.Store, keys string) {
+func saveRawSettings(t *testing.T, keys string) *store.Store {
 	t.Helper()
+	st := openTestStore(t)
 	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.SendDefault = store.WebSendQueue; return nil }))
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
 	var file map[string]json.RawMessage
-	noErr(t, json.Unmarshal(data, &file))
+	noErr(t, json.Unmarshal(stateJSON(t, st), &file))
 	settings := strings.TrimSpace(string(file["web_settings"]))
 	file["web_settings"] = json.RawMessage(strings.TrimSuffix(settings, "}") + "," + keys + "}")
-	data, err = json.Marshal(file)
+	data, err := json.Marshal(file)
 	noErr(t, err)
-	noErr(t, os.WriteFile(st.Path(), data, 0o600))
+	return importStore(t, string(data), nil)
 }
 
 // The tool settings without a control have one fixed value: a file that
@@ -35,8 +33,7 @@ func saveRawSettings(t *testing.T, st *store.Store, keys string) {
 // refuses the names and the next save drops the keys.
 func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
-	saveRawSettings(t, st, `"tools_on_demand":false,"tool_programs":true,"repo_tool":true,"github_mcp":true,"check_digest":false,"uam_tools_on_demand":false`)
+	st := saveRawSettings(t, `"tools_on_demand":false,"tool_programs":true,"repo_tool":true,"github_mcp":true,"check_digest":false,"uam_tools_on_demand":false`)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := startManager(t, st, prov)
 	_, conv := createSession(t, m, prov)
@@ -71,8 +68,7 @@ func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 	if w := ts.do(http.MethodPatch, "/api/settings", `{"send_default":"steer"}`, withCookie(ts)); w.Code != http.StatusOK {
 		t.Fatalf("PATCH send_default = %d %s", w.Code, w.Body)
 	}
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	data := stateJSON(t, st)
 	for _, key := range []string{"tools_on_demand", "tool_programs", "repo_tool", "github_mcp", "check_digest"} {
 		if strings.Contains(string(data), key) {
 			t.Errorf("the saved file still has %s", key)
@@ -84,9 +80,8 @@ func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 // other settings keeps it.
 func TestSavedWorktreesFolderStaysListed(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
 	dir, older := t.TempDir(), t.TempDir()
-	saveRawSettings(t, st, `"worktrees_dir":"`+dir+`","worktree_roots":["`+older+`"]`)
+	st := saveRawSettings(t, `"worktrees_dir":"`+dir+`","worktree_roots":["`+older+`"]`)
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	send := store.WebSendSteer
 	_, err := m.UpdateSettings(SettingsPatch{SendDefault: &send})

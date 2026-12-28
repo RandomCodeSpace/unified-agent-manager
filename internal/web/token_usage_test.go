@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
@@ -20,7 +22,7 @@ func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
 	m := NewManager(st, nil)
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m.now = func() time.Time { return now }
-	m.loadTokenLedger()
+	noErr(t, m.loadTokenLedger())
 	for _, days := range []int{0, 1, 6, 7, 29, 30} {
 		m.recordTokensLocked("copilot", agentapi.TokenUsage{Model: "model-a", Time: now.AddDate(0, 0, -days), Input: 100, Output: 20, CacheRead: 70, CacheWrite: 10})
 	}
@@ -35,13 +37,9 @@ func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
 		}
 	}
 	noErr(t, m.flush())
-	info, err := os.Stat(m.tokenLedgerPath())
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("ledger permissions: %v, %v", info, err)
-	}
 	again := NewManager(st, nil)
 	again.now = m.now
-	again.loadTokenLedger()
+	noErr(t, again.loadTokenLedger())
 	if actual := again.TokenUsage(); !actual.Since.Equal(got.Since) || !reflect.DeepEqual(actual.Periods, got.Periods) {
 		t.Fatalf("restart: %+v != %+v", actual, got)
 	}
@@ -70,9 +68,7 @@ func TestTokenUsageSinkAndUtility(t *testing.T) {
 func TestTokenLedgerWriteFailureRefusesNoPrompt(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
-	path := m.tokenLedgerPath()
-	noErr(t, os.RemoveAll(path))
-	noErr(t, os.Mkdir(path, 0700))
+	t.Cleanup(atomicfile.FailWrites(m.tokenLedgerPath(), syscall.EIO))
 	m.mu.Lock()
 	m.recordTokensLocked("p", agentapi.TokenUsage{Model: "m", Input: 1})
 	m.mu.Unlock()
@@ -87,23 +83,23 @@ func TestTokenUsageWriteFailureAndInvalidLedger(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
 	m := NewManager(st, nil)
-	m.loadTokenLedger()
-	path := m.tokenLedgerPath()
-	noErr(t, os.Mkdir(path, 0700))
+	noErr(t, m.loadTokenLedger())
+	repair := atomicfile.FailWrites(m.tokenLedgerPath(), syscall.EIO)
+	t.Cleanup(repair)
 	m.recordTokensLocked("p", agentapi.TokenUsage{Model: "m", Input: 1})
 	if err := m.flush(); err == nil {
 		t.Fatal("write failure hidden")
 	}
-	noErr(t, os.Remove(path))
+	repair()
 	noErr(t, m.flush())
 	again := NewManager(st, nil)
-	again.loadTokenLedger()
+	noErr(t, again.loadTokenLedger())
 	if again.TokenUsage().Periods["lifetime"].Total.Input != 1 {
 		t.Fatal("failed write lost tokens")
 	}
-	noErr(t, os.WriteFile(filepath.Clean(path), []byte("{bad"), 0600))
+	noErr(t, st.Records().Write(m.tokenLedgerPath(), "", []byte(`{"version":9,"days":{}}`)))
 	damaged := NewManager(st, nil)
-	damaged.loadTokenLedger()
+	noErr(t, damaged.loadTokenLedger())
 	if damaged.tokens.Version != 1 || len(damaged.tokens.Days) != 0 {
 		t.Fatalf("invalid ledger accepted: %+v", damaged.tokens)
 	}
@@ -119,11 +115,9 @@ func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
 		"no boundary":     `{"version":2,"since":"2026-01-01T00:00:00Z","days":{}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			st := openTestStore(t)
-			path := filepath.Join(filepath.Dir(st.Path()), "web-token-usage.json")
-			noErr(t, os.WriteFile(path, []byte(content), 0o600))
+			st := importStore(t, `{"schema_version":4,"sessions":{}}`, map[string]string{usageJSONName: content})
 			m := startManager(t, st)
-			backups, _ := filepath.Glob(path + ".bak.*")
+			backups, _ := filepath.Glob(filepath.Join(filepath.Dir(st.Path()), "before-sqlite-*", usageJSONName))
 			if len(backups) != 1 {
 				t.Fatalf("backups = %v", backups)
 			}
@@ -135,7 +129,7 @@ func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
 			m.mu.Unlock()
 			noErr(t, m.flush())
 			again := NewManager(st, nil)
-			again.loadTokenLedger()
+			noErr(t, again.loadTokenLedger())
 			if again.TokenUsage().Periods["lifetime"].Total.Input != 1 {
 				t.Fatal("the fresh ledger was not saved")
 			}

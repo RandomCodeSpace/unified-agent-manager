@@ -14,7 +14,7 @@ import (
 )
 
 // changedLocked publishes s's queue when it changed and its summary when it
-// changed since before, and schedules a sessions.json write when its durable
+// changed since before, and schedules a state write when its durable
 // part or its queue changed.
 func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.updateTurnTimingPauseLocked(s)
@@ -92,7 +92,7 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 // lazyFlushDelay is also how long a failed save waits for its retry (noteSave).
 // It bounds how long a model call's token counts wait in memory:
 // the next flush writes them, or one this long after the first unsaved count.
-// Model calls come too often to rewrite sessions.json and the token ledger for
+// Model calls come too often to write the state and the token ledger for
 // each; Shutdown's flush writes what is left.
 var lazyFlushDelay = 30 * time.Second
 
@@ -175,6 +175,70 @@ func (m *Manager) saveState() error {
 	return err
 }
 
+// keptRecords are the histories of the turns that a flush writes.
+type keptRecords struct {
+	todos   []keptTodos
+	changes []keptTurnChanges
+	plans   []keptPlanReviews
+}
+
+// appendKept appends each history to its own file, for a store of files.
+func (m *Manager) appendKept(kept keptRecords) {
+	for _, k := range kept.todos {
+		m.appendTurnTodos(k)
+	}
+	for _, k := range kept.changes {
+		m.appendTurnChanges(k)
+	}
+	for _, k := range kept.plans {
+		m.appendPlanReviews(k)
+	}
+}
+
+// writeKept writes the histories of the Threads in cfg, in its transaction.
+func (m *Manager) writeKept(cfg *store.Config, records *store.Records, kept keptRecords) error {
+	owns := func(s *webSession) bool {
+		rec, ok := cfg.Sessions[store.Key(s.provider, s.id)]
+		return ok && rec.ID == s.id && rec.Surface == store.SurfaceWeb
+	}
+	for _, k := range kept.todos {
+		if owns(k.s) {
+			if _, err := m.writeTurnTodos(records, k); err != nil {
+				return err
+			}
+		}
+	}
+	for _, k := range kept.changes {
+		if owns(k.s) {
+			if _, err := m.writeTurnChanges(records, k); err != nil {
+				return err
+			}
+		}
+	}
+	for _, k := range kept.plans {
+		if owns(k.s) {
+			if _, err := m.writePlanReviews(records, k); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// finishKept takes the histories out of the queues in memory, which happens
+// only once the whole transaction ended.
+func (m *Manager) finishKept(kept keptRecords, failed bool) {
+	for _, k := range kept.todos {
+		m.finishTurnTodos(k, failed)
+	}
+	for _, k := range kept.changes {
+		m.finishTurnChanges(k, failed)
+	}
+	for _, k := range kept.plans {
+		m.finishPlanReviews(k, failed)
+	}
+}
+
 // flushParts is flush with the sessions' and the token ledger's errors apart.
 func (m *Manager) flushParts() (err, ledgerErr error) {
 	m.persistMu.Lock()
@@ -183,9 +247,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 	defer func() { ledgerErr = m.flushTokenLedger() }()
 	m.mu.Lock()
 	patches := make([]recordPatch, 0, len(m.dirty))
-	var kept []keptTodos
-	var keptChanges []keptTurnChanges
-	var keptPlans []keptPlanReviews
+	var kept keptRecords
 	for id := range m.dirty {
 		s := m.sessions[id]
 		if s == nil {
@@ -193,13 +255,13 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		}
 		timings := store.CloneTurnTimings(s.turn.timings)
 		if len(s.todos.unsaved) > 0 {
-			kept = append(kept, keptTodos{s: s, records: slices.Clone(s.todos.unsaved), timings: timings, live: s.turn.activity.Todos})
+			kept.todos = append(kept.todos, keptTodos{s: s, records: slices.Clone(s.todos.unsaved), timings: timings, live: s.turn.activity.Todos})
 		}
 		if len(s.turn.unsavedChanges) > 0 {
-			keptChanges = append(keptChanges, keptTurnChanges{s: s, records: cloneTurnChanges(s.turn.unsavedChanges), timings: timings})
+			kept.changes = append(kept.changes, keptTurnChanges{s: s, records: cloneTurnChanges(s.turn.unsavedChanges), timings: timings})
 		}
 		if len(s.plan.unsaved) > 0 {
-			keptPlans = append(keptPlans, keptPlanReviews{s: s, records: slices.Clone(s.plan.unsaved)})
+			kept.plans = append(kept.plans, keptPlanReviews{s: s, records: slices.Clone(s.plan.unsaved)})
 		}
 		key := s.key()
 		ownerStop := s.stop.ownerSeq
@@ -247,17 +309,17 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			patches[i].web.QueueOpenAt = patches[i].updated
 		}
 	}
-	// Turn todo snapshots land before the counts that point at them.
-	for _, k := range kept {
-		m.appendTurnTodos(k)
+	if m.store.Records() == nil {
+		m.appendKept(kept)
 	}
-	for _, k := range keptChanges {
-		m.appendTurnChanges(k)
+	var keys []string
+	if !writeDeclined {
+		keys = make([]string, len(patches))
+		for i, p := range patches {
+			keys[i] = store.Key(p.provider, p.id)
+		}
 	}
-	for _, k := range keptPlans {
-		m.appendPlanReviews(k)
-	}
-	err = m.store.Update(func(cfg *store.Config) error {
+	err = m.store.UpdateSessions(keys, func(cfg *store.Config, records *store.Records) error {
 		for _, p := range patches {
 			key := store.Key(p.provider, p.id)
 			rec, ok := cfg.Sessions[key]
@@ -284,8 +346,14 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		if writeDeclined {
 			cfg.WebMessagePairs = declined
 		}
+		if records != nil {
+			return m.writeKept(cfg, records, kept)
+		}
 		return nil
 	})
+	if m.store.Records() != nil {
+		m.finishKept(kept, err != nil)
+	}
 	if err != nil {
 		// Retry with the next change, or later (noteSave), rather than spinning
 		// on a store that refuses writes (for example a read-only newer schema).

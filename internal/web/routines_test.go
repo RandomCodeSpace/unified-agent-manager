@@ -625,32 +625,29 @@ func TestRemoveProjectRemovesItsRoutines(t *testing.T) {
 // both keep them as written.
 func TestStoredSavedPromptsSurvive(t *testing.T) {
 	t.Parallel()
-	m, _, st, project := newRoutineManager(t)
+	m, prov, st, project := newRoutineManager(t)
 	want := `[{"id":"p1","name":"Review","text":"review the diff","project_id":"` + project + `","created_at":"2026-09-30T10:00:00Z"},{"id":"p2","name":"Tests","text":"run the tests","created_at":"2026-09-30T10:01:00Z"}]`
 	raw := func() map[string]json.RawMessage {
 		t.Helper()
-		data, err := os.ReadFile(st.Path())
-		noErr(t, err)
 		var file map[string]json.RawMessage
-		noErr(t, json.Unmarshal(data, &file))
+		noErr(t, json.Unmarshal(stateJSON(t, st), &file))
 		var web map[string]json.RawMessage
 		noErr(t, json.Unmarshal(file["web_settings"], &web))
 		return web
 	}
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	noErr(t, m.Shutdown(context.Background()))
 	var file map[string]any
-	noErr(t, json.Unmarshal(data, &file))
+	noErr(t, json.Unmarshal(stateJSON(t, st), &file))
 	web, _ := file["web_settings"].(map[string]any)
 	if web == nil {
 		web = map[string]any{}
 	}
 	web["saved_prompts"] = json.RawMessage(want)
 	file["web_settings"] = web
-	if data, err = json.Marshal(file); err != nil {
-		t.Fatal(err)
-	}
-	noErr(t, os.WriteFile(st.Path(), data, 0o600))
+	data, err := json.Marshal(file)
+	noErr(t, err)
+	st = importStore(t, string(data), nil)
+	m = startManager(t, st, prov)
 	if _, err := m.UpdateSettings(SettingsPatch{SendDefault: ptr(store.WebSendQueue)}); err != nil {
 		t.Fatal(err)
 	}

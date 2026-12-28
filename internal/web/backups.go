@@ -209,7 +209,7 @@ func (m *Manager) copyStateDaily() {
 	if err == nil {
 		dir = filepath.Join(dir, backup.DailyDirName)
 		removeTempFiles(dir, backup.DailyTempPrefix)
-		err = backup.CopyDaily(m.store.Path(), dir, m.now())
+		err = backup.CopySnapshot(m.store.Path(), dir, m.now(), m.store.Snapshot)
 	}
 	if err != nil {
 		log.Warn("copy UAM's state failed", "error", err)
@@ -238,7 +238,11 @@ func (m *Manager) backupEstimate() BackupEstimate {
 		est.Routines = len(cfg.WebRoutines)
 	}
 	config := m.configDir()
-	est.Bytes = fileSize(m.store.Path()) + fileSize(filepath.Join(config, usageJSONName))
+	if r := m.store.Records(); r != nil {
+		est.Bytes = r.PortableSize()
+	} else {
+		est.Bytes = fileSize(m.store.Path()) + fileSize(filepath.Join(config, usageJSONName))
+	}
 	for _, dir := range []string{agentapi.UploadsDir, "scratch", charts.Dir} {
 		est.Bytes += treeSize(filepath.Join(config, dir))
 	}

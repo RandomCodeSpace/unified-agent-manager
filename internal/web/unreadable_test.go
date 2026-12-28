@@ -22,6 +22,12 @@ func addUnreadable(t *testing.T, path string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	noErr(t, err)
+	noErr(t, os.WriteFile(path, withUnreadable(t, data), 0o600))
+}
+
+// withUnreadable is the state in data with what addUnreadable adds.
+func withUnreadable(t *testing.T, data []byte) []byte {
+	t.Helper()
 	var file map[string]any
 	noErr(t, json.Unmarshal(data, &file))
 	settings, _ := file["web_settings"].(map[string]any)
@@ -39,9 +45,9 @@ func addUnreadable(t *testing.T, path string) {
 		file["web_projects"] = projects
 	}
 	projects["remote"] = map[string]any{"id": "remote", "name": "far", "dir": "ssh://build/work", "charts": []any{map[string]any{"id": "c"}}}
-	data, err = json.Marshal(file)
+	data, err := json.Marshal(file)
 	noErr(t, err)
-	noErr(t, os.WriteFile(path, data, 0o600))
+	return data
 }
 
 // farModel is the unreadable custom model as the state in data has it.
@@ -110,7 +116,7 @@ func TestAThreadKeepsAProjectThisVersionCannotUse(t *testing.T) {
 	now := time.Now().UTC()
 	seedLegacyWebRecord(t, st, far, dir, &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: "remote"})
 	seedLegacyWebRecord(t, st, orphan, dir, &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: "gone"})
-	addUnreadable(t, st.Path())
+	st = importStore(t, string(withUnreadable(t, stateJSON(t, st))), nil)
 	for range 2 { // the second start reads what the first one saved
 		m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 		sum := summaryOf(t, m, far)

@@ -1,8 +1,7 @@
 package web
 
 import (
-	"bytes"
-	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,18 +12,15 @@ import (
 // flush writes them.
 func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
+	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
-	// A directory in the file's place: every append fails.
-	path := turnTodosPath(m, sum.ID)
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
+	repair := breakStore(t, st)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Page", Status: agentapi.TodoDone, ChangedAt: time.Unix(10, 0)}))
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
+	if err := m.flush(); err == nil {
+		t.Fatal("a save that cannot be written succeeded")
 	}
 	timing := lastTiming(t, m, sum.ID)
 	m.mu.Lock()
@@ -34,18 +30,15 @@ func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 		t.Fatalf("after a failed append: %d queued, turn todos = %+v, %v", queued, rec, err)
 	}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	repair()
 	if err := m.flush(); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
 	queued = len(m.sessions[sum.ID].todos.unsaved)
 	m.mu.Unlock()
-	data, err := os.ReadFile(path)
-	if err != nil || bytes.Count(data, []byte("\n")) != 1 || queued != 0 {
-		t.Fatalf("after the retry: %d queued, turn-todos.jsonl = %q, %v", queued, data, err)
+	if data := savedRecord(t, m, turnTodosPath(m, sum.ID)); strings.Count(data, "\n") != 1 || queued != 0 {
+		t.Fatalf("after the retry: %d queued, turn-todos.jsonl = %q", queued, data)
 	}
 	if rec, err := m.TurnTodos(sum.ID, timing.ID); err != nil || snapshotIDs(rec) != "a" {
 		t.Fatalf("turn todos from the file = %+v, %v", rec, err)

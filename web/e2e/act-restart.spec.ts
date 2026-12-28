@@ -1,3 +1,4 @@
+import { savedThreads, writeThreads } from './state';
 // What a uam restart leaves of a turn it cut: the Interrupted card of a call that had started, and of one that waited on permission.
 // And of the subagents that outlived their turn: which stopped, and the agent told so that it can start them again.
 import fs from 'node:fs';
@@ -207,7 +208,7 @@ test('subagents still running after their turn: a restart names them and marks t
     await expect.poll(() => state()).toEqual(['completed', 1]);
     // The running work and the end of its turn are on disk before the crash: without that end UAM continues the turn itself.
     const saved = () => {
-      const { sessions } = JSON.parse(fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8')) as {
+      const { sessions } = savedThreads(path.join(own.root, 'config')) as {
         sessions: Record<string, { web: { turn: string; running_work?: { agents?: { name: string }[] } } }>;
       };
       return Object.values(sessions).map(({ web }) => [web.turn, web.running_work?.agents?.map((a) => a.name)]);
@@ -240,8 +241,8 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     // The state a crash leaves while the provider has a message: its turn runs, its outcome is not known.
     // `after` is the last message uam knew before the send.
     const cut = (requestId: string, sentAt: string, after?: string) => () => {
-      const file = path.join(own.root, 'config', 'sessions.json');
-      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      const config = path.join(own.root, 'config');
+      const state = savedThreads(config) as {
         sessions: Record<string, { web: { model: string; updated_at: string } & Record<string, unknown> }>;
       };
       for (const { web } of Object.values(state.sessions))
@@ -258,7 +259,7 @@ test('a message uam was sending as it ended: one the agent has is not sent again
             settings: { model: web.model, effort: '', context_size: 'default' },
           },
         });
-      fs.writeFileSync(file, JSON.stringify(state));
+      writeThreads(config, state);
     };
     const answered = () => model.served().filter((s) => s.fixture === 'reply the message on its way').length;
     const conv = conversation(page);
@@ -374,7 +375,7 @@ test('two messages given with Send now and a crash before the agent has them: bo
     await page.keyboard.press('Escape');
     await expect(conv.getByText('You (accepted, not delivered yet):')).toHaveCount(2);
     // Both are saved as messages that the agent may not have.
-    const saved = () => fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8');
+    const saved = () => JSON.stringify(savedThreads(path.join(own.root, 'config')));
     await expect.poll(() => /"unchecked": ?true/.test(saved())).toBe(true);
 
     await own.crash();

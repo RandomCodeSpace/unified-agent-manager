@@ -20,7 +20,8 @@ covers:
 Part of [[guide/index]].
 
 A backup is one file with the data of UAM. Use it to move UAM to another machine or to
-go back to earlier data.
+go back to earlier data. UAM exports the data in the same portable format it used
+before SQLite. You can still import an earlier backup.
 
 ## Make a backup
 
@@ -87,22 +88,27 @@ data with its keys.
 
 ## Daily copies
 
-UAM copies `sessions.json` once a day, also when **Backups** is off. This file has the
-Projects, Threads, Routines and settings, but not the conversations. UAM keeps the last
-seven copies in `backups/daily` in its config folder.
+UAM saves a JSON copy of the Projects, Threads, Routines and settings once a
+day, even when **Backups** is off. It keeps the last seven different copies in
+`backups/daily` in its config folder. A daily copy does not include conversations,
+uploads, turn details or usage history. Use a full backup to move UAM.
 
-To go back to a copy:
+To restore a daily copy on this machine, follow these steps.
 
 1. Stop UAM with `uam web stop`.
-2. Open the config folder (`~/.config/uam`, or `UAM_CONFIG_DIR`). Rename
-   `sessions.json`, so that you keep it.
-3. Copy the file that you want, such as `backups/daily/sessions-2026-12-18.json`, to
-   `sessions.json` in the config folder.
-4. Start UAM with `uam web`.
+2. Keep a copy of the config folder (`~/.config/uam`, or `UAM_CONFIG_DIR`).
+3. Copy the file you want, such as `backups/daily/sessions-2026-12-18.json`, to
+   `restore-sessions.json` in the config folder.
+4. Start UAM with `uam web`. UAM keeps the previous settings and Threads in a
+   private `before-daily-…` folder with the copy you selected.
 
-UAM loses the changes that you made after the copy. Keep the file `byom.key` beside
-`sessions.json`. Without it, you must enter the keys of custom models, the GitLab tokens
-and the alert address again.
+This replaces the settings and Threads, including their queues. Later changes to
+them are lost. Keep `byom.key` with `uam.db`. UAM needs it to open saved keys,
+tokens, the alert address and the push settings of your browsers.
+
+A Thread that is not in the copy disappears. UAM keeps its uploads and turn
+details apart. To get it back, restore a copy that has the Thread, such as the
+`sessions.json` in the `before-daily-…` folder.
 
 ## If UAM does not start after a restore
 

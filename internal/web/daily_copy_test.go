@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The daily copy needs no switch and no idle moment: it is made with Backups
@@ -38,7 +39,6 @@ func TestStateIsCopiedWhileAThreadWorks(t *testing.T) {
 // has one too, and the next one the day after.
 func TestTheSweepCopiesTheStateDaily(t *testing.T) {
 	st := openTestStore(t)
-	noErr(t, os.WriteFile(st.Path(), []byte(`{"n":1}`), 0o600))
 	dir := filepath.Join(filepath.Dir(st.Path()), backup.DirName, backup.DailyDirName)
 	synctest.Test(t, func(t *testing.T) {
 		m := NewManager(st, nil)
@@ -50,7 +50,7 @@ func TestTheSweepCopiesTheStateDaily(t *testing.T) {
 			if entries, _ := os.ReadDir(dir); len(entries) != i+1 {
 				t.Errorf("%v later: copies = %v, want %d", wait, entries, i+1)
 			}
-			noErr(t, os.WriteFile(st.Path(), []byte(`{"n":2}`), 0o600))
+			noErr(t, st.Update(func(c *store.Config) error { c.DefaultAgent = "changed"; return nil }))
 		}
 		m.cancel()
 		m.wg.Wait()

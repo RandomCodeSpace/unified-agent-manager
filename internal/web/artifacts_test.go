@@ -505,10 +505,15 @@ func TestPublishReconcilesWhatAnInterruptedPublishLeft(t *testing.T) {
 	if res := publishCall(t, conv, "c2", `{"path":"report.html","title":"Report"}`); res.Failed || !strings.Contains(res.Text, "version 2") {
 		t.Fatalf("publish = %+v", res)
 	}
-	for _, p := range []string{leftovers[0], filepath.Dir(leftovers[2])} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
-			t.Errorf("%s left: %v", p, err)
-		}
+	if _, err := os.Stat(leftovers[0]); !os.IsNotExist(err) {
+		t.Errorf("%s left: %v", leftovers[0], err)
+	}
+	// Files without metadata can be those of a page whose database was lost.
+	if _, err := os.Stat(leftovers[2]); err != nil {
+		t.Errorf("%s gone: %v", leftovers[2], err)
+	}
+	if _, err := ts.m.ArtifactFile(sum.ID, "0123456789abcdef", 1, "report.html"); err == nil {
+		t.Error("served a page without metadata")
 	}
 	if f, err := ts.m.ArtifactFile(sum.ID, id, 2, "report.html"); err != nil {
 		t.Fatal(err)

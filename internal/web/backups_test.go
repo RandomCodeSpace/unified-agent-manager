@@ -50,10 +50,16 @@ type backupEnv struct {
 // Copilot home, a restartable binary, and, when on, the backups switch on.
 func newBackupEnv(t *testing.T, on bool, setup func(*store.Config)) *backupEnv {
 	t.Helper()
+	return backupEnvironment(t, on, setup, store.LegacyName)
+}
+
+func backupEnvironment(t *testing.T, on bool, setup func(*store.Config), name string) *backupEnv {
+	t.Helper()
 	home := t.TempDir()
 	e := &backupEnv{home: home, config: filepath.Join(home, ".config", "uam"), copilot: filepath.Join(home, ".copilot")}
-	st, err := store.Open(filepath.Join(e.config, "sessions.json"))
+	st, err := store.Open(filepath.Join(e.config, name))
 	noErr(t, err)
+	t.Cleanup(func() { noErr(t, st.Close()) })
 	if setup != nil {
 		noErr(t, st.Update(func(c *store.Config) error { setup(c); return nil }))
 	}

@@ -50,7 +50,7 @@ What UAM cannot do, and what to check yourself.
   the old binary before replacing it. Current UAM has no controls for
   those sessions.
 - **Files of removed features.** UAM does not read or delete these files
-  beside `sessions.json`. You can delete them when UAM is stopped:
+  beside `uam.db`. You can delete them when UAM is stopped:
   `drawings/` (the index of the removed diagram editor; your drawings are
   in each Project's `docs/` folder) and
   `connected-notification-cursors.json`. For the removed planner's

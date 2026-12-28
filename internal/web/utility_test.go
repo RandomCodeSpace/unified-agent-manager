@@ -140,13 +140,14 @@ func TestUtilityLogRewriteUsesAFreshTemporaryFile(t *testing.T) {
 	m := startManager(t, st)
 	m.utility.mu.Lock()
 	m.utility.calls = []UtilityCall{{ID: 1, At: time.Now(), Purpose: purposeTitle, Outcome: utilityOK}}
-	m.utility.rewriteLocked()
+	data := m.utility.linesLocked()
 	m.utility.mu.Unlock()
+	m.utility.rewrite(data)
 	if data, err := os.ReadFile(victim); err != nil || string(data) != "keep" {
 		t.Fatalf("victim = %q, %v", data, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, utilityLogFile)); err != nil || !strings.Contains(string(data), `"id":1`) {
-		t.Fatalf("log = %q, %v", data, err)
+	if data := savedRecord(t, m, filepath.Join(dir, utilityLogFile)); !strings.Contains(data, `"id":1`) {
+		t.Fatalf("log = %q", data)
 	}
 }
 
@@ -165,7 +166,7 @@ func TestUtilityLogPagesAndRetention(t *testing.T) {
 	}
 	lines = append(lines, "not json")
 	path := filepath.Join(filepath.Dir(st.Path()), utilityLogFile)
-	noErr(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+	noErr(t, st.Records().Write(path, "", []byte(strings.Join(lines, "\n")+"\n")))
 	m := startManager(t, st)
 	for i := range 5 {
 		m.utility.add(UtilityCall{At: now, Purpose: purposeBranchName, Outcome: utilityOK, PromptChars: i})
@@ -181,13 +182,8 @@ func TestUtilityLogPagesAndRetention(t *testing.T) {
 	if len(l.Calls) != 4 || l.Calls[0].ID != 5 || l.Calls[3].ID != 2 || l.Calls[3].Purpose != "retired-job" || l.Next != 0 {
 		t.Fatalf("last page = %+v", l.Calls)
 	}
-	data, err := os.ReadFile(path)
-	noErr(t, err)
-	if text := string(data); strings.Count(text, "\n") != 6 || strings.Contains(text, "not json") || strings.Contains(text, `"id":1,`) {
+	if text := savedRecord(t, m, path); strings.Count(text, "\n") != 6 || strings.Contains(text, "not json") || strings.Contains(text, `"id":1,`) {
 		t.Fatalf("log file after load =\n%s", text)
-	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("log file mode = %v, %v", info, err)
 	}
 }
 

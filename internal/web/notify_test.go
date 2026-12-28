@@ -15,8 +15,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -412,9 +410,8 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 	if again, _ := m.push.publicKey(); again != public {
 		t.Fatal("the VAPID key changed on the second call")
 	}
-	info, err := os.Stat(m.push.path)
-	if err != nil || info.Mode().Perm() != 0o600 || filepath.Base(m.push.path) != pushFileName {
-		t.Fatalf("push file %s: %v %v", m.push.path, info, err)
+	if kept := savedRecord(t, m, m.push.path); !strings.Contains(kept, public) || strings.Contains(onDisk(t, m.store), public) {
+		t.Fatal("the push keys are not saved, or are in clear on the disk")
 	}
 	live, gone := newPushReceiver(t), newPushReceiver(t)
 	for _, sub := range []pushSubscription{
@@ -460,8 +457,8 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 			t.Fatalf("payload = %v, want %v", payload, want)
 		}
 	}
-	data, _ := os.ReadFile(m.push.path)
-	if strings.Contains(string(data), "/gone") || !strings.Contains(string(data), "/live") {
+	data := savedRecord(t, m, m.push.path)
+	if strings.Contains(data, "/gone") || !strings.Contains(data, "/live") {
 		t.Fatalf("stored subscriptions: %s", data)
 	}
 	waitUntil(t, "the push to be counted", func() bool { return countOf(m, "notices_pushed") == 1 })

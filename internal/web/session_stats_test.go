@@ -30,11 +30,9 @@ func assertStats(t *testing.T, stats map[string]string, want map[string]string) 
 	}
 }
 
-func assertStatsFileExcludes(t *testing.T, path string, forbidden ...string) string {
+func assertStatsFileExcludes(t *testing.T, m *Manager, forbidden ...string) string {
 	t.Helper()
-	data, err := os.ReadFile(path)
-	noErr(t, err)
-	text := string(data)
+	text := savedRecord(t, m, filepath.Join(filepath.Dir(m.store.Path()), sessionStatsFile))
 	lower := strings.ToLower(text)
 	for _, needle := range forbidden {
 		if strings.Contains(lower, strings.ToLower(needle)) {
@@ -85,7 +83,7 @@ func TestSessionStatsCountsJournalsAndWritesKeyValueFile(t *testing.T) {
 		"tools.bash":                               "1",
 		"tool_failures.bash":                       "1",
 	})
-	text := assertStatsFileExcludes(t, got.Path, "secret")
+	text := assertStatsFileExcludes(t, m, "secret")
 	if filepath.Dir(got.Path) != filepath.Dir(m.store.Path()) || !strings.Contains(text, "\nsessions.total=2\n") {
 		t.Fatalf("file %s:\n%s", got.Path, text)
 	}
@@ -122,9 +120,8 @@ func TestSessionStatsRecentCountsTheLastSevenDays(t *testing.T) {
 	if _, ok := last["uam.settle"]; ok || last["config.threads"] != "" {
 		t.Errorf("recent holds uam or config keys: %v", last)
 	}
-	data, err := os.ReadFile(got.Path)
-	noErr(t, err)
-	if !strings.Contains(string(data), "\nwork.prompts=2\n") || !strings.Contains(string(data), "\n7d.work.prompts=1\n") || strings.Contains(string(data), "7d.scan.") {
+	data := assertStatsFileExcludes(t, m)
+	if !strings.Contains(data, "\nwork.prompts=2\n") || !strings.Contains(data, "\n7d.work.prompts=1\n") || strings.Contains(data, "7d.scan.") {
 		t.Fatalf("file:\n%s", data)
 	}
 }

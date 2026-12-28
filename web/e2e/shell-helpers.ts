@@ -18,7 +18,7 @@ import {
  * A service of the test's own, for cases that restart it: the worker's service
  * is shared by every test of the worker. It uses the worker's aimock, so the
  * test's `model` scripts answer it; `dir` is registered as its Project. `root`
- * holds its HOME, config (sessions.json), session and cache directories.
+ * holds its HOME, config (uam.db), session and cache directories.
  * `bin` is the program it starts, the built binary unless a case wraps it.
  * `env` adds variables to the service's environment.
  */

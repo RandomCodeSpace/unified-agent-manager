@@ -60,8 +60,11 @@ The log never has the words of a message, a reply or a command.
 service. Its report has the last log lines without IDs
 ([health.go](../../internal/web/health.go), [health_report.go](../../internal/web/health_report.go)).
 
-**The saved state.** `~/.config/uam/sessions.json` has the settings, the Projects
-and the Threads. Read it, but do not change it while UAM runs. The type of each part is
+**The saved state.** `~/.config/uam/uam.db` has the settings, the Projects
+and the Threads. Use a read-only SQLite connection. The `threads` table holds one
+JSON record per Thread. The `state` table holds settings, keyed collections and
+usage totals. The `records` table holds histories and metadata. Each path matches
+its name in the old file layout. The type of each part is
 in [store.go](../../internal/store/store.go#WebState). The words of a conversation are
 not there: Copilot keeps them.
 
@@ -152,8 +155,8 @@ If all Threads stand still at the same time, read [the locks](#the-locks).
 |---|---|---|---|
 | UAM does not start | [runDaemon](../../internal/web/daemon.go#runDaemon), [lockFolder](../../internal/web/daemon.go#lockFolder) | `run exited with error` | [TestDaemonStartupRefusals](../../internal/web/daemon_test.go#TestDaemonStartupRefusals) |
 | UAM has no proxy, certificate or model key after the computer starts again | [writeBootEnv](../../internal/cli/boot_service.go#writeBootEnv) (what `uam web` saves for the boot service), [bootUnit](../../internal/cli/boot_service.go#bootUnit) | -. `uam web status` names what the boot service does not have | [TestBootServiceKeepsNetworkSettings](../../internal/cli/boot_service_test.go#TestBootServiceKeepsNetworkSettings) |
-| A Thread is gone after a start | [validateRecord](../../internal/store/store.go#validateRecord) (one Thread), [loadNoLock](../../internal/store/store.go#loadNoLock) (the complete file), [loadSaved](../../internal/web/session_load.go#loadSaved) (a part of a Thread) | `dropping invalid session record`, `config file could not be read`, `saved part of a web session not read` | [dropped_records_test.go](../../internal/store/dropped_records_test.go) |
-| A setting is gone after a start | [clean](../../internal/store/store.go#clean) (one value), [setUnreadableAside](../../internal/store/unreadable.go#setUnreadableAside) (an entry of a list), [loadNoLock](../../internal/store/store.go#loadNoLock) (the complete file) | `clearing invalid stored`, `a saved entry cannot be used by this version`, `config file could not be read` | [web_load_clean_test.go](../../internal/store/web_load_clean_test.go), [TestWebModelSettingsLoadClean](../../internal/store/web_record_test.go#TestWebModelSettingsLoadClean) |
+| A Thread is gone after a start | [validateRecord](../../internal/store/store.go#validateRecord) (one Thread), [readConfig](../../internal/store/sqlite.go#readConfig) (all Threads), [loadSaved](../../internal/web/session_load.go#loadSaved) (a part of a Thread) | `kept an invalid thread in the table invalid_threads`, `saved part of a web session not read` | [dropped_records_test.go](../../internal/store/dropped_records_test.go) |
+| A setting is gone after a start | [clean](../../internal/store/store.go#clean) (one value), [setUnreadableAside](../../internal/store/unreadable.go#setUnreadableAside) (an entry of a list), [readConfig](../../internal/store/sqlite.go#readConfig) (all settings) | `clearing invalid stored`, `a saved entry cannot be used by this version` | [web_load_clean_test.go](../../internal/store/web_load_clean_test.go), [TestWebModelSettingsLoadClean](../../internal/store/web_record_test.go#TestWebModelSettingsLoadClean) |
 | A restore fails | [StartRestore](../../internal/web/backups_restore.go#StartRestore) (refused), [restore](../../internal/web/backups_restore.go#restore) (before the restart), [applyStaged](../../internal/backup/folder.go#applyStaged) (at the start) | Before the restart `backup failed`, at the start `run exited with error`. After `finish the applied restore failed` the data is restored: only its folder was not removed | [TestStartStopsOnAFailedRestore](../../internal/web/backups_review_test.go#TestStartStopsOnAFailedRestore), [TestApplyStagedRollsBackAFailureAtEachStep](../../internal/backup/review_test.go#TestApplyStagedRollsBackAFailureAtEachStep) |
 
 ### The conversation
@@ -237,7 +240,7 @@ you hold a lower one.
 | `op` in [webSession](../../internal/web/session.go#webSession), one for each Thread | One operation with the agent at a time: open, send, close. It can be held for minutes. More than one: in the order of their IDs |
 | `worktrees.ops` in [worktreeState](../../internal/web/worktree_cleanup.go#worktreeState) | Remove a worktree and make it again. What UAM knows of their sizes is under `m.mu` |
 | `settingsMu`, `branchMu`, `pendingMu`, `registerMu`, `artifactMu`, `imageMu`, and `mu` of each feature | The order of one kind of work. Their comments say what. `settingsMu` comes before the lock of the terminal, `projectMu` before `registerMu`, and `projectMu` and `op` before the lock of the routines |
-| `persistMu` | The order of the writes of `sessions.json` |
+| `persistMu` | The order of Thread and history writes to `uam.db` |
 | `mu` of the adapter's [conversation](../../internal/adapter/copilot/conversation.go#conversation) | The state of one Copilot session. It is held while an event goes to UAM |
 | `m.mu`, the `mu` of [Manager](../../internal/web/manager.go#Manager) | All that a page can see: Threads, queues, items, settings |
 | `madeMu`, and `mu` of the [Client](../../internal/web/codehost/codehost.go#Client) that asks GitLab, of [threadLog](../../internal/web/thread_log.go#threadLog), of the updates of the CLI (`cli.mu`) and of [tempGrants](../../internal/web/temp_grants.go#tempGrants) | A small list each. `m.mu` can be held as one of them is taken, never the other way |
@@ -255,6 +258,9 @@ comment of the function names it. Without a word it is `m.mu`, and in the adapte
 Every event of every Thread waits for `m.mu`. So never do this while you hold it:
 
 - Read or write a file, run git or another program, or use the network.
+- Read or write `uam.db`, or take a lock that is held during such a call (`writeMu` of the
+  log of Background AI). The database has one connection, and a save holds it while it
+  waits for `m.mu`: the two would wait for each other.
 - Call the agent (`Conversation`, `Provider`). The adapter holds its own lock while it
   waits for `m.mu`: the two would wait for each other.
 - Take one of the locks that stand higher in the list.

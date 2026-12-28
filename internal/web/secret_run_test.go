@@ -99,13 +99,11 @@ func TestRunWithSecretHidesTheValue(t *testing.T) {
 	}
 	// Nothing the browser, the agent or the state file gets holds the value.
 	noErr(t, f.m.flush())
-	state, err := os.ReadFile(f.m.store.Path())
-	noErr(t, err)
 	shown, err := json.Marshal(detail(t, f.m, f.s.id))
 	noErr(t, err)
 	reply, err := json.Marshal(answered)
 	noErr(t, err)
-	for where, text := range map[string]string{"result": res.Text, "state file": string(state), "detail": string(shown), "answer": string(reply)} {
+	for where, text := range map[string]string{"result": res.Text, "state file": onDisk(t, f.m.store), "detail": string(shown), "answer": string(reply)} {
 		for _, form := range secretForms(testSecret) {
 			if strings.Contains(text, form) {
 				t.Errorf("the %s holds the secret as %q", where, form)

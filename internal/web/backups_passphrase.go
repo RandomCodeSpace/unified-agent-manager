@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -46,7 +44,7 @@ func (m *Manager) triesLocked() (map[string]int, error) {
 		return m.backups.tries, nil
 	}
 	var tries map[string]int
-	data, err := os.ReadFile(filepath.Join(m.configDir(), backup.DirName, triesFileName)) // #nosec G304 -- the service's own backups folder.
+	data, err := m.store.Records().Read(filepath.Join(m.configDir(), backup.DirName, triesFileName)) // #nosec G304 -- the service's own backups folder.
 	if err == nil {
 		err = json.Unmarshal(data, &tries)
 	}
@@ -71,7 +69,7 @@ func (m *Manager) saveTriesLocked() error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(filepath.Join(dir, triesFileName), "."+triesFileName+".tmp-*", data)
+	return m.store.Records().Write(filepath.Join(dir, triesFileName), "."+triesFileName+".tmp-*", data)
 }
 
 // triesLeftLocked is how many wrong passphrases the keys of key still

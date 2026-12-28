@@ -567,6 +567,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = st.Close() }()
 	mgr, err := daemonManager(st, cfg, ln.Addr().String(), origins)
 	if err != nil {
 		return err
@@ -644,7 +645,15 @@ func openRestoredStore() (*store.Store, error) {
 	if err := applyStagedRestore(store.DefaultPath(), copilotHome); err != nil {
 		return nil, err
 	}
-	return store.Open(store.DefaultPath())
+	st, err := store.Open(store.DefaultPath())
+	if err != nil {
+		return nil, err
+	}
+	if err = st.RestoreDaily(); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("restore daily copy: %w", err)
+	}
+	return st, nil
 }
 
 // daemonManager is the Manager of the service that listens on addr, not started.

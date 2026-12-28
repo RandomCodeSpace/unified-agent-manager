@@ -69,8 +69,13 @@ func bootEnvPath() string {
 // file is removed.
 func writeBootEnv() error {
 	path := bootEnvPath()
+	keys, err := byomKeyEnvs()
+	if err != nil {
+		// The file stays as it is: it can have keys that a start at boot needs.
+		return fmt.Errorf("read which keys the custom models need: %w", err)
+	}
 	var b strings.Builder
-	for _, name := range append(byomKeyEnvs(), daemonruntime.NetworkEnv...) {
+	for _, name := range append(keys, daemonruntime.NetworkEnv...) {
 		v := os.Getenv(name)
 		// A line break would need more than quotes, and one value that is not
 		// UTF-8 makes systemd refuse the whole file: both are left out.
@@ -381,7 +386,8 @@ func bootServiceStatus(network []string) []string {
 		lacks := func(names []string) string {
 			return strings.Join(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return carried[n] != "" }), ", ")
 		}
-		if missing := lacks(byomKeyEnvs()); missing != "" {
+		keys, _ := byomKeyEnvs()
+		if missing := lacks(keys); missing != "" {
 			lines = append(lines, "Warning: the boot service has no "+missing+": unset when uam web last started; custom models that read their API key from it fail after a start at boot until uam web starts with it set")
 		}
 		if missing := lacks(network); missing != "" {
@@ -396,10 +402,13 @@ func bootServiceStatus(network []string) []string {
 
 // byomKeyEnvs names the environment variables custom models read their API
 // key from (models with a saved key aside).
-func byomKeyEnvs() []string {
-	data, err := os.ReadFile(store.DefaultPath())
+func byomKeyEnvs() ([]string, error) {
+	data, err := store.BootSettings(store.DefaultPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var cfg struct {
 		WebSettings struct {
@@ -410,7 +419,7 @@ func byomKeyEnvs() []string {
 		} `json:"web_settings"`
 	}
 	if json.Unmarshal(data, &cfg) != nil {
-		return nil
+		return nil, nil
 	}
 	var names []string
 	for _, m := range cfg.WebSettings.CustomModels {
@@ -418,7 +427,7 @@ func byomKeyEnvs() []string {
 			names = append(names, m.APIKeyEnv)
 		}
 	}
-	return names
+	return names, nil
 }
 
 // runWebService is `uam web service remove`: it disables and deletes the

@@ -3,13 +3,14 @@ module github.com/RandomCodeSpace/unified-agent-manager
 go 1.26.12
 
 require (
-	github.com/RandomCodeSpace/aiusage-core v0.1.5
+	github.com/RandomCodeSpace/aiusage-core v0.1.6
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/coder/websocket v1.8.17
 	github.com/creack/pty v1.1.24
 	github.com/dustin/go-humanize v1.1.0
 	github.com/evanw/esbuild v0.28.2
+	github.com/go-json-experiment/json v1.27.2
 	github.com/google/uuid v1.6.0
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.16
 	github.com/sourcegraph/go-diff v0.11.0
@@ -25,7 +26,6 @@ require (
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
-	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect

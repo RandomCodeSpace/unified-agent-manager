@@ -42,7 +42,7 @@ func TestCopilotOwnershipIsPrunedAndItsOldCallsAreNotImported(t *testing.T) {
 	again := NewManager(m.store, nil)
 	again.now = func() time.Time { return now }
 	again.usageHome = m.usageHome
-	again.loadTokenLedger()
+	noErr(t, again.loadTokenLedger())
 	next, err := again.prepareHarnessUsage()
 	if err != nil || next == nil {
 		t.Fatalf("reopen: %v", err)
@@ -68,7 +68,7 @@ func TestCopilotOwnershipIsPrunedAndItsOldCallsAreNotImported(t *testing.T) {
 
 	// The boundary is saved with the ledger.
 	reloaded := NewManager(m.store, nil)
-	reloaded.loadTokenLedger()
+	noErr(t, reloaded.loadTokenLedger())
 	if !reloaded.tokens.CopilotPruned.Equal(boundary) || len(reloaded.tokens.CopilotSessions) != 1 {
 		t.Fatalf("saved ledger: pruned %v, %d sessions", reloaded.tokens.CopilotPruned, len(reloaded.tokens.CopilotSessions))
 	}

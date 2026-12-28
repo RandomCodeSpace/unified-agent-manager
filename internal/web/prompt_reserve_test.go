@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,27 +12,15 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// breakStore makes every save fail: the store's folder takes no new files,
-// so no save can write its replacement file. The returned func repairs it.
-// Both are atomic, so a background save never sees a missing store.
+// breakStore makes every save fail. The returned func repairs it. Both are
+// atomic, so a background save never sees a missing store.
 func breakStore(t *testing.T, st *store.Store) func() {
 	t.Helper()
-	dir := filepath.Dir(st.Path())
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	repaired := false
-	repair := func() {
-		if !repaired {
-			repaired = true
-			if err := os.Chmod(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
+	repair := atomicfile.FailWrites(filepath.Dir(st.Path()), fs.ErrPermission)
 	t.Cleanup(repair)
 	return repair
 }

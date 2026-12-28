@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 const (
@@ -72,11 +72,12 @@ func (e entry) open() bool { return e.Decided == decidedWaiting || e.ran() && e.
 // written before it starts and again after its end: the last line of an ID
 // counts, and the next clean-up leaves only that one.
 type history struct {
-	mu     sync.Mutex
-	path   string
-	now    func() time.Time
-	loaded bool
-	list   []entry // the oldest first
+	records *store.Records
+	mu      sync.Mutex
+	path    string
+	now     func() time.Time
+	loaded  bool
+	list    []entry // the oldest first
 	// broken asks for a whole new file: the last write can have cut a line.
 	broken bool
 	// unread is why the file could not be read. Then nothing is written over it.
@@ -96,16 +97,16 @@ func (h *history) lock() (unlock func()) {
 
 // loadLocked reads the file. What still ran or waited when UAM ended gets its end.
 func (h *history) loadLocked() {
-	data, err := os.ReadFile(h.path) // #nosec G304 -- a fixed name in UAM's own config folder.
+	data, err := h.records.Read(h.path) // #nosec G304 -- a fixed name in UAM's own config folder.
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	if err == nil {
+	if err == nil && h.records == nil {
 		err = os.Chmod(h.path, 0o600)
 	}
 	if err != nil {
 		log.Error("read the history of the owner's computer failed", "error", err)
-		h.unread = errors.New("UAM cannot read its history of commands, so it runs none. The owner can look at the file " + historyFile + " in the config folder of UAM")
+		h.unread = errors.New("UAM cannot read its history of commands, so it runs none. The log of UAM has the reason")
 		return
 	}
 	at := map[string]int{}
@@ -159,7 +160,11 @@ func (h *history) put(e entry) error {
 	}
 	line, err := json.Marshal(e)
 	if err == nil {
-		err = appendLine(h.path, append(line, '\n'))
+		if h.records != nil {
+			_, err = h.records.Append(h.path, append(line, '\n'))
+		} else {
+			err = appendLine(h.path, append(line, '\n'))
+		}
 	}
 	h.broken = err != nil
 	return err
@@ -202,7 +207,7 @@ func (h *history) pruneLocked(id string) bool {
 func (h *history) oldest() time.Time { return h.now().AddDate(0, 0, -historyDays) }
 
 func (h *history) rewriteLocked() error {
-	err := atomicfile.Write(h.path, historyFile+".tmp.*", h.linesLocked(time.Time{}))
+	err := h.records.Write(h.path, historyFile+".tmp.*", h.linesLocked(time.Time{}))
 	h.broken = err != nil
 	return err
 }

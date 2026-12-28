@@ -35,6 +35,11 @@ var dailyPattern = regexp.MustCompile(`^sessions-\d{4}-\d{2}-\d{2}\.json$`)
 // it is complete whenever it is read; one that is broken all the same is
 // refused, so it never takes the place of a good copy.
 func CopyDaily(path, dir string, now time.Time) error {
+	return CopySnapshot(path, dir, now, func() ([]byte, error) { return os.ReadFile(path) }) // #nosec G304 -- the state file of the service itself.
+}
+
+// CopySnapshot fetches sealed portable state only when a new copy is due.
+func CopySnapshot(path, dir string, now time.Time, snapshot func() ([]byte, error)) error {
 	names, err := dailyCopies(dir)
 	if err != nil {
 		return err
@@ -43,7 +48,7 @@ func CopyDaily(path, dir string, now time.Time) error {
 	if _, err := os.Stat(to); err == nil {
 		return nil
 	}
-	data, err := os.ReadFile(path) // #nosec G304 -- the service's own state file.
+	data, err := snapshot()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

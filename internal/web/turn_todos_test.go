@@ -221,11 +221,12 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	s := m.sessions[sum.ID]
 	revision := s.turn.timingRevision
 	m.mu.Unlock()
-	written := func() os.FileInfo {
+	// Each commit adds to the write-ahead log.
+	written := func() int64 {
 		t.Helper()
-		info, err := os.Stat(st.Path())
+		info, err := os.Stat(st.Path() + "-wal")
 		noErr(t, err)
-		return info
+		return info.Size()
 	}
 	before := written()
 
@@ -247,16 +248,13 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 		t.Fatalf("published %+v, revisions %d", published, revised)
 	}
 	noErr(t, m.flush())
-	data, err := os.ReadFile(turnTodosPath(m, sum.ID))
-	if err != nil || bytes.Count(data, []byte("\n")) != 1 {
-		t.Fatalf("turn-todos.jsonl = %q, %v", data, err)
-	}
-	if info, err := os.Stat(turnTodosPath(m, sum.ID)); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("turn-todos.jsonl mode = %v, %v", info, err)
+	data := savedRecord(t, m, turnTodosPath(m, sum.ID))
+	if strings.Count(data, "\n") != 1 {
+		t.Fatalf("turn-todos.jsonl = %q", data)
 	}
 	once := written()
-	if os.SameFile(before, once) {
-		t.Fatal("the turn's end did not write sessions.json")
+	if before == once {
+		t.Fatal("the turn's end did not write the state")
 	}
 	rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
 	if timings := rec.Web.TurnTimings; len(timings) != 1 || timings[0].Todo != want {
@@ -268,7 +266,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	queued := len(s.todos.unsaved)
 	m.mu.Unlock()
 	noErr(t, m.flush())
-	if dirty || queued != 0 || !os.SameFile(once, written()) {
+	if dirty || queued != 0 || once != written() {
 		t.Fatalf("a second write: dirty %v, queued %d", dirty, queued)
 	}
 
@@ -277,7 +275,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	stray := filepath.Join(m.uploadRoot(), mustUUID(t))
 	noErr(t, os.MkdirAll(stray, 0o700))
-	noErr(t, os.WriteFile(filepath.Join(stray, turnTodosFile), data, 0o600))
+	noErr(t, st.Records().Write(filepath.Join(stray, turnTodosFile), "", []byte(data)))
 	m = startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	timing := lastTiming(t, m, sum.ID)
 	if timing.Todo != want {
@@ -329,15 +327,9 @@ func TestTurnTodosRouteLastWinsReadOnlyAndArchived(t *testing.T) {
 	later := TurnTodos{TimingID: timing.ID, EndedAt: timing.EndedAt, Intent: "later", Todos: []snapshotTodo{{Todo: agentapi.Todo{ID: "b", Title: "Other", Status: agentapi.TodoDone}}}, Counts: TodoCounts{Total: 1, Done: 1}}
 	line, _ := json.Marshal(later)
 	other, _ := json.Marshal(TurnTodos{TimingID: "elsewhere", Todos: []snapshotTodo{}})
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	_, err := ts.m.store.Records().Append(path, append(append(append(line, '\n'), append(other, '\n')...), line[:len(line)/2]...))
 	noErr(t, err)
-	_, _ = f.Write(append(append(append(line, '\n'), append(other, '\n')...), line[:len(line)/2]...))
-	_ = f.Close()
-	size := func() int64 {
-		info, err := os.Stat(path)
-		noErr(t, err)
-		return info.Size()
-	}
+	size := func() int { return len(savedRecord(t, ts.m, path)) }
 	was := size()
 	if code, rec := get(route); code != http.StatusOK || rec.Intent != "later" || snapshotIDs(rec) != "b" {
 		t.Fatalf("last wins = %d %+v", code, rec)
@@ -376,15 +368,12 @@ func TestTurnTodosCompactionKeepsHeldTimingsNewestFirst(t *testing.T) {
 	// Records of turns the Task no longer holds push the file past its
 	// bound; the next append compacts it to the held ones.
 	path := turnTodosPath(m, sum.ID)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-	noErr(t, err)
 	for i := range 5 {
-		_, _ = fmt.Fprintf(f, "{\"timing_id\":\"gone-%d\",\"pad\":%q}\n", i, strings.Repeat("x", 1<<20))
+		_, err := m.store.Records().Append(path, fmt.Appendf(nil, "{\"timing_id\":\"gone-%d\",\"pad\":%q}\n", i, strings.Repeat("x", 1<<20)))
+		noErr(t, err)
 	}
-	_ = f.Close()
 	second := turn("second")
-	data, err := os.ReadFile(path)
-	noErr(t, err)
+	data := []byte(savedRecord(t, m, path))
 	if len(data) > keptTurnTodosBytes || bytes.Contains(data, []byte("gone-")) || bytes.Count(data, []byte("\n")) != 2 {
 		t.Fatalf("compacted to %d bytes, %d lines", len(data), bytes.Count(data, []byte("\n")))
 	}
@@ -405,7 +394,7 @@ func TestTurnTodosCompactionKeepsHeldTimingsNewestFirst(t *testing.T) {
 	lines[4] = strings.Replace(lines[4], "x", "y", 1)
 	path = filepath.Join(t.TempDir(), turnTodosFile)
 	noErr(t, os.WriteFile(path, []byte(strings.Join(lines, "")+`{"timing_id":"t1","torn`), 0o600))
-	noErr(t, compactTurnTodos(path, timings))
+	noErr(t, compactTurnTodos(nil, path, timings))
 	if data, _ := os.ReadFile(path); string(data) != lines[1]+lines[4] {
 		t.Fatalf("compacted to %d bytes: %.40q", len(data), data)
 	}
@@ -444,10 +433,7 @@ func TestTodoHistoryMergesTurnsAndKeepsTheLastList(t *testing.T) {
 	first := lastTiming(t, ts.m, sum.ID)
 	noErr(t, ts.m.flush())
 	livePath := filepath.Join(ts.m.taskUploadDir(sum.ID), todosFile)
-	written, err := os.Stat(livePath)
-	if err != nil || written.Mode().Perm() != 0o600 {
-		t.Fatalf("todos.json = %v, %v", written, err)
-	}
+	written := savedRecord(t, ts.m, livePath)
 	// Turn 2's record stays queued; turn 3 does not touch the list.
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Plan", Status: agentapi.TodoDone, ChangedAt: at(10)}, agentapi.Todo{ID: "b", Title: "Build", Status: agentapi.TodoInProgress, ChangedAt: at(20)}))
@@ -456,11 +442,9 @@ func TestTodoHistoryMergesTurnsAndKeepsTheLastList(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	// A record of a turn the Task no longer holds is left out.
-	f, err := os.OpenFile(turnTodosPath(ts.m, sum.ID), os.O_WRONLY|os.O_APPEND, 0)
-	noErr(t, err)
 	gone, _ := json.Marshal(TurnTodos{TimingID: "gone", Todos: []snapshotTodo{{Todo: agentapi.Todo{ID: "x", Title: "Lost", Status: agentapi.TodoDone}}}})
-	_, _ = f.Write(append(gone, '\n'))
-	_ = f.Close()
+	_, err := ts.m.store.Records().Append(turnTodosPath(ts.m, sum.ID), append(gone, '\n'))
+	noErr(t, err)
 	code, h := get(sum.ID)
 	if code != http.StatusOK || turnIDs(h) != first.ID+":b,a "+second.ID+":b" {
 		t.Fatalf("history = %d %s %+v", code, turnIDs(h), h)
@@ -470,20 +454,20 @@ func TestTodoHistoryMergesTurnsAndKeepsTheLastList(t *testing.T) {
 	}
 	// The flush of turn 2 replaces todos.json; the flush of turn 3 leaves it.
 	noErr(t, ts.m.flush())
-	replaced, err := os.Stat(livePath)
-	if err != nil || os.SameFile(written, replaced) {
-		t.Fatalf("todos.json after turn 2: %v, %v", replaced, err)
+	replaced := savedRecord(t, ts.m, livePath)
+	if replaced == written {
+		t.Fatalf("todos.json after turn 2: %s", replaced)
 	}
 	noErr(t, ts.m.flush())
-	if again, err := os.Stat(livePath); err != nil || !os.SameFile(replaced, again) {
-		t.Fatalf("todos.json rewritten without a change: %v, %v", again, err)
+	if again := savedRecord(t, ts.m, livePath); again != replaced {
+		t.Fatalf("todos.json rewritten without a change: %s", again)
 	}
 	// With the list unknown the last list written stands in; without the file, nothing.
 	conv.Emit(todosEvent(false))
 	if _, h := get(sum.ID); h.Live == nil || !h.Live.Known || len(h.Live.Todos) != 2 || h.Live.Todos[1].Status != agentapi.TodoInProgress || h.Live.Counts != (TodoCounts{Total: 2, Done: 1, InProgress: 1, Open: 1}) {
 		t.Fatalf("live from todos.json = %+v", h.Live)
 	}
-	noErr(t, os.Remove(livePath))
+	noErr(t, ts.m.store.Records().Delete(livePath))
 	if _, h := get(sum.ID); h.Live != nil || len(h.Turns) != 2 {
 		t.Fatalf("live without todos.json = %+v", h)
 	}

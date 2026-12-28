@@ -1206,7 +1206,7 @@ export function install(): {
       });
     if (path === '/api/session-stats' && method === 'GET')
       return json(200, {
-        path: '/home/user/.config/uam/session-stats.txt',
+        path: '/home/user/.config/uam/uam.db',
         stats: [
           { key: 'scan.at', value: '2026-10-16T09:00:00Z' },
           { key: 'scan.skipped', value: '0' },

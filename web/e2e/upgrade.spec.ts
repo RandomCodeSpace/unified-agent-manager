@@ -1,4 +1,4 @@
-// The state of a released uam in the uam built here, and back in that release: UAM_E2E_OLDER lists the older binaries,
+// The state of a released uam in the uam built here, and the way back to that release: UAM_E2E_OLDER lists the older binaries,
 // as the nightly run does; without it the case is skipped. The tests of internal/store say what this version's code
 // makes of a state file. Only the older binary can say what it makes of one that this version wrote.
 import { randomUUID } from 'node:crypto';
@@ -117,10 +117,43 @@ async function turn(api: Api, prompt: string, to: { id: string } | { project_id:
   return id;
 }
 
+/**
+ * The way back to `old`, a release from before uam.db (docs/guide/running-the-service.md, "A version from before uam.db"):
+ * it refuses this state and changes nothing of it, and has its own state again in a copy with the original files.
+ */
+async function backInACopy(old: string, root: string, originals: string, before: Awaited<ReturnType<typeof kept>>) {
+  const config = path.join(root, 'config');
+  const files = () => fs.readdirSync(path.join(config, 'web-attachments'), { recursive: true }).sort();
+  const had = files();
+  await expect(service(old, root, async () => {})).rejects.toThrow('sessions.json: is a directory');
+  expect(files()).toEqual(had);
+
+  const copy = tempRoot('upgrade-back');
+  try {
+    for (const dir of ['home', 'config'])
+      fs.cpSync(path.join(root, dir), path.join(copy, dir), { recursive: true, verbatimSymlinks: true });
+    const to = path.join(copy, 'config');
+    for (const name of ['uam.db', 'uam.db-wal', 'uam.db-shm', 'sessions.json'])
+      fs.rmSync(path.join(to, name), { recursive: true, force: true });
+    fs.cpSync(path.join(to, originals), to, { recursive: true });
+    await service(old, copy, async (api) => {
+      // The folder of "No Project" is in the config folder, so its path is the copy's.
+      const back = JSON.parse(JSON.stringify(await kept(api)).replaceAll(copy, root)) as typeof before;
+      expect(back.settings).toMatchObject(before.settings);
+      expect(back.projects).toEqual(before.projects);
+      expect(back.routines).toEqual(before.routines);
+      expect(back.threads).toEqual(before.threads);
+      expect(back.said['prompt one'].slice(0, 2)).toEqual(before.said['prompt one']);
+    });
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
 const older = (process.env.UAM_E2E_OLDER ?? '').split(path.delimiter).filter(Boolean);
 
 for (const old of older.length ? older : ['an older release']) {
-  test(`the state of ${path.basename(old)} is all there in this uam, and what this uam wrote is all there in it`, async ({
+  test(`the state of ${path.basename(old)} is all there in this uam, and there is a way back to it`, async ({
     uam,
     workdir,
     model,
@@ -194,19 +227,24 @@ for (const old of older.length ? older : ['an older release']) {
         expect(after.settings).toMatchObject({ thread_limit: 3, resume_turns: 'always', ship: true });
       });
 
-      await service(old, root, async (api) => {
-        const back = await kept(api);
-        expect(back.settings).toMatchObject(before.settings);
-        expect({ ...back, settings: 0 }).toEqual({ ...after, settings: 0 });
-        // It writes its state, as an owner who stays with it does.
-        await turn(api, 'prompt five', { id: first });
-      });
+      // There are originals only if the older release kept its state in files.
+      const originals = fs.readdirSync(path.join(root, 'config')).find((n) => n.startsWith('before-sqlite-'));
+      if (originals) await backInACopy(old, root, originals, before);
+      else
+        await service(old, root, async (api) => {
+          const back = await kept(api);
+          expect(back.settings).toMatchObject(before.settings);
+          expect({ ...back, settings: 0 }).toEqual({ ...after, settings: 0 });
+          // It writes its state, as an owner who stays with it does.
+          await turn(api, 'prompt five', { id: first });
+        });
 
       await service(binary(), root, async (api) => {
         const again = await kept(api);
         expect(again.settings, 'settings that the older uam does not know').toEqual(after.settings);
         expect(again.threads).toEqual(after.threads);
-        expect(again.said['prompt one'].slice(-2)).toEqual(['user: prompt five', 'assistant: Reply five.']);
+        if (originals) expect(again.said).toEqual(after.said);
+        else expect(again.said['prompt one'].slice(-2)).toEqual(['user: prompt five', 'assistant: Reply five.']);
       });
     } finally {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });

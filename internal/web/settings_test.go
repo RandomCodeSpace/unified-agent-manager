@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,8 +23,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	if got := m.Settings(); got.SendDefault != "steer" {
 		t.Fatalf("default settings = %+v", got)
 	}
-	started, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	started := onDisk(t, st)
 	sub, snap, err := m.Subscribe("")
 	noErr(t, err)
 	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` {
@@ -35,8 +33,8 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	if _, err := m.UpdateSettings(SettingsPatch{SendDefault: setting("interrupt")}); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("unknown value = %v, want 400", err)
 	}
-	if now, err := os.ReadFile(st.Path()); err != nil || string(now) != string(started) {
-		t.Fatalf("a refused change wrote the store: %v", err)
+	if onDisk(t, st) != started {
+		t.Fatal("a refused change wrote the store")
 	}
 	got, err := m.UpdateSettings(SettingsPatch{SendDefault: setting("queue")})
 	if err != nil || got.SendDefault != "queue" || !reflect.DeepEqual(m.Settings(), got) {
@@ -52,15 +50,14 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	}
 
 	// No change writes nothing and sends nothing.
-	before, err := os.Stat(st.Path())
-	noErr(t, err)
+	before := onDisk(t, st)
 	for _, same := range []*string{setting("queue"), nil} {
 		if got, err := m.UpdateSettings(SettingsPatch{SendDefault: same}); err != nil || got.SendDefault != "queue" {
 			t.Fatalf("no change = %+v, %v", got, err)
 		}
 	}
-	if after, err := os.Stat(st.Path()); err != nil || !os.SameFile(before, after) {
-		t.Fatalf("an unchanged setting rewrote the store: %v", err)
+	if onDisk(t, st) != before {
+		t.Fatal("an unchanged setting rewrote the store")
 	}
 	if _, err := m.AddProject(t.TempDir(), ""); err != nil {
 		t.Fatal(err)
@@ -77,8 +74,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 
 func TestSettingsLoadInvalidAsSteer(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
-	noErr(t, os.WriteFile(st.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"sessions":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"send_default":"bogus"}}`), 0o600))
+	st := importStore(t, `{"schema_version":4,"default_agent":"opencode","profiles":{},"sessions":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"send_default":"bogus"}}`, nil)
 	if got := startManager(t, st).Settings(); got.SendDefault != "steer" {
 		t.Fatalf("invalid stored send default loaded as %+v", got)
 	}
@@ -595,8 +591,7 @@ func TestRefusedSettingsChangeNothing(t *testing.T) {
 			m, _, st := newTestManager(t)
 			before := m.Settings()
 			if tc.unreadable {
-				noErr(t, os.RemoveAll(st.Path()))
-				noErr(t, os.Mkdir(st.Path(), 0o700))
+				noErr(t, st.Close())
 			}
 			if _, err := m.UpdateSettings(tc.p); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want %q", err, tc.want)

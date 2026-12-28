@@ -1,5 +1,5 @@
+import { savedThreads, writeThreads } from './state';
 import type { Locator } from '@playwright/test';
-import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
 import { ownService } from './shell-helpers';
@@ -50,11 +50,11 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await expect(rows.getByRole('button', { name: /Can settle/ })).toHaveCount(0);
 
     await own.restart(() => {
-      const file = path.join(own.root, 'config', 'sessions.json');
-      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Record<string, { web: object }> };
+      const config = path.join(own.root, 'config');
+      const state = savedThreads(config) as { sessions: Record<string, { web: object }> };
       for (const record of Object.values(state.sessions))
         Object.assign(record.web, { settle_verdict: { item_id: 'seeded', choice: 'done', score: 0.97 } });
-      fs.writeFileSync(file, JSON.stringify(state));
+      writeThreads(config, state);
     });
     const first = rows.getByRole('button', { name: rowName({ title: 'First note', state: 'Can settle' }) });
     const second = rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Can settle' }) });
@@ -129,15 +129,15 @@ test("the logo's menu and the state in the header start the settle check, which 
     // The title is generated separately from the reply. Let it arrive before stopping the service.
     await expect(rows.getByRole('button', { name: rowName({ title: 'The note', state: 'Finished' }) })).toBeVisible();
     await own.restart(() => {
-      const file = path.join(own.root, 'config', 'sessions.json');
-      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Record<string, { web: object }> };
+      const config = path.join(own.root, 'config');
+      const state = savedThreads(config) as { sessions: Record<string, { web: object }> };
       const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
       for (const record of Object.values(state.sessions))
         Object.assign(record.web, {
           settle_verdict: { item_id: 'seeded', choice: 'asks', score: 0.9, at },
           routine_id: 'seeded-routine',
         });
-      fs.writeFileSync(file, JSON.stringify(state));
+      writeThreads(config, state);
     });
     const row = rows.getByRole('button', { name: /Started by a routine: The note/ });
     await expect(row).toBeVisible({ timeout: 30_000 });

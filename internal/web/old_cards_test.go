@@ -35,23 +35,20 @@ func TestOldCardsFileFollowsItsThread(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, source := tc.start(t)
-			writeBackupFile(t, filepath.Join(m.taskUploadDir(source.ID), "surfaces.json"), tc.saved)
+			noErr(t, m.store.Records().Write(filepath.Join(m.taskUploadDir(source.ID), "surfaces.json"), "", []byte(tc.saved)))
 			branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
 			noErr(t, err)
 			for _, id := range []string{source.ID, branch.ID} {
-				file := filepath.Join(m.taskUploadDir(id), "surfaces.json")
-				info, err := os.Stat(file)
-				noErr(t, err)
-				if got, err := os.ReadFile(file); err != nil || string(got) != tc.saved || info.Mode().Perm() != 0o600 {
-					t.Fatalf("cards file = %q, %v, %v", got, info.Mode(), err)
+				if got := savedRecord(t, m, filepath.Join(m.taskUploadDir(id), "surfaces.json")); got != tc.saved {
+					t.Fatalf("cards = %q", got)
 				}
 			}
 			if _, err := m.Archive(branch.ID); err != nil {
 				t.Fatal(err)
 			}
 			noErr(t, m.Delete(branch.ID))
-			if _, err := os.Stat(m.taskUploadDir(branch.ID)); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("the deleted Thread's folder: %v", err)
+			if _, err := m.store.Records().Read(filepath.Join(m.taskUploadDir(branch.ID), "surfaces.json")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the deleted Thread's cards: %v", err)
 			}
 		})
 	}

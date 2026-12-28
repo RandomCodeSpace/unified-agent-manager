@@ -73,8 +73,7 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 	if got := modelIDs(m, "fake"); !slices.Equal(got, []string{"own"}) {
 		t.Fatalf("models before = %v", got)
 	}
-	started, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	started := onDisk(t, st)
 	for name, bad := range map[string]store.WebCustomModel{
 		"slash name": {Name: "a/b", BaseURL: acme.BaseURL, ModelID: "m", APIKeyEnv: "UAM_BYOM_K"},
 		"file url":   {Name: "a", BaseURL: "file:///etc/passwd", ModelID: "m", APIKeyEnv: "UAM_BYOM_K"},
@@ -85,8 +84,8 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 			t.Fatalf("%s: %v, want 400", name, err)
 		}
 	}
-	if now, err := os.ReadFile(st.Path()); err != nil || string(now) != string(started) {
-		t.Fatalf("a refused change wrote the store: %v", err)
+	if onDisk(t, st) != started {
+		t.Fatal("a refused change wrote the store")
 	}
 	unset := store.WebCustomModel{Name: "local", BaseURL: "http://127.0.0.1:9/v1", ModelID: "m", WireAPI: "responses", APIKeyEnv: "UAM_BYOM_TEST_UNSET"}
 	got, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(acme, unset)})
@@ -100,9 +99,8 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 	if last := prov.last(); len(last) != 2 || last[0].APIKeyEnv != "UAM_BYOM_TEST_ACME" || last[1].WireAPI != "responses" {
 		t.Fatalf("provider got %+v", last)
 	}
-	data, err := os.ReadFile(st.Path())
-	noErr(t, err)
-	if strings.Contains(string(data), "acme-secret") || !strings.Contains(string(data), `"UAM_BYOM_TEST_ACME"`) {
+	data := stateJSON(t, st)
+	if strings.Contains(onDisk(t, st), "acme-secret") || !strings.Contains(string(data), `"UAM_BYOM_TEST_ACME"`) {
 		t.Fatalf("stored = %s", data)
 	}
 

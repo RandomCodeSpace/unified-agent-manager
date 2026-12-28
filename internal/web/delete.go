@@ -96,7 +96,7 @@ func (m *Manager) deleteTask(id string, folderGone bool) error {
 	if scratch && !shared {
 		m.removeScratchFolder(s.workdir)
 	}
-	removeUploads(m.taskUploadDir(s.id))
+	m.removeUploads(m.taskUploadDir(s.id))
 	m.features.browser.ThreadEnded(s.id)
 	m.logThread(id, "thread deleted")
 	return nil

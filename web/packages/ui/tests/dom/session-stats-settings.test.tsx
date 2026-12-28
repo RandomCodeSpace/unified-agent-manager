@@ -120,7 +120,7 @@ describe('Settings → Session stats', () => {
     expect(friction.getByText('tool_failure_pct').nextSibling?.textContent).toBe('8');
     const sessions = within(screen.getByRole('region', { name: 'sessions' }));
     expect(sessions.getByText('total').nextSibling?.textContent).toBe('214');
-    expect(screen.getByText('/home/user/.config/uam/session-stats.txt')).toBeTruthy();
+    expect(screen.getByText('/home/user/.config/uam/uam.db')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Scan again' })).toBeTruthy();
   });
 

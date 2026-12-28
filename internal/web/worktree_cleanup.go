@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -499,7 +498,7 @@ func (m *Manager) loadRemovedLocked() {
 		return
 	}
 	m.worktrees.loaded = true
-	data, err := os.ReadFile(m.removedLogPath())
+	data, err := m.store.Records().Read(m.removedLogPath())
 	var list []RemovedWorktree
 	if err == nil {
 		err = json.Unmarshal(data, &list)
@@ -529,7 +528,7 @@ func (m *Manager) logRemoved(r RemovedWorktree) {
 	}
 	data, err := json.Marshal(m.worktrees.removed)
 	if err == nil {
-		err = atomicfile.Write(m.removedLogPath(), ".worktrees-*", data)
+		err = m.store.Records().Write(m.removedLogPath(), ".worktrees-*", data)
 	}
 	if err != nil {
 		log.Warn("save the removed worktrees failed", "error", err)

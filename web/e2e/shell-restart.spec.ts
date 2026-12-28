@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { savedRoutines, writeRoutines } from './state';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
 import { pickMode } from './activity-helpers';
@@ -129,7 +129,7 @@ test('a turn running when the service restarts reads Interrupted and is not rese
 
 test('a routine of a newer version is told once and stays saved unchanged', async ({ browser, uam, workdir }) => {
   const own = await ownService(browser, uam.mock.url, workdir);
-  const file = path.join(own.root, 'config', 'sessions.json');
+  const config = path.join(own.root, 'config');
   const newer = (id: string) => ({
     id,
     project_id: own.project.id,
@@ -144,10 +144,10 @@ test('a routine of a newer version is told once and stays saved unchanged', asyn
     max_minutes: 30,
     created_at: '2026-12-01T00:00:00Z',
   });
-  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')) as { web_routines?: Record<string, unknown> };
+
   try {
     const { page } = own;
-    await own.restart(() => fs.writeFileSync(file, JSON.stringify({ ...saved(), web_routines: { r9: newer('r9') } })));
+    await own.restart(() => writeRoutines(config, { r9: newer('r9') }));
     await page.goto('/');
     const notice = page.getByRole('status').filter({ hasText: 'cannot use 1 routine' });
     await expect(notice).toBeVisible();
@@ -161,7 +161,7 @@ test('a routine of a newer version is told once and stays saved unchanged', asyn
     // A save of anything else writes the routine back as it was.
     const res = await own.context.request.patch(`${own.url}/api/settings`, { data: { thread_messages: true } });
     expect(res.ok()).toBe(true);
-    expect(saved().web_routines).toEqual({ r9: newer('r9') });
+    expect(savedRoutines(config)).toEqual({ r9: newer('r9') });
   } finally {
     await own.stop();
   }

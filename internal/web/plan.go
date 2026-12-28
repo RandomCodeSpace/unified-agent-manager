@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,9 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The provider's journal may not record a review's plan, so each review
@@ -79,6 +78,14 @@ func (m *Manager) notePlanAliasLocked(s *webSession, it agentapi.Item) {
 // appendPlanReviews appends a Task's queued records outside mu, like
 // appendTurnTodos.
 func (m *Manager) appendPlanReviews(k keptPlanReviews) {
+	failed, err := m.writePlanReviews(m.store.Records(), k)
+	if err != nil {
+		log.Warn("keep the plan review failed", "thread", k.s.id, "error", err)
+	}
+	m.finishPlanReviews(k, failed)
+}
+
+func (m *Manager) writePlanReviews(records *store.Records, k keptPlanReviews) (bool, error) {
 	dir := m.taskUploadDir(k.s.id)
 	var data []byte
 	for _, r := range k.records {
@@ -87,26 +94,27 @@ func (m *Manager) appendPlanReviews(k keptPlanReviews) {
 		}
 	}
 	path := filepath.Join(dir, planReviewsFile)
-	size, err := appendPrivate(m.uploadRoot(), dir, path, data)
+	size, err := appendHistory(records, m.uploadRoot(), dir, path, data)
 	failed := err != nil
 	if err == nil && size > maxPlanReviewsBytes {
-		err = compactPlanReviews(path)
+		err = compactPlanReviews(records, path)
 	}
-	if err != nil {
-		log.Warn("keep the plan review failed", "thread", k.s.id, "error", err)
-	}
+	return failed, err
+}
+
+func (m *Manager) finishPlanReviews(k keptPlanReviews, failed bool) {
 	m.mu.Lock()
 	k.s.plan.unsaved = afterAppend(k.s.plan.unsaved, len(k.records), failed)
 	removed := k.s.removed
 	m.retryAppendLocked(k.s, failed)
 	m.mu.Unlock()
 	if removed {
-		removeUploads(dir)
+		m.removeUploads(m.taskUploadDir(k.s.id))
 	}
 }
 
-func compactPlanReviews(path string) error {
-	data, err := os.ReadFile(path) // #nosec G304 -- UAM's own file.
+func compactPlanReviews(records *store.Records, path string) error {
+	data, err := records.Read(path) // #nosec G304 -- UAM's own file.
 	if err != nil {
 		return err
 	}
@@ -116,7 +124,7 @@ func compactPlanReviews(path string) error {
 		from--
 		size += len(lines[from])
 	}
-	return atomicfile.Write(path, ".plan-reviews-*", bytes.Join(lines[from:], nil))
+	return records.Write(path, ".plan-reviews-*", bytes.Join(lines[from:], nil))
 }
 
 // keptPlanReview returns the snapshot UAM kept for requestID, a review ID
@@ -127,7 +135,7 @@ func (m *Manager) keptPlanReview(s *webSession, requestID string) (agentapi.Plan
 	path := filepath.Join(m.taskUploadDir(s.id), planReviewsFile)
 	m.mu.Unlock()
 	var records []planReviewRecord
-	if data, err := os.ReadFile(path); err == nil { // #nosec G304 -- UAM's own file.
+	if data, err := m.store.Records().Read(path); err == nil { // #nosec G304 -- UAM's own file.
 		for line := range bytes.Lines(data) {
 			var r planReviewRecord
 			if bytes.HasSuffix(line, []byte("\n")) && json.Unmarshal(line, &r) == nil {

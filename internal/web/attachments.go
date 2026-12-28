@@ -278,7 +278,7 @@ var errTaskRemoved = errors.New("thread removed")
 // is errTaskRemoved.
 func (m *Manager) storeUpload(s *webSession, u *upload, data []byte) error {
 	dir := m.taskUploadDir(s.id)
-	if err := writeUpload(m.uploadRoot(), dir, u, data); err != nil {
+	if err := m.writeUpload(m.uploadRoot(), dir, u, data); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -291,7 +291,7 @@ func (m *Manager) storeUpload(s *webSession, u *upload, data []byte) error {
 	}
 	m.mu.Unlock()
 	if removed {
-		removeUploads(dir)
+		m.removeUploads(dir)
 		return errTaskRemoved
 	}
 	return nil
@@ -299,7 +299,7 @@ func (m *Manager) storeUpload(s *webSession, u *upload, data []byte) error {
 
 // writeUpload stores data and its record owner-only: 0700 directories and
 // 0600 files.
-func writeUpload(root, dir string, u *upload, data []byte) error {
+func (m *Manager) writeUpload(root, dir string, u *upload, data []byte) error {
 	if err := privateDirs(root, dir); err != nil {
 		return err
 	}
@@ -312,7 +312,12 @@ func writeUpload(root, dir string, u *upload, data []byte) error {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = writeUploadRecord(dir, u)
+		if m.store.Records() != nil {
+			err = atomicfile.SyncDir(dir)
+		}
+		if err == nil {
+			err = m.writeUploadRecord(dir, u)
+		}
 	}
 	if err != nil {
 		// Nothing lists a file without a whole record, so nothing would
@@ -342,79 +347,26 @@ func privateDirs(dirs ...string) error {
 
 // writeUploadRecord replaces <id>.json atomically. Its directory sync also
 // keeps the name of the upload written beside it.
-func writeUploadRecord(dir string, u *upload) error {
+func (m *Manager) writeUploadRecord(dir string, u *upload) error {
 	data, err := json.Marshal(u)
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(filepath.Join(dir, u.ID+".json"), ".record-*", data)
+	return m.store.Records().Write(filepath.Join(dir, u.ID+".json"), ".record-*", data)
 }
 
-func writePrivateJSON(root, path string, v any) error {
-	return feature.WritePrivateJSON(root, path, v)
+func (m *Manager) writePrivateJSON(root, path string, v any) error {
+	return feature.WriteRecord(m.store.Records(), root, path, v)
 }
 
-func removeUploads(dir string) {
+func (m *Manager) removeUploads(dir string) {
+	if err := m.store.Records().Delete(dir); err != nil {
+		log.Warn("remove attachment records failed", "dir", dir, "error", err)
+		return
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		log.Warn("remove web attachments failed", "dir", dir, "error", err)
 	}
-}
-
-// loadUploads reads every Task's uploads when the service starts, and
-// removes the directories of Tasks that no longer exist.
-func (m *Manager) loadUploads() {
-	entries, err := os.ReadDir(m.uploadRoot())
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			log.Warn("read web attachments failed", "error", err)
-		}
-		return
-	}
-	for _, e := range entries {
-		if !e.IsDir() || !validRequestID(e.Name()) {
-			continue
-		}
-		dir := m.taskUploadDir(e.Name())
-		m.mu.Lock()
-		s := m.sessions[e.Name()]
-		m.mu.Unlock()
-		if s == nil {
-			removeUploads(dir)
-			continue
-		}
-		uploads := readUploads(dir)
-		s.artifactMu.Lock()
-		artifacts := len(reconcileArtifacts(filepath.Join(dir, artifactsDir)))
-		s.artifactMu.Unlock()
-		m.mu.Lock()
-		s.uploads, s.artifacts = uploads, artifacts
-		m.mu.Unlock()
-	}
-}
-
-func readUploads(dir string) map[string]*upload {
-	out := map[string]*upload{}
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		log.Warn("read web attachments failed", "dir", dir, "error", err)
-		return out
-	}
-	for _, f := range files {
-		id, ok := strings.CutSuffix(f.Name(), ".json")
-		if !ok || !validRequestID(id) {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, f.Name())) // #nosec G304 -- UAM's own directory; the name matched a UUID.
-		var u upload
-		if err != nil || json.Unmarshal(data, &u) != nil || u.ID != id {
-			continue
-		}
-		if info, err := os.Lstat(filepath.Join(dir, id)); err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		out[id] = &u
-	}
-	return out
 }
 
 // sweepUploads deletes uploads that no prompt used within uploadExpiry. An
@@ -449,6 +401,10 @@ func (m *Manager) sweepUploads() {
 		m.recordUsed(s, used)
 	}
 	for _, e := range gone {
+		if err := m.store.Records().Delete(filepath.Join(e.dir, e.id+".json")); err != nil {
+			log.Warn("delete upload metadata failed; its file stays", "error", err)
+			continue
+		}
 		for _, name := range []string{e.id, e.id + ".json", e.id + ".d"} {
 			if err := os.RemoveAll(filepath.Join(e.dir, name)); err != nil {
 				log.Warn("remove expired web attachment failed", "error", err)
@@ -729,9 +685,9 @@ func (m *Manager) recordUsed(s *webSession, used []upload) {
 	dir := m.taskUploadDir(s.id)
 	for i := range used {
 		u := &used[i]
-		err := writeUploadRecord(dir, u)
+		err := m.writeUploadRecord(dir, u)
 		if err != nil {
-			err = writeUploadRecord(dir, u)
+			err = m.writeUploadRecord(dir, u)
 		}
 		if err == nil && !u.unsaved {
 			continue
