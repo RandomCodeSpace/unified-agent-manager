@@ -343,6 +343,13 @@ func TestTrackingRefNeedsAMerge(t *testing.T) {
 		t.Fatalf("changed = %s, tracked %v", got, h.tracked(h.branch))
 	}
 	gitIn(t, h.repo, "update-ref", tracking, r.Head)
+	// Another git has the ref: uam tries again later.
+	lock := filepath.Join(h.repo, ".git", tracking+".lock")
+	noErr(t, os.WriteFile(lock, nil, 0o600))
+	if got, err := h.m.deleteRemoteBranch(t.Context(), r); got != remoteFails || err == nil || !h.tracked(h.branch) {
+		t.Fatalf("locked = %s, %v, tracked %v", got, err, h.tracked(h.branch))
+	}
+	noErr(t, os.Remove(lock))
 	if got, err := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || err != nil || h.tracked(h.branch) {
 		t.Fatalf("merged = %s, %v, tracked %v", got, err, h.tracked(h.branch))
 	}

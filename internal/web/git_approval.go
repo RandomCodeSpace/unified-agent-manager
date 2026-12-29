@@ -202,8 +202,8 @@ func (m *Manager) previewDiscard(ctx context.Context, s *webSession, r *gitPrevi
 	if err != nil {
 		return err
 	}
-	// A staged deletion can hide a new ignored file at the same path.
-	deleted := r.read(ctx, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=D", "-z", head, "--")
+	// An ignored file can be where a deleted one was.
+	deleted := r.read(ctx, "diff", "--no-renames", "--name-only", "--diff-filter=D", "-z", head, "--")
 	if err := checkRestore(ctx, r.repo, strings.Split(deleted, "\x00")...); err != nil {
 		return err
 	}

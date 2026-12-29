@@ -246,34 +246,52 @@ func hunkCount(s string) int {
 	return n
 }
 
-// checkRestore protects ignored files that git restore would replace. A
-// path in the source can already be absent from the index. Ignore rules
-// alone do not prevent restoring a file that is still absent on disk.
+// checkRestore refuses to restore paths when git would delete an ignored file
+// for them: nothing else shows that file, and git asks nobody.
 func checkRestore(ctx context.Context, repo *gitRepo, paths ...string) error {
-	var names strings.Builder
+	var held []string
 	for _, path := range paths {
-		if path == "" {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(repo.top, path)); errors.Is(err, fs.ErrNotExist) {
-			continue
-		} else if err != nil {
+		at, err := inTheWay(repo.top, path)
+		if err != nil {
 			return newError(http.StatusConflict, "Could not check %s. Check the file before restoring it.", path)
 		}
-		// A leading colon in a file name must not introduce a pathspec.
-		names.WriteString("./" + path + "\x00")
+		if at != "" {
+			held = append(held, at)
+		}
 	}
-	if names.Len() == 0 {
+	if len(held) == 0 {
 		return nil
 	}
-	out, code, _, err := runGitInput(ctx, repo.git, repo.top, strings.NewReader(names.String()), maxStatusBytes, "check-ignore", "-z", "--stdin")
-	if err == nil && code == 1 {
-		return nil
+	args := append([]string{literalPathspecs, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"}, slices.Compact(held)...)
+	ignored, code, _, err := runGit(ctx, repo.git, repo.top, maxStatusBytes, args...)
+	if err != nil || code != 0 {
+		return newError(http.StatusConflict, "Git could not check for ignored files. Check the files before you restore them.")
 	}
-	if name, _, ok := strings.Cut(string(out), "\x00"); ok && code == 0 {
-		return newError(http.StatusConflict, "Move the ignored file %s before you restore it.", strings.TrimPrefix(name, "./"))
+	if name, _, ok := strings.Cut(string(ignored), "\x00"); ok {
+		return newError(http.StatusConflict, "Move the ignored file %s before you restore it.", name)
 	}
-	return newError(http.StatusConflict, "Git could not check for ignored files. Check the files before you restore them.")
+	return nil
+}
+
+// inTheWay is what git deletes in the repository at top to restore path: what
+// is there now, or a file or a link where a folder of path was. It is "" when
+// nothing is there.
+func inTheWay(top, path string) (string, error) {
+	for i := range len(path) + 1 {
+		if i < len(path) && path[i] != '/' || i == 0 {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(top, filepath.FromSlash(path[:i])))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return "", nil
+		case err != nil:
+			return "", err
+		case i == len(path) || !info.IsDir():
+			return path[:i], nil
+		}
+	}
+	return "", nil
 }
 
 // revertFile restores path from source (a commit), or removes it when source

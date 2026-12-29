@@ -522,6 +522,27 @@ func TestWorktreeCreateRetriesWhenBranchTakenExternally(t *testing.T) {
 	}
 }
 
+// When git cannot switch the Project folder back, the undo says so and keeps
+// the branch that is checked out.
+func TestUndoOfANewBranchReportsThatItStays(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	project := addProject(t, ts.m, repo)
+	_, place, undo, err := ts.m.makePlace(t.Context(), Project{ID: project, Dir: repo}, &PlaceRequest{Mode: placeBranch}, "Undo a branch", true)
+	noErr(t, err)
+	lock := filepath.Join(repo, ".git", "index.lock") // another git is at work
+	noErr(t, os.WriteFile(lock, nil, 0o600))
+	if err := undo(); err == nil || !strings.Contains(err.Error(), "back to main") || gitOutput(t, repo, "symbolic-ref", "--short", "HEAD") != place.Branch {
+		t.Fatalf("undo = %v", err)
+	}
+	noErr(t, os.Remove(lock))
+	noErr(t, undo())
+	if head, out := gitOutput(t, repo, "symbolic-ref", "--short", "HEAD"), gitOutput(t, repo, "branch", "--list", "uam/*"); head != "main" || out != "" {
+		t.Fatalf("HEAD = %q, branches = %q", head, out)
+	}
+}
+
 // Undoing a half-made worktree still removes the worktree and branch when m.ctx
 // has already been cancelled for shutdown.
 func TestShutdownUndoRemovesWorktreeAndBranch(t *testing.T) {
