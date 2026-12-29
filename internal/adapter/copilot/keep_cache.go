@@ -233,7 +233,29 @@ func (c *conversation) checkSilent(t *silentTurn) {
 	if c.keep.turn != t {
 		return
 	}
-	if t.step == silentSent || t.step == silentAnswered { // Copilot dropped the message, or lost its end
+	// Until a call starts there is no stall watch. Give a message that
+	// joined the full wait of its own, then report that it did not arrive.
+	if t.step <= silentTaken && c.showsLocked() && !c.turnBegun && !c.stopPendingLocked() {
+		if !c.turnRunning { // the send is still on its way
+			t.limit.Reset(silentLimit)
+			return
+		}
+		if left := silentLimit - time.Since(c.turnAt); left > 0 {
+			t.limit.Reset(left)
+			return
+		}
+		c.endSilentLocked(false, time.Now())
+		if c.turnErr == "" {
+			c.turnErr = "Copilot did not start the model call for your message."
+			c.turnFailure = agentapi.TurnFailure{Kind: agentapi.ErrorOther}
+		}
+		c.finishTurnLocked(nil, time.Now())
+		return
+	}
+	// A wake-up waits for this turn to end. If Copilot took the message but
+	// never began the call, no stall watch will end it. Give the result its
+	// usual wait without aborting the work that Copilot may still report.
+	if t.step == silentSent || t.step == silentAnswered || t.step == silentTaken && c.wake != nil {
 		c.endSilentLocked(t.step == silentAnswered, time.Now())
 		return
 	}
@@ -357,7 +379,10 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 			// until that turn ends, and then takes it (silentTakenLocked).
 			c.leaveSilentLocked()
 		case *rpc.SessionErrorData:
-			return !c.turnRunning
+			if !c.showsLocked() {
+				return !c.turnRunning
+			}
+			c.leaveSilentLocked() // the owner's message reached Copilot first
 		}
 		return false
 	}
@@ -433,10 +458,11 @@ func (c *conversation) silentEventLocked(ev copilot.SessionEvent, fresh bool) bo
 }
 
 // showsLocked reports whether the owner's message joined the silent turn, so
-// that a failure is that of the turn that shows. The wake-up, and a turn that
-// was sent for before Copilot took uam's message, are turns of their own.
+// that a failure is that of the turn that shows. The steer is on the list
+// before Send returns: its error and idle can arrive that early too. The
+// wake-up and a prompt sent before Copilot took uam's message are separate.
 func (c *conversation) showsLocked() bool {
-	return c.turnRunning && c.wake == nil && len(c.steers) > 0
+	return (c.turnRunning || c.sending > 0) && c.wake == nil && len(c.steers) > 0
 }
 
 // silentTakenLocked notes that Copilot took the message. It can come late,

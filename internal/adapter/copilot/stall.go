@@ -361,6 +361,19 @@ func (c *conversation) continueStalledLocked() bool {
 // silence exceeded bound. A refused continuation ends the turn as stopped,
 // with the reason.
 func (c *conversation) sendContinuation(ctx context.Context, sess sdkSession, bound time.Duration) {
+	// If Stop came after the idle scheduled this send, that idle ends the
+	// turn. There will be no second idle for a message we do not send.
+	c.mu.Lock()
+	if c.closed || !c.stall.sending {
+		c.mu.Unlock()
+		return
+	}
+	if c.stopPendingLocked() {
+		c.finishTurnLocked(copilot.Bool(true), time.Now())
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, webStopRPCWait)
 	_, err := sess.Send(ctx, copilot.MessageOptions{Prompt: stallPrompt, DisplayPrompt: fmt.Sprintf(stallRetriedNote, seconds(bound)), Source: stallSource})
 	cancel()

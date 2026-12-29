@@ -1004,6 +1004,34 @@ func (w *waiting) aborted() {
 	synctest.Wait()
 }
 
+// Copilot took the message but never started its call. Once the last
+// subagent ends, its result still gets the full wait for the main agent.
+func TestWakeUpWhenTheSilentCallNeverStarts(t *testing.T) {
+	for _, news := range []bool{true, false} {
+		t.Run(fmt.Sprintf("news %v", news), func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				w.due()
+				w.taken(rpc.UserMessageDeliveryIdle)
+				w.subagentEnds()
+				sleep(silentLimit + wakeGrace - time.Second)
+				w.wants("working")
+				if w.silent() != nil {
+					t.Fatal("the silent turn still holds the wake-up")
+				}
+				if news {
+					w.news()
+					w.answers("The subagent is done.")
+					w.wants("working", "assistant:The subagent is done.", "completed")
+				} else {
+					sleep(time.Second)
+					w.wants("working", "completed")
+				}
+				w.sends("next")
+			})
+		})
+	}
+}
+
 // A silent request that hangs is left alone while a subagent or a shell works.
 // With nothing left to lose uam ends it, and the thread is free again.
 func TestHangingSilentTurnEndsWithTheWork(t *testing.T) {
@@ -1073,6 +1101,57 @@ func TestSilentTurnFailsAfterAMessageJoined(t *testing.T) {
 		w.on(&rpc.AssistantIdleData{})
 		w.wants("user:hello", "working", "user:hello", "failed")
 		w.told("hello")
+	})
+}
+
+// Copilot can fail the silent call and end the turn before it returns the
+// ID of the message that joined it. The owner must hear of both failures.
+func TestSilentTurnFailsBeforeTheJoiningSendReturns(t *testing.T) {
+	for name, begin := range map[string]func(*waiting){
+		"the cache message is on its way": (*waiting).due,
+		"the model call has begun":        (*waiting).asked,
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits(t, func(t *testing.T, w *waiting) {
+				begin(w)
+				w.fs.beforeReturn = func(string) {
+					w.on(&rpc.SessionErrorData{ErrorType: "query", Message: "the model is gone"})
+					w.on(&rpc.AssistantIdleData{})
+				}
+				w.sends("hello")
+				w.fs.beforeReturn = nil
+				if turn := lastTurn(w.sink); turn.State != agentapi.TurnFailed || turn.Error != "the model is gone" {
+					t.Fatalf("turn after the send = %+v", turn)
+				}
+				w.told("hello")
+				w.sends("next")
+				w.on(&rpc.AssistantIdleData{})
+				w.wants("working", "failed", "user:hello", "user:hello", "working", "completed")
+			})
+		})
+	}
+}
+
+// The owner's message can also be the one waiting for a call that never
+// starts. A subagent finishing then must not leave the turn working.
+func TestMessageJoinsASilentCallThatNeverStarts(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.due()
+		w.taken(rpc.UserMessageDeliveryIdle)
+		// The silent turn's own time runs out during the send.
+		sleep(silentLimit - time.Second)
+		w.fs.beforeReturn = func(string) { sleep(2 * time.Second) }
+		mustOK(t, w.conv.Send(context.Background(), agentapi.Prompt{Text: "hello"}))
+		w.fs.beforeReturn = nil
+		w.subagentEnds()
+		sleep(silentLimit - time.Second)
+		w.wants("user:hello", "working")
+		sleep(time.Second)
+		if turn := lastTurn(w.sink); turn.State != agentapi.TurnFailed || turn.Error == "" {
+			t.Fatalf("turn after the wait = %+v", turn)
+		}
+		w.told("hello")
+		w.sends("next")
 	})
 }
 

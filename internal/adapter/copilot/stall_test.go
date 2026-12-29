@@ -343,6 +343,81 @@ func TestWebStopDuringAStallRetryEndsTheTurn(t *testing.T) {
 	})
 }
 
+// slowPingClient answers the ping a moment after the abort's idle.
+type slowPingClient struct {
+	*fakeClient
+	ping, release chan struct{}
+}
+
+func (c *slowPingClient) Ping(ctx context.Context) error {
+	close(c.ping)
+	select {
+	case <-c.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// The CLI confirms the abort after the grace period, during Stop's ping.
+// The owner's Stop still rules out the automatic continuation.
+func TestWebStopDuringAStallRetryWithALateIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fc := &slowPingClient{&fakeClient{}, make(chan struct{}), make(chan struct{})}
+		p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+		t.Cleanup(func() { mustOK(t, p.Shutdown(context.Background())) })
+		sink := &recSink{}
+		conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Events: sink})
+		mustOK(t, err)
+		h := webHarness{p: p, fc: fc.fakeClient, fs: fc.sessions[0], conv: conv, sink: sink}
+		startTurn(t, h)
+		h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
+		sleep(webStallAfter)
+		if n := h.fs.abortCount(); n != 1 {
+			t.Fatalf("stall aborts = %d", n)
+		}
+		mustOK(t, h.conv.Cancel(context.Background()))
+		<-fc.ping
+		abortedIdle(h, 1)
+		synctest.Wait()
+		close(fc.release)
+		synctest.Wait()
+		if n := len(h.fs.sentMessages()); n != 1 {
+			t.Fatalf("messages sent = %d, want only the owner's prompt", n)
+		}
+		if turn := lastTurn(sink); turn.State != agentapi.TurnCancelled || h.fs.isDisconnected() {
+			t.Fatalf("turn after the ping = %+v, detached = %t", turn, h.fs.isDisconnected())
+		}
+	})
+}
+
+// Stop can take the lock after the idle scheduled the continuation, before
+// the goroutine that sends it gets the lock.
+func TestWebStopBeforeTheStallContinuationStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		startTurn(t, h)
+		h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
+		sleep(webStallAfter)
+		c := h.conv.(*conversation)
+		c.mu.Lock()
+		c.finishTurnLocked(option(true), time.Now())
+		queued := c.stall.sending
+		c.watchStopLocked()
+		c.mu.Unlock()
+		synctest.Wait()
+		if !queued {
+			t.Fatal("the aborted idle did not schedule a continuation")
+		}
+		if n := len(h.fs.sentMessages()); n != 1 {
+			t.Fatalf("messages sent = %d, want only the owner's prompt", n)
+		}
+		if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled {
+			t.Fatalf("the aborted idle did not end the turn: %+v", turn)
+		}
+	})
+}
+
 func TestWebStopDetachesStalledTurnWithoutContinuation(t *testing.T) {
 	shortStall(t)
 	synctest.Test(t, func(t *testing.T) {
