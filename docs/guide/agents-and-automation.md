@@ -176,7 +176,9 @@ What to know:
   not from you.
 - **Limits.** Only main agents send. A Thread that you stopped, or that is at its budget,
   cannot send. No agent can write to a settled Thread: only your message opens it again.
-- **Each Thread pays for its own work.**
+- **Each Thread pays for its own work.** UAM does not limit how many messages two Threads
+  send each other, also in Allow all: if the agents go on, only a
+  [[guide/usage-and-budgets#Budget|budget]] or **Stop** ends it.
 - **Pairs that you declined** in an earlier version stay refused. This ends when you
   settle, archive or delete one of the two Threads.
 
