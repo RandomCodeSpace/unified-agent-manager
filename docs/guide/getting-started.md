@@ -257,7 +257,9 @@ you used. `uam web status` tells if this works on your machine.
   system refuses, UAM starts at login and stops at your last logout. UAM then
   prints the command with which an administrator changes that.
 - Without a user manager, run `uam web` after each reboot.
-- If `uam-web.service` exists and UAM did not write it, UAM does not change it.
+- If `uam-web.service` exists and UAM did not write it, or wrote it for
+  [[guide/running-the-service#One service per settings folder|another settings folder]],
+  UAM does not change it.
 
 The boot service gets the proxy and certificate variables of
 [step 1](#1-set-the-company-proxy) and the `UAM_BYOM_*` variables of

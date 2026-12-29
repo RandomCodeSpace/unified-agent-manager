@@ -297,6 +297,7 @@ func TestHealthOfTheProxyVariablesAndTheBootService(t *testing.T) {
 		"foreign":    {BootService{Available: true, Installed: true, Foreign: true}, healthOK, "not one that UAM wrote"},
 		"removed":    {BootService{Available: true, Removed: true}, healthOK, "uam web service remove"},
 		"missing":    {BootService{Available: true}, healthLook, "Not installed."},
+		"another":    {BootService{Available: true, Installed: true, Other: "/other"}, healthLook, "another settings folder"},
 		"disabled":   {BootService{Available: true, Installed: true}, healthLook, "not enabled"},
 		"login only": {BootService{Available: true, Installed: true, Enabled: true}, healthLook, "at login"},
 	} {

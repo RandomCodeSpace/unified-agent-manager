@@ -77,8 +77,8 @@ UAM_CONFIG_DIR=$D/config UAM_CACHE_DIR=$D/cache UAM_SESSION_DIR=$D/run \
   uam __web --listen 127.0.0.1:8270
 ```
 
-The access token is in `$D/config/web-token`. Do not use `uam web` for this: it
-writes the boot service of your home folder again, with the port of the test. The
+The access token is in `$D/config/web-token`. Do not use `uam web` for this: without
+a boot service in your home folder, it makes one that starts the test. The
 second UAM uses the same Copilot sign-in and the same Copilot sessions.
 
 ## The way of a message
