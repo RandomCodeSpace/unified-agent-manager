@@ -40,6 +40,20 @@ test('a draft round-trips through storage; an empty one serializes to nothing', 
   assert.ok(serializeDraft({ text: '', files: [], attachments: full.attachments }));
 });
 
+test('a file that is not stored leaves its name, which makes the draft one', () => {
+  const draft = {
+    text: '',
+    files: [],
+    attachments: [],
+    notStored: [{ name: 'a.log', size: 9, kind: 'text' }],
+  } as const;
+  assert.deepEqual(
+    parseDraft(serializeDraft({ ...draft, files: [], attachments: [], notStored: [...draft.notStored] })),
+    draft,
+  );
+  assert.deepEqual(parseDraft(JSON.stringify({ ...full, notStored: [{ name: 'a.log' }, null, 3] })), full);
+});
+
 test('queued draft settings survive reload with text and attachments without changing task settings', () => {
   const settings = { model: 'vision', effort: 'high', context_size: 'default' };
   assert.deepEqual(parseDraft(serializeDraft({ ...full, settings })), { ...full, settings });

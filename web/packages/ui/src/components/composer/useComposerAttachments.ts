@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -10,6 +11,8 @@ import {
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, newRequestId } from '../../api';
 import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
+import { changeChip, filesAway, openingChips, showFiles } from '../../lib/draftFiles';
+import { NO_DRAFT } from '../../lib/drafts';
 import { imageWork, smallerImage } from '../../lib/smallerImage';
 import { type Pending } from '../Attachments';
 import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type ComposerTask } from './shared';
@@ -29,7 +32,7 @@ export function useComposerAttachments({
   settings: NextSettings;
   setNotice: Dispatch<SetStateAction<string | null>>;
 }) {
-  const { draft, files } = box;
+  const { storageKey, draft, files } = box;
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
   // A question whose provider takes images lets its answer carry them; any other answer carries no files. A form
   // of several questions takes none: an image would answer no one question.
@@ -37,9 +40,11 @@ export function useComposerAttachments({
     answering?.kind === 'question' && answering.questions.length === 1 ? answering.questions[0].images : undefined;
   const api = useApi();
   const fileInput = useRef<HTMLInputElement>(null);
-  // Finished uploads come back from the draft as done chips; an image shows its stored copy.
+  // Finished uploads come back from the draft as done chips, an image with its stored copy; other files as the page kept
+  // them while this Thread was not on screen.
+  const [before] = useState(() => filesAway(storageKey));
   const [uploads, setUploads] = useState<Pending[]>(() =>
-    (draft?.attachments ?? []).map((a) => storedUpload(api, session.id, a)),
+    openingChips(draft ?? NO_DRAFT, before, (a) => storedUpload(api, session.id, a)),
   );
   // The service drops an upload left unsent for a day, so a draft's chip may be gone when Send names it.
   const [restored] = useState(() => new Set((draft?.attachments ?? []).map((a) => a.id)));
@@ -47,27 +52,36 @@ export function useComposerAttachments({
   const media = selectedModel?.media;
   const gateNote = mediaNote(media, modelLabel);
   const activeKinds = uploads.filter((u) => u.status !== 'error').map((u) => u.kind);
-  const patch = (key: string, p: Partial<Pending>) =>
-    setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  // What happens to a file goes to its chip wherever that is by then: this composer can have closed (lib/draftFiles).
+  const patch = (key: string, p: Partial<Pending>) => changeChip(storageKey, key, (x) => ({ ...x, ...p }));
   // How each upload ended, by chip key: a chip parked while it uploaded (a question or Edit took the composer) comes back finished.
   const [settled, setSettled] = useState<ReadonlyMap<string, (x: Pending) => Pending>>(() => new Map());
-  const settle = (key: string, end: (x: Pending) => Pending) => {
-    setSettled((m) => new Map(m).set(key, end));
-    setUploads((u) => u.map((x) => (x.key === key ? end(x) : x)));
-  };
+  const settle = (key: string, end: (x: Pending) => Pending) => changeChip(storageKey, key, end, true);
   /** Parked chips as their uploads ended meanwhile; one still running is patched live once it is back. */
-  const restoreUploads = (list: Pending[]) =>
-    list.map((x) => (x.status === 'uploading' ? (settled.get(x.key)?.(x) ?? x) : x));
-  // Uploads still in flight; leaving the Task (this composer unmounts) cancels them.
-  const inflight = useRef(new Set<() => void>());
-  // A new Task's attachments wait here, by chip key, until its first Send uploads them; leaving it drops them.
-  const held = useRef(new Map<string, File>());
-  useEffect(() => {
-    const running = inflight.current;
-    return () => {
-      for (const abort of running) abort();
-    };
-  }, []);
+  const restoreUploads = useCallback(
+    (list: Pending[]) => list.map((x) => (x.status === 'uploading' ? (settled.get(x.key)?.(x) ?? x) : x)),
+    [settled],
+  );
+  // A new Task's attachments wait here, by chip key, until its first Send uploads them.
+  const [held] = useState(() => before?.held ?? new Map<string, File>());
+  useEffect(
+    () =>
+      showFiles(
+        storageKey,
+        {
+          change: (key, to, ended) => {
+            if (ended) setSettled((m) => new Map(m).set(key, to));
+            setUploads((u) => u.map((x) => (x.key === key ? to(x) : x)));
+          },
+          add: ({ chips, held: files }) => {
+            for (const [key, file] of files) held.set(key, file);
+            setUploads((u) => [...chips, ...u]);
+          },
+        },
+        before,
+      ),
+    [storageKey, before, held],
+  );
 
   /** Sends `file` for the chip `key`, or holds it for a new Task's first Send. `note`: what was done to it before. */
   function begin(key: string, file: File, kind: Kind, note?: string): Pending {
@@ -78,18 +92,16 @@ export function useComposerAttachments({
       reader.onload = () => {
         const preview = reader.result;
         if (typeof preview === 'string')
-          setUploads((u) => u.map((x) => (x.key === key && x.kind === 'image' ? { ...x, preview } : x)));
+          changeChip(storageKey, key, (x) => (x.kind === 'image' ? { ...x, preview } : x));
       };
       reader.readAsDataURL(file);
     }
     if (newTask) {
-      held.current.set(key, file);
+      held.set(key, file);
       return { ...chip, progress: 1, status: 'done' };
     }
     const up = api.upload(session.id, file, (p) => patch(key, { progress: p }), selection.model);
-    inflight.current.add(up.abort);
     up.done
-      .finally(() => inflight.current.delete(up.abort))
       .then((a) => {
         // The service sniffs the bytes: what it stored is the kind, whatever the name said (a text file named .png is text).
         // An image the name did not reveal has no thumbnail of its own yet; it shows the stored copy.
@@ -123,9 +135,7 @@ export function useComposerAttachments({
   function prepare(key: string, file: File, work: 'shrink' | 'convert'): Pending {
     const left = new AbortController();
     const abort = () => left.abort();
-    inflight.current.add(abort);
     void smallerImage(file, answerImages?.mime_types, left.signal).then((smaller) => {
-      inflight.current.delete(abort);
       if (left.signal.aborted) return;
       const error = smaller ? null : checkUpload(file, media, [], modelLabel);
       // Also where a question parked the chip meanwhile: it comes back as this upload, which its Remove stops.
@@ -186,7 +196,7 @@ export function useComposerAttachments({
 
   function removeUpload(key: string) {
     uploads.find((u) => u.key === key)?.abort?.();
-    held.current.delete(key);
+    held.delete(key);
     setUploads((u) => u.filter((x) => x.key !== key));
   }
 

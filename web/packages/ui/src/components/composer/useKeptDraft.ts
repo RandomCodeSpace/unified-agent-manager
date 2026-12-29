@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } from '../../api';
 import { kindOf } from '../../lib/attachments';
+import { leaveFiles, namesOf } from '../../lib/draftFiles';
 import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
 import {
@@ -25,15 +26,17 @@ import type { NextSettings } from './useNextSettings';
 import type { AnswerPicks } from './usePicks';
 import type { ComposerRequest } from './useRequest';
 
-/** What the storage can keep of the box: its text, its `@` files and its finished uploads. */
+/** What the storage can keep of the box: its text, its `@` files, its finished uploads and the names of its other files. */
 const draftOf = (
   { text, files, uploads }: { text: string; files: string[]; uploads: Pending[] },
   settings: PromptSettings | null,
   specKit: SpecKitChoice | null,
   sent: SentMessage | undefined,
+  notStored = namesOf(uploads),
 ): Draft => ({
   text,
   files,
+  ...(notStored.length && { notStored }),
   ...(settings ? { settings } : {}),
   ...(specKit && { specKit }),
   // A draft that waits keeps its own, whatever has the box.
@@ -53,7 +56,7 @@ const draftOf = (
 export function useKeptDraft({
   task: { session },
   box,
-  attachments: { uploads, setUploads, restoreUploads },
+  attachments: { uploads, setUploads, restoreUploads, held },
   picks: { answeringId, keptText },
   specKit,
   editing,
@@ -119,15 +122,26 @@ export function useKeptDraft({
   // The draft follows the text, the picked files and the finished uploads once typing pauses;
   // leaving the Task writes it at once. An accepted send clears it (see useSend).
   const buffer = useMemo(() => ({ text, files, uploads }), [text, files, uploads]);
-  const kept = parked ?? buffer;
+  const kept = useMemo(
+    () => (parked ? { ...parked, uploads: restoreUploads(parked.uploads) } : buffer),
+    [parked, buffer, restoreUploads],
+  );
   const draftNow = useMemo(() => draftOf(kept, promptSettings, specKit, sent), [kept, promptSettings, specKit, sent]);
   const latestDraft = useRef(draftNow);
+  const latestChips = useRef(kept.uploads);
   useEffect(() => {
     latestDraft.current = draftNow;
+    latestChips.current = kept.uploads;
     const timer = window.setTimeout(() => writeDraft(storageKey, draftNow), DRAFT_DELAY);
     return () => window.clearTimeout(timer);
-  }, [draftNow, storageKey]);
-  useEffect(() => () => writeDraft(storageKey, latestDraft.current), [storageKey]);
+  }, [draftNow, kept, storageKey]);
+  useEffect(
+    () => () => {
+      writeDraft(storageKey, latestDraft.current);
+      leaveFiles(storageKey, { chips: latestChips.current, held });
+    },
+    [storageKey, held],
+  );
 
   // A message sent from here before a switch away and back, and refused since: it goes before what was typed meanwhile.
   const takeSent = useEffectEvent((message: Draft, why: string) => {
@@ -173,6 +187,7 @@ export function useKeptDraft({
   /** The draft is done: its text went, so leaving the Task writes nothing. */
   function clearLatest() {
     latestDraft.current = NO_DRAFT;
+    latestChips.current = [];
     writeDraft(storageKey, latestDraft.current);
   }
 
