@@ -154,6 +154,83 @@ func TestShipWaitsWhileChangesAreRequested(t *testing.T) {
 	}
 }
 
+func TestShipKeepsItsProject(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks = "success" })
+	gitIn(t, h.repo, "remote", "set-url", "origin", "git@github.com:other/mirror.git")
+	h.want(shipNeedsYou, "origin")
+	if h.merges() != 0 {
+		t.Fatal("merged in the other project")
+	}
+	gitIn(t, h.repo, "remote", "set-url", "origin", "git@github.com:"+shipRepoPath+".git")
+	h.ship(true)
+	h.pass()
+	h.later(shipGrace)
+	h.pass()
+	if h.merges() != 1 {
+		t.Fatal("did not merge the request in its project")
+	}
+}
+
+func TestShipAfterLookingAtACommit(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	before := h.local()
+	h.set(func(h *shipHost) {
+		h.onHost(h.branch, func(dir string) { commitFile(t, dir, "next.txt", "more\n") })
+	})
+	gitIn(t, h.wt, "fetch", "-q", "origin")
+	gitIn(t, h.wt, "switch", "-q", "--detach", h.head())
+	gitIn(t, h.wt, "switch", "-q", h.branch)
+	h.want(shipNeedsYou, "1 new commit")
+	if h.local() != before {
+		t.Fatal("moved the branch")
+	}
+	h.ship(true)
+	h.want(shipChecks, "")
+	if h.local() != h.head() {
+		t.Fatal("did not take the accepted commit")
+	}
+}
+
+func TestShipChecksTheFilesAfterARebase(t *testing.T) {
+	t.Parallel()
+	for _, change := range []bool{true, false} {
+		h := newShipHost(t, false)
+		h.opened("running")
+		h.push("calc.py", "if value:\n    value += 1\n    value *= 2\n")
+		h.set(func(h *shipHost) {
+			h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
+			h.status = "need_rebase"
+		})
+		before := h.local()
+		h.pass()
+		if h.ran("mr rebase") != 1 {
+			t.Fatal("no rebase")
+		}
+		if change {
+			h.set(func(h *shipHost) {
+				h.onHost(h.branch, func(dir string) {
+					writeRepoFile(t, dir, "calc.py", "if value:\n    value += 1\nvalue *= 2\n")
+					gitIn(t, dir, "commit", "-qam", "indentation", "--amend")
+				})
+			})
+			h.want(shipNeedsYou, "1 new commit")
+			if h.local() != before {
+				t.Fatal("moved the branch")
+			}
+			h.ship(true)
+		}
+		h.want(shipChecks, "")
+		if h.local() != h.head() {
+			t.Fatal("did not take the updated branch")
+		}
+	}
+}
+
 // Commits someone else put on the request are neither merged nor brought
 // here: the owner is told how many. A new click accepts that head, and only
 // that one.

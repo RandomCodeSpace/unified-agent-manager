@@ -89,21 +89,20 @@ func (g *Git) Follow(r Request) (Standing, error) {
 		is.Relation = Unpushed
 		is.OnOrigin = g.ask("merge-base", "--is-ancestor", is.Here, "FETCH_HEAD")
 	default:
-		is.Relation, is.Updated = Behind, true
-		if is.Commits = g.lost(r, is.Here); is.Commits > 0 {
-			is.Relation, is.Updated = Dropped, false
-		}
+		is.Relation, is.Commits = g.rebase(r, is.Here)
+		is.Updated = is.Relation == Behind
 	}
 	return is, g.err
 }
 
 // theirs counts the commits of the request's head that are not this Thread's.
-// Its own are the ones this checkout has or had, those the owner accepted, the
+// Its own are the ones this branch has or had, those the owner accepted, the
 // base's, and what the host made of them when uam asked it to update the branch: a
 // commit with the same patch, or a merge of the base that holds nothing but its two
 // sides.
 func (g *Git) theirs(r Request, here string) (int, error) {
-	if g.ask("merge-base", "--is-ancestor", r.Head, here) || slices.Contains(strings.Fields(g.out("reflog", "show", "--format=%H", "HEAD")), r.Head) || g.err != nil {
+	// HEAD also visits commits that the owner only looked at.
+	if g.ask("merge-base", "--is-ancestor", r.Head, here) || slices.Contains(strings.Fields(g.out("reflog", "show", "--format=%H", "refs/heads/"+r.Branch)), r.Head) || g.err != nil {
 		return 0, g.err
 	}
 	base := originRef(r.Base)
@@ -139,25 +138,49 @@ func (g *Git) theirs(r Request, here string) (int, error) {
 	return theirs, g.err
 }
 
+// MergeDrivers selects the configured merge commands by name.
+const MergeDrivers = "^merge\\..*\\.driver$"
+
+// MergeTree asks git for a merge that can serve as proof of the contents.
+// A custom driver can choose one side. Have git report a conflict instead
+// when it needs that driver, so other files can still be checked as usual.
+func MergeTree(drivers, a, b string) []string {
+	var args []string
+	for key := range strings.SplitSeq(drivers, "\x00") {
+		if key != "" {
+			args = append(args, "-c", key+"=false")
+		}
+	}
+	return append(args, "merge-tree", "--write-tree", a, b)
+}
+
 // merges reports whether a clean merge of a and b gives exactly the files of
 // commit.
 func (g *Git) merges(a, b, commit string) bool {
-	said, clean := g.maybe("merge-tree", "--write-tree", a, b)
+	drivers, _ := g.maybe("config", "-z", "--name-only", "--get-regexp", MergeDrivers)
+	said, clean := g.maybe(MergeTree(drivers, a, b)...)
 	tree, _, _ := strings.Cut(said, "\n")
 	return clean && tree == g.out("rev-parse", "--verify", "--quiet", commit+"^{tree}")
 }
 
-// lost counts the commits here that the updated head does not have: each one it
-// left behind needs an equal patch there. A merge has none, so with one the head
-// has to hold exactly what this branch and its new base give.
-func (g *Git) lost(r Request, here string) int {
+// rebase checks both the patches and the resulting tree. git cherry
+// ignores white space, which can change what a program does.
+func (g *Git) rebase(r Request, here string) (Relation, int) {
 	lost := strings.Count("\n"+g.out("cherry", r.Head, here), "\n+ ")
-	if n := len(strings.Fields(g.out("rev-list", "--merges", r.Head+".."+here))); n > 0 {
-		if onto, ok := g.maybe("merge-base", r.Head, originRef(r.Base)); !ok || !g.merges(here, onto, r.Head) {
-			lost += n
+	merges := len(strings.Fields(g.out("rev-list", "--merges", r.Head+".."+here)))
+	onto, ok := g.maybe("merge-base", r.Head, originRef(r.Base))
+	if !ok || !g.merges(here, onto, r.Head) {
+		// A merge has no patch of its own. Only the tree can show
+		// whether the host kept its work.
+		lost += merges
+		if lost == 0 && r.Accepted != r.Head {
+			return Foreign, 1
 		}
 	}
-	return lost
+	if lost != 0 {
+		return Dropped, lost
+	}
+	return Behind, 0
 }
 
 // Overwrites reports whether moving the checkout in the folder top from one commit

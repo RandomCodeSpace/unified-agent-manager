@@ -143,8 +143,13 @@ func (m *Manager) findShipRequest(ctx context.Context, w *shipWork, ship *store.
 			return m.whyNotShipped(w.s, ship, newError(http.StatusConflict, "%s has this work, and it is merged", done.Ref))
 		}
 	}
-	if saved && !w.unsure && req != nil && req.Base == w.base && git.InCommit(req.Head) {
-		ship.State = shipChecks
+	if saved && !w.unsure && req != nil && req.Base == w.base {
+		// On a second click the owner can accept a rebased head. It
+		// need not descend from the old head. Follow checks it again.
+		old := m.shipOf(w.s.id)
+		if git.InCommit(req.Head) || old != nil && old.Repo == ship.Repo && old.TheirHead == req.Head && old.UpdateOf == git.Head() {
+			ship.State = shipChecks
+		}
 	}
 	if err := git.Err(); err != nil {
 		return m.whyNotShipped(w.s, ship, newError(http.StatusBadGateway, "nothing was started: %s", shortError(err)))
@@ -168,7 +173,7 @@ func (m *Manager) takeOverShipLocked(s *webSession, ship *store.WebShip) error {
 	if err := m.shipStartLocked(s, ship); err != nil {
 		return err
 	}
-	if old := s.ship.current; s.shipping() {
+	if old := s.ship.current; s.shipping() && old.Repo == ship.Repo {
 		ship.Updated, ship.UpdateOf, ship.Accepted = old.Updated, old.UpdateOf, cmp.Or(old.TheirHead, old.Accepted)
 		if ship.Merge && old.Base == ship.Base {
 			ship.AcceptedReview = cmp.Or(ship.AcceptedReview, old.AcceptedReview)
