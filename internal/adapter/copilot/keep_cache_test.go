@@ -1104,6 +1104,21 @@ func TestSilentTurnFailsAfterAMessageJoined(t *testing.T) {
 	})
 }
 
+// Copilot can report an error before it takes the message. Nobody asked for
+// that call, so the thread says nothing, and the next message goes as usual.
+func TestSilentTurnFailsBeforeCopilotTakesIt(t *testing.T) {
+	waits(t, func(t *testing.T, w *waiting) {
+		w.due()
+		w.on(&rpc.SessionErrorData{ErrorType: "query", Message: "the model is gone"})
+		w.wants()
+		w.sends("hello")
+		w.on(&rpc.AssistantTurnStartData{TurnID: "0"})
+		w.message("Hello.")
+		w.on(&rpc.AssistantIdleData{})
+		w.wants("user:hello", "working", "assistant:Hello.", "completed")
+	})
+}
+
 // Copilot can fail the silent call and end the turn before it returns the
 // ID of the message that joined it. The owner must hear of both failures.
 func TestSilentTurnFailsBeforeTheJoiningSendReturns(t *testing.T) {

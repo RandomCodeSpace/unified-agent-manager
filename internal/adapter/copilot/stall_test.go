@@ -392,30 +392,38 @@ func TestWebStopDuringAStallRetryWithALateIdle(t *testing.T) {
 }
 
 // Stop can take the lock after the idle scheduled the continuation, before
-// the goroutine that sends it gets the lock.
+// the goroutine that sends it gets the lock. The idle of that Stop can come
+// first too, and then the turn is over already.
 func TestWebStopBeforeTheStallContinuationStarts(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := openWeb(t)
-		startTurn(t, h)
-		h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
-		sleep(webStallAfter)
-		c := h.conv.(*conversation)
-		c.mu.Lock()
-		c.finishTurnLocked(option(true), time.Now())
-		queued := c.stall.sending
-		c.watchStopLocked()
-		c.mu.Unlock()
-		synctest.Wait()
-		if !queued {
-			t.Fatal("the aborted idle did not schedule a continuation")
-		}
-		if n := len(h.fs.sentMessages()); n != 1 {
-			t.Fatalf("messages sent = %d, want only the owner's prompt", n)
-		}
-		if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled {
-			t.Fatalf("the aborted idle did not end the turn: %+v", turn)
-		}
-	})
+	for _, ended := range []bool{false, true} {
+		t.Run(fmt.Sprintf("turn ended %v", ended), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := openWeb(t)
+				startTurn(t, h)
+				h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
+				sleep(webStallAfter)
+				c := h.conv.(*conversation)
+				c.mu.Lock()
+				c.finishTurnLocked(option(true), time.Now())
+				queued := c.stall.sending
+				c.watchStopLocked()
+				if ended {
+					c.finishTurnLocked(option(true), time.Now())
+				}
+				c.mu.Unlock()
+				synctest.Wait()
+				if !queued {
+					t.Fatal("the aborted idle did not schedule a continuation")
+				}
+				if n := len(h.fs.sentMessages()); n != 1 {
+					t.Fatalf("messages sent = %d, want only the owner's prompt", n)
+				}
+				if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled {
+					t.Fatalf("the aborted idle did not end the turn: %+v", turn)
+				}
+			})
+		})
+	}
 }
 
 func TestWebStopDetachesStalledTurnWithoutContinuation(t *testing.T) {
