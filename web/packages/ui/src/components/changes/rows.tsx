@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { StructuredPatch } from 'diff';
 import { hunkTitle, renderHunk, type LineNotes } from './hunk';
 import { lineIndex, partsOf } from './patch';
@@ -14,6 +15,22 @@ const LINE_PX = 21.25;
 /** A scroll within this many ms of a wheel turn, a press or a touch on the diff, or of the scroll before it, is the person's. */
 const BY_HAND_MS = 1000;
 const ACTS = ['wheel', 'pointerdown', 'touchstart'] as const;
+
+/** An edge of a slice in `view`, and where it is: the last one that ends there, else the start of the one that fills it. */
+function edgeInView(
+  slices: HTMLElement[],
+  view: DOMRect,
+): { slice: HTMLElement; side: 'top' | 'bottom'; at: number } | null {
+  let found: ReturnType<typeof edgeInView> = null;
+  for (const slice of slices) {
+    const { top, bottom } = slice.getBoundingClientRect();
+    if (top >= view.bottom) break;
+    if (bottom <= view.top) continue;
+    if (bottom <= view.bottom) found = { slice, side: 'bottom', at: bottom };
+    else found ??= { slice, side: 'top', at: top };
+  }
+  return found;
+}
 
 /**
  * The rows of a diff in slices, each a box the browser skips while far from the view. Only the slices near it hold
@@ -38,6 +55,18 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
     // a page without focus, what a jump brings into view stays text, until the focus is back or the person scrolls.
     let byHand = -Infinity;
     let jumped = false;
+    // Whether the last scroll went to the end, which moves on as the slices there get their heights.
+    let atEnd = false;
+    // Set while the scroll event of `hold` is on its way.
+    let holding = false;
+    /** Holds the end or an edge in view where it was before the slices changed. */
+    const hold = (edge: ReturnType<typeof edgeInView>) => {
+      if (!root) return;
+      const from = root.scrollTop;
+      if (atEnd) root.scrollTop = root.scrollHeight;
+      else if (edge) root.scrollTop += Math.round(edge.slice.getBoundingClientRect()[edge.side] - edge.at);
+      holding ||= root.scrollTop !== from;
+    };
     const watch = new IntersectionObserver(
       (entries) => {
         const ends = selectionEnds(el);
@@ -58,11 +87,19 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
             left.push(index);
           }
         }
-        // Most of what the watch reports changes nothing, such as the slices it finds as it starts.
-        setNear((old) => {
-          const next = [...new Set([...old, ...came])].filter((i) => i < count && !left.includes(i));
-          return next.length === old.size && next.every((i) => old.has(i)) ? old : new Set(next);
-        });
+        // The slices above the view get their heights as they are painted. The browser holds the lines in view through
+        // that, but not where rows take the place of their text: a jump went back by all of it.
+        const edge = view && !ends && !atEnd ? edgeInView(slices, view) : null;
+        // At once, so that nobody scrolls in between. Most of what the watch reports changes nothing, such as the slices
+        // it finds as it starts.
+        flushSync(() =>
+          setNear((old) => {
+            const next = [...new Set([...old, ...came])].filter((i) => i < count && !left.includes(i));
+            return next.length === old.size && next.every((i) => old.has(i)) ? old : new Set(next);
+          }),
+        );
+        // A selection in text that went holds itself (selectAgain).
+        if (!ends) hold(edge);
       },
       // One view ahead on both sides, so rows are there before they scroll in.
       { root, rootMargin: '100% 0px' },
@@ -74,9 +111,14 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
     };
     const act = () => {
       byHand = performance.now();
+      atEnd = false;
       if (jumped) look();
     };
     const scroll = () => {
+      atEnd = !!root && root.scrollTop + root.clientHeight >= root.scrollHeight - 1;
+      const own = holding;
+      holding = false;
+      if (own) return;
       const now = performance.now();
       if (now - byHand < BY_HAND_MS) byHand = now;
       else jumped = true;

@@ -259,6 +259,61 @@ test('the height a slice keeps goes with the width it was measured at and with i
   expect(view.rows(21)).toBe(0);
 });
 
+/** A long diff in a scroll box of 600px; each slice is where `at` says, by its place, as it is asked. */
+function placed(at: (slice: number) => { top: number; bottom: number }) {
+  const view = watchedView();
+  render(inScroller(<FileView path="f.txt" file={long} error={null} />));
+  const scroller = document.querySelector<HTMLElement>('[data-diff-scroller]')!;
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 600 } as DOMRect);
+  vi.spyOn(scroller, 'clientHeight', 'get').mockReturnValue(600);
+  view.slices().forEach((slice, i) => {
+    vi.spyOn(slice, 'getBoundingClientRect').mockImplementation(() => at(i) as DOMRect);
+  });
+  return { ...view, scroller };
+}
+
+test('a jump to the end stays there as the slices get their heights, until the person acts', () => {
+  const { scroller, move } = placed(() => ({ top: 0, bottom: 0 }));
+  const height = vi.spyOn(scroller, 'scrollHeight', 'get').mockReturnValue(3000);
+  scroller.scrollTop = 2400;
+  fireEvent.scroll(scroller);
+  height.mockReturnValue(5000);
+  move(true, 21);
+  expect(scroller.scrollTop).toBe(5000);
+  // The scroll that this makes is not the person's, and the end is still the end.
+  height.mockReturnValue(5600);
+  fireEvent.scroll(scroller);
+  move(true, 20);
+  expect(scroller.scrollTop).toBe(5600);
+  fireEvent.pointerDown(scroller);
+  height.mockReturnValue(9000);
+  move(true, 19);
+  expect(scroller.scrollTop).toBe(5600);
+});
+
+test.each([
+  ['where a slice ends in view', { 8: [-900, 200], 9: [200, 1300] }, 8],
+  ['where the slice that fills the view starts', { 8: [-1500, -100], 9: [-100, 900] }, 9],
+])('elsewhere what is in view stays %s, whatever height the slices above it get', (_, places, held) => {
+  let grown = 0;
+  const { scroller, move, rows } = placed((i) => {
+    const [top, bottom] = (places as Record<number, number[]>)[i] ?? (i < 8 ? [-2000, -1000] : [2000, 3000]);
+    return { top: top + grown, bottom: bottom + grown };
+  });
+  vi.spyOn(scroller, 'scrollHeight', 'get').mockReturnValue(20_000);
+  scroller.scrollTop = 4000;
+  fireEvent.scroll(scroller);
+  // The slices grow as the rows are drawn.
+  const cell = document.createElement.bind(document);
+  vi.spyOn(document, 'createElement').mockImplementation((name: string) => {
+    if (name === 'table') grown = 640;
+    return cell(name);
+  });
+  move(true, held);
+  expect(rows(held)).toBe(50);
+  expect(scroller.scrollTop).toBe(4640);
+});
+
 test('a posted comment is in the text of a slice that is not drawn, and selected there stays selected', () => {
   const view = watchedView();
   const body = 'Say why.\nThen keep it.';
