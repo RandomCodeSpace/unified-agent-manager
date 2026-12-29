@@ -178,9 +178,6 @@ func (c *conversation) stopEndedLocked(w *stopWatch) bool {
 // CLI running and ends only this conversation.
 func (c *conversation) stopUnconfirmed(w *stopWatch) {
 	c.mu.Lock()
-	if c.stopping == w {
-		c.stopping = nil
-	}
 	if c.stopEndedLocked(w) {
 		c.mu.Unlock()
 		return

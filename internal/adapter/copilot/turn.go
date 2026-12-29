@@ -290,6 +290,12 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	}
 	c.emptyStop, c.emptyContinuation = "", ""
 	c.stopWakeLocked()
+	// Keep Stop pending through its ping: an aborted idle that comes then
+	// must still end a stalled turn without sending a continuation.
+	if c.stopping != nil {
+		c.stopping.timer.Stop()
+		c.stopping = nil
+	}
 	c.foregroundIdle, c.turnRunning, c.turnBegun = true, false, false
 	c.planStopped = true
 	c.expirePlansLocked()
