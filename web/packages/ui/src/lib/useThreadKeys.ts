@@ -3,8 +3,9 @@ import { readOnly, type Project, type SessionSummary } from '../api';
 import type { Auth } from '../state';
 import { keysTaken } from './overlays';
 import { cycleTask, needsYouNow, sidebarTasks, threadTree } from './tasks';
+import { useTypeToCompose } from './useTypeToCompose';
 
-/** The Thread shortcuts that work from anywhere: Alt+N for a new Thread, Alt+J and Alt+K through the Threads that need the owner. */
+/** The keys that work from anywhere: typing goes to the message box, Alt+N opens a new Thread, and Alt+J and Alt+K go through the Threads that need the owner. */
 export function useThreadKeys({
   auth,
   openNewTask,
@@ -22,6 +23,7 @@ export function useThreadKeys({
   selectedId: string | null;
   select: (id: string | null) => void;
 }) {
+  useTypeToCompose(auth);
   // Alt+N opens it from anywhere but a menu, a dialog or the terminal (Ctrl+N is the browser's); the pen's own tooltip, which names the shortcut, does not stand in the way.
   // The terminal's keys are its command line's: on macOS, Option+N types a character there.
   useEffect(() => {

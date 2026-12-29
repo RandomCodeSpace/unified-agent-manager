@@ -12,11 +12,11 @@ const NEW_PREFIX = `${DRAFT_PREFIX}new.`;
 export const draftKey = (taskId: string): string => `${DRAFT_PREFIX}${taskId}`;
 export const newTaskKey = (projectId: string): string => `${NEW_PREFIX}${projectId}`;
 
-// A composer still open on a deleted Task writes its draft as it closes; that write must not
-// bring the deleted Task's draft back.
+// A composer still open on a deleted Task, or on a new one of a removed Project, writes its draft
+// as it closes; that write must not bring the draft back.
 const forgotten = new Set<string>();
-export function forgetDraft(taskId: string): void {
-  forgotten.add(draftKey(taskId));
+export function forgetDraft(key: string): void {
+  forgotten.add(key);
 }
 export const draftForgotten = (key: string): boolean => forgotten.has(key);
 
@@ -28,10 +28,14 @@ export interface DraftAttachment {
   kind: Kind;
 }
 
+/** A file that is not stored: the page had it alone, so after a reload only this tells of it (lib/draftFiles.ts). */
+export type NotStored = Omit<DraftAttachment, 'id'>;
+
 export interface Draft {
   text: string;
   files: string[];
   attachments: DraftAttachment[];
+  notStored?: NotStored[];
   settings?: PromptSettings;
   /** The message is to be built with Spec Kit. */
   specKit?: SpecKitChoice;
@@ -68,12 +72,20 @@ const asNew = ({ sentAs: _id, sentWith: _with, ...draft }: Draft): Draft => draf
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
 
 export const draftEmpty = (d: Draft): boolean =>
-  !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.settings;
+  !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.notStored?.length && !d.settings;
 
 /** The stored form, or null when there is nothing worth keeping (the key goes). */
 export function serializeDraft(d: Draft): string | null {
   return draftEmpty(d) ? null : JSON.stringify(d);
 }
+
+/** The well-formed files in a stored list; one that is not stored has no ID. */
+const filesIn = (list: unknown): DraftAttachment[] =>
+  (Array.isArray(list) ? (list as (Partial<DraftAttachment> | null)[]) : []).flatMap((a) =>
+    typeof a?.name === 'string' && KINDS.has(String(a.kind))
+      ? [{ id: String(a.id ?? ''), name: a.name, size: Number(a.size) || 0, kind: a.kind! }]
+      : [],
+  );
 
 /** A draft read back from storage; anything malformed reads as no draft. */
 export function parseDraft(raw: string | null): Draft | null {
@@ -84,17 +96,10 @@ export function parseDraft(raw: string | null): Draft | null {
     const o = v as Record<string, unknown>;
     const text = typeof o.text === 'string' ? o.text : '';
     const files = Array.isArray(o.files) ? o.files.filter((f): f is string => typeof f === 'string' && !!f) : [];
-    const attachments = Array.isArray(o.attachments)
-      ? o.attachments.flatMap((a): DraftAttachment[] => {
-          if (!a || typeof a !== 'object') return [];
-          const { id, name, size, kind } = a as Record<string, unknown>;
-          return typeof id === 'string' && id && typeof name === 'string' && KINDS.has(String(kind))
-            ? [{ id, name, size: typeof size === 'number' ? size : 0, kind: kind as Kind }]
-            : [];
-        })
-      : [];
+    const attachments = filesIn(o.attachments).filter((a) => a.id);
+    const notStored = filesIn(o.notStored).map(({ id: _id, ...file }) => file);
     const settings = o.settings && typeof o.settings === 'object' ? (o.settings as Record<string, unknown>) : null;
-    const d: Draft = { text, files, attachments };
+    const d: Draft = { text, files, attachments, ...(notStored.length && { notStored }) };
     if (
       settings &&
       typeof settings.model === 'string' &&
@@ -136,7 +141,7 @@ export const readDraft = (key: string): Draft | null => stored(key, sending.get(
 /** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
 const unsent = new Map<string, boolean>();
 const watchers = new Set<() => void>();
-const holds = (d: Draft | null) => !!d && (!!d.text.trim() || d.files.length > 0 || d.attachments.length > 0);
+const holds = (d: Draft | null) => !!d && !draftEmpty({ ...d, settings: undefined });
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
 function note(key: string, has = holds(readDraft(key))) {
   // Without a watcher nobody hears of another tab's writes either.
@@ -195,6 +200,9 @@ export const joinDrafts = (sent: Draft, typed: Draft | null): Draft =>
         text: typed.text.trim() ? `${sent.text}\n\n${typed.text}` : sent.text,
         files: [...new Set([...sent.files, ...typed.files])],
         attachments: [...sent.attachments, ...typed.attachments],
+        ...((sent.notStored || typed.notStored) && {
+          notStored: [...(sent.notStored ?? []), ...(typed.notStored ?? [])],
+        }),
       }
     : sent;
 
@@ -233,10 +241,11 @@ export function takeBack(key: string, take: (sent: Draft, why: string) => void):
 /**
  * Whether a snapshot may drop this browser's drafts, review keys, cached archives and marks of
  * Tasks it does not list: not while the service cannot save, as then its list may be an empty
- * state started after the saved one was set aside.
+ * state started after the saved one was set aside, nor while it keeps entries that it cannot
+ * read, as a Project among them has its Tasks still.
  */
-export function sweepsStale(snapshot: { save_error?: string }): boolean {
-  return !snapshot.save_error;
+export function sweepsStale(snapshot: { save_error?: string; unreadable?: string }): boolean {
+  return !snapshot.save_error && !snapshot.unreadable;
 }
 
 /** Draft keys whose Task (or, for a new Task's, Project) is gone, from every storage key and the ids that still exist. */

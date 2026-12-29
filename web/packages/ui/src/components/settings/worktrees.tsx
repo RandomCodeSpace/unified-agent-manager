@@ -1,5 +1,5 @@
 import { FolderOpen, TriangleAlert } from 'lucide-react';
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   DEFAULT_BRANCH_PREFIX,
@@ -28,6 +28,7 @@ import { Segmented } from '../ui/segmented';
 import { HelpTip } from '../ui/tooltip';
 import { SETTINGS_SEGMENTS, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 import { BranchRow, WorktreeRow } from './worktree-rows';
+import { lazyAgain } from '../../lib/lazyAgain';
 
 const RULE =
   'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
@@ -695,7 +696,7 @@ function FolderCard({ list, projectFolder }: Readonly<{ list: Worktrees; project
   );
 }
 
-const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
+const FolderPicker = lazyAgain(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
 export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
   add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');

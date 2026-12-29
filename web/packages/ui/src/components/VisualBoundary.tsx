@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
+import { askAgain } from '../lib/lazyAgain';
 import { Button } from './ui/button';
 
 type Props = Readonly<{
@@ -22,7 +23,8 @@ export class VisualBoundary extends Component<Props, { failed: boolean; error?: 
     return { failed: true, error };
   }
 
-  componentDidCatch() {
+  componentDidCatch(error: unknown) {
+    askAgain(error);
     this.props.onFail?.();
   }
 

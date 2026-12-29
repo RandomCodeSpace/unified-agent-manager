@@ -124,6 +124,7 @@ const modules = {
   // Process notes have their own DOM tests; here every reply stays whole.
   '../lib/richMarkdown': { proseOnly: () => false, plainWords: () => false },
   './TurnWaybill': { TurnWaybill: () => null },
+  '../lib/lazyAgain': { lazyAgain: React.lazy },
   './VisualBoundary': { VisualBoundary: ({ children }) => children, Contained: ({ children }) => children },
   './Plan': { PlanNotice: () => null },
   './PageCardSkeleton': { PageCardSkeleton: () => null },

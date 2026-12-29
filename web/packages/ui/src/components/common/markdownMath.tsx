@@ -1,6 +1,7 @@
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
+import { lazyAgain } from '../../lib/lazyAgain';
 
-const KatexMath = lazy(() => import('./markdownKatex'));
+const KatexMath = lazyAgain(() => import('./markdownKatex'));
 
 /**
  * A LaTeX formula (remark-math: `$$…$$`, `\(…\)`, `\[…\]`, a ```math fence) typeset by KaTeX, which loads on the

@@ -1,13 +1,14 @@
 import { ChevronDown, FolderOpen, TriangleAlert } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import type { BackupPreview } from '../../../api';
 import { cn } from '../../../lib/cn';
 import { inNameOrder } from '../../../state/lists';
 import { Button, corner } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { Mark, Heading } from './parts';
+import { lazyAgain } from '../../../lib/lazyAgain';
 
-const FolderPicker = lazy(() => import('../../FolderPicker').then((m) => ({ default: m.FolderPicker })));
+const FolderPicker = lazyAgain(() => import('../../FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
 /** Project folders: the ones found here in one line (Show lists them), then each missing one with its new folder. */
 export function ProjectFolders({

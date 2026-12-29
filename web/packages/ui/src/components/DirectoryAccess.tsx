@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { Suspense, useEffect, useId, useState } from 'react';
 import { describeError } from '../api';
 import { useApi } from '../ApiContext';
 import { Note } from './common';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { lazyAgain } from '../lib/lazyAgain';
 
-const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
+const FolderPicker = lazyAgain(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
 type AccessProps = Readonly<{ id: string; project?: boolean; collapsed?: boolean; pending?: boolean }>;
 

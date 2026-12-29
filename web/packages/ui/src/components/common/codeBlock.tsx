@@ -1,5 +1,5 @@
 import { Check, Copy } from 'lucide-react';
-import { Suspense, createContext, lazy, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { drawnHeight } from '../../lib/diagramHeights';
@@ -14,10 +14,11 @@ import { VisualBoundary } from '../VisualBoundary';
 import { Button } from '../ui/button';
 import type { ActionItem } from '../ui/menu';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
+import { lazyAgain } from '../../lib/lazyAgain';
 
 /** A code block that shows a drawn diagram: hairlines above and below on the canvas, no well. */
 export const DRAWN_BLOCK = 'rounded-none border-y border-hairline bg-transparent shadow-none';
-const DiagramCard = lazy(() => import('../Diagram').then((m) => ({ default: m.DiagramCard })));
+const DiagramCard = lazyAgain(() => import('../Diagram').then((m) => ({ default: m.DiagramCard })));
 
 /**
  * A code block (DESIGN.md `code-block`): the `code-bg` well with its inset ring, 10px radius,

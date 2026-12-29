@@ -1,7 +1,6 @@
 import {
   Activity,
   Suspense,
-  lazy,
   memo,
   useCallback,
   useEffect,
@@ -50,12 +49,13 @@ import { IMAGE_FILE, Skeleton } from '../common';
 import { Contained } from '../VisualBoundary';
 import { PANEL_CLOSE, PanelClose, PanelHeader, SidePanel, TabRow, TakesFocus, focusLost } from '../ui/side-panel';
 import { TabStrip, type WorkTab } from './TabStrip';
+import { lazyAgain } from '../../lib/lazyAgain';
 
 // The panels load apart from the Thread, each with its first opening.
 /** The Changes sheet brings the diff library: it loads with the first sheet opened, or in the idle time after a Task renders. */
-const ChangesSheet = lazy(() => import('../Changes').then((m) => ({ default: m.ChangesSheet })));
-const ArtifactsPanel = lazy(() => import('../Artifacts').then((m) => ({ default: m.ArtifactsPanel })));
-const FilePreview = lazy(() => import('../FilePreview').then((m) => ({ default: m.FilePreview })));
+const ChangesSheet = lazyAgain(() => import('../Changes').then((m) => ({ default: m.ChangesSheet })));
+const ArtifactsPanel = lazyAgain(() => import('../Artifacts').then((m) => ({ default: m.ArtifactsPanel })));
+const FilePreview = lazyAgain(() => import('../FilePreview').then((m) => ({ default: m.FilePreview })));
 
 /** The kinds of panel whose code is here: such a one is drawn at once. */
 const loaded = new Set<PanelTab['kind']>();

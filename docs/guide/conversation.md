@@ -258,6 +258,9 @@ Use the paper clip, paste, or drop files on the page.
   What it can read depends on the tools of the machine.
 - UAM keeps sent files until you delete the Thread. It deletes files that you
   did not send after 24 hours. Send then names the file: attach it again.
+- An upload goes on while you look at another Thread. The files of a new Thread
+  stay in the page until you send its first message. After a reload, the file
+  says that it was not kept: attach it again.
 
 ## Images from tools
 

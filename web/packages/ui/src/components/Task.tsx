@@ -1,7 +1,7 @@
 // A thread on screen. Each subject of it has its own file in task/ and workColumn/; here they are put together, in the
 // order in which their effects must run.
 
-import { Suspense, lazy, memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { Suspense, memo, useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   LIVE,
   type Badge,
@@ -41,8 +41,9 @@ import { TaskWork } from './workColumn/TaskWork';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
 import { useWorkContent } from './workColumn/useWorkContent';
+import { lazyAgain } from '../lib/lazyAgain';
 
-const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
+const SubagentBar = lazyAgain(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
 
 interface Props {
   session: SessionDetail;

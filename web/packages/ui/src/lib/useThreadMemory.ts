@@ -5,6 +5,7 @@ import type { SessionDetail } from '../api';
 import type { Auth, State } from '../state';
 import { clearArchive, forgetArchive } from './historyArchive';
 import { recentProjection } from './historyState';
+import { forgetFiles } from './filesAway';
 import { clearKept } from './kept';
 import { RecentTasks } from './recentTasks';
 import type { SweptMembership } from './useEventStream';
@@ -32,6 +33,7 @@ export function useThreadMemory(auth: Auth, state: State) {
       sweptMembershipRef.current = null;
       clearArchive();
       clearKept();
+      forgetFiles();
     }
   }, [auth]);
   return { latestSessions, recentTasks, sweptMembershipRef, confirmedDetailRef };

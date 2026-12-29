@@ -11,7 +11,6 @@
 import { ArrowDown, Check, CircleStop, Minus, Pause, RotateCw, Workflow, X } from 'lucide-react';
 import {
   Suspense,
-  lazy,
   memo,
   useEffect,
   useRef,
@@ -34,7 +33,7 @@ import { STATE_LABELS } from './common';
 import { asked } from './WaitingLine';
 import { Diff } from './workColumn/changes';
 import { useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
-const SubagentSheetBody = lazy(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
+const SubagentSheetBody = lazyAgain(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
 import { Appear } from './ui/appear';
 import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
@@ -43,6 +42,7 @@ import { plural } from '../lib/plural';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
 import { sameData } from '../lib/sameProps';
+import { lazyAgain } from '../lib/lazyAgain';
 
 export type Line =
   | {

@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState, lazy, type RefObject } from 'react';
+import { Suspense, useMemo, useState, type RefObject } from 'react';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import {
@@ -40,9 +40,10 @@ import type { useEditResend } from './useEditResend';
 import type { useRequestCards } from './useRequestCards';
 import type { useStopCause } from './useStopCause';
 import type { TaskHistory } from './useTaskHistory';
+import { lazyAgain } from '../../lib/lazyAgain';
 
-const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
-const SubagentView = lazy(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
+const ForkPicker = lazyAgain(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
+const SubagentView = lazyAgain(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
 /** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
 let keyed = false;
 /** Whether that key press was Tab: only Tab's focus is revealed, as other keys' focus lands where its code chose. */

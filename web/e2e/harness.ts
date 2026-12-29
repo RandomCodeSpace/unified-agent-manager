@@ -36,6 +36,7 @@ const wantsJSON = (req: ChatCompletionRequest) =>
   req.messages.some((m) => m.role === 'system' && textOf(m.content).includes('Return exactly one JSON object'));
 
 /** A model request aimock served, as the case's journal records it. */
+type Answer = FixtureResponse | (() => Promise<FixtureResponse>);
 export type ServedRequest = { fixture: string; request: ChatCompletionRequest };
 
 type Service = {
@@ -104,8 +105,8 @@ export const searchableTools = (req: ChatCompletionRequest) => {
 export class Model {
   constructor(private readonly svc: Service) {}
 
-  /** Answers a request matching `match` (plus this test's directory) with `response`. */
-  on(match: FixtureMatch, response: FixtureResponse, opts: FixtureOpts = {}, label = JSON.stringify(match)): this {
+  /** Answers a request matching `match` (plus this test's directory) with `response`; one that is a function can wait for what the test does first. */
+  on(match: FixtureMatch, response: Answer, opts: FixtureOpts = {}, label = JSON.stringify(match)): this {
     const dir = this.svc.dir;
     // The prompt and the tool result are matched here, not by aimock: it reads the last message, which is the reminder.
     const { userMessage, toolCallId, predicate: own, ...rest } = match;
@@ -134,14 +135,14 @@ export class Model {
     return this.add({ userMessage: prompt, predicate: isTitle }, { content: title }, {}, `title ${prompt}`);
   }
 
-  private add(match: FixtureMatch, response: FixtureResponse, opts: FixtureOpts, label: string): this {
+  private add(match: FixtureMatch, response: Answer, opts: FixtureOpts, label: string): this {
     const svc = this.svc;
     svc.scripts.push({
       ...opts,
       match,
       response: (req) => {
         svc.served.push({ fixture: label, request: req });
-        return response;
+        return typeof response === 'function' ? response() : response;
       },
     });
     svc.apply();

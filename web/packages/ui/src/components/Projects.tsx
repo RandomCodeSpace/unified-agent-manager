@@ -1,7 +1,7 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
-import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
   PICKED_BADGE_COLORS,
   DEFAULT_BRANCH_PREFIX,
@@ -27,9 +27,10 @@ import { usePresence } from './ui/collapse';
 import { AlertDialog, Dialog } from './ui/dialog';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
+import { lazyAgain } from '../lib/lazyAgain';
 
 /** The folder picker loads when Add project opens, never with the app. */
-const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
+const FolderPicker = lazyAgain(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
 /** Add a project by directory. A 409 means the directory already has one: that project is selected instead. */
 /** Shared by the three dialogs: `open` drives the transition, `onClosed` fires after it, then the owner unmounts. */

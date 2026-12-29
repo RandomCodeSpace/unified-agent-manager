@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { describeError, type ApiClient, type CustomModel, type Meta } from '../api';
 import type { Auth, State } from '../state';
+import { filesWait } from './filesAway';
 import { editing, popupOpen } from './overlays';
 import { checkDue, decideUpdate, reloadOrOffer, type UpdateBlockers, type UpdateDecision } from './update';
 import { increment } from './useEventStream';
 
 const blockers = (): UpdateBlockers => ({
-  draft: !!document.querySelector('[data-draft]') || editing(),
+  draft: !!document.querySelector('[data-draft]') || editing() || filesWait(),
   popup: popupOpen(),
 });
 

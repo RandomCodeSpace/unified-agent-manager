@@ -1,5 +1,5 @@
 import { Check, ChevronRight, CircleDashed, Copy, Ellipsis, FileText, Minus, X } from 'lucide-react';
-import { Suspense, lazy, memo, useContext, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, memo, useContext, useRef, useState, type MouseEvent } from 'react';
 import type { Interaction, Item, NativeFileEdit, ToolStatus } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
@@ -45,11 +45,12 @@ import { Tip } from '../ui/tooltip';
 import { UamTool } from '../ui/uam';
 import { isDiff } from './shared';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
+import { lazyAgain } from '../../lib/lazyAgain';
 
 /** A chart card loads with the first chart shown, never with the app; meanwhile it stands as the card does while its rows load. */
-const ChartCard = lazy(() => import('../Chart').then((m) => ({ default: m.ChartCard })));
-const ArtifactCard = lazy(() => import('../Artifacts').then((m) => ({ default: m.ArtifactCard })));
-const InlinePatch = lazy(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
+const ChartCard = lazyAgain(() => import('../Chart').then((m) => ({ default: m.ChartCard })));
+const ArtifactCard = lazyAgain(() => import('../Artifacts').then((m) => ({ default: m.ArtifactCard })));
+const InlinePatch = lazyAgain(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
 /** A call's row menu (right-click): expand, open its files in the preview, copy its command or input and its output. */
 export function useToolActions(item: Item, open: boolean, toggle: () => void, sessionId?: string) {

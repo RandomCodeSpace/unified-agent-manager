@@ -92,6 +92,25 @@ test('a diff of 3,000 lines holds few nodes, however far it was scrolled', async
   expect(await nodes(region)).toBeLessThan(6000);
 });
 
+test('one jump to the end of a long diff whose lines wrap stays at its last lines, which can be used', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const { region } = await openLargeDiff(page, project, model, workdir);
+  await expect(line(region, 10)).toBeVisible();
+  // As the End key and the scrollbar do: once, to where the end is taken to be.
+  await scroller(region).evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(line(region, 4992)).toBeInViewport();
+  const below = () => scroller(region).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  expect(await below()).toBeLessThan(2);
+  await line(region, 4990).click();
+  await expect(region.getByRole('textbox', { name: 'Comment on line 4991' })).toBeInViewport();
+});
+
 test('find, selection and copy reach the lines of a long diff that are not drawn', async ({
   page,
   context,

@@ -1,7 +1,7 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { MessageCircleQuestion, ShieldQuestion, TriangleAlert } from 'lucide-react';
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { Suspense, useId, useRef, useState } from 'react';
 import { describeError, isStatus, type Answer, type Interaction, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
 import { hintPath } from '../lib/filePaths';
@@ -15,11 +15,12 @@ import { ToolText, UamMark, uamText } from './ui/uam';
 import { writePatch, oneTimeOption, permissionButtons, assistedNote } from './interactions/permission';
 import { DecidedRow, AskedBy, ApprovalDetails } from './interactions/parts';
 import { ActionForm, QuestionForm } from './interactions/forms';
+import { lazyAgain } from '../lib/lazyAgain';
 
 // The composer reads these from here.
 export { ComposerPlan, ComposerQuestion, LATE_CLICK_MS } from './interactions/composerQuestion';
 
-const InlinePatch = lazy(() => import('./changes/fileView').then((m) => ({ default: m.InlinePatch })));
+const InlinePatch = lazyAgain(() => import('./changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
 /**
  * Permission or question card. The first answer from any tab wins: a 409 means someone

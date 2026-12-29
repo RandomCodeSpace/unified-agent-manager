@@ -11,7 +11,8 @@ import {
   type UpdateData,
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
-import { draftKey, forgetDraft, staleDraftKeys, sweepsStale } from './drafts';
+import { forgetFiles } from './filesAway';
+import { draftKey, forgetDraft, newTaskKey, staleDraftKeys, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
@@ -31,6 +32,17 @@ export const STREAM_BATCH_MS = 250;
 
 /** Hoisted: the stream's retry timer sits five functions deep, and its updater would be a sixth. */
 export const increment = (n: number) => n + 1;
+
+/** The Thread or the Project of the draft `key` is gone: its draft goes with it, not at the next snapshot's sweep, and what else is stored of it (`others`). */
+function dropDraft(key: string, ...others: string[]) {
+  forgetDraft(key);
+  forgetFiles(key);
+  try {
+    for (const one of [key, ...others]) localStorage.removeItem(one);
+  } catch {
+    // Storage unavailable: nothing to remove.
+  }
+}
 
 /** What the Task list's storage sweep last covered: each reopened stream starts with a snapshot, and only a changed membership needs another full sweep. */
 export type SweptMembership = { tasks: Set<string>; projects: Set<string> } | null;
@@ -315,17 +327,12 @@ export function useEventStream({
         if (data.name === 'session_removed') {
           forgetArchive(data.session_id);
           forgetThread(data.session_id);
-          // Its draft and review marks go with it, not at the next snapshot's sweep.
-          forgetDraft(data.session_id);
-          try {
-            localStorage.removeItem(draftKey(data.session_id));
-            localStorage.removeItem(reviewKey(data.session_id));
-          } catch {
-            // Storage unavailable: nothing to remove.
-          }
+          dropDraft(draftKey(data.session_id), reviewKey(data.session_id));
         }
-        if (data.name === 'project_removed')
+        if (data.name === 'project_removed') {
+          dropDraft(newTaskKey(data.project_id));
           for (const s of listed.current) if (s.project_id === data.project_id) forgetThread(s.id);
+        }
         // A rewind may drop recorded events that cached archive pages still hold.
         if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);
         // Invalidations precede React's commit. A click in between must not

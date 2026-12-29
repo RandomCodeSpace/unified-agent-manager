@@ -1,5 +1,5 @@
 import { Gauge } from 'lucide-react';
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { Suspense, useEffect, useId, useState } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
@@ -8,6 +8,7 @@ import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
+import { lazyAgain } from '../lib/lazyAgain';
 
 // The popover's content (Usage.tsx) loads apart from the app: with its first opening, or once the page is
 // idle. The module, once here, is rendered directly: it never suspends, so an opening never waits for
@@ -18,7 +19,7 @@ const loadUsage = () =>
     usageModule = m;
     return m;
   });
-const UsageContentLazy = lazy(() => loadUsage().then((m) => ({ default: m.UsageContent })));
+const UsageContentLazy = lazyAgain(() => loadUsage().then((m) => ({ default: m.UsageContent })));
 
 export const QUOTA_TONES = {
   healthy: 'text-success',

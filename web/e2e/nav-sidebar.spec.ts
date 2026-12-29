@@ -306,7 +306,10 @@ test('pinned threads lie in a tray of their own, one line each, and name their P
   uam,
   project,
 }) => {
-  const badge = (id: string) => uam.api('PATCH', `/api/projects/${id}`, { badge: { icon: '🪐', color: 'lime' } });
+  const badge = (id: string, icon = '🪐') =>
+    uam.api('PATCH', `/api/projects/${id}`, { badge: { icon, color: 'lime' } });
+  // A badge that no other Project has: the ones that UAM gives have a hundred looks, so they come again.
+  await badge(project.id);
   const kept = await idleThread(uam.api, project, 'Kept on top');
   await uam.api('POST', `/api/sessions/${kept}/pin`);
   await idleThread(uam.api, project, 'Below the tray');
@@ -322,13 +325,18 @@ test('pinned threads lie in a tray of their own, one line each, and name their P
   const [box, below] = [(await tray.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
   expect(below.y).toBeGreaterThanOrEqual(box.y + box.height + 8);
   // Another Project with the same badge: the row names its own.
-  await badge(project.id);
   const dir = path.join(uam.home, 'projects', `twin-${Math.random().toString(36).slice(2, 8)}`);
   fs.mkdirSync(dir, { recursive: true });
   const twin = (await uam.api('POST', '/api/projects', { dir })) as Project;
   await badge(twin.id);
   await idleThread(uam.api, twin, 'Row of the twin');
   await expect(row.locator('[data-project-name]')).toHaveText(project.name);
+  // Once the other one has a badge of its own, the badge tells again.
+  await badge(twin.id, '🚀');
+  await expect(row.locator('[data-project-name]')).toHaveCount(0);
+  // Nothing stays pinned for the next case.
+  await uam.api('POST', `/api/sessions/${kept}/unpin`);
+  await expect(row).toHaveCount(0);
 });
 
 /** The row's tip, which spells out its status ("Finished, unread"). */

@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Item, type SessionDetail } from '../../src/api';
 import { RailSlot } from '../../src/components/task/railSlot';
-import { openMenu, openSearch, renderApp } from './render';
+import { openMenu, openSearch, renderApp, sidebar } from './render';
 
 /** A module whose file does not come for its first `times` reads. */
 function missing(path: string, times: number) {
@@ -78,4 +78,17 @@ test('settings that the search could not read are found by the next search', asy
   await user.clear(box);
   await user.type(box, 'merge when');
   expect(await dialog.findByRole('region', { name: 'Settings' })).toBeTruthy();
+});
+
+test('Settings whose code does not come says so, closes, and opens at the next press', async () => {
+  missing('../../src/components/Settings', 1);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { user } = renderApp('#task=t2');
+  const press = async () => user.click((await sidebar()).getByRole('button', { name: /^Settings/ }));
+  await press();
+  expect(await screen.findByText('Settings could not be shown.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
+  await waitFor(() => expect(screen.queryByText('Settings could not be shown.')).toBeNull());
+  await press();
+  expect(await screen.findByRole('searchbox', { name: 'Find a setting' })).toBeTruthy();
 });

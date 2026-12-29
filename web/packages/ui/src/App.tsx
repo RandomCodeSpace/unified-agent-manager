@@ -56,7 +56,6 @@ import { useThreadKeys } from './lib/useThreadKeys';
 import { forgetProject, forgetThread, useThreadMemory } from './lib/useThreadMemory';
 import { suggestSettle, useThreadRequests } from './lib/useThreadRequests';
 import { useThreadTitle } from './lib/useThreadTitle';
-import { useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation } from './lib/useViewFocus';
 import { useViewHistory } from './lib/useViewHistory';
 import { useViewOpeners } from './lib/useViewOpeners';
@@ -107,7 +106,6 @@ export default function App() {
   const { meta, metaError, checkVersion, refreshMeta, onCodeLost } = catalog;
   const column = useSidebarColumn({ auth, size, emptyWorkspace: loaded && sessions.length === 0, drawer });
   const { closeSidebar, sheetInline, toggleActions } = column;
-  useTypeToCompose(auth);
   const changes = useExpandedChanges(narrow, size.low);
   const { cover } = changes;
   const live = useLiveThreads({ api, signIn, state, dispatch, memory, view, checkVersion, setNotice, setFilter });
@@ -255,6 +253,7 @@ export default function App() {
               tasks={tasks}
               setNotice={setNotice}
               refreshing={pane.stale && state.previousCached}
+              NotifyOffer={views?.NotifyOffer}
             />
             <MainPane
               pane={pane}
