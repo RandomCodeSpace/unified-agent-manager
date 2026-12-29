@@ -305,12 +305,17 @@ func (m *Manager) loadThreadLocked(s *webSession, rec store.SessionRecord, cut *
 		m.dirty[s.id] = struct{}{}
 	}
 	prior, work := m.savedWorkLocked(s, rec.Web)
-	if turn := busy(s.base); turn || work != nil && !work.Stopped {
-		if turn || len(work.Agents) != 0 || s.retry.pending != nil {
-			// Subagents still running had not ended the turn for the
-			// creator (childEndLocked), nor had a wait for a retry.
-			cut.interrupted = append(cut.interrupted, s)
-		}
+	turn := busy(s.base)
+	cutNow := turn || work != nil && !work.Stopped
+	// The last service left it to this start to continue a cut turn, or to tell
+	// of its end (savedEndOwed).
+	left := s.stage == StageActive && s.base == StateInterrupted && s.family.turnRan
+	if left || cutNow && (turn || len(work.Agents) != 0 || s.retry.pending != nil) {
+		// Subagents still running had not ended the turn for the
+		// creator (childEndLocked), nor had a wait for a retry.
+		cut.interrupted = append(cut.interrupted, s)
+	}
+	if cutNow {
 		if !turn {
 			prior = resumeBackground
 		}
@@ -412,14 +417,16 @@ func (m *Manager) safeLoadedChildrenLocked() {
 	}
 }
 
-// pickUpLoaded tells the creators of interrupted that a turn was cut, and has
-// each of the loaded Threads go on with what waits in it: the check of a
-// message, its creator's notes, and the save that openLine needs.
+// pickUpLoaded tells the creators of interrupted that a turn was cut, unless
+// this start continues it, and has each of the loaded Threads go on with what
+// waits in it: the check of a message, its creator's notes, and the save that
+// openLine needs.
 func (m *Manager) pickUpLoaded(interrupted, loaded []*webSession) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// Clean shutdown already records the interruption. Only synthesize a note
-	// for a child whose saved turn was still running when the service died.
+	// A clean stop already told of the turns that nothing continues. These are
+	// the others: a turn that ran as the service died, and one that was to go on.
+	// One that goes on now has not ended (turnEnded).
 	for _, s := range interrupted {
 		m.childEndLocked(s, SessionSummary{Stage: StageActive, State: StateWorking}, m.summaryLocked(s))
 	}

@@ -180,6 +180,11 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.memory.notes = loadMemoryNotes(web.MemoryNotes)
 		s.subagents.labels = loadSubagentLabels(web.SubagentLabels)
 		s.peers.outbox, s.family.endOwed = keptSent(slices.Clone(web.SentMessages)), web.EndOwed
+		if s.family.endOwed && s.base == StateInterrupted {
+			// It is the end of the cut turn (savedEndOwed), which comes only if
+			// this start does not continue it (loadThreadLocked).
+			s.family.endOwed, s.family.turnRan = false, true
+		}
 		if web.NativePaths != nil {
 			s.files.nativePaths, s.files.nativePathsAt = web.NativePaths.Paths, web.NativePaths.At
 		}

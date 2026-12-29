@@ -75,7 +75,7 @@ type threadFamily struct {
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	ended, ran := s.turnEnded(before, after), s.family.turnRan || turnRunning(before.State)
-	s.family.turnRan = after.Retry != nil || !s.sends.undone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
+	s.family.turnRan = after.Retry != nil || ran && s.resume.goesOn() || !s.sends.undone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
 	parent := m.sessions[s.origin.spawnedBy]
 	if s.origin.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
@@ -179,11 +179,19 @@ func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, c
 // conversation (starting) is no turn, so a reopen the provider refuses ends
 // none, and neither does a send that was undone. A turn whose subagents
 // still run has not ended: its reply only says what it waits for, and it
-// ends when they have. Nor has a failed turn uam continues by itself
-// (failure_retry.go). childEndLocked, last to read it, keeps family.turnRan.
+// ends when they have. Nor has a turn uam continues by itself: a failed one
+// (failure_retry.go), or one that a stop of uam cut (resume.go). childEndLocked,
+// last to read it, keeps family.turnRan.
 func (s *webSession) turnEnded(before, after SessionSummary) bool {
-	return !s.sends.undone && (s.family.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 && after.Retry == nil &&
+	return !s.sends.undone && (s.family.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 && after.Retry == nil && !s.resume.goesOn() &&
 		after.State != StateIdle && after.State != StateClosed
+}
+
+// savedEndOwed is whether the creator of s is still to hear of an end, to save
+// for the next start: also of a cut turn that uam is to continue, as that start
+// may not continue it.
+func (s *webSession) savedEndOwed() bool {
+	return s.family.endOwed || s.origin.spawnedBy != "" && s.family.turnRan && s.resume.goesOn()
 }
 
 func diffFiles(d *DiffStat) int {
