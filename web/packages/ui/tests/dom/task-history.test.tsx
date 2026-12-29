@@ -447,6 +447,46 @@ test('a failed forward read shows how to retry at the newer edge even with no ol
   expect(await screen.findByText('Read failed. Scroll down to retry.')).toBeTruthy();
 });
 
+/** Reads of older pages that wait for an answer, as over a slow network. */
+function slowPages() {
+  const read = vi.spyOn(api, 'history').mockImplementation(() => new Promise(() => {}));
+  onTestFinished(() => read.mockRestore());
+  return read;
+}
+
+test('Jump to bottom while an older page loads ends that read, and the next scroll up reads it again', async () => {
+  const read = slowPages();
+  render(<Reader />);
+  const view = screen.getByTestId('reader');
+  fireEvent.wheel(view, { deltaY: -100 });
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  // A jump that waits for that read ends with it: the reader wants the latest now.
+  fireEvent.click(screen.getByText('Go to message'));
+  fireEvent.click(screen.getByText('Jump to bottom'));
+  expect(read.mock.calls[0][2]?.aborted).toBe(true);
+  await act(async () => {});
+  expect(read).toHaveBeenCalledOnce();
+  read.mockResolvedValue({ seq: 2, items: [message('older')], before: '', after: '' });
+  fireEvent.wheel(view, { deltaY: -100 });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(read.mock.calls[1][1]).toBe('cursor');
+  expect(await screen.findByText('older')).toBeTruthy();
+});
+
+test('a prompt sent while an older page loads leaves the older pages readable', async () => {
+  const { user } = await openTask('t15');
+  const read = slowPages();
+  const view = screen.getByRole('region', { name: 'Conversation' });
+  fireEvent.wheel(view, { deltaY: -100 });
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(await screen.findByText('Loading earlier messages…')).toBeTruthy();
+  await user.type(composer(), 'Next step');
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.queryByText('Loading earlier messages…')).toBeNull());
+  fireEvent.wheel(view, { deltaY: -100 });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+});
+
 test('Space pages toward newer history after older pages loaded, as PageDown does', async () => {
   await openTask('t15');
   const read = vi

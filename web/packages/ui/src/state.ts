@@ -21,7 +21,7 @@ import type {
 } from './api';
 import { DEFAULT_SETTINGS, connectionChanged, snapshotArrived } from './state/connection.ts';
 import type { HeldFrame } from './state/heldFrames.ts';
-import { historyFailed, historyLatest, historyLoaded, historyLoading } from './state/historyPages.ts';
+import { historyCancelled, historyFailed, historyLatest, historyLoaded, historyLoading } from './state/historyPages.ts';
 import { removeProject, removeSession, sessionFrame, upsertProject, upsertSession } from './state/lists.ts';
 import { upsert } from './state/items.ts';
 import {
@@ -158,6 +158,8 @@ export type Action =
   | { type: 'history_latest'; sessionId: string }
   | { type: 'history_loaded'; sessionId: string; before: string; page: HistoryPage }
   | { type: 'history_failed'; sessionId: string; before: string; error: string }
+  /** The read under way was given up: nothing of it stays, so the same page can be asked for again. */
+  | { type: 'history_cancelled'; sessionId: string }
   /** A session from an HTTP reply; ignored when the live state is already newer (by updated_at). */
   | { type: 'upsert_session'; session: SessionSummary }
   | { type: 'remove_session'; id: string }
@@ -199,6 +201,8 @@ export function reducer(state: State, action: Action): State {
       return historyLoading(state, action);
     case 'history_failed':
       return historyFailed(state, action);
+    case 'history_cancelled':
+      return historyCancelled(state, action);
     case 'history_loaded':
       return historyLoaded(state, action);
     case 'upsert_session':
