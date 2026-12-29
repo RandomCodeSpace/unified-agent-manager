@@ -14,6 +14,7 @@ covers:
   - internal/web/charts/
   - internal/web/artifacts.go
   - internal/web/artifact_bundle.go
+  - internal/web/bundle_process.go
   - internal/web/whole_page.go
   - internal/web/routines/
   - internal/web/autopilot_start.go
@@ -264,7 +265,8 @@ A page works in the same closed frame as a
 files and relative paths. UAM sends the page together with the style sheets, scripts,
 pictures and fonts that its HTML and CSS name, up to 16 MiB, so it opens whole behind a
 sign-in proxy. A file that only a script asks for, a video, or a file above this limit
-can be missing there. To let pages reach other hosts, see
+can be missing there. UAM leaves a style sheet or a script as it is if it needs too much
+memory or time to read, and tells the agent. To let pages reach other hosts, see
 [[guide/settings#Server|Trusted domains]]. **Do not trust a page because UAM shows
 it.** A link in it can send data to any host.
 

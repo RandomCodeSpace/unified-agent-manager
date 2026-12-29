@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/version"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web"
 )
 
 func TestRunDefaultsToHelpWithoutCreatingState(t *testing.T) {
@@ -96,7 +97,8 @@ func TestMainStatelessCommandsSkipLoggerAndStore(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"help", "version"} {
+	// The service gives the last one its work on standard input; here it has none.
+	for _, command := range []string{"help", "version", web.BundleCommand} {
 		cmd := cliMainSubprocess(t, command, blocked, blocked)
 		output, err := cmd.CombinedOutput()
 		if err != nil {

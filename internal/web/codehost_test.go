@@ -22,6 +22,9 @@ import (
 // TestMain keeps every test of the package away from the machine's GitLab
 // credentials: no token in the environment and no git credential helper.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == BundleCommand {
+		os.Exit(testBundler())
+	}
 	for _, name := range []string{"GITLAB_TOKEN", "GL_TOKEN", "GITLAB_HOST"} {
 		_ = os.Unsetenv(name)
 	}
