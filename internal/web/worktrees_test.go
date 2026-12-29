@@ -138,6 +138,15 @@ func TestWorktreeKeepsTheProjectInside(t *testing.T) {
 	if err := ts.m.restoreWorktree(t.Context(), budgetSession(t, ts.m, sum.ID)); err == nil {
 		t.Fatal("restored a linked folder")
 	}
+	// A removed checkout is made from the branch as it is now.
+	gitIn(t, repo, "worktree", "remove", "--force", place.Worktree)
+	if worktreeDirectory(place.Worktree, sum.Workdir) {
+		t.Fatal("found the project in a removed worktree")
+	}
+	gitIn(t, repo, "branch", "-f", place.Branch, "feature")
+	if err := ts.m.restoreWorktree(t.Context(), budgetSession(t, ts.m, sum.ID)); err == nil || worktreeGone(place.Worktree) {
+		t.Fatalf("link on the updated branch = %v", err)
+	}
 }
 
 // Every file-system route of a worktree Thread reads the worktree, not the

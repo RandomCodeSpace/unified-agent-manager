@@ -662,6 +662,20 @@ func TestOffBranchEdges(t *testing.T) {
 	if err := offBranch(t.Context(), plain, "uam/x"); err == nil {
 		t.Fatalf("not a repository = %v", err)
 	}
+	git, err := lookGit()
+	noErr(t, err)
+	if err := worktreeHistory(t.Context(), git, plain, "main"); statusOf(err) != http.StatusConflict {
+		t.Fatalf("no HEAD = %v", err)
+	}
+	repo := branchRepo(t)
+	if err := worktreeHistory(t.Context(), git, repo, "gone"); statusOf(err) != http.StatusConflict {
+		t.Fatalf("branch gone = %v", err)
+	}
+	// A new checkout with no reflog has no previous commits to check.
+	gitIn(t, repo, "config", "core.logAllRefUpdates", "false")
+	path := filepath.Join(plain, "worktree")
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "new", path)
+	noErr(t, offBranch(t.Context(), path, "new"))
 }
 
 // A branch that went without uam removing it is not made again from the
