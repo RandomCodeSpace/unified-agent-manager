@@ -1,5 +1,7 @@
 // The browsers for agents: the checks and buttons in Settings, the note in Features, and the card of a thread that waits
 // for Allow.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
@@ -107,6 +109,19 @@ test('an action that fails says why, and another port is saved', async () => {
   await user.clear(port);
   await user.type(port, '9333{Enter}');
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ browser_port: 9333 }));
+});
+
+// docs/guide/my-browser.md, "Set up your browser": the profile is in the owner's own folder, which is private.
+const OPTIONS = '--remote-debugging-port=9222 --user-data-dir="%LOCALAPPDATA%\\agent-browser"';
+const browserGuide = () => readFileSync(join(import.meta.dirname, '../../../../../docs/guide/my-browser.md'), 'utf8');
+
+test('the page and the guide give a profile folder of the owner', async () => {
+  const { page } = await openPage(status({ port_state: 'closed' }));
+  expect(await page.findByRole('button', { name: `Copy ${OPTIONS}` })).toBeTruthy();
+  const guide = browserGuide();
+  expect(guide).toContain(`\`${OPTIONS}\``);
+  expect(guide).toContain('--user-data-dir=`"$env:LOCALAPPDATA\\agent-browser`"');
+  expect(guide).not.toContain('--user-data-dir=C:');
 });
 
 test('the browser that shows UAM comes first', () => {
