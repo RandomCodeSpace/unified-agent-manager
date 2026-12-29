@@ -252,7 +252,7 @@ func (m *Manager) RemoveBranch(ctx context.Context, project, branch, tip string)
 		log.Info("branch kept", "branch", branch, "error", err)
 		return newError(http.StatusConflict, "git did not delete %s. Look at it again.", branch)
 	}
-	m.markBranchRemoved(repo.common, branch, "")
+	m.markBranchRemoved(repo.common, branch, "", "")
 	return nil
 }
 

@@ -131,9 +131,8 @@ func ignoredPaths(ctx context.Context, git, dir string) (paths []string, cut boo
 // offBranch refuses removing or putting away the worktree at path, made for
 // a Thread on branch, while its HEAD is not on that branch: commits made on
 // a detached HEAD are on no branch and go with the worktree, and reopening
-// would bring back the branch without the work made on another. nil when
-// HEAD is on branch, the folder is gone, or path or branch is empty (not a
-// Thread's worktree). A git failure refuses too.
+// would bring back the branch without the work made on another. Check
+// its history too after a switch back. A git failure refuses too.
 func offBranch(ctx context.Context, path, branch string) error {
 	if path == "" || branch == "" {
 		return nil
@@ -152,13 +151,47 @@ func offBranch(ctx context.Context, path, branch string) error {
 	head := strings.TrimSpace(string(out))
 	switch {
 	case code == 0 && head == "refs/heads/"+branch:
-		return nil
+		return worktreeHistory(ctx, git, path, branch)
 	case code == 0:
 		return newError(http.StatusConflict, "This thread's worktree is on %s, not on its branch %s. Switch it back to %s first.", clipRunes(displaytext.Sanitize(strings.TrimPrefix(head, "refs/heads/")), maxNameRunes), branch, branch)
 	case code == 1: // --quiet: HEAD is not a symbolic ref
-		return newError(http.StatusConflict, "This thread's worktree is on a detached HEAD, not on its branch %s: commits made there are on no branch and would be lost with the worktree. Put them on a branch or switch back to %s first.", branch, branch)
+		return newError(http.StatusConflict, "This thread's worktree is on a detached HEAD, not on its branch %s. Put any new commits on a branch before you switch back to %s.", branch, branch)
 	}
 	return newError(http.StatusConflict, "git could not tell which branch this thread's worktree is on: %s", gitMessage(stderr))
+}
+
+// worktreeHistory checks what goes with the worktree's HEAD reflog after
+// a switch back to the branch. The branch's own reflog stays with it and
+// is checked separately before the branch goes.
+func worktreeHistory(ctx context.Context, git, path, branch string) error {
+	read := gitAnswer(ctx, &gitRepo{git: git, top: path})
+	unread := newError(http.StatusConflict, "Git could not check this worktree's history. Check its reflog first.")
+	log, code := read("reflog", "show", "--format=%H %gs", "HEAD")
+	if code != 0 {
+		return unread
+	}
+	held, replaced := reflogCommits(log, true)
+	if len(held) == 0 {
+		return nil
+	}
+	if branch != "" {
+		moves, code := branchMoves(read, branch)
+		if code != 0 {
+			return unread
+		}
+		kept, _ := reflogCommits(moves, false)
+		replaced = append(replaced, kept...)
+	}
+	args := append([]string{"rev-list", "--max-count=1"}, held...)
+	args = append(args, "--not", "--branches", "--remotes", "--tags")
+	commit, code := read(append(args, replaced...)...)
+	if code != 0 {
+		return unread
+	}
+	if commit != "" {
+		return newError(http.StatusConflict, "Commit %s is on no branch. Put it on a branch before you remove this worktree.", commit)
+	}
+	return nil
 }
 
 // commitsAtRisk refuses removing the worktree at path while that would lose
@@ -172,12 +205,12 @@ func commitsAtRisk(ctx context.Context, path, branch string) error {
 	if err != nil {
 		return err
 	}
-	_, code, stderr, err := runGit(ctx, git, path, 4096, "symbolic-ref", "--quiet", "HEAD")
+	out, code, stderr, err := runGit(ctx, git, path, 4096, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
 		return err
 	}
 	if code == 0 {
-		return nil // on a branch, which stays
+		return worktreeHistory(ctx, git, path, strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/heads/"))
 	}
 	var refs []byte
 	if code == 1 { // --quiet: HEAD is not a symbolic ref
@@ -191,5 +224,5 @@ func commitsAtRisk(ctx context.Context, path, branch string) error {
 	case len(refs) == 0:
 		return newError(http.StatusConflict, "This worktree is on a detached HEAD with commits that are on no branch and would be lost with it. Put them on a branch first.")
 	}
-	return nil
+	return worktreeHistory(ctx, git, path, "")
 }

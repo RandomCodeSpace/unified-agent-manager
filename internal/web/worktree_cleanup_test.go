@@ -573,8 +573,19 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit || len(ts.m.removedLog()) != 0 {
 				t.Fatalf("worktree gone %v, removed %+v", worktreeGone(path), ts.m.removedLog())
 			}
-			// Back on its branch, it goes as any clean worktree does.
+			// Back on its branch, a commit made while detached still needs
+			// a branch. A commit made on another branch already has one.
 			gitIn(t, path, "switch", "-q", branch)
+			if name == "commit on a detached HEAD" {
+				if err := ts.m.checkUnsaved(t.Context(), sum.ID); err == nil || !strings.Contains(err.Error(), commit) {
+					t.Errorf("settle check after switch = %v", err)
+				}
+				if err := removeWorktree(t.Context(), path, branch, false, nil); err == nil || worktreeGone(path) {
+					t.Fatal("removed the worktree with a commit on no branch")
+				}
+				gitIn(t, path, "branch", "saved", commit)
+				noErr(t, ts.m.checkUnsaved(t.Context(), sum.ID))
+			}
 			if err := ts.m.RemoveWorktree(t.Context(), path, false); err != nil || !worktreeGone(path) {
 				t.Fatalf("remove on its branch = %v", err)
 			}
@@ -799,7 +810,7 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 		t.Fatalf("restore overtook the sweep: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	m.markBranchRemoved(repoOf(t.Context(), repo), branch, "")
+	m.markBranchRemoved(repoOf(t.Context(), repo), branch, "", "")
 	m.worktrees.ops.Unlock()
 	noErr(t, <-restored)
 	if got, want := gitOutput(t, path, "rev-parse", "HEAD"), gitOutput(t, repo, "rev-parse", "origin/main"); got != want {

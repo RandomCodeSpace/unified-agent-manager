@@ -384,9 +384,31 @@ func TestBranchThatTheHostUpdatedGoes(t *testing.T) {
 	}
 }
 
-// The copies that earlier versions left on origin go too: a Thread says that
-// uam deleted its branch as merged.
-func TestFindsTheBranchesEarlierVersionsLeft(t *testing.T) {
+// A name can be in use again after a restart, even at a commit already
+// on main. The Thread's old record is only for the first branch.
+func TestRemoteNameIsUsedAgain(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	mergedOnHost(t, h)
+	h.putAway()
+	h.m.deleteRemoteBranches()
+	if h.onRemote(h.branch) || len(h.remotes()) != 0 {
+		t.Fatal("the first branch stayed")
+	}
+	st := h.m.store
+	noErr(t, h.m.Shutdown(t.Context()))
+	gitIn(t, h.host, "push", "-q", "origin", "main:refs/heads/"+h.branch)
+	gitIn(t, h.repo, "fetch", "-q", "origin")
+	h.start(st, agenttest.NewProvider("fake", allCaps))
+	h.m.findRemotes()
+	h.m.deleteRemoteBranches()
+	if !h.onRemote(h.branch) || !h.tracked(h.branch) || len(h.remotes()) != 0 {
+		t.Fatal("took the new branch for a copy of the first")
+	}
+}
+
+// The setting can leave the copy on origin until a later sweep.
+func TestRemoteCleanupAfterTurningItOn(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, true)
 	mergedOnHost(t, h)
@@ -405,6 +427,23 @@ func TestFindsTheBranchesEarlierVersionsLeft(t *testing.T) {
 	h.m.deleteRemoteBranches()
 	if h.onRemote(h.branch) || h.tracked(h.branch) {
 		t.Fatal("the branch is still on origin")
+	}
+}
+
+// Turning cleanup on does not give it a new commit to delete.
+func TestRemoteChangedWhileKept(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	keepRemote(t, h, true)
+	h.putAway()
+	gitIn(t, h.host, "push", "-q", "origin", "+main:refs/heads/"+h.branch)
+	gitIn(t, h.repo, "fetch", "-q", "origin")
+	keepRemote(t, h, false)
+	h.m.findRemotes()
+	h.m.deleteRemoteBranches()
+	if !h.onRemote(h.branch) || !h.tracked(h.branch) || len(h.remotes()) != 0 {
+		t.Fatal("used the new commit for cleanup")
 	}
 }
 

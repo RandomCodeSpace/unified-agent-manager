@@ -938,6 +938,8 @@ type WebPlace struct {
 	// default branch, or the branch MergedInto names.
 	BranchRemoved bool   `json:"branch_removed,omitempty"`
 	MergedInto    string `json:"merged_into,omitempty"`
+	// DeferredHead is the commit on origin when cleanup there was off.
+	DeferredHead string `json:"deferred_head,omitempty"`
 	// PortBase is the first of the ten ports the Threads in the worktree
 	// have to themselves; 0 when none were free or an older version made it.
 	PortBase int `json:"port_base,omitempty"`

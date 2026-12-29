@@ -103,6 +103,43 @@ func TestWorktreeThreadOfASubfolderProject(t *testing.T) {
 	}
 }
 
+// A Project folder can be a directory on one branch and a link on another.
+func TestWorktreeKeepsTheProjectInside(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	gitIn(t, repo, "switch", "-q", "feature")
+	gitIn(t, repo, "rm", "-q", "docs/guide.md")
+	noErr(t, os.Symlink(worktreeRepo(t), filepath.Join(repo, "docs")))
+	gitIn(t, repo, "add", "docs")
+	gitIn(t, repo, "commit", "-qm", "project layout")
+	gitIn(t, repo, "switch", "-q", "main")
+	ts := newTestServer(t, ServerConfig{})
+	useWorktreeRoot(t, ts.m)
+	project := addProject(t, ts.m, filepath.Join(repo, "docs"))
+	makeThread := func(base string) (SessionSummary, error) {
+		return ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree, Base: base}})
+	}
+	if _, err := makeThread("feature"); statusOf(err) != http.StatusConflict || len(ts.prov.Opens()) != 0 {
+		t.Fatalf("link = %v, opened %d", err, len(ts.prov.Opens()))
+	}
+	sum, err := makeThread("main")
+	noErr(t, err)
+	if sum.Workdir != filepath.Join(sum.Worktree.Path, "docs") {
+		t.Fatal("did not open the project folder in the worktree")
+	}
+	place := placeOf(ts.m, sum.ID)
+	p := Project{ID: project, Dir: filepath.Join(repo, "docs")}
+	noErr(t, os.Rename(sum.Workdir, sum.Workdir+"-old"))
+	noErr(t, os.Symlink(repo, sum.Workdir))
+	if release, err := ts.m.keepWorktree(t.Context(), p, sum.Workdir, &place); err == nil {
+		release()
+		t.Fatal("opened a linked folder again")
+	}
+	if err := ts.m.restoreWorktree(t.Context(), budgetSession(t, ts.m, sum.ID)); err == nil {
+		t.Fatal("restored a linked folder")
+	}
+}
+
 // Every file-system route of a worktree Thread reads the worktree, not the
 // Project's folder.
 func TestWorktreeThreadFileRoutes(t *testing.T) {
