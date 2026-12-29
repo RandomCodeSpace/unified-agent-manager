@@ -177,6 +177,39 @@ test('scrolling up pages older history to the first message, holds still while a
   await live.context().close();
 });
 
+test('Jump to bottom while an older page loads: the next scroll up reads that page again', async ({
+  page,
+  project,
+  model,
+  browser,
+  uam,
+}) => {
+  const turns = 4;
+  const url = await history(page, project, model, turns);
+  const reader = await freshReader(browser, url, uam.token);
+  const { held } = await holdHistory(reader);
+  await reader.goto(url);
+  const conv = conversation(reader);
+  await expect(conv.getByText(answer(turns), { exact: true })).toBeVisible();
+  const loading = conv.getByText('Loading earlier messages…');
+  const readsPage = (n: number) =>
+    expect(async () => {
+      await wheelUp(reader, 1500);
+      expect(held).toHaveLength(n);
+      await expect(loading).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
+  await readsPage(1);
+  await reader.getByRole('button', { name: 'Jump to bottom' }).first().click();
+  await expectPinned(reader);
+  await expect(loading).toHaveCount(0);
+
+  await readsPage(2);
+  await held[1].continue();
+  await expect(conv.getByText(ask(1), { exact: true })).toBeAttached();
+  await expect(loading).toHaveCount(0);
+  await reader.context().close();
+});
+
 test('a turn longer than the first page says its time at its end before its prompt is loaded', async ({
   page,
   project,

@@ -358,8 +358,14 @@ export function useTaskHistory({
     if (!el) return;
     returning.current = undefined;
     takeTurnTarget(session.id);
-    historyAbort.current?.abort();
-    historyAbort.current = null;
+    // A read under way ends here, and with it a jump that waits for it: the next scroll up reads the page again.
+    if (historyAbort.current) {
+      waiting.current?.();
+      waiting.current = null;
+      historyAbort.current.abort();
+      historyAbort.current = null;
+      dispatch({ type: 'history_cancelled', sessionId: session.id });
+    }
     if (session.history_after)
       flushSync(() => {
         dispatch({ type: 'history_latest', sessionId: session.id });

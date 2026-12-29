@@ -205,6 +205,66 @@ test('a steer the turn never took up reads Not delivered after Stop, and waits i
   expect(model.served().map((s) => s.fixture)).toEqual(['reply stream on', 'reply too late to matter']);
 });
 
+test('a message whose reply is lost goes again under its own request, and the conversation has it one time', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('other words', 'Other opened.').title('other words', 'Other thread');
+  model.reply('opening words', 'Opened.').title('opening words', 'Lost replies');
+  const ways = ['a switch', 'a reload during the send', 'a reload after the failure'];
+  for (const way of ways) model.reply(`lost before ${way}`, `Answer before ${way}.`);
+  await startThread(page, project, 'other words');
+  await expect(sidebarRow(page, 'Other thread')).toBeVisible();
+  const url = await startThread(page, project, 'opening words');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(sidebarRow(page, 'Lost replies')).toBeVisible();
+  const draft = `uam.draft.${url.split('#task=')[1]}`;
+
+  // The service has the message; its reply never comes (`hang`), or the connection fails.
+  let lose: 'hang' | 'fail' | null = null;
+  const requests: string[] = [];
+  await page.route(/\/api\/sessions\/[^/]+\/prompt$/, async (route) => {
+    requests.push((route.request().postDataJSON() as { request_id: string }).request_id);
+    const how = lose;
+    lose = null;
+    if (!how) return route.continue();
+    await route.fetch();
+    if (how === 'fail') await route.abort('connectionfailed');
+  });
+  const conv = conversation(page);
+  const box = page.getByRole('textbox', { name: 'Message' });
+  for (const way of ways) {
+    const text = `lost before ${way}`;
+    requests.length = 0;
+    lose = way === 'a reload during the send' ? 'hang' : 'fail';
+    await box.fill(text);
+    // The draft is written shortly after the last change.
+    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', draft)).toContain(text);
+    await box.press('Enter');
+    await expect(conv.getByText(`Answer before ${way}.`)).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    if (way !== 'a reload during the send')
+      await expect(
+        page.getByText(/^Could not reach the server\. Nothing will be retried automatically\./),
+      ).toBeVisible();
+    if (way === 'a switch') {
+      await sidebarRow(page, 'Other thread').click();
+      await expect(conv.getByText('Other opened.')).toBeVisible();
+      await sidebarRow(page, 'Lost replies').click();
+    } else await page.reload();
+    await expect(conv.getByText(`Answer before ${way}.`)).toBeVisible();
+    await expect(box).toHaveValue(text);
+    await box.press('Enter');
+    await expect(box).toHaveValue('');
+    expect(requests, `after ${way}`).toEqual([requests[0], requests[0]]);
+  }
+  await page.reload();
+  for (const way of ways) await expect(conv.getByText(`lost before ${way}`, { exact: true })).toHaveCount(1);
+  const answered = model.served().map((s) => s.fixture);
+  expect(answered.filter((f) => f.startsWith('reply lost'))).toEqual(ways.map((way) => `reply lost before ${way}`));
+});
+
 test('typing while a reply streams keeps every character and the caret', async ({ page, project, model }) => {
   model.reply('stream while typing', slow('typing', 80), { latency: 150, chunkSize: 4 });
   await startThread(page, project, 'stream while typing');

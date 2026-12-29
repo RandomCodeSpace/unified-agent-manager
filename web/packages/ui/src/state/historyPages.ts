@@ -37,6 +37,11 @@ export function historyLoading(state: State, action: ActionOf<'history_loading'>
   };
 }
 
+export function historyCancelled(state: State, action: ActionOf<'history_cancelled'>): State {
+  if (state.detail?.id !== action.sessionId || !state.historyRequest?.loading) return state;
+  return { ...state, historyRequest: null };
+}
+
 export function historyFailed(state: State, action: ActionOf<'history_failed'>): State {
   if (
     state.detail?.id !== action.sessionId ||

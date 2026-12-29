@@ -4,7 +4,16 @@ import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } 
 import { kindOf } from '../../lib/attachments';
 import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
-import { NO_DRAFT, joinDrafts, takeBack, writeDraft, type Draft } from '../../lib/drafts';
+import {
+  NO_DRAFT,
+  joinDrafts,
+  sentOf,
+  sentWith,
+  takeBack,
+  writeDraft,
+  type Draft,
+  type SentMessage,
+} from '../../lib/drafts';
 import type { Pending } from '../Attachments';
 import type { Editing } from '../EditResend';
 import { DRAFT_DELAY, storedUpload, type ComposerTask } from './shared';
@@ -21,13 +30,14 @@ const draftOf = (
   { text, files, uploads }: { text: string; files: string[]; uploads: Pending[] },
   settings: PromptSettings | null,
   specKit: SpecKitChoice | null,
-  sentAs: string | undefined,
+  sent: SentMessage | undefined,
 ): Draft => ({
   text,
   files,
   ...(settings ? { settings } : {}),
   ...(specKit && { specKit }),
-  ...(sentAs && { sentAs }),
+  // A draft that waits keeps its own, whatever has the box.
+  ...(sent?.text === text.trim() && { sentAs: sent.id, sentWith: sent.with }),
   attachments: uploads.flatMap((u) =>
     u.status === 'done' && u.id ? [{ id: u.id, name: u.name, size: u.size, kind: u.kind }] : [],
   ),
@@ -47,7 +57,7 @@ export function useKeptDraft({
   picks: { answeringId, keptText },
   specKit,
   editing,
-  settings: { promptSettings, selection },
+  settings: { promptSettings, setPromptSettings, selection },
   pickers,
   results,
   request: { busy, setBusy, setError, setNotice },
@@ -64,7 +74,7 @@ export function useKeptDraft({
   request: ComposerRequest;
 }) {
   const api = useApi();
-  const { storageKey, text, files, setFiles, sentAs } = box;
+  const { storageKey, text, files, setFiles, sent } = box;
   const [parked, setParked] = useState<{ id: string; text: string; files: string[]; uploads: Pending[] } | null>(null);
   /** A side question that has the box while a draft waits, and its text when it got the box last. */
   const [aside, setAside] = useState<{ id: string; text: string } | null>(null);
@@ -110,10 +120,7 @@ export function useKeptDraft({
   // leaving the Task writes it at once. An accepted send clears it (see useSend).
   const buffer = useMemo(() => ({ text, files, uploads }), [text, files, uploads]);
   const kept = parked ?? buffer;
-  const draftNow = useMemo(
-    () => draftOf(kept, promptSettings, specKit, sentAs),
-    [kept, promptSettings, specKit, sentAs],
-  );
+  const draftNow = useMemo(() => draftOf(kept, promptSettings, specKit, sent), [kept, promptSettings, specKit, sent]);
   const latestDraft = useRef(draftNow);
   useEffect(() => {
     latestDraft.current = draftNow;
@@ -123,9 +130,14 @@ export function useKeptDraft({
   useEffect(() => () => writeDraft(storageKey, latestDraft.current), [storageKey]);
 
   // A message sent from here before a switch away and back, and refused since: it goes before what was typed meanwhile.
-  const takeSent = useEffectEvent((sent: Draft, why: string) => {
-    const back = joinDrafts(sent, { ...NO_DRAFT, text: kept.text, files: kept.files });
-    const files = [...sent.attachments.map((a) => storedUpload(api, session.id, a)), ...kept.uploads];
+  const takeSent = useEffectEvent((message: Draft, why: string) => {
+    const back = joinDrafts(message, { ...NO_DRAFT, text: kept.text, files: kept.files });
+    const files = [...message.attachments.map((a) => storedUpload(api, session.id, a)), ...kept.uploads];
+    // With nothing beside it, it is the same message: the one that may have arrived, with its settings.
+    if (!kept.text.trim() && !kept.files.length && !kept.uploads.length) {
+      box.setSent(sentOf(message));
+      if (message.settings) setPromptSettings(message.settings);
+    }
     if (parked) setParked({ ...parked, text: back.text, files: back.files, uploads: files });
     else {
       box.put(back.text);
@@ -134,7 +146,7 @@ export function useKeptDraft({
     }
     setError(`Your last message was not sent: ${why}`);
   });
-  useEffect(() => takeBack(storageKey, (sent, why) => takeSent(sent, why)), [storageKey]);
+  useEffect(() => takeBack(storageKey, (message, why) => takeSent(message, why)), [storageKey]);
 
   /** Asks aside about `quote`: beside a draft, which waits until the question is asked or taken out. */
   function askAside(quote: string) {
@@ -176,13 +188,15 @@ export function useKeptDraft({
     setBusy('queue');
     setError(null);
     setNotice(null);
+    const id = box.requestFor(t, sentWith(parked.files, attachments, selection));
     try {
-      const sub = await api.prompt(session.id, t, newRequestId(), 'queue', {
+      const sub = await api.prompt(session.id, t, id, 'queue', {
         ...(parked.files.length ? { files: parked.files } : {}),
         ...(attachments.length ? { attachments } : {}),
         settings: selection,
       });
       results.setOutcome(sub);
+      if (sub.status !== 'uncertain') box.setSent(undefined);
       if (sub.status === 'accepted' || sub.status === 'queued')
         setParked((p) => p && { id: p.id, text: '', files: [], uploads: [] });
     } catch (e) {
@@ -197,7 +211,7 @@ export function useKeptDraft({
     hasParkedDraft,
     draftNow,
     /** What a Send takes: the box, not the draft that waits for it. */
-    sending: () => draftOf(buffer, promptSettings, specKit, sentAs),
+    sending: (as: SentMessage) => draftOf(buffer, promptSettings, specKit, as),
     clearLatest,
     queueParked,
     askAside,

@@ -6,12 +6,11 @@ import {
   describeError,
   errorCode,
   isStatus,
-  newRequestId,
   type SpecKitChoice,
   type PromptMode,
 } from '../../api';
 import { entersRiskiest } from '../../lib/composer';
-import { NO_DRAFT, draftSent } from '../../lib/drafts';
+import { NO_DRAFT, draftSent, sentWith, writeDraft } from '../../lib/drafts';
 import { ASIDE_COMMAND } from '../AskAside';
 import { useApp } from '../common';
 import type { ComposerAsides } from './AsideCard';
@@ -65,8 +64,6 @@ export function useSend(parts: {
   const { setBusy, setError, setNotice } = request;
   const api = useApi();
   const { refreshMeta } = useApp();
-  /** The last request that did not go through: the same message with the same settings repeats it under its ID. */
-  const pending = useRef<{ key: string; id: string } | null>(null);
   /** This composer has left the screen: an answer to its send finds what was typed on the Task since (lib/drafts). */
   const gone = useRef(false);
   useEffect(() => {
@@ -144,14 +141,16 @@ export function useSend(parts: {
       setError(steerBlocked);
       return;
     }
-    const key = JSON.stringify([t, files, attachmentIds, cmd?.name ?? '', cmd ? null : selection, compacts, specKit]);
-    if (pending.current?.key !== key) pending.current = { key, id: box.sentAs ?? newRequestId() };
-    const id = pending.current.id;
+    const what = sentWith(files, attachmentIds, cmd ? cmd.name : selection);
+    const id = box.requestFor(t, what);
     request.giveFocusBack();
     setBusy(promptMode);
     setError(null);
     setNotice(null);
-    const ended = draftSent(box.storageKey, kept.sending());
+    const message = kept.sending({ id, text: t, with: what });
+    const ended = draftSent(box.storageKey, message);
+    // At once, not after the debounce: a reload during the send keeps the ID. A draft that waits stays what is stored.
+    if (!kept.parked) writeDraft(box.storageKey, message);
     try {
       const sub = cmd
         ? await api.command(session.id, cmd.name, cmd.args, id, extras)
@@ -164,9 +163,10 @@ export function useSend(parts: {
             ...(locked && { reopen: true }),
           });
       results.setOutcome(sub);
+      // The outcome is known, and the service would repeat it for this ID: what is sent next is another request.
+      const known = sub.status !== 'uncertain';
+      if (known) box.setSent(undefined);
       if (sub.status === 'accepted' || sub.status === 'queued') {
-        pending.current = null;
-        box.setSentAs(undefined);
         const result = sub.command_result;
         const prefill = result?.kind === 'text' ? (result.prefill_input ?? '') : '';
         parts.clearBuffer(prefill);
@@ -181,7 +181,7 @@ export function useSend(parts: {
         if (!cmd) parts.onSent?.(promptMode);
         return;
       }
-      ended(gone.current, { why: sub.error || `it was ${sub.status}` });
+      ended(gone.current, { why: sub.error || `it was ${sub.status}`, refused: known });
     } catch (e) {
       ended(gone.current, { why: describeError(e) });
       refused(e, id, !cmd && promptMode === 'steer');

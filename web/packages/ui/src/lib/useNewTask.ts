@@ -16,7 +16,7 @@ import type { FirstMessage } from '../components/Composer';
 import type { StartIssue } from '../components/OpenIssues';
 import type { Action, State } from '../state';
 import { kindOf } from './attachments';
-import { createRequest, draftKey, writeDraft, type DraftAttachment } from './drafts';
+import { createRequest, draftKey, ownSettings, sentWith, writeDraft, type DraftAttachment } from './drafts';
 import { sessionsUpdate } from './overlays';
 import type { useCatalog } from './useMeta';
 import type { useNoticeLine } from './useNoticeLine';
@@ -216,15 +216,28 @@ export function useNewTask({
           const sub = command
             ? await api.command(s.id, command.name, command.args, sentAs, extras)
             : await api.prompt(s.id, text, sentAs, 'send', extras);
-          if (sub.status !== 'accepted' && sub.status !== 'queued')
+          if (sub.status !== 'accepted' && sub.status !== 'queued') {
             failed = sub.error || `the message was ${sub.status}`;
+            if (sub.status !== 'uncertain') sentAs = undefined;
+          }
         } catch (e) {
           failed = describeError(e);
         }
       }
       if (failed) {
         // Without a storage the notice still says what happened.
-        writeDraft(draftKey(s.id), { text, files: first.files, attachments: sent, specKit: first.specKit, sentAs });
+        writeDraft(draftKey(s.id), {
+          text,
+          files: first.files,
+          attachments: sent,
+          specKit: first.specKit,
+          sentAs,
+          sentWith: sentWith(
+            first.files,
+            sent.map((a) => a.id),
+            command ? command.name : ownSettings(s),
+          ),
+        });
       }
       const fallback = fellBack ? 'Assisted is unavailable, so this thread starts in Safe.' : null;
       if (issue?.stay) {

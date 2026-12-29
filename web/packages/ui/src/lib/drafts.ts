@@ -3,7 +3,7 @@
 // Project (`uam.draft.new.<projectId>`). Rules, the storage calls, the Tasks deleted while this
 // page is open and the messages on their way.
 
-import type { Model, PromptSettings, SpecKitChoice, TaskSettings } from '../api';
+import type { Model, PromptSettings, SessionSummary, SpecKitChoice, TaskSettings } from '../api';
 import type { Kind } from './attachments';
 
 export const DRAFT_PREFIX = 'uam.draft.';
@@ -37,7 +37,33 @@ export interface Draft {
   specKit?: SpecKitChoice;
   /** The message was sent under this request ID, and may have arrived: unchanged, it goes under the same one. */
   sentAs?: string;
+  /** What went with its text then (`sentWith`); absent in a draft of an older version. */
+  sentWith?: string;
 }
+
+/** A message that was sent and may have arrived: the request it went under, its text and what went with it. */
+export interface SentMessage {
+  id: string;
+  text: string;
+  with?: string;
+}
+
+/**
+ * What makes a message with the same text another one: its files, and its settings or the command it runs. Not Compact
+ * first or Spec Kit: the service does not offer them any more once it has the message.
+ */
+export const sentWith = (files: readonly string[], attachments: readonly string[], how: PromptSettings | string) =>
+  JSON.stringify([files, attachments, typeof how === 'string' ? how : [how.model, how.effort, how.context_size]]);
+
+export const sameMessage = (sent: SentMessage | undefined, text: string, what: string): sent is SentMessage =>
+  sent?.text === text && (sent.with ?? what) === what;
+
+/** The message of a kept draft, if it was sent. */
+export const sentOf = (d: Draft | null): SentMessage | undefined =>
+  d?.sentAs ? { id: d.sentAs, text: d.text.trim(), with: d.sentWith } : undefined;
+
+/** The draft as a message that was not sent: it goes under an ID of its own. */
+const asNew = ({ sentAs: _id, sentWith: _with, ...draft }: Draft): Draft => draft;
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
 
@@ -78,7 +104,10 @@ export function parseDraft(raw: string | null): Draft | null {
       d.settings = { model: settings.model, effort: settings.effort, context_size: settings.context_size };
     }
     if (o.specKit === 'all' || o.specKit === 'plan') d.specKit = o.specKit;
-    if (typeof o.sentAs === 'string' && o.sentAs) d.sentAs = o.sentAs;
+    if (typeof o.sentAs === 'string' && o.sentAs) {
+      d.sentAs = o.sentAs;
+      if (typeof o.sentWith === 'string') d.sentWith = o.sentWith;
+    }
     return draftEmpty(d) ? null : d;
   } catch {
     return null;
@@ -158,23 +187,27 @@ export function writeDraft(key: string, draft: Draft): void {
   }
 }
 
-/** A message that did not go and what was typed since, as one draft: the message first. */
-export const joinDrafts = (sent: Draft, typed: Draft | null): Draft => ({
-  ...typed,
-  text: typed?.text.trim() ? `${sent.text}\n\n${typed.text}` : sent.text,
-  files: [...new Set([...sent.files, ...(typed?.files ?? [])])],
-  attachments: [...sent.attachments, ...(typed?.attachments ?? [])],
-});
+/** A message that did not go and what was typed since, as one draft: the message first. Without anything typed it stays the message it was. */
+export const joinDrafts = (sent: Draft, typed: Draft | null): Draft =>
+  typed
+    ? {
+        ...asNew(typed),
+        text: typed.text.trim() ? `${sent.text}\n\n${typed.text}` : sent.text,
+        files: [...new Set([...sent.files, ...typed.files])],
+        attachments: [...sent.attachments, ...typed.attachments],
+      }
+    : sent;
 
 /**
  * `sent` is on its way to the service. The returned call says how that ended: the message went and leaves `left`, or
- * it did not (`why`). With the composer that sent it `gone`, what was typed on `key` since stays: it is stored
- * instead of `left`, and joins a message that did not go. A composer still open holds its own text.
+ * it did not (`why`; `refused`: it surely did not arrive). With the composer that sent it `gone`, what was typed on
+ * `key` since stays: it is stored instead of `left`, and joins a message that did not go. A composer still open holds
+ * its own text.
  */
 export function draftSent(key: string, sent: Draft) {
   sending.set(key, sent);
   note(key);
-  return (gone: boolean, end: { left: Draft } | { why: string }) => {
+  return (gone: boolean, end: { left: Draft } | { why: string; refused?: boolean }) => {
     if (sending.get(key) === sent) sending.delete(key);
     const typed = gone ? stored(key, sent.text) : null;
     if ('left' in end) {
@@ -182,9 +215,10 @@ export function draftSent(key: string, sent: Draft) {
       return;
     }
     if (!gone) return note(key);
+    const back = end.refused ? asNew(sent) : sent;
     const take = takers.get(key);
-    if (take) take(sent, end.why);
-    else writeDraft(key, joinDrafts(sent, typed));
+    if (take) take(back, end.why);
+    else writeDraft(key, joinDrafts(back, typed));
   };
 }
 
@@ -219,6 +253,13 @@ export function staleDraftKeys(
       : k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length)),
   );
 }
+
+/** A Task's own settings, as its next message takes them. */
+export const ownSettings = (s: Pick<SessionSummary, 'model' | 'effort' | 'context_size'>): PromptSettings => ({
+  model: s.model,
+  effort: s.effort ?? '',
+  context_size: s.context_size || 'default',
+});
 
 /**
  * A new Task's settings after a picker change, by the service's rule for a Task's: an effort
