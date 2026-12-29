@@ -411,8 +411,25 @@ func (m *Manager) takeChildNotesLocked(s *webSession) string {
 	if len(s.family.childNotes) > 0 {
 		s.family.childNotes = nil
 		m.persistLocked(s)
+		m.dropWakesLocked(s)
 	}
 	return strings.Join(texts, "\n\n")
+}
+
+// dropWakesLocked takes the wakes out of s's queue once a turn has the notes they
+// were to deliver, such as one queued while another was on its way. A turn that
+// does not complete pauses the queue, and there they would wait for the owner.
+// The caller holds mu.
+func (m *Manager) dropWakesLocked(s *webSession) {
+	i := slices.IndexFunc(s.queue.prompts, QueuedPrompt.wakes)
+	if i < 0 {
+		return
+	}
+	before := m.summaryLocked(s)
+	m.logDroppedLocked(s, s.queue.prompts[i].RequestID, "this turn has its notes")
+	s.queue.prompts = slices.DeleteFunc(s.queue.prompts, QueuedPrompt.wakes)
+	s.queue.changed, s.queue.paused = true, s.queue.paused && len(s.queue.prompts) > 0
+	m.changedLocked(s, before)
 }
 
 // wakePrompt starts the turn wakeCreatorLocked queues; the prompt hook adds

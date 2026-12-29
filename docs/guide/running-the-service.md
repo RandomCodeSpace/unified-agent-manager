@@ -313,8 +313,8 @@ new version.
 2. If Threads work, choose how to continue:
    - **Restart now** stops them. They are **Interrupted** and
      [[#Resume interrupted turns|continue by themselves]], or wait for your message.
-   - **Restart when idle** waits until no Thread works, waits for you or has a
-     message in the queue, and until no backup runs. A Thread that only
+   - **Restart when idle** waits until no Thread works, is being made, waits for you
+     or has a message in the queue, and until no backup runs. A Thread that only
      [[guide/threads#Threads that wait to start|waits to start]] does not hold it back.
      UAM lists the others. **Cancel restart** ends the wait.
 

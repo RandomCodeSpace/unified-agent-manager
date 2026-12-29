@@ -125,6 +125,10 @@ func (f *Feature) checkAll() {
 	}
 	for _, id := range slices.Sorted(maps.Keys(f.list)) {
 		r := f.list[id]
+		if next := soonerRun(r, now); !next.IsZero() {
+			log.Info("routine was to run too late, as the clock was ahead", "routine", id, "next", next)
+			r.NextRun, changed[id] = next, true
+		}
 		if !r.Enabled || r.NextRun.IsZero() || r.NextRun.After(now) {
 			continue
 		}
