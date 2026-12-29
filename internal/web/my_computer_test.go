@@ -17,9 +17,9 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
-// computerFixture has a Thread and the setting on, with a script that answers
-// each command with its own text.
-func computerFixture(t *testing.T) approvalFixture {
+// computerOn turns the setting on, with a script that answers each command with
+// its own text.
+func computerOn(t *testing.T, m *Manager) {
 	t.Helper()
 	script := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -31,13 +31,19 @@ func computerFixture(t *testing.T) approvalFixture {
 		feature.WriteJSON(w, http.StatusOK, map[string]any{"output": "ran " + order.Command, "exit": 0, "error": "", "errors": false, "ended": ""})
 	}))
 	t.Cleanup(script.Close)
-	m, prov, _ := newTestManager(t)
 	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_computer": true}})
 	noErr(t, err)
 	noErr(t, core{m: m}.ChangeComputer(func(c *store.WebComputer) error {
 		c.Port, c.Key = script.Listener.Addr().(*net.TCPAddr).Port, "k"
 		return nil
 	}))
+}
+
+// computerFixture has a Thread and the owner's computer.
+func computerFixture(t *testing.T) approvalFixture {
+	t.Helper()
+	m, prov, _ := newTestManager(t)
+	computerOn(t, m)
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, dir), Provider: prov.Name(), Mode: "yolo", Name: "Menu page"})
 	noErr(t, err)

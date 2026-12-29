@@ -368,6 +368,11 @@ function RoutineRow({
   const marked = r.mode === 'yolo' || r.autopilot;
   // The composer's shield for the same permission.
   const Shield = RISKS[(r.mode === 'yolo' ? 2 : 0) + (r.autopilot ? 1 : 0)].Icon;
+  // What a run has of the owner's own: only what is on in Settings too.
+  const devices = [
+    settings.my_computer && r.my_computer && 'My computer',
+    settings.my_browser && r.my_browser && 'My browser',
+  ].filter(Boolean);
   const titleId = `routine-${r.id}-title`;
   const detailsId = `routine-${r.id}-details`;
   // Closed, a line is cut to keep every row two lines high; open, it shows whole.
@@ -523,6 +528,7 @@ function RoutineRow({
               {r.budget?.credits ? `, budget ${r.budget.credits} AI credits a run` : ''}
               {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
               {r.subagents === false ? ', without subagents' : ''}
+              {devices.length > 0 ? `, with ${devices.join(' and ')}` : ''}
             </dd>
             <dt className="text-muted">Runs in</dt>
             <dd className="text-body [overflow-wrap:anywhere]">{placeLabel(r.place, scratch)}</dd>
@@ -588,6 +594,39 @@ function RunRow({
   );
 }
 
+/** A choice of the form about what a run can use, with what it means now. A `risk` that is on warns, as Autopilot does. */
+function RunSwitch({
+  id,
+  label,
+  checked,
+  onChange,
+  risk,
+  on,
+  off,
+}: Readonly<{
+  id: string;
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  risk?: boolean;
+  on: string;
+  off: string;
+}>) {
+  const warns = risk && checked;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex min-h-8 items-center gap-2">
+        <span className="flex-1 text-caption text-muted">{label}</span>
+        <Switch aria-label={label} aria-describedby={`${id}-hint`} checked={checked} onCheckedChange={onChange} />
+      </div>
+      <Note id={`${id}-hint`} {...(warns ? { tone: 'warn', role: 'status' } : {})}>
+        {warns && 'High risk. '}
+        {checked ? on : off}
+      </Note>
+    </div>
+  );
+}
+
 /**
  * Create or edit a routine. A new one runs with the model New task starts with, in Allow all (nobody watches a run)
  * and without Autopilot, until changed here: Autopilot is each routine's own choice, whatever Settings says of a
@@ -636,6 +675,8 @@ function RoutineDialog({
   const [mode, setMode] = useState<RoutineMode>(routine?.mode ?? 'yolo');
   const [autopilot, setAutopilot] = useState(routine?.autopilot ?? false);
   const [subagents, setSubagents] = useState(routine ? routine.subagents !== false : false);
+  const [myComputer, setMyComputer] = useState(routine?.my_computer ?? false);
+  const [myBrowser, setMyBrowser] = useState(routine?.my_browser ?? false);
   const modeHint = ROUTINE_MODES.find((m) => m.value === mode)?.hint;
   const [perDay, setPerDay] = useState(String(routine?.max_runs_per_day ?? 24));
   const [minutes, setMinutes] = useState(String(routine?.max_minutes ?? 30));
@@ -664,6 +705,8 @@ function RoutineDialog({
       mode,
       autopilot,
       subagents,
+      my_computer: myComputer,
+      my_browser: myBrowser,
       max_runs_per_day: Number(perDay),
       max_minutes: Number(minutes),
       place,
@@ -879,22 +922,37 @@ function RoutineDialog({
             <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
           )}
         </div>
-        <div className="flex flex-col gap-1">
-          <div className="flex min-h-8 items-center gap-2">
-            <span className="flex-1 text-caption text-muted">Subagents</span>
-            <Switch
-              aria-label="Subagents"
-              aria-describedby="routine-subagents-hint"
-              checked={subagents}
-              onCheckedChange={setSubagents}
-            />
-          </div>
-          <Note id="routine-subagents-hint">
-            {subagents
-              ? 'The agent can start subagents when the message asks for them. They cost more and use the budget of the run.'
-              : 'The agent does all the work itself.'}
-          </Note>
-        </div>
+        <RunSwitch
+          id="routine-subagents"
+          label="Subagents"
+          checked={subagents}
+          onChange={setSubagents}
+          on="The agent can start subagents when the message asks for them. They cost more and use the budget of the run."
+          off="The agent does all the work itself."
+        />
+        {/* Off in Settings, no run has them, so there is nothing to choose; the saved choice stays as it is. */}
+        {settings.my_computer && (
+          <RunSwitch
+            id="routine-my-computer"
+            label="My computer"
+            checked={myComputer}
+            onChange={setMyComputer}
+            risk
+            on="The agent runs the commands on your list on your Windows computer, and nobody watches. It asks you before each other command."
+            off="The agent cannot use your computer."
+          />
+        )}
+        {settings.my_browser && (
+          <RunSwitch
+            id="routine-my-browser"
+            label="My browser"
+            checked={myBrowser}
+            onChange={setMyBrowser}
+            risk
+            on="The agent uses the Edge or Chrome on your computer, with your sign-ins, and nobody watches."
+            off="The agent cannot use the browser on your computer."
+          />
+        )}
         {target && placeable && (
           <div className="flex flex-col gap-1">
             <span className="text-caption text-muted">Runs in</span>

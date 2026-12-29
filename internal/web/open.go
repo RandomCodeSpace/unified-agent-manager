@@ -117,9 +117,10 @@ var onDemandTools = map[string]bool{
 }
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are
-// any, the built-in skills and the compaction threshold to req. The caller
-// holds mu.
-func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) agentapi.OpenRequest {
+// any, the built-in skills and the compaction threshold to req. own is
+// ownerDevicesOf's answer, asked first: the routines take mu inside their own
+// lock. The caller holds mu.
+func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession, own ownerDevices) agentapi.OpenRequest {
 	req.Hooks.Unattended = func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -172,7 +173,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	s.compaction.at = m.settings.compactionThreshold()
 	if m.hostTools != nil {
-		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.ownerAgent(""), !s.mainAgent(""))
+		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.ownerAgent(""), !s.mainAgent(""), own)
 		// Only where the owner works: a routine's run would wait for nobody.
 		req.SecretPrompts = m.settings.SecretInput && s.mainAgent("")
 		for i := range req.Tools {
@@ -339,10 +340,11 @@ func (m *Manager) prepareOpen(o *openAttempt) {
 	if o.active && o.worktreeErr == nil {
 		m.givePorts(s) // The instructions below name them.
 	}
+	own := m.ownerDevicesOf(s)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	before := m.summaryLocked(s)
-	o.req = m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: o.gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.execution.leaveAutopilot, ApplyMCPSettings: s.mcp.applySaved}, s)
+	o.req = m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: o.gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.execution.leaveAutopilot, ApplyMCPSettings: s.mcp.applySaved}, s, own)
 	o.req.Model, o.req.Effort, o.req.ContextSize = s.model, s.effort, cmp.Or(s.contextSize, "default")
 	if s.folder.note == o.req.Instructions || o.req.Instructions == noBranchNote {
 		s.folder.note, s.folder.noteFor = "", "" // the new instructions already say it, or say where the folder is better

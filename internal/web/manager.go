@@ -310,7 +310,7 @@ type Manager struct {
 	// Task, and the CallTool bound to that Task. It runs with mu held, so it
 	// takes no lock. NewManager sets it to uam_create_task, uam_chart and the others
 	// (host_calls.go).
-	hostTools func(taskID string, starts, automated bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult)
+	hostTools func(taskID string, starts, automated bool, own ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult)
 	// skillDirs hold the built-in skills every Task's conversation loads
 	// (skills.go); Start installs them.
 	skillDirs []string

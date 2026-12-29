@@ -719,7 +719,7 @@ func uamRoutineRow(r routines.Routine, scratch bool) map[string]any {
 		}
 		runs = append(runs, row)
 	}
-	row := map[string]any{"id": r.ID, "name": uamText(r.Name), "enabled": r.Enabled, "mode": r.Mode, "model": r.Model, "subagents": r.Subagents, "schedule": r.Schedule, "runs_in": uamText(routinePlaceText(r.Place, scratch)), "runs": runs, "runs_kept": len(r.Runs)}
+	row := map[string]any{"id": r.ID, "name": uamText(r.Name), "enabled": r.Enabled, "mode": r.Mode, "model": r.Model, "subagents": r.Subagents, "my_computer": r.MyComputer, "my_browser": r.MyBrowser, "schedule": r.Schedule, "runs_in": uamText(routinePlaceText(r.Place, scratch)), "runs": runs, "runs_kept": len(r.Runs)}
 	if !r.NextRun.IsZero() {
 		row["next_run"] = r.NextRun
 	}

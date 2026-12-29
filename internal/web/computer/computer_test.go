@@ -114,6 +114,7 @@ func (s *fakeScript) commands() []string {
 type fakeCore struct {
 	mu       sync.Mutex
 	off      bool
+	refused  error // the Thread
 	set      store.WebComputer
 	saveErr  error
 	asked    []agentapi.Interaction
@@ -127,6 +128,12 @@ type fakeCore struct {
 }
 
 func (c *fakeCore) ComputerOn() bool { c.mu.Lock(); defer c.mu.Unlock(); return !c.off }
+func (c *fakeCore) ComputerFor(string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refused
+}
+
 func (c *fakeCore) Computer() (store.WebComputer, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -478,6 +485,7 @@ func TestTheOwnerChangesTheirMindBeforeTheCommandGoesOut(t *testing.T) {
 	}{
 		"stop":     {func(core *fakeCore) { core.endCall(errors.New("the turn was stopped")) }, "the turn was stopped"},
 		"off":      {func(core *fakeCore) { core.off = true }, "turned off in Settings"},
+		"its run":  {func(core *fakeCore) { core.refused = errors.New("not in this run") }, "not in this run"},
 		"key":      {func(core *fakeCore) { core.set.Key = "other" }, "changed in Settings"},
 		"port":     {func(core *fakeCore) { core.set.Port++ }, "changed in Settings"},
 		"the rule": {func(core *fakeCore) { core.set.Rules = nil }, "does not want this command"},

@@ -196,6 +196,47 @@ func TestRoutineRunWithoutSubagents(t *testing.T) {
 	}
 }
 
+// The owner's devices follow the same rule. A routine that is gone gives its run
+// none, as nothing says that it may have them.
+func TestRoutineRunWithTheOwnersDevices(t *testing.T) {
+	t.Parallel()
+	f, _ := newFake(t)
+	r := &store.WebRoutine{ID: "r", MyComputer: true}
+	f.list["r"], f.active["r"] = r, &activeRun{id: "run", thread: "a"}
+	check := func(when, thread string, first, computer, browser bool) {
+		t.Helper()
+		if c, b := f.OwnerDevices("r", thread, first); c != computer || b != browser {
+			t.Errorf("%s: computer %t, browser %t", when, c, b)
+		}
+	}
+	check("the run goes on", "a", false, true, false)
+	check("the first turn of the next run", "b", true, true, false)
+	check("the Thread of an earlier run", "b", false, true, true)
+	r.MyComputer, r.MyBrowser = false, true
+	check("the other way round", "a", false, false, true)
+	delete(f.active, "r")
+	check("after the run", "a", false, true, true)
+	delete(f.list, "r")
+	check("the routine is gone in the first turn", "a", true, false, false)
+	check("the routine is gone", "a", false, true, true)
+}
+
+// The service hears of each saved change, once the routines are free again.
+func TestAChangedRoutineTellsTheService(t *testing.T) {
+	t.Parallel()
+	f, c := newFake(t)
+	r, err := f.Create("p", hourly("Deps"), nil)
+	noErr(t, err)
+	if _, err := f.Update(r.ID, Input{Name: new("")}, nil); err == nil || len(c.changed) != 0 {
+		t.Fatalf("a refused change: %v, told %v", err, c.changed)
+	}
+	_, err = f.Update(r.ID, Input{MyComputer: new(true)}, nil)
+	noErr(t, err)
+	if len(c.changed) != 1 || c.changed[0] != r.ID {
+		t.Fatalf("told %v", c.changed)
+	}
+}
+
 func TestRoutineRestartWithOnlySkipsInHistory(t *testing.T) {
 	t.Parallel()
 	f, c := newFake(t)

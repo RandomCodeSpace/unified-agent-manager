@@ -306,6 +306,17 @@ routine from before this switch keeps its subagents. The switch counts until the
 also for what you write during the run. You can change it while a run works. After the run,
 its agent can use subagents when you ask for them, as in any other Thread.
 
+**My computer** and **My browser** let a run use [[guide/my-computer|your own computer]] and
+[[guide/my-browser|the browser on it]]. **High risk:** a run works while nobody watches, and
+a command on your list runs without a question, also in Safe. Both are off in each routine
+until you turn them on, also in a routine from before these switches. The form shows a switch
+only while its feature is on in **Settings → Features**. Agents cannot turn them on.
+
+These two also count until the run ends. If you turn one off during a run, UAM ends the
+command or the connection at once. If you turn one on, the next run has it. After the run,
+its Thread is like any other when its conversation opens again. The
+[[guide/my-browser#Browser on the server|browser on the server]] needs no switch.
+
 **Runs in** decides the folder.
 
 - **Project folder** uses the branch and the local changes that are there.
@@ -359,6 +370,9 @@ Turn on **Settings → Threads → Pipelines & reviews → Send failed pipelines
 thread**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
 a turn that costs credits, and the agent can edit files, commit and push. It stops if its
 branch did not cause the failure. **Show log** shows what UAM sent.
+
+The Thread of an automatic investigation never has [[guide/my-computer|your computer]] or
+[[guide/my-browser|your browser]].
 
 To follow one request up to its merge, use [[guide/git-and-gitlab#Ship|Ship]].
 

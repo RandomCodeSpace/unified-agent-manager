@@ -381,8 +381,9 @@ func (m *Manager) buildThread(n *newThread) {
 // where the provider refuses that starts in Safe.
 func (m *Manager) openNewThread(n *newThread) error {
 	req, prov, s := n.req, n.prov, n.s
+	own := m.ownerDevicesOf(s)
 	m.mu.Lock()
-	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, Workdir: n.workdir, Title: req.Name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(s.id, n.workdir), AssistedApprovalModel: approvalModel(n.mode)}, s)
+	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, Workdir: n.workdir, Title: req.Name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(s.id, n.workdir), AssistedApprovalModel: approvalModel(n.mode)}, s, own)
 	if p := m.projects[s.projectID]; p != nil && !p.Scratch {
 		n.projectDirs = p.directories
 	}

@@ -224,7 +224,8 @@ for (const old of older.length ? older : ['an older release']) {
         await turn(api, 'prompt four', { project_id: project.id });
         await api('PATCH', '/api/settings', { thread_limit: 3, resume_turns: 'always', ship: true });
         // A switch of a routine that v0.24.40-beta.40 does not know, which would let its runs do more when it was lost.
-        await api('PATCH', `/api/routines/${before.routines[0].id}`, { subagents: false });
+        // The other one is not in v0.24.40-beta.43: the owner would have to turn it on again.
+        await api('PATCH', `/api/routines/${before.routines[0].id}`, { subagents: false, my_computer: true });
         after = await kept(api);
         expect(after.settings).toMatchObject({ thread_limit: 3, resume_turns: 'always', ship: true });
       });

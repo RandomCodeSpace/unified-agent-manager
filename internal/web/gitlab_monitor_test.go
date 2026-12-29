@@ -791,6 +791,7 @@ func TestGitLabStateWithoutAGitLabOrigin(t *testing.T) {
 func TestGitLabAutoInvestigationIsNotOwnerStarted(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
+	ownerDevicesOn(t, f.m)
 	_, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": true}})
 	noErr(t, err)
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
@@ -802,6 +803,15 @@ func TestGitLabAutoInvestigationIsNotOwnerStarted(t *testing.T) {
 	for _, tool := range f.prov.Last().Request().Tools {
 		if tool.Name == createTaskToolName || tool.Name == addProjectToolName {
 			t.Fatalf("automated investigation received %s", tool.Name)
+		}
+	}
+	// No routine has a switch for it, so it never has the owner's devices, also
+	// not after its turn.
+	run := approvalFixture{m: f.m, s: budgetSession(t, f.m, id), conv: f.prov.Last()}
+	for _, turn := range []agentapi.TurnState{agentapi.TurnWorking, agentapi.TurnCompleted} {
+		run.conv.EmitTurn(turn, "")
+		if has, calls := offered(t, run.conv), run.taken(t); has != (devices{}) || calls != (devices{}) {
+			t.Fatalf("automated investigation, turn %s: is offered %+v, can call %+v", turn, has, calls)
 		}
 	}
 	noErr(t, f.m.Shutdown(context.Background()))

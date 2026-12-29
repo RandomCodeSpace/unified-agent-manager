@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -36,14 +37,88 @@ func (m *Manager) routineOverLimit(s *webSession) bool {
 	return m.features.routines.OverLimit(id, s.id)
 }
 
+// firstTurnLocked reports whether s has not ended its first turn. The caller
+// holds mu.
+func (s *webSession) firstTurnLocked() bool {
+	turns := s.turn.timings
+	return len(turns) == 0 || len(turns) == 1 && turns[0].EndedAt.IsZero()
+}
+
 // runsAlone reports whether s works on a routine's run without subagents. The
 // caller does not hold mu.
 func (m *Manager) runsAlone(s *webSession) bool {
 	m.mu.Lock()
-	id, turns := s.origin.routineID, s.turn.timings
-	first := len(turns) == 0 || len(turns) == 1 && turns[0].EndedAt.IsZero()
+	id, first := s.origin.routineID, s.firstTurnLocked()
 	m.mu.Unlock()
 	return m.features.routines.Alone(id, s.id, first)
+}
+
+// ownerDevices are the owner's own computer and browser, as far as a Thread may
+// use them. The settings count too, and are not in it.
+type ownerDevices struct{ computer, browser bool }
+
+var (
+	errRunComputer = errors.New("an automated run can use the owner's computer only when its routine has the switch My computer on. Go on without it, and say what you could not do")
+	errRunBrowser  = errors.New("an automated run can use the owner's browser only when its routine has the switch My browser on. Go on without it, and say what you could not do")
+)
+
+// ownerDevicesOf are the devices that s may use now. Nobody watches an automated
+// run: one of a routine has what the owner chose for it, and an investigation,
+// which has no switch, has none. The caller does not hold mu.
+func (m *Manager) ownerDevicesOf(s *webSession) ownerDevices {
+	m.mu.Lock()
+	id, first, investigation := s.origin.routineID, s.firstTurnLocked(), s.origin.autoInvestigation
+	m.mu.Unlock()
+	if investigation {
+		return ownerDevices{}
+	}
+	if id == "" {
+		return ownerDevices{computer: true, browser: true}
+	}
+	computer, browser := m.features.routines.OwnerDevices(id, s.id, first)
+	return ownerDevices{computer: computer, browser: browser}
+}
+
+// ComputerFor refuses the owner's computer to the Thread id, when it works on a
+// run that may not use it. This and BrowserFor ask the routines, which wait for
+// no other feature.
+func (c core) ComputerFor(id string) error {
+	s, err := c.m.lookup(id)
+	if err == nil && !c.m.ownerDevicesOf(s).computer {
+		err = errRunComputer
+	}
+	return err
+}
+
+// BrowserFor refuses the owner's browser as ComputerFor does the computer.
+func (c core) BrowserFor(id string) error {
+	s, err := c.m.lookup(id)
+	if err == nil && !c.m.ownerDevicesOf(s).browser {
+		err = errRunBrowser
+	}
+	return err
+}
+
+// RoutineChanged ends what the runs of the routine do on the owner's computer and
+// in their browser once a switch is off. To refuse the next call is not enough:
+// an agent uses the browser that it has from its shell, without a call of UAM.
+func (c core) RoutineChanged(routine string) {
+	var threads []string
+	c.m.mu.Lock()
+	for _, s := range c.m.sessions {
+		if s.origin.routineID == routine {
+			threads = append(threads, s.id)
+		}
+	}
+	c.m.mu.Unlock()
+	for _, id := range threads {
+		if err := c.ComputerFor(id); err != nil {
+			c.m.features.computer.EndCalls(id, err)
+		}
+		if err := c.BrowserFor(id); err != nil {
+			c.m.features.browser.EndOwner(id, err)
+		}
+	}
 }
 
 // Go runs run in the background, and the stop waits for it: false when the

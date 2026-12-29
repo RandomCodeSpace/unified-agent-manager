@@ -91,7 +91,15 @@ func TestAgentManagesItsProjectsRoutinesInAllowAll(t *testing.T) {
 	if r.Mode != string(store.ModeYolo) || !r.Enabled || r.Autopilot || r.MaxMinutes != 10 || r.Budget == nil || r.Budget.Credits != 5 || made["mode"] != "yolo" {
 		t.Fatalf("made = %+v, row %+v", r, made)
 	}
-	do(fmt.Sprintf(`{"do":"change","id":%q,"schedule":{"kind":"hours","hours":6},"mode":"safe"}`, id))
+	// It reads the owner's choice of their devices, and its own change keeps it.
+	if made["my_computer"] != false || made["my_browser"] != false {
+		t.Fatalf("a new routine has the owner's devices: %+v", made)
+	}
+	_, err := m.features.routines.Update(id, routines.Input{MyComputer: new(true)}, nil)
+	noErr(t, err)
+	if row := do(fmt.Sprintf(`{"do":"change","id":%q,"schedule":{"kind":"hours","hours":6},"mode":"safe"}`, id)); row["my_computer"] != true || row["my_browser"] != false {
+		t.Fatalf("the owner's choice = %+v", row)
+	}
 	if r = routine(t, m, caller.ProjectID, id); r.Schedule.Hours != 6 || r.Mode != string(store.ModeSafe) || r.Name != "Nightly tests" {
 		t.Fatalf("changed = %+v", r)
 	}
@@ -255,7 +263,11 @@ func TestAgentRoutineRefusals(t *testing.T) {
 	refused(`{"do":"change","id":"x"}`, "nothing to change")
 	refused(`{"do":"delete","id":"x","name":"y"}`, "takes only id")
 	refused(`{"do":"create","name":"n"}`, "name, prompt and schedule are required")
-	refused(`{"do":"create",`+nightlyRoutine+`,"autopilot":true}`, "unknown field")
+	// Only the owner gives a routine autopilot, subagents or their own devices.
+	for _, field := range []string{"autopilot", "subagents", "my_computer", "my_browser"} {
+		refused(fmt.Sprintf(`{"do":"create",%s,%q:true}`, nightlyRoutine, field), "unknown field")
+		refused(fmt.Sprintf(`{"do":"change","id":"x",%q:true}`, field), "unknown field")
+	}
 	refused(`{"do":"create","name":"n","prompt":"p","schedule":{"kind":"daily"}}`, "time must be HH:MM")
 	// Only the main agent of a Thread the owner started.
 	for what, set := range map[string]func(*webSession){

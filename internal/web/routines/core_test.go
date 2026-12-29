@@ -42,6 +42,7 @@ type fakeCore struct {
 	startErr  error
 	unmade    bool // startErr comes before the Thread is made
 	stops     []string
+	changed   []string
 	stopErr   error
 	worktrees int
 
@@ -231,6 +232,11 @@ func (c *fakeCore) StopRun(thread, detail string) error {
 	c.free("StopRun")
 	c.stops = append(c.stops, thread+": "+detail)
 	return c.stopErr
+}
+
+func (c *fakeCore) RoutineChanged(id string) {
+	c.free("RoutineChanged")
+	c.changed = append(c.changed, id)
 }
 
 func (c *fakeCore) RunWorktrees(string) int { return c.worktrees }

@@ -18,8 +18,10 @@ import (
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
 // (charts), uam_browser while one of its settings is on (browser), uam_powershell while its setting is on (computer), uam_publish (artifacts.go) and the uam read tool.
-// CallTool dispatches by tool name. The caller holds mu.
-func (m *Manager) taskToolsLocked(taskID string, starts, automated bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
+// The owner's own browser and computer are there only when own allows them too;
+// their calls look again, as that can change. CallTool dispatches by tool name.
+// The caller holds mu.
+func (m *Manager) taskToolsLocked(taskID string, starts, automated bool, own ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
 	if starts {
 		tools = append(tools, createTaskTool)
@@ -33,11 +35,11 @@ func (m *Manager) taskToolsLocked(taskID string, starts, automated bool) ([]agen
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
 	}
-	browsers := browser.Offer{Owner: m.settings.MyBrowser, Server: m.settings.ServerBrowser}
+	browsers := browser.Offer{Owner: m.settings.MyBrowser && own.browser, Server: m.settings.ServerBrowser}
 	if browsers.Owner || browsers.Server {
 		tools = append(tools, browsers.Tool())
 	}
-	if m.settings.MyComputer {
+	if m.settings.MyComputer && own.computer {
 		tools = append(tools, computer.Tool)
 	}
 	tools = append(tools, charts.Tool, publishTool, uamTool)

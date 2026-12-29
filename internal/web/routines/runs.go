@@ -239,15 +239,35 @@ func (f *Feature) OverLimit(routine, thread string) bool {
 	return run != nil && r != nil && run.thread == thread && f.core.Now().Sub(run.started) >= time.Duration(r.MaxMinutes)*time.Minute
 }
 
-// Alone reports whether the routine allows its Thread thread no subagents now:
-// while its run goes on, and in its first turn. That one is always the run's,
-// also before the run has its Thread, and when the run was taken for failed as
-// its first message went out. After the run its Thread is one like any other.
+// runsLocked reports whether thread works on a run of the routine: while its run
+// goes on, and in its first turn. That one is always the run's, also before the
+// run has its Thread, and when the run was taken for failed as its first message
+// went out. After the run its Thread is one like any other. The caller holds mu.
+func (f *Feature) runsLocked(routine, thread string, first bool) bool {
+	run := f.active[routine]
+	return first || run != nil && run.thread == thread
+}
+
+// Alone reports whether the routine allows its Thread thread no subagents now,
+// which counts for its run (runsLocked).
 func (f *Feature) Alone(routine, thread string, first bool) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	run, r := f.active[routine], f.list[routine]
-	return r != nil && r.NoSubagents && (first || run != nil && run.thread == thread)
+	r := f.list[routine]
+	return r != nil && r.NoSubagents && f.runsLocked(routine, thread, first)
+}
+
+// OwnerDevices reports whether the routine allows its Thread thread the owner's
+// own computer and browser now. Its switches count for the run (runsLocked), and
+// a routine that is gone allows neither.
+func (f *Feature) OwnerDevices(routine, thread string, first bool) (computer, browser bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.runsLocked(routine, thread, first) {
+		return true, true
+	}
+	r := f.list[routine]
+	return r != nil && r.MyComputer, r != nil && r.MyBrowser
 }
 
 // endRun records how r's run id ended.
