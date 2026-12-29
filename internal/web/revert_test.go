@@ -8,12 +8,106 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
+
+// A staged removal makes a new file at the same path untracked. If it is
+// ignored, neither restore may overwrite it with the copy in HEAD.
+func TestRestoreKeepsIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	dir := worktreeRepo(t)
+	f := newApprovalFixture(t, dir)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	gitIn(t, dir, "clone", "-q", "--bare", dir, bare)
+	gitIn(t, dir, "remote", "add", "origin", bare)
+	const name = "README.md"
+	gitIn(t, dir, "rm", "-q", name)
+	writeRepoFile(t, dir, ".git/info/exclude", name+"\n")
+	writeRepoFile(t, dir, name, "private work\n")
+	a := &ownerApproval{dir: dir, approvalArgs: approvalArgs{Action: "discard_changes"}}
+	if _, err := f.m.previewGit(t.Context(), f.s, a); err == nil || !strings.Contains(err.Error(), name) {
+		t.Errorf("discard = %v", err)
+	}
+	repo, _, err := openRepo(t.Context(), dir)
+	noErr(t, err)
+	if err := revertFile(t.Context(), repo, name, "HEAD"); err == nil || !strings.Contains(err.Error(), name) {
+		t.Errorf("revert = %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	noErr(t, err)
+	if string(data) != "private work\n" {
+		t.Fatal("replaced the ignored file")
+	}
+	// After the owner moves the file away the ignore rule alone is safe.
+	noErr(t, os.Rename(filepath.Join(dir, name), filepath.Join(dir, "saved.md")))
+	_, err = f.m.previewGit(t.Context(), f.s, a)
+	noErr(t, err)
+	noErr(t, revertFile(t.Context(), repo, name, "HEAD"))
+}
+
+// Git also deletes what is where a folder of the file was, and a folder where
+// the file was. Only an ignored file in there stops the restore.
+func TestRestoreLooksAtWhatIsInTheWay(t *testing.T) {
+	t.Parallel()
+	link := func(t *testing.T, dir string) {
+		if err := os.Symlink(t.TempDir(), filepath.Join(dir, "docs")); err != nil {
+			t.Skip("no links here:", err)
+		}
+	}
+	file := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) { writeRepoFile(t, dir, name, "private work\n") }
+	}
+	for name, c := range map[string]struct {
+		path    string // committed, then gone
+		instead func(t *testing.T, dir string)
+		ignored string
+		want    string // the file that stops it
+	}{
+		"a file for the folder":            {path: "docs/a.md", instead: file("docs")},
+		"a link for the folder":            {path: "docs/a.md", instead: link},
+		"a folder for the file":            {path: "a.md", instead: file("a.md/new.txt")},
+		"an ignored file for the folder":   {path: "docs/a.md", instead: file("docs"), ignored: "docs", want: "docs"},
+		"an ignored link for the folder":   {path: "docs/a.md", instead: link, ignored: "docs", want: "docs"},
+		"a folder with an ignored file":    {path: "a.md", instead: file("a.md/keys.env"), ignored: "*.env", want: "a.md/keys.env"},
+		"an ignored folder for the file":   {path: "a.md", instead: file("a.md/keys"), ignored: "a.md/", want: "a.md/keys"},
+		"an ignored file beside the other": {path: "docs/a.md", instead: file("docs/b.env"), ignored: "*.env"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := worktreeRepo(t)
+			commitFile(t, dir, c.path, "committed\n")
+			f := newApprovalFixture(t, dir)
+			noErr(t, os.RemoveAll(filepath.Join(dir, strings.Split(c.path, "/")[0])))
+			c.instead(t, dir)
+			writeRepoFile(t, dir, ".git/info/exclude", c.ignored+"\n")
+			repo, _, err := openRepo(t.Context(), dir)
+			noErr(t, err)
+			_, discard := f.m.previewGit(t.Context(), f.s, &ownerApproval{dir: dir, approvalArgs: approvalArgs{Action: "discard_changes"}})
+			revert := revertFile(t.Context(), repo, c.path, "HEAD")
+			if c.want == "" {
+				noErr(t, revert)
+				if data, err := os.ReadFile(filepath.Join(dir, c.path)); err != nil || string(data) != "committed\n" {
+					t.Fatalf("restored %q, %v", data, err)
+				}
+				return
+			}
+			if revert == nil || !strings.Contains(revert.Error(), "Move the ignored file "+c.want+" ") {
+				t.Errorf("revert = %v", revert)
+			}
+			if discard == nil {
+				t.Error("discard would delete the ignored file")
+			}
+			if _, err := os.Lstat(filepath.Join(dir, c.want)); err != nil {
+				t.Fatal("the ignored file is gone:", err)
+			}
+		})
+	}
+}
 
 func TestRevertChange(t *testing.T) {
 	t.Parallel()

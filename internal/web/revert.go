@@ -245,6 +245,59 @@ func hunkCount(s string) int {
 	return n
 }
 
+// checkRestore refuses to restore paths when git would delete an ignored file
+// for them: nothing else shows that file, and git asks nobody.
+func checkRestore(ctx context.Context, repo *gitRepo, paths ...string) error {
+	root, err := os.OpenRoot(repo.top)
+	if err != nil {
+		return newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
+	}
+	defer func() { _ = root.Close() }()
+	var held []string
+	for _, path := range paths {
+		at, err := inTheWay(root, path)
+		if err != nil {
+			return newError(http.StatusConflict, "Could not check %s. Check the file before restoring it.", path)
+		}
+		if at != "" {
+			held = append(held, at)
+		}
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	args := append([]string{literalPathspecs, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"}, slices.Compact(held)...)
+	ignored, code, _, err := runGit(ctx, repo.git, repo.top, maxStatusBytes, args...)
+	if err != nil || code != 0 {
+		return newError(http.StatusConflict, "Git could not check for ignored files. Check the files before you restore them.")
+	}
+	if name, _, ok := strings.Cut(string(ignored), "\x00"); ok {
+		return newError(http.StatusConflict, "Move the ignored file %s before you restore it.", name)
+	}
+	return nil
+}
+
+// inTheWay is what git deletes in the repository at root to restore path: what
+// is there now, or a file or a link where a folder of path was. It is "" when
+// nothing is there.
+func inTheWay(root *os.Root, path string) (string, error) {
+	for i := range len(path) + 1 {
+		if i < len(path) && path[i] != '/' || i == 0 {
+			continue
+		}
+		info, err := root.Lstat(path[:i])
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return "", nil
+		case err != nil:
+			return "", err
+		case i == len(path) || !info.IsDir():
+			return path[:i], nil
+		}
+	}
+	return "", nil
+}
+
 // revertFile restores path from source (a commit), or removes it when source
 // has no such file (a file the Thread created). The removal stays inside the
 // repository.
@@ -254,6 +307,9 @@ func revertFile(ctx context.Context, repo *gitRepo, path, source string) error {
 		var gerr *gitError
 		switch {
 		case err == nil:
+			if err := checkRestore(ctx, repo, path); err != nil {
+				return err
+			}
 			if _, err := runGitWrite(ctx, repo.top, nil, "restore", "--source="+source, "--worktree", "--", path); err != nil {
 				return gitFailed("git restore failed", err)
 			}

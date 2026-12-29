@@ -166,10 +166,11 @@ Threads → Projects & worktrees** says for each one why it is still there:
 delete one branch that is not merged, use **Delete** in its row. UAM first says
 how many commits you lose. A copy on origin stays.
 
-When you delete a Thread, its branch also goes when Git itself takes it as merged
-into its upstream or, without one, into the branch of the Project folder. **That
-upstream can be the copy of the branch on origin.** That copy then stays until
-it is merged.
+When you delete a Thread, UAM can also remove its branch if the local upstream
+branch has all its commits. Without an upstream, UAM checks the branch of the
+Project folder. For a remote upstream, UAM asks the remote for its last commit.
+If the remote does not answer or the commits differ, UAM keeps the local branch.
+The copy on origin stays until it is merged.
 
 To continue a Thread whose worktree is gone, send a message. UAM makes the
 worktree again from the branch. Until then, the `@` list shows the files of the

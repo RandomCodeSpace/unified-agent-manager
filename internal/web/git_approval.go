@@ -202,6 +202,11 @@ func (m *Manager) previewDiscard(ctx context.Context, s *webSession, r *gitPrevi
 	if err != nil {
 		return err
 	}
+	// An ignored file can be where a deleted one was.
+	deleted := r.read(ctx, "diff", "--no-renames", "--name-only", "--diff-filter=D", "-z", head, "--")
+	if err := checkRestore(ctx, r.repo, strings.Split(deleted, "\x00")...); err != nil {
+		return err
+	}
 	r.command += " restore --source=" + head + " --staged --worktree -- ."
 	r.summary = fmt.Sprintf("Discard staged and unstaged changes to %d tracked %s in %s? Git will restore HEAD. Uncommitted work could be lost.", n, feature.Plural(n, "file", "files"), r.repo.top)
 	return nil

@@ -286,6 +286,104 @@ func TestDeletedThreadsBranchGoesOnOriginOnceMerged(t *testing.T) {
 	}
 }
 
+// A tracking ref can be the last copy. The remote may have changed since
+// the push, even when git branch -d still takes the branch as merged.
+func TestDeletedThreadNeedsItsUpstream(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"gone", "moved", "offline", "same"} {
+		t.Run(state, func(t *testing.T) {
+			h := newShipHost(t, false)
+			h.push("work.txt", "work\n")
+			tip := h.head()
+			_, err := h.m.Archive(h.id)
+			noErr(t, err)
+			h.removals()
+			switch state {
+			case "gone":
+				gitIn(t, h.bare, "branch", "-D", h.branch)
+			case "moved":
+				gitIn(t, h.bare, "update-ref", "refs/heads/"+h.branch, "main")
+			case "offline":
+				gitIn(t, h.repo, "config", "core.sshCommand", "false")
+			}
+			// Run Delete's background work to completion before looking.
+			put := threadPutAway{place: placeOf(h.m, h.id), dir: h.repo, deleted: true}
+			setSession(h.m, h.id, func(s *webSession) { s.removed = true })
+			h.m.removeThreadWorktree(put)
+			h.m.deleteRemoteBranches()
+			if state == "same" {
+				if branchExists(t, h.repo, h.branch) || !h.onRemote(h.branch) {
+					t.Fatal("only the copy here should go")
+				}
+				return
+			}
+			if !branchExists(t, h.repo, h.branch) || !h.tracked(h.branch) || gitOutput(t, h.repo, "rev-parse", h.branch) != tip {
+				t.Fatal("lost the branch or its tracking ref")
+			}
+		})
+	}
+}
+
+// A deletion already waiting for a merge can find the branch gone on
+// origin. The tracking ref goes only when its own commit is merged.
+func TestTrackingRefNeedsAMerge(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.push("work.txt", "work\n")
+	r := h.goneHere()
+	gitIn(t, h.bare, "branch", "-D", h.branch)
+	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || !h.tracked(h.branch) {
+		t.Fatalf("unmerged = %s, tracked %v", got, h.tracked(h.branch))
+	}
+	gitIn(t, h.bare, "update-ref", "refs/heads/main", r.Head)
+	// A fetch can also have left a different commit in the tracking ref.
+	tracking := "refs/remotes/origin/" + h.branch
+	gitIn(t, h.repo, "update-ref", tracking, "feature")
+	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || !h.tracked(h.branch) {
+		t.Fatalf("changed = %s, tracked %v", got, h.tracked(h.branch))
+	}
+	gitIn(t, h.repo, "update-ref", tracking, r.Head)
+	// Another git has the ref: uam tries again later.
+	lock := filepath.Join(h.repo, ".git", tracking+".lock")
+	noErr(t, os.WriteFile(lock, nil, 0o600))
+	if got, err := h.m.deleteRemoteBranch(t.Context(), r); got != remoteFails || err == nil || !h.tracked(h.branch) {
+		t.Fatalf("locked = %s, %v, tracked %v", got, err, h.tracked(h.branch))
+	}
+	noErr(t, os.Remove(lock))
+	if got, err := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || err != nil || h.tracked(h.branch) {
+		t.Fatalf("merged = %s, %v, tracked %v", got, err, h.tracked(h.branch))
+	}
+}
+
+// The host can bring a branch up to date and merge that. The tracking ref then
+// has the commits from before, and goes with the branch all the same, also when
+// the host deleted the branch itself.
+func TestBranchThatTheHostUpdatedGoes(t *testing.T) {
+	t.Parallel()
+	for name, deleted := range map[string]bool{"still on origin": false, "deleted by the host": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bothHosts(t, func(t *testing.T, h *shipHost) {
+				h.freeze(t)
+				h.push("work.txt", "work\n")
+				h.set(func(h *shipHost) {
+					h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
+					h.update()
+					h.merge()
+				})
+				if deleted {
+					gitIn(t, h.bare, "branch", "-D", h.branch)
+				}
+				h.putAway()
+				h.m.deleteRemoteBranches()
+				if branchExists(t, h.repo, h.branch) || h.onRemote(h.branch) || h.tracked(h.branch) || len(h.remotes()) != 0 {
+					t.Fatalf("here %v, on origin %v, tracked %v, still to do %+v", branchExists(t, h.repo, h.branch), h.onRemote(h.branch), h.tracked(h.branch), h.remotes())
+				}
+			})
+		})
+	}
+}
+
 // The copies that earlier versions left on origin go too: a Thread says that
 // uam deleted its branch as merged.
 func TestFindsTheBranchesEarlierVersionsLeft(t *testing.T) {

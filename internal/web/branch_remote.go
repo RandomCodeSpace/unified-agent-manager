@@ -217,8 +217,8 @@ func (m *Manager) deleteRemoteBranches() {
 //   - A page has said that uam does this (remoteTold), and the owner did not
 //     turn it off meanwhile.
 //
-// A branch the host has deleted already is no failure. After it, the
-// remote-tracking ref of this branch goes, and of no other.
+// A branch the host has deleted already is no failure (dropTracking). The
+// remote-tracking ref of this branch goes with it, and of no other.
 func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranch) (remoteResult, error) {
 	git, err := lookGit()
 	if err != nil {
@@ -240,30 +240,61 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 	case err != nil:
 		return remoteRefused, err
 	}
-	if at := refs.at[r.Branch]; at != "" {
-		switch {
-		case refs.def == r.Branch:
-			return remoteStays, errors.New("it is the default branch")
-		case at != r.Head:
-			return remoteRefused, errors.New("its last commit changed after UAM deleted the branch here")
+	at := refs.at[r.Branch]
+	switch {
+	case refs.def == r.Branch:
+		return remoteStays, errors.New("it is the default branch")
+	case at == "":
+		return m.dropTracking(ctx, refs, r)
+	case at != r.Head:
+		return remoteRefused, errors.New("its last commit changed after UAM deleted the branch here")
+	}
+	if why, result := m.notMerged(ctx, refs, r.Branch, at); why != "" {
+		return result, errors.New(why)
+	}
+	if !m.remoteBranchesGo() {
+		return remoteWaits, errors.New("turned off")
+	}
+	// Without the repository's pre-push hook: nothing is published, and
+	// nobody is there to see what it runs.
+	if out, err := runGitWrite(ctx, r.Repo, nil, "push", "--no-verify", "--force-with-lease="+ref+":"+at, "origin", ":"+ref); err != nil {
+		if why := pushRefused(out); why != "" {
+			return remoteRefused, errors.New(why)
 		}
-		if why, result := m.notMerged(ctx, refs, r.Branch); why != "" {
-			return result, errors.New(why)
-		}
-		if !m.remoteBranchesGo() {
-			return remoteWaits, errors.New("turned off")
-		}
-		// Without the repository's pre-push hook: nothing is published, and
-		// nobody is there to see what it runs.
-		if out, err := runGitWrite(ctx, r.Repo, nil, "push", "--no-verify", "--force-with-lease="+ref+":"+at, "origin", ":"+ref); err != nil {
-			if why := pushRefused(out); why != "" {
-				return remoteRefused, errors.New(why)
-			}
-			return remoteFails, err
-		}
+		return remoteFails, err
 	}
 	if _, code := answer("rev-parse", "--verify", "--quiet", tracking); code == 0 {
 		_, _ = runGitWrite(ctx, r.Repo, nil, "update-ref", "-d", tracking)
+	}
+	return remoteGone, nil
+}
+
+// dropTracking deletes the remote-tracking ref of a branch that is not on
+// origin any more. That ref can be the last copy of its commit, so it goes only
+// when the work is merged, also after the host rebased or squashed it (workIn).
+// Else it stays, with nothing left to do on origin.
+func (m *Manager) dropTracking(ctx context.Context, refs *remoteRefs, r store.WebRemoteBranch) (remoteResult, error) {
+	tracking := "refs/remotes/origin/" + r.Branch
+	at, code := refs.git("rev-parse", "--verify", "--quiet", tracking)
+	switch code {
+	case 0:
+	case 1:
+		return remoteGone, nil
+	default:
+		return remoteFails, errors.New("git did not answer")
+	}
+	if !workIn(refs.git, at, refs.at[refs.def]) {
+		if at != r.Head {
+			return remoteGone, nil
+		}
+		if why, result := m.notMerged(ctx, refs, r.Branch, at); result == remoteFails {
+			return result, errors.New(why)
+		} else if why != "" {
+			return remoteGone, nil
+		}
+	}
+	if _, err := runGitWrite(ctx, r.Repo, nil, "update-ref", "-d", tracking, at); err != nil {
+		return remoteFails, err
 	}
 	return remoteGone, nil
 }

@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -192,6 +195,45 @@ func TestUncommittedFilesBlockOnlyAnExistingBranch(t *testing.T) {
 	}
 	if got := gitOutput(t, repo, "status", "--porcelain", "--untracked-files=no"); strings.Count(got, "\n")+1 != 2 {
 		t.Fatalf("changes did not move along: %q", got)
+	}
+}
+
+// Git normally replaces an ignored file with the branch's tracked one,
+// also on the way back after a Thread failed to open.
+func TestSwitchKeepsIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"local", "remote", "undo"} {
+		t.Run(how, func(t *testing.T) {
+			ts := newTestServer(t, ServerConfig{})
+			dir, project := switchProject(t, ts)
+			bare := filepath.Join(t.TempDir(), "origin.git")
+			gitIn(t, dir, "clone", "-q", "--bare", dir, bare)
+			gitIn(t, dir, "remote", "set-url", "origin", bare)
+			const name = "feature-only.go"
+			writeRepoFile(t, dir, ".git/info/exclude", name+"\n")
+			place := `{"mode":"switch","branch":"feature"}`
+			if how == "remote" {
+				place = `{"mode":"switch","branch":"origin/remote-only","remote":true}`
+			}
+			if how == "undo" {
+				gitIn(t, dir, "switch", "-q", "feature")
+				place = `{"mode":"switch","branch":"main"}`
+				ts.prov.SetOpenWait(func(context.Context, agentapi.OpenRequest) error {
+					writeRepoFile(t, dir, name, "private work\n")
+					return context.DeadlineExceeded
+				})
+			} else {
+				writeRepoFile(t, dir, name, "private work\n")
+			}
+			if code, _, no := createWithPlace(t, ts, project, place); code < 400 || !strings.Contains(no.Error, name) {
+				t.Errorf("switch = %d, %q", code, no.Error)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			noErr(t, err)
+			if headOf(t, dir) != "main" || string(data) != "private work\n" {
+				t.Fatal("switched over an ignored file")
+			}
+		})
 	}
 }
 
