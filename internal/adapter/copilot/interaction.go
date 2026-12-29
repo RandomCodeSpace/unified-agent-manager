@@ -276,12 +276,28 @@ func (c *conversation) answerNobodyLocked(perms []string) {
 		defer log.Recover("copilot permission withdrawal", &c.mu, &c.p.mu)
 		ctx, cancel := context.WithTimeout(context.Background(), webStopTimeout)
 		defer cancel()
-		answerNobody(ctx, sess, perms)
+		if err := answerNobody(ctx, sess, perms); err != nil {
+			c.mu.Lock()
+			c.withdrawErr = err
+			c.mu.Unlock()
+			c.p.poke()
+			log.Warn("copilot permission withdrawal failed", "conversation", c.id, "error", err)
+		}
 	})
 }
 
-func answerNobody(ctx context.Context, sess sdkSession, perms []string) {
+// Only an unavailable answer is safe to repeat. The CLI reports false with
+// no error when a request is already gone, including after a lost reply.
+func answerNobody(ctx context.Context, sess sdkSession, perms []string) error {
+	var first error
 	for _, id := range perms {
-		_, _ = sess.RespondPermission(ctx, id, &rpc.PermissionDecisionUserNotAvailable{})
+		_, err := sess.RespondPermission(ctx, id, &rpc.PermissionDecisionUserNotAvailable{})
+		if err != nil && ctx.Err() == nil {
+			_, err = sess.RespondPermission(ctx, id, &rpc.PermissionDecisionUserNotAvailable{})
+		}
+		if err != nil && first == nil {
+			first = fmt.Errorf("withdraw permission request: %s", errText(err))
+		}
 	}
+	return first
 }

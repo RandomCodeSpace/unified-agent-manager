@@ -3215,6 +3215,14 @@ func TestWebRequestLinksStayBounded(t *testing.T) {
 	if len(l.events) != 1 || l.events[0].requestID != "x1" {
 		t.Fatalf("events after expiry = %+v", l.events)
 	}
+
+	for i := range maxRequestLinks + 1 {
+		c.elicitCompletedLocked(&rpc.ElicitationCompletedData{RequestID: fmt.Sprintf("r%d", i)})
+	}
+	c.elicitCompletedLocked(&rpc.ElicitationCompletedData{})
+	if len(l.completed) != maxRequestLinks || l.completed[0] != "r1" {
+		t.Fatalf("completed requests past the bound = %v", l.completed)
+	}
 }
 
 // A window keeps at most webWindowBytes after its item; the item that would

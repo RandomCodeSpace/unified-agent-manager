@@ -73,21 +73,23 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if err != nil {
 		return nil, err
 	}
-	c.attachSession(req, sess)
-	if !p.track(c) {
-		return nil, errors.Join(agentapi.ErrClosed, c.Close(ctx))
+	if err := c.attachSession(ctx, req, sess); err != nil {
+		return nil, err
 	}
 	if err := c.applyOpenRequest(ctx, req); err != nil {
 		p.abandonOpen(ctx, client, c, req.ConversationID == "")
 		return nil, err
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, cmp.Or(c.shutdownErr, agentapi.ErrClosed)
+	}
 	if _, ok := sess.(mcpSession); ok {
 		snapshot := copyMCPStatus(c.mcpStatus)
 		snapshot.Supported = true
 		c.publishMCPStatusLocked(snapshot)
 	}
-	c.mu.Unlock()
 	return c, nil
 }
 
@@ -263,11 +265,19 @@ func (c *conversation) startSession(ctx context.Context, req agentapi.OpenReques
 
 // attachSession gives the conversation its session and starts the reads of
 // what the runtime knows about it.
-func (c *conversation) attachSession(req agentapi.OpenRequest, sess sdkSession) {
-	// Under mu: a subagent event may already start a task-list read.
+func (c *conversation) attachSession(ctx context.Context, req agentapi.OpenRequest, sess sdkSession) error {
+	// Register under mu so a shutdown cannot forget the session before
+	// the provider starts tracking it.
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.sess, c.id = sess, sess.ID()
+	if c.closed || !c.p.track(c) {
+		detached := c.p.detachStarted(c.id)
+		perms := c.endLocked(nil)
+		err := cmp.Or(c.shutdownErr, agentapi.ErrClosed)
+		c.mu.Unlock()
+		return errors.Join(err, c.release(ctx, perms, detached))
+	}
+	defer c.mu.Unlock()
 	if r, ok := sess.(interface {
 		TranscriptRecovery() *copilot.TranscriptRecoveryReport
 	}); ok {
@@ -288,6 +298,7 @@ func (c *conversation) attachSession(req agentapi.OpenRequest, sess sdkSession) 
 		}
 	}
 	c.checkPlanLocked()
+	return nil
 }
 
 // applyOpenRequest brings the open session to what req asks for: permissions,

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -41,6 +42,51 @@ func TestWebEventsAroundAnOpenLeaveNoJournal(t *testing.T) {
 	defer p.journals.mu.Unlock()
 	if len(p.journals.live) != 0 {
 		t.Fatalf("live journals = %v", p.journals.live)
+	}
+}
+
+// A session can shut down before Open has its handle, or while Open applies
+// its settings. Neither leaves a conversation that holds up a CLI restart.
+func TestWebSessionShutsDownDuringOpen(t *testing.T) {
+	for _, when := range []string{"record usage", "read policy"} {
+		t.Run(when, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p, fc := titleProvider(nil)
+				ctx := context.Background()
+				t.Cleanup(func() { mustOK(t, p.Shutdown(ctx)) })
+				shutdown := func() {
+					fc.sessions[0].onEvent(ev("end", &rpc.SessionShutdownData{ShutdownType: rpc.ShutdownTypeError, ErrorReason: strp("runtime stopped")}))
+					synctest.Wait()
+				}
+				var releases int
+				p.SetUsageSessionRecorder(func(_ string, active bool) error {
+					if !active {
+						releases++
+					} else if when == "record usage" {
+						shutdown()
+					}
+					return nil
+				})
+				if when == "read policy" {
+					fc.permCaps = func() (*rpc.PermissionsCapabilities, error) {
+						shutdown()
+						return nil, nil
+					}
+				}
+				conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: "s-1", ConversationID: "c-1", Events: &recSink{}})
+				if conv != nil || !errors.Is(err, agentapi.ErrClosed) || !strings.Contains(err.Error(), "runtime stopped") {
+					t.Errorf("Open returned a conversation = %t, error = %v", conv != nil, err)
+				}
+				synctest.Wait()
+				if !fc.sessions[0].isDisconnected() || releases != 1 {
+					t.Errorf("detached = %t, usage releases = %d", fc.sessions[0].isDisconnected(), releases)
+				}
+				p.mu.Lock()
+				p.outdated = true
+				p.mu.Unlock()
+				mustOK(t, p.RestartCLI(ctx, func() error { return nil }))
+			})
+		})
 	}
 }
 
@@ -199,6 +245,55 @@ func TestWebCloseWaitsForTheWithdrawalOfARequest(t *testing.T) {
 	}
 	close(answered)
 	mustOK(t, <-closed)
+}
+
+// The CLI can still have a permission request after its subagent stops.
+// A failed withdrawal gets one more try before the session detaches.
+func TestWebPermissionWithdrawalRetriesBeforeDetach(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		stop            bool
+		failures, calls int
+	}{
+		{"subagent stopped", true, 1, 2},
+		{"subagent withdrawal fails", true, 2, 2},
+		{"close withdrawal fails", false, 2, 2},
+		{"request already gone", false, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := openWeb(t)
+				startTurn(t, h)
+				startAgent(h, "agent", "", true)
+				h.fs.onEvent(agentEv("request", "agent", shellRequest("p")))
+				var calls int
+				h.fs.respondHook = func(_ context.Context, id string, d rpc.PermissionDecision) (bool, error) {
+					if _, ok := d.(*rpc.PermissionDecisionUserNotAvailable); !ok || id != "p" || h.fs.isDisconnected() {
+						t.Errorf("unexpected withdrawal %q: %T, detached = %t", id, d, h.fs.isDisconnected())
+					}
+					calls++
+					if calls <= tc.failures {
+						return false, errors.New("transport unavailable")
+					}
+					return tc.failures != 0, nil
+				}
+				if tc.stop {
+					h.fs.onEvent(agentEv("stopped", "agent", &rpc.SubagentCompletedData{ToolCallID: "call-agent", Cancelled: option(true)}))
+				}
+				err := h.conv.Close(context.Background())
+				if tc.failures == tc.calls {
+					if err == nil || !strings.Contains(err.Error(), "permission") || !strings.Contains(err.Error(), "transport unavailable") {
+						t.Errorf("withdrawal error = %v", err)
+					}
+				} else {
+					mustOK(t, err)
+				}
+				if calls != tc.calls || !h.fs.isDisconnected() || h.sink.interaction("p").State != agentapi.InteractionExpired {
+					t.Fatalf("withdrawals = %d, detached = %t, permission = %s", calls, h.fs.isDisconnected(), h.sink.interaction("p").State)
+				}
+			})
+		})
+	}
 }
 
 // A request that ends while an answer to it is on its way, and fails, does
