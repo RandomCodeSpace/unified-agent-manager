@@ -15,6 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/ship"
 )
 
 // How uam knows that the work on a branch it made is merged, so that the
@@ -323,7 +324,15 @@ func changesIn(git func(args ...string) (string, int), tip, target string) bool 
 	}
 	// merge-tree writes the merged tree's objects and nothing else: no
 	// ref, index or file changes.
-	out, code = git("merge-tree", "--write-tree", target, tip)
+	drivers, code := git("config", "-z", "--name-only", "--get-regexp", ship.MergeDrivers)
+	if code != 0 && code != 1 {
+		return false
+	}
+	args := ship.MergeTree(drivers, target, tip)
+	if args == nil {
+		return false
+	}
+	out, code = git(args...)
 	return code == 0 && firstLine(out) == trees[2]
 }
 

@@ -45,7 +45,7 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 		removed, into = s.folder.place.BranchRemoved, s.folder.place.MergedInto
 	}
 	m.mu.Unlock()
-	made, err := m.recreateWorktree(ctx, dir, path, branch, existing, removed, into)
+	made, err := m.recreateWorktree(ctx, dir, path, workdir, branch, existing, removed, into)
 	if err != nil {
 		log.Warn("web thread worktree not recreated", "thread", s.id, "path", path, "error", err)
 		return fmt.Errorf("%w: %w", errNoWorktree, err)
@@ -65,6 +65,7 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 		if s.folder.place != nil && s.folder.place.BranchRemoved {
 			before := m.summaryLocked(s)
 			s.folder.place.BranchRemoved, s.folder.place.MergedInto = false, ""
+			s.folder.place.DeferredHead = ""
 			m.changedLocked(s, before)
 		}
 		m.mu.Unlock()
@@ -110,8 +111,12 @@ func (m *Manager) worktreeBase(ctx context.Context, repo *gitRepo, path, branch 
 // repository holding dir, when it was removed, and says whether it did. A
 // branch that is gone is made again when worktreeBase has what it held. The
 // caller holds worktrees.ops.
-func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string, existing, removed bool, into string) (made bool, err error) {
-	if _, err := lstatInParent(path); !errors.Is(err, fs.ErrNotExist) {
+func (m *Manager) recreateWorktree(ctx context.Context, dir, path, workdir, branch string, existing, removed bool, into string) (made bool, err error) {
+	missing := newError(http.StatusConflict, "Check that the project folder is inside the worktree before you open it again.")
+	if info, err := lstatInParent(path); !errors.Is(err, fs.ErrNotExist) {
+		if err != nil || !info.IsDir() || !worktreeDirectory(path, workdir) {
+			return false, missing
+		}
 		return false, nil
 	}
 	repo, reason, err := openRepo(ctx, dir)
@@ -137,6 +142,9 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 	}
 	if branched {
 		m.recordBranch(repo.common, branch)
+	}
+	if !worktreeDirectory(path, workdir) {
+		return false, missing
 	}
 	return true, nil
 }
@@ -168,7 +176,7 @@ func (m *Manager) keepWorktree(ctx context.Context, project Project, workdir str
 	m.mu.Unlock()
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
-	made, err := m.recreateWorktree(ctx, project.Dir, path, place.Branch, place.Existing, place.BranchRemoved, place.MergedInto)
+	made, err := m.recreateWorktree(ctx, project.Dir, path, workdir, place.Branch, place.Existing, place.BranchRemoved, place.MergedInto)
 	if err != nil {
 		release()
 		return nil, err

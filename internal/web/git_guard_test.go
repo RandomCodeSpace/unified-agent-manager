@@ -10,6 +10,31 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
+func TestGitGuardReadsAStashName(t *testing.T) {
+	t.Parallel()
+	for command, refuse := range map[string]bool{
+		"git stash save":                        true,
+		"git stash save -u --keep-index":        true,
+		"git stash save -U 2":                   true,
+		"git stash save --inter-hunk-context 3": true,
+		"git stash save --":                     true,
+		"git stash save '   '":                  true,
+		"git stash save -m ' '":                 true,
+		"git stash save --message=":             true,
+		"git stash save -m work --no-message":   true,
+		"git stash save -qmnotes":               false,
+		"git stash save -m notes":               false,
+		"git stash save --message=notes":        false,
+		"git stash save -u 'work for later'":    false,
+		"git stash save -- 'work for later'":    false,
+		"git stash push -m 'work for later'":    false,
+	} {
+		if deny := gitGuardToolUse(shellUse(command), gitGuard{}); (deny != "") != refuse {
+			t.Errorf("%s: %q", command, deny)
+		}
+	}
+}
+
 func TestGitGuard(t *testing.T) {
 	t.Parallel()
 	denied := []string{

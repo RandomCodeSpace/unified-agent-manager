@@ -216,6 +216,28 @@ func TestOneNameForAProject(t *testing.T) {
 	}
 }
 
+// After a start of uam the project has the name of its remote until GitLab
+// answers. That is no other project, so the Ship goes on.
+func TestShipGoesOnWhenGitLabAnswersLate(t *testing.T) {
+	t.Parallel()
+	const at = "gitlab.corp.example:8443"
+	g := &ownGitLab{host: at, path: "group/sub/project", ssh: "ssh://git@ssh.corp.example:2222/group/sub/project.git"}
+	h := newOwnGitLab(t, g, g.ssh, known(at))
+	h.opened("running")
+	h.m.host.Forget()
+	g.set(func(g *ownGitLab) { g.lost = true })
+	h.want(shipChecks, "")
+	h.m.host.Forget()
+	g.set(func(g *ownGitLab) { g.lost = false })
+	h.later(time.Hour)
+	h.want(shipChecks, "")
+	other := "ssh://git@ssh.corp.example:2222/group/other.git"
+	g.set(func(g *ownGitLab) { g.path, g.ssh = "group/other", other })
+	gitIn(t, h.repo, "remote", "set-url", "origin", other)
+	h.later(time.Hour)
+	h.want(shipNeedsYou, "origin")
+}
+
 // A merged branch goes, here and on origin, from a GitLab wherever a company
 // has it. The branch was squashed, and its file changed again since, so only
 // GitLab's word proves it.

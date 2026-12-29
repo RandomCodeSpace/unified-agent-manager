@@ -978,6 +978,17 @@ func TestTaskChangesListACommittedRenameOnce(t *testing.T) {
 		if err := m.RevertChange(t.Context(), sum.ID, f.Path, "@@ -0,0 +1 @@\n+same\n", "", f.OldPath); statusOf(err) != http.StatusBadRequest {
 			t.Fatalf("hunk revert with an old path = %v, want 400", err)
 		}
+		// A writer may have used the old name since the review.
+		writeRepoFile(t, dir, f.OldPath, "more work\n")
+		if err := m.RevertChange(t.Context(), sum.ID, f.Path, "", f.Digest, f.OldPath); statusOf(err) != http.StatusConflict {
+			t.Fatalf("old name in use = %v, want 409", err)
+		}
+		for name, want := range map[string]string{f.OldPath: "more work\n", f.Path: "same\n"} {
+			if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != want {
+				t.Fatalf("%s = %q, %v", name, data, err)
+			}
+		}
+		noErr(t, os.Rename(filepath.Join(dir, f.OldPath), filepath.Join(dir, "saved.txt")))
 		noErr(t, m.RevertChange(t.Context(), sum.ID, f.Path, "", f.Digest, f.OldPath))
 		if data, err := os.ReadFile(filepath.Join(dir, "unchanged.txt")); err != nil || string(data) != "same\n" {
 			t.Fatalf("old path = %q, %v; want it back as it was", data, err)

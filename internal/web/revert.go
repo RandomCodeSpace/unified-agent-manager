@@ -86,11 +86,22 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 		}
 		// The old path first: should removing path fail, both are still there.
 		if oldPath != "" {
-			err = revertFile(ctx, repo, oldPath, sources[oldPath])
+			// A rename row describes an absent old path. Its digest is
+			// only for the file under its new name.
+			root, err := os.OpenRoot(repo.top)
+			if err != nil {
+				return newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
+			}
+			at, err := inTheWay(root, oldPath)
+			_ = root.Close()
+			if err != nil || at != "" {
+				return newError(http.StatusConflict, "Check the old path %s and move any file there before you revert the rename.", oldPath)
+			}
+			if err := revertFile(ctx, repo, oldPath, sources[oldPath]); err != nil {
+				return err
+			}
 		}
-		if err == nil {
-			err = revertFile(ctx, repo, path, sources[path])
-		}
+		err = revertFile(ctx, repo, path, sources[path])
 	}
 	if err != nil {
 		return err

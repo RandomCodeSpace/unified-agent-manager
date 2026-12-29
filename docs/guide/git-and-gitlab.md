@@ -74,6 +74,8 @@ folder has now, with the commits that you did not push.
 Uncommitted changes of the Project folder do not come along. When the Copilot
 setting `worktreeBaseRef` of the repository is `head`, a new worktree starts from
 the branch of the Project folder.
+If the Project is a subfolder, that folder must be inside the worktree on the
+branch you choose. UAM checks this again when you reopen the Thread.
 
 **An existing branch.** To commit to a branch that exists, select it instead of
 making a new one. No other checkout may use it. UAM does not delete a branch
@@ -118,14 +120,16 @@ worktree goes away.
 You can also choose **Remove** in Settings. If the worktree has changes, UAM
 asks first. **Your confirmation deletes them.** When **Remove** is not
 available, look for a Thread or a Terminal command that runs there, a Git lock
-or another branch. If commits are on no branch, run `git branch <name>` in the
-worktree first.
+or another branch. If you made a commit with a detached HEAD, give it a
+branch before you switch back. If you already switched back, use
+`git branch <name> <commit>` with the commit that UAM shows.
 
 **Merged branches.** UAM deletes a branch that it made when the work is merged
 and nothing would be lost. It does this when you put the Thread away, and every
 hour for the branches that stayed. The work is merged when one of these is true:
 
-- The default branch of origin has all the changes. A squash or a rebase counts.
+- The default branch of origin has all the changes. A squash or a rebase counts
+  when Git can check the files without a custom merge driver.
 - GitHub or GitLab says that the pull or merge request of the branch is merged,
   with the last commit of the branch, and the branch it was merged into, or the default
   branch, still has that merge.
@@ -140,11 +144,13 @@ when its name starts with `uam/`.
 again: the same commit must be merged at that moment, and no open request may be from
 the branch or merge into it. In doubt it stays, and **Projects & worktrees** says why,
 for example when somebody pushed to it, when the server does not allow it, or when the
-remote pushes to another address. **Clean up merged** makes UAM try again.
+remote pushes to another address or SSH port. **Clean up merged** makes UAM try again.
 
 Before the first one, a line at the top of the page tells you about it, and UAM waits at
 least 10 minutes. To keep all of them, set **Delete merged branches on the remote too**
-to off in **Projects & worktrees**.
+to off in **Projects & worktrees**. If you turn it on again, UAM uses the
+commit it recorded when it removed the local branch. It leaves a branch
+alone if it has only the name from an older version.
 
 **Branches that stay.** The list **Worktrees and branches** in **Settings →
 Threads → Projects & worktrees** says for each one why it is still there:
@@ -254,7 +260,8 @@ file can delete it. UAM requires a record that this Thread created the
 path, but a replacement file at that path still qualifies. Without that
 record, Revert is unavailable for a file that no commit holds. A
 committed rename shows as one row. Reverting that row restores the old
-path and deletes the new one.
+path and deletes the new one. If the old path is in use again, move the
+file there to a safe place first.
 
 ## Ship
 
@@ -316,8 +323,11 @@ confirmed. It does not merge:
 - in the first two minutes of a commit on GitHub, or on GitLab without a pipeline, because
   checks can still start;
 - when GitLab has a pipeline only for an older commit. UAM tells you if no new one starts;
-- when the request has **commits of other people**. UAM does not get them and tells you how
-  many there are. Look at them on the host. To accept them, choose **Ship** again;
+- when `origin` now points to another project. Check the remote and choose **Ship** again;
+- when the request has **commits of other people**. Looking at a commit with a
+  detached HEAD does not accept it. UAM also asks when a rebase by the host
+  changes the files, even if only the spacing changed. Check the changes on
+  the host. To accept them, choose **Ship** again;
 - before it asked the agent, once, about changed files that are not committed. New files
   that Git does not track do not matter.
 

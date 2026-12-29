@@ -57,10 +57,6 @@ func (m *Manager) leaveRemote(repo *gitRepo, branch, head string) {
 		return
 	}
 	m.madeMu.Lock()
-	if m.remotesSeen == nil {
-		m.remotesSeen = map[string]bool{}
-	}
-	m.remotesSeen[repo.common+"\n"+branch] = true
 	m.remotes = slices.DeleteFunc(m.remotes, func(r store.WebRemoteBranch) bool { return r.Repo == repo.common && r.Branch == branch })
 	m.remotes = append(m.remotes, store.WebRemoteBranch{Repo: repo.common, Branch: branch, Head: head, At: m.now()})
 	m.remotes = m.remotes[max(0, len(m.remotes)-maxRemoteBranches):]
@@ -77,20 +73,22 @@ func (m *Manager) remoteBranchesGo() bool {
 	return !m.settings.KeepRemoteBranches
 }
 
-// findRemotes finds the copies on origin that earlier versions left: a Thread
-// says that uam deleted its branch as merged, and the remote-tracking ref is
-// still there: its commit is the one to delete. Each is looked at once in a run
-// of uam.
+// findRemotes takes up the copies the owner asked to keep until now.
+// Use the commit recorded at removal once. A branch with the same name
+// after a restart can belong to someone else.
 func (m *Manager) findRemotes() {
 	if !m.remoteBranchesGo() {
 		return
 	}
-	type left struct{ dir, branch string }
+	type left struct{ dir, branch, head string }
 	var found []left
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if p := m.projects[s.projectID]; p != nil && !s.removed && s.folder.place != nil && s.folder.place.BranchRemoved && !s.folder.place.Existing {
-			found = append(found, left{p.Dir, s.folder.place.Branch})
+		place := s.folder.place
+		if p := m.projects[s.projectID]; p != nil && !s.removed && place != nil && place.BranchRemoved && !place.Existing && place.DeferredHead != "" {
+			found = append(found, left{p.Dir, place.Branch, place.DeferredHead})
+			place.DeferredHead = ""
+			m.persistLocked(s)
 		}
 	}
 	m.mu.Unlock()
@@ -104,12 +102,9 @@ func (m *Manager) findRemotes() {
 		if repo == nil {
 			continue
 		}
-		m.madeMu.Lock()
-		seen := m.remotesSeen[repo.common+"\n"+f.branch] || slices.ContainsFunc(m.remotes, func(r store.WebRemoteBranch) bool { return r.Repo == repo.common && r.Branch == f.branch })
-		m.madeMu.Unlock()
-		if !seen {
-			head, _ := gitAnswer(m.ctx, repo)("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+f.branch+"^{commit}")
-			m.leaveRemote(repo, f.branch, head)
+		head, code := gitAnswer(m.ctx, repo)("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+f.branch+"^{commit}")
+		if code == 0 && head == f.head {
+			m.leaveRemote(repo, f.branch, f.head)
 		}
 	}
 }

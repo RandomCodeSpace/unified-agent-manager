@@ -30,6 +30,49 @@ func (h *shipHost) proofOf() mergeProof {
 	return branchProof(h.t.Context(), h.wt, true, nil, h.branch, "main", h.m.hostSaid(repoOf(h.t.Context(), h.repo), h.branch))
 }
 
+// The result of a driver is a choice about the files. The history can
+// still prove that a merge took place.
+func TestMergeProofWithADriver(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	noErr(t, os.Remove(filepath.Join(h.wt, "work.txt")))
+	gitIn(t, h.repo, "config", "merge.local.driver", "true")
+	writeRepoFile(t, h.repo, ".git/info/attributes", "README.md merge=local\n")
+	commitFile(t, h.wt, "README.md", "thread\n")
+	commitFile(t, h.repo, "README.md", "project\n")
+	gitIn(t, h.repo, "push", "-q", "origin", "main")
+	if p := h.proofOf(); p.tip != "" {
+		t.Fatalf("before the merge = %+v", p)
+	}
+	gitIn(t, h.repo, "merge", "-q", "--no-edit", h.branch)
+	gitIn(t, h.repo, "push", "-q", "origin", "main")
+	if p := h.proofOf(); p.tip != h.local() {
+		t.Fatalf("after the merge = %+v", p)
+	}
+	// Another path can still be proven by its content after a squash.
+	commitFile(t, h.wt, "extra.txt", "more\n")
+	squashInto(t, h.repo, h.branch)
+	gitIn(t, h.repo, "push", "-q", "origin", "main")
+	if p := h.proofOf(); p.tip != h.local() {
+		t.Fatalf("after the squash = %+v", p)
+	}
+	git, err := lookGit()
+	noErr(t, err)
+	read := gitAnswer(t.Context(), &gitRepo{git: git, top: h.repo})
+	if changesIn(func(args ...string) (string, int) {
+		if args[0] == "config" {
+			return "", 128
+		}
+		return read(args...)
+	}, h.local(), "main") {
+		t.Fatal("proved a squash without reading the merge settings")
+	}
+	gitIn(t, h.repo, "config", "merge.format=local.driver", "true")
+	if changesIn(read, h.local(), "main") {
+		t.Fatal("used a driver name that git -c cannot set")
+	}
+}
+
 // The host's word that a request from the branch was merged is a proof where
 // the refs give none, and only for the commit that was merged.
 func TestHostProvesAMerge(t *testing.T) {

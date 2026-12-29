@@ -573,11 +573,72 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit || len(ts.m.removedLog()) != 0 {
 				t.Fatalf("worktree gone %v, removed %+v", worktreeGone(path), ts.m.removedLog())
 			}
-			// Back on its branch, it goes as any clean worktree does.
+			// Back on its branch, a commit made while detached still needs
+			// a branch. A commit made on another branch already has one.
 			gitIn(t, path, "switch", "-q", branch)
+			if name == "commit on a detached HEAD" {
+				if err := ts.m.checkUnsaved(t.Context(), sum.ID); err == nil || !strings.Contains(err.Error(), commit) {
+					t.Errorf("settle check after switch = %v", err)
+				}
+				if err := removeWorktree(t.Context(), path, branch, false, nil); err == nil || worktreeGone(path) {
+					t.Fatal("removed the worktree with a commit on no branch")
+				}
+				gitIn(t, path, "branch", "saved", commit)
+				noErr(t, ts.m.checkUnsaved(t.Context(), sum.ID))
+			}
 			if err := ts.m.RemoveWorktree(t.Context(), path, false); err != nil || !worktreeGone(path) {
 				t.Fatalf("remove on its branch = %v", err)
 			}
+		})
+	}
+}
+
+// What an agent usually does with git leaves commits in the history of the
+// worktree that are on no branch, but no work that only they have.
+func TestUsualWorkInAWorktreeIsNotHeldBack(t *testing.T) {
+	t.Parallel()
+	const branch = "uam/x"
+	side := func(t *testing.T, wt string) {
+		commitFile(t, wt, "first.txt", "first\n")
+		gitIn(t, wt, "switch", "-q", "-c", "side", "HEAD~1")
+		commitFile(t, wt, "side.txt", "side\n")
+	}
+	for name, work := range map[string]func(t *testing.T, wt string){
+		"a branch squashed and deleted": func(t *testing.T, wt string) {
+			side(t, wt)
+			gitIn(t, wt, "switch", "-q", branch)
+			gitIn(t, wt, "merge", "-q", "--squash", "side")
+			gitIn(t, wt, "commit", "-q", "-m", "side work")
+			gitIn(t, wt, "branch", "-D", "side")
+		},
+		"a branch rebased, merged and deleted": func(t *testing.T, wt string) {
+			side(t, wt)
+			gitIn(t, wt, "rebase", "-q", branch)
+			gitIn(t, wt, "switch", "-q", branch)
+			gitIn(t, wt, "merge", "-q", "side")
+			gitIn(t, wt, "branch", "-D", "side")
+		},
+		"a fixup squashed": func(t *testing.T, wt string) {
+			commitFile(t, wt, "a.txt", "one\n")
+			commitFile(t, wt, "b.txt", "two\n")
+			writeRepoFile(t, wt, "a.txt", "one\nmore\n")
+			gitIn(t, wt, "commit", "-q", "-a", "--fixup", "HEAD~1")
+			gitIn(t, wt, "-c", "sequence.editor=true", "rebase", "-q", "-i", "--autosquash", "main")
+		},
+		"an amend and a look at an old commit": func(t *testing.T, wt string) {
+			commitFile(t, wt, "a.txt", "one\n")
+			writeRepoFile(t, wt, "a.txt", "two\n")
+			gitIn(t, wt, "commit", "-q", "-a", "--amend", "-m", "again")
+			gitIn(t, wt, "switch", "-q", "--detach", "HEAD~1")
+			gitIn(t, wt, "switch", "-q", branch)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wt := filepath.Join(t.TempDir(), "wt")
+			gitIn(t, worktreeRepo(t), "worktree", "add", "-q", "-b", branch, wt)
+			work(t, wt)
+			noErr(t, offBranch(t.Context(), wt, branch))
 		})
 	}
 }
@@ -651,6 +712,20 @@ func TestOffBranchEdges(t *testing.T) {
 	if err := offBranch(t.Context(), plain, "uam/x"); err == nil {
 		t.Fatalf("not a repository = %v", err)
 	}
+	git, err := lookGit()
+	noErr(t, err)
+	if err := worktreeHistory(t.Context(), git, plain, "main"); statusOf(err) != http.StatusConflict {
+		t.Fatalf("no HEAD = %v", err)
+	}
+	repo := branchRepo(t)
+	if err := worktreeHistory(t.Context(), git, repo, "gone"); statusOf(err) != http.StatusConflict {
+		t.Fatalf("branch gone = %v", err)
+	}
+	// A new checkout with no reflog has no previous commits to check.
+	gitIn(t, repo, "config", "core.logAllRefUpdates", "false")
+	path := filepath.Join(plain, "worktree")
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "new", path)
+	noErr(t, offBranch(t.Context(), path, "new"))
 }
 
 // A branch that went without uam removing it is not made again from the
@@ -799,7 +874,7 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 		t.Fatalf("restore overtook the sweep: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	m.markBranchRemoved(repoOf(t.Context(), repo), branch, "")
+	m.markBranchRemoved(repoOf(t.Context(), repo), branch, "", "")
 	m.worktrees.ops.Unlock()
 	noErr(t, <-restored)
 	if got, want := gitOutput(t, path, "rev-parse", "HEAD"), gitOutput(t, repo, "rev-parse", "origin/main"); got != want {

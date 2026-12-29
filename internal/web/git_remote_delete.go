@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -170,7 +171,22 @@ func readRemoteRefs(ctx context.Context, repo *gitRepo, remote string, branches 
 func sameRepository(a, b string) bool {
 	hostA, pathA, okA := codehost.ParseRemote(a)
 	hostB, pathB, okB := codehost.ParseRemote(b)
-	return a == b || okA && okB && hostA == hostB && strings.EqualFold(pathA, pathB)
+	return a == b || okA && okB && hostA == hostB && strings.EqualFold(pathA, pathB) && remotePort(a) == remotePort(b)
+}
+
+// remotePort distinguishes services on the same host. Only the usual
+// ports can stand for one another across protocols. The scp form has none.
+func remotePort(remote string) string {
+	u, err := url.Parse(strings.TrimSpace(remote))
+	if err != nil || u.Port() == "" {
+		return ""
+	}
+	switch at := u.Scheme + ":" + u.Port(); at {
+	case "ssh:22", "https:443", "http:80":
+		return ""
+	default:
+		return at
+	}
 }
 
 // deletion is the command that deletes branches on r, each only while it is at

@@ -348,7 +348,7 @@ func headBranch(ctx context.Context, path string) string {
 // git directory) whose place is branch that uam deleted it
 // (store.WebPlace.BranchRemoved), and the branch its work was merged into when
 // that is not the default one.
-func (m *Manager) markBranchRemoved(repo, branch, into string) {
+func (m *Manager) markBranchRemoved(repo, branch, into, deferred string) {
 	m.mu.Lock()
 	var dirs []string
 	for _, s := range m.sessions {
@@ -367,6 +367,7 @@ func (m *Manager) markBranchRemoved(repo, branch, into string) {
 		if p := m.projects[s.projectID]; p != nil && same[p.Dir] && !s.removed && s.folder.place != nil && s.folder.place.Branch == branch && !s.folder.place.Existing {
 			before := m.summaryLocked(s)
 			s.folder.place.BranchRemoved, s.folder.place.MergedInto = true, into
+			s.folder.place.DeferredHead = deferred
 			m.changedLocked(s, before)
 		}
 	}

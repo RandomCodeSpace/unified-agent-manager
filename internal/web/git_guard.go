@@ -491,6 +491,31 @@ func gitGuardStash(args []string) bool {
 	switch args[0] {
 	case "push":
 		return !named
+	case "save":
+		// The older spelling takes a message option or words after
+		// the options. A context count is not a message.
+		var message string
+		for i := 1; i < len(args); i++ {
+			a, word := args[i], args[i:i+1]
+			switch {
+			case a == "--":
+				return strings.TrimSpace(message+strings.Join(args[i+1:], " ")) == ""
+			case takesNext(a, "U", "--unified", "--inter-hunk-context"):
+				i++
+			case longOption(word, "--no-message"):
+				message = ""
+			case takesNext(a, "m", "--message") && i+1 < len(args):
+				i++
+				message = args[i]
+			case longOption(word, "--message"):
+				_, message, _ = strings.Cut(a, "=")
+			case shortOption(word, 'm'):
+				_, message, _ = strings.Cut(a, "m")
+			case !strings.HasPrefix(a, "-") && strings.TrimSpace(a) != "":
+				return false
+			}
+		}
+		return strings.TrimSpace(message) == ""
 	case "pop", "clear":
 		return true
 	case "apply", "drop":

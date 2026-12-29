@@ -325,8 +325,13 @@ func (m *Manager) takeMergedBranch(repo *gitRepo, branch string, proof mergeProo
 	}
 	log.Info("merged branch removed", "branch", branch, "commit", proof.tip)
 	m.count("merged_removed")
-	m.markBranchRemoved(repo.common, branch, proof.into)
-	m.leaveRemote(repo, branch, proof.head)
+	var deferred string
+	if m.remoteBranchesGo() {
+		m.leaveRemote(repo, branch, proof.head)
+	} else if refExists(m.ctx, repo, "refs/remotes/origin/"+branch) {
+		deferred = proof.head
+	}
+	m.markBranchRemoved(repo.common, branch, proof.into, deferred)
 	return true
 }
 

@@ -432,13 +432,29 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	}
 	workdir := filepath.Join(path, filepath.FromSlash(strings.TrimSpace(string(prefix))))
 	// The Project's folder may be untracked, or not on the branch at all.
-	if _, err := os.Stat(workdir); err != nil {
+	if !worktreeDirectory(path, workdir) {
 		undo()
-		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s, so no worktree was made. Pick a branch that has the folder", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
+		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s, so no worktree was made. Pick a branch that has the folder inside the worktree", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
 	}
 	place.Worktree = path
 	m.prepareWorktree(ctx, project, workdir, &place)
 	return workdir, &place, undo, nil
+}
+
+// worktreeDirectory checks the checkout before setup or an agent starts.
+// The same Project path can be a link on another branch.
+func worktreeDirectory(path, workdir string) bool {
+	rel, err := filepath.Rel(path, workdir)
+	if err != nil {
+		return false
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Stat(rel)
+	return err == nil && info.IsDir()
 }
 
 // loadedPlace is a stored place, or nil when it is not one this version

@@ -134,10 +134,8 @@ type Manager struct {
 	madeMu sync.Mutex
 	made   map[string][]string
 	// remotes are the branches uam deleted whose copy on origin is still to go
-	// (branch_remote.go), saved with made; remotesSeen are those looked at in
-	// this run, by repository and name.
-	remotes     []store.WebRemoteBranch
-	remotesSeen map[string]bool
+	// (branch_remote.go), saved with made.
+	remotes []store.WebRemoteBranch
 	// remoteNotice is guarded by mu (remote_notice.go).
 	remoteNotice remoteNotice
 	// madeUnsaved is set while the last save of made failed: the hourly sweep
