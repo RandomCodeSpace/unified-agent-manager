@@ -56,6 +56,21 @@ func TestMergeProofWithADriver(t *testing.T) {
 	if p := h.proofOf(); p.tip != h.local() {
 		t.Fatalf("after the squash = %+v", p)
 	}
+	git, err := lookGit()
+	noErr(t, err)
+	read := gitAnswer(t.Context(), &gitRepo{git: git, top: h.repo})
+	if changesIn(func(args ...string) (string, int) {
+		if args[0] == "config" {
+			return "", 128
+		}
+		return read(args...)
+	}, h.local(), "main") {
+		t.Fatal("proved a squash without reading the merge settings")
+	}
+	gitIn(t, h.repo, "config", "merge.format=local.driver", "true")
+	if changesIn(read, h.local(), "main") {
+		t.Fatal("used a driver name that git -c cannot set")
+	}
 }
 
 // The host's word that a request from the branch was merged is a proof where

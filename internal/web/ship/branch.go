@@ -147,6 +147,9 @@ const MergeDrivers = "^merge\\..*\\.driver$"
 func MergeTree(drivers, a, b string) []string {
 	var args []string
 	for key := range strings.SplitSeq(drivers, "\x00") {
+		if strings.Contains(key, "=") {
+			return nil // git -c takes the first = as the end of the key
+		}
 		if key != "" {
 			args = append(args, "-c", key+"=false")
 		}
@@ -158,7 +161,11 @@ func MergeTree(drivers, a, b string) []string {
 // commit.
 func (g *Git) merges(a, b, commit string) bool {
 	drivers, _ := g.maybe("config", "-z", "--name-only", "--get-regexp", MergeDrivers)
-	said, clean := g.maybe(MergeTree(drivers, a, b)...)
+	args := MergeTree(drivers, a, b)
+	if args == nil {
+		return false
+	}
+	said, clean := g.maybe(args...)
 	tree, _, _ := strings.Cut(said, "\n")
 	return clean && tree == g.out("rev-parse", "--verify", "--quiet", commit+"^{tree}")
 }

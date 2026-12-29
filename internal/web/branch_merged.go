@@ -328,7 +328,11 @@ func changesIn(git func(args ...string) (string, int), tip, target string) bool 
 	if code != 0 && code != 1 {
 		return false
 	}
-	out, code = git(ship.MergeTree(drivers, target, tip)...)
+	args := ship.MergeTree(drivers, target, tip)
+	if args == nil {
+		return false
+	}
+	out, code = git(args...)
 	return code == 0 && firstLine(out) == trees[2]
 }
 
