@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -249,9 +248,14 @@ func hunkCount(s string) int {
 // checkRestore refuses to restore paths when git would delete an ignored file
 // for them: nothing else shows that file, and git asks nobody.
 func checkRestore(ctx context.Context, repo *gitRepo, paths ...string) error {
+	root, err := os.OpenRoot(repo.top)
+	if err != nil {
+		return newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
+	}
+	defer func() { _ = root.Close() }()
 	var held []string
 	for _, path := range paths {
-		at, err := inTheWay(repo.top, path)
+		at, err := inTheWay(root, path)
 		if err != nil {
 			return newError(http.StatusConflict, "Could not check %s. Check the file before restoring it.", path)
 		}
@@ -273,15 +277,15 @@ func checkRestore(ctx context.Context, repo *gitRepo, paths ...string) error {
 	return nil
 }
 
-// inTheWay is what git deletes in the repository at top to restore path: what
+// inTheWay is what git deletes in the repository at root to restore path: what
 // is there now, or a file or a link where a folder of path was. It is "" when
 // nothing is there.
-func inTheWay(top, path string) (string, error) {
+func inTheWay(root *os.Root, path string) (string, error) {
 	for i := range len(path) + 1 {
 		if i < len(path) && path[i] != '/' || i == 0 {
 			continue
 		}
-		info, err := os.Lstat(filepath.Join(top, filepath.FromSlash(path[:i])))
+		info, err := root.Lstat(path[:i])
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			return "", nil
