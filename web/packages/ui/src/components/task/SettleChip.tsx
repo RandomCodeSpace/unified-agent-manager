@@ -45,7 +45,7 @@ export function SettleChip({
             size="sm"
             variant="ghost"
             // Its look is the state's alone: the button adds what the pointer and the keyboard show, and no room of its own.
-            className={cn('-mr-1 px-1 font-normal [&_svg]:size-3.5', phone && '-ml-1')}
+            className={cn('-mr-1', phone && '-ml-1')}
           />
         }
       >

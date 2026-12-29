@@ -5,9 +5,9 @@ import { Field, FieldHelpProvider } from '../../src/components/TaskDefaults';
 import { SwitchRow } from '../../src/components/settings/parts';
 import { HelpTip } from '../../src/components/ui/tooltip';
 import { isShown } from './look';
-import { renderApp } from './render';
+import { renderApp, checked, withMouse } from './render';
 
-const tooltip = () => document.querySelector<HTMLElement>('[data-popup="tooltip"]');
+const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
 const openTooltip = () =>
   waitFor(() => {
     const popup = tooltip();
@@ -17,7 +17,7 @@ const openTooltip = () =>
 
 describe('settings help', () => {
   test('field help opens on keyboard focus and Escape closes it without changing the control', async () => {
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     const submitted = vi.fn();
     render(
       <form onSubmit={submitted}>
@@ -48,7 +48,7 @@ describe('settings help', () => {
   });
 
   test('an info icon opens on hover and closes after leaving', async () => {
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     render(<HelpTip label="A setting">More about this setting.</HelpTip>);
     const help = screen.getByRole('button', { name: 'About A setting' });
     await user.hover(help);
@@ -72,7 +72,7 @@ describe('settings help', () => {
   });
 
   test('touch taps toggle help and an outside press dismisses it', async () => {
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     render(
       <>
         <HelpTip label="A setting">Touch guidance.</HelpTip>
@@ -118,7 +118,7 @@ describe('settings help', () => {
     expect(isShown(document.getElementById(toggle.getAttribute('aria-describedby')!)!)).toBe(false);
     await user.pointer([{ keys: '[TouchA]', target: help }]);
     expect((await openTooltip()).textContent).toContain('written by the Utility model');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(checked(toggle)).toBe('true');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(tooltip()).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Background AI', exact: true }));

@@ -231,7 +231,7 @@ export function SearchDialog({
         {chosen && (
           <Button
             size="xs"
-            className="max-w-[42%] bg-tint-selected text-ink"
+            className="max-w-[42%] bg-tint-selected"
             aria-label={`Clear project filter: ${chosen.name}`}
             onClick={() => pickProject(null)}
           >

@@ -56,7 +56,7 @@ export function FileSteps({
         <Button
           size="icon-md"
           aria-label="Previous file"
-          className="text-muted"
+          tone="neutral"
           aria-disabled={at === 0 || undefined}
           onClick={() => step(-1)}
         >
@@ -67,7 +67,7 @@ export function FileSteps({
         <Button
           size="icon-md"
           aria-label="Next file"
-          className="text-muted"
+          tone="neutral"
           aria-disabled={at === count - 1 || undefined}
           onClick={() => step(1)}
         >

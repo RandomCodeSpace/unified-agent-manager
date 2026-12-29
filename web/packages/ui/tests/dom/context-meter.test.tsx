@@ -72,7 +72,7 @@ test.each([
     // Its tip has the tokens.
     await user.hover(ring);
     await waitFor(() =>
-      expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain(`${used / 1000}K of 200K tokens`),
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(`${used / 1000}K of 200K tokens`),
     );
     await user.click(ring);
     const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));

@@ -1,13 +1,12 @@
-import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import { Radio as BaseRadio } from '@base-ui/react/radio';
-import { Check } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '../../lib/cn';
 
+export { Checkbox } from '@nodaic/ui';
 export { RadioGroup } from '@base-ui/react/radio-group';
 
 /**
- * The 16px box shared by Checkbox and Radio (DESIGN.md Tactile): a tonal fill inside a 1.5px `track` ring
+ * The 16px box of a Radio (DESIGN.md Tactile): a tonal fill inside a 1.5px `track` ring
  * (3:1 on every surface), the `accent-fill` with a top highlight when checked. Fills switch instantly; a press
  * scales it to .92 (transform only). An invisible hit area expands it to 24px on fine pointers and 44px on coarse pointers.
  */
@@ -19,19 +18,6 @@ const box = cn(
   'forced-edge forced-colors:data-checked:bg-[Highlight] forced-colors:data-checked:text-[HighlightText] forced-colors:data-checked:data-disabled:bg-[GrayText]',
   "after:absolute after:-inset-1 after:content-[''] pointer-coarse:after:-inset-3.5",
 );
-
-export function Checkbox({
-  className,
-  ...props
-}: Omit<ComponentProps<typeof BaseCheckbox.Root>, 'className'> & { className?: string }) {
-  return (
-    <BaseCheckbox.Root className={cn(box, 'rounded-xs', className)} {...props}>
-      <BaseCheckbox.Indicator className="flex animate-pop-in">
-        <Check aria-hidden="true" strokeWidth={3} className="size-3" />
-      </BaseCheckbox.Indicator>
-    </BaseCheckbox.Root>
-  );
-}
 
 /** One option of a RadioGroup: the same box, round, with a 6px dot when chosen. */
 export function Radio({

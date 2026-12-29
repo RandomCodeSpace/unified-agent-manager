@@ -14,6 +14,8 @@ import {
   sidebar,
   wide,
   type User,
+  checked,
+  wordsOf,
 } from './render';
 import { joinedWords } from './look';
 
@@ -45,7 +47,7 @@ describe('changes', () => {
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     expect(await sheet.findByText(/^3 files/)).toBeTruthy();
     // Only this Thread's changes: no scopes to pick, no commit form; the one choice narrows them by commit state.
-    expect(sheet.getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 3', 'Not committed 2', 'Committed 1']);
+    expect(sheet.getAllByRole('radio').map(wordsOf)).toEqual(['All 3', 'Not committed 2', 'Committed 1']);
     expect(sheet.queryByRole('region', { name: 'Commit' })).toBeNull();
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^Committed/ }));
@@ -478,9 +480,9 @@ describe('changes', () => {
     const box = (await sheet.findAllByRole('checkbox', { name: /^Viewed / }))[0];
     fireEvent.click(send);
     fireEvent.click(box); // while the send is in flight
-    expect(box.getAttribute('aria-checked')).toBe('true');
+    expect(checked(box)).toBe('true');
     await sheet.findByText(/Comments (sent|queued)/);
-    expect(box.getAttribute('aria-checked')).toBe('true');
+    expect(checked(box)).toBe('true');
     const stored = JSON.parse(localStorage.getItem('uam.review.t1') ?? 'null') as {
       viewed: Record<string, string>;
       comments: unknown[];

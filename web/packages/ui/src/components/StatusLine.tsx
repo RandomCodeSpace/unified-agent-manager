@@ -329,7 +329,7 @@ export const CountLine = memo(
             variant="secondary"
             size="icon"
             aria-label="Jump to bottom"
-            className="bg-raised shadow-float not-aria-disabled:hover:bg-canvas not-aria-disabled:active:bg-sunken"
+            className="bg-raised shadow-float"
             onClick={onJump}
           >
             <ArrowDown />

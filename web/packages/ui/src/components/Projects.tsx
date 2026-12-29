@@ -233,10 +233,9 @@ export function AddProjectDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <label htmlFor="add-suggest-icon" className="flex items-center gap-2 text-ui text-body">
-            <Checkbox id="add-suggest-icon" checked={suggestIcon} disabled={busy} onCheckedChange={setSuggestIcon} />
+          <Checkbox checked={suggestIcon} disabled={busy} onCheckedChange={setSuggestIcon}>
             Let AI choose an icon from the project name if the folder has none
-          </label>
+          </Checkbox>
           {error && (
             <Note tone="error" role="alert">
               {error}
@@ -451,7 +450,7 @@ export function EditProjectDialog({
                   aria-label={label}
                   title={label}
                   aria-pressed={!image && value === icon}
-                  className="aria-pressed:ring-2 aria-pressed:ring-primary"
+
                   onClick={() => {
                     setBadge({ ...badge, icon: value, pinned: true });
                     setLocalChoice(false);

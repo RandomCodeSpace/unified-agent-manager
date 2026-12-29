@@ -32,7 +32,8 @@ function Row({ sentence, children }: Readonly<{ sentence: string; children: Reac
 const Cross = ({ label, onClick }: Readonly<{ label: string; onClick: () => void }>) => (
   <Button
     size="icon-sm"
-    className="-ml-2 text-muted max-sm:order-first max-sm:ml-auto"
+    className="-ml-2 max-sm:order-first max-sm:ml-auto"
+    tone="neutral"
     aria-label={label}
     onClick={onClick}
   >
@@ -87,7 +88,7 @@ export function BuildRow({
         Build it
         <ArrowRight />
       </Button>
-      <Button size="icon-sm" className="-ml-2 text-muted max-sm:order-first" aria-label="Hide" onClick={onHide}>
+      <Button size="icon-sm" className="-ml-2 max-sm:order-first" tone="neutral" aria-label="Hide" onClick={onHide}>
         <X />
       </Button>
     </Row>

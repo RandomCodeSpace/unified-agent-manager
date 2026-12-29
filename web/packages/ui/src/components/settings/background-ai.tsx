@@ -75,7 +75,7 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
             <Button
               size="sm"
               variant="subtle"
-              className="h-auto max-w-full min-w-0 px-1 py-0 text-ui text-body pointer-coarse:after:-inset-y-3.5"
+              className="max-w-full min-w-0"
               title="Open the thread"
               onClick={() => openTask(task.id)}
             >
@@ -274,7 +274,8 @@ export function BackgroundAI({
         <div className="flex items-center gap-1">
           <Button
             variant="subtle"
-            className="-ml-3 self-start text-muted"
+            className="-ml-3 self-start"
+            tone="neutral"
             aria-expanded={open}
             aria-controls="utility-log"
             onClick={() => setOpen((o) => !o)}

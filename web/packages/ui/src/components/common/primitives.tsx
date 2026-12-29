@@ -357,7 +357,8 @@ export function InlineName({
             aria-label="Suggest a title"
             // Not `disabled`: a press on a disabled button takes the focus out of the field, which saves it.
             aria-disabled={suggesting || undefined}
-            className="absolute right-0.5 text-muted"
+            className="absolute right-0.5"
+            tone="neutral"
             // The press leaves the focus in the field, so nothing is saved before the click.
             onPointerDown={() => {
               pressed.current = true;

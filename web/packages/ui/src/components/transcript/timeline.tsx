@@ -275,7 +275,8 @@ const StepCall = memo(function StepCall({
           render={
             <Button
               size="icon-sm"
-              className="absolute top-0 right-0 text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 focus-visible:opacity-100 data-open:opacity-100 pointer-coarse:opacity-100"
+              className="absolute top-0 right-0 opacity-0 group-hover/tool:opacity-100 focus-visible:opacity-100 data-open:opacity-100 pointer-coarse:opacity-100"
+              tone="neutral"
               aria-label={`Actions for ${actions.label}`}
             />
           }

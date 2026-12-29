@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { Markdown } from '../../src/components/common';
+import { withMouse } from './render';
 
 test('a GitHub alert renders as a titled callout without its marker', () => {
   const { container } = render(<Markdown text={'> [!WARNING]\n> The cache is stale.'} />);
@@ -319,7 +320,7 @@ test('a fact whose value reads "old → new" in figures of one unit shows the ch
 });
 
 test('a shell fence written as a session is a row per command, each copying alone; the block copies the commands', async () => {
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   const writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   const { container } = render(

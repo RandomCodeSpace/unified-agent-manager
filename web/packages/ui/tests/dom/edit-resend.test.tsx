@@ -9,7 +9,7 @@ import {
   type SnapshotData,
 } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp, setBudget } from './render';
+import { composer, openTask, renderApp, setBudget, checked } from './render';
 
 function fixture() {
   const state = data.seed();
@@ -154,7 +154,7 @@ describe('edit and resend', () => {
     await user.click(editButton());
     const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
     await again.findByText(/files stay as they are/);
-    expect(again.getByRole('radio', { name: 'Conversation only' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(again.getByRole('radio', { name: 'Conversation only' }))).toBe('true');
   });
 
   test('an edit moved straight to another message and back starts on Conversation only', async () => {
@@ -171,7 +171,7 @@ describe('edit and resend', () => {
     await user.click(editButton());
     const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
     await again.findByText(/files stay as they are/);
-    expect(again.getByRole('radio', { name: 'Conversation only' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(again.getByRole('radio', { name: 'Conversation only' }))).toBe('true');
   });
 
   test('send rewinds and sends the edit once, then the other draft comes back', async () => {

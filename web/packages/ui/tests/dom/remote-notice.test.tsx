@@ -3,7 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -33,7 +33,7 @@ test('the line tells the service that it shows, opens the switch, and goes when 
   await user.click(screen.getByRole('button', { name: 'Open the settings' }));
   const row = await screen.findByRole('switch', { name: 'Delete merged branches on the remote too' });
   await waitFor(() => expect(document.activeElement).toBe(row));
-  expect(row.getAttribute('aria-checked')).toBe('true');
+  expect(checked(row)).toBe('true');
   // Beside it, where new threads start: the line tells of both.
   expect(screen.getByRole('radiogroup', { name: 'New threads start in' })).toBeTruthy();
   await user.keyboard('{Escape}');

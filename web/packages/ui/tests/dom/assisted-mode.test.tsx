@@ -3,20 +3,20 @@ import { expect, test } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
 import { InteractionCard } from '../../src/components/Interactions';
 import { DecidedRow } from '../../src/components/interactions/parts';
-import { choose, openMenu, openTask, withUam } from './render';
+import { choose, openMenu, openTask, withUam, checked } from './render';
 
 test('Assisted is an opt-in, clearly labelled mode where the provider supports it', async () => {
   const { user } = await openTask('t1');
   const menu = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
   const item = await menu.findByRole('menuitemradio', { name: /^Assisted/ });
   expect(item.textContent).toContain('A small model approves; the rest ask you');
-  expect(item.getAttribute('aria-checked')).toBe('false');
+  expect(checked(item)).toBe('false');
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
   await choose(user, /^Permissions: (.+ · )?Safe$/, /^Assisted/);
   expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Assisted$/ })).toBeTruthy();
   const again = await openMenu(user, /^Permissions: (.+ · )?Assisted$/);
-  expect(again.getByRole('menuitemradio', { name: /^Assisted/ }).getAttribute('aria-checked')).toBe('true');
+  expect(checked(again.getByRole('menuitemradio', { name: /^Assisted/ }))).toBe('true');
 });
 
 test('a Task whose provider lacks assisted permissions does not offer it', async () => {

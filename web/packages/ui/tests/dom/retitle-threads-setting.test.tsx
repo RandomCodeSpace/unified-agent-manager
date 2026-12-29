@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { renderApp, checked } from './render';
 
 describe('Retitle Threads setting', () => {
   test('Retitle threads as they change is off by default in Background AI, saves on, and shows a stored on', async () => {
@@ -13,7 +13,7 @@ describe('Retitle Threads setting', () => {
     };
 
     const { user, toggle, unmount } = await opened();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /Every third reply, the Decision model checks the title/,
     );
@@ -29,7 +29,7 @@ describe('Retitle Threads setting', () => {
         ),
       ).toBe(true),
     );
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     fetch.mockRestore();
     unmount();
 
@@ -38,7 +38,7 @@ describe('Retitle Threads setting', () => {
     state.settings.retitle_threads = true;
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
-    expect((await opened()).toggle.getAttribute('aria-checked')).toBe('true');
+    expect(checked((await opened()).toggle)).toBe('true');
   });
 
   test('Find a setting finds the switch on the Background AI page', async () => {

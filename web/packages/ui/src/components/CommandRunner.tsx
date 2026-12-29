@@ -233,11 +233,11 @@ export function CommandRunner({
           )}
           {!active && last?.done && <span>· {formatDuration(last.done.ms)}</span>}
         </span>
-        <Button size="sm" className="text-muted" disabled={!runs.length} onClick={clear}>
+        <Button size="sm" tone="neutral" disabled={!runs.length} onClick={clear}>
           Clear
         </Button>
         <span aria-hidden="true" className="fade-rule-y mx-1 h-5 w-px shrink-0" />
-        <Button size="icon" aria-label="Close terminal" className="text-muted" onClick={() => end(null)}>
+        <Button size="icon" aria-label="Close terminal" tone="neutral" onClick={() => end(null)}>
           <X />
         </Button>
       </div>
@@ -287,7 +287,6 @@ export function CommandRunner({
         <Input
           ref={field}
           aria-label="Command"
-          size="md"
           className="font-mono text-code"
           autoComplete="off"
           autoCapitalize="off"

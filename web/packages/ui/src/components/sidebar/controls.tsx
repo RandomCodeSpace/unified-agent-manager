@@ -1,3 +1,4 @@
+import { Count } from '@nodaic/ui';
 import { CheckCheck, ChevronRight, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { readOnly, taskName, type Project, type SessionSummary } from '../../api';
@@ -10,7 +11,7 @@ import { Dot } from '../common/status';
 import { useApp } from '../common/primitives';
 import type { SettingsPage } from '../SettingsNav';
 import { useTaskActions } from '../taskActions';
-import { Button, iconBadgeClass, rowClass } from '../ui/button';
+import { Button, rowClass } from '../ui/button';
 import { Popover } from '../ui/popover';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
@@ -56,7 +57,7 @@ export function NewTaskButton({
       side={side}
       label={
         <>
-          New thread, project or routine<span className="block text-on-primary/70">New thread · Alt+N</span>
+          New thread, project or routine<span className="block text-muted">New thread · Alt+N</span>
         </>
       }
     >
@@ -68,7 +69,7 @@ export function NewTaskButton({
         aria-description="Also add a project or manage routines"
         aria-haspopup="dialog"
         aria-keyshortcuts="Alt+N"
-        className="text-muted"
+        tone="neutral"
         onClick={actions.onNewTask}
       >
         <Plus />
@@ -89,17 +90,13 @@ export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: Session
   return (
     <Popover.Root>
       {rail ? (
-        <Tip label={label} side="right">
-          <Popover.Trigger render={<Button size="icon" aria-label={label} className="text-positive" />}>
-            <CheckCheck />
-            <span
-              aria-hidden="true"
-              className={cn(iconBadgeClass, '-top-2.5 rounded-[4px] bg-positive text-on-positive')}
-            >
-              {ready.length}
-            </span>
-          </Popover.Trigger>
-        </Tip>
+        <Count count={ready.length} tone="success" label={label}>
+          <Tip label={label} side="right">
+            <Popover.Trigger render={<Button size="icon" aria-label={label} tone="success" />}>
+              <CheckCheck />
+            </Popover.Trigger>
+          </Tip>
+        </Count>
       ) : (
         <Popover.Trigger
           className={cn(
@@ -133,7 +130,7 @@ export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: Session
                 <Button
                   size="xs"
                   variant="link"
-                  className="px-1.5 font-medium text-muted"
+                  tone="neutral"
                   aria-label={`Settle ${name}`}
                   loading={!!a.busy[s.id]}
                   onClick={() => a.settle(s.id)}
@@ -166,11 +163,9 @@ export function SearchButton({
         aria-label={named ? `Search threads in ${named}` : 'Search threads'}
         aria-description={named ? undefined : label}
         aria-haspopup="dialog"
-        className={cn(
-          'text-muted',
-          !rail && 'mx-1.5 h-8 min-w-0 flex-1 justify-start px-2',
-          project && 'bg-tint-selected text-ink',
-        )}
+        aria-pressed={project ? true : undefined}
+        className={cn(!rail && 'mx-1.5 min-w-0 flex-1 justify-start')}
+        tone={project ? undefined : 'neutral'}
         onClick={() => actions.onSearchChange(true)}
       >
         <Search />
@@ -181,32 +176,22 @@ export function SearchButton({
 }
 
 /** The header and collapsed rail open Home without changing the sidebar width. */
-export function NeedsYouButton({
-  count,
-  actions,
-  rail = false,
-}: Readonly<{ count: number; actions: WorkspaceActions; rail?: boolean }>) {
+export function NeedsYouButton({ count, actions }: Readonly<{ count: number; actions: WorkspaceActions }>) {
   const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
   return (
-    <Tip label={count > 0 ? `Needs you (${count})` : 'Needs you'} side="right">
-      <Button
-        size="icon"
-        aria-label={label}
-        aria-current={actions.homeOpen ? 'page' : undefined}
-        className={count > 0 ? 'text-attention not-aria-disabled:hover:text-attention' : 'text-muted'}
-        onClick={actions.onHome}
-      >
-        <Inbox />
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            className={cn(iconBadgeClass, 'bg-attention-fill text-on-attention-fill', rail && '-top-2.5')}
-          >
-            {count}
-          </span>
-        )}
-      </Button>
-    </Tip>
+    <Count count={count} tone="attention" label={`${count} need you`}>
+      <Tip label={count > 0 ? `Needs you (${count})` : 'Needs you'} side="right">
+        <Button
+          size="icon"
+          aria-label={label}
+          aria-current={actions.homeOpen ? 'page' : undefined}
+          tone={count > 0 ? 'attention' : 'neutral'}
+          onClick={actions.onHome}
+        >
+          <Inbox />
+        </Button>
+      </Tip>
+    </Count>
   );
 }
 
@@ -239,7 +224,7 @@ function FooterButton({
           notice ? (
             <>
               {label}
-              <span className="block text-on-primary/70">{notice}</span>
+              <span className="block text-muted">{notice}</span>
             </>
           ) : (
             label
@@ -252,7 +237,7 @@ function FooterButton({
           aria-label={label}
           aria-pressed={pressed}
           aria-describedby={notice ? noticeId : undefined}
-          className="text-muted"
+          tone="neutral"
           onClick={onClick}
         >
           {icon}
@@ -299,7 +284,7 @@ export function VersionMeta({ version }: Readonly<{ version: string }>) {
         <>
           UAM {version}
           {build && (
-            <span className="block text-on-primary/70">{`${build[2]} ${build[2] === '1' ? 'commit' : 'commits'} after ${build[1]}, build ${build[3]}${build[4] ? ', with local changes' : ''}`}</span>
+            <span className="block text-muted">{`${build[2]} ${build[2] === '1' ? 'commit' : 'commits'} after ${build[1]}, build ${build[3]}${build[4] ? ', with local changes' : ''}`}</span>
           )}
         </>
       }

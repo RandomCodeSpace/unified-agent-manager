@@ -313,7 +313,7 @@ function BranchButton({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Branch ${name}`}
-        className="min-w-0 shrink text-caption font-normal aria-expanded:bg-fill-strong aria-expanded:text-ink pointer-coarse:h-9 [&_svg]:size-3.5"
+        className="min-w-0 shrink"
         onClick={onClick}
       >
         {children}
@@ -443,10 +443,8 @@ export function DraftPlaceFoot({
           <Button
             size="sm"
             aria-label={remote ? 'Remote: start from origin' : "Local: start from the Project folder's branch"}
-            className={cn(
-              'shrink-0 text-caption font-normal pointer-coarse:h-9 [&_svg]:size-3.5',
-              remote ? 'text-ink' : 'text-muted',
-            )}
+            className="shrink-0"
+            tone={remote ? undefined : 'neutral'}
             onClick={() => onPlace(remote ? localWorktree(project) : remoteWorktree(project))}
           >
             {remote ? <Cloud aria-hidden="true" /> : <Laptop aria-hidden="true" />}
@@ -488,7 +486,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
               {base && <span className="block">Worktree from {base}</span>}
               {worktree.existing && <span className="block">Worktree on</span>}
               {branch}
-              <span className="block text-on-primary/70">{worktree.path}</span>
+              <span className="block text-muted">{worktree.path}</span>
             </span>
           }
         >

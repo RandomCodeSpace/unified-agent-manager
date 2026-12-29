@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type WaitingToStart } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp, sidebar } from './render';
+import { composer, openTask, renderApp, sidebar, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -135,7 +135,7 @@ test('Settings limits the Threads that work at the same time: off, then 4, then 
   const saved = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init!.body);
   const fetch = vi.spyOn(window, 'fetch');
   const toggle = await screen.findByRole('switch', { name: 'Limit the threads that work at the same time' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   const number = () => screen.queryByRole('combobox', { name: 'Threads that work at the same time' });
   expect(number()).toBeNull();
   await user.click(toggle);

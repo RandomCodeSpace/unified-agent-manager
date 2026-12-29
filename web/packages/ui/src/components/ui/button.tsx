@@ -1,7 +1,5 @@
-import { cva, type VariantProps } from 'class-variance-authority';
-import type { ComponentProps } from 'react';
-import { cn } from '../../lib/cn';
-import { Spinner } from './spinner';
+import { cva } from 'class-variance-authority';
+import { Button as NodaicButton, IconButton, type ButtonProps as NodaicButtonProps, type Tone } from '@nodaic/ui';
 
 /**
  * Continuous corners where the browser draws them (`corner-shape`, Chromium 139+): the token radius a step rounder
@@ -18,10 +16,6 @@ export const corner = {
   lg: `${SQUIRCLE} rounded-[calc(var(--radius-lg)*var(--sq))]`,
   xl: `${SQUIRCLE} rounded-[calc(var(--radius-xl)*var(--sq))]`,
 };
-
-/** Counter at the top right of a sidebar icon. The caller supplies its status colour. */
-export const iconBadgeClass =
-  'absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-meta font-semibold text-on-primary tabular-nums ring-2 ring-rail forced-edge';
 
 /**
  * One row of a list outside a popup (a Thread row, a todo, a reference, a listbox option): the tonal ramp of
@@ -100,38 +94,61 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = ComponentProps<'button'> & VariantProps<typeof buttonVariants>;
+type Variant = 'primary' | 'secondary' | 'ghost' | 'subtle' | 'danger' | 'destructive' | 'warning' | 'tinted' | 'link';
+type Size = 'xs' | 'sm' | 'md' | 'lg' | 'icon-sm' | 'icon' | 'icon-md';
 
-/** Forwards every prop to the <button>, so Base UI parts can `render={<Button />}`. */
-export function Button({
-  className,
-  variant,
-  size,
-  loading = false,
-  type = 'button',
-  disabled,
-  children,
-  ...props
-}: ButtonProps) {
+/** Nodaic allows only some pairs of the two, as `lookOf` gives them; for the types here one of them stands for all. */
+type Toned = { variant: 'quiet'; tone?: Tone };
+
+const VARIANTS = {
+  primary: 'primary',
+  secondary: 'secondary',
+  ghost: 'quiet',
+  subtle: 'quiet',
+  danger: 'danger',
+  warning: 'secondary',
+  tinted: 'secondary',
+  link: 'link',
+} as const;
+const SIZES = {
+  xs: 'tiny',
+  sm: 'small',
+  md: 'medium',
+  lg: 'medium',
+  'icon-sm': 'tiny',
+  icon: 'small',
+  'icon-md': 'medium',
+} as const;
+
+export interface ButtonProps extends Omit<NodaicButtonProps, 'variant' | 'size' | 'busy' | 'tone'> {
+  variant?: Variant;
+  size?: Size;
+  /** The colour of the words of a button without a fill: `neutral` is grey until it is pointed at. */
+  tone?: Tone;
+  loading?: boolean;
+}
+
+/** Only a button without a fill has a tone of its own; the red one of a confirm step is the main button in red. */
+function lookOf(variant: Variant, tone: Tone | undefined) {
+  if (variant === 'destructive') return { variant: 'primary', tone: 'danger' } as const;
+  const look = VARIANTS[variant];
+  return look === 'quiet' || look === 'link' ? { variant: look, tone } : { variant: look };
+}
+
+/** Nodaic's button. Forwards every prop to the <button>, so Base UI parts can `render={<Button />}`. */
+export function Button({ variant = 'ghost', size = 'md', tone, loading, children, ...props }: ButtonProps) {
+  const look = lookOf(variant, tone);
+  const rest = { ...props, size: SIZES[size], busy: loading };
+  const name = props['aria-label'];
+  if (!size.startsWith('icon') || !name || look.variant === 'link')
+    return (
+      <NodaicButton {...rest} {...(look as Toned)}>
+        {children}
+      </NodaicButton>
+    );
   return (
-    <button
-      type={type}
-      className={cn(buttonVariants({ variant, size, loading }), className)}
-      disabled={disabled || !!loading}
-      aria-busy={loading || undefined}
-      {...props}
-    >
-      {loading ? (
-        <>
-          {/* Transparent, not `invisible`: hidden content leaves the accessible name, and the button would go unnamed. */}
-          <span className="inline-flex items-center justify-center gap-[inherit] opacity-0">{children}</span>
-          <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center">
-            <Spinner className="border-current border-r-transparent" />
-          </span>
-        </>
-      ) : (
-        children
-      )}
-    </button>
+    <IconButton {...rest} {...(look as Toned)} label={name}>
+      {children}
+    </IconButton>
   );
 }

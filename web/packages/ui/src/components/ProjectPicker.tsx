@@ -65,7 +65,7 @@ export function KeyHints() {
 }
 
 /** A Project row's icon buttons: on touch each is a full 44px wide, so its neighbour does not take its presses. */
-const ROW_ICON = 'text-muted pointer-coarse:w-11';
+const ROW_ICON = 'text-muted';
 
 /** Inside Search, selecting a project scopes the sidebar and leaves the input ready for a query. */
 export function SearchProjects({
@@ -94,7 +94,7 @@ export function SearchProjects({
           size="sm"
           data-scope=""
           aria-pressed={!filter}
-          className="h-9 w-full justify-start gap-2 px-2 text-body pointer-coarse:h-11"
+          className="w-full justify-start"
           onClick={() => onPick(null)}
         >
           <Layers />
@@ -115,13 +115,13 @@ export function SearchProjects({
             aria-pressed={p.id === filter}
             aria-describedby={p.scratch ? undefined : `${id}-${p.id}`}
             onClick={() => onPick(p.id)}
-            className="h-11 min-w-0 flex-1 justify-start gap-2.5 px-2.5 text-body"
+            className="min-w-0 flex-1 justify-start"
           >
             <ProjectRowText project={p} pathId={`${id}-${p.id}`} />
             {p.id === filter && <Check />}
           </Button>
           <Tip label="Routines">
-            <Button size="icon" aria-label={`Routines of ${p.name}`} className={ROW_ICON} onClick={() => onRoutines(p)}>
+            <Button size="icon" aria-label={`Routines of ${p.name}`} tone="neutral" onClick={() => onRoutines(p)}>
               <Clock />
             </Button>
           </Tip>
@@ -139,7 +139,7 @@ export function SearchProjects({
             </Tip>
           )}
           <Tip label="Edit project">
-            <Button size="icon" aria-label={`Edit ${p.name}`} className={ROW_ICON} onClick={() => onEdit(p)}>
+            <Button size="icon" aria-label={`Edit ${p.name}`} tone="neutral" onClick={() => onEdit(p)}>
               <Settings />
             </Button>
           </Tip>
@@ -162,7 +162,7 @@ export function RoutinesProjectPicker({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
-        render={<Button size="md" aria-label={`Project: ${name}`} className="min-w-0 max-w-64 shrink px-2 sm:ml-1" />}
+        render={<Button size="md" aria-label={`Project: ${name}`} className="min-w-0 max-w-64 shrink sm:ml-1" />}
       >
         {project ? <ProjectBadge badge={project.badge} /> : <Layers className="text-muted" />}
         <span className="min-w-0 truncate">{name}</span>
@@ -398,7 +398,7 @@ function PaletteBody({
       onInputValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
     >
       <div className="flex items-center gap-1 px-2 py-1.5 pointer-coarse:gap-2 pointer-coarse:py-0">
-        <Button size="icon" aria-label="Close" className="text-muted" onClick={onClose}>
+        <Button size="icon" aria-label="Close" tone="neutral" onClick={onClose}>
           <X />
         </Button>
         <Combobox.Input
@@ -442,7 +442,7 @@ function PaletteBody({
             New routine
           </Button>
         )}
-        <Button size="sm" className="ml-auto text-muted" onClick={onAllRoutines}>
+        <Button size="sm" className="ml-auto" tone="neutral" onClick={onAllRoutines}>
           All routines
           <ChevronDown className="-rotate-90" />
         </Button>

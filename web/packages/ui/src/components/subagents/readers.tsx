@@ -201,7 +201,8 @@ function ListReader({
         size="icon-sm"
         aria-label="Back to the list"
         // For a finger its hit area goes over the state's mark: the screen's edge is near on the other side.
-        className="shrink-0 text-muted pointer-coarse:z-[1] pointer-coarse:after:-right-3.5"
+        className="shrink-0 pointer-coarse:z-[1]"
+        tone="neutral"
         onClick={onBack}
       >
         <ArrowLeft />

@@ -79,7 +79,7 @@ function PageSlot({
   let head: ReactNode = null;
   if (searching) {
     head = (
-      <Button size="xs" className="h-auto gap-1 self-start px-1 font-normal text-muted" onClick={() => onOpen(page.id)}>
+      <Button size="xs" className="self-start" tone="neutral" onClick={() => onOpen(page.id)}>
         {pagePath(page) !== page.label && (
           <>
             {page.group.label}
@@ -335,7 +335,8 @@ export function SettingsView({
                       ref={back}
                       size="icon-md"
                       aria-label="All settings"
-                      className="-ml-1 text-muted"
+                      className="-ml-1"
+                      tone="neutral"
                       onClick={toList}
                     >
                       <ChevronLeft />
@@ -352,7 +353,7 @@ export function SettingsView({
             </div>
             {saving && <Spinner className="shrink-0" />}
             <Tip label="Close settings">
-              <Button size="icon-md" aria-label="Close settings" className="text-muted" onClick={onClose}>
+              <Button size="icon-md" aria-label="Close settings" tone="neutral" onClick={onClose}>
                 <X />
               </Button>
             </Tip>

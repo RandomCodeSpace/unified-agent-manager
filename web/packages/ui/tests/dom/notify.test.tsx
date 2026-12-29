@@ -10,7 +10,7 @@ import {
   streamOpened,
   type Notice,
 } from '../../src/lib/notify';
-import { withUam, renderApp, sidebar } from './render';
+import { withUam, renderApp, sidebar, checked, off } from './render';
 
 /** A browser's Notification API: permission granted (or not) on request, and every notification shown. */
 function fakeNotifications(answer: NotificationPermission) {
@@ -65,15 +65,15 @@ describe('notifications', () => {
     const { FakeNotification } = fakeNotifications('granted');
     const { card, toggle } = await notifySwitch();
     expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     toggle.click();
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
     // happy-dom has no service worker: the open page shows them.
     expect(localStorage.getItem(NOTIFY_KEY)).toBe('page');
     expect(card.getByText(withUam(/only while UAM is open in a tab/))).toBeTruthy();
     toggle.click();
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect(checked(toggle)).toBe('false'));
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
 
@@ -82,7 +82,7 @@ describe('notifications', () => {
     const { toggle } = await notifySwitch();
     toggle.click();
     expect((await screen.findByRole('alert')).textContent).toMatch(/blocked for this site/);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
 
@@ -91,7 +91,7 @@ describe('notifications', () => {
     const { toggle } = await notifySwitch();
     toggle.click();
     expect((await screen.findByRole('alert')).textContent).toMatch(/not allowed.*site settings/);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
 
@@ -102,7 +102,7 @@ describe('notifications', () => {
     );
     const { card, toggle } = await notifySwitch();
     expect(card.getByText(/Add to Home Screen/)).toBeTruthy();
-    expect(toggle.hasAttribute('data-disabled') || toggle.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(off(toggle)).toBe(true);
   });
 
   test('a notice shows once across tabs, never for the Task on screen, and not while off', async () => {

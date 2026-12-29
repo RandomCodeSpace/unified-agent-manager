@@ -210,7 +210,7 @@ function CopyText({ text, label }: Readonly<{ text: string; label: string }>) {
   const [copied, copy] = useCopied();
   return (
     <Tip label={copied ? 'Copied' : label}>
-      <Button size="icon-sm" aria-label={label} className="text-muted" onClick={() => copy(text)}>
+      <Button size="icon-sm" aria-label={label} tone="neutral" onClick={() => copy(text)}>
         {copied ? <Check className="animate-glyph-in" /> : <Copy />}
       </Button>
     </Tip>

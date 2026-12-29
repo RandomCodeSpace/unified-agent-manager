@@ -40,13 +40,13 @@ export function TokenNote({
         </Note>
       </span>
       <span className="flex gap-1.5">
-        <Button size="sm" variant="primary" className="pointer-coarse:min-h-11" disabled={busy} onClick={onTakeOut}>
+        <Button size="sm" variant="primary" disabled={busy} onClick={onTakeOut}>
           Take it out
         </Button>
         <Button
           size="sm"
           variant="secondary"
-          className="pointer-coarse:min-h-11"
+
           disabled={busy || cannotSend}
           onClick={onSend}
         >

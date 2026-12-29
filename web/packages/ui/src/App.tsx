@@ -373,9 +373,7 @@ function PageContexts({
       <ModelCallsContext.Provider value={modelCalls}>
         <TaskList.Provider value={taskList}>
           <TaskActionsContext.Provider value={taskActions}>
-            <TooltipProvider delay={400} closeDelay={0}>
-              {children}
-            </TooltipProvider>
+            <TooltipProvider delay={400}>{children}</TooltipProvider>
           </TaskActionsContext.Provider>
         </TaskList.Provider>
       </ModelCallsContext.Provider>

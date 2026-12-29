@@ -172,7 +172,7 @@ export function TabStrip({
                 tabIndex={-1}
                 aria-hidden
                 title={`Close tab ${label}`}
-                className="text-muted pointer-coarse:size-11"
+                tone="neutral"
                 onClick={() => onClose(tab.key)}
               >
                 <X className="size-3.5" />

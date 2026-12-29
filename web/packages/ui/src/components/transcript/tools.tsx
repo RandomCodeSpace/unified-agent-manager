@@ -199,7 +199,7 @@ function ApprovalMark({ interactions }: Readonly<{ interactions: Interaction[] }
     <>
       {latest.full}
       {earlier.map((m, i) => (
-        <span key={i} className="block text-on-primary/70">
+        <span key={i} className="block text-muted">
           earlier: {m.full}
         </span>
       ))}
@@ -408,7 +408,8 @@ export const ToolRow = memo(function ToolRow({
           render={
             <Button
               size="icon-sm"
-              className="absolute top-0 right-0 text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 focus-visible:opacity-100 data-open:opacity-100 pointer-coarse:opacity-100"
+              className="absolute top-0 right-0 opacity-0 group-hover/tool:opacity-100 focus-visible:opacity-100 data-open:opacity-100 pointer-coarse:opacity-100"
+              tone="neutral"
               aria-label={`Actions for ${label}`}
             />
           }

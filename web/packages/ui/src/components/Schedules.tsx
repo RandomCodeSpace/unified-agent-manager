@@ -53,7 +53,8 @@ export function Schedules({
             size="sm"
             variant="subtle"
             aria-label={`Scheduled in this thread: ${count}`}
-            className="shrink-0 bg-canvas px-1.5 text-caption tabular-nums text-muted pointer-coarse:min-w-11"
+            className="shrink-0 bg-canvas tabular-nums"
+            tone="neutral"
           />
         }
       >

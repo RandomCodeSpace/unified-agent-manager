@@ -17,7 +17,7 @@ import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Chip } from '../ui/chip';
 import { AlertDialog, useConfirm } from '../ui/dialog';
-import { Input } from '../ui/input';
+import { Input, SearchInput } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
 import { Tip } from '../ui/tooltip';
@@ -386,11 +386,9 @@ function CustomModels({
             >
               Load models
             </Button>
-            <Input
-              aria-label="Search models"
-              size="md"
+            <SearchInput
+              label="Search models"
               className="w-48"
-              type="search"
               placeholder="Search"
               disabled={busy || !draft.ids.length}
               value={draft.query}
@@ -434,20 +432,19 @@ function CustomModels({
             >
               {matchingIds(draft.ids, draft.query).map((id) => (
                 <div key={id} className="flex flex-wrap items-center gap-2 py-1 text-ui text-ink">
-                  <label htmlFor={`custom-model-${id}`} className="flex min-w-0 flex-1 basis-32 items-center gap-2">
-                    <Checkbox
-                      id={`custom-model-${id}`}
-                      disabled={busy}
-                      checked={draft.selected.includes(id)}
-                      onCheckedChange={(checked) =>
-                        setDraft({
-                          ...draft,
-                          selected: checked ? [...draft.selected, id] : draft.selected.filter((s) => s !== id),
-                        })
-                      }
-                    />
+                  <Checkbox
+                    className="min-w-0 flex-1 basis-32"
+                    disabled={busy}
+                    checked={draft.selected.includes(id)}
+                    onCheckedChange={(checked) =>
+                      setDraft({
+                        ...draft,
+                        selected: checked ? [...draft.selected, id] : draft.selected.filter((s) => s !== id),
+                      })
+                    }
+                  >
                     <span className="break-all">{id}</span>
-                  </label>
+                  </Checkbox>
                   {draft.selected.includes(id) && (
                     <Select
                       aria-label={`Role for ${id}`}
@@ -470,21 +467,20 @@ function CustomModels({
                   )}
                   {draft.roles.get(id)?.role !== 'decision' && (
                     <Tip label="Only for models that support image input">
-                      <label htmlFor={`custom-vision-${id}`} className="flex shrink-0 items-center gap-2 text-muted">
-                        <Checkbox
-                          id={`custom-vision-${id}`}
-                          aria-label={`Enable vision for ${id}`}
-                          disabled={busy || !draft.selected.includes(id)}
-                          checked={draft.vision.includes(id)}
-                          onCheckedChange={(checked) =>
-                            setDraft({
-                              ...draft,
-                              vision: checked ? [...draft.vision, id] : draft.vision.filter((s) => s !== id),
-                            })
-                          }
-                        />
+                      <Checkbox
+                        className="shrink-0"
+                        aria-label={`Enable vision for ${id}`}
+                        disabled={busy || !draft.selected.includes(id)}
+                        checked={draft.vision.includes(id)}
+                        onCheckedChange={(checked) =>
+                          setDraft({
+                            ...draft,
+                            vision: checked ? [...draft.vision, id] : draft.vision.filter((s) => s !== id),
+                          })
+                        }
+                      >
                         Vision
-                      </label>
+                      </Checkbox>
                     </Tip>
                   )}
                   {draft.selected.includes(id) && draft.roles.get(id)?.role !== 'decision' && (
@@ -498,20 +494,19 @@ function CustomModels({
                           Choose the levels this model accepts. Default stays available.
                         </legend>
                         {customEfforts(draft.wire_api).map((level) => (
-                          <label key={level} className="flex min-h-6 items-center gap-1.5 pointer-coarse:min-h-11">
-                            <Checkbox
-                              aria-label={effortLabel(level)}
-                              disabled={busy}
-                              checked={draft.efforts.get(id)?.includes(level) ?? false}
-                              onCheckedChange={(checked) => {
-                                const efforts = new Map(draft.efforts);
-                                const current = efforts.get(id) ?? [];
-                                efforts.set(id, checked ? [...current, level] : current.filter((v) => v !== level));
-                                setDraft({ ...draft, efforts });
-                              }}
-                            />
+                          <Checkbox
+                            key={level}
+                            disabled={busy}
+                            checked={draft.efforts.get(id)?.includes(level) ?? false}
+                            onCheckedChange={(checked) => {
+                              const efforts = new Map(draft.efforts);
+                              const current = efforts.get(id) ?? [];
+                              efforts.set(id, checked ? [...current, level] : current.filter((v) => v !== level));
+                              setDraft({ ...draft, efforts });
+                            }}
+                          >
                             {effortLabel(level)}
-                          </label>
+                          </Checkbox>
                         ))}
                       </fieldset>
                     </details>

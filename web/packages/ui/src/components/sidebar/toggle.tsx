@@ -1,3 +1,4 @@
+import { Count } from '@nodaic/ui';
 import { CheckCheck, RotateCw, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,9 +24,6 @@ import {
 } from '../../lib/restart';
 import type { RestartConfirm } from '../UamService';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
-
-/** A count that is drawn, not text: the button's name and description say it in words, and a label with bare numbers would not match them. */
-const DRAWN = 'before:content-[attr(data-count)]';
 
 /**
  * The sidebar toggle (Ctrl/Cmd+B). In the sidebar header it hides the sidebar; at the start
@@ -177,38 +175,30 @@ export function SidebarToggle({
     await runRestart(current, false, 'start');
   }
   const toggle = (
-    <Tip
-      side={side}
-      label={
-        <>
-          <span className="block">UAM</span>
-          {label}
-          <span className="block text-on-primary/70">Ctrl+B</span>
-        </>
-      }
-    >
-      <Button
-        id={id}
-        size={inHeader ? 'md' : size}
-        className={cn('[&_svg]:size-5', inHeader && 'px-2', className)}
-        aria-label={label}
-        aria-expanded={open}
-        aria-keyshortcuts="Control+B Meta+B"
-        onClick={onToggle}
+    <Count count={count} tone="attention" label={`${count} need you`}>
+      <Tip
+        side={side}
+        label={
+          <>
+            <span className="block">UAM</span>
+            {label}
+            <span className="block text-muted">Ctrl+B</span>
+          </>
+        }
       >
-        <UamMark className="text-ink" />
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            data-count={count}
-            className={cn(
-              'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5',
-              DRAWN,
-            )}
-          />
-        )}
-      </Button>
-    </Tip>
+        <Button
+          id={id}
+          size={inHeader ? 'icon-md' : size}
+          className={className}
+          aria-label={label}
+          aria-expanded={open}
+          aria-keyshortcuts="Control+B Meta+B"
+          onClick={onToggle}
+        >
+          <UamMark className="text-ink" />
+        </Button>
+      </Tip>
+    </Count>
   );
   const canRestartMenu = !!service && !service.error;
   if (!onSuggestSettle && !canRestartMenu) return toggle;

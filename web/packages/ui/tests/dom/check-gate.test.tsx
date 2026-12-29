@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import { openDetails } from './details';
-import { renderApp } from './render';
+import { renderApp, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,7 +22,7 @@ describe('Check gate', () => {
     await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
     const features = within(await screen.findByRole('region', { name: 'Features' }));
     const toggle = features.getByRole('switch', { name: 'Check gate' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(features.queryByRole('button', { name: 'Check commands' })).toBeNull();
     const fetch = vi.spyOn(window, 'fetch');
     await user.click(toggle);

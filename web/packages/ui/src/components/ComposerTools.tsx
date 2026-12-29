@@ -368,7 +368,7 @@ function SubagentTab({ subagent: s, tab, onRun }: Readonly<{ subagent: Subagent;
         <PanelSection
           label="Agent"
           action={
-            <Button size="sm" variant="subtle" className="text-body" onClick={() => copy(s.id)}>
+            <Button size="sm" variant="subtle" onClick={() => copy(s.id)}>
               <Copy aria-hidden="true" className="text-muted" />
               {copied ? 'Copied' : 'Copy agent ID'}
             </Button>
@@ -397,7 +397,7 @@ function SubagentTab({ subagent: s, tab, onRun }: Readonly<{ subagent: Subagent;
                         ? `${r.trigger} · ${clockTime(r.started_at)}`
                         : 'When this run started was not recorded, so it cannot be found in the transcript.'
                     }
-                    className="rounded-full px-2 text-meta font-normal tabular-nums pointer-coarse:min-h-11"
+                    className="tabular-nums"
                     onClick={() => {
                       actions?.seek({ agent: s.id, time: r.started_at!, first: i === 0, running: r.running });
                       onRun();

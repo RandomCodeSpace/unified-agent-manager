@@ -6,7 +6,7 @@ import type { Connection } from '../../state';
 import { unclearBadges } from '../common/status';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
+import { SearchInput } from '../ui/input';
 import { Popover } from '../ui/popover';
 import { UsageButton } from '../UsageButton';
 import { ConnectionMark } from './connection';
@@ -58,7 +58,7 @@ function RailThreads({ selectedId, activity }: RailSelection) {
         openOnHover
         delay={180}
         closeDelay={220}
-        render={<Button size="icon" aria-label="All threads" className="text-muted" />}
+        render={<Button size="icon" aria-label="All threads" tone="neutral" />}
       >
         <MessagesSquare />
       </Popover.Trigger>
@@ -69,10 +69,8 @@ function RailThreads({ selectedId, activity }: RailSelection) {
         className="max-h-[min(70dvh,var(--available-height))] w-88 gap-2 p-2"
       >
         <Popover.Title className="px-1 pt-1">All threads</Popover.Title>
-        <Input
-          type="search"
-          size="md"
-          aria-label="Filter threads"
+        <SearchInput
+          label="Filter threads"
           placeholder="Filter by thread or project"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -153,7 +151,7 @@ export function SidebarRail({
         />
         <NewTaskButton actions={actions} side="right" />
         <SearchButton actions={actions} project={filteredProject(projects, actions.filter)} rail />
-        {anyProject && <NeedsYouButton count={count} actions={actions} rail />}
+        {anyProject && <NeedsYouButton count={count} actions={actions} />}
         {anyProject && <RailThreads selectedId={selectedId} activity={activity} />}
         <CanSettleButton sessions={sessions} rail />
       </div>

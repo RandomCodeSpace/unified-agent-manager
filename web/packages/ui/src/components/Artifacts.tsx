@@ -236,7 +236,7 @@ export function ArtifactsPanel({
               <Button
                 size="icon"
                 aria-label={`Delete ${a.title}`}
-                className="text-muted"
+                tone="neutral"
                 onClick={() => confirm.ask({ artifact: a })}
               >
                 <Trash2 />
@@ -270,7 +270,7 @@ export function ArtifactsPanel({
                   <Button
                     size="icon"
                     aria-label={`Delete version ${v.version} of ${a.title}`}
-                    className="text-muted"
+                    tone="neutral"
                     onClick={() => confirm.ask({ artifact: a, version: v.version })}
                   >
                     <Trash2 />

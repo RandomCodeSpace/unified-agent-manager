@@ -15,7 +15,7 @@ import {
 } from '../../src/api';
 import { inspectAddresses } from '../../src/components/CopyRow';
 import { questionOf } from '../../src/lib/transcript';
-import { composer, renderApp } from './render';
+import { composer, renderApp, checked } from './render';
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -193,5 +193,5 @@ test('the switch for a Chrome without its sandbox is there only when it can be n
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ server_browser_no_sandbox: true }));
   read.mockResolvedValue(status());
   await waitFor(() => expect(page.queryByText('Chrome cannot make its sandbox')).toBeNull(), { timeout: 4000 });
-  expect(page.getByRole('switch', { name }).getAttribute('aria-checked')).toBe('true');
+  expect(checked(page.getByRole('switch', { name }))).toBe('true');
 });

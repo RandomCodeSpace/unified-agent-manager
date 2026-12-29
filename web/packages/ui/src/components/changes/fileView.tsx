@@ -193,13 +193,9 @@ export function FileView({
                 {file.old_path ? `${file.old_path} → ${file.path}` : file.path}
               </span>
               {onViewed && (
-                <label
-                  htmlFor={`${glyph}-viewed`}
-                  className="flex shrink-0 cursor-pointer items-center gap-1.5 font-sans text-caption pointer-coarse:min-h-11"
-                >
-                  <Checkbox id={`${glyph}-viewed`} checked={!!viewed} onCheckedChange={onViewed} />
+                <Checkbox className="shrink-0" checked={!!viewed} onCheckedChange={onViewed}>
                   Viewed
-                </label>
+                </Checkbox>
               )}
             </span>
             {onComment && <span className="block font-sans text-meta">Select a line to comment on it.</span>}

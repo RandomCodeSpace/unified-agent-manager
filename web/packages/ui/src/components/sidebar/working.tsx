@@ -92,13 +92,7 @@ export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadAct
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Tip label={label} side={rail ? 'right' : 'top'}>
         <Popover.Trigger
-          render={
-            <Button
-              size={rail ? 'icon' : 'sm'}
-              aria-label={label}
-              className={cn('text-activity tabular-nums', !rail && 'h-8 px-1.5 text-caption @max-[18.5rem]/foot:px-1')}
-            />
-          }
+          render={<Button size={rail ? 'icon' : 'sm'} aria-label={label} className="tabular-nums" tone="info" />}
         >
           {/* index.css stops the ring while the sidebar is hidden under the rail. */}
           <span data-row-mark="" className="inline-flex">

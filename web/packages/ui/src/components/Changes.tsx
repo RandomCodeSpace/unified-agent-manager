@@ -113,7 +113,7 @@ export function ChangesSheet({
                 size={expanded ? 'md' : 'icon-md'}
                 aria-label={expanded ? 'Show beside the thread, Esc' : 'Expand changes'}
                 title={expanded ? 'Show beside the thread (Esc)' : 'Expand changes'}
-                className="text-muted"
+                tone="neutral"
                 onClick={() => onExpand(!expanded)}
               >
                 {expanded ? (
@@ -141,7 +141,7 @@ export function ChangesSheet({
         {openFile && listed.length > 1 && <FileSteps at={at} count={listed.length} step={shown.step} />}
         <ShipButton session={session} />
         <Tip label="Refresh">
-          <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
+          <Button size="icon-md" aria-label="Refresh" tone="neutral" onClick={reread}>
             <RefreshCw />
           </Button>
         </Tip>

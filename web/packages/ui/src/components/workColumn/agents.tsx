@@ -1,3 +1,4 @@
+import { Row } from '@nodaic/ui';
 import { CircleX, History } from 'lucide-react';
 import { memo } from 'react';
 import { modelName, type SessionDetail, type Subagent } from '../../api';
@@ -11,38 +12,37 @@ import { rowSummary, STATUS_WORD, useActions, useScope } from '../Subagents';
 import { SECTION, ROW, GLYPH, Head } from './parts';
 import { Elapsed, Runs } from './runs';
 
-/** What a running subagent does now, from the scope; the row renders again only when it changes. */
-function SubagentLine({ s }: Readonly<{ s: Subagent }>) {
-  const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
-  return words ? (
-    <span className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
-      {uamCallText(words)}
-    </span>
-  ) : null;
-}
-
 /** A subagent's row: its name over what it does now, or why it failed, and its time. A press opens it in the Conversation pane. */
 function SubagentRow({ s, onShow }: Readonly<{ s: Subagent; onShow: (id: string) => void }>) {
+  // What it does now, from the scope: the row renders again only when that changes. Once it ended, its name and time
+  // say enough: its result is one press away.
+  const words = useScope((d) => (s.status === 'running' && rowSummary(d.summaries, s, d.task.interactions)) || '');
+  const failed = s.status === 'failed';
   return (
     <li>
-      <button type="button" className={ROW} onClick={() => onShow(s.id)}>
-        {s.status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={cn('truncate', s.status === 'running' ? 'text-ink' : 'text-body')}>
-            {subagentName(s)}
-          </span>{' '}
-          {s.status === 'failed'
-            ? s.error && (
-                <span className="truncate text-meta text-error" title={s.error}>
-                  {firstLine(s.error)}
-                </span>
-              )
-            : // Once it ended, its name and time say enough: its result is one press away.
-              s.status === 'running' && <SubagentLine s={s} />}
-        </span>{' '}
-        <Elapsed start={s.started_at} end={s.ended_at} running={s.status === 'running'} />
-        <span className="sr-only">, {STATUS_WORD[s.status]}. Show it</span>
-      </button>
+      <Row
+        size="small"
+        className={ROW}
+        mark={failed ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined}
+        detail={
+          failed && s.error ? (
+            <span className="text-error" title={s.error}>
+              {firstLine(s.error)}{' '}
+            </span>
+          ) : words ? (
+            <span className={words.startsWith('Needs ') ? 'text-attention' : undefined}>{uamCallText(words)} </span>
+          ) : undefined
+        }
+        end={
+          <>
+            <Elapsed start={s.started_at} end={s.ended_at} running={s.status === 'running'} />
+            <span className="sr-only">, {STATUS_WORD[s.status]}. Show it</span>
+          </>
+        }
+        onClick={() => onShow(s.id)}
+      >
+        {subagentName(s)}{' '}
+      </Row>
     </li>
   );
 }
@@ -88,31 +88,42 @@ export const AgentsSection = memo(function AgentsSection({
             const caption = phaseCaption(p);
             const model = [p.model ? modelName(meta, provider, p.model) : '', p.effort].filter(Boolean).join(' · ');
             return (
-              <li key={p.id || i} className={cn(ROW, 'hover:bg-transparent', !status && 'opacity-70')}>
-                {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>
-                    {fusionStep(p.kind)}
-                    {model && <span translate="no" className="text-muted">{` · ${model}`}</span>}
-                  </span>
-                  <span
-                    className={cn('truncate text-meta', status === 'failed' ? 'text-error' : 'text-muted')}
-                    title={caption}
-                  >
-                    {caption}
-                  </span>
-                </span>
-                {status && <Elapsed start={p.started_at} end={p.ended_at} running={status === 'running'} />}
+              <li key={p.id || i}>
+                <Row
+                  size="small"
+                  className={cn(ROW, !status && 'opacity-70')}
+                  mark={
+                    status === 'failed' ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined
+                  }
+                  detail={
+                    <span className={status === 'failed' ? 'text-error' : undefined} title={caption}>
+                      {caption}
+                    </span>
+                  }
+                  end={
+                    status ? (
+                      <Elapsed start={p.started_at} end={p.ended_at} running={status === 'running'} />
+                    ) : undefined
+                  }
+                >
+                  {fusionStep(p.kind)}
+                  {model && <span translate="no" className="text-muted">{` · ${model}`}</span>}
+                </Row>
               </li>
             );
           })}
         </ul>
       )}
       {!steps.length && !agents.length && (
-        <button type="button" aria-haspopup="dialog" className={cn(ROW, 'items-center text-muted')} onClick={open}>
-          <History aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-          <span className="min-w-0 truncate">Fusion steps</span>
-        </button>
+        <Row
+          size="small"
+          className={ROW}
+          mark={<History aria-hidden="true" className={cn(GLYPH, 'text-faint')} />}
+          aria-haspopup="dialog"
+          onClick={open}
+        >
+          Fusion steps
+        </Row>
       )}
       <Runs
         items={agents}

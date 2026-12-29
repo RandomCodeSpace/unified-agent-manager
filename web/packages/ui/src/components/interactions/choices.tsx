@@ -120,7 +120,7 @@ export function ChoiceRow({
     >
       <span className={cn('flex shrink-0 items-center', compact && 'h-7.5 pointer-coarse:h-11')}>
         {multiple ? (
-          <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
+          <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={() => onToggle?.()} {...control} />
         ) : (
           <Radio value={value} onKeyDown={submitOnEnter} {...control} />
         )}

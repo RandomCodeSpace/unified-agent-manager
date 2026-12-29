@@ -40,7 +40,8 @@ export function ReadOnlyValues({
             size="icon"
             variant="subtle"
             aria-label={branch ? 'Model, permission and branch' : 'Model and permission'}
-            className="shrink-0 text-muted pointer-coarse:size-11"
+            className="shrink-0"
+            tone="neutral"
           />
         }
       >

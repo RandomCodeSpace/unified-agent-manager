@@ -7,7 +7,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, checked } from './render';
 
 /** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
 function Routines({
@@ -190,10 +190,10 @@ describe('routines', () => {
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
+    expect(checked(dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement)).toBe('true');
     expect(dialog.getByText(/edit files while unattended.*spending limits still apply/)).toBeTruthy();
     const autopilot = dialog.getByRole('switch', { name: 'Autopilot' });
-    expect(autopilot.getAttribute('aria-checked')).toBe('false');
+    expect(checked(autopilot)).toBe('false');
     expect(dialog.getByText(/one turn: it ends when the agent first stops/)).toBeTruthy();
     expect(dialog.queryByText(/High risk/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Safe' }));
@@ -201,7 +201,7 @@ describe('routines', () => {
     expect(dialog.queryByText(/edit files while unattended/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Allow all' }));
     await user.click(autopilot);
-    expect(autopilot.getAttribute('aria-checked')).toBe('true');
+    expect(checked(autopilot)).toBe('true');
     expect(
       dialog.getByText(
         /High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner\. Allow all approves eligible permission requests automatically\./,
@@ -229,12 +229,12 @@ describe('routines', () => {
       await user.click(screen.getByRole('button', { name: 'New routine' }));
       const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
       const subagents = dialog.getByRole('switch', { name: 'Subagents' });
-      expect(subagents.getAttribute('aria-checked')).toBe('false');
+      expect(checked(subagents)).toBe('false');
       expect(dialog.getByText('The agent does all the work itself.')).toBeTruthy();
       expect(dialog.queryByText(/They cost more/)).toBeNull();
       if (on) {
         await user.click(subagents);
-        expect(subagents.getAttribute('aria-checked')).toBe('true');
+        expect(checked(subagents)).toBe('true');
         expect(dialog.getByText(/They cost more and use the budget of the run\./)).toBeTruthy();
         expect(dialog.queryByText('The agent does all the work itself.')).toBeNull();
       }
@@ -280,7 +280,7 @@ describe('routines', () => {
       expect(says(), name).toBe(!on);
       await choose(user, row, 'Edit');
       const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-      expect(dialog.getByRole('switch', { name: 'Subagents' }).getAttribute('aria-checked'), name).toBe(String(on));
+      expect(checked(dialog.getByRole('switch', { name: 'Subagents' })), name).toBe(String(on));
       await user.click(dialog.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
       expect(update.mock.calls.at(-1)![1], name).toHaveProperty('subagents', on);
@@ -301,10 +301,10 @@ describe('routines', () => {
       const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
       for (const label of switches) {
         const toggle = dialog.queryByRole('switch', { name: label });
-        expect(toggle?.getAttribute('aria-checked'), label).toBe(shown.includes(label) ? 'false' : undefined);
+        expect(checked(toggle), label).toBe(shown.includes(label) ? 'false' : undefined);
         if (!press.includes(label)) continue;
         await user.click(toggle!);
-        expect(toggle!.getAttribute('aria-checked')).toBe('true');
+        expect(checked(toggle)).toBe('true');
       }
       // Each switch says what the agent can do with it, and that nobody watches.
       expect(dialog.queryByText(/runs the commands on your list on your Windows computer/) !== null).toBe(
@@ -343,9 +343,7 @@ describe('routines', () => {
     const save = async (press?: string) => {
       await choose(user, row, 'Edit');
       const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-      const shown = dialog
-        .getAllByRole('switch')
-        .map((s) => `${s.getAttribute('aria-label')} ${s.getAttribute('aria-checked')}`);
+      const shown = dialog.getAllByRole('switch').map((s) => `${s.getAttribute('aria-label')} ${checked(s)}`);
       if (press) await user.click(dialog.getByRole('switch', { name: press }));
       await user.click(dialog.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
@@ -366,7 +364,7 @@ describe('routines', () => {
     await choose(user, old, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     for (const label of ['My computer', 'My browser'])
-      expect(dialog.getByRole('switch', { name: label }).getAttribute('aria-checked'), label).toBe('false');
+      expect(checked(dialog.getByRole('switch', { name: label })), label).toBe('false');
   });
 
   test('a routine’s budget for each run is set in its form, shown on its card, and removed by emptying it', async () => {
@@ -436,8 +434,8 @@ describe('routines', () => {
     expect(yolo.queryByText(/autopilot/)).toBeNull();
     await choose(user, yolo, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('false');
+    expect(checked(dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement)).toBe('true');
+    expect(checked(dialog.getByRole('switch', { name: 'Autopilot' }))).toBe('false');
     expect(dialog.getByText(/one turn/)).toBeTruthy();
   });
 
@@ -458,8 +456,8 @@ describe('routines', () => {
     const update = vi.spyOn(api, 'updateRoutine');
     await choose(user, card, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect((dialog.getByRole('radio', { name: 'Safe' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(dialog.getByRole('radio', { name: 'Safe' }) as HTMLElement)).toBe('true');
+    expect(checked(dialog.getByRole('switch', { name: 'Autopilot' }))).toBe('true');
     expect(dialog.getByText(/High risk\..*Nobody is there to stop it sooner\./)).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
@@ -738,7 +736,7 @@ describe('routines', () => {
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     const where = within(dialog.getByRole('radiogroup', { name: 'Where each run works' }));
-    expect(where.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(where.getByRole('radio', { name: 'Project folder' }))).toBe('true');
     expect(dialog.getByText(/works in the Project folder/)).toBeTruthy();
     // An unattended run takes the folder as it is: no branch to switch it to.
     expect(dialog.queryByRole('button', { name: /^Branch / })).toBeNull();
@@ -764,7 +762,7 @@ describe('routines', () => {
     // Its form opens on the saved choice, and saves a change back to the Project folder.
     await choose(user, card, 'Edit');
     const edit = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect(edit.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(edit.getByRole('radio', { name: 'New worktree' }))).toBe('true');
     expect(edit.getByRole('button', { name: 'Branch New branch from origin/main' })).toBeTruthy();
     await user.click(edit.getByRole('radio', { name: 'Project folder' }));
     await user.click(edit.getByRole('button', { name: 'Save' }));

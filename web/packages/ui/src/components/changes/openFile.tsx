@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, Ellipsis, Eye, GitCommitHorizontal, ShieldAlert, Undo2 } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import { describeError, type ChangeFile, type FileDiff as FileDiffData } from '../../api';
@@ -51,7 +51,6 @@ export function OpenFile({
   onAsked?: () => void;
 }>) {
   const api = useApi();
-  const viewedId = useId();
   const [diff, setDiff] = useState<{ key: string; file: FileDiffData | null; error: string | null } | null>(null);
   const key = `${f.path}\n${fileDigest(f)}`;
   // Read again only when the file's digest moves; the last diff stays on screen meanwhile.
@@ -185,23 +184,20 @@ export function OpenFile({
           )}
           {/* Viewed, Open and the menu wrap as one group, so "⋯" never lands on a line alone. */}
           <div className="ml-auto flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
-            <div className="flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-fill-hover pointer-coarse:min-h-11">
-              <Checkbox
-                id={viewedId}
-                aria-label={`Viewed ${f.path}`}
-                checked={viewed === 'viewed'}
-                onCheckedChange={onViewed}
-              />
-              <label htmlFor={viewedId} className="cursor-pointer" aria-hidden="true">
-                Viewed
-              </label>
-            </div>
+            <Checkbox
+              className="shrink-0"
+              aria-label={`Viewed ${f.path}`}
+              checked={viewed === 'viewed'}
+              onCheckedChange={onViewed}
+            >
+              Viewed
+            </Checkbox>
             {onOpenFile && (
               <Tip label="Open file">
                 <Button
                   size="icon-sm"
                   aria-label={`Open ${f.path}`}
-                  className="text-muted"
+                  tone="neutral"
                   disabled={f.status === 'deleted'}
                   onClick={(e) => onOpenFile(e.currentTarget)}
                 >
@@ -210,9 +206,7 @@ export function OpenFile({
               </Tip>
             )}
             <Menu.Root modal={false}>
-              <Menu.Trigger
-                render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} className="text-muted" />}
-              >
+              <Menu.Trigger render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} tone="neutral" />}>
                 <Ellipsis />
               </Menu.Trigger>
               <Menu.Content align="end">

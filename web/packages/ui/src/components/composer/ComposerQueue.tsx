@@ -212,7 +212,7 @@ function ComposerQueueView({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="h-6"
+
                     onClick={() => openAccount(session.provider || 'copilot')}
                   >
                     Sign in
@@ -222,7 +222,7 @@ function ComposerQueueView({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="h-6"
+
                     disabled={!!busy || locked}
                     onClick={() => void action('queue', () => api.steerQueued(session.id, shownQueue[0].request_id))}
                   >
@@ -233,7 +233,7 @@ function ComposerQueueView({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="h-6"
+
                     disabled={!!busy || locked}
                     onClick={() => void action('queue', () => api.queueAction(session.id, 'resume'))}
                   >
@@ -243,7 +243,7 @@ function ComposerQueueView({
                 <Button
                   size="sm"
                   variant="subtle"
-                  className="h-6"
+
                   disabled={!!busy || locked}
                   onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
                 >
@@ -316,7 +316,7 @@ function ComposerQueueView({
                     <Button
                       size="icon-sm"
                       variant="subtle"
-                      className="text-muted"
+                      tone="neutral"
                       aria-label={`Edit waiting message: ${queuedLabel(q)}`}
                       disabled={!!busy || locked}
                       onClick={() => setQueueEdit({ id: q.request_id, text: queuedWords(q) })}
@@ -327,7 +327,7 @@ function ComposerQueueView({
                   <Button
                     size="icon-sm"
                     variant="subtle"
-                    className="text-muted"
+                    tone="neutral"
                     aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
                     disabled={!!busy || locked}
                     onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}
@@ -393,13 +393,7 @@ function QueueStrip({
         {/* If another message arrives during an inline edit, keep the draft visible in the popup. */}
         <Popover.Root defaultOpen={editing}>
           <Popover.Trigger
-            render={
-              <Button
-                size="xs"
-                variant="subtle"
-                className="group/queue shrink-0 font-medium text-warning tabular-nums"
-              />
-            }
+            render={<Button size="xs" variant="subtle" className="group/queue shrink-0 tabular-nums" tone="warning" />}
           >
             {count} waiting
             <ChevronDown aria-hidden="true" className="size-3.5 group-aria-expanded/queue:rotate-180" />

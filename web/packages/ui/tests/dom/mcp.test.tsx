@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { openMcp, openTask, renderApp } from './render';
+import { openMcp, openTask, renderApp, checked } from './render';
 
 describe('MCP servers', () => {
   test.each(['Sign in', 'Sign in again'])('a public callback finishes in its own tab for %s', async (action) => {
@@ -298,9 +298,9 @@ describe('MCP servers', () => {
     const dialog = await openMcp(user);
     const servers = within(await dialog.findByRole('list', { name: "This thread's MCP servers" }));
     const github = servers.getByRole('switch', { name: 'Use github-mcp-server in this thread' });
-    expect(github.getAttribute('aria-checked')).toBe('false');
+    expect(checked(github)).toBe('false');
     await user.click(github);
-    await waitFor(() => expect(github.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(github)).toBe('true'));
   });
 
   test('a Task shows each server state and signs in by pasting the address the browser ended on', async () => {

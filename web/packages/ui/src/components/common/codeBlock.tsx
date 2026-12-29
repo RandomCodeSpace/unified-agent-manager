@@ -65,9 +65,9 @@ export function CodeBlock({
           size="icon-sm"
           variant="subtle"
           aria-label={copied ? 'Copied' : 'Copy code'}
+          tone={copied ? 'success' : 'neutral'}
           className={cn(
-            'text-muted opacity-0 transition-opacity group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
-            copied && 'opacity-100 text-success',
+            !copied && 'opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
           )}
           onClick={() => copy(read())}
         >
@@ -290,7 +290,7 @@ function CommandRow({ command }: Readonly<{ command: Command }>) {
           size="icon-sm"
           variant="subtle"
           aria-label={copied ? 'Copied' : `Copy ${command.command}`}
-          className={cn('text-muted', copied && 'text-success')}
+          tone={copied ? 'success' : 'neutral'}
           onClick={() => copy(command.command)}
         >
           {copied ? <Check className="animate-glyph-in" /> : <Copy />}
@@ -343,7 +343,7 @@ export function DataFence({
   }, [language, source, streaming]);
   if (!data) return <CodeBlock language={language}>{children}</CodeBlock>;
   const toggle = (
-    <Button size="xs" className="text-muted" onClick={() => setRaw(!raw)}>
+    <Button size="xs" tone="neutral" onClick={() => setRaw(!raw)}>
       {raw ? 'Show table' : `Show ${language.toUpperCase()}`}
     </Button>
   );

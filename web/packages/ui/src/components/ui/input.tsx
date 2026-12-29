@@ -1,6 +1,5 @@
-import { cva, type VariantProps } from 'class-variance-authority';
-import type { ComponentProps } from 'react';
-import { cn } from '../../lib/cn';
+import { TextInput, type TextInputProps } from '@nodaic/ui';
+import { cva } from 'class-variance-authority';
 import { corner } from './button';
 
 /**
@@ -23,8 +22,11 @@ export const inputVariants = cva(
   },
 );
 
-export type InputProps = Omit<ComponentProps<'input'>, 'size'> & VariantProps<typeof inputVariants>;
+export type InputProps = Omit<TextInputProps, 'size'> & { size?: 'sm' };
 
-export function Input({ className, size, type = 'text', ...props }: InputProps) {
-  return <input type={type} className={cn(inputVariants({ size }), className)} {...props} />;
+/** Nodaic's field for one line. */
+export function Input({ size: _size, ...props }: InputProps) {
+  return <TextInput {...(props as TextInputProps)} />;
 }
+
+export { SearchInput } from '@nodaic/ui';

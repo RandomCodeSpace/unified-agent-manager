@@ -38,10 +38,10 @@ export function SinceYouLeft({
         <span className="font-medium">Since you left</span> ({away}): {text}.
       </p>
       <span className="ml-auto flex shrink-0 items-center gap-1">
-        <Button size="sm" variant="subtle" className="text-info pointer-coarse:min-h-11" onClick={onJump}>
+        <Button size="sm" variant="subtle" tone="info" onClick={onJump}>
           Jump to where you stopped
         </Button>
-        <Button size="icon" variant="subtle" aria-label="Dismiss" className="text-muted" onClick={onDismiss}>
+        <Button size="icon" variant="subtle" aria-label="Dismiss" tone="neutral" onClick={onDismiss}>
           <X />
         </Button>
       </span>
@@ -236,7 +236,7 @@ export function FinishEvidence({
                 );
                 const output = (r: EvidenceCheck) =>
                   r.has_output && (
-                    <Button size="sm" variant="subtle" className="text-link" onClick={() => show(r)}>
+                    <Button size="sm" variant="subtle" tone="info" onClick={() => show(r)}>
                       Show output
                     </Button>
                   );

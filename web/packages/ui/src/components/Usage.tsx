@@ -155,7 +155,7 @@ export function UsageContent({
           )}
           <span className="flex-1" />
           {account && <span className="mr-1 text-title tabular-nums text-ink">{quotaFace(account)}</span>}
-          <Button size="icon-sm" aria-label="Close usage" className="text-muted" onClick={onClose}>
+          <Button size="icon-sm" aria-label="Close usage" tone="neutral" onClick={onClose}>
             <X aria-hidden="true" />
           </Button>
         </div>
@@ -192,7 +192,7 @@ export function UsageContent({
                 <Button
                   key={key}
                   size="sm"
-                  className="flex-1 px-1 aria-pressed:bg-raised aria-pressed:shadow-raised"
+                  className="flex-1"
                   aria-pressed={key === period}
                   onClick={() => setPeriod(key)}
                 >

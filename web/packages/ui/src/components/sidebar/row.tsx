@@ -42,8 +42,8 @@ function shelfTip(s: SessionSummary, project: Project) {
         <ProjectBadge badge={project.badge} />
         {project.name}
       </span>
-      {!project.scratch && <span className="block text-on-primary/70 [overflow-wrap:anywhere]">{project.dir}</span>}
-      <span className="mt-1 block text-on-primary/70">
+      {!project.scratch && <span className="block text-muted [overflow-wrap:anywhere]">{project.dir}</span>}
+      <span className="mt-1 block text-muted">
         {at('Created', s.created_at)}
         {at('Settled', s.settled_at)}
         {s.stage === 'settled' && s.settled_by && <span className="block">{SETTLED_BY[s.settled_by]}</span>}
@@ -78,7 +78,7 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
         <ProjectBadge badge={project.badge} />
         {project.name}
       </span>
-      <span className="mt-1 block text-on-primary/70">
+      <span className="mt-1 block text-muted">
         <span className="block">{status}</span>
         {s.routine_id && <span className="block">Started by a routine</span>}
         {s.settle_suggestion && <span className="block">Can settle: {s.settle_suggestion}</span>}
@@ -117,7 +117,7 @@ function AlsoUsed({ more, alone }: Readonly<{ more: readonly BrandUse[]; alone: 
         <span key={b.brand ?? `model:${b.model}`} className="mt-1 flex items-center gap-1.5">
           <ModelIcon model={b.model} className="size-3 shrink-0" fallback={<span className="size-3 shrink-0" />} />
           <span className="min-w-0 [overflow-wrap:anywhere]">{brandName(b)}</span>
-          <span className="shrink-0 text-on-primary/70 tabular-nums">{brandUseText(b)}</span>
+          <span className="shrink-0 text-muted tabular-nums">{brandUseText(b)}</span>
         </span>
       ))}
     </>

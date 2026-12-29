@@ -53,7 +53,7 @@ export function SettleGuard({
         openChanges &&
         p &&
         p.uncommitted > 0 && (
-          <Button size="sm" variant="ghost" className="mr-auto -ml-1.5 text-muted" onClick={openChanges}>
+          <Button size="sm" variant="ghost" className="mr-auto -ml-1.5" tone="neutral" onClick={openChanges}>
             <FileDiff />
             Open Changes
           </Button>

@@ -92,7 +92,7 @@ function draw(
 }
 const head = () => screen.getByRole('heading', { level: 3 });
 const rowNames = () =>
-  screen.getAllByRole('button', { name: /Show its detail$/ }).map((b) => b.querySelector('.break-words')!.textContent);
+  screen.getAllByRole('button', { name: /Show its detail$/ }).map((b) => b.querySelector('.nd-row-title')!.textContent);
 
 test('Todos: the count in the head, the row the work is at first in ink at 600, then the open and blocked rows, the done ones folded', async () => {
   const user = userEvent.setup();

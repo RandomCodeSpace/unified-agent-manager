@@ -101,13 +101,7 @@ export function PublishedHead({
         {versions.some((v) => v.version !== published.version) ? (
           <Menu.Root>
             <Menu.Trigger
-              render={
-                <Button
-                  size="sm"
-                  className="px-1.5 font-normal text-muted"
-                  aria-label={`Version ${published.version}, choose another`}
-                />
-              }
+              render={<Button size="sm" tone="neutral" aria-label={`Version ${published.version}, choose another`} />}
             >
               <span className="text-caption tabular-nums">version {published.version}</span>
               <ChevronDown aria-hidden="true" />
@@ -138,7 +132,7 @@ export function PublishedHead({
           </a>
         </Tip>
         <Menu.Root>
-          <Menu.Trigger render={<Button size="icon-md" className="text-muted" aria-label="Page actions" />}>
+          <Menu.Trigger render={<Button size="icon-md" tone="neutral" aria-label="Page actions" />}>
             <Ellipsis />
           </Menu.Trigger>
           <Menu.Content>

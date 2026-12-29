@@ -25,6 +25,28 @@ export const withUam = (expected: string | RegExp) => (_: string, el: Element | 
   return typeof expected === 'string' ? text === expected : expected.test(text);
 };
 
+/**
+ * A user whose mouse has a place: each hover goes to a new point, as a real one does. happy-dom puts everything at 0,0,
+ * where a tip takes the pointer for one that rests while the page moves below it.
+ */
+export function withMouse<U extends ReturnType<typeof userEvent.setup>>(user: U): U {
+  let at = 0;
+  return Object.assign(user, {
+    hover: (target: Element) => user.pointer({ target, coords: { clientX: ++at, clientY: at } }),
+    unhover: () => user.pointer({ target: document.body, coords: { clientX: ++at, clientY: at } }),
+  });
+}
+
+/** What a check box, a radio button or a switch says of itself: a native one by its state, another by `aria-checked`. */
+export const checked = (el?: Element | null) =>
+  el instanceof HTMLInputElement ? String(el.checked) : el?.getAttribute('aria-checked');
+
+/** A control that cannot be used now, native or not. */
+export const off = (el: Element) => el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true';
+
+/** The visible words of a radio button: its label's when it is a native one. */
+export const wordsOf = (el: Element) => (el instanceof HTMLInputElement ? el.labels?.[0] : el)?.textContent;
+
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
   // As a page just loaded.
@@ -32,7 +54,9 @@ export function renderApp(hash = '', strict = false) {
   forgetFiles();
   const mock = install();
   // Under a stopped clock (clock.ts) its presses move the clock themselves.
-  const user = userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) });
+  const user = withMouse(
+    userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) }),
+  );
   const view = render(
     strict ? (
       <StrictMode>

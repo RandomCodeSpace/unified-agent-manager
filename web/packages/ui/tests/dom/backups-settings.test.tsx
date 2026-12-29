@@ -7,7 +7,7 @@ import { api } from '../../src/api';
 import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
 import { weightOf } from './look';
-import { withUam, fill, renderApp, type User } from './render';
+import { withUam, fill, renderApp, type User, checked } from './render';
 
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
 const KEYS = 'uam-backup-2026-12-04-1720.tar.gz';
@@ -98,7 +98,7 @@ describe('Settings → Backups', () => {
     await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
     const features = within(await screen.findByRole('region', { name: 'Features' }));
     const toggle = features.getByRole('switch', { name: 'Backups' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(features.getByText(/Copilot sign-in never leaves this machine/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Backups', exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage backups' })).toBeNull();

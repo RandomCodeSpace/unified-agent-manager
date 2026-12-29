@@ -61,8 +61,7 @@ export function TurnShell({
 const END =
   'flex h-6 min-w-0 max-w-full items-center max-sm:h-auto max-sm:min-h-6 gap-2 pointer-coarse:gap-3.5 text-caption tabular-nums text-muted whitespace-nowrap';
 /** A ghost `xs` Button inside the end line, kept to the caption line's 20px; its hit area reaches past the line. */
-const LINE_BUTTON =
-  '-mx-1 h-5 min-w-0 gap-1 px-1 font-normal text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
+const LINE_BUTTON = '-mx-1 min-w-0';
 
 /** Copy and the turn's menu: on hover, on focus and on touch. Those of a turn in the details show with its own row. */
 const ACTIONS =
@@ -438,11 +437,8 @@ export const TurnHead = memo(
                   <Button
                     variant="ghost"
                     size="xs"
-                    className={cn(LINE_BUTTON, {
-                      'text-success': check.tone === 'success',
-                      'text-error': check.tone === 'error',
-                      'text-warning': check.tone === 'warning',
-                    })}
+                    className={LINE_BUTTON}
+                    tone={check.tone === 'error' ? 'danger' : check.tone === 'muted' ? 'neutral' : check.tone}
                     onClick={locate ? () => void locate(check.id) : undefined}
                     aria-label={`${check.text}. Show the command`}
                   >
@@ -556,7 +552,8 @@ export const TurnHead = memo(
               variant="ghost"
               size="xs"
               aria-controls={timelineId}
-              className="mb-1 -ml-1.5 flex w-fit gap-1 font-normal text-muted pointer-coarse:min-h-11 [&_svg]:size-3"
+              className="mb-1 -ml-1.5 flex w-fit"
+              tone="neutral"
               onClick={collapse}
             >
               <ChevronUp aria-hidden="true" />

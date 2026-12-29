@@ -241,7 +241,7 @@ export function OutputStyleSettings({
               <Button
                 size="icon-md"
                 variant="subtle"
-                className="text-muted"
+                tone="neutral"
                 aria-label={`Remove ${r.name || 'style'}`}
                 disabled={saving}
                 onClick={() => setDraft(rows.filter((_, j) => j !== i))}

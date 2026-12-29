@@ -6,15 +6,15 @@ export const isShown = (el: Element) => !el.closest('.sr-only');
 
 const RED = /^(\[&_svg\]:)?(text-error|bg-error|bg-destructive)/;
 /** A destructive button in its confirm step. */
-export const isRed = (el: Element) => el.className.split(/\s+/).some((c) => RED.test(c));
+export const isRed = (el: Element) =>
+  ['danger', 'attention'].includes((el as HTMLElement).dataset.variant ?? '') ||
+  el.className.split(/\s+/).some((c) => RED.test(c));
 
 /** The weight of a button: the one to press, a wider grant, or any other. */
-export const weightOf = (el: Element) =>
-  el.className.includes('bg-accent-fill')
-    ? 'primary'
-    : el.className.includes('bg-warning-wash')
-      ? 'warning'
-      : 'neutral';
+export const weightOf = (el: Element) => {
+  const { variant, tone } = (el as HTMLElement).dataset;
+  return variant === 'primary' ? 'primary' : tone === 'warning' ? 'warning' : 'neutral';
+};
 
 /** The words of two elements that meet without a space in the name `el` takes from its contents: "Stopped|3". */
 export function joinedWords(el: Element): string[] {

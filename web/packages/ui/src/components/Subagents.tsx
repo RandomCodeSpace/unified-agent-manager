@@ -640,7 +640,8 @@ export function SubagentChip({
       )}
       aria-haspopup="dialog"
       title={[lead, partial, ...countParts(c).map((p) => p.text)].filter(Boolean).join(' · ')}
-      className="-mx-1.5 flex min-w-0 max-w-full justify-start text-left font-normal text-muted pointer-coarse:min-h-11"
+      className="-mx-1.5 flex min-w-0 max-w-full justify-start"
+      tone="neutral"
       onClick={() => actions?.open({ reply })}
     >
       <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />

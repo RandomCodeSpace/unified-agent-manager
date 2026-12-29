@@ -108,7 +108,7 @@ function describeTip(
         {rules.primary === 'steer'
           ? 'Send now: the agent reads it before its next step (Enter)'
           : 'After this turn: sent when the current turn ends (Enter)'}
-        <span className="block text-on-primary/70">
+        <span className="block text-muted">
           {MODIFIED_KEY}: {CHOICE_LABEL[rules.other].toLowerCase()} · Shift+Enter adds a line
         </span>
       </>
@@ -131,7 +131,7 @@ function describeTip(
               : newTask?.issues
                 ? `${label} (Enter)`
                 : 'Send (Enter)'}
-      <span className="block text-on-primary/70">Shift+Enter adds a line</span>
+      <span className="block text-muted">Shift+Enter adds a line</span>
     </>
   );
 }
@@ -237,7 +237,7 @@ export function SendButton(props: Readonly<SendProps>) {
                   size="icon-md"
                   variant="primary"
                   aria-label="More send options"
-                  className="w-6 rounded-l-none rounded-r-full border-l border-current/25 pointer-coarse:w-11"
+                  className="w-6"
                   loading={busy === rules.other}
                 />
               }
@@ -281,7 +281,7 @@ export function NoSendButton() {
         variant="primary"
         aria-disabled="true"
         aria-label="Send. Subagents take no messages"
-        className="shrink-0 rounded-full aria-disabled:opacity-30"
+        className="shrink-0"
       >
         <CHOICE_ICON.steer aria-hidden="true" strokeWidth={2.25} />
       </Button>

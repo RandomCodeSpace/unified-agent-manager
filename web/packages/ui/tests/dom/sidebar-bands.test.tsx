@@ -118,7 +118,7 @@ describe('sidebar from the phone width to 759px', () => {
     await user.click(showButton());
     await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(true));
     await user.hover(within(aside()!).getByRole('button', { name: 'New thread' }));
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
   });
@@ -154,7 +154,7 @@ describe('sidebar on a phone', () => {
     await user.click(showButton());
     const drawer = await screen.findByRole('dialog', { name: 'Threads' });
     await user.hover(within(drawer).getByRole('button', { name: 'New thread' }));
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     await user.keyboard('{Escape}');
     await waitFor(() =>
       expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),

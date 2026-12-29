@@ -30,7 +30,7 @@ export function UnreadableNotice({ entries }: Readonly<{ entries: string }>) {
         size="icon"
         variant="ghost"
         aria-label="Dismiss"
-        className="text-warning hover:bg-warning-wash hover:text-warning"
+        tone="warning"
         onClick={() => {
           try {
             localStorage.setItem(SEEN_KEY, entries);

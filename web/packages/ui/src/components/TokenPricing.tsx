@@ -149,10 +149,9 @@ export function TokenPricing() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-caption text-muted">USD per 1M tokens. Estimates only.</p>
-      <label htmlFor="token-price-show-all" className="flex min-h-8 items-center gap-2 self-start text-ui text-ink">
-        <Checkbox id="token-price-show-all" checked={showAll} onCheckedChange={setShowAll} />
+      <Checkbox className="self-start" checked={showAll} onCheckedChange={setShowAll}>
         Show all models
-      </label>
+      </Checkbox>
       {error && (
         <div role="alert" className="flex items-center gap-2 text-caption text-error">
           Could not load prices: {error}

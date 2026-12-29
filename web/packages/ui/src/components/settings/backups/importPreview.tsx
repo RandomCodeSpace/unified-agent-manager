@@ -44,7 +44,7 @@ export function ImportPreview({
 
   const crumbs = (
     <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-ui">
-      <Button size="sm" className="gap-1 px-1 text-muted" disabled={busy} onClick={onBack}>
+      <Button size="sm" tone="neutral" disabled={busy} onClick={onBack}>
         <ChevronLeft aria-hidden="true" />
         Backups
       </Button>
@@ -199,18 +199,16 @@ export function ImportPreview({
                   {unlockError}
                 </Note>
               )}
-              <label htmlFor="import-without-secrets" className="flex items-center gap-3 text-ui text-ink">
-                <Checkbox
-                  id="import-without-secrets"
-                  checked={without}
-                  disabled={busy}
-                  onCheckedChange={(on) => {
-                    setWithout(on);
-                    if (on) setPassphrase('');
-                  }}
-                />
+              <Checkbox
+                checked={without}
+                disabled={busy}
+                onCheckedChange={(on) => {
+                  setWithout(on);
+                  if (on) setPassphrase('');
+                }}
+              >
                 Import without keys and tokens
-              </label>
+              </Checkbox>
             </>
           )}
         </div>

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { renderApp, checked } from './render';
 
 describe('Child hand-off evidence setting', () => {
   test("Report child threads' checks and merge conflicts is off by default, saves on, and shows a stored on", async () => {
@@ -16,7 +16,7 @@ describe('Child hand-off evidence setting', () => {
     };
 
     const { user, toggle, unmount } = await opened();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /read-only merge check against your branch/,
     );
@@ -32,7 +32,7 @@ describe('Child hand-off evidence setting', () => {
         ),
       ).toBe(true),
     );
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     fetch.mockRestore();
     unmount();
 
@@ -41,6 +41,6 @@ describe('Child hand-off evidence setting', () => {
     state.settings.handoff_evidence = true;
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
-    expect((await opened()).toggle.getAttribute('aria-checked')).toBe('true');
+    expect(checked((await opened()).toggle)).toBe('true');
   });
 });

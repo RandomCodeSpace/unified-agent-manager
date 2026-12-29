@@ -78,7 +78,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
                 <Button
                   variant="danger"
                   size="xs"
-                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                  className={cn(className, 'justify-start')}
                   onClick={() => show(s.agent_id!)}
                 >
                   {body}
@@ -89,7 +89,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
                 <Button
                   variant="danger"
                   size="xs"
-                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                  className={cn(className, 'justify-start')}
                   onClick={() => void locate(s.item_id!)}
                 >
                   {body}
@@ -98,11 +98,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
             ) : (
               // Nothing to open: a press only shows the reason, so it reaches a touch screen and the keyboard too.
               <Tip label="Contradicted by the record" openOnClick>
-                <Button
-                  variant="danger"
-                  size="xs"
-                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                >
+                <Button variant="danger" size="xs" className={cn(className, 'justify-start')}>
                   {body}
                 </Button>
               </Tip>
@@ -112,7 +108,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
       })}
       {more > 0 && (
         <li>
-          <Button variant="link" className="px-1.5 text-meta" onClick={() => setAll(true)}>
+          <Button variant="link" onClick={() => setAll(true)}>
             {`Show ${more} more`}
           </Button>
         </li>

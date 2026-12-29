@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { api, type PlanReview, type SessionDetail } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { composer, openMenu, openTask, openTool, renderApp } from './render';
+import { composer, openMenu, openTask, openTool, renderApp, checked } from './render';
 
 /** The mock's state with the Autopilot setting as given, and `change` applied to task `id`. */
 function fixture(autopilot: boolean, id = 't1', change: (task: SessionDetail) => void = () => {}) {
@@ -87,7 +87,7 @@ describe('the Autopilot setting, off', () => {
     const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · was Autopilot/);
     const autopilot = await menu.findByRole('menuitemcheckbox', { name: /^Autopilot/ });
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
-    expect(autopilot.getAttribute('aria-checked')).toBe('true');
+    expect(checked(autopilot)).toBe('true');
     expect(autopilot.textContent).toContain('Off in Settings. You can only turn it off.');
     // The switch says the last reading itself.
     expect(menu.queryByText(/^Last reported/)).toBeNull();
@@ -101,7 +101,7 @@ describe('the Autopilot setting, off', () => {
     const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · Autopilot$/);
     const autopilot = await menu.findByRole('menuitemcheckbox', { name: /^Autopilot/ });
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
-    expect(autopilot.getAttribute('aria-checked')).toBe('true');
+    expect(checked(autopilot)).toBe('true');
     await user.click(autopilot);
     expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeTruthy();
     // Left: there is nothing to choose any more.
@@ -115,7 +115,7 @@ describe('the Autopilot setting, off', () => {
     expect(box().getAllByRole('radio')).toHaveLength(2);
     expect(box().queryByRole('radio', { name: 'Implement in autopilot' })).toBeNull();
     expect(box().queryByRole('radio', { name: 'Implement with subagents' })).toBeNull();
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).getAttribute('aria-checked')).toBe('false');
+    expect(checked(box().getByRole('radio', { name: 'Implement interactively' }))).toBe('false');
   });
 
   test('Settings turns it on, with the risk said beside the switch', async () => {
@@ -124,12 +124,12 @@ describe('the Autopilot setting, off', () => {
     await user.click(await screen.findByRole('button', { name: 'Features', exact: true }));
     const card = within(await screen.findByRole('region', { name: 'Features' }));
     const toggle = card.getByRole('switch', { name: 'Autopilot' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /keeps working, turn after turn, without waiting for you/,
     );
     await user.click(toggle);
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     await waitFor(() => expect(state.settings.autopilot).toBe(true));
   });
 });
@@ -145,7 +145,7 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
     const { user, mock } = await openTask('t16');
     await box().findByText('Plan ready');
     const row = box().getByRole('radio', { name: 'Implement in autopilot' });
-    await waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(row)).toBe('true'));
     await user.click(row);
     expect(mock.received).toEqual([]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -163,7 +163,7 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
     const { user, mock } = await openTask('t16');
     await box().findByText('Plan ready');
     const row = box().getByRole('radio', { name: 'Implement with subagents' });
-    await waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(row)).toBe('true'));
     await user.click(row);
     expect(mock.received).toEqual([]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -227,7 +227,7 @@ test('the menu says a mode the switch cannot: Plan, and none at all', async () =
   });
   const { user } = await openTask('t1');
   const menu = await openMenu(user, 'Permissions: Safe · Plan');
-  expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot/ }).getAttribute('aria-checked')).toBe('false');
+  expect(checked(menu.getByRole('menuitemcheckbox', { name: /^Autopilot/ }))).toBe('false');
   expect(menu.getByText('Mode now: plan')).toBeTruthy();
 });
 

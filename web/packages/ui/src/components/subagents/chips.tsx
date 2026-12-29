@@ -1,5 +1,5 @@
+import type { Tone } from '@nodaic/ui';
 import { X } from 'lucide-react';
-import { cn } from '../../lib/cn';
 import type { IndexFilter } from '../../lib/subagents';
 import { Button } from '../ui/button';
 import type { RowKind } from './listRows';
@@ -9,15 +9,14 @@ const KINDS: { key: Exclude<RowKind, 'all'>; label: string }[] = [
   { key: 'subagents', label: 'Subagents' },
   { key: 'commands', label: 'Commands' },
 ];
-const FILTERS: { key: IndexFilter; label: string; tone: string }[] = [
-  { key: 'running', label: 'Running', tone: 'text-activity' },
-  { key: 'failed', label: 'Failed', tone: 'text-error' },
-  { key: 'done', label: 'Finished', tone: 'text-body' },
-  { key: 'stopped', label: 'Stopped', tone: 'text-muted' },
-  { key: 'all', label: 'All', tone: 'text-body' },
+const FILTERS: { key: IndexFilter; label: string; tone?: Tone }[] = [
+  { key: 'running', label: 'Running', tone: 'info' },
+  { key: 'failed', label: 'Failed', tone: 'danger' },
+  { key: 'done', label: 'Finished' },
+  { key: 'stopped', label: 'Stopped', tone: 'neutral' },
+  { key: 'all', label: 'All' },
 ];
-/** A filter chip: a ghost `xs` Button in a capsule; pressed is the ghost's own `aria-pressed` fill. */
-const CHIP = 'rounded-full px-2 font-normal tabular-nums pointer-coarse:min-h-11';
+const CHIP = 'tabular-nums';
 
 /** The chips over the list: a status, a kind where the list holds more than one, and the reply it was opened from. */
 export function FilterChips({
@@ -49,7 +48,8 @@ export function FilterChips({
           variant="ghost"
           size="xs"
           aria-pressed={filter === f.key}
-          className={cn(CHIP, filter !== f.key && (counts[f.key] ? f.tone : 'text-muted'))}
+          className={CHIP}
+          tone={filter === f.key ? undefined : counts[f.key] ? f.tone : 'neutral'}
           onClick={() => onFilter(f.key)}
         >
           {f.label} {counts[f.key]}
@@ -79,7 +79,7 @@ export function FilterChips({
             variant="secondary"
             size="xs"
             title="Show every message's subagents"
-            className={cn(CHIP, 'gap-1 text-body [&_svg]:size-3')}
+            className={CHIP}
             onClick={onWholeList}
           >
             From {from}

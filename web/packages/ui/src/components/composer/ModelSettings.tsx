@@ -160,7 +160,7 @@ function Effort({
               {back}
             </Menu.Item>
           ) : (
-            <Button size="sm" variant="subtle" aria-label="Default effort" className="text-accent" onClick={reset}>
+            <Button size="sm" variant="subtle" aria-label="Default effort" tone="info" onClick={reset}>
               {back}
             </Button>
           ))}

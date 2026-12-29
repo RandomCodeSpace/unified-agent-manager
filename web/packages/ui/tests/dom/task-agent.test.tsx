@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTool, renderApp, sidebar, type User } from './render';
+import { composer, openTool, renderApp, sidebar, type User, checked } from './render';
 
 /** Opens Tools on its Agent tab, from the settings menu, and returns the panel. */
 async function agentTab(user: User) {
@@ -30,11 +30,9 @@ describe('custom agent', () => {
     // The default agent unless picked; the tab lists the Project's agents with their descriptions.
     let panel = await agentTab(user);
     expect(await panel.findByRole('radio', { name: /Reviewer.*Reviews a change before it is committed/ })).toBeTruthy();
-    expect(panel.getByRole('radio', { name: /Default/ }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(panel.getByRole('radio', { name: /Default/ }))).toBe('true');
     await user.click(panel.getByRole('radio', { name: /Reviewer/ }));
-    await waitFor(() =>
-      expect(panel.getByRole('radio', { name: /Reviewer/ }).getAttribute('aria-checked')).toBe('true'),
-    );
+    await waitFor(() => expect(checked(panel.getByRole('radio', { name: /Reviewer/ }))).toBe('true'));
     await close(user);
     await user.type(composer(), 'Review the parser change');
     await user.keyboard('{Enter}');
@@ -58,12 +56,10 @@ describe('custom agent', () => {
     await close(user);
     await shown((p) => expect(p.queryByText('The agent changes between turns.', { selector: 'p' })).toBeNull());
     panel = within(screen.getByRole('dialog', { name: 'Tools' }));
-    expect((await panel.findByRole('radio', { name: /Reviewer/ })).getAttribute('aria-checked')).toBe('true');
+    expect(checked(await panel.findByRole('radio', { name: /Reviewer/ }))).toBe('true');
     await user.click(panel.getByRole('radio', { name: /Default/ }));
     await waitFor(() => expect(settings).toHaveBeenCalledWith(expect.any(String), { agent: '' }));
-    await waitFor(() =>
-      expect(panel.getByRole('radio', { name: /Default/ }).getAttribute('aria-checked')).toBe('true'),
-    );
+    await waitFor(() => expect(checked(panel.getByRole('radio', { name: /Default/ }))).toBe('true'));
   });
 
   test('a task whose provider cannot select agents has no Agent tab, and one with no tools has no ring', async () => {

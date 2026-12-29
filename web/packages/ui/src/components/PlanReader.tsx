@@ -113,17 +113,12 @@ function PlanBody({
           </h2>
           {/* Toggles with fixed names: pressed shows the draft or the changes, released goes back to the reviewed plan. */}
           {onCurrent && (
-            <Button size="sm" aria-pressed={current} className="text-caption text-muted" onClick={onCurrent}>
+            <Button size="sm" aria-pressed={current} tone="neutral" onClick={onCurrent}>
               Current draft
             </Button>
           )}
           {!current && plan?.previous && (
-            <Button
-              size="sm"
-              aria-pressed={changes}
-              className="text-caption text-muted"
-              onClick={() => setChanges((value) => !value)}
-            >
+            <Button size="sm" aria-pressed={changes} tone="neutral" onClick={() => setChanges((value) => !value)}>
               Show changes
             </Button>
           )}

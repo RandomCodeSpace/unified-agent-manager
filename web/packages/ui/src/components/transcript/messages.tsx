@@ -103,7 +103,8 @@ function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: st
         variant="ghost"
         aria-label={label}
         aria-disabled={blocked ? true : undefined}
-        className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink @5xl:w-14 @5xl:gap-1 @5xl:text-stamp"
+        className="@5xl:w-14 @5xl:gap-1"
+        tone="neutral"
         onClick={(e) => {
           if (!blocked) onEdit(id, e.currentTarget);
         }}
@@ -297,7 +298,7 @@ function WholeNote({ whole }: Readonly<{ whole: WholeText }>) {
   return (
     <p className="text-caption text-muted">
       Shortened here to save memory.{' '}
-      <Button variant="link" onClick={whole.show} className="h-auto">
+      <Button variant="link" onClick={whole.show}>
         Show full message
       </Button>
     </p>

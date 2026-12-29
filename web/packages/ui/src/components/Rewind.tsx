@@ -233,7 +233,6 @@ export function RewindPanel({
             </Popover.Description>
             {preview.files_available ? (
               <Segmented
-                size="sm"
                 aria-label="What to rewind"
                 className="w-full"
                 value={mode}

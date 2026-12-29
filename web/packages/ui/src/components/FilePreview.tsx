@@ -494,7 +494,6 @@ export function FilePreview({
       <>
         <div className={cn('flex flex-wrap gap-2', !inline && 'px-3')}>
           <Segmented
-            size="sm"
             aria-label="Show the page as"
             value={view}
             onValueChange={changeView}
@@ -505,7 +504,6 @@ export function FilePreview({
           />
           {inline && view === 'preview' && (
             <Segmented
-              size="sm"
               aria-label="Page width"
               value={viewport}
               onValueChange={setViewport}
@@ -550,14 +548,14 @@ export function FilePreview({
           before={
             <>
               {lens && onChanges && (
-                <Button size="icon" className="text-muted" aria-label="Back to Changes" onClick={onChanges}>
+                <Button size="icon" tone="neutral" aria-label="Back to Changes" onClick={onChanges}>
                   <ArrowLeft />
                 </Button>
               )}
               {up !== undefined && preview && (
                 <Button
                   size="icon"
-                  className="text-muted"
+                  tone="neutral"
                   aria-label={`Up to ${up || top}`}
                   onClick={(event) => browse(up, event.currentTarget)}
                 >
@@ -621,7 +619,7 @@ export function FilePreview({
           <Button
             size="icon-sm"
             aria-label="Previous change"
-            className="text-muted"
+            tone="neutral"
             disabled={at <= 0}
             onClick={() => setFocus(at - 1)}
           >
@@ -630,7 +628,7 @@ export function FilePreview({
           <Button
             size="icon-sm"
             aria-label="Next change"
-            className="text-muted"
+            tone="neutral"
             disabled={at >= lens.changes.length - 1}
             onClick={() => setFocus(at + 1)}
           >

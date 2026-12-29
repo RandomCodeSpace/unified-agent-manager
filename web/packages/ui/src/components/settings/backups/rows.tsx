@@ -201,7 +201,8 @@ export function ItemRow({
               size="icon"
               data-backup-actions=""
               aria-label={`Actions for ${item.name}`}
-              className="shrink-0 text-muted"
+              className="shrink-0"
+              tone="neutral"
             />
           }
         >

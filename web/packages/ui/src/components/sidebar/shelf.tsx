@@ -107,7 +107,8 @@ export function Shelf({
               variant="subtle"
               data-nav={`more:${label}`}
               tabIndex={tabStop === `more:${label}` ? 0 : -1}
-              className="mt-px w-full justify-start text-caption font-normal text-muted focus-visible:-outline-offset-2 pointer-coarse:h-11"
+              className="mt-px w-full justify-start focus-visible:-outline-offset-2"
+              tone="neutral"
               onClick={onAll}
             >
               {all ? 'Show fewer' : `Show all ${rows.length}`}

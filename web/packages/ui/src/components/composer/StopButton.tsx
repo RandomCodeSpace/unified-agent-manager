@@ -38,7 +38,7 @@ export function StopButton(props: Readonly<StopProps>) {
           size="icon-md"
           variant="danger"
           aria-label={stopLabel(props)}
-          className="rounded-full"
+
           loading={busy === 'stop'}
           disabled={stop.waits || locked || !cancel}
           onClick={stop.stop}
@@ -82,7 +82,7 @@ export function StopMenu({ tools, ...props }: Readonly<StopProps & { tools: Tool
               size="icon-md"
               variant="subtle"
               aria-label="More actions"
-              className="text-muted"
+              tone="neutral"
               disabled={locked}
             />
           }

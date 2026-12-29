@@ -59,11 +59,7 @@ export function DiskNotice({
             size="icon"
             variant="ghost"
             aria-label="Dismiss"
-            className={
-              full
-                ? 'text-error hover:bg-error-wash hover:text-error'
-                : 'text-warning hover:bg-warning-wash hover:text-warning'
-            }
+            tone={full ? 'danger' : 'warning'}
             onClick={() => {
               const line = { of: shown.of, state: shown.state };
               writeJSON(CLOSED_KEY, line);

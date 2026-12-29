@@ -31,7 +31,6 @@ export function MarkdownFile({
   return (
     <>
       <Segmented
-        size="sm"
         aria-label="Show the file as"
         className="self-start"
         value={view}

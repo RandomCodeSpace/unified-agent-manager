@@ -52,7 +52,7 @@ export function ToolsButton({
         <>
           {context ? `Context: ${contextText(context)}` : rest}
           {agent && <span className="block">Agent: {agent}</span>}
-          {context && rest && <span className="block text-on-primary/70">{rest}</span>}
+          {context && rest && <span className="block text-muted">{rest}</span>}
         </>
       }
     >
@@ -63,7 +63,8 @@ export function ToolsButton({
         variant="subtle"
         aria-label={name}
         aria-haspopup="dialog"
-        className="shrink-0 gap-1 px-1.5 text-muted pointer-coarse:min-w-11"
+        className="shrink-0"
+        tone="neutral"
         onClick={() => (context ? open('context') : open())}
       >
         {context && (

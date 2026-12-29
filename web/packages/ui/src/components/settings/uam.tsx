@@ -123,7 +123,6 @@ function TrustedDomains({
           <div className="flex flex-wrap items-center gap-2">
             <Input
               id="trusted-domain-input"
-              size="md"
               className="min-w-0 flex-1"
               spellCheck={false}
               autoComplete="off"

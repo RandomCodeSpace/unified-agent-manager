@@ -8,7 +8,13 @@ import { SettingsView } from '../../src/components/Settings';
 import { TaskList } from '../../src/components/taskActions';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { fill, renderApp } from './render';
+import { fill, renderApp, checked, off, wordsOf } from './render';
+
+const looks = vi.hoisted(() => ({ fails: false }));
+vi.mock('../../src/looks/transit', () => {
+  if (looks.fails) throw new Error('offline');
+  return {};
+});
 
 /** The Settings page alone over the mock service: saved settings flow back in, and the catalogs reload as the app reloads them. */
 function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
@@ -154,7 +160,7 @@ describe('settings', () => {
     const toggle = screen.getByRole('switch', { name: 'Merge when green' });
     expect(document.activeElement).toBe(toggle);
     expect(toggle.hasAttribute('data-setting-match')).toBe(true);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(find).toHaveProperty('value', '');
     await user.click(page_('Conversation'));
     expect(toggle.hasAttribute('data-setting-match')).toBe(false);
@@ -706,9 +712,9 @@ describe('settings', () => {
       expect(custom.getByText(/UAM_BYOM_OLLAMA is not set/)).toBeTruthy();
       expect(models.getAllByRole('switch', { name: /Show .*deepseek/i })).toHaveLength(1);
       const visibility = custom.getByRole('switch', { name: 'Show DeepSeek V4.1 Flash' });
-      expect(visibility.getAttribute('aria-checked')).toBe('false');
+      expect(checked(visibility)).toBe('false');
       // Not offered: no live toggle, and the line beside it says why.
-      expect(visibility.getAttribute('aria-disabled')).toBe('true');
+      expect(off(visibility)).toBe(true);
       expect(document.getElementById(visibility.getAttribute('aria-describedby')!)?.textContent).toBe(
         'ollama/deepseek-v4.1-flash · not offered now',
       );
@@ -837,11 +843,9 @@ describe('settings', () => {
   test('the Enter default switches between steer and queue, saved on the service', async () => {
     const { user, card: composer } = await openSettings('Conversation', 'Conversation');
     const steer = composer.getByRole('radio', { name: 'Send now' });
-    expect(steer.getAttribute('aria-checked')).toBe('true');
+    expect(checked(steer)).toBe('true');
     await user.click(composer.getByRole('radio', { name: 'After this turn' }));
-    await waitFor(() =>
-      expect(composer.getByRole('radio', { name: 'After this turn' }).getAttribute('aria-checked')).toBe('true'),
-    );
+    await waitFor(() => expect(checked(composer.getByRole('radio', { name: 'After this turn' }))).toBe('true'));
     expect(composer.getByText(/Send now stays on Ctrl\+Enter/)).toBeTruthy();
   });
 
@@ -910,7 +914,7 @@ describe('settings', () => {
         ),
       ).toBeTruthy();
       for (const field of ['Effort', 'Context size']) {
-        expect(tasks.getByRole('combobox', { name: field }).hasAttribute('data-disabled')).toBe(true);
+        expect(off(tasks.getByRole('combobox', { name: field }))).toBe(true);
       }
       expect(tasks.getAllByText('Pick a default model first.')).toHaveLength(2);
       await user.click(tasks.getByRole('combobox', { name: 'Mode' }));
@@ -932,7 +936,7 @@ describe('settings', () => {
           ),
         ).toBeNull(),
       );
-      expect(tasks.getByRole('combobox', { name: 'Effort' }).hasAttribute('data-disabled')).toBe(false);
+      expect(off(tasks.getByRole('combobox', { name: 'Effort' }))).toBe(false);
     } finally {
       save.mockRestore();
     }
@@ -1019,9 +1023,7 @@ describe('settings', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Could not save the setting: unknown setting "hidden_models"',
     );
-    await waitFor(() =>
-      expect(models.getByRole('switch', { name: 'Show Kimi K3' }).getAttribute('aria-checked')).toBe('true'),
-    );
+    await waitFor(() => expect(checked(models.getByRole('switch', { name: 'Show Kimi K3' }))).toBe('true'));
     expect(models.queryByText('Hidden')).toBeNull();
   });
 
@@ -1042,7 +1044,7 @@ describe('settings', () => {
     const form = within(card.getByRole('form', { name: 'Add a provider' }));
     await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'local');
     await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://test.example/v1');
-    await fill(user, form.getByLabelText('API key'), 'fixture-key');
+    await fill(user, form.getByLabelText('API key', { selector: '[type="password"]' }), 'fixture-key');
     await user.click(form.getByRole('button', { name: 'Load models' }));
     await user.click(await form.findByRole('checkbox', { name: 'gemma3:27b' }));
     await user.click(form.getByRole('combobox', { name: 'Role for gemma3:27b' }));
@@ -1086,7 +1088,7 @@ describe('settings', () => {
     const form = within(card.getByRole('form', { name: 'Add a provider' }));
     await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
     await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://test.example/v1');
-    await fill(user, form.getByLabelText('API key'), 'fixture-key');
+    await fill(user, form.getByLabelText('API key', { selector: '[type="password"]' }), 'fixture-key');
     await user.click(form.getByRole('combobox', { name: 'Chat API' }));
     await user.click(await screen.findByRole('option', { name: 'Responses' }));
     await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'think');
@@ -1105,7 +1107,7 @@ describe('settings', () => {
     await user.click(edit.getByText('Reasoning effort'));
     for (const name of ['Low', 'Extra high']) {
       const checkbox = edit.getByRole('checkbox', { name });
-      expect(checkbox.getAttribute('aria-checked')).toBe('true');
+      expect(checked(checkbox)).toBe('true');
       await user.click(checkbox);
     }
     await user.click(edit.getByRole('button', { name: 'Save provider' }));
@@ -1134,9 +1136,7 @@ describe('settings', () => {
     await user.click(form.getByRole('button', { name: 'Select all' }));
     expect(form.getByText('2 selected')).toBeTruthy();
     await user.clear(form.getByRole('searchbox', { name: 'Search models' }));
-    expect(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-disabled')).toBe(
-      'true',
-    );
+    expect(off(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }))).toBe(true);
     await user.click(list.getByRole('checkbox', { name: 'gemma3:27b' }));
     await user.click(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }));
     await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'llama4:scout');
@@ -1156,17 +1156,11 @@ describe('settings', () => {
 
     await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
     const edit = within(models.getByRole('form', { name: 'Edit provider ollama' }));
-    expect(edit.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-checked')).toBe(
-      'true',
-    );
-    expect(edit.getByRole('checkbox', { name: 'Enable vision for gpt-oss:120b' }).getAttribute('aria-checked')).toBe(
-      'false',
-    );
+    expect(checked(edit.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }))).toBe('true');
+    expect(checked(edit.getByRole('checkbox', { name: 'Enable vision for gpt-oss:120b' }))).toBe('false');
     await user.click(edit.getByRole('button', { name: 'Load models' }));
     await waitFor(() => expect(edit.getByRole('button', { name: 'Load models' }).hasAttribute('disabled')).toBe(false));
-    expect(edit.getByRole('checkbox', { name: 'Enable vision for llama4:scout' }).getAttribute('aria-checked')).toBe(
-      'true',
-    );
+    expect(checked(edit.getByRole('checkbox', { name: 'Enable vision for llama4:scout' }))).toBe('true');
     await user.click(edit.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }));
     await user.click(edit.getByRole('button', { name: 'Save provider' }));
     await waitFor(() => expect(models.queryByRole('form')).toBeNull());
@@ -1185,7 +1179,7 @@ describe('settings', () => {
     const form = within(models.getByRole('form', { name: 'Add a provider' }));
     await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
     await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://llm.example/v1');
-    await fill(user, form.getByLabelText('API key'), 'fixture-only-secret');
+    await fill(user, form.getByLabelText('API key', { selector: '[type="password"]' }), 'fixture-only-secret');
     await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'm1');
     await user.click(form.getByRole('button', { name: 'Add ID' }));
     const update = vi.spyOn(api, 'updateWebSettings').mockRejectedValueOnce(new Error('base URL must not hold a user'));
@@ -1209,7 +1203,7 @@ describe('settings', () => {
     let form = within(models.getByRole('form', { name: 'Add a provider' }));
     await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
     await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://llm.example/v1');
-    const key = form.getByLabelText('API key') as HTMLInputElement;
+    const key = form.getByLabelText('API key', { selector: '[type="password"]' }) as HTMLInputElement;
     expect(key.type).toBe('password');
     await fill(user, key, 'fixture-only-secret');
     await user.click(form.getByRole('button', { name: 'Load models' }));
@@ -1220,8 +1214,10 @@ describe('settings', () => {
     expect(JSON.stringify(await api.webSettings())).not.toContain('fixture-only-secret');
     await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
     form = within(models.getByRole('form', { name: 'Edit provider direct' }));
-    expect((form.getByLabelText('API key') as HTMLInputElement).value).toBe('');
-    expect((form.getByLabelText('API key') as HTMLInputElement).required).toBe(false);
+    expect((form.getByLabelText('API key', { selector: '[type="password"]' }) as HTMLInputElement).value).toBe('');
+    expect((form.getByLabelText('API key', { selector: '[type="password"]' }) as HTMLInputElement).required).toBe(
+      false,
+    );
     await user.click(form.getByRole('button', { name: 'Load models' }));
     await waitFor(() => expect(form.getByRole('button', { name: 'Load models' }).hasAttribute('disabled')).toBe(false));
     await user.click(form.getByRole('button', { name: 'Save provider' }));
@@ -1231,7 +1227,7 @@ describe('settings', () => {
     await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
     form = within(models.getByRole('form', { name: 'Edit provider direct' }));
     await user.click(form.getByRole('radio', { name: 'Environment variable' }));
-    expect(form.queryByLabelText('API key')).toBeNull();
+    expect(form.queryByLabelText('API key', { selector: '[type="password"]' })).toBeNull();
     await fill(user, form.getByRole('textbox', { name: 'API key variable' }), 'UAM_BYOM_DIRECT');
     await user.click(form.getByRole('button', { name: 'Save provider' }));
     await waitFor(() => expect(models.queryByRole('form')).toBeNull());
@@ -1297,6 +1293,31 @@ describe('settings', () => {
     expect(models.queryByRole('form')).toBeNull();
   });
 
+  test('the look is kept in this browser and shows once its styles are here; one that does not load changes nothing', async () => {
+    const { user, card: browser } = await openSettings('Appearance & notifications');
+    const look = within(browser.getByRole('radiogroup', { name: 'Look' }));
+    const chosen = () =>
+      look
+        .getAllByRole('radio')
+        .filter((r) => checked(r) === 'true')
+        .map(wordsOf)
+        .join();
+    const page = document.documentElement.dataset;
+    expect(chosen()).toBe('Paper');
+    looks.fails = true;
+    await user.click(look.getByRole('radio', { name: 'Transit' }));
+    expect((await browser.findByRole('alert')).textContent).toMatch(/^The look did not load/);
+    expect([chosen(), page.ndLook ?? 'paper', localStorage.getItem('uam.look')]).toEqual(['Paper', 'paper', null]);
+    looks.fails = false;
+    await user.click(look.getByRole('radio', { name: 'Transit' }));
+    await waitFor(() => expect(page.ndLook).toBe('transit'));
+    expect([chosen(), localStorage.getItem('uam.look')]).toEqual(['Transit', 'transit']);
+    expect(browser.queryByRole('alert')).toBeNull();
+    await user.click(look.getByRole('radio', { name: 'Paper' }));
+    await waitFor(() => expect(page.ndLook).toBe('paper'));
+    expect(localStorage.getItem('uam.look')).toBe('paper');
+  });
+
   test("the terminal switch and this browser's theme and motion without an activity selector", async () => {
     const { user, card: features } = await openSettings('Features');
     const terminal = features.getByRole('switch', { name: 'Terminal' });
@@ -1304,12 +1325,12 @@ describe('settings', () => {
       /^High risk: anyone signed in can run shell commands on this machine/,
     );
     await user.click(terminal);
-    await waitFor(() => expect(terminal.getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect(checked(terminal)).toBe('false'));
     expect(screen.queryByRole('switch', { name: 'Terminal', hidden: true })).toBe(terminal);
     await user.click(page_('Appearance & notifications'));
     const browser = await section('Appearance & notifications');
     const theme = within(browser.getByRole('radiogroup', { name: 'Theme' }));
-    expect(theme.getByRole('radio', { name: 'Match system' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(theme.getByRole('radio', { name: 'Match system' }))).toBe('true');
     await user.click(theme.getByRole('radio', { name: 'Dark' }));
     expect(localStorage.getItem('uam.theme')).toBe('dark');
     expect(document.documentElement.dataset.theme).toBe('dark');

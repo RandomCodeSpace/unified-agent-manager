@@ -4,7 +4,7 @@ import { getInstanceByDom } from 'echarts/core';
 import { describe, expect, test, vi } from 'vitest';
 import { api, type Chart } from '../../src/api';
 import { ChartCard } from '../../src/components/Chart';
-import { openTask, wide } from './render';
+import { openTask, wide, withMouse } from './render';
 
 describe('charts', () => {
   test('one header tool button opens by touch, hover and keyboard without redrawing or fetching', async () => {
@@ -18,7 +18,7 @@ describe('charts', () => {
       series: [{ name: 'commits', values: Array.from({ length: 21 }, (_, i) => i) }],
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     try {
       render(
         <>
@@ -102,7 +102,7 @@ describe('charts', () => {
       },
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     try {
       render(<ChartCard sessionId="chart-task" callId="heatmap" />);
       const figure = within(await screen.findByRole('figure', { name: 'Chart: Activity by day and hour' }));
@@ -176,7 +176,7 @@ describe('charts', () => {
       },
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     try {
       render(<ChartCard sessionId="chart-task" callId="pie" />);
@@ -216,7 +216,7 @@ describe('charts', () => {
       } as never,
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     try {
       render(<ChartCard sessionId="chart-task" callId="broken" />);
       const figure = within(await screen.findByRole('figure', { name: 'Chart: Spend by day' }));
@@ -241,7 +241,7 @@ describe('charts', () => {
       series: [{ name: 'total', values: [1] }],
     };
     const read = vi.spyOn(api, 'chart').mockRejectedValueOnce(new Error('injected failure')).mockResolvedValue(chart);
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     try {
       render(<ChartCard sessionId="chart-task" callId="sales" />);
       const alert = await screen.findByRole('alert');
@@ -313,7 +313,7 @@ describe('charts', () => {
       },
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     try {
       render(<ChartCard sessionId="chart-task" callId="legend" />);
       const figure = within(await screen.findByRole('figure', { name: 'Chart: Spend by model' }));

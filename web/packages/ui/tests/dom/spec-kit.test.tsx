@@ -7,7 +7,7 @@ import { BuildRow } from '../../src/components/SpecKit';
 import * as data from '../../src/mock/data';
 import { PLAN_ONLY } from '../../src/mock/specKit';
 import { openDetails } from './details';
-import { composer, fill, openFromMenu, renderApp, wide, workColumn } from './render';
+import { composer, fill, openFromMenu, renderApp, wide, workColumn, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -27,7 +27,7 @@ describe('a new thread', () => {
     const { user, mock } = await open('#new=p1');
     await user.click((await row()).getByRole('button', { name: 'Use' }));
     expect((await row()).getByText(/then builds them, in one turn\./)).toBeTruthy();
-    expect((await row()).getByRole('radio', { name: 'All steps' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked((await row()).getByRole('radio', { name: 'All steps' }))).toBe('true');
     await user.click((await row()).getByRole('radio', { name: 'Stop after the tasks' }));
     expect((await row()).getByText(/read them before the code\./)).toBeTruthy();
     await fill(user, composer(), 'Export the report as CSV.');
@@ -66,9 +66,7 @@ describe('a new thread', () => {
     expect(await screen.findByText(/its first message was not sent: the connection was lost/)).toBeTruthy();
     await waitFor(() => expect(location.hash).toMatch(/^#task=/));
     await waitFor(() => expect(composer()?.value).toBe('Export the report as CSV.'));
-    expect((await row()).getByRole('radio', { name: 'Stop after the tasks' }).getAttribute('aria-checked')).toBe(
-      'true',
-    );
+    expect(checked((await row()).getByRole('radio', { name: 'Stop after the tasks' }))).toBe('true');
     await user.click(screen.getByRole('button', { name: /^Send/ }));
     expect(await screen.findByText('Spec Kit: stop after the tasks')).toBeTruthy();
     const [first, second] = prompt.mock.calls;

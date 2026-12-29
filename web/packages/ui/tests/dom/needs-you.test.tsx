@@ -13,12 +13,12 @@ async function tipOf(user: User, el: HTMLElement) {
   expect(el.hasAttribute('title')).toBe(false);
   await user.hover(el);
   const text = await waitFor(() => {
-    const tip = document.querySelector('[data-popup="tooltip"]');
+    const tip = document.querySelector('[role="tooltip"]');
     expect(tip?.textContent).toBeTruthy();
     return tip!.textContent!;
   });
   await user.unhover(el);
-  await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).toBeNull());
+  await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
   return text;
 }
 const header = () => screen.getByRole('heading', { level: 1 });
@@ -508,11 +508,11 @@ describe('the Task list', () => {
       .getAttribute('data-task-row');
     // Base UI opens a tip on hover or keyboard focus; it is no menu or dialog.
     await user.hover(side.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     fireEvent.keyDown(document.body, { code: 'KeyJ', key: 'j', altKey: true });
     await waitFor(() => expect(window.location.hash).toBe(`#task=${first}`));
     await user.hover(side.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     fireEvent.keyDown(document.body, { code: 'KeyN', key: 'n', altKey: true });
     expect(await screen.findByRole('dialog', { name: /New thread/ })).toBeTruthy();
   });

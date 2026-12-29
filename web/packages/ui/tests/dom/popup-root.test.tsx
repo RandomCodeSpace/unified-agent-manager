@@ -7,7 +7,7 @@ import { Menu, Submenu } from '../../src/components/ui/menu';
 import { Popover } from '../../src/components/ui/popover';
 import { Select } from '../../src/components/ui/select';
 import { onSheetsPopstate, useBackCloses, writeView } from '../../src/lib/sheetHistory';
-import { renderApp } from './render';
+import { renderApp, withMouse } from './render';
 
 const entries = () => (history.state as { sheets?: number } | null)?.sheets ?? 0;
 /** The browser goes a step back in its history. */
@@ -61,7 +61,7 @@ test.each([
   ['list of a select', select, 'listbox'],
 ] as const)('on a phone Back closes an open %s', async (_, popup, role) => {
   touch();
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   render(<main>{popup}</main>);
   await user.click(screen.getByText(/^(Permissions|Safe)$/));
   expect(await screen.findByRole(role)).toBeTruthy();
@@ -106,7 +106,7 @@ test.each(['a choice', 'Escape', 'a press outside', 'the end of its part of the 
   async (by) => {
     touch();
     const { ahead } = tab();
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     const page = render(<main>{choices()}</main>);
     await user.click(screen.getByText('Permissions'));
     const item = await screen.findByRole('menuitem', { name: 'Allow all' });
@@ -123,7 +123,7 @@ test.each(['a choice', 'Escape', 'a press outside', 'the end of its part of the 
 test('a choice that goes to another view puts that view in the place of the entry', async () => {
   touch();
   const { ahead } = tab();
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   render(<main>{choices(undefined, () => writeView(() => history.pushState('next', '')))}</main>);
   await user.click(screen.getByText('Permissions'));
   await user.click(await screen.findByRole('menuitem', { name: 'Allow all' }));
@@ -133,7 +133,7 @@ test('a choice that goes to another view puts that view in the place of the entr
 test('a choice of a menu on a Settings page that leaves Settings leaves neither entry behind', async () => {
   touch();
   const { ahead } = tab();
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   function Page() {
     const [open, setOpen] = useState(true);
     useBackCloses(open, () => setOpen(false));
@@ -163,7 +163,7 @@ test('a choice of a menu on a Settings page that leaves Settings leaves neither 
 test('a popover that opens under the pointer has no entry; a press on it opens one that has', async () => {
   touch();
   const { ahead } = tab();
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   render(
     <Popover.Root>
       <Popover.Trigger openOnHover delay={0}>
@@ -188,7 +188,7 @@ test('a popover that opens under the pointer has no entry; a press on it opens o
 test('Back closes a submenu before its menu, and a choice in it takes both entries back', async () => {
   touch();
   const { ahead } = tab();
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   const items = [
     { key: 'same', label: 'With the same model', onSelect: () => writeView(() => history.pushState('next', '')) },
   ];
@@ -223,7 +223,7 @@ test('Back closes a submenu before its menu, and a choice in it takes both entri
 test('a menu that its owner refuses to open has no entry', async () => {
   touch();
   const { ahead } = tab();
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   render(<main>{choices((_, details) => details.cancel())}</main>);
   await user.click(screen.getByText('Permissions'));
   await act(async () => {});

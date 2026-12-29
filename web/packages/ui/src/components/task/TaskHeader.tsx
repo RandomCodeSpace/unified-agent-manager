@@ -158,7 +158,12 @@ function ParentCrumb({
       <Menu.Root modal={false}>
         <Menu.Trigger
           render={
-            <Button size="icon" aria-label="Show the thread that started this one" className="shrink-0 text-muted" />
+            <Button
+              size="icon"
+              aria-label="Show the thread that started this one"
+              className="shrink-0"
+              tone="neutral"
+            />
           }
         >
           <Ellipsis />
@@ -173,12 +178,7 @@ function ParentCrumb({
   } else {
     crumb = (
       <Tip label={`Started by ${name || 'New thread'}. Open it`}>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="flex min-w-0 max-w-60 shrink justify-start px-1.5 font-normal pointer-coarse:min-h-11"
-          onClick={open}
-        >
+        <Button variant="ghost" size="sm" className="flex min-w-0 max-w-60 shrink justify-start" onClick={open}>
           {badge && <ProjectBadge badge={badge} />}
           <span className="truncate">{name || 'New thread'}</span>
         </Button>
@@ -428,7 +428,8 @@ export const TaskHeader = memo(
                 <Button
                   size="icon"
                   aria-label="Rename thread"
-                  className="shrink-0 text-muted opacity-0 transition-opacity duration-100 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
+                  className="shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
+                  tone="neutral"
                   onClick={() => actions.startRename(session.id, 'header')}
                 >
                   <Pencil />
@@ -439,7 +440,7 @@ export const TaskHeader = memo(
           {/* Without git there is no Changes: the warning says why, and offers to set git up. */}
           {noGit && (
             <Popover.Root>
-              <Popover.Trigger render={<Button id="no-git" size="md" className="px-2 text-warning" />}>
+              <Popover.Trigger render={<Button id="no-git" size="md" tone="warning" />}>
                 <TriangleAlert />
                 <span className="max-sm:sr-only">
                   {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
@@ -474,7 +475,7 @@ export const TaskHeader = memo(
                 aria-label="Work column"
                 aria-pressed={column.shown}
                 // The column itself shows that it is open: no pressed fill beside it.
-                className="text-muted aria-pressed:not-hover:bg-transparent aria-pressed:text-muted"
+                tone="neutral"
                 onClick={column.onToggle}
               >
                 <PanelRight />
@@ -488,7 +489,7 @@ export const TaskHeader = memo(
                 size="icon-md"
                 aria-pressed={terminalOpen}
                 aria-label="Terminal"
-                className="text-muted"
+                tone="neutral"
                 onClick={() => onTerminal(project.id)}
               >
                 <SquareTerminal />
@@ -497,7 +498,7 @@ export const TaskHeader = memo(
           )}
           <Menu.Root modal={false}>
             <Menu.Trigger
-              render={<Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" className="text-muted" />}
+              render={<Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" tone="neutral" />}
             >
               <Ellipsis />
             </Menu.Trigger>

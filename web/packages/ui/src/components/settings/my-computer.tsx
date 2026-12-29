@@ -8,7 +8,7 @@ import { useCopied } from '../../lib/clipboard';
 import { clockTime, dateTime, Note, Skeleton } from '../common';
 import { CopyRow } from '../CopyRow';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
+import { Input, SearchInput } from '../ui/input';
 import { NumberRow, Section, type AddSetting } from './parts';
 
 const DEFAULT_PORT = 9223;
@@ -270,9 +270,8 @@ function History({ looks }: Readonly<{ looks: number }>) {
         <span className="min-w-0 flex-1 basis-48 text-caption text-muted">
           the newest 100 commands. Download has all of 90 days, at most 5,000
         </span>
-        <Input
-          type="search"
-          aria-label="Find in the history"
+        <SearchInput
+          label="Find in the history"
           placeholder="Find"
           className="w-40"
           value={query}

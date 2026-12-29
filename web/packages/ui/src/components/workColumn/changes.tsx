@@ -1,10 +1,10 @@
+import { Row } from '@nodaic/ui';
 import { memo, useMemo } from 'react';
 import type { Changes as ChangesData } from '../../api';
-import { cn } from '../../lib/cn';
 import { nameTails } from '../../lib/filePaths';
 import { FileTailsContext } from '../common/codeBlock';
 import { FileLink } from '../common/fileLink';
-import { SECTION, ROW, RIGHT, Head } from './parts';
+import { SECTION, ROW, Head } from './parts';
 import { plural } from '../../lib/plural';
 
 /** "+31 −6", a side only when it has lines: green added, red removed. */
@@ -63,24 +63,25 @@ export const ChangesSection = memo(function ChangesSection({
         <ul className="flex flex-col">
           {shown.map((f) => (
             <li key={f.path}>
-              <button type="button" className={cn(ROW, 'items-center')} title={f.path} onClick={() => onOpen(f.path)}>
-                <span translate="no" className="-my-0.5 flex min-w-0 flex-1">
+              <Row
+                size="small"
+                className={ROW}
+                title={f.path}
+                end={f.counts_unknown ? undefined : <Diff additions={f.additions} deletions={f.deletions} />}
+                onClick={() => onOpen(f.path)}
+              >
+                <span translate="no" className="flex min-w-0">
                   <FileLink row path={f.path} />
                 </span>{' '}
-                {!f.counts_unknown && (
-                  <span className={RIGHT}>
-                    <Diff additions={f.additions} deletions={f.deletions} />
-                  </span>
-                )}
-              </button>
+              </Row>
             </li>
           ))}
         </ul>
       </FileTailsContext.Provider>
       {more > 0 && (
-        <button type="button" className={cn(ROW, 'items-center text-muted')} onClick={() => onOpen()}>
-          {`${plural(more, 'more file')}`}
-        </button>
+        <Row size="small" className={ROW} onClick={() => onOpen()}>
+          {plural(more, 'more file')}
+        </Row>
       )}
     </section>
   );

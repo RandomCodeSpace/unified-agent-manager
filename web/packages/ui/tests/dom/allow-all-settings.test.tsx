@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { renderApp, checked } from './render';
 
 test('Allow all has one launch preference and no separate switch for routine choices', async () => {
   const name = 'Start threads without confirmation in Allow all';
@@ -14,7 +14,7 @@ test('Allow all has one launch preference and no separate switch for routine cho
   };
 
   const { user, toggle, unmount } = await opened();
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(checked(toggle)).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /starts the threads you ask for.*without asking you first, up to five active ones.*A thread with a budget always asks.*On by default/,
   );
@@ -32,7 +32,7 @@ test('Allow all has one launch preference and no separate switch for routine cho
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  await waitFor(() => expect(checked(toggle)).toBe('false'));
   fetch.mockRestore();
   unmount();
 
@@ -41,5 +41,5 @@ test('Allow all has one launch preference and no separate switch for routine cho
   state.settings.allow_all_launch = false;
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
-  expect((await opened()).toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked((await opened()).toggle)).toBe('false');
 });

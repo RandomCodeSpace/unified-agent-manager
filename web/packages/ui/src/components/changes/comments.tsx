@@ -149,7 +149,7 @@ export function CommentBatch({
               <Button
                 size="icon-sm"
                 aria-label={`Remove comment on ${c.path} line ${c.line}`}
-                className="text-muted"
+                tone="neutral"
                 onClick={() => onRemove(c.id)}
               >
                 <X />

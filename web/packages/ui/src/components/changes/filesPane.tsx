@@ -53,7 +53,6 @@ export function FilesPane({
       )}
       {committedCount > 0 && (
         <Segmented
-          size="sm"
           aria-label="Show files"
           className="mx-3 mb-2 self-start whitespace-nowrap @max-[420px]/files:[&_[role=radio]]:px-1.5"
           value={filter}

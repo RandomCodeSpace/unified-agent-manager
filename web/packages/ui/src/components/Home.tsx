@@ -297,7 +297,7 @@ function Elsewhere({ rows, onShowAll }: Readonly<{ rows: Row[]; onShowAll?: () =
         {[...counts.values()].map(({ project, n }) => `${project.name} ${n}`).join(', ')}
       </p>
       {onShowAll && (
-        <Button variant="ghost" size="sm" className="text-ink" onClick={onShowAll}>
+        <Button variant="ghost" size="sm" onClick={onShowAll}>
           Show all projects
           <ChevronRight aria-hidden="true" />
         </Button>
@@ -376,13 +376,13 @@ function Ready({
           Ready for you <span className="font-medium text-muted tabular-nums">{rows.length}</span>
         </h2>
         {where && <p className="min-w-0 truncate text-caption text-muted">{where}</p>}
-        <Button variant="ghost" size="sm" className="ml-auto text-muted" onClick={onMarkRead}>
+        <Button variant="ghost" size="sm" className="ml-auto" tone="neutral" onClick={onMarkRead}>
           Mark all as read
         </Button>
       </div>
       <Rows rows={capped && !all ? rows.slice(0, cap) : rows} onOpen={onOpen} line={readyLine} />
       {capped && (
-        <Button variant="ghost" size="sm" className="mt-1 text-muted" onClick={() => setAll(!all)}>
+        <Button variant="ghost" size="sm" className="mt-1" tone="neutral" onClick={() => setAll(!all)}>
           {all ? 'Show fewer' : `Show all (${rows.length})`}
         </Button>
       )}

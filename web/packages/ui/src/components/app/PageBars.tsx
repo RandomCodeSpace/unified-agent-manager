@@ -106,13 +106,7 @@ export function PageBars({
           role="alert"
         >
           <span className="flex-1">{notice}</span>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Dismiss"
-            className="text-error hover:bg-error-wash hover:text-error"
-            onClick={() => setNotice(null)}
-          >
+          <Button size="icon" variant="ghost" aria-label="Dismiss" tone="danger" onClick={() => setNotice(null)}>
             <X />
           </Button>
         </p>

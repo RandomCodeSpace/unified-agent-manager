@@ -1,3 +1,4 @@
+import { Row } from '@nodaic/ui';
 import { CircleX, Square } from 'lucide-react';
 import { memo, useId, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
@@ -45,37 +46,33 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
       setStop({ step: 'failed', error: describeError(e) });
     }
   };
-  const body = (
-    <>
-      {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn('truncate', running ? 'text-ink' : 'text-body')}>{name}</span>{' '}
-        {c.description && (
-          <code translate="no" className={cn('truncate font-mono text-meta text-muted', stoppable && 'pr-4')}>
-            {c.command}
-          </code>
-        )}
-      </span>{' '}
-      <Elapsed start={c.started_at} end={c.ended_at} running={running} />
-    </>
-  );
-  // Stop sits under the time; a command without a description has one line, so it sits beside it.
-  const room = stoppable && !c.description && 'pr-8';
+  const row = {
+    size: 'small',
+    mark: status === 'failed' ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined,
+    detail: c.description ? (
+      <code translate="no" className="font-mono">
+        {c.command}
+      </code>
+    ) : undefined,
+  } as const;
+  const clock = <Elapsed start={c.started_at} end={c.ended_at} running={running} />;
   return (
     <li ref={item} className="relative">
       {c.output_unreadable || !actions ? (
-        <div
-          role="group"
-          aria-label={`Background command ${name}, ${state}`}
-          className={cn(ROW, 'hover:bg-transparent', room)}
-        >
-          {body}
-        </div>
+        <Row {...row} role="group" aria-label={`Background command ${name}, ${state}`} className={ROW} end={clock}>
+          {name}
+        </Row>
       ) : (
-        <button
-          type="button"
-          className={cn(ROW, room)}
+        <Row
+          {...row}
+          className={ROW}
           aria-describedby={c.stop_refused && running ? line : undefined}
+          end={
+            <>
+              {clock}
+              <span className="sr-only">, background command, {state}. Show its output</span>
+            </>
+          }
           onClick={() =>
             actions.output({
               id: `shell:${c.id}`,
@@ -87,9 +84,8 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
             })
           }
         >
-          {body}
-          <span className="sr-only">, background command, {state}. Show its output</span>
-        </button>
+          {name}{' '}
+        </Row>
       )}
       {stoppable && (
         <Tip label={stop?.step === 'requested' ? 'Stop requested' : 'Stop this command'}>
@@ -99,7 +95,8 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
             aria-label={`Stop background command: ${name}`}
             // It asks first: the work column's sheet stays open under the question.
             aria-haspopup="dialog"
-            className={cn('absolute -right-1 text-muted', c.description ? 'bottom-0' : 'top-0.5')}
+            className={cn('absolute -right-1', c.description ? 'bottom-0' : 'top-0.5')}
+            tone="neutral"
             loading={stop?.step === 'pending'}
             disabled={stop?.step === 'requested'}
             onClick={() => confirm.ask(true)}

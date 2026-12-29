@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ModelUsage } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, checked } from './render';
 
 // The mock's Threads with models_used (src/mock/data.ts):
 // t1 Claude 12.4 and OpenAI 2.1; t2 Claude, OpenAI and Gemini 0.9; t3 Claude only;
@@ -43,7 +43,7 @@ describe('Show provider icons on threads', () => {
     await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }, { timeout: 5000 }));
     const section = within(await screen.findByRole('region', { name: 'Conversation' }));
     const toggle = section.getByRole('switch', { name: 'Show provider icons on threads' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /2 providers whose models used the most AI credits/,
     );
@@ -58,7 +58,7 @@ describe('Show provider icons on threads', () => {
         ),
       ).toBe(true),
     );
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
     await sidebar();
     await waitFor(() => expect(marks('t1')).toEqual(['claude', 'openai']));

@@ -435,7 +435,8 @@ function StageSection({ section, row }: Readonly<{ section: TodoSection; row: (t
         <Button
           size="sm"
           variant="subtle"
-          className="w-full justify-start text-caption font-normal text-muted pointer-coarse:h-11"
+          className="w-full justify-start"
+          tone="neutral"
           onClick={() => setAll((a) => !a)}
         >
           {all ? 'Show fewer' : `Show all ${section.todos.length}`}

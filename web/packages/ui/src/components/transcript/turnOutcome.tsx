@@ -53,7 +53,8 @@ function FilesPart({
       aria-expanded={expanded}
       aria-label={label}
       title={label}
-      className="-mx-1 h-5 gap-1 px-1 font-normal whitespace-nowrap tabular-nums text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3"
+      className="-mx-1 tabular-nums"
+      tone="neutral"
       onClick={(e) => {
         e.currentTarget.focus();
         onClick(e.currentTarget);
@@ -203,13 +204,7 @@ export function useTurnOutcome({
         <Menu.Root>
           <Menu.Trigger
             render={
-              <Button
-                data-fork-anchor=""
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Turn actions"
-                className="text-faint hover:text-ink"
-              />
+              <Button data-fork-anchor="" variant="ghost" size="icon-sm" aria-label="Turn actions" tone="neutral" />
             }
           >
             <Ellipsis />

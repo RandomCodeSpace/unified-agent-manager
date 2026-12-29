@@ -5,7 +5,7 @@ import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask, readIt } from './render';
+import { composer, log, openMenu, openTask, readIt, checked } from './render';
 
 function fixture(overrides: Partial<PlanReview> = {}) {
   const state = data.seed();
@@ -127,7 +127,7 @@ describe('native plan review', () => {
       expect(reader.getByText('Validate it.')).toBeTruthy();
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
-      expect(box().getByRole('radio', { name: 'Implement interactively' }).getAttribute('aria-checked')).toBe('true');
+      expect(checked(box().getByRole('radio', { name: 'Implement interactively' }))).toBe('true');
     },
   );
 
@@ -175,14 +175,14 @@ describe('native plan review', () => {
     const { user, mock } = await openTask('t16');
     expect(box().getByText('Plan ready')).toBeTruthy();
     expect(box().getAllByRole('radio')).toHaveLength(4);
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(box().getByRole('radio', { name: 'Implement interactively' }))).toBe('true');
     expect(mock.received).toEqual([]);
     const fleet = box().getByRole('radio', { name: 'Implement with subagents' });
     await user.click(fleet);
     expect(mock.received).toEqual([]);
     // Select, then confirm (owner pick 3A): clicking the chosen action again sends nothing.
     await user.click(fleet);
-    expect(fleet.getAttribute('aria-checked')).toBe('true');
+    expect(checked(fleet)).toBe('true');
     expect(mock.received).toEqual([]);
     await user.click(box().getByRole('button', { name: 'Approve plan' }));
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
@@ -198,7 +198,7 @@ describe('native plan review', () => {
     expect(
       box()
         .getAllByRole('radio')
-        .some((r) => r.getAttribute('aria-checked') === 'true'),
+        .some((r) => checked(r) === 'true'),
     ).toBe(false);
     // The plan review arrived over a saved draft, activating the arrival guard for ARRIVAL_GUARD_MS.
     await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
@@ -214,7 +214,7 @@ describe('native plan review', () => {
     expect(
       box()
         .getAllByRole('radio')
-        .some((r) => r.getAttribute('aria-checked') === 'true'),
+        .some((r) => checked(r) === 'true'),
     ).toBe(false);
     expect(box().getByRole('button', { name: 'Approve plan' }).getAttribute('aria-disabled')).toBe('true');
     await user.type(composer(), 'Maybe revise');

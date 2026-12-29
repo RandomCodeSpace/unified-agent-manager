@@ -5,7 +5,7 @@ import { api, type ContextInfo, type SessionDetail, type TaskUsageMetrics } from
 import type { AppContextValue } from '../../src/components/common';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import * as data from '../../src/mock/data';
-import { composer, renderApp, setBudget } from './render';
+import { composer, renderApp, setBudget, checked, off } from './render';
 import { toolsApp, toolsTree } from './tools';
 
 afterEach(() => vi.restoreAllMocks());
@@ -374,7 +374,7 @@ test("with a style library, the Style tab picks the Thread's output style", asyn
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
   const inherit = panel.getByRole('radio', { name: /Project or default.*\(Terse\)/ });
-  expect(inherit.getAttribute('aria-checked')).toBe('true');
+  expect(checked(inherit)).toBe('true');
   await userEvent.click(panel.getByRole('radio', { name: /Terse.*Be terse\./ }));
   expect(onStyle).toHaveBeenCalledWith('Terse');
   await userEvent.click(panel.getByRole('radio', { name: /Copilot's own/ }));
@@ -402,8 +402,8 @@ test('a started Thread shows its pinned style, read only', async () => {
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
   const terse = panel.getByRole('radio', { name: /Terse/ });
-  expect(terse.getAttribute('aria-checked')).toBe('true');
-  expect(terse.hasAttribute('data-disabled')).toBe(true);
+  expect(checked(terse)).toBe('true');
+  expect(off(terse)).toBe(true);
   expect(panel.getByText('Fixed when the Thread started.')).toBeTruthy();
 });
 
@@ -457,18 +457,16 @@ test("a new Thread starts from its Project's skill list and picks its own in the
   const panel = await openSkills();
   expect(read).toHaveBeenCalledWith('p1');
   const tdd = await panel.findByRole('checkbox', { name: 'tdd' });
-  expect(tdd.getAttribute('aria-checked')).toBe('true');
-  expect(panel.getByRole('checkbox', { name: /code-review/ }).getAttribute('aria-checked')).toBe('false');
-  expect(panel.getByRole('switch', { name: 'Every skill' }).getAttribute('aria-checked')).toBe('false');
+  expect(checked(tdd)).toBe('true');
+  expect(checked(panel.getByRole('checkbox', { name: /code-review/ }))).toBe('false');
+  expect(checked(panel.getByRole('switch', { name: 'Every skill' }))).toBe('false');
   await userEvent.click(panel.getByRole('checkbox', { name: /code-review/ }));
   expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
   // Every skill over a Project list names every skill found, since an absent list would inherit the Project's.
   await userEvent.click(panel.getByRole('switch', { name: 'Every skill' }));
   expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
   redraw({ ...session, skills: ['code-review', 'tdd'] } as SessionDetail);
-  await waitFor(() =>
-    expect(panel.getByRole('switch', { name: 'Every skill' }).getAttribute('aria-checked')).toBe('true'),
-  );
+  await waitFor(() => expect(checked(panel.getByRole('switch', { name: 'Every skill' }))).toBe('true'));
   expect(panel.queryByRole('checkbox')).toBeNull();
   // Off again goes back to the Project's list.
   await userEvent.click(panel.getByRole('switch', { name: 'Every skill' }));
@@ -479,8 +477,8 @@ test('without a Project list a new Thread offers every skill until one is unchec
   const { onSkills } = drawSkills(session);
   const panel = await openSkills();
   const every = await panel.findByRole('switch', { name: 'Every skill' });
-  await waitFor(() => expect(every.hasAttribute('data-disabled')).toBe(false));
-  expect(every.getAttribute('aria-checked')).toBe('true');
+  await waitFor(() => expect(off(every)).toBe(false));
+  expect(checked(every)).toBe('true');
   expect(panel.queryByRole('checkbox')).toBeNull();
   await userEvent.click(every);
   expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
@@ -490,7 +488,7 @@ test('a started Thread shows its pinned skill list, read only; without one it ha
   drawSkills({ ...session, skills: ['code-review'] } as SessionDetail, undefined, 'Fixed when the Thread started.');
   const panel = await openSkills();
   const review = await panel.findByRole('checkbox', { name: /code-review/ });
-  expect(review.getAttribute('aria-checked')).toBe('true');
+  expect(checked(review)).toBe('true');
   expect((review as HTMLButtonElement).disabled).toBe(true);
   expect(panel.queryByRole('checkbox', { name: 'tdd' })).toBeNull();
   expect(panel.getByText(/Fixed when the Thread started\./)).toBeTruthy();

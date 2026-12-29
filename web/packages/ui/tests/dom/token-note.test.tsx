@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, openTask, readIt, renderApp, type User } from './render';
+import { composer, fill, openTask, readIt, renderApp, type User, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -349,9 +349,9 @@ test('the switch is found in Settings, off, and saves', async () => {
   await user.type(await screen.findByRole('searchbox', { name: 'Find a setting' }), 'leak');
   await user.click(await screen.findByRole('button', { name: /Warn before you send a token/ }));
   const toggle = await screen.findByRole('switch', { name: 'Warn before you send a token' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   const save = vi.spyOn(api, 'updateWebSettings');
   await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
   expect(save).toHaveBeenCalledWith({ token_warning: true });
 });

@@ -10,6 +10,7 @@ import { ToolRow } from '../../src/components/transcript/tools';
 import { PanelWidth } from '../../src/components/ui/side-panel';
 import { PlaceContext, type PanelPlace } from '../../src/lib/panelTabs';
 import { PreviewContext, TempRootContext, type PreviewTarget } from '../../src/lib/previewContext';
+import { checked } from './render';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
 const items: Item[] = [
@@ -916,7 +917,7 @@ test('a line is one of the source: a link to it shows that of Markdown and of a 
   serveFile({ body: '# Title\n\nText' });
   const view = render(drawn('/f/a.md#L3'));
   await waitFor(() => expect(marked()).toBe('3'));
-  expect(screen.getByRole('radio', { name: 'Source' }).getAttribute('aria-checked')).toBe('true');
+  expect(checked(screen.getByRole('radio', { name: 'Source' }))).toBe('true');
   view.rerender(drawn('/f/a.md'));
   expect(await screen.findByRole('heading', { name: 'Title' })).toBeTruthy();
   view.unmount();

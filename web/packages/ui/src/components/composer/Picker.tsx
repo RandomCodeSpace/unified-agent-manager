@@ -99,7 +99,7 @@ export function Picker({
       {c.label}
     </Menu.RadioItem>
   );
-  const line = (text?: string) => text && <span className="block text-on-primary/70">{text}</span>;
+  const line = (text?: string) => text && <span className="block text-muted">{text}</span>;
   // The value leads, since the trigger can be a bare glyph.
   const tip = (why?: string) => (
     <>
@@ -122,11 +122,7 @@ export function Picker({
   const why = disabled ? (reason ?? `${label} cannot change now`) : undefined;
   const name = disabled ? `${label}: ${spoken}. ${reason ?? ''}${hint ? ` ${hint}.` : ''}` : `${label}: ${spoken}`;
   // A lock reads as a value, not a control turned off.
-  const tone = lock
-    ? 'text-body aria-disabled:cursor-default aria-disabled:opacity-100'
-    : disabled
-      ? 'text-muted'
-      : 'text-body';
+  const tone = disabled && !lock ? 'neutral' : undefined;
   if (phone || sheet !== null) {
     const radio = (c: Choice) => (
       <Radio.Root
@@ -161,7 +157,8 @@ export function Picker({
             aria-label={name}
             aria-haspopup="dialog"
             aria-expanded={!!sheet}
-            className={cn(SHRINK, '@max-md/toolbar:px-1.5', tone, className)}
+            tone={tone}
+            className={cn(SHRINK, className)}
             onClick={() => !disabled && setSheet(true)}
           >
             {face}
@@ -180,7 +177,7 @@ export function Picker({
               <div className="flex min-h-7 min-w-0 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0">
                 {icon}
                 <h2 className="min-w-0 flex-1 truncate text-title text-ink">{label}</h2>
-                <Button size="icon-sm" aria-label="Close" className="text-muted" onClick={() => setSheet(false)}>
+                <Button size="icon-sm" aria-label="Close" tone="neutral" onClick={() => setSheet(false)}>
                   <X />
                 </Button>
               </div>
@@ -261,7 +258,8 @@ export function Picker({
               variant="subtle"
               aria-disabled={disabled || undefined}
               aria-label={name}
-              className={cn(SHRINK, '@max-md/toolbar:px-1.5', tone, className)}
+              tone={tone}
+              className={cn(SHRINK, className)}
             />
           }
         >

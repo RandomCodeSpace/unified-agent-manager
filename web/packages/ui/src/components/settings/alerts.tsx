@@ -191,16 +191,16 @@ export function AlertsSettings() {
         <legend className="mb-1.5 text-ui font-medium text-ink">Send when</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-1">
           {KINDS.map(({ value, label }) => (
-            <label key={value} className="flex min-h-6 items-center gap-2 text-ui text-body pointer-coarse:min-h-11">
-              <Checkbox
-                checked={alerts.notices.includes(value)}
-                disabled={saving}
-                onCheckedChange={(on) =>
-                  void save({ notices: on ? [...alerts.notices, value] : alerts.notices.filter((k) => k !== value) })
-                }
-              />
+            <Checkbox
+              key={value}
+              checked={alerts.notices.includes(value)}
+              disabled={saving}
+              onCheckedChange={(on) =>
+                void save({ notices: on ? [...alerts.notices, value] : alerts.notices.filter((k) => k !== value) })
+              }
+            >
               {label}
-            </label>
+            </Checkbox>
           ))}
         </div>
       </fieldset>

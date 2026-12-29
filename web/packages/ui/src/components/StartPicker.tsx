@@ -29,10 +29,7 @@ export function StartPicker({
             data-start=""
             aria-label={`Start: ${face}`}
             title={after ? `Start ${face}` : undefined}
-            className={cn(
-              after && 'min-w-0 shrink',
-              'text-caption font-normal aria-expanded:bg-fill-strong aria-expanded:text-ink pointer-coarse:h-9 [&_svg]:size-3.5',
-            )}
+            className={cn(after && 'min-w-0 shrink')}
           />
         }
       >

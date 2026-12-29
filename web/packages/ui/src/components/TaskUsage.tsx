@@ -275,7 +275,6 @@ function Budget({
             <label htmlFor={`${id}-credits`}>Stop after</label>
             <Input
               id={`${id}-credits`}
-              size="md"
               inputMode="decimal"
               className="tabular-nums"
               placeholder="No limit"
@@ -287,7 +286,6 @@ function Budget({
             <label htmlFor={`${id}-quota`}>Stop at</label>
             <Input
               id={`${id}-quota`}
-              size="md"
               inputMode="decimal"
               className="tabular-nums"
               placeholder="No limit"

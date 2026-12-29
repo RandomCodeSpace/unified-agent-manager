@@ -78,7 +78,7 @@ export function TaskDock({
           className="mb-2 flex items-start gap-2 rounded-md bg-raised py-1.5 pr-1.5 pl-3 text-caption text-warning shadow-raised outline-hidden"
         >
           <span className="min-w-0 flex-1 py-0.5">{history.locateError}</span>
-          <Button size="icon-sm" aria-label="Dismiss" className="text-muted" onClick={() => history.setLocateError('')}>
+          <Button size="icon-sm" aria-label="Dismiss" tone="neutral" onClick={() => history.setLocateError('')}>
             <X />
           </Button>
         </div>

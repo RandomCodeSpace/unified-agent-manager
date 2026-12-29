@@ -86,7 +86,7 @@ export function ReadPlan({
         aria-expanded={!!reader?.open}
         aria-controls={reader?.open ? id : undefined}
         onClick={show}
-        className="gap-1 px-1.5 text-caption text-muted [&_svg]:size-3.5"
+        tone="neutral"
       >
         <FileText aria-hidden="true" />
         Read plan

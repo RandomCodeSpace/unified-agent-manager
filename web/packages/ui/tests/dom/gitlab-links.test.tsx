@@ -6,6 +6,7 @@ import { api } from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import type { GitLabOrigin } from '../../src/lib/gitlabRefs';
+import { withMouse } from './render';
 
 const S = 'https://gitlab.example.com';
 const own = { host: 'gitlab.example.com', path: 'shop/web/checkout', web_url: `${S}/shop/web/checkout` };
@@ -231,7 +232,7 @@ const item = (text: string) =>
 
 test('GitLab is asked for the state of an item when somebody points at its link, not before', async () => {
   const read = vi.spyOn(api, 'gitlabItem').mockResolvedValue({ state: 'opened', draft: true, title: 'Print the list' });
-  const user = userEvent.setup();
+  const user = withMouse(userEvent.setup());
   item(`Opened shop/warehouse!12 for the epic ${S}/groups/shop/web/-/epics/3. See [the project](${P}/issues).`);
   expect(read).not.toHaveBeenCalled();
   await user.hover(screen.getByRole('link', { name: 'shop/warehouse!12' }));

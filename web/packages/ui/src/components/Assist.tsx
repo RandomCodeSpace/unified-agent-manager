@@ -68,7 +68,8 @@ export function SuggestionGhost({ text, onUse }: Readonly<{ text: string; onUse:
           size="icon"
           variant="subtle"
           aria-label="Use suggestion"
-          className="pointer-events-auto shrink-0 text-muted"
+          className="pointer-events-auto shrink-0"
+          tone="neutral"
           onClick={onUse}
         >
           <ArrowRight />

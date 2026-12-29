@@ -91,7 +91,6 @@ function SignInPanel({
         <div className="flex flex-wrap items-center gap-2">
           <Input
             aria-label="Address the browser ended on"
-            size="md"
             className="min-w-0 flex-1 font-mono text-code-sm"
             spellCheck={false}
             autoComplete="off"

@@ -135,7 +135,7 @@ function ImportBanner({
           Sign in to Copilot
         </Button>
       )}
-      <Button size="icon" aria-label="Dismiss" className="text-muted" onClick={onDismiss}>
+      <Button size="icon" aria-label="Dismiss" tone="neutral" onClick={onDismiss}>
         <X />
       </Button>
     </div>

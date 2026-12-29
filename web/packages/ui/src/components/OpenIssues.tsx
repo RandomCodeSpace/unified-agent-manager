@@ -29,7 +29,7 @@ import { dateTime, Note, Skeleton, timeAgo, useSettings } from './common';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
-import { Input } from './ui/input';
+import { SearchInput } from './ui/input';
 import { Segmented } from './ui/segmented';
 
 /** Starts a new Thread from `issue`; `stay` leaves the page as it is. Resolves with why its first message was not sent, '' once it was; throws when no Thread was made. */
@@ -384,9 +384,8 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
           onValueChange={(v) => control.setTab(v as Tab)}
           className="max-sm:w-full"
         />
-        <Input
-          type="search"
-          aria-label={FIND_OR_PASTE}
+        <SearchInput
+          label={FIND_OR_PASTE}
           placeholder={FIND_OR_PASTE}
           className="w-75 max-sm:w-full sm:ml-auto"
           disabled={!!control.starting}
@@ -401,9 +400,8 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
         Open issues
       </h2>
       {issues.length > SEARCH_FROM && (
-        <Input
-          type="search"
-          aria-label="Find an issue"
+        <SearchInput
+          label="Find an issue"
           placeholder="Find an issue"
           className="w-60 max-sm:w-full"
           value={query}

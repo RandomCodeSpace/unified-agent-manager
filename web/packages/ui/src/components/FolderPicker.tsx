@@ -362,10 +362,8 @@ export function FolderPicker({
                     size="xs"
                     aria-current={last ? 'location' : undefined}
                     aria-label={i === 0 ? 'Root' : undefined}
-                    className={cn(
-                      'max-w-full px-1 font-normal pointer-coarse:min-w-11',
-                      last ? 'text-ink' : 'text-muted',
-                    )}
+                    className="max-w-full"
+                    tone={last ? undefined : 'neutral'}
                     title={c.name}
                     onClick={() => open(c.path)}
                   >
@@ -376,7 +374,7 @@ export function FolderPicker({
             })}
           </ol>
         </nav>
-        <Button size="sm" aria-pressed={want.hidden} className="shrink-0 text-muted" onClick={toggleHidden}>
+        <Button size="sm" aria-pressed={want.hidden} className="shrink-0" tone="neutral" onClick={toggleHidden}>
           {want.hidden ? <Eye /> : <EyeOff />}
           Show hidden
         </Button>

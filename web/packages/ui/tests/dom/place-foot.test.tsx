@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type BranchList, type SessionSummary, type Unavailable } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp, sidebar, type User } from './render';
+import { composer, openTask, renderApp, sidebar, type User, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -68,8 +68,8 @@ describe('a draft Thread', () => {
   test('shows only the place and the branch, and the menu names the Thread that keeps the folder on its branch', async () => {
     const { user } = await folderDraft(/unified-agent-manager/);
     const where = within(screen.getByRole('radiogroup', { name: 'Where this thread runs' }));
-    expect(where.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
-    expect(where.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('false');
+    expect(checked(where.getByRole('radio', { name: 'Project folder' }))).toBe('true');
+    expect(checked(where.getByRole('radio', { name: 'New worktree' }))).toBe('false');
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
     const menu = await openBranches(user);
     expect(menu.getByText('Fix re-attach redraw regression').closest('p')!.textContent).toBe(
@@ -94,12 +94,12 @@ describe('a draft Thread', () => {
     ]).toHaveLength(chips.length);
     for (const chip of chips.filter((c) => !c.textContent?.trim())) {
       await user.hover(chip);
-      await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toBeTruthy());
+      await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toBeTruthy());
       await user.unhover(chip);
     }
     const branch = screen.getByRole('button', { name: /^Branch / });
     while (document.activeElement !== branch) await user.tab();
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toMatch(/^Branch: /));
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Branch: /));
   });
 
   test('Tab or Esc in Find a branch closes the Branch menu and leaves focus on the Branch button', async () => {
@@ -201,7 +201,7 @@ describe('a draft Thread', () => {
   test("starts in a new worktree from origin's default branch, shows no name before the first message, and its Thread shows it after", async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'New worktree' }))).toBe('true');
     expect(strip().textContent).toBe('Project folderNew worktreeorigin/mainRemote');
     const menu = await openBranches(user);
     // New branch first and checked, then the existing branches; no guard.
@@ -228,7 +228,7 @@ describe('a draft Thread', () => {
     state.settings.threads_in_folder = true;
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = await draft(/unified-agent-manager/);
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'Project folder' }))).toBe('true');
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
     await user.click(screen.getByRole('radio', { name: 'New worktree' }));
     expect(strip().textContent).toBe('Project folderNew worktreeorigin/mainRemote');
@@ -299,7 +299,7 @@ describe('a started Thread', () => {
     expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
     await user.hover(wt);
     await waitFor(() =>
-      expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toBe(
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
         'Worktree from mainuam/remove-unused-exports/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports',
       ),
     );

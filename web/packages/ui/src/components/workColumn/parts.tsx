@@ -1,18 +1,13 @@
 // What the sections of the work column share: their classes, their head, their folds and the way to a row.
-import { ChevronRight } from 'lucide-react';
+import { Row } from '@nodaic/ui';
 import { useId, type ReactNode } from 'react';
-import { cn } from '../../lib/cn';
 import { useDisclosure } from '../Details';
-import { rowClass } from '../ui/button';
 
 export const SECTION = 'flex min-w-0 flex-col pb-4';
-const HEAD = 'flex h-7 min-w-0 items-center gap-2 rounded-sm text-caption font-semibold text-ink';
-export const ROW = cn(
-  rowClass,
-  '-mx-2 w-[calc(100%+--spacing(4))] items-start py-1 text-ui pointer-coarse:py-3 pointer-coarse:has-[.text-meta]:py-1',
-);
-export const RIGHT = 'ml-auto shrink-0 pl-2 text-caption font-normal tabular-nums text-muted';
-export const GLYPH = 'mt-[3px] size-3.5 shrink-0';
+/** A row reaches past the section's text on both sides, so its words stand under the head's. */
+export const ROW = '-mx-2';
+export const RIGHT = 'shrink-0 font-normal tabular-nums';
+export const GLYPH = 'size-3.5 shrink-0';
 
 /** A section's head: its name in ink, its count quiet at the right; a button when it opens something. */
 export function Head({
@@ -32,30 +27,29 @@ export function Head({
   /** What the head button opens, read after its words. */
   action?: string;
 }>) {
-  const inner = (
-    <>
-      <span className="min-w-0 truncate">{label}</span>{' '}
-      {right !== undefined && <span className="ml-auto shrink-0 font-normal tabular-nums text-muted">{right}</span>}
-    </>
-  );
-  if (!onOpen) return <h3 className={cn(HEAD, 'mb-0.5')}>{inner}</h3>;
+  const press = onOpen && {
+    'data-work-head': '',
+    'aria-haspopup': popup,
+    title,
+    onClick: (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget),
+  };
   return (
-    <h3 className="mb-0.5">
-      <button
-        type="button"
-        data-work-head=""
-        aria-haspopup={popup}
-        title={title}
-        className={cn(
-          HEAD,
-          rowClass,
-          '-mx-2 w-[calc(100%+--spacing(4))] px-2 text-caption font-semibold pointer-coarse:h-11',
-        )}
-        onClick={(e) => onOpen(e.currentTarget)}
+    <h3 className="mb-0.5 text-caption font-semibold">
+      <Row
+        size="small"
+        className={ROW}
+        end={
+          (right !== undefined || action) && (
+            <>
+              {right !== undefined && <span className={RIGHT}>{right}</span>}
+              {action && <span className="sr-only">. {action}</span>}
+            </>
+          )
+        }
+        {...press}
       >
-        {inner}
-        {action && <span className="sr-only">. {action}</span>}
-      </button>
+        {label}{' '}
+      </Row>
     </h3>
   );
 }
@@ -68,7 +62,6 @@ export function Fold({
   name,
   open,
   onOpen,
-  className,
 }: Readonly<{
   label: string;
   right?: ReactNode;
@@ -77,26 +70,21 @@ export function Fold({
   name?: string;
   open: boolean;
   onOpen: (open: boolean) => void;
-  className?: string;
 }>) {
   const id = useId();
   return (
     <>
-      <button
-        type="button"
-        aria-expanded={open}
+      <Row
+        size="small"
+        expanded={open}
+        onExpandedChange={onOpen}
         aria-controls={open ? id : undefined}
         aria-label={name}
-        className={cn(ROW, 'items-center text-muted', className)}
-        onClick={() => onOpen(!open)}
+        className={ROW}
+        end={right !== undefined && <span className={RIGHT}>{right}</span>}
       >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0 text-faint transition-transform duration-100', open && 'rotate-90')}
-        />
-        <span className="min-w-0 truncate">{label}</span>
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </button>
+        {label}
+      </Row>
       {open && (
         <div id={id} className="flex flex-col">
           {children}

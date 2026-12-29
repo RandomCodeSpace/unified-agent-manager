@@ -6,7 +6,7 @@ import { matchesTask } from '../../lib/tasks';
 import { useApp, Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
 import { TaskList, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button, rowClass } from '../ui/button';
-import { Input } from '../ui/input';
+import { SearchInput } from '../ui/input';
 import { Menu } from '../ui/menu';
 import { PendingSection, Section } from './parts';
 
@@ -33,10 +33,8 @@ export function ArchivedTasks() {
     <>
       {archived.length > FILTER_FROM && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Input
-            type="search"
-            size="md"
-            aria-label="Filter archived threads"
+          <SearchInput
+            label="Filter archived threads"
             placeholder="Filter by thread, project or branch"
             className="w-64 max-w-full"
             value={filter}
@@ -84,7 +82,8 @@ export function ArchivedTasks() {
                       <Button
                         size="icon"
                         aria-label={`Actions for ${taskName(s) || 'New thread'}`}
-                        className="shrink-0 text-muted"
+                        className="shrink-0"
+                        tone="neutral"
                       />
                     }
                   >

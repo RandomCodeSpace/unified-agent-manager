@@ -1,3 +1,4 @@
+import { Row } from '@nodaic/ui';
 import { AppWindow, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
 import { memo, useContext, type ReactNode } from 'react';
 import type { EvidenceCheck, IssueRef, Ship } from '../../api';
@@ -47,15 +48,20 @@ function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
     const newest = page.versions.at(-1)!;
     return (
       <li key={page.id}>
-        <button
-          type="button"
-          className={cn(ROW, 'items-center pl-5.5')}
+        <Row
+          size="small"
+          className={ROW}
+          level={1}
+          end={
+            <>
+              <span className={RIGHT}>v{newest.version}</span>
+              <span className="sr-only">. Open the page</span>
+            </>
+          }
           onClick={(e) => preview?.(versionTarget(api, sessionId, page, newest), e.currentTarget)}
         >
-          <span className="min-w-0 flex-1 truncate text-body">{page.title}</span>{' '}
-          <span className={RIGHT}>v{newest.version}</span>
-          <span className="sr-only">. Open the page</span>
-        </button>
+          {page.title}{' '}
+        </Row>
       </li>
     );
   });
@@ -90,14 +96,14 @@ export const LinksSection = memo(function LinksSection({
   const shipName = ship?.ref ? ship.ref.charAt(0).toUpperCase() + ship.ref.slice(1) : 'Ship';
   const shipState = ship ? shipWords(ship) : '';
   // A state too long for the line goes below the name.
-  const shipRow = (
-    <>
-      <GitPullRequest aria-hidden="true" className={cn(GLYPH, 'text-faint')} />
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline">
-        <span className="max-w-full truncate text-body">{shipName}</span> <span className={RIGHT}>{shipState}</span>
-      </span>
-    </>
-  );
+  const shipRow = {
+    size: 'small',
+    className: ROW,
+    mark: <GitPullRequest aria-hidden="true" className={cn(GLYPH, 'text-faint')} />,
+    detail: shipState,
+    detailPlace: 'beside',
+    children: <>{shipName} </>,
+  } as const;
   const linkRow = (
     key: string,
     href: string,
@@ -108,31 +114,32 @@ export const LinksSection = memo(function LinksSection({
     more?: string,
   ) => (
     <li key={key}>
-      <a href={href} target="_blank" rel="noopener noreferrer" title={title} className={cn(ROW, 'items-center')}>
-        <span
-          aria-hidden="true"
-          className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
-        >
-          {glyph}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>{' '}
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-        {more && <span className="sr-only">, {more}</span>}
-      </a>
+      <Row
+        size="small"
+        className={ROW}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={title}
+        mark={glyph}
+        end={
+          right !== undefined || more ? (
+            <>
+              {right !== undefined && <span className={RIGHT}>{right}</span>}
+              {more && <span className="sr-only">, {more}</span>}
+            </>
+          ) : undefined
+        }
+      >
+        {text}{' '}
+      </Row>
     </li>
   );
   const buttonRow = (key: string, glyph: ReactNode, text: string, onClick: () => void, right?: number) => (
     <li key={key}>
-      <button type="button" className={cn(ROW, 'items-center')} onClick={onClick}>
-        <span
-          aria-hidden="true"
-          className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
-        >
-          {glyph}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>{' '}
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </button>
+      <Row size="small" className={ROW} mark={glyph} end={right} onClick={onClick}>
+        {text}{' '}
+      </Row>
     </li>
   );
   return (
@@ -140,22 +147,28 @@ export const LinksSection = memo(function LinksSection({
       <ul className="flex flex-col">
         {checks && (
           <li>
-            <button type="button" className={cn(ROW, 'items-center')} onClick={actions.openEvidence}>
-              {CHECK_MARK[checks.outcome]}
-              <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>{' '}
-              {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
-              <span className="sr-only">. Show the evidence</span>
-            </button>
+            <Row
+              size="small"
+              className={ROW}
+              mark={CHECK_MARK[checks.outcome]}
+              end={
+                <>
+                  {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
+                  <span className="sr-only">. Show the evidence</span>
+                </>
+              }
+              onClick={actions.openEvidence}
+            >
+              {checks.words}{' '}
+            </Row>
           </li>
         )}
         {ship && (
           <li>
             {ship.url ? (
-              <a href={ship.url} target="_blank" rel="noopener noreferrer" className={ROW}>
-                {shipRow}
-              </a>
+              <Row {...shipRow} href={ship.url} target="_blank" rel="noopener noreferrer" />
             ) : (
-              <div className="flex items-start gap-2 py-1 text-ui pointer-coarse:py-3">{shipRow}</div>
+              <Row {...shipRow} />
             )}
           </li>
         )}
@@ -180,14 +193,24 @@ export const LinksSection = memo(function LinksSection({
           <li>
             <Popover.Root>
               <Popover.Trigger
-                render={<button id="branch-pipeline" type="button" className={cn(ROW, 'items-center')} />}
-              >
-                <span className="flex size-3.5 shrink-0 items-center justify-center">
-                  <KindGlyph r={{ kind: 'pipeline', id: pipeline.id }} state={pipeline.status} className="size-3.5" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-body">{`Pipeline #${pipeline.id}`}</span>{' '}
-                <span className={RIGHT}>{statusLabel(pipeline.status)}</span>
-              </Popover.Trigger>
+                id="branch-pipeline"
+                render={
+                  <Row
+                    size="small"
+                    className={ROW}
+                    mark={
+                      <KindGlyph
+                        r={{ kind: 'pipeline', id: pipeline.id }}
+                        state={pipeline.status}
+                        className="size-3.5"
+                      />
+                    }
+                    end={statusLabel(pipeline.status)}
+                  >
+                    {`Pipeline #${pipeline.id} `}
+                  </Row>
+                }
+              />
               <Popover.Content
                 aria-label={`Pipeline #${pipeline.id}`}
                 side="left"
@@ -202,7 +225,7 @@ export const LinksSection = memo(function LinksSection({
         )}
         {pipelineNote(gl?.state) && (
           <li>
-            <PipelineNote className={cn(ROW, 'items-center')} />
+            <PipelineNote className={ROW} />
           </li>
         )}
         {issue &&

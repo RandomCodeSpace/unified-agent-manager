@@ -1,3 +1,4 @@
+import { Row } from '@nodaic/ui';
 import {
   CircleCheck,
   CircleDashed,
@@ -200,7 +201,7 @@ export function GitLabItemTip({ item }: Readonly<{ item: GitLabRef }>) {
         {itemLabel(item, true)}
         {word && <span className="font-medium"> · {word}</span>}
       </span>
-      <span className="line-clamp-3 text-on-primary/70">{error ?? (state ? state.title : 'Asking GitLab…')}</span>
+      <span className="line-clamp-3 text-muted">{error ?? (state ? state.title : 'Asking GitLab…')}</span>
     </>
   );
 }
@@ -311,12 +312,7 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
         );
       })}
       {capped && (
-        <Button
-          size="xs"
-          aria-expanded={all}
-          className={cn(STRIP_CHIP, 'px-1 font-normal text-muted')}
-          onClick={() => setAll(!all)}
-        >
+        <Button size="xs" aria-expanded={all} className={STRIP_CHIP} tone="neutral" onClick={() => setAll(!all)}>
           {all ? 'Show fewer' : `+${refs.length - STRIP_CAP} more`}
         </Button>
       )}
@@ -354,10 +350,18 @@ export function PipelineNote({ className }: Readonly<{ className?: string }>) {
   if (!note) return null;
   return (
     <Popover.Root>
-      <Popover.Trigger render={<button id="branch-pipeline-note" type="button" className={className} />}>
-        <KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3.5" />
-        <span className="min-w-0 flex-1 truncate text-body">No pipeline</span>
-      </Popover.Trigger>
+      <Popover.Trigger
+        id="branch-pipeline-note"
+        render={
+          <Row
+            size="small"
+            className={className}
+            mark={<KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3.5" />}
+          >
+            No pipeline
+          </Row>
+        }
+      />
       <Popover.Content side="left" align="start" sideOffset={8} className="w-80 gap-2">
         <Popover.Title>No pipeline</Popover.Title>
         <Popover.Description>{note}</Popover.Description>
@@ -425,7 +429,7 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
         <Button
           size="icon"
           aria-label="Refresh pipeline"
-          className="text-muted"
+          tone="neutral"
           loading={busy === 'refresh'}
           onClick={() =>
             void act('refresh', async () => {

@@ -8,7 +8,7 @@ import { FLASH_MS } from './ui/collapse';
 import { countSubagents, indexGroups, subagentNoun, type FollowUp, type IndexFilter } from '../lib/subagents';
 import { Note, useApp } from './common';
 import { Button, rowClass } from './ui/button';
-import { Input } from './ui/input';
+import { SearchInput } from './ui/input';
 import { PanelFoot } from './ui/panel';
 import { Key } from './InlinePicker';
 import {
@@ -175,14 +175,12 @@ export function SubagentSheetBody({
             {error}
           </Note>
         )}
-        <Input
+        <SearchInput
           ref={input}
-          size="md"
-          type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onArrow}
-          aria-label="Search agents and commands"
+          label="Search agents and commands"
           placeholder={
             mixed || !all.length
               ? `Search ${kinds.all} ${kinds.all === 1 ? 'item' : 'items'}`

@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { retryText } from '../../src/lib/failure';
 import * as data from '../../src/mock/data';
-import { log, openTask, renderApp } from './render';
+import { log, openTask, renderApp, checked, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -50,9 +50,7 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Rate limit reached');
   await user.hover(row().querySelector('button[data-nav]')!);
-  await waitFor(() =>
-    expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Rate limit reached'),
-  );
+  await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Rate limit reached'));
 });
 
 test('mock t4 (401 Bad credentials) shows one sentence, folds the raw notice into Details, and offers Sign in again before Resend', async () => {
@@ -106,9 +104,9 @@ test('on a custom provider model a refused key is worded for that provider, and 
   // The Thread's row says the same cause on hover, not the Copilot "Sign-in needed".
   await user.hover(row().querySelector('button[data-nav]')!);
   await waitFor(() =>
-    expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Provider key refused'),
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Provider key refused'),
   );
-  expect(document.querySelector('[data-popup="tooltip"]')?.textContent).not.toContain('Sign-in needed');
+  expect(document.querySelector('[role="tooltip"]')?.textContent).not.toContain('Sign-in needed');
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Check provider' }));
   expect(await screen.findByRole('region', { name: 'Custom providers', exact: true })).toBeTruthy();
@@ -246,7 +244,7 @@ test('Retry failed turns is on by default and saves off', async () => {
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
   const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(checked(toggle)).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /never sends your message again/,
   );
@@ -259,7 +257,7 @@ test('Retry failed turns is on by default and saves off', async () => {
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  await waitFor(() => expect(checked(toggle)).toBe('false'));
 });
 
 test('Offer Fusion when a model is rate-limited is off by default and saves on', async () => {
@@ -267,7 +265,7 @@ test('Offer Fusion when a model is rate-limited is off by default and saves on',
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
   const toggle = await screen.findByRole('switch', { name: 'Offer Fusion when a model is rate-limited' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /UAM asks you first, every time/,
   );
@@ -281,7 +279,7 @@ test('Offer Fusion when a model is rate-limited is off by default and saves on',
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
 });
 
 test('Resume interrupted turns is Never, In Allow all or Always, with In Allow all as the default', async () => {
@@ -289,9 +287,13 @@ test('Resume interrupted turns is Never, In Allow all or Always, with In Allow a
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
   const choices = within(await screen.findByRole('radiogroup', { name: 'Resume interrupted turns' }));
-  expect(choices.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Never', 'In Allow all', 'Always']);
+  expect(choices.getAllByRole('radio').map(wordsOf)).toEqual(['Never', 'In Allow all', 'Always']);
   const chosen = () =>
-    choices.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true')?.textContent;
+    choices
+      .getAllByRole('radio')
+      .filter((r) => checked(r) === 'true')
+      .map(wordsOf)
+      .join();
   expect(chosen()).toBe('In Allow all');
   const fetch = vi.spyOn(window, 'fetch');
   for (const [name, value] of [

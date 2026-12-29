@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { renderApp, checked } from './render';
 
 /** Opens Settings › Features and returns its Event triggers for routines switch. */
 async function opened() {
@@ -14,7 +14,7 @@ async function opened() {
 describe('Event triggers for routines', () => {
   test('is off by default, saves on, and shows a stored on', async () => {
     const { user, toggle, unmount } = await opened();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /checked every 5 minutes with gh or glab/,
     );
@@ -29,7 +29,7 @@ describe('Event triggers for routines', () => {
         ),
       ).toBe(true),
     );
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     fetch.mockRestore();
     unmount();
 
@@ -37,6 +37,6 @@ describe('Event triggers for routines', () => {
     state.settings.routine_events = true;
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
-    expect((await opened()).toggle.getAttribute('aria-checked')).toBe('true');
+    expect(checked((await opened()).toggle)).toBe('true');
   });
 });

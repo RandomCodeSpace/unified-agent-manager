@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { api, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../src/api';
 import { GitSettings } from '../../src/components/settings/git';
-import { renderApp } from './render';
+import { renderApp, checked, off } from './render';
 
 async function openPage() {
   const { user } = renderApp('#settings');
@@ -43,7 +43,7 @@ test('the co-author name appears once the switch is on, and an empty one leaves 
   try {
     const user = await openPage();
     const toggle = await screen.findByRole('switch', { name: 'Co-author' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     expect(screen.queryByRole('textbox', { name: 'Co-author name' })).toBeNull();
     await user.click(toggle);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: true, name: '' } }));
@@ -54,7 +54,7 @@ test('the co-author name appears once the switch is on, and an empty one leaves 
     await waitFor(() =>
       expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: true, name: 'Ada <ada@example.com>' } }),
     );
-    await waitFor(() => expect(toggle.hasAttribute('data-disabled')).toBe(false));
+    await waitFor(() => expect(off(toggle)).toBe(false));
     await user.click(toggle);
     await waitFor(() =>
       expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: false, name: 'Ada <ada@example.com>' } }),
@@ -71,10 +71,10 @@ test('the co-author switch stays off when turning it on fails, with a name kept 
   const user = userEvent.setup();
   render(<GitSettings settings={{ coauthor: { name: 'Ada' } } as Settings} saving={false} onSave={onSave} />);
   const toggle = screen.getByRole('switch', { name: 'Co-author' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   await user.click(toggle);
   await waitFor(() => expect(onSave).toHaveBeenCalledWith({ coauthor: { name: 'Ada', enabled: true } }));
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
 });
 
 test('saved drafts clear after a successful save so later server updates show, while failures keep edits and never mask a failed reset', async () => {

@@ -28,9 +28,9 @@ export function AttachButton({
             reason || (
               <>
                 Attach files
-                {gateNote && <span className="block text-on-primary/70">{gateNote}</span>}
-                <span className="block text-on-primary/70">{LIMITS_TEXT}. Paste or drop works too.</span>
-                {newTask && <span className="block text-on-primary/70">Kept until you leave this new thread.</span>}
+                {gateNote && <span className="block text-muted">{gateNote}</span>}
+                <span className="block text-muted">{LIMITS_TEXT}. Paste or drop works too.</span>
+                {newTask && <span className="block text-muted">Kept until you leave this new thread.</span>}
               </>
             )
           }
@@ -40,7 +40,8 @@ export function AttachButton({
             variant="subtle"
             aria-label={['Attach files', reason || gateNote].filter(Boolean).join('. ')}
             aria-disabled={reason ? 'true' : undefined}
-            className="shrink-0 text-muted pointer-coarse:size-11"
+            className="shrink-0"
+            tone="neutral"
             onClick={() => !reason && fileInput.current?.click()}
           >
             <Paperclip />

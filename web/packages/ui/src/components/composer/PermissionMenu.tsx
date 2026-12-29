@@ -50,7 +50,7 @@ export function PermissionMenu({
         label={
           <>
             Permissions: {face.text}
-            <span className="block text-on-primary/70">{valuesOnly || face.risk.text}</span>
+            <span className="block text-muted">{valuesOnly || face.risk.text}</span>
           </>
         }
       >
@@ -63,7 +63,8 @@ export function PermissionMenu({
               variant="subtle"
               aria-label={`Permissions: ${face.text}`}
               aria-busy={busy}
-              className="min-w-8 shrink text-muted @max-md/toolbar:px-1.5 pointer-coarse:min-w-11"
+              className="min-w-8 shrink"
+              tone="neutral"
             />
           }
         >

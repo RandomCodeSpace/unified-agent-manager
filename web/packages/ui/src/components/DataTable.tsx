@@ -41,7 +41,7 @@ import {
   type CellStatus,
 } from '../lib/table-visual';
 import { VisualBoundary } from './VisualBoundary';
-import { Button, corner } from './ui/button';
+import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Popover } from './ui/popover';
 
@@ -441,11 +441,8 @@ export const DataTable = memo(function DataTable({
                                   {...roving.item(index)}
                                   aria-label={`Sort or filter ${column.name}`}
                                   title={state || 'Sort or filter'}
+                                  tone={selected || filter || grouped ? 'info' : 'neutral'}
                                   className={cn(
-                                    'size-5 after:-inset-1.5 pointer-coarse:after:-inset-3',
-                                    corner.xs,
-                                    selected || filter || grouped ? 'text-accent' : 'text-faint',
-                                    filter && 'bg-accent-wash',
                                     !(selected || filter || grouped || menu === index) &&
                                       'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
                                   )}
@@ -460,7 +457,7 @@ export const DataTable = memo(function DataTable({
                                 <Button
                                   size="md"
                                   aria-pressed={selected && !sort.descending}
-                                  className="justify-start px-2"
+                                  className="justify-start"
                                   onClick={() => order({ column: index, descending: false })}
                                 >
                                   <ArrowUp />
@@ -469,7 +466,7 @@ export const DataTable = memo(function DataTable({
                                 <Button
                                   size="md"
                                   aria-pressed={selected && sort.descending}
-                                  className="justify-start px-2"
+                                  className="justify-start"
                                   onClick={() => order({ column: index, descending: true })}
                                 >
                                   <ArrowDown />
@@ -478,7 +475,7 @@ export const DataTable = memo(function DataTable({
                                 <Button
                                   size="md"
                                   disabled={!selected}
-                                  className="justify-start px-2"
+                                  className="justify-start"
                                   onClick={() => order(null)}
                                 >
                                   <ArrowUpDown />
@@ -488,7 +485,7 @@ export const DataTable = memo(function DataTable({
                                   <Button
                                     size="md"
                                     aria-pressed
-                                    className="justify-start px-2"
+                                    className="justify-start"
                                     onClick={() => groupBy(null)}
                                   >
                                     <ListTree />
@@ -505,7 +502,7 @@ export const DataTable = memo(function DataTable({
                                           ? 'No two rows share a value here'
                                           : undefined
                                     }
-                                    className="justify-start px-2"
+                                    className="justify-start"
                                     onClick={() => groupBy(index)}
                                   >
                                     <ListTree />
@@ -514,7 +511,6 @@ export const DataTable = memo(function DataTable({
                                 )}
                               </div>
                               <Input
-                                size="md"
                                 aria-label={`${column.name} contains`}
                                 placeholder="Contains…"
                                 value={filters[index] ?? ''}

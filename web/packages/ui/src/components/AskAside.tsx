@@ -413,7 +413,7 @@ export function AsideChip({
         data-aside-chip=""
         aria-haspopup="dialog"
         aria-expanded={!!at?.open}
-        className="flex gap-1 text-stamp font-normal text-muted max-sm:px-1 aria-expanded:bg-fill-strong aria-expanded:text-ink [&_svg]:size-3"
+        className="flex max-sm:px-1"
         onClick={(e) =>
           setAt({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget, lift: e.currentTarget })
         }

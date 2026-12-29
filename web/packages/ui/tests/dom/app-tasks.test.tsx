@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, readOnly } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle } from './render';
+import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle, checked } from './render';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -260,11 +260,11 @@ describe('task lifecycle', () => {
     const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
     // Off, the settle check skips the thread, so there is no check to start either.
     await user.click(suggest);
-    await waitFor(() => expect(suggest.getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect(checked(suggest)).toBe('false'));
     expect(now.disabled).toBe(true);
     await user.click(suggest);
     await waitFor(() => expect(now.disabled).toBe(false));
-    expect(suggest.getAttribute('aria-checked')).toBe('true');
+    expect(checked(suggest)).toBe('true');
     await user.click(now);
     await waitFor(() => expect(check).toHaveBeenCalledWith('t3'));
   });

@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Answer, Interaction, SnapshotData } from '../../src/api';
-import { composer, readIt, renderApp } from './render';
+import { composer, readIt, renderApp, checked } from './render';
 
 const warning = 'Switch to Fusion for this request? Copilot will choose the models; usage and cost may differ.';
 
@@ -72,8 +72,8 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   const box = () => within(composer().form!);
   expect(box().getByText(warning)).toBeTruthy();
   expect(box().getAllByRole('radio')).toHaveLength(2);
-  expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('false');
-  expect(box().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+  expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false');
+  expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
   // Nothing is staged, so Enter sends nothing.
   await readIt();
   await user.keyboard('{Enter}');
@@ -83,8 +83,8 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   await user.click(box().getByRole('button', { name: 'Answer' }));
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }]));
   request('auto-second');
-  await waitFor(() => expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('false'));
-  expect(box().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+  await waitFor(() => expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false'));
+  expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
   await user.click(box().getByRole('radio', { name: 'No' }));
   await readIt();
   await user.keyboard('{Enter}');

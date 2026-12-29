@@ -93,7 +93,6 @@ export function EditStrip({
         </span>
         {preview?.files_available && (
           <Segmented
-            size="sm"
             aria-label="What to rewind"
             className="max-sm:order-last max-sm:basis-full"
             value={mode}
@@ -108,7 +107,8 @@ export function EditStrip({
         <Button
           size="icon-sm"
           aria-label="Stop editing"
-          className="text-muted max-sm:ml-auto"
+          className="max-sm:ml-auto"
+          tone="neutral"
           disabled={disabled}
           onClick={editing.onDone}
         >

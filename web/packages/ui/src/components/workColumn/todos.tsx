@@ -1,3 +1,4 @@
+import { Row } from '@nodaic/ui';
 import { ArrowUpRight, Ban, Check, Circle, CircleDot, History } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { Todo, TodoHistory, TodoView, TurnTiming } from '../../api';
@@ -69,7 +70,7 @@ function TurnTodos({
         <Button
           variant="link"
           aria-label={prompt && `Go to the turn “${prompt}”`}
-          className="flex h-auto min-h-6 max-w-full justify-start self-start text-left whitespace-normal pointer-coarse:min-h-11"
+          className="flex max-w-full justify-start self-start"
           onClick={() => actions.jumpToReply(user)}
         >
           <span className="line-clamp-2 min-w-0 break-words">{prompt ?? 'Go to the turn'}</span>
@@ -247,16 +248,16 @@ export const TodosSection = memo(
     const title = plan ? 'Plan' : 'Todos';
     // Every row the turns kept, with when it changed: among the earlier turns, or in their place when there are none.
     const historyRow = turns.length > 0 && (
-      <button
-        type="button"
+      <Row
+        size="small"
+        className={ROW}
+        mark={<History aria-hidden="true" className={cn(GLYPH, 'text-faint')} />}
         aria-haspopup="dialog"
         aria-label={`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}
-        className={cn(ROW, 'items-center text-muted')}
         onClick={(e) => openReader('history', e.currentTarget)}
       >
-        <History aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-        <span className="min-w-0 truncate">History</span>
-      </button>
+        History
+      </Row>
     );
     const row = (t: Todo) => {
       const current = t.id === now;
@@ -265,33 +266,25 @@ export const TodosSection = memo(
       const who = agent === t.title ? undefined : agent;
       return (
         <li key={t.id}>
-          <button
-            type="button"
+          <Row
+            size="small"
+            className={ROW}
+            wrap
+            mark={TODO_GLYPH[t.status]}
+            detail={t.status === 'blocked' && t.note ? <span title={t.note}>{firstLine(t.note)}</span> : undefined}
             aria-haspopup="dialog"
             data-now={current || undefined}
-            className={ROW}
+            end={
+              <span className="sr-only">
+                {`, ${current ? 'now' : t.status === 'in_progress' ? 'in progress' : t.status === 'pending' ? 'to do' : t.status}${who ? `, by ${who}` : ''}. Show its detail`}
+              </span>
+            }
             onClick={(e) => openReader('list', e.currentTarget, t.id)}
           >
-            {TODO_GLYPH[t.status]}
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span
-                className={cn(
-                  'min-w-0 break-words',
-                  current ? 'font-semibold text-ink' : t.status === 'done' ? 'text-muted' : 'text-body',
-                )}
-              >
-                {t.title}
-              </span>
-              {t.status === 'blocked' && t.note && (
-                <span className="truncate text-meta text-muted" title={t.note}>
-                  {firstLine(t.note)}
-                </span>
-              )}
+            <span className={current ? 'font-semibold' : t.status === 'done' ? 'text-muted' : undefined}>
+              {t.title}
             </span>
-            <span className="sr-only">
-              {`, ${current ? 'now' : t.status === 'in_progress' ? 'in progress' : t.status === 'pending' ? 'to do' : t.status}${who ? `, by ${who}` : ''}. Show its detail`}
-            </span>
-          </button>
+          </Row>
         </li>
       );
     };
@@ -335,7 +328,6 @@ export const TodosSection = memo(
                       }
                       open={shown}
                       onOpen={(open) => onEarlierOpen({ open: true, turn: open ? id : undefined })}
-                      className="text-body"
                     >
                       <TurnTodos turn={t} prompt={prompt} history={records_} reading={reading} error={records?.error} />
                     </Fold>

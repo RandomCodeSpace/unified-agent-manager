@@ -10,7 +10,7 @@ import { InteractionCard } from '../../src/components/Interactions';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { questionOf } from '../../src/lib/transcript';
 import * as data from '../../src/mock/data';
-import { composer, openTask } from './render';
+import { composer, openTask, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -99,8 +99,8 @@ describe('a uam form', () => {
     expect(version.getAttribute('aria-describedby')).toBeTruthy();
     expect(card.getByText('Like 1.2.3')).toBeTruthy();
     expect(card.getByRole('textbox', { name: 'Notes' }).tagName).toBe('TEXTAREA');
-    expect(card.getByRole('radio', { name: 'staging' }).getAttribute('aria-checked')).toBe('true');
-    expect(card.getByRole('checkbox', { name: 'Tag the release' }).getAttribute('aria-checked')).toBe('false');
+    expect(checked(card.getByRole('radio', { name: 'staging' }))).toBe('true');
+    expect(checked(card.getByRole('checkbox', { name: 'Tag the release' }))).toBe('false');
     const order = card.getAllByRole('button').map((b) => b.textContent);
     expect(order).toEqual(['Dismiss', 'Deploy', 'Later']);
     expect(card.queryByRole('button', { name: 'Decline' })).toBeNull();

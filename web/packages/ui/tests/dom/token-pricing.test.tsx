@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, checked } from './render';
 
 describe('model token prices', () => {
   test('defaults to models without prices and can show all catalog models', async () => {
@@ -9,19 +9,19 @@ describe('model token prices', () => {
     const section = within(await screen.findByRole('region', { name: 'Token costs' }));
     await section.findByText('Unpriced. Add input and output prices to estimate cost.');
     const showAll = section.getByRole('checkbox', { name: 'Show all models' });
-    expect(showAll.getAttribute('aria-checked')).toBe('false');
+    expect(checked(showAll)).toBe('false');
     await user.click(section.getByRole('combobox', { name: 'Model', exact: true }));
     expect(await screen.findByRole('option', { name: /copilot · gpt-6-luna/ })).toBeTruthy();
     expect(screen.queryByRole('option', { name: /copilot · claude-sonnet-5/ })).toBeNull();
     await user.keyboard('{Escape}');
     await user.click(showAll);
-    expect(showAll.getAttribute('aria-checked')).toBe('true');
+    expect(checked(showAll)).toBe('true');
     await user.click(section.getByRole('combobox', { name: 'Model', exact: true }));
     expect(await screen.findByRole('option', { name: /copilot · gpt-6-luna/ })).toBeTruthy();
     await user.click(screen.getByRole('option', { name: /copilot · claude-sonnet-5/ }));
     await section.findByText('Bundled LiteLLM prices');
     await user.click(showAll);
-    expect(showAll.getAttribute('aria-checked')).toBe('false');
+    expect(checked(showAll)).toBe('false');
     await section.findByText('Unpriced. Add input and output prices to estimate cost.');
     expect(section.getByRole('combobox', { name: 'Model', exact: true }).textContent).toContain('gpt-6-luna');
   });

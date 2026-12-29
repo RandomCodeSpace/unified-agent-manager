@@ -13,7 +13,7 @@ export function ShipButton({ session }: Readonly<{ session: SessionSummary }>) {
       aria-label={action.label}
       title={action.label}
       disabled={action.disabled}
-      className="text-muted"
+      tone="neutral"
       onClick={action.onSelect}
     >
       {action.icon}
@@ -65,7 +65,7 @@ export function ShipDialog({
       danger={false}
       onConfirm={() => go(true)}
       aside={
-        <Button size="sm" variant="ghost" className="mr-auto -ml-1.5 text-muted" onClick={() => go(false)}>
+        <Button size="sm" variant="ghost" className="mr-auto -ml-1.5" tone="neutral" onClick={() => go(false)}>
           Open it, do not merge
         </Button>
       }

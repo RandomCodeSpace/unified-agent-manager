@@ -33,7 +33,7 @@ function CommandResultView({
               size="sm"
               variant="subtle"
               disabled={disabled}
-              className="h-auto min-h-8 w-full justify-start whitespace-normal text-left pointer-coarse:min-h-11"
+              className="w-full justify-start"
               onClick={() => onPick(result.command, choice.name)}
             >
               <span>{choice.name}</span>

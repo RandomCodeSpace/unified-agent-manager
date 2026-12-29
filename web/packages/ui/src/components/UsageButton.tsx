@@ -22,7 +22,7 @@ const loadUsage = () =>
 const UsageContentLazy = lazyAgain(() => loadUsage().then((m) => ({ default: m.UsageContent })));
 
 export const QUOTA_TONES = {
-  healthy: 'text-success',
+  healthy: 'text-ink',
   attention: 'text-warning',
   danger: 'text-error',
   muted: 'text-muted',
@@ -129,7 +129,7 @@ export function UsageButton({
     <span className="flex flex-col gap-1 py-0.5 tabular-nums">
       <span>
         <span className="block font-medium">{allowance}</span>
-        {assessment && <span className="block text-on-primary/80">{assessment}</span>}
+        {assessment && <span className="block text-muted">{assessment}</span>}
       </span>
     </span>
   );
@@ -152,7 +152,7 @@ export function UsageButton({
           {/* The name starts with what it opens and goes on with the words in sight, which a voice command says. */}
           <span className="sr-only">Usage</span>
           <span className={cn('flex items-center', QUOTA_TONES[pace.tone], rail ? 'flex-col gap-0.5' : 'gap-1.5')}>
-            <Gauge aria-hidden="true" />
+            <Gauge aria-hidden="true" className="size-4" />
             <span>{remaining}</span>
           </span>
         </Button>

@@ -64,7 +64,7 @@ export function Contained({
         <p className="flex items-center gap-2 text-ui text-muted">
           {what} could not be shown.
           {close && (
-            <Button size="icon-md" aria-label={close.label} className="text-muted" onClick={close.onClose}>
+            <Button size="icon-md" aria-label={close.label} tone="neutral" onClick={close.onClose}>
               <X />
             </Button>
           )}

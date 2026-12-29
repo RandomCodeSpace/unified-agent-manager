@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, pickInSubmenu, renderApp, sidebar } from './render';
+import { composer, fill, pickInSubmenu, renderApp, sidebar, checked, off } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -130,7 +130,7 @@ describe('starting Threads', () => {
     expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
     await user.click(await box(/^#398 /));
     expect(screen.getByText('Each thread gets its own worktree.')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'New worktree' }))).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
     await waitFor(() => expect(prompts(mock)).toHaveLength(2));
     expect(create.mock.calls.map(([b]) => [b.name, b.issue?.iid, b.place?.mode, b.mode])).toEqual([
@@ -144,7 +144,7 @@ describe('starting Threads', () => {
     const issues = await list();
     await waitFor(() => expect(issues.getAllByRole('button', { name: /^In a thread/ })).toHaveLength(2));
     expect(issues.queryByRole('checkbox', { name: /^#412 / })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'Project folder' }))).toBe('true');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy());
     const side = await sidebar();
     expect(side.getByRole('button', { name: /#412 Login fails/ })).toBeTruthy();
@@ -155,9 +155,9 @@ describe('starting Threads', () => {
   test('where new Threads start in worktrees anyway, ticking a second issue changes nothing', async () => {
     const { user } = await openPage();
     await user.click(await box(/^#412 /));
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'New worktree' }))).toBe('true');
     await user.click(await box(/^#398 /));
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'New worktree' }))).toBe('true');
     expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
   });
 
@@ -198,9 +198,9 @@ describe('starting Threads', () => {
     expect(failed.getByText(/#77 did not start: gh could not read the issue: HTTP 500\./)).toBeTruthy();
     expect(prompts(mock)).toHaveLength(2);
     expect(composer().value).toBe('Fix this.');
-    expect((await box(/^#77 /)).getAttribute('aria-checked')).toBe('true');
+    expect(checked(await box(/^#77 /))).toBe('true');
     expect(screen.getByRole('button', { name: 'Start thread' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'New worktree' }))).toBe('true');
 
     read.mockResolvedValueOnce({
       name: '#77 Private: rotate the signing keys',
@@ -261,7 +261,7 @@ describe('starting Threads', () => {
     await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'New worktree' }))).toBe('true');
     const sent = prompts(mock).length;
 
     // Another browser starts it.
@@ -275,7 +275,7 @@ describe('starting Threads', () => {
     await (await list()).findByRole('button', { name: 'In a thread, open #77' });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'Project folder' }))).toBe('true');
     expect(composer().value).toBe('Fix this.');
     expect(prompts(mock)).toHaveLength(sent);
   });
@@ -287,7 +287,7 @@ describe('starting Threads', () => {
     for (const b of issues.getAllByRole('checkbox').slice(0, 10)) await user.click(b);
     expect(screen.getByRole('button', { name: 'Start 10 threads' })).toBeTruthy();
     expect(screen.getByText(/At most 10 at once\./)).toBeTruthy();
-    for (const b of issues.getAllByRole('checkbox').slice(10)) expect(b.getAttribute('aria-disabled')).toBe('true');
+    for (const b of issues.getAllByRole('checkbox').slice(10)) expect(off(b)).toBe(true);
   });
 
   test('the owner can put several in the Project folder, and one tick again needs no worktree', async () => {
@@ -296,12 +296,12 @@ describe('starting Threads', () => {
     await user.click(await box(/^#412 /));
     await user.click(await box(/^#398 /));
     await user.click(await box(/^#398 /));
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'Project folder' }))).toBe('true');
     await user.click(await box(/^#398 /));
     await user.click(screen.getByRole('radio', { name: 'Project folder' }));
     expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
     await user.click(await box(/^#391 /));
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: 'Project folder' }))).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Start 3 threads' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
     expect(create.mock.calls.every(([b]) => !b.place)).toBe(true);
@@ -334,7 +334,7 @@ test('Settings has the switch with the new threads, off by default', async () =>
   await user.click(await screen.findByRole('button', { name: 'New threads', exact: true }));
   const section = within(await screen.findByRole('region', { name: 'New threads' }));
   const toggle = section.getByRole('switch', { name: 'Open issues on the new thread page' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
 });

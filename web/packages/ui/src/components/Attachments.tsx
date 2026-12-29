@@ -133,7 +133,7 @@ export function UploadChip({
           <Button
             size="icon"
             variant="subtle"
-            className="text-muted"
+            tone="neutral"
             aria-label={`Keep ${item.name} as text`}
             onClick={onKeepText}
           >
@@ -142,13 +142,7 @@ export function UploadChip({
         </Tip>
       )}
       {/* The chip clips at its right edge, so on a coarse pointer the hit area grows to the left, over the name. */}
-      <Button
-        size="icon"
-        variant="subtle"
-        className="text-muted pointer-coarse:after:-left-3.5"
-        aria-label={`Remove ${item.name}`}
-        onClick={onRemove}
-      >
+      <Button size="icon" variant="subtle" tone="neutral" aria-label={`Remove ${item.name}`} onClick={onRemove}>
         <X />
       </Button>
       {item.status === 'uploading' && (
@@ -173,7 +167,7 @@ export function FileRefChip({ path, onRemove }: Readonly<{ path: string; onRemov
       <Button
         size="icon-sm"
         variant="subtle"
-        className="text-muted"
+        tone="neutral"
         aria-label={`Remove file reference ${path}`}
         onClick={onRemove}
       >

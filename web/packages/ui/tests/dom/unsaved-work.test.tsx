@@ -23,7 +23,7 @@ describe("a Thread's own changes", () => {
     expect(button.textContent).not.toMatch(/changed/);
     await user.hover(button);
     const tip = await waitFor(() => {
-      const text = document.querySelector('[data-popup="tooltip"]')?.textContent;
+      const text = document.querySelector('[role="tooltip"]')?.textContent;
       expect(text).toBeTruthy();
       return text!;
     });

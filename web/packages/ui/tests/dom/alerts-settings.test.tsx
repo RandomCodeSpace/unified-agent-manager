@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, ApiError, type Alerts, type AlertsChange } from '../../src/api';
 import { AlertsSettings } from '../../src/components/settings/alerts';
+import { checked } from './render';
 
 const off: Alerts = {
   on: false,
@@ -50,7 +51,7 @@ describe('Settings → Alerts', () => {
 
     await user.click(await toggle());
     expect(changeAlerts).toHaveBeenLastCalledWith({ on: true });
-    await waitFor(async () => expect((await toggle()).getAttribute('aria-checked')).toBe('true'));
+    await waitFor(async () => expect(checked(await toggle())).toBe('true'));
 
     // Change starts empty and can be left; Remove ends the alerts.
     await user.click(screen.getByRole('button', { name: 'Change' }));

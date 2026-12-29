@@ -231,7 +231,7 @@ export function InteractionCard({
                     className={cn(
                       o.reject && 'sm:mr-auto',
                       // A wider grant names what it allows, which can take more than one line.
-                      o.hint && 'h-auto min-h-8 max-w-full shrink py-1 whitespace-normal max-sm:basis-full!',
+                      o.hint && 'max-w-full shrink max-sm:basis-full!',
                     )}
                     loading={busy === o.id}
                     disabled={!!busy}

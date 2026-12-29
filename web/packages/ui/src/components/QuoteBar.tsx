@@ -169,7 +169,6 @@ export function QuoteBar({
     document.getSelection()?.removeAllRanges();
     put(at.text);
   };
-  const size = 'pointer-coarse:h-11 pointer-coarse:px-3';
   return (
     <div
       ref={bar}
@@ -186,18 +185,18 @@ export function QuoteBar({
       style={{ left: at.x, top: at.y }}
     >
       {onQuote && (
-        <Button size="sm" className={size} onClick={take(onQuote)}>
+        <Button size="sm" onClick={take(onQuote)}>
           <TextQuote />
           Quote
         </Button>
       )}
       {onAside && (
-        <Button size="sm" className={size} onClick={take(onAside)}>
+        <Button size="sm" onClick={take(onAside)}>
           <MessageCircleQuestion />
           Ask aside
         </Button>
       )}
-      <Button size="sm" className={size} onClick={() => copy(at.text)}>
+      <Button size="sm" onClick={() => copy(at.text)}>
         {copied ? <Check /> : <Copy />}
         {copied ? 'Copied' : 'Copy'}
       </Button>

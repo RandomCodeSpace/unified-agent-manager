@@ -6,7 +6,20 @@ import { api, newRequestId, type SessionSummary } from '../../src/api';
 import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { choose, composer, fill, log, openMenu, openTask, openTool, renderApp, withUam, wide } from './render';
+import {
+  choose,
+  composer,
+  fill,
+  log,
+  openMenu,
+  openTask,
+  openTool,
+  renderApp,
+  withUam,
+  wide,
+  checked,
+  withMouse,
+} from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -142,15 +155,13 @@ describe('settings in the toolbar', () => {
     const button = document.getElementById('composer-model')!;
     await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: Claude Haiku 4.5 · High effort'));
     expect(within(button).getByText('High').className).toContain('text-muted');
-    expect(menu.getByRole('menuitemradio', { name: 'High' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked(menu.getByRole('menuitemradio', { name: 'High' }))).toBe('true');
     const sizes = within(menu.getByRole('group', { name: 'Context size' }));
     const long = sizes.getByRole('menuitemradio', { name: '1M tokens, long context' });
-    expect(
-      sizes.getByRole('menuitemradio', { name: '200K tokens, default context' }).getAttribute('aria-checked'),
-    ).toBe('true');
+    expect(checked(sizes.getByRole('menuitemradio', { name: '200K tokens, default context' }))).toBe('true');
     expect(menu.queryByText('Long context may cost more.')).toBeNull();
     await user.click(long);
-    await waitFor(() => expect(long.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(long)).toBe('true'));
     expect(menu.getByText('Long context may cost more.')).toBeTruthy();
     // Default takes the effort back; the action leaves, and the keyboard goes on from the track.
     act(() => menu.getByRole('menuitem', { name: 'Default effort' }).focus());
@@ -170,9 +181,9 @@ describe('settings in the toolbar', () => {
     // Past the last stop there is nowhere to go; pointing at one chooses nothing.
     await user.keyboard('{ArrowRight}{ArrowLeft}');
     expect(document.activeElement).toBe(stop('Medium'));
-    expect(stop('Medium').getAttribute('aria-checked')).toBe('false');
+    expect(checked(stop('Medium'))).toBe('false');
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(stop('Medium').getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(stop('Medium'))).toBe('true'));
     expect(screen.getByRole('menu')).toBeTruthy();
   });
 
@@ -608,7 +619,7 @@ describe('composer menus and notices', () => {
     await user.keyboard('{Enter}');
     const menu = within(await screen.findByRole('menu'));
     expect(menu.getByText('GitHub Copilot')).toBeTruthy();
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(document.activeElement)).toBe('true'));
     expect(document.activeElement?.textContent).toMatch(/^Fusion/);
     expect(document.activeElement?.hasAttribute('data-highlighted')).toBe(true);
   });
@@ -718,7 +729,7 @@ describe('composer menus and notices', () => {
     const sheet = within(await screen.findByRole('dialog', { name: 'Model' }));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(sheet.getByText('GitHub Copilot')).toBeTruthy();
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(document.activeElement)).toBe('true'));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(model));
@@ -746,7 +757,7 @@ describe('composer menus and notices', () => {
         onChange={() => {}}
       />
     );
-    const user = userEvent.setup();
+    const user = withMouse(userEvent.setup());
     const desktop = render(picker());
     await user.click(screen.getByRole('button', { name: 'Model: m1' }));
     const menu = within(await screen.findByRole('menu'));

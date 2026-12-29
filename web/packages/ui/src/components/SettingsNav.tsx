@@ -1,10 +1,10 @@
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { Dot, Note, useScrolled } from './common';
 import { onListKeyDown } from './sidebar/keys';
 import { rowClass } from './ui/button';
-import { Input } from './ui/input';
+import { SearchInput } from './ui/input';
 
 /**
  * The Settings pages, in groups (DESIGN.md Settings view). `keywords` are words a page holds that its label does not
@@ -161,7 +161,8 @@ export const SETTINGS_GROUPS = [
       {
         id: 'browser',
         label: 'Appearance & notifications',
-        keywords: 'theme dark light system motion animation reduced notifications notify push alert alerts',
+        keywords:
+          'look paper transit theme dark light system motion animation reduced notifications notify push alert alerts',
       },
     ],
   },
@@ -315,31 +316,22 @@ export function SettingsRail({
     >
       {/* Stays at the top while the pages scroll; its padding paints over them in place of the gap below it. */}
       <div className="sticky top-0 z-10 -mb-2 bg-canvas pt-2 pb-3">
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint"
-          />
-          <Input
-            type="search"
-            size="md"
-            aria-label="Find a setting"
-            placeholder="Find a setting"
-            spellCheck={false}
-            autoComplete="off"
-            className="w-full pl-8"
-            value={query}
-            aria-autocomplete={results.length ? 'list' : undefined}
-            aria-controls={results.length ? `${id}-results` : undefined}
-            aria-activedescendant={results.length ? resultId(active) : undefined}
-            onChange={(e) => {
-              setIndex(0);
-              e.currentTarget.closest('nav')?.scrollTo({ top: 0 });
-              onQuery(e.target.value);
-            }}
-            onKeyDown={onKeyDown}
-          />
-        </div>
+        <SearchInput
+          label="Find a setting"
+          placeholder="Find a setting"
+          spellCheck={false}
+          autoComplete="off"
+          value={query}
+          aria-autocomplete={results.length ? 'list' : undefined}
+          aria-controls={results.length ? `${id}-results` : undefined}
+          aria-activedescendant={results.length ? resultId(active) : undefined}
+          onChange={(e) => {
+            setIndex(0);
+            e.currentTarget.closest('nav')?.scrollTo({ top: 0 });
+            onQuery(e.target.value);
+          }}
+          onKeyDown={onKeyDown}
+        />
       </div>
       {results.length > 0 && (
         <div className="flex flex-col gap-1">

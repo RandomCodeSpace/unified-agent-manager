@@ -249,11 +249,8 @@ export function CopyButton({
       size="icon-sm"
       variant="ghost"
       aria-label={copied ? 'Copied' : label}
-      className={cn(
-        'text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink @5xl:w-18 @5xl:gap-1 @5xl:text-stamp',
-        copied && 'text-success',
-        className,
-      )}
+      className={className}
+      tone={copied ? 'success' : 'neutral'}
       onClick={onClick}
     >
       {copied ? <Check className="animate-glyph-in" /> : <Copy />}

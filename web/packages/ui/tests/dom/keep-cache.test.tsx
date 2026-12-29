@@ -7,7 +7,7 @@ import { api, type Item } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as data from '../../src/mock/data';
 import { openDetails } from './details';
-import { composer, renderApp } from './render';
+import { composer, renderApp, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -154,13 +154,13 @@ test('Keep the cache while subagents work is off by default, saves on, and is fo
   const { user } = renderApp('#settings');
   await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
   const toggle = await screen.findByRole('switch', { name: 'Keep the cache while subagents work' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /^Before the prompt cache expires, sends a waiting thread a very small message/,
   );
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
   const saves = fetch.mock.calls.filter(([url, init]) => url === '/api/settings' && init?.method === 'PATCH');
   expect(saves.map(([, init]) => init!.body)).toEqual(['{"keep_cache":true}']);
   await user.type(screen.getByRole('searchbox', { name: 'Find a setting' }), 'prompt cache');

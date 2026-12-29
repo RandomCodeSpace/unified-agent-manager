@@ -245,7 +245,7 @@ export function RoutinesView({
               size="icon"
               variant="subtle"
               aria-label={`New routine in ${g.project.name}`}
-              className="text-muted"
+              tone="neutral"
               onClick={() => edit(undefined, g.project)}
             >
               <Plus />
@@ -278,7 +278,7 @@ export function RoutinesView({
             </Button>
           )}
           <Tip label="Close routines">
-            <Button size="icon-md" aria-label="Close routines" className="text-muted" onClick={onClose}>
+            <Button size="icon-md" aria-label="Close routines" tone="neutral" onClick={onClose}>
               <X />
             </Button>
           </Tip>
@@ -492,9 +492,7 @@ function RoutineRow({
             Run now
           </Button>
           <Menu.Root modal={false}>
-            <Menu.Trigger
-              render={<Button size="icon-md" aria-label={`Actions for ${r.name}`} className="text-muted" />}
-            >
+            <Menu.Trigger render={<Button size="icon-md" aria-label={`Actions for ${r.name}`} tone="neutral" />}>
               <Ellipsis />
             </Menu.Trigger>
             <Menu.Content>
@@ -570,7 +568,7 @@ function RunRow({
         <span className={cn('font-medium', TONE[outcomeTone(run, task?.state)])}>{outcomeLabel(run, task?.state)}</span>
         {run.reason && <span className="min-w-0 text-body [overflow-wrap:anywhere]">{run.reason}</span>}
         {task && (
-          <Button variant="subtle" size="sm" className="-my-1 text-link" onClick={() => onOpenTask(task.id)}>
+          <Button variant="subtle" size="sm" className="-my-1" tone="info" onClick={() => onOpenTask(task.id)}>
             Open thread
           </Button>
         )}
