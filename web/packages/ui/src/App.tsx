@@ -213,7 +213,7 @@ export default function App() {
   usePageTitle(count, paneName(view, !!mismatched, pane.selected), auth === 'out', activity.working.length);
 
   if (auth === 'checking') return <Checking />;
-  if (auth === 'out') return <Login onLoggedIn={() => signIn.setAuth('in')} />;
+  if (auth === 'out') return <Login logoutError={signIn.logoutError} onLoggedIn={signIn.onLoggedIn} />;
   if (terminal.terminalId && !terminal.terminalProject) terminal.setTerminalId(null);
   if (pane.routinesLost) setRoutinesFor(null);
 

@@ -635,7 +635,7 @@ func (p *pushStore) keepOnly(endpoint string) error {
 	}
 	n := len(p.file.Subscriptions)
 	p.file.Subscriptions = slices.DeleteFunc(p.file.Subscriptions, func(s pushSubscription) bool { return s.Endpoint != endpoint })
-	if len(p.file.Subscriptions) == n {
+	if len(p.file.Subscriptions) == n && !p.dirty {
 		return nil
 	}
 	return p.saveLocked()

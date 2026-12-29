@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
 const (
@@ -305,6 +307,49 @@ func TestSignOutOthersEndsTheirNotifications(t *testing.T) {
 	}
 	ts.want(t, http.StatusBadRequest, http.MethodPost, signOutOthersPath, `[]`, mine)
 	ts.want(t, http.StatusBadRequest, http.MethodPost, newAccessTokenPath, `[]`, mine)
+}
+
+func TestSignOutReportsUnsavedNotificationSettings(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{signOutOthersPath, newAccessTokenPath} {
+		t.Run(path, func(t *testing.T) {
+			ts := newTestServer(t, ServerConfig{})
+			mine, other := ts.login(t, testHost), ts.login(t, testHost)
+			p := &ts.m.push
+			_, err := p.publicKey()
+			noErr(t, err)
+			noErr(t, p.subscribe(t.Context(), pushSubscription{Subscription: newPushReceiver(t).subscription("https://push.example/phone")}))
+			repair := atomicfile.FailWrites(p.path, os.ErrPermission)
+			t.Cleanup(repair)
+
+			w := ts.do(http.MethodPost, path, "{}", mine)
+			var body struct{ Code, Error, Token, Warning string }
+			noErr(t, json.Unmarshal(w.Body.Bytes(), &body))
+			if path == signOutOthersPath {
+				if w.Code != http.StatusInternalServerError || body.Code != "notifications_not_saved" || !strings.Contains(body.Error, "notifications") || body.Token != "" {
+					t.Fatal("expected the notification settings error only")
+				}
+			} else {
+				if w.Code != http.StatusOK || !strings.Contains(body.Warning, "notifications") || body.Token == testToken {
+					t.Fatal("expected a new access token and a notification settings warning")
+				}
+				noErr(t, ValidateToken(body.Token))
+				ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", `{"token":"`+body.Token+`"}`)
+			}
+			ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", other)
+			ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", mine)
+			if err := p.keepOnly(""); err == nil {
+				t.Fatal("a second save still has to wait")
+			}
+			repair()
+			ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+			saved := &pushStore{path: p.path, records: p.records}
+			noErr(t, saved.loadLocked())
+			if len(saved.file.Subscriptions) != 0 {
+				t.Fatal("the next sign-out did not save the change")
+			}
+		})
+	}
 }
 
 // deadlineWriter counts the deadlines set on its connection, each of which

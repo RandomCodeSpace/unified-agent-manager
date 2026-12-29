@@ -89,7 +89,8 @@ func (s *Server) accessToken() (token string, key []byte) {
 // requests and notifications, and returns the access token. A newToken takes
 // the token's place; without one the signing secret is replaced. Either makes
 // a new signing key. Threads are not touched. pushEndpoint is r's browser's
-// own push subscription, "" for none.
+// own push subscription, "" for none. A token with an error means that the
+// sign-out took effect but the notification settings could not be saved.
 func (s *Server) signOutOthers(r *http.Request, newToken bool, pushEndpoint string) (string, error) {
 	s.signOutMu.Lock()
 	defer s.signOutMu.Unlock()
@@ -127,10 +128,12 @@ func (s *Server) signOutOthers(r *http.Request, newToken bool, pushEndpoint stri
 	s.token, s.signSecret, s.signKey, s.kept = token, secret, key, kept
 	s.keyMu.Unlock()
 	s.open.end(errSignedOut, func(r *openRequest) bool { return r.session != session })
+	log.Info("web signed out all other browsers", "new_token", newToken)
 	if err := s.m.push.keepOnly(pushEndpoint); err != nil {
 		log.Warn("the signed-out browsers may still get notifications", "error", err)
+		return token, &Error{Status: http.StatusInternalServerError, Code: "notifications_not_saved",
+			Message: "Other browsers are signed out, but their notifications may continue. Check the disk and sign out the other browsers again."}
 	}
-	log.Info("web signed out all other browsers", "new_token", newToken)
 	return token, nil
 }
 
@@ -357,11 +360,16 @@ func (s *Server) handleNewAccessToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := s.signOutOthers(r, true, body.PushEndpoint)
-	if err != nil {
+	if token == "" {
 		writeFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+	// The new token is in use even if the notification settings could not be saved.
+	reply := map[string]string{"token": token}
+	if err != nil {
+		reply["warning"] = err.Error()
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
@@ -405,22 +413,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	// The route is behind authentication, so the cookie verified: end its
 	// session on the server too, or a copy of it would work until it expires.
 	// Other browsers' cookies have their own MAC and stay signed in. The file
-	// views opened under the session end with it; they can outlive its cookie
-	// by up to fileKeyTTL. Its open requests end now, but for this one.
+	// views opened under the session end with it. Its open requests end now,
+	// but for this one.
+	s.setCookie(w, r, cookieName, "/", "", -1)
 	if mac, exp, ok := s.sessionMAC(r); ok {
-		now := time.Now().Unix()
-		// Both are recorded even when a save fails: the set still holds in
-		// this process.
-		err := s.revoked.revoke(fileSession(mac), max(exp, now+int64(fileKeyTTL/time.Second)), now)
-		if sessionErr := s.revoked.revoke(mac, exp, now); sessionErr != nil {
-			err = sessionErr
-		}
-		if err != nil {
-			log.Warn("web logout: the signed-out session may come back after a restart", "error", err)
-		}
+		err := s.revoked.revoke(mac, exp, time.Now().Unix())
 		session, asking := fileSession(mac), openRequestOf(r)
 		s.open.end(errSignedOut, func(r *openRequest) bool { return r.session == session && r != asking })
+		if err != nil {
+			log.Warn("web logout: the signed-out session may come back after a restart", "error", err)
+			writeError(w, http.StatusInternalServerError, "This browser is signed out, but UAM could not save the change. The sign-in may work again after a restart.")
+			return
+		}
 	}
-	s.setCookie(w, r, cookieName, "/", "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }

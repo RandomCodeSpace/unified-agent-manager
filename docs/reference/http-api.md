@@ -72,6 +72,12 @@ others. They end the other sign-ins' open requests, event streams and
 terminal commands included. The caller's cookie and file keys stay valid.
 When the new key cannot be saved they answer 500 and change nothing.
 
+If UAM cannot save the notification settings after the other browsers sign
+out, `/api/logout/others` answers 500 with code `notifications_not_saved`.
+`/api/access-token` returns the new token with a `warning` in that case.
+If `/api/logout` cannot save the sign-out, it clears the cookie and ends the
+sign-in in memory, then answers 500.
+
 ### Health
 
 `GET /api/health` runs the checks and answers `{"checked_at","checks"}`. A

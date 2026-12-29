@@ -1,7 +1,7 @@
 // The sign-in screen: whether this browser is signed in, and the way back to that screen by Sign out or by a request
 // that the service no longer accepts.
 import { useEffect, useMemo, useState, type Dispatch } from 'react';
-import { onUnauthorized, type ApiClient } from '../api';
+import { describeError, onUnauthorized, type ApiClient } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import type { ThreadMemory } from './useThreadMemory';
 import type { ViewState } from './useViewState';
@@ -10,6 +10,7 @@ import type { ViewState } from './useViewState';
 export function useSignIn(api: ApiClient) {
   const [auth, setAuth] = useState<Auth>('checking');
   const [authRequired, setAuthRequired] = useState(true);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   useEffect(() => {
     api
       .auth()
@@ -19,13 +20,17 @@ export function useSignIn(api: ApiClient) {
       })
       .catch(() => setAuth('out'));
   }, [api]);
-  return { auth, setAuth, authRequired, setAuthRequired };
+  const onLoggedIn = () => {
+    setLogoutError(null);
+    setAuth('in');
+  };
+  return { auth, setAuth, authRequired, setAuthRequired, logoutError, setLogoutError, onLoggedIn };
 }
 
 /** Sign out (`logout`, where the service has a sign-in), and the same after a request the service refused (`onAuthLost`): no thread and no view stays. */
 export function useSignOut({
   api,
-  signIn: { setAuth, authRequired, setAuthRequired },
+  signIn: { setAuth, authRequired, setAuthRequired, setLogoutError },
   memory: { recentTasks, confirmedDetailRef },
   dispatch,
   view: { set },
@@ -46,8 +51,13 @@ export function useSignOut({
       setSettingsOpen(false);
       setAuth('out');
     };
-    return { logout: () => void api.logout().finally(reset), onAuthLost: reset };
-  }, [api, recentTasks, confirmedDetailRef, dispatch, setRoutinesFor, setSettingsOpen, setAuth]);
+    const logout = () =>
+      void api
+        .logout()
+        .catch((e) => setLogoutError(describeError(e)))
+        .finally(reset);
+    return { logout, onAuthLost: reset };
+  }, [api, recentTasks, confirmedDetailRef, dispatch, setRoutinesFor, setSettingsOpen, setAuth, setLogoutError]);
   useEffect(() => {
     onUnauthorized(() => {
       setAuthRequired(true);

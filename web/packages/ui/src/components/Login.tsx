@@ -6,11 +6,12 @@ import { UamMark } from './ui/uam';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
-export function Login({ onLoggedIn }: Readonly<{ onLoggedIn: () => void }>) {
+export function Login({ onLoggedIn, logoutError }: Readonly<{ onLoggedIn: () => void; logoutError?: string | null }>) {
   const api = useApi();
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const message = error ?? logoutError;
   const field = useRef<HTMLInputElement>(null);
   // The page has one purpose; the field takes focus when it appears.
   useEffect(() => {
@@ -67,9 +68,9 @@ export function Login({ onLoggedIn }: Readonly<{ onLoggedIn: () => void }>) {
             onChange={(e) => setToken(e.target.value)}
           />
         </div>
-        {error && (
+        {message && (
           <Note tone="error" role="alert">
-            {error}
+            {message}
           </Note>
         )}
         <div>

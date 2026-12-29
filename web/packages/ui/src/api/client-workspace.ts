@@ -70,7 +70,8 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     /** Ends every other browser's sign-in. `push_endpoint` is this browser's push subscription, the only one kept. */
     signOutOthers: (push_endpoint: string) => call<void>('POST', '/api/logout/others', { push_endpoint }),
     /** Replaces the access token, which is answered this once, and signs out every other browser. */
-    newAccessToken: (push_endpoint: string) => call<{ token: string }>('POST', '/api/access-token', { push_endpoint }),
+    newAccessToken: (push_endpoint: string) =>
+      call<{ token: string; warning?: string }>('POST', '/api/access-token', { push_endpoint }),
     meta: () => call<Meta>('GET', '/api/meta'),
     /** The running and installed UAM; the service looks at its binary first, at most every few seconds. */
     service: () => call<ServiceStatus>('GET', '/api/service'),

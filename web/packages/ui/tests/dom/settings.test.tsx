@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCallback, useEffect, useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -479,6 +479,42 @@ describe('settings', () => {
     } finally {
       auth.mockRestore();
       logout.mockRestore();
+    }
+  });
+
+  test('Log out shows a save error on the sign-in page', async () => {
+    const message = 'This browser is signed out, but UAM could not save the change.';
+    const auth = vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
+    const logout = vi.spyOn(api, 'logout').mockRejectedValue(new Error(message));
+    const login = vi.spyOn(api, 'login').mockResolvedValue(undefined);
+    try {
+      const { user, card } = await openSettings('UAM and access', 'Access', true);
+      await user.click(card.getByRole('button', { name: 'Log out' }));
+      expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      // A request that finishes after logout also takes us to the sign-in page.
+      const endSession = async () => {
+        const late = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 401 }));
+        try {
+          await act(async () => {
+            await api.listDirs().catch(() => {});
+          });
+        } finally {
+          late.mockRestore();
+        }
+      };
+      await endSession();
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      await user.type(screen.getByLabelText('Access token'), 'test');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull());
+      await endSession();
+      expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();
+      expect(screen.queryByText(message)).toBeNull();
+    } finally {
+      auth.mockRestore();
+      logout.mockRestore();
+      login.mockRestore();
     }
   });
 
