@@ -376,10 +376,11 @@ func (m *Manager) holdsRestartLocked(s *webSession) bool {
 }
 
 // restartWaitsLocked reports whether a restart that is not forced waits: for a
-// Thread, or for a backup or a restore, which it would end halfway. The caller
-// holds mu.
+// Thread, or for what it would end halfway, which is a backup or a restore, or
+// work such as the creation of a Thread that is not listed yet (beginChange).
+// The caller holds mu.
 func (m *Manager) restartWaitsLocked() bool {
-	if m.backups.hold != nil {
+	if m.backups.hold != nil || m.backups.changes.Load() > 0 {
 		return true
 	}
 	for _, s := range m.sessions {
