@@ -241,7 +241,8 @@ func gitCommandOptions(sub string, args []string) []string {
 		a := args[i]
 		opts = append(opts, a)
 		// commit's -u and -S only take attached values.
-		if takesNext(a, short, long...) && !(sub == "commit" && (strings.HasSuffix(a, "u") || strings.HasSuffix(a, "S"))) {
+		attached := sub == "commit" && (strings.HasSuffix(a, "u") || strings.HasSuffix(a, "S"))
+		if !attached && takesNext(a, short, long...) {
 			i++
 		}
 	}

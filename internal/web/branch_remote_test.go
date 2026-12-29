@@ -325,26 +325,55 @@ func TestDeletedThreadNeedsItsUpstream(t *testing.T) {
 }
 
 // A deletion already waiting for a merge can find the branch gone on
-// origin. Keep the tracking ref until that commit is proven merged.
+// origin. The tracking ref goes only when its own commit is merged.
 func TestTrackingRefNeedsAMerge(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, false)
 	h.push("work.txt", "work\n")
 	r := h.goneHere()
 	gitIn(t, h.bare, "branch", "-D", h.branch)
-	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteWaits || !h.tracked(h.branch) {
+	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || !h.tracked(h.branch) {
 		t.Fatalf("unmerged = %s, tracked %v", got, h.tracked(h.branch))
 	}
 	gitIn(t, h.bare, "update-ref", "refs/heads/main", r.Head)
 	// A fetch can also have left a different commit in the tracking ref.
 	tracking := "refs/remotes/origin/" + h.branch
 	gitIn(t, h.repo, "update-ref", tracking, "feature")
-	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteRefused || !h.tracked(h.branch) {
+	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || !h.tracked(h.branch) {
 		t.Fatalf("changed = %s, tracked %v", got, h.tracked(h.branch))
 	}
 	gitIn(t, h.repo, "update-ref", tracking, r.Head)
 	if got, err := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || err != nil || h.tracked(h.branch) {
 		t.Fatalf("merged = %s, %v, tracked %v", got, err, h.tracked(h.branch))
+	}
+}
+
+// The host can bring a branch up to date and merge that. The tracking ref then
+// has the commits from before, and goes with the branch all the same, also when
+// the host deleted the branch itself.
+func TestBranchThatTheHostUpdatedGoes(t *testing.T) {
+	t.Parallel()
+	for name, deleted := range map[string]bool{"still on origin": false, "deleted by the host": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bothHosts(t, func(t *testing.T, h *shipHost) {
+				h.freeze(t)
+				h.push("work.txt", "work\n")
+				h.set(func(h *shipHost) {
+					h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
+					h.update()
+					h.merge()
+				})
+				if deleted {
+					gitIn(t, h.bare, "branch", "-D", h.branch)
+				}
+				h.putAway()
+				h.m.deleteRemoteBranches()
+				if branchExists(t, h.repo, h.branch) || h.onRemote(h.branch) || h.tracked(h.branch) || len(h.remotes()) != 0 {
+					t.Fatalf("here %v, on origin %v, tracked %v, still to do %+v", branchExists(t, h.repo, h.branch), h.onRemote(h.branch), h.tracked(h.branch), h.remotes())
+				}
+			})
+		})
 	}
 }
 
