@@ -193,7 +193,7 @@ func otherSettingsFolder(unit []byte) string {
 
 // sameFolder reports whether a and b are one folder under two names.
 func sameFolder(a, b string) bool {
-	first, errA := os.Stat(a)
+	first, errA := os.Stat(a) // #nosec G703 -- read-only stat of a folder that uam's own unit names.
 	second, errB := os.Stat(b)
 	return errA == nil && errB == nil && os.SameFile(first, second)
 }
