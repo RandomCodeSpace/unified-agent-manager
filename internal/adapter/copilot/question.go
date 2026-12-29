@@ -20,8 +20,9 @@ import (
 // for a Connector-owned server, a form title. Whichever side comes first waits
 // for the other. Each side is bounded; an unpaired event expires.
 type requestLinks struct {
-	events  []requestEvent // events without a callback yet, oldest first
-	waiting []*interaction // pending callbacks without an event yet, oldest first
+	events    []requestEvent // events without a callback yet, oldest first
+	waiting   []*interaction // pending callbacks without an event yet, oldest first
+	completed []string       // recently completed elicitation IDs, oldest first
 }
 
 type requestEvent struct {

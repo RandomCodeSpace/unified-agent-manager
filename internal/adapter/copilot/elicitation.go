@@ -82,7 +82,7 @@ func (c *conversation) elicitAttributed(req copilot.ElicitationContext) (copilot
 	ix, err := elicitationOf(req, now)
 	in := &interaction{Interaction: ix, requestID: req.RequestID}
 	c.mu.Lock()
-	if c.closed {
+	if c.closed || slices.Contains(c.links.completed, req.RequestID) {
 		c.mu.Unlock()
 		return copilot.AttributedElicitationResult{}, errNoUser
 	}
@@ -620,6 +620,14 @@ func elicitTitle(d *rpc.ElicitationRequestedData) string {
 // its handler is released without an answer.
 func (c *conversation) elicitCompletedLocked(d *rpc.ElicitationCompletedData) {
 	l := &c.links
+	// The SDK can deliver the callback after the completion. Remember
+	// recent IDs so it cannot ask the owner for an answer that is too late.
+	if d.RequestID != "" {
+		if len(l.completed) >= maxRequestLinks {
+			l.completed = l.completed[1:]
+		}
+		l.completed = append(l.completed, d.RequestID)
+	}
 	l.events = slices.DeleteFunc(l.events, func(e requestEvent) bool { return e.requestID == d.RequestID })
 	for id, in := range c.pending {
 		if in.Elicitation == nil || in.requestID == "" || in.requestID != d.RequestID {

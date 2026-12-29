@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -41,10 +42,12 @@ type conversation struct {
 	end    context.CancelFunc
 	acting sync.WaitGroup
 
-	mu        sync.Mutex
-	closed    bool
-	pending   map[string]*interaction
-	tokenSeen map[string]bool
+	mu          sync.Mutex
+	closed      bool
+	shutdownErr error // the CLI's reason if the session ended during Open
+	withdrawErr error // last failed background permission withdrawal, reported by Close
+	pending     map[string]*interaction
+	tokenSeen   map[string]bool
 	// tokenOrder holds tokenSeen's IDs oldest first, so only the last
 	// maxTokenSeen usage events stay remembered for the conversation.
 	tokenOrder []string
@@ -336,7 +339,7 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 	c.p.forget(c)
 	ctx, cancel := context.WithTimeout(ctx, webStopTimeout)
 	defer cancel()
-	answerNobody(ctx, c.sess, perms)
+	withdrawErr := answerNobody(ctx, c.sess, perms)
 	done := make(chan error, 1)
 	go func() {
 		defer log.Recover("copilot conversation release", &c.mu, &c.p.mu)
@@ -349,7 +352,8 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 				err = fmt.Errorf("release usage ownership: %w", releaseErr)
 			}
 		}
-		done <- err
+		// No background withdrawal can write withdrawErr after acting.Wait.
+		done <- errors.Join(withdrawErr, c.withdrawErr, err)
 	}()
 	select {
 	case err := <-done:
@@ -360,7 +364,7 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 		return nil
 	case <-ctx.Done():
 		c.p.poke()
-		return fmt.Errorf("close copilot conversation: %w", ctx.Err())
+		return errors.Join(withdrawErr, fmt.Errorf("close copilot conversation: %w", ctx.Err()))
 	}
 }
 
@@ -374,6 +378,13 @@ func (c *conversation) sessionShutDownLocked(d *rpc.SessionShutdownData) {
 	reason := "Copilot session shut down"
 	if d.ErrorReason != nil {
 		reason += ": " + clip(displaytext.Sanitize(*d.ErrorReason), maxErrorText)
+	}
+	c.shutdownErr = fmt.Errorf("%w: %s", agentapi.ErrClosed, reason)
+	if c.sess == nil {
+		// Open still owns the session. It will detach once it has the
+		// handle and return the failure to the caller.
+		c.endLocked(nil)
+		return
 	}
 	// Released as detach does it, off the event goroutine: the detach
 	// is due before the exit lets anything reopen the session. The CLI

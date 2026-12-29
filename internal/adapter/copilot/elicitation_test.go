@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -266,6 +267,40 @@ func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
 	if got := h.sink.interaction(second.ID); got.State != agentapi.InteractionRejected || got.Resolution != "declined" {
 		t.Fatalf("own answer = %+v", got)
 	}
+}
+
+// The SDK may deliver a form callback after the CLI cancelled its request.
+func TestWebCancelledElicitationBeforeCallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		startTurn(t, h)
+		h.fs.onEvent(ev("request", &rpc.ElicitationRequestedData{RequestID: "r1", Message: "Choose", ToolCallID: strp("call-1")}))
+		cancel := rpc.ElicitationCompletedActionCancel
+		h.fs.onEvent(ev("cancelled", &rpc.ElicitationCompletedData{RequestID: "r1", Action: &cancel}))
+		h.fs.onEvent(ev("stopped", &rpc.AssistantIdleData{Aborted: option(true)}))
+		req := copilot.ElicitationContext{
+			RequestID: "r1", Message: "Choose",
+			RequestedSchema: &copilot.ElicitationSchema{Properties: map[string]any{"name": map[string]any{"type": "string"}}},
+		}
+		done := elicitAsync(h.fs, req)
+		synctest.Wait()
+		select {
+		case r := <-done:
+			if !errors.Is(r.err, errNoUser) {
+				t.Fatalf("late callback error = %v", r.err)
+			}
+		default:
+			t.Fatal("late callback still waits for an answer")
+		}
+		if h.sink.question() != nil {
+			t.Fatal("cancelled form shown again")
+		}
+		req.RequestID = "r2"
+		done = elicitAsync(h.fs, req)
+		q := pendingElicitation(t, h)
+		mustOK(t, h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Cancel: true}))
+		<-done
+	})
 }
 
 // Close (and every other end of the conversation) releases a waiting
