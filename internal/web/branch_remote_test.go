@@ -418,6 +418,9 @@ func TestRemoteCleanupAfterTurningItOn(t *testing.T) {
 	if branchExists(t, h.repo, h.branch) || len(h.remotes()) != 0 {
 		t.Fatalf("branch here %v, still to do %+v", branchExists(t, h.repo, h.branch), h.remotes())
 	}
+	st := h.m.store
+	noErr(t, h.m.Shutdown(t.Context()))
+	h.start(st, agenttest.NewProvider("fake", allCaps))
 	keepRemote(t, h, false)
 	h.m.findRemotes()
 	h.m.findRemotes() // once
