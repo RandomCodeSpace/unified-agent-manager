@@ -73,7 +73,11 @@ func declaredFile(ctx context.Context, roots fileRoots, projects []Project, gran
 	if root, rel, err := resolveTaskFile(roots.own, path); err == nil && readable(root, rel) {
 		return filepath.Join(roots.own, rel), nil
 	}
-	reasons := []error{whyNotIn(roots.own, path)}
+	own := whyNotIn(roots.own, path)
+	if own == errShowFolder {
+		return "", own
+	}
+	reasons := []error{own}
 	if same := roots.inProject(path); same != "" {
 		if isProjectFile(roots.project, same) {
 			return path, nil
