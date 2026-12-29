@@ -124,6 +124,12 @@ test('the page and the guide give a profile folder of the owner', async () => {
   expect(guide).not.toContain('--user-data-dir=C:');
 });
 
+// ssh can ask for a password, so the window of the start example must be one that the owner can open.
+test('the start example of the guide does not hide its window', () => {
+  expect(browserGuide()).toContain('powershell -WindowStyle Minimized ');
+  expect(browserGuide()).not.toContain('-WindowStyle Hidden');
+});
+
 test('the browser that shows UAM comes first', () => {
   expect(inspectAddresses('Chrome/149.0 Safari/537.36 Edg/149.0').map((a) => a.label)).toEqual(['Edge', 'Chrome']);
   expect(inspectAddresses('Chrome/149.0 Safari/537.36').map((a) => a.label)).toEqual(['Chrome', 'Edge']);

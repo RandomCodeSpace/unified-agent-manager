@@ -101,8 +101,12 @@ Save it as `my-browser.ps1`. To start it when you sign in, press Windows+R, type
 `shell:startup`, and put a shortcut with this target in the folder that opens:
 
 ```text
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\path\to\my-browser.ps1"
+powershell -WindowStyle Minimized -ExecutionPolicy Bypass -File "C:\path\to\my-browser.ps1"
 ```
+
+The window starts minimized. If `ssh` asks for a password or about the key of the server,
+the question is in that window: open it from the taskbar. To stop the script, close the
+window. The browser stays open.
 
 ## Use it
 
