@@ -491,6 +491,22 @@ func gitGuardStash(args []string) bool {
 	switch args[0] {
 	case "push":
 		return !named
+	case "save":
+		// The older spelling takes the message as words after the options.
+		for i := 1; i < len(args); i++ {
+			a := args[i]
+			if takesNext(a, "U", "--unified", "--inter-hunk-context") {
+				i++
+				continue
+			}
+			if a == "--" {
+				return !named && strings.TrimSpace(strings.Join(args[i+1:], " ")) == ""
+			}
+			if !strings.HasPrefix(a, "-") && strings.TrimSpace(a) != "" {
+				return false
+			}
+		}
+		return !named
 	case "pop", "clear":
 		return true
 	case "apply", "drop":
