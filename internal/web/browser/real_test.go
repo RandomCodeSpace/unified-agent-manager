@@ -53,6 +53,7 @@ func real(t *testing.T) (f *fixture, cli func(dir string, args ...string) string
 	t.Parallel()
 	f = newFixture(t, 1)
 	f.find, f.findChrome = exec.LookPath, func() string { return realChrome }
+	f.look = 200 * time.Millisecond // it must find the process of the real program
 	f.core.noSandbox = os.Getenv("CI") != "" || os.Getuid() == 0
 	return f, func(dir string, args ...string) string {
 		t.Helper()

@@ -291,6 +291,21 @@ func TestASessionThatEndsByItselfLeavesNothing(t *testing.T) {
 	}
 }
 
+// The look that ends the session of one Thread keeps that of another one, which
+// looked first.
+func TestASessionThatRunsStays(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, quiet(t))
+	f.look = 10 * time.Millisecond
+	f.must(f.use(threadA, onServer), false)
+	f.must(f.use(threadB, onServer), false)
+	f.remove("session-uam-bbbbbbbb")
+	f.until("end of the other session", func() bool { return f.http(http.MethodGet, "/api/browser").Server.Threads < 2 })
+	if s := f.http(http.MethodGet, "/api/browser").Server; !s.Runs || s.Threads != 1 || f.sessionsRun() != 1 {
+		t.Errorf("status %+v, %d processes", s, f.sessionsRun())
+	}
+}
+
 func TestOneChromeForAllThreads(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, 1)
