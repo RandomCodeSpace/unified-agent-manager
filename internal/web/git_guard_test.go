@@ -708,6 +708,35 @@ func testAnotherCheckout(t *testing.T, mode string) {
 	check(other, "commit -am all", true)
 }
 
+// An option that makes a command safe must still be set at the end.
+// An option value or a path that looks like a flag changes nothing.
+func TestGitGuardUsesTheLastOption(t *testing.T) {
+	t.Parallel()
+	for command, deny := range map[string]bool{
+		"git push -n --no-dry-run --force":                            true,
+		"git push --dry --no-dr origin :topic":                        true,
+		"git push --no-dry-run -un --force":                           false,
+		"git push -n -o --no-dry-run --force":                         false,
+		"git push --push-opt -n --force":                              true,
+		"git push -n --force -- origin --no-dry-run":                  false,
+		"git -c clean.requireForce=false clean -nd --no-dr":           true,
+		"git -c clean.requireForce=false clean --dry --no-dry-run -n": false,
+		"git -c clean.requireForce=false clean -e -n":                 true,
+		"git -c clean.requireForce=false clean -en":                   true,
+		"git clean -fn --no-dry":                                      true,
+		"git clean -f --no-dry -n":                                    false,
+		"git restore -S --no-stag .":                                  true,
+		"git restore --no-staged -S .":                                false,
+		"git restore -sS .":                                           true,
+		"git checkout -p --no-pat topic":                              true,
+		"git stash push -m work --no-message":                         true,
+	} {
+		if got := gitGuardToolUse(shellUse(command), gitGuard{worktree: "/repo"}); (got != "") != deny {
+			t.Errorf("%s: %q", command, got)
+		}
+	}
+}
+
 // A branch that the shell names is not deleted unread, and what a push is told
 // for GitLab is no force and no deletion.
 func TestGitGuardReadsAPush(t *testing.T) {

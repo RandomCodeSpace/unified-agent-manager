@@ -125,7 +125,7 @@ func gitChangesBranch(sub string, args []string) bool {
 		return sub == "switch"
 	}
 	opts := gitOptions(args)
-	if len(args) > len(opts)+1 || shortFlag(opts, 'p', "bB") || longOption(opts, "--patch") || longOption(opts, "--ours") || longOption(opts, "--theirs") {
+	if len(args) > len(opts)+1 || optionSet(opts, 'p', "--patch", "bB") || longOption(opts, "--ours") || longOption(opts, "--theirs") {
 		return false
 	}
 	if shortOption(opts, 'b') || shortOption(opts, 'B') || longOption(opts, "--detach") || longOption(opts, "--orphan") {
@@ -153,7 +153,7 @@ func gitSharedCall(sub string, args []string) string {
 		sub == "add" && !paths && (shortOption(opts, 'u') || longOption(opts, "--update")),
 		sub == "add" && (shortOption(opts, 'A') || longOption(opts, "--all") || slices.ContainsFunc(args, isBlanketPath)):
 		return lead + "Commit only your own files: git add <file>..., then git commit without -a; -a, add -u, add -A and add . take in its edits too."
-	case sub == "stash" && (len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "push" || args[0] == "save") && len(opts)+1 >= len(args):
+	case sub == "stash" && (len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "push" || args[0] == "save") && len(gitOptions(args))+1 >= len(args):
 		return lead + "A stash without paths takes its edits too: use git stash push -m <unique tag> -- <file>..., or commit your own files."
 	case gitChangesBranch(sub, args):
 		return lead + "Changing the branch here moves it too: stay on this branch, or in a checkout no thread works in use " + elsewhere + ". To bring a file back, use git restore <file>."
@@ -210,26 +210,39 @@ func shortOption(opts []string, flag byte) bool {
 // commitValued are the short options of git commit that take a value.
 const commitValued = "mCcFtuS"
 
-// gitCommandOptions skips separate commit option values before looking
-// for flags or the end of options. -u and -S only take attached values.
+// takesNext reports an option that takes the next word as its value.
+// A long option can be shortened, and a short one can end a group.
+func takesNext(a, short string, long ...string) bool {
+	if strings.HasPrefix(a, "--") {
+		return len(a) > 2 && slices.ContainsFunc(long, func(name string) bool { return strings.HasPrefix(name, a) })
+	}
+	return len(a) > 1 && a[0] == '-' && strings.IndexAny(a, short) == len(a)-1
+}
+
+// gitCommandOptions skips separate option values before looking for
+// flags or the end of options. A pattern for clean can itself be "-n".
 func gitCommandOptions(sub string, args []string) []string {
-	if sub != "commit" {
+	var short string
+	var long []string
+	switch sub {
+	case "commit":
+		short, long = commitValued, []string{"--message", "--reuse-message", "--reedit-message", "--file", "--template"}
+	case "clean":
+		short, long = "e", []string{"--exclude"}
+	case "restore":
+		short, long = "sU", []string{"--source", "--conflict", "--pathspec-from-file", "--unified", "--inter-hunk-context"}
+	case "stash":
+		short, long = "m", []string{"--message", "--pathspec-from-file"}
+	default:
 		return gitOptions(args)
 	}
 	var opts []string
 	for i := 0; i < len(args) && args[i] != "--"; i++ {
 		a := args[i]
 		opts = append(opts, a)
-		switch a {
-		case "--message", "--reuse-message", "--reedit-message", "--file", "--template":
+		// commit's -u and -S only take attached values.
+		if takesNext(a, short, long...) && !(sub == "commit" && (strings.HasSuffix(a, "u") || strings.HasSuffix(a, "S"))) {
 			i++
-		default:
-			if len(a) < 2 || a[0] != '-' || a[1] == '-' {
-				continue
-			}
-			if j := strings.IndexAny(a, commitValued); j == len(a)-1 && a[j] != 'u' && a[j] != 'S' {
-				i++
-			}
 		}
 	}
 	return opts
@@ -246,8 +259,7 @@ func pushWords(args []string) (opts, refs []string) {
 		case !strings.HasPrefix(a, "-"):
 			refs = append(refs, a)
 			continue
-		case !strings.HasPrefix(a, "--") && strings.IndexByte(a, 'o') == len(a)-1,
-			slices.Contains([]string{"--push-option", "--repo", "--receive-pack", "--exec", "--recurse-submodules"}, a):
+		case takesNext(a, "o", "--push-option", "--repo", "--receive-pack", "--exec", "--recurse-submodules"):
 			i++
 		}
 		opts = append(opts, a)
@@ -276,6 +288,22 @@ func longOption(opts []string, name string) bool {
 	})
 }
 
+// optionSet is for an option that makes a command safe. Only its last
+// setting counts: git accepts --no-<name>, also shortened, to undo it.
+func optionSet(opts []string, flag byte, name, valued string) bool {
+	off := "--no-" + strings.TrimPrefix(name, "--")
+	for i := len(opts) - 1; i >= 0; i-- {
+		word := opts[i : i+1]
+		if longOption(word, off) {
+			return false
+		}
+		if shortFlag(word, flag, valued) || longOption(word, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // gitGuardCall checks one parsed command; quoted text such as a commit
 // message is a single word, so it never matches.
 func gitGuardCall(words, env []string) string {
@@ -295,7 +323,7 @@ func gitGuardCall(words, env []string) string {
 			return gitGuardLead + "git reset --hard or --merge discards uncommitted work, including other Threads' in a shared folder; use git restore <file> for your own files, or commit first."
 		}
 	case "clean":
-		if short('f') || long("--force") || sets("clean.requireforce") && !short('n') && !long("--dry-run") {
+		if !optionSet(opts, 'n', "--dry-run", "e") && (shortFlag(opts, 'f', "e") || long("--force") || sets("clean.requireforce")) {
 			return gitGuardLead + "git clean with force deletes untracked files with no undo; run git clean -n to preview, then remove named files."
 		}
 	case "checkout", "switch":
@@ -306,7 +334,7 @@ func gitGuardCall(words, env []string) string {
 			return gitGuardLead + "git checkout with ., ./, :/ or * discards all uncommitted work; pass explicit paths (git restore <file>...) instead."
 		}
 	case "restore":
-		staged := short('S') || long("--staged")
+		staged := optionSet(opts, 'S', "--staged", "sU")
 		worktree := short('W') || long("--worktree")
 		if (!staged || worktree) && slices.ContainsFunc(args, isBlanketPath) {
 			return gitGuardLead + "git restore with ., ./, :/ or * discards all uncommitted work; pass explicit paths (git restore <file>...) instead."
@@ -330,7 +358,7 @@ func gitGuardCall(words, env []string) string {
 	case "push":
 		var refs []string
 		opts, refs = pushWords(args)
-		if shortFlag(opts, 'n', "o") || long("--dry-run") {
+		if optionSet(opts, 'n', "--dry-run", "o") {
 			return "" // it changes nothing
 		}
 		if shortFlag(opts, 'f', "o") || long("--force") || slices.ContainsFunc(refs, func(a string) bool { return strings.HasPrefix(a, "+") }) {
@@ -454,7 +482,7 @@ func gitTargets(call shell.Call, check func(flag, value, target string) string) 
 // gitGuardStash reports a stash call that adds an unnamed entry or acts on
 // the top entry, which may belong to another worktree.
 func gitGuardStash(args []string) bool {
-	named := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-m") || strings.HasPrefix(a, "--message") })
+	named := optionSet(gitCommandOptions("stash", args), 'm', "--message", "")
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return !named
 	}
