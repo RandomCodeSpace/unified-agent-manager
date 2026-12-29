@@ -463,6 +463,24 @@ func (m *Manager) startLoops(usage bool, cliNames []string) {
 		go m.supervise("binary loop", m.binaryLoop)
 	}
 	go m.supervise("image loop", m.imageLoop)
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer log.Recover("check the database")
+		m.checkDatabase()
+	}()
+}
+
+// checkDatabase tells of damaged pages, as the ones that hold the records of
+// uploads: without it, what they had is only missing. Health shows the error.
+func (m *Manager) checkDatabase() {
+	found, err := m.store.Records().Damage(m.ctx)
+	switch {
+	case found != "":
+		log.Error("the database with the saved data is damaged", "path", m.store.Path(), "found", found)
+	case err != nil && m.ctx.Err() == nil:
+		log.Warn("could not check the database", "error", err)
+	}
 }
 
 // startSaveRetry is how long uam waits before it tries the save of a start
