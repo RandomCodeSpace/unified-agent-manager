@@ -47,6 +47,8 @@ type Records struct {
 	db  *sql.DB
 	tx  *sql.Tx // only for the duration of an UpdateSessions callback
 	dir string
+	// step is called at each step of an import (OpenReporting); nil: nobody asks.
+	step func()
 }
 
 // threadCache keeps the decoded rows of the table threads, so a load decodes

@@ -89,54 +89,88 @@ func (s *Store) openSQLite() error {
 				return err
 			}
 		}
-		info, err := os.Lstat(s.path)
-		if errors.Is(err, fs.ErrNotExist) {
-			if err = s.initialize(legacy); err != nil {
-				return fmt.Errorf("import UAM state: %w", err)
-			}
-			if s.path == legacy.path {
-				return nil
-			}
-		} else if err != nil {
-			return err
-		} else if !info.Mode().IsRegular() || info.Size() == 0 {
-			return fmt.Errorf("refusing invalid UAM database %s", s.path)
+		records, err := s.openRecords(legacy)
+		if errors.Is(err, errOutdated) {
+			// The unused import is aside, so this makes a new one.
+			records, err = s.openRecords(legacy)
 		}
-		if err := os.Chmod(s.path, 0600); err != nil {
+		if err != nil || records == nil {
 			return err
 		}
-		db, err := connect(s.path, false)
-		if err != nil {
-			return err
-		}
-		records := &Records{db: db, dir: dir}
-		if err = records.check(); noIndexFile(err) {
-			// On a full disk the service still starts, and tells the owner. With the
-			// database to itself, SQLite keeps the index in memory.
-			log.Warn("no space for the index file of the database; no other program can read it until UAM restarts", "path", s.path, "error", err)
-			_ = db.Close()
-			if db, err = connect(s.path, false, "locking_mode(EXCLUSIVE)"); err != nil {
-				return err
-			}
-			records.db = db
-			err = records.check()
-		}
-		if err == nil {
-			err = records.archive()
-		}
-		if err == nil {
-			// Nothing this version needs, so a full disk does not stop the start.
-			if err := stopOlderVersions(legacy.path); err != nil {
-				log.Warn("could not make the folder that stops older versions", "path", legacy.path, "error", err)
-			}
-		}
-		if err != nil {
-			_ = db.Close()
-			return fmt.Errorf("open %s: %w", s.path, err)
+		// Nothing this version needs, so a full disk does not stop the start.
+		if err := stopOlderVersions(legacy.path); err != nil {
+			log.Warn("could not make the folder that stops older versions", "path", legacy.path, "error", err)
 		}
 		s.records = records
 		return nil
 	})
+}
+
+// openRecords opens the database, after an import of the old files when there
+// is none, and moves these files away. It returns nothing when it has to leave
+// the state in the old file. After errOutdated the next call imports again.
+func (s *Store) openRecords(legacy *Store) (*Records, error) {
+	info, err := os.Lstat(s.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = s.initialize(legacy); err != nil {
+			return nil, fmt.Errorf("import UAM state: %w", err)
+		}
+		if s.path == legacy.path {
+			return nil, nil
+		}
+	} else if err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, fmt.Errorf("refusing invalid UAM database %s", s.path)
+	}
+	if err := os.Chmod(s.path, 0600); err != nil {
+		return nil, err
+	}
+	db, err := connect(s.path, false)
+	if err != nil {
+		return nil, err
+	}
+	records := &Records{db: db, dir: filepath.Dir(s.path), step: s.step}
+	if err = records.check(); noIndexFile(err) {
+		// On a full disk the service still starts, and tells the owner. With the
+		// database to itself, SQLite keeps the index in memory.
+		log.Warn("no space for the index file of the database; no other program can read it until UAM restarts", "path", s.path, "error", err)
+		_ = db.Close()
+		if db, err = connect(s.path, false, "locking_mode(EXCLUSIVE)"); err != nil {
+			return nil, err
+		}
+		records.db = db
+		err = records.check()
+	}
+	if err == nil {
+		err = records.archive()
+	}
+	if err == nil {
+		return records, nil
+	}
+	if errors.Is(err, errOutdated) {
+		if aside := s.setImportAside(db); aside != nil {
+			return nil, fmt.Errorf("set the unused import %s aside: %w", s.path, aside)
+		}
+		return nil, err
+	}
+	_ = db.Close()
+	return nil, fmt.Errorf("open %s: %w", s.path, err)
+}
+
+// setImportAside gives the database of an import that no version worked with
+// another name. It is not deleted: it can hold what the old files had.
+func (s *Store) setImportAside(db *sql.DB) error {
+	// A log left beside the old name would go into the next database.
+	if err := checkpointAndClose(db, s.path); err != nil {
+		return err
+	}
+	aside := s.backupPath()
+	if err := os.Rename(s.path, aside); err != nil {
+		return err
+	}
+	log.Warn("the old files changed after their import, so they are imported again", "unused", aside)
+	return atomicfile.SyncDir(filepath.Dir(s.path))
 }
 
 func (r *Records) check() error {
@@ -201,7 +235,8 @@ func (s *Store) initialize(legacy *Store) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	r := &Records{db: db, dir: dir}
+	r := &Records{db: db, dir: dir, step: s.step}
+	r.working()
 	if _, err = db.Exec(schema); err != nil {
 		return err
 	}
@@ -216,6 +251,7 @@ func (s *Store) initialize(legacy *Store) error {
 	}); err != nil {
 		return err
 	}
+	r.working()
 	var result string
 	if err = db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
 		return err
@@ -223,9 +259,11 @@ func (s *Store) initialize(legacy *Store) error {
 	if result != "ok" {
 		return fmt.Errorf("database integrity check: %s", result)
 	}
+	r.working()
 	if err = r.write(func(tx *sql.Tx) error { _, _, err := (&Store{}).readConfig(tx); return err }); err != nil {
 		return err
 	}
+	r.working()
 	if err = checkpointAndClose(db, tmp); err != nil {
 		return err
 	}
@@ -235,24 +273,26 @@ func (s *Store) initialize(legacy *Store) error {
 	return atomicfile.SyncDir(dir)
 }
 
+// working tells the caller of OpenReporting that the import goes on.
+func (r *Records) working() {
+	if r.step != nil {
+		r.step()
+	}
+}
+
 func (r *Records) importFiles(tx *sql.Tx) error {
 	root, err := os.OpenRoot(r.dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	names, err := oldFiles(root)
+	if err != nil {
+		return err
+	}
 	backup := "before-sqlite-" + rand.Text()
-	add := func(name string) error {
-		info, err := root.Lstat(name)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("expected a regular file at %s", name)
-		}
+	for _, name := range names {
+		r.working()
 		data, err := root.ReadFile(name)
 		if err != nil {
 			return err
@@ -271,16 +311,40 @@ func (r *Records) importFiles(tx *sql.Tx) error {
 			}
 		}
 		sum := sha256.Sum256(data)
-		_, err = tx.Exec("INSERT INTO migration VALUES(?,?,?)", name, filepath.Join(backup, name), sum[:])
-		return err
-	}
-	for _, name := range append([]string{LegacyName, usageName}, localRecords...) {
-		if err = add(name); err != nil {
+		if _, err = tx.Exec("INSERT INTO migration VALUES(?,?,?)", name, filepath.Join(backup, name), sum[:]); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// oldFiles are the names of the files to import, the state file first.
+func oldFiles(root *os.Root) ([]string, error) {
+	var names []string
+	add := func(name string) error {
+		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("expected a regular file at %s", name)
+		}
+		names = append(names, name)
+		return nil
+	}
+	for _, name := range append([]string{LegacyName, usageName}, localRecords...) {
+		if err := add(name); err != nil {
+			return nil, err
+		}
+	}
 	for _, tree := range []string{"web-attachments", "charts"} {
-		err = fs.WalkDir(root.FS(), tree, func(name string, d fs.DirEntry, err error) error {
+		if info, err := root.Lstat(tree); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return nil, linkedFolder(filepath.Join(root.Name(), tree))
+		}
+		err := fs.WalkDir(root.FS(), tree, func(name string, d fs.DirEntry, err error) error {
 			if name == tree && errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
@@ -304,10 +368,22 @@ func (r *Records) importFiles(tx *sql.Tx) error {
 			return nil
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return names, nil
+}
+
+// linkedFolder tells the owner how to put a folder in the place of the link at
+// path. UAM renames files between this folder and others in the config folder,
+// which does not work when the link goes to another disk.
+func linkedFolder(path string) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("%s is a symbolic link, and its folder is not there: %w", path, err)
+	}
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	return fmt.Errorf("%s is a symbolic link, but it must be a folder. If the data must stay on another disk, move the whole config folder there and link that. To replace this link with its folder, run this command: rm %[2]s && mv %[3]s %[2]s", path, quote(path), quote(target))
 }
 
 // The pending moves are part of the import transaction. After an interrupted
@@ -323,7 +399,7 @@ func (r *Records) archive() error {
 	}
 	defer func() { _ = root.Close() }()
 	return r.write(func(tx *sql.Tx) error {
-		files, err := pendingMoves(tx, root)
+		files, err := r.pendingMoves(tx, root)
 		if err != nil {
 			return err
 		}
@@ -345,16 +421,17 @@ func (r *Records) archive() error {
 			return err
 		}
 		for _, f := range files {
-			if f.moved {
-				continue
+			r.working()
+			switch {
+			case f.src == LegacyName:
+				err = r.moveState(f)
+			case !f.moved:
+				err = root.Rename(f.src, f.dst)
+				from[filepath.Dir(f.src)] = true
 			}
-			if _, err = root.Lstat(f.dst); !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("cannot archive %s over an existing file", f.src)
-			}
-			if err = root.Rename(f.src, f.dst); err != nil {
+			if err != nil {
 				return err
 			}
-			from[filepath.Dir(f.src)] = true
 		}
 		if err = r.syncDirs(to); err != nil {
 			return err
@@ -367,10 +444,44 @@ func (r *Records) archive() error {
 	})
 }
 
+// exchange is another one only in the tests of a file system without it.
+var exchange = atomicfile.Exchange
+
+// moveState moves the old state file, and in the same step puts the folder that
+// stops older versions in its place. So such a version never finds the files of
+// the Threads without the Threads, wherever this start ends. All of it is on
+// disk before another file moves.
+func (r *Records) moveState(f pendingMove) error {
+	src, dst := filepath.Join(r.dir, f.src), filepath.Join(r.dir, f.dst)
+	if f.moved {
+		return stopOlderVersions(src) // the start of an early beta can have left no folder
+	}
+	if err := stopOlderVersions(dst); err != nil {
+		return err
+	}
+	if exchange(src, dst) != nil {
+		// NFS, for example, has no exchange. There, only a kill between the two
+		// steps leaves neither the file nor the folder.
+		if err := os.RemoveAll(dst); err != nil {
+			return err
+		}
+		if err := os.Rename(src, dst); err != nil {
+			return err
+		}
+		if err := stopOlderVersions(src); err != nil {
+			// Without the folder, the file goes back. A folder without its note stays.
+			_ = os.Rename(dst, src)
+			return err
+		}
+	}
+	return r.syncDirs(map[string]bool{filepath.Dir(f.dst): true, ".": true})
+}
+
 // syncDirs puts the names in each of dirs, folders below the config folder, on
 // disk.
 func (r *Records) syncDirs(dirs map[string]bool) error {
 	for dir := range dirs {
+		r.working()
 		if err := atomicfile.SyncDir(filepath.Join(r.dir, dir)); err != nil {
 			return err
 		}
@@ -384,35 +495,102 @@ type pendingMove struct {
 	moved    bool // by a start that did not come to its end
 }
 
-// pendingMoves are the files of the table migration. Each must still be what
-// was imported.
-func pendingMoves(tx *sql.Tx, root *os.Root) ([]pendingMove, error) {
+// errOutdated says that an import is not of the old files as they are now. No
+// file has moved, and no version worked with the database: a start uses it only
+// after all moves. Only an older version, or the owner, changed the files.
+var errOutdated = errors.New("the old files changed after their import")
+
+// pendingMoves are the files of the table migration, the state file first. Each
+// must still be what was imported.
+func (r *Records) pendingMoves(tx *sql.Tx, root *os.Root) ([]pendingMove, error) {
 	var files []pendingMove
-	var src, dst string
+	var src, dst, changed, folder string
 	var digest []byte
+	begun := false
 	err := eachRow(tx, []any{&src, &dst, &digest}, func() error {
+		r.working()
 		f := pendingMove{src: src, dst: dst}
-		folder, rel, hasDir := strings.Cut(f.dst, "/")
+		var rel string
+		var hasDir bool
+		folder, rel, hasDir = strings.Cut(f.dst, "/")
 		known := f.src == LegacyName || f.src == usageName || slices.Contains(localRecords, f.src) || metadata(f.src)
 		if !known || !fs.ValidPath(f.src) || !hasDir || !strings.HasPrefix(folder, "before-sqlite-") || rel != f.src {
 			return errors.New("invalid pending migration")
 		}
+		here, err := hasFile(root, f.src)
+		if err != nil {
+			return err
+		}
+		if f.moved, err = hasFile(root, f.dst); err != nil {
+			return err
+		}
 		file := f.src
-		if _, err := root.Lstat(f.src); errors.Is(err, fs.ErrNotExist) {
-			f.moved, file = true, f.dst
+		switch {
+		case here && f.moved:
+			return fmt.Errorf("%s was moved to %s, but there is a new one. Move the new one out of the config folder, then start UAM again", f.src, f.dst)
+		case f.moved:
+			begun, file = true, f.dst
+		case !here && f.src == LegacyName:
+			// No version deletes it. An import without it starts with no Threads.
+			return fmt.Errorf("%s is gone. Put it back, then start UAM again", f.src)
+		case !here:
+			changed = f.src
+			return nil
 		}
 		data, err := root.ReadFile(file)
 		if err != nil {
 			return err
 		}
-		hash := sha256.Sum256(data)
-		if !bytes.Equal(hash[:], digest) {
-			return fmt.Errorf("%s changed during import", file)
+		if hash := sha256.Sum256(data); !bytes.Equal(hash[:], digest) {
+			changed = file
 		}
 		files = append(files, f)
 		return nil
-	}, "SELECT path,destination,digest FROM migration")
-	return files, err
+	}, "SELECT path,destination,digest FROM migration ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	if begun {
+		if changed != "" {
+			return nil, fmt.Errorf("%s is not as it was at the import, and other files are in %s already. Put it back as it was, then start UAM again", changed, folder)
+		}
+		return files, nil
+	}
+	if changed == "" {
+		now, err := oldFiles(root)
+		if err != nil || len(now) == len(files) {
+			return files, err
+		}
+	}
+	removeEmpty(root, folder)
+	return nil, errOutdated
+}
+
+// hasFile reports whether root has name. A folder with the name of the state
+// file is not that file: it stops older versions.
+func hasFile(root *os.Root, name string) (bool, error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && (!info.IsDir() || filepath.Base(name) != LegacyName), err
+}
+
+// removeEmpty removes the folder for the old files of an import that moved none.
+// It stays if somebody put a file there.
+func removeEmpty(root *os.Root, folder string) {
+	err := fs.WalkDir(root.FS(), folder, func(name string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !strings.HasPrefix(name, folder+"/"+LegacyName+"/") {
+			err = fs.ErrExist
+		}
+		return err
+	})
+	if err == nil {
+		err = root.RemoveAll(folder)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Warn("the folder of an unused import stays", "folder", folder, "error", err)
+	}
 }
 
 // ledgerObject checks the containers split into indexed rows. The web

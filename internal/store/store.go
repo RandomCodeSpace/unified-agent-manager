@@ -1567,6 +1567,7 @@ type Store struct {
 	records         *Records
 	threads         threadCache
 	path            string
+	step            func() // Records.step
 	migrationBackup func() error
 	migrationWrite  func(Config) error
 
@@ -1587,14 +1588,19 @@ type Store struct {
 
 // Open uses SQLite for the service database. Explicit JSON paths are
 // retained for the portable archive reader and legacy migration.
-func Open(path string) (*Store, error) {
+func Open(path string) (*Store, error) { return OpenReporting(path, nil) }
+
+// OpenReporting is Open that calls step again and again while it imports the
+// files of an older version. An import can take minutes on a slow disk, and only
+// this tells it from a start that hangs.
+func OpenReporting(path string, step func()) (*Store, error) {
 	if path == "" {
 		path = DefaultPath()
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: path}
+	s := &Store{path: path, step: step}
 	if filepath.Base(path) == DatabaseName {
 		if err := s.openSQLite(); err != nil {
 			return nil, err

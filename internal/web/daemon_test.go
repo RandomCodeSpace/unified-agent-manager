@@ -216,6 +216,36 @@ func TestDaemonServesUntilStopped(t *testing.T) {
 
 // A provider that fails to shut down is logged; the service still stops
 // cleanly and leaves no running state.
+// The start tells its launcher of each step of an import, and then that it is ready.
+func TestDaemonReportsAnImport(t *testing.T) {
+	before := workingEvery
+	workingEvery = 0
+	t.Cleanup(func() { workingEvery = before })
+	dir, config := ownerOnlyDir(t), t.TempDir()
+	t.Setenv("UAM_SESSION_DIR", dir)
+	t.Setenv("UAM_CONFIG_DIR", config)
+	t.Setenv("HOME", t.TempDir())
+	noErr(t, os.WriteFile(filepath.Join(config, store.LegacyName), []byte(`{"schema_version":4,"sessions":{}}`), 0o600))
+	r, w, err := os.Pipe()
+	noErr(t, err)
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	done := make(chan error, 1)
+	go func() {
+		done <- runDaemon(DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}}, w)
+	}()
+	noErr(t, r.SetReadDeadline(time.Now().Add(30*time.Second)))
+	steps := 0
+	for in := bufio.NewScanner(r); in.Scan() && in.Text() != "ok"; steps++ {
+		if in.Text() != readyWorking {
+			t.Fatalf("report %q", in.Text())
+		}
+	}
+	if steps < 5 {
+		t.Errorf("%d steps", steps)
+	}
+	noErr(t, stopDaemon(t, dir, done))
+}
+
 func TestDaemonStopsDespiteAProviderShutdownFailure(t *testing.T) {
 	prov := shutdownFails{agenttest.NewProvider("fake", allCaps)}
 	dir, done, logs := serveDaemon(t, DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{prov}})

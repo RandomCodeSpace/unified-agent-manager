@@ -56,6 +56,24 @@ func TestAcceptanceSpawnReadinessProtocol(t *testing.T) {
 	}
 }
 
+// An import of old files can take longer than the time a start has. The launcher
+// ends only one that does nothing.
+func TestSpawnWaitsWhileTheServiceWorks(t *testing.T) {
+	before := readyTimeout
+	readyTimeout = 2 * time.Second
+	t.Cleanup(func() { readyTimeout = before })
+	start := func(script string) error {
+		exe := filepath.Join(t.TempDir(), "ready-helper")
+		writeProgram(t, exe, "#!/bin/sh\n"+script+"\n")
+		return Spawn(t.Context(), exe, nil)
+	}
+	noErr(t, start("for i in 1 2 3 4 5; do echo working >&3; sleep 0.5; done; echo ok >&3"))
+	err := start("echo working >&3; exec sleep 30")
+	if err == nil || !strings.Contains(err.Error(), "did nothing for 2s") {
+		t.Fatalf("a start that hangs = %v", err)
+	}
+}
+
 func TestAcceptanceSpawnLeavesTheLauncherServiceUnderTheUserManager(t *testing.T) {
 	if userScope() == "" {
 		t.Skip("not running under a systemd user manager")

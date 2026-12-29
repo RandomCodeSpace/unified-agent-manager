@@ -37,10 +37,11 @@ async function service(bin: string, root: string, use: (api: Api) => Promise<voi
     expect(login.status).toBe(204);
     const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]);
     const api: Api = async (method, route, body) => {
+      const file = typeof body === 'string'; // an upload
       const res = await fetch(url + route, {
         method,
-        headers: { 'Content-Type': 'application/json', Cookie: cookie.join('; ') },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { 'Content-Type': `application/${file ? 'octet-stream' : 'json'}`, Cookie: cookie.join('; ') },
+        body: file ? body : JSON.stringify(body),
       });
       expect(res.ok, `${method} ${route}: ${res.status} ${res.ok ? '' : await res.text()}`).toBe(true);
       return res.status === 204 ? null : await res.json();
@@ -115,6 +116,25 @@ async function turn(api: Api, prompt: string, to: { id: string } | { project_id:
   };
   await expect.poll(done, { message: `the reply to "${prompt}"`, timeout: 60_000 }).toBe('completed');
   return id;
+}
+
+/**
+ * An upgrade from `old`, a release from before uam.db, that stops while it moves the old files, here at a folder that
+ * cannot be changed. `old` then refuses the state: it would find no threads and delete the files of all of them.
+ */
+async function stoppedMove(old: string, root: string) {
+  const attachments = path.join(root, 'config', 'web-attachments');
+  const files = () => fs.readdirSync(attachments, { recursive: true }).sort();
+  const had = files();
+  const locked = fs.readdirSync(attachments).map((id) => path.join(attachments, id));
+  for (const dir of locked) fs.chmodSync(dir, 0o500);
+  try {
+    await expect(service(binary(), root, async () => {})).rejects.toThrow('permission denied');
+    await expect(service(old, root, async () => {})).rejects.toThrow('sessions.json: is a directory');
+    expect(files()).toEqual(had);
+  } finally {
+    for (const dir of locked) fs.chmodSync(dir, 0o700);
+  }
 }
 
 /**
@@ -208,10 +228,14 @@ for (const old of older.length ? older : ['an older release']) {
         await api('POST', `/api/sessions/${settled}/settle`, {});
         // Its worktree is where that release puts them.
         await turn(api, 'prompt six', { project_id: project.id, place: { mode: 'worktree' } });
+        await api('POST', `/api/sessions/${first}/attachments?name=notes.txt`, 'a file of the owner');
         before = await kept(api);
       });
       expect(before.said['prompt one']).toEqual(['user: prompt one', 'assistant: Reply one.']);
       expect(before.said['prompt six']).toEqual(['user: prompt six', 'assistant: Reply six.']);
+
+      // It is a folder where the older release has uam.db already.
+      if (fs.statSync(path.join(root, 'config', 'sessions.json')).isFile()) await stoppedMove(old, root);
 
       let after!: Awaited<ReturnType<typeof kept>>;
       await service(binary(), root, async (api) => {

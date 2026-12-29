@@ -331,11 +331,11 @@ func TestSQLiteStartReportsABadDailyCopy(t *testing.T) {
 	t.Setenv("UAM_CONFIG_DIR", config)
 	request := filepath.Join(config, "restore-sessions.json")
 	writeBackupFile(t, request, "{")
-	if _, err := openRestoredStore(); err == nil || !strings.Contains(err.Error(), "restore daily copy") {
+	if _, err := openRestoredStore(nil); err == nil || !strings.Contains(err.Error(), "restore daily copy") {
 		t.Fatalf("start = %v", err)
 	}
 	noErr(t, os.Remove(request))
-	st, err := openRestoredStore()
+	st, err := openRestoredStore(nil)
 	noErr(t, err)
 	noErr(t, st.Close())
 }
