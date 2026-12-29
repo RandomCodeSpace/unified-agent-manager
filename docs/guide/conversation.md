@@ -204,7 +204,10 @@ A preview shows the file as it is now, also from an old reply. It has the first
 HTML have a **Preview** and a **Source**.
 
 **Open an HTML file only if you trust who wrote it.** It has no access to
-your UAM sign-in. The sandbox does not keep its content private: the
+your UAM sign-in. A script in a page from the Thread's folder can share the
+[[guide/running-the-service#File links|file link]] in its address, which over
+HTTP opens files in that folder for up to 12 hours without a sign-in.
+The sandbox does not keep its content private: the
 address of an image, script or link can carry data to any host. In its own tab,
 a page can also look like another site or like UAM's sign-in page. Never enter
 the access token there.

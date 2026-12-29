@@ -74,6 +74,27 @@ describe('Settings → UAM and access → Access', () => {
     expect(screen.queryByText(TOKEN)).toBeNull();
   });
 
+  test('reports unsaved notifications and still shows a new token', async () => {
+    const warning = 'Other browsers are signed out, but their notifications may continue.';
+    const send = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'notifications_not_saved', error: warning }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ token: TOKEN, warning }));
+    try {
+      const { user } = show({});
+      await user.click(screen.getByRole('button', { name: 'Sign out all other browsers' }));
+      await user.click(await screen.findByRole('button', { name: 'Sign out others' }));
+      expect((await screen.findByRole('alert')).textContent).toBe(warning);
+      expect(screen.queryByText('All other browsers are signed out.')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Make a new access token' }));
+      await user.click(await screen.findByRole('button', { name: 'Make a new token' }));
+      expect(await screen.findByText(TOKEN)).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe(warning);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
   test('a failure says why and claims nothing', async () => {
     const fail = async () => {
       throw new ApiError(500, 'the new key could not be saved, so nothing changed');

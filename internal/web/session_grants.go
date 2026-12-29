@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -16,6 +17,20 @@ const maxDeniedScan = 400
 func (s *Server) sessionGrantRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/sessions/{id}/session-grants", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK)(s.m.ClearSessionGrants(r.PathValue("id")))
+	})
+}
+
+// activeGrant matches sessionGrants in the browser's permission menu.
+func (asks *threadAsks) activeGrant(ix *interaction) bool {
+	if ix.Kind != agentapi.InteractionPermission || ix.State != agentapi.InteractionAnswered {
+		return false
+	}
+	at := ix.DecidedAt
+	if at.IsZero() {
+		at = ix.Time
+	}
+	return at.After(asks.grantsClearedAt) && slices.ContainsFunc(ix.Options, func(o agentapi.Option) bool {
+		return o.ID == "approve_session" && ix.Resolution == o.Label
 	})
 }
 

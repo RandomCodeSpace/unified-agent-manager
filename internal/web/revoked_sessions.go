@@ -49,13 +49,14 @@ func openRevokedSessions(path string) (*revokedSessions, error) {
 	return r, nil
 }
 
-// revoke records the cookie with MAC mac as signed out until exp and saves
-// the set, without the entries already expired at now.
+// revoke saves the sign-in and its file views together. A file view can
+// outlive the cookie by up to fileKeyTTL.
 func (r *revokedSessions) revoke(mac string, exp, now int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pruneLocked(now)
 	r.until[mac] = exp
+	r.until[fileSession(mac)] = max(exp, now+int64(fileKeyTTL/time.Second))
 	data, err := json.Marshal(r.until)
 	if err != nil {
 		return err

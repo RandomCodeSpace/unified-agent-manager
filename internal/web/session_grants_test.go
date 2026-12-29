@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -63,6 +64,36 @@ func TestClearSessionGrants(t *testing.T) {
 	}
 	if _, err := m.ClearSessionGrants("missing"); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("a missing thread = %v", err)
+	}
+}
+
+func TestSessionGrantStaysUntilCleared(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := createTask(t, m, prov, "safe")
+	for _, decision := range []string{"approve_session", "once"} {
+		ix := onceRequest(decision, "")
+		ix.Options[0].ID = "approve_session"
+		conv.EmitInteraction(ix)
+		_, err := m.Answer(sum.ID, ix.ID, agentapi.Answer{Decision: decision})
+		noErr(t, err)
+	}
+	more := func(i int) {
+		conv.EmitInteraction(agentapi.Interaction{ID: fmt.Sprintf("past-%d", i), Kind: agentapi.InteractionPermission, State: agentapi.InteractionExpired})
+	}
+	for i := range maxInteractions {
+		more(i)
+	}
+	got := detail(t, m, sum.ID).Interactions
+	if len(got) != maxInteractions || got[0].ID != "approve_session" || got[1].ID != "past-1" {
+		t.Fatal("expected the session grant and the most recent requests")
+	}
+	setSession(m, sum.ID, func(s *webSession) { s.conv = &resettingConversation{Conversation: conv} })
+	_, err := m.ClearSessionGrants(sum.ID)
+	noErr(t, err)
+	more(maxInteractions)
+	if got := detail(t, m, sum.ID).Interactions; len(got) != maxInteractions || got[0].ID != "past-1" {
+		t.Fatal("a cleared grant still takes a place")
 	}
 }
 

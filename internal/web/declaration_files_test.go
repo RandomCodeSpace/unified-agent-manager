@@ -159,6 +159,25 @@ func TestDeclarationValidatorFollowsTheLinksOfAReply(t *testing.T) {
 	}
 }
 
+func TestDeclarationOfAWorktreeFolderWithAProjectFileOfTheSameName(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	id, project, worktree := worktreeTask(t, ts)
+	file := filepath.Join(project, "page")
+	noErr(t, os.WriteFile(file, []byte("project"), 0o600))
+	validate := ts.m.declarationValidator(id, worktree)
+	for _, path := range []string{"page", filepath.Join(worktree, "page")} {
+		if _, err := validate(t.Context(), path); !errors.Is(err, errShowFolder) {
+			t.Errorf("worktree folder: got %v, want a folder", err)
+		}
+	}
+	for _, path := range []string{file, filepath.Join(worktree, "page", "index.html")} {
+		if got, err := validate(t.Context(), path); err != nil || got != path {
+			t.Errorf("file: got %q, %v, want %q", got, err, path)
+		}
+	}
+}
+
 // A call that cannot be judged is refused, and nothing is counted for it.
 func TestDeclarationValidatorRefusesWhatItCannotJudge(t *testing.T) {
 	t.Parallel()

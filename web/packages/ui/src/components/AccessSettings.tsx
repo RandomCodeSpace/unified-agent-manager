@@ -1,7 +1,7 @@
 import { Check, Copy, KeyRound, LogOut, MonitorX } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../ApiContext';
-import { describeError } from '../api';
+import { describeError, errorCode } from '../api';
 import { useCopied } from '../lib/clipboard';
 import { pushEndpoint } from '../lib/notify';
 import { Note } from './common';
@@ -44,14 +44,19 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
     setToken(null);
     try {
       const mine = await pushEndpoint();
-      if (what === 'token') setToken((await api.newAccessToken(mine)).token);
-      else {
+      if (what === 'token') {
+        const result = await api.newAccessToken(mine);
+        setToken(result.token);
+        setError(result.warning ?? null);
+      } else {
         await api.signOutOthers(mine);
         setOthersOut(true);
       }
     } catch (e) {
       const failed = what === 'token' ? 'make a new access token' : 'sign out the other browsers';
-      setError(`Could not ${failed}: ${describeError(e)}`);
+      setError(
+        errorCode(e) === 'notifications_not_saved' ? describeError(e) : `Could not ${failed}: ${describeError(e)}`,
+      );
     } finally {
       setBusy(false);
       confirm.close();

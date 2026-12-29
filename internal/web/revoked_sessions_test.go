@@ -176,7 +176,13 @@ func TestLogoutRevokesFileViewsWhenTheSetCannotBeSaved(t *testing.T) {
 	}
 	location := w.Header().Get("Location")
 	ts.srv.revoked.path = filepath.Join(t.TempDir(), "missing", signedOutFileName)
-	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", session)
+	out := ts.want(t, http.StatusInternalServerError, http.MethodPost, "/api/logout", "", session)
+	if cookies := out.Result().Cookies(); len(cookies) != 1 || cookies[0].Name != cookieName || cookies[0].MaxAge >= 0 {
+		t.Fatal("the sign-in cookie was not cleared")
+	}
+	if !strings.Contains(out.Body.String(), "could not save") {
+		t.Fatal("expected a message about saving the sign-out")
+	}
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", session)
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, location, "")
 }
