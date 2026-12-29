@@ -378,7 +378,7 @@ func (f *Feature) watch(s *session) {
 		default: // a call connects it
 			continue
 		}
-		if f.opened(s) && len(processes(s.config)) == 0 {
+		if f.opened(s) && len(processes(configArg+s.config)) == 0 {
 			f.mu.Lock()
 			f.endLocked(s, errEnded)
 			f.mu.Unlock()
