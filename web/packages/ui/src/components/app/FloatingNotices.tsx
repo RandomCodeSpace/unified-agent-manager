@@ -3,10 +3,10 @@
 import { cn } from '../../lib/cn';
 import type { usePutAway } from '../../lib/usePutAway';
 import type { useRunTask } from '../../lib/useRunTask';
+import type { ThreadViews } from '../../lib/useThreadViews';
 import type { TitleToast } from '../../lib/useTitleToast';
 import type { State } from '../../state';
 import { Dot } from '../common/status';
-import { NotifyOffer } from '../NotifyOffer';
 import { Button, corner } from '../ui/button';
 import { UndoLine, bringBack } from '../UndoLine';
 
@@ -19,6 +19,7 @@ export function FloatingNotices({
   tasks: { busyTasks, runTask },
   setNotice,
   refreshing,
+  NotifyOffer,
 }: Readonly<{
   state: State;
   /** A newer version of UAM waits for a Reload. */
@@ -31,6 +32,8 @@ export function FloatingNotices({
   tasks: ReturnType<typeof useRunTask>;
   setNotice: (notice: string | null) => void;
   refreshing: boolean;
+  /** Its code comes once the page is up. */
+  NotifyOffer: ThreadViews['NotifyOffer'] | undefined;
 }>) {
   return (
     <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
@@ -48,7 +51,9 @@ export function FloatingNotices({
           </Button>
         </output>
       )}
-      <NotifyOffer sessions={state.sessions} connected={state.connection === 'connected'} onError={setNotice} />
+      {NotifyOffer && (
+        <NotifyOffer sessions={state.sessions} connected={state.connection === 'connected'} onError={setNotice} />
+      )}
       {/* One polite live region stays mounted; a Regenerate title toast changes its text in place. */}
       <p
         data-title-toast=""
