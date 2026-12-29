@@ -229,7 +229,8 @@ func (m *Manager) ProviderCLI(ctx context.Context, name string, refresh bool) (P
 }
 
 // checkCLI reads the provider CLI's releases. A failed read keeps the
-// releases read before, and its error.
+// releases read before, and its error. A read whose request went away changes
+// nothing: the next visit reads.
 func (m *Manager) checkCLI(ctx context.Context, name string, u agentapi.CLIUpdater) {
 	m.cli.mu.Lock()
 	updates := m.cliStatusLocked(name).updates
@@ -237,14 +238,15 @@ func (m *Manager) checkCLI(ctx context.Context, name string, u agentapi.CLIUpdat
 	cctx, cancel := context.WithTimeout(ctx, cliCheckTimeout)
 	rel, err := u.CLIRelease(cctx)
 	cancel()
-	// A check whose request went away is not a failure.
-	if err != nil && !errors.Is(err, context.Canceled) {
+	// The error of a tool that the end of the request killed does not name it.
+	gone := err != nil && (errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled))
+	if err != nil && !gone {
 		log.Warn("read web provider CLI releases failed", "provider", name, "error", err)
 	}
 	m.cli.mu.Lock()
 	defer m.cli.mu.Unlock()
 	st := m.cli.by[name]
-	if st.updates != updates {
+	if gone || st.updates != updates {
 		return
 	}
 	st.checked = true
