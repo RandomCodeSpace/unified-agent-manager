@@ -188,7 +188,9 @@ func worktreeHistory(ctx context.Context, git, path, branch string) error {
 	if code != 0 {
 		return unread
 	}
-	if commit != "" {
+	// The work of a branch that was squashed or rebased into this one, and
+	// deleted then, is still here.
+	if commit != "" && !nothingLost(read, "", held, []string{"HEAD"}, replaced) {
 		return newError(http.StatusConflict, "Commit %s is on no branch. Put it on a branch before you remove this worktree.", commit)
 	}
 	return nil

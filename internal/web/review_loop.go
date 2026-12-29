@@ -144,7 +144,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 		m.shipNeedsYou(id, ship, "this folder is on "+branch+", not on "+ship.Branch)
 		return
 	}
-	if ship != nil && shipRepo(ctx, repo) != ship.Repo {
+	if ship != nil && shipElsewhere(ctx, repo, ship) {
 		m.shipNeedsYou(id, ship, "origin now names another project. Check the remote and choose Ship again.")
 		return
 	}

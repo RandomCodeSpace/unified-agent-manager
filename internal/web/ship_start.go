@@ -324,11 +324,26 @@ func (m *Manager) makeShipClick(s *webSession, c *shipClick, err error) error {
 // Without it gh, and glab too, open a fork's request in the repository it was
 // forked from.
 func shipRepo(ctx context.Context, origin codehost.Repo) string {
+	origin, _ = origin.Find(ctx)
+	return shipName(origin)
+}
+
+func shipName(origin codehost.Repo) string {
 	if origin.GitHub() {
 		return origin.Path
 	}
-	origin, _ = origin.Find(ctx)
 	return origin.Arg()
+}
+
+// shipElsewhere reports whether origin is another project than that of ship. A
+// GitLab that does not answer, as right after a start of uam, does not say so:
+// until then the project can have another name (codehost.Repo.Find).
+func shipElsewhere(ctx context.Context, origin codehost.Repo, ship *store.WebShip) bool {
+	if shipName(origin) == ship.Repo {
+		return false
+	}
+	found, err := origin.Find(ctx)
+	return err == nil && shipName(found) != ship.Repo
 }
 
 // shipStartLocked reports why ship may not start in s now, after the slow

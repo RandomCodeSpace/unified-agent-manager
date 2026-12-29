@@ -593,6 +593,56 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 	}
 }
 
+// What an agent usually does with git leaves commits in the history of the
+// worktree that are on no branch, but no work that only they have.
+func TestUsualWorkInAWorktreeIsNotHeldBack(t *testing.T) {
+	t.Parallel()
+	const branch = "uam/x"
+	side := func(t *testing.T, wt string) {
+		commitFile(t, wt, "first.txt", "first\n")
+		gitIn(t, wt, "switch", "-q", "-c", "side", "HEAD~1")
+		commitFile(t, wt, "side.txt", "side\n")
+	}
+	for name, work := range map[string]func(t *testing.T, wt string){
+		"a branch squashed and deleted": func(t *testing.T, wt string) {
+			side(t, wt)
+			gitIn(t, wt, "switch", "-q", branch)
+			gitIn(t, wt, "merge", "-q", "--squash", "side")
+			gitIn(t, wt, "commit", "-q", "-m", "side work")
+			gitIn(t, wt, "branch", "-D", "side")
+		},
+		"a branch rebased, merged and deleted": func(t *testing.T, wt string) {
+			side(t, wt)
+			gitIn(t, wt, "rebase", "-q", branch)
+			gitIn(t, wt, "switch", "-q", branch)
+			gitIn(t, wt, "merge", "-q", "side")
+			gitIn(t, wt, "branch", "-D", "side")
+		},
+		"a fixup squashed": func(t *testing.T, wt string) {
+			commitFile(t, wt, "a.txt", "one\n")
+			commitFile(t, wt, "b.txt", "two\n")
+			writeRepoFile(t, wt, "a.txt", "one\nmore\n")
+			gitIn(t, wt, "commit", "-q", "-a", "--fixup", "HEAD~1")
+			gitIn(t, wt, "-c", "sequence.editor=true", "rebase", "-q", "-i", "--autosquash", "main")
+		},
+		"an amend and a look at an old commit": func(t *testing.T, wt string) {
+			commitFile(t, wt, "a.txt", "one\n")
+			writeRepoFile(t, wt, "a.txt", "two\n")
+			gitIn(t, wt, "commit", "-q", "-a", "--amend", "-m", "again")
+			gitIn(t, wt, "switch", "-q", "--detach", "HEAD~1")
+			gitIn(t, wt, "switch", "-q", branch)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wt := filepath.Join(t.TempDir(), "wt")
+			gitIn(t, worktreeRepo(t), "worktree", "add", "-q", "-b", branch, wt)
+			work(t, wt)
+			noErr(t, offBranch(t.Context(), wt, branch))
+		})
+	}
+}
+
 // A worktree whose Thread was deleted is kept too while its detached HEAD has
 // commits on no branch, also with the owner's force, and the list says it is
 // held. With the commits on a branch it goes.
