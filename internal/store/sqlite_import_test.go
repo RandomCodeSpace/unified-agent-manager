@@ -178,6 +178,36 @@ func TestSQLiteSaysHowToReplaceALinkedFolder(t *testing.T) {
 	}
 }
 
+// A link to a folder that is gone has no command that corrects it.
+func TestSQLiteSaysThatALinkedFolderIsGone(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{LegacyName: emptyState})
+	ok(t, os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, "charts")))
+	if st, err := Open(filepath.Join(dir, DatabaseName)); err == nil || !strings.Contains(err.Error(), "its folder is not there") {
+		if err == nil {
+			_ = st.Close()
+		}
+		t.Fatal("start =", err)
+	}
+	ok(t, os.Remove(filepath.Join(dir, "charts")))
+	newDatabase(t, dir)
+}
+
+// The folder of an unused import goes, but not with a file of the owner in it.
+func TestSQLiteKeepsAFileBesideTheOldOnes(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{LegacyName: emptyState})
+	note := filepath.Join(importOnly(t, dir), "note.txt")
+	writeFiles(t, dir, map[string]string{note: "mine", LegacyName: strings.Replace(emptyState, "{", "{ ", 1)})
+	newDatabase(t, dir)
+	if data, err := os.ReadFile(filepath.Join(dir, note)); err != nil || string(data) != "mine" {
+		t.Errorf("the owner's file = %q, %v", data, err)
+	}
+	if aside := setAside(t, dir); len(aside) != 1 {
+		t.Errorf("databases set aside: %v", aside)
+	}
+}
+
 // A start can tell a long import from one that hangs: each file and each folder is a step.
 func TestSQLiteReportsTheStepsOfAnImport(t *testing.T) {
 	dir := t.TempDir()
