@@ -64,19 +64,66 @@ func TestSQLiteStartRefusesWhatItCannotRead(t *testing.T) {
 	}
 }
 
+// olderVersionsAreSafe checks what a version from before uam.db finds, however
+// a start ended: the state file as it was, or a folder that stops it. With
+// neither it starts with no Threads and removes the files of all of them.
+func olderVersionsAreSafe(t *testing.T, dir, state string) {
+	t.Helper()
+	path := filepath.Join(dir, LegacyName)
+	info, err := os.Lstat(path)
+	ok(t, err)
+	if info.IsDir() {
+		return
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != state {
+		t.Errorf("an older version reads %q, %v", data, err)
+	}
+}
+
+// moveStateFile makes the first move of the import in dir, as a start that ended then did.
+func moveStateFile(t *testing.T, dir, to string) {
+	t.Helper()
+	ok(t, os.MkdirAll(filepath.Join(dir, to), 0o700))
+	ok(t, os.Rename(filepath.Join(dir, LegacyName), filepath.Join(dir, to, LegacyName)))
+	ok(t, os.Mkdir(filepath.Join(dir, LegacyName), 0o700))
+}
+
+// importOnly leaves dir as a start that ended before its first move does, and
+// returns the folder for the old files.
+func importOnly(t *testing.T, dir string) string {
+	t.Helper()
+	st := &Store{path: filepath.Join(dir, DatabaseName)}
+	ok(t, st.initialize(&Store{path: filepath.Join(dir, LegacyName)}))
+	db, err := connect(st.path, false)
+	ok(t, err)
+	var to string
+	ok(t, db.QueryRow("SELECT destination FROM migration WHERE path=?", LegacyName).Scan(&to))
+	ok(t, db.Close())
+	return filepath.Dir(to)
+}
+
 // The move of the old files stops at anything it does not expect, takes no
 // file, and goes on when that is gone.
 func TestSQLiteMoveStopsAndGoesOn(t *testing.T) {
 	const todos = "web-attachments/one/todos.json"
 	old := map[string]string{LegacyName: emptyState, todos: "{}"}
 	for name, test := range map[string]func(t *testing.T, dir, to string) (repair func()){
-		"a file changed": func(t *testing.T, dir, _ string) func() {
+		"a file changed after the first move": func(t *testing.T, dir, to string) func() {
+			moveStateFile(t, dir, to)
 			writeFiles(t, dir, map[string]string{todos: "new"})
-			return func() { writeFiles(t, dir, old) }
+			return func() { writeFiles(t, dir, map[string]string{todos: old[todos]}) }
 		},
-		"a file is gone": func(t *testing.T, dir, _ string) func() {
+		"a file is gone after the first move": func(t *testing.T, dir, to string) func() {
+			moveStateFile(t, dir, to)
 			ok(t, os.Remove(filepath.Join(dir, todos)))
-			return func() { writeFiles(t, dir, old) }
+			return func() { writeFiles(t, dir, map[string]string{todos: old[todos]}) }
+		},
+		// What an older version leaves after a start of an early beta that stopped.
+		"the state file is there again": func(t *testing.T, dir, to string) func() {
+			moveStateFile(t, dir, to)
+			ok(t, os.Remove(filepath.Join(dir, LegacyName)))
+			writeFiles(t, dir, map[string]string{LegacyName: emptyState})
+			return func() { ok(t, os.Remove(filepath.Join(dir, LegacyName))) }
 		},
 		"the new place has a file": func(t *testing.T, dir, to string) func() {
 			writeFiles(t, dir, map[string]string{to + "/" + todos: "mine"})
@@ -116,19 +163,13 @@ func TestSQLiteMoveStopsAndGoesOn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, old)
-			st := &Store{path: filepath.Join(dir, DatabaseName)}
-			ok(t, st.initialize(&Store{path: filepath.Join(dir, LegacyName)}))
-			db, err := connect(st.path, false)
-			ok(t, err)
-			var to string
-			ok(t, db.QueryRow("SELECT destination FROM migration WHERE path=?", LegacyName).Scan(&to))
-			ok(t, db.Close())
-			to = filepath.Dir(to)
+			to := importOnly(t, dir)
 			repair := test(t, dir, to)
-			if st, err := Open(st.path); err == nil {
+			if st, err := Open(filepath.Join(dir, DatabaseName)); err == nil {
 				_ = st.Close()
 				t.Error("moved")
 			}
+			olderVersionsAreSafe(t, dir, emptyState)
 			repair()
 			ok(t, newDatabase(t, dir).records.db.QueryRow("SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM migration)").Scan(new(int)))
 			for name, want := range old {

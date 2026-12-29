@@ -257,7 +257,8 @@ export async function startService(
   });
   // It reports, or it ends. How long that takes on a busy machine is the service's own matter; the test's time ends a hang.
   await Promise.race([once(ready, 'end'), once(proc, 'exit')]);
-  if (report.trim() !== 'ok') {
+  // "working" comes before it, once a second, while uam imports the files of an older one.
+  if (report.replace(/^(working\n)*/, '').trim() !== 'ok') {
     throw new Error(
       `uam did not start: ${report.trim() || 'exited'}\n${fs.readFileSync(path.join(root, 'stdout.log'), 'utf8')}`,
     );

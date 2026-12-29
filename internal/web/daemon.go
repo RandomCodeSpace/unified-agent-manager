@@ -39,12 +39,21 @@ const (
 	// folder may be both the runtime and the settings folder.
 	folderLockName = "service.lock"
 	readyEnv       = "UAM_WEB_READY_FD"
+	// readyWorking on the readiness pipe says that the start goes on.
+	readyWorking = "working"
 
-	readyTimeout    = 45 * time.Second
 	shutdownTimeout = 15 * time.Second
 	// stopWait outlasts shutdownTimeout, after which the service still stops
 	// its runtimes and writes its state.
 	stopWait = shutdownTimeout + 15*time.Second
+)
+
+// readyTimeout is how long a launcher waits for the service, since the last
+// readyWorking, which the service sends once in workingEvery at most. Vars for
+// tests.
+var (
+	readyTimeout = 45 * time.Second
+	workingEvery = time.Second
 )
 
 // DaemonState is web.json: how to find and verify the running service. It
@@ -389,38 +398,69 @@ func spawn(ctx context.Context, argv []string, env ...string) error {
 	return waitReady(ctx, r, cmd.Process)
 }
 
+// waitReady waits for the readiness report on r. It ends a service that gives
+// no sign of life for readyTimeout, however long the work before that took: the
+// first start after an upgrade can import old files for minutes.
 func waitReady(ctx context.Context, r *os.File, proc *os.Process) error {
 	type result struct {
 		line string
 		err  error
 	}
-	ch := make(chan result, 1)
+	ch, done := make(chan result), make(chan struct{})
+	defer close(done)
 	go func() {
-		line, err := bufio.NewReader(r).ReadString('\n')
-		ch <- result{line: strings.TrimSpace(line), err: err}
+		for in := bufio.NewReader(r); ; {
+			line, err := in.ReadString('\n')
+			select {
+			case ch <- result{line: strings.TrimSpace(line), err: err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
 	}()
 	timer := time.NewTimer(readyTimeout)
 	defer timer.Stop()
-	select {
-	case res := <-ch:
-		if res.line == "ok" {
-			return nil
+	for {
+		select {
+		case res := <-ch:
+			if res.line == readyWorking && res.err == nil {
+				timer.Reset(readyTimeout)
+				continue
+			}
+			if res.line == "ok" {
+				return nil
+			}
+			if msg, found := strings.CutPrefix(res.line, "error: "); found {
+				return fmt.Errorf("start uam web: %s", msg)
+			}
+			if res.err != nil {
+				return fmt.Errorf("start uam web: service exited before it was ready: %w", res.err)
+			}
+			return fmt.Errorf("start uam web: unexpected response %q", res.line)
+		case <-timer.C:
+			// os.Process.Kill is pidfd-backed and refuses a reaped child, so it
+			// can never hit a recycled PID.
+			_ = proc.Kill()
+			return fmt.Errorf("start uam web: the service did not become ready. It did nothing for %s, so it was stopped. Look at the end of its log, uam.log, which is normally in ~/.cache/uam. Then run uam web again", readyTimeout)
+		case <-ctx.Done():
+			_ = proc.Kill()
+			return ctx.Err()
 		}
-		if msg, found := strings.CutPrefix(res.line, "error: "); found {
-			return fmt.Errorf("start uam web: %s", msg)
+	}
+}
+
+// reportWork returns what tells the launcher behind ready that the start goes
+// on. A quick start reports nothing but its end.
+func reportWork(ready *os.File) func() {
+	last := time.Now()
+	return func() {
+		if ready != nil && time.Since(last) >= workingEvery {
+			last = time.Now()
+			_, _ = fmt.Fprintln(ready, readyWorking)
 		}
-		if res.err != nil {
-			return fmt.Errorf("start uam web: service exited before it was ready: %w", res.err)
-		}
-		return fmt.Errorf("start uam web: unexpected response %q", res.line)
-	case <-timer.C:
-		// os.Process.Kill is pidfd-backed and refuses a reaped child, so it
-		// can never hit a recycled PID.
-		_ = proc.Kill()
-		return errors.New("start uam web: the service did not become ready")
-	case <-ctx.Done():
-		_ = proc.Kill()
-		return ctx.Err()
 	}
 }
 
@@ -563,7 +603,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	if err != nil {
 		return err
 	}
-	st, err := openRestoredStore()
+	st, err := openRestoredStore(reportWork(ready))
 	if err != nil {
 		return err
 	}
@@ -635,8 +675,8 @@ func publicOrigins(origins []string) ([]string, error) {
 }
 
 // openRestoredStore puts in place the backup whose restore waits for a start,
-// if any, and opens the saved data.
-func openRestoredStore() (*store.Store, error) {
+// if any, and opens the saved data. It calls step while it imports old files.
+func openRestoredStore(step func()) (*store.Store, error) {
 	copilotHome, err := (&Manager{}).copilotHomeDir()
 	if err != nil {
 		log.Warn("a restore leaves the Copilot sessions out", "error", err)
@@ -645,7 +685,7 @@ func openRestoredStore() (*store.Store, error) {
 	if err := applyStagedRestore(store.DefaultPath(), copilotHome); err != nil {
 		return nil, err
 	}
-	st, err := store.Open(store.DefaultPath())
+	st, err := store.OpenReporting(store.DefaultPath(), step)
 	if err != nil {
 		return nil, err
 	}

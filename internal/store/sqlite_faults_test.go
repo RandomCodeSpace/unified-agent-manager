@@ -261,6 +261,7 @@ func TestSQLiteFirstStartOutlivesEachFault(t *testing.T) {
 		if err == nil {
 			t.Errorf("call %d: the start hides the fault", at)
 		}
+		olderVersionsAreSafe(t, dir, old[LegacyName])
 		if got := state(t, dir); !reflect.DeepEqual(got, want) {
 			t.Errorf("call %d: the next start has %v, want %v", at, got, want)
 		}

@@ -428,7 +428,7 @@ func replacePackage(inst cliInstall, dir string, works func() error) error {
 // exchangeFolders gives staged and installed each other's place, in one step
 // where the disk can, so that there is a copilot at each moment.
 func exchangeFolders(staged, installed string) error {
-	err := exchange(staged, installed)
+	err := atomicfile.Exchange(staged, installed)
 	if !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, syscall.EINVAL) {
 		return err
 	}
