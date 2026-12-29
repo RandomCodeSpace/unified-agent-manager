@@ -119,6 +119,14 @@ try {
     Check 'output that is a little too long' ($answer.output -match '(?s)^first.*\.\.\. cut \.\.\..*last$' -and $answer.output.Length -lt 201KB) $answer.output.Length
     $answer = Receive (Start-Order 'throw ("first" + "x" * 300000 + "last")')
     Check 'a long error' ($answer.error -match '(?s)^first.*\.\.\. cut \.\.\..*last$' -and $answer.error.Length -lt 201KB) $answer.error.Length
+    # Output that comes faster than it can be read must not wait in memory.
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $answer = Receive (Start-Order '"first"; $x = "x" * 100; while ($true) { $x }' 15)
+    $took = $watch.Elapsed.TotalSeconds
+    $process.Refresh()
+    $memory = [int]($process.PeakWorkingSet64 / 1MB)
+    Check 'endless fast output keeps the limit and little memory' ($answer.ended -eq 'timeout' -and $answer.output -match '(?s)^first.*\.\.\. cut \.\.\.' -and $answer.output.Length -lt 201KB -and $took -lt 20 -and $memory -lt 250) @($answer.ended, $took, $memory)
+    Write-Host "        endless output: $([Math]::Round($took, 1)) s, peak $memory MB"
     for ($i = 0; $i -lt 60 -and $stop.known; $i++) {
         Start-Sleep -Milliseconds 200
         $stop = Receive (Send 'POST' "{`"id`":`"t$stuck`",`"stop`":true}" $right)

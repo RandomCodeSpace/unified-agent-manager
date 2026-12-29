@@ -48,13 +48,6 @@ function Write-Line($text, $color) {
     Write-Host $text -ForegroundColor $color
 }
 
-# Takes the new output of a command. Of a long one it keeps the start and the end:
-# one character more than Limit-Text gives, so that the cut shows.
-function Read-Output($job) {
-    foreach ($line in $job.output.ReadAll()) { $null = $job.text.Append($line).Append("`n") }
-    if ($job.text.Length -gt 400KB) { $null = $job.text.Remove(100KB, $job.text.Length - 200KB - 1) }
-}
-
 # At most 200 KB of a text: its start and its end.
 function Limit-Text([string]$text) {
     if ($text.Length -le 200KB) { return $text }
@@ -62,20 +55,33 @@ function Limit-Text([string]$text) {
 }
 
 function Send-End($job, $ended, [int]$exit, $failure, $errors) {
-    Send-Answer $job.context 200 @{ output = (Limit-Text $job.text.ToString()).TrimEnd(); exit = $exit; error = (Limit-Text $failure); errors = $errors; ended = $ended }
+    # A command that does not stop can still write.
+    [Threading.Monitor]::Enter($job.text)
+    try { $text = $job.text.ToString() } finally { [Threading.Monitor]::Exit($job.text) }
+    Send-Answer $job.context 200 @{ output = (Limit-Text $text).TrimEnd(); exit = $exit; error = (Limit-Text $failure); errors = $errors; ended = $ended }
     $job.context = $null
 }
 
 # What runs around each command: it starts in your home folder, and all that the
-# command says becomes text, errors and warnings too.
-$around = 'param($command)
+# command says becomes text, errors and warnings too. The command's own
+# PowerShell keeps that text, so nothing piles up in memory when a command
+# writes fast. Of a long one only the start and the end stay: one character more
+# than Limit-Text gives, so that the cut shows.
+$around = 'param($command, $UamText)
     Set-Location -LiteralPath $HOME
     try { $command = [ScriptBlock]::Create($command) } catch { throw $_.Exception.InnerException.Message }
     & $command *>&1 | ForEach-Object {
         if ($_ -isnot [Management.Automation.ErrorRecord]) { $_ }
         elseif ($_.FullyQualifiedErrorId -like "NativeCommandError*") { "$_" }
         else { $global:UamErrors = $true; $_ }
-    } | Out-String -Stream -Width 250
+    } | Out-String -Stream -Width 250 | ForEach-Object {
+        $held = $false
+        try {
+            [Threading.Monitor]::Enter($UamText, [ref]$held)
+            $null = $UamText.Append($_).Append("`n")
+            if ($UamText.Length -gt 400KB) { $null = $UamText.Remove(100KB, $UamText.Length - 200KB - 1) }
+        } finally { if ($held) { [Threading.Monitor]::Exit($UamText) } }
+    }
     $global:UamEnd = $true'
 
 $running = @{}
@@ -92,7 +98,6 @@ try {
             $over = $job.task.IsCompleted
             # Nothing that a command leaves behind can end this script.
             try {
-                Read-Output $job
                 if (-not $over) {
                     if (-not $job.why -and (Get-Date) -gt $job.end) { $job.why = 'timeout' }
                     if ($job.why -and -not $job.stopping) {
@@ -112,7 +117,6 @@ try {
                     $failure = $_.Exception.Message
                     if ($_.Exception.InnerException) { $failure = $_.Exception.InnerException.Message }
                 }
-                Read-Output $job
                 $values = $job.shell.Runspace.SessionStateProxy
                 $exit = $values.GetVariable('LASTEXITCODE')
                 if ($null -eq $exit) { $exit = 0 } elseif ($exit -isnot [int]) { $exit = 1 }
@@ -170,12 +174,12 @@ try {
             }
             # Each command has a PowerShell of its own.
             $shell = [PowerShell]::Create()
-            $null = $shell.AddScript($around).AddArgument($order.command)
+            $text = New-Object Text.StringBuilder
+            $null = $shell.AddScript($around).AddArgument($order.command).AddArgument($text)
             $none = New-Object 'Management.Automation.PSDataCollection[PSObject]'
             $none.Complete()
-            $job = @{ shell = $shell; context = $context; end = (Get-Date).AddSeconds($seconds); why = ''; stopping = $false
-                output = New-Object 'Management.Automation.PSDataCollection[PSObject]'; text = New-Object Text.StringBuilder }
-            $job.task = $shell.BeginInvoke($none, $job.output)
+            $job = @{ shell = $shell; context = $context; end = (Get-Date).AddSeconds($seconds); why = ''; stopping = $false; text = $text }
+            $job.task = $shell.BeginInvoke($none)
             $running[$id] = $job
         }
     }
