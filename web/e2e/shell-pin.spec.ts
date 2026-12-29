@@ -7,9 +7,13 @@ const row = (list: Locator, project: Project, title: string) =>
 
 test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin and Settle take it out', async ({
   page,
+  uam,
   project,
   model,
 }) => {
+  // The section is there while anything is pinned, also by a case before this one.
+  for (const s of (await uam.api('GET', '/api/sessions')) as { id: string; pinned?: boolean }[])
+    if (s.pinned) await uam.api('POST', `/api/sessions/${s.id}/unpin`);
   model.title('write the pinned note', 'Pinned note');
   model.reply('write the pinned note', 'The pinned note is written.');
   model.title('write the other note', 'Other note');

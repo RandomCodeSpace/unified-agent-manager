@@ -296,7 +296,15 @@ test('a Thread that finishes while the page is hidden offers notifications once:
   project,
   model,
 }) => {
-  for (const prompt of ['offer on screen', 'offer hidden', 'offer again']) model.reply(prompt, `Reply to ${prompt}.`);
+  model.reply('offer on screen', 'Reply to offer on screen.');
+  // These two are answered once the page is hidden, so that their turns end then.
+  let answer = () => {};
+  let away: Promise<void>;
+  for (const prompt of ['offer hidden', 'offer again'])
+    model.on({ userMessage: prompt }, async () => {
+      await away;
+      return { content: `Reply to ${prompt}.` };
+    });
   for (const choice of ['Not now', 'Turn on']) {
     const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 1280, height: 900 } });
     try {
@@ -306,8 +314,13 @@ test('a Thread that finishes while the page is hidden offers notifications once:
       const page = await context.newPage();
       await page.goto(`/#task=${await idleThread(uam.api, project, `Offer ${choice}`)}`);
       const turn = async (prompt: string, hidden: boolean) => {
+        away = new Promise((resolve) => (answer = resolve));
         await send(page, prompt);
-        if (hidden) await background(page, true);
+        if (hidden) {
+          await expect(threadState(page, 'Working')).toBeVisible();
+          await background(page, true);
+          answer();
+        }
         await expect(conversation(page).getByText(`Reply to ${prompt}.`)).toBeVisible();
         await expect(threadState(page, 'Finished')).toBeVisible();
         if (hidden) await background(page, false);
