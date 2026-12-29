@@ -222,16 +222,16 @@ func (m *Manager) staysOnRemote(ctx context.Context, s *webSession, r *remoteRef
 	return ""
 }
 
-// notMerged says why the work on branch does not count as merged on r now, ""
+// notMerged says why the work at head of branch does not count as merged on r now, ""
 // when it does: its commit is in the default branch, or it is the head of a
 // merged request from it whose work is still there (keptIn). While a request
 // from it or into it is open it does not count, as GitHub closes such a request
 // when the branch goes; so neither does it while the host cannot say, for a
 // remote that is not origin, and for a fork on GitHub, whose requests are in the
 // other repository. result is what that means for a branch uam wants to delete.
-func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (why string, result remoteResult) {
+func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch, head string) (why string, result remoteResult) {
 	dir := r.repo.top
-	_, code := r.git("merge-base", "--is-ancestor", r.at[branch], r.at[r.def])
+	_, code := r.git("merge-base", "--is-ancestor", head, r.at[r.def])
 	missing := r.def + " does not have its last commit"
 	unknown := missing + ", and "
 	if code == 0 {
@@ -279,7 +279,7 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (
 	for _, req := range reqs {
 		switch {
 		case req.State != codehost.Merged:
-		case req.Head != r.at[branch]:
+		case req.Head != head:
 			why = "it moved after " + req.Ref + " was merged"
 		default:
 			into, err := keptIn(ctx, r.repo, r.def, req, func(branch string) error { return fetchBranch(ctx, dir, branch) })
@@ -331,7 +331,7 @@ func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use age
 				stays[i] = "the owner declined to delete it"
 				return
 			}
-			unproven[i], _ = m.notMerged(ctx, refs, branch)
+			unproven[i], _ = m.notMerged(ctx, refs, branch, refs.at[branch])
 		})
 	}
 	wg.Wait()
@@ -375,7 +375,7 @@ func (m *Manager) remoteDeleteReason(ctx context.Context, a *ownerApproval) (str
 	if err != nil {
 		return "", err
 	}
-	why, _ := m.notMerged(ctx, refs, branch)
+	why, _ := m.notMerged(ctx, refs, branch, refs.at[branch])
 	if why == "" {
 		return "", fmt.Errorf("the branch is merged and needs no approval. Run git push %s --delete %s alone in one bash call", remote, branch)
 	}

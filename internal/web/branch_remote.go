@@ -217,8 +217,8 @@ func (m *Manager) deleteRemoteBranches() {
 //   - A page has said that uam does this (remoteTold), and the owner did not
 //     turn it off meanwhile.
 //
-// A branch the host has deleted already is no failure. After it, the
-// remote-tracking ref of this branch goes, and of no other.
+// Even after the host deleted its branch, the tracking ref can be the
+// last copy. It needs the same proof and must still be at that commit.
 func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranch) (remoteResult, error) {
 	git, err := lookGit()
 	if err != nil {
@@ -240,16 +240,22 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 	case err != nil:
 		return remoteRefused, err
 	}
-	if at := refs.at[r.Branch]; at != "" {
-		switch {
-		case refs.def == r.Branch:
-			return remoteStays, errors.New("it is the default branch")
-		case at != r.Head:
-			return remoteRefused, errors.New("its last commit changed after UAM deleted the branch here")
-		}
-		if why, result := m.notMerged(ctx, refs, r.Branch); why != "" {
-			return result, errors.New(why)
-		}
+	at := refs.at[r.Branch]
+	tracked, code := answer("rev-parse", "--verify", "--quiet", tracking)
+	switch {
+	case refs.def == r.Branch:
+		return remoteStays, errors.New("it is the default branch")
+	case code != 0 && code != 1:
+		return remoteFails, errors.New("git could not read the tracking ref")
+	case at == "" && code == 1:
+		return remoteGone, nil
+	case at != "" && at != r.Head || code == 0 && tracked != r.Head:
+		return remoteRefused, errors.New("its last commit changed after UAM deleted the branch here")
+	}
+	if why, result := m.notMerged(ctx, refs, r.Branch, r.Head); why != "" {
+		return result, errors.New(why)
+	}
+	if at != "" {
 		if !m.remoteBranchesGo() {
 			return remoteWaits, errors.New("turned off")
 		}
@@ -261,9 +267,13 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 			}
 			return remoteFails, err
 		}
+		// A successful push normally removed the tracking ref too.
+		_, code = answer("rev-parse", "--verify", "--quiet", tracking)
 	}
-	if _, code := answer("rev-parse", "--verify", "--quiet", tracking); code == 0 {
-		_, _ = runGitWrite(ctx, r.Repo, nil, "update-ref", "-d", tracking)
+	if code == 0 {
+		if _, err := runGitWrite(ctx, r.Repo, nil, "update-ref", "-d", tracking, r.Head); err != nil {
+			return remoteFails, err
+		}
 	}
 	return remoteGone, nil
 }
