@@ -246,7 +246,8 @@ delete.
 
 An alpha is a GitHub prerelease (`prerelease: auto`), never "Latest", and
 `go install ...@latest` keeps resolving to the newest stable tag. Its notes list
-the changes since the newest release tag of any kind. Its `SHA256SUMS`
+the changes since the newest release tag of any kind. The notes of a beta pass over
+the alphas, and those of a stable release start from the last stable one. Its `SHA256SUMS`
 certificate names `release.yml@refs/heads/main`, not a tag.
 
 To run it now, start **Nightly alpha** from the Actions tab (or
