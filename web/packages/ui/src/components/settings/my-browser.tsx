@@ -91,8 +91,11 @@ function StartRow({ owner: { port_state, asks, cut } }: Readonly<{ owner: OwnerB
         {inspectAddresses().map((a) => (
           <CopyRow key={a.label} {...a} />
         ))}
-        <span>Or start it with these options. It then does not ask, and it has a profile of its own.</span>
-        <CopyRow text={`--remote-debugging-port=${DEFAULT_PORT} --user-data-dir=C:\\agent-browser`} />
+        <span>
+          Or add these options at the end of the target of a shortcut of the browser. It then does not ask, and it has a
+          profile of its own.
+        </span>
+        <CopyRow text={`--remote-debugging-port=${DEFAULT_PORT} --user-data-dir="%LOCALAPPDATA%\\agent-browser"`} />
       </CheckRow>
     );
   return asks ? (

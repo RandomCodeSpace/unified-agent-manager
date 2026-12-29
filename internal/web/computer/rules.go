@@ -57,6 +57,8 @@ var (
 	// variablePath is a variable that starts a path. Any other one can be empty,
 	// and then the argument after it takes its place.
 	variablePath = regexp.MustCompile(`^\$[A-Za-z_]\w*(?::\w+)?[\\/]`)
+	// PowerShell takes the quotes out of a word, so `."."` is `..` there.
+	unquote = strings.NewReplacer(`"`, "", `'`, "")
 )
 
 // hidden is a character that the owner cannot see, or that looks like a space.
@@ -167,9 +169,9 @@ func matches(r store.WebComputerRule, command string) bool {
 		case k.alone:
 			pattern.WriteString("(" + wordChar + "+|" + quoted + ")")
 		default:
-			inWord = true
 			pattern.WriteString("(" + wordChar + "+)")
 		}
+		inWord = inWord || !k.alone
 	}
 	pattern.WriteString(regexp.QuoteMeta(r.Text[end:]) + `\z`)
 	re, err := regexp.Compile(pattern.String())
@@ -191,15 +193,19 @@ func matches(r store.WebComputerRule, command string) bool {
 		return false
 	}
 	// A rule for a folder is not for the folders above it.
-	if inWord && strings.Count(command, "..") > strings.Count(r.Text, "..") {
+	if inWord && strings.Count(unquote.Replace(command), "..") > strings.Count(unquote.Replace(r.Text), "..") {
 		return false
 	}
 	for i, text := range found[1:] {
-		if stars[i].many {
-			if strings.HasSuffix(strings.TrimSpace(text), ":") || restLost.MatchString(text) {
+		k, bare := stars[i], strings.Trim(text, `"'`)
+		if !k.many {
+			if !argument(bare, k) {
 				return false
 			}
-		} else if !argument(strings.Trim(text, `"'`), stars[i]) {
+			continue
+		}
+		// Only alone is ** any text: in a word or in quotes it stays there.
+		if strings.HasSuffix(strings.TrimSpace(text), ":") || restLost.MatchString(text) || !k.alone && !staysThere(bare, k) {
 			return false
 		}
 	}
@@ -216,12 +222,18 @@ type star struct {
 
 // argument reports whether text, for a *, is surely one argument and no option.
 func argument(text string, k star) bool {
-	// http://localhost:* is not for http://localhost:1@example.com.
-	if !k.alone && strings.Contains(text, "@") {
-		return false
-	}
 	// An option, a comment, or options from a variable.
 	if first, _ := utf8.DecodeRuneInString(text); k.starts && (strings.ContainsRune("-/#@", first) || unicode.Is(unicode.Pd, first)) {
+		return false
+	}
+	return staysThere(text, k)
+}
+
+// staysThere reports whether text, for a wildcard, cannot lead away from the
+// words of the rule around it.
+func staysThere(text string, k star) bool {
+	// http://localhost:* is not for http://localhost:1@example.com.
+	if !k.alone && strings.Contains(text, "@") {
 		return false
 	}
 	rest := text

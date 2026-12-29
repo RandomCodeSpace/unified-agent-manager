@@ -55,10 +55,15 @@ You need Edge or Chrome and an SSH connection from your computer to the server.
 
    | | With a start option | With the box in the browser |
    |---|---|---|
-   | How | Start it with `--remote-debugging-port=9222 --user-data-dir=C:\agent-browser` | Open `edge://inspect/#remote-debugging` or `chrome://inspect/#remote-debugging` and select **Allow remote debugging for this browser instance** once |
+   | How | Start it with `--remote-debugging-port=9222 --user-data-dir="%LOCALAPPDATA%\agent-browser"` | Open `edge://inspect/#remote-debugging` or `chrome://inspect/#remote-debugging` and select **Allow remote debugging for this browser instance** once |
    | Profile | One of its own. Sign in there once | Your usual one |
    | Question | None | **Allow remote debugging?** for each thread |
    | Version | All | 144 or later |
+
+   For a start option, add the two options at the end of the **Target** of a shortcut of
+   Edge or Chrome. Windows puts your folder in the place of `%LOCALAPPDATA%` there.
+   `C:\agent-browser`, which this guide gave before, still works. A folder in your own
+   profile is private to you. To move to it, close that browser and move the folder.
 
    The browser opens its own page only when you paste the address in the address bar. If
    the box is not there, your company does not permit it.
@@ -85,7 +90,7 @@ This script is only an example. Change `you@server`. It starts Edge with a profi
 own, and connects again when the connection stops.
 
 ```powershell
-Start-Process msedge '--remote-debugging-port=9222 --user-data-dir=C:\agent-browser'
+Start-Process msedge "--remote-debugging-port=9222 --user-data-dir=`"$env:LOCALAPPDATA\agent-browser`""
 while ($true) {
   ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 9222:localhost:9222 you@server
   Start-Sleep -Seconds 5
@@ -96,8 +101,12 @@ Save it as `my-browser.ps1`. To start it when you sign in, press Windows+R, type
 `shell:startup`, and put a shortcut with this target in the folder that opens:
 
 ```text
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\path\to\my-browser.ps1"
+powershell -WindowStyle Minimized -ExecutionPolicy Bypass -File "C:\path\to\my-browser.ps1"
 ```
+
+The window starts minimized. If `ssh` asks for a password or about the key of the server,
+the question is in that window: open it from the taskbar. To stop the script, close the
+window. The browser stays open.
 
 ## Use it
 

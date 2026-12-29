@@ -71,6 +71,7 @@ for f in "${files[@]}"; do
   # Tests of another part read these files.
   case $f in
     docs/guide/getting-started.md) web=true docs_only=false web_files+=(packages/ui/tests/dom/login.test.tsx) ;;
+    docs/guide/my-browser.md) web=true docs_only=false web_files+=(packages/ui/tests/dom/my-browser.test.tsx) ;;
     internal/web/artifact_theme.css) web=true web_files+=(packages/ui/tests/theme.test.ts) ;;
     internal/web/charts/options.go) web=true web_files+=(packages/ui/tests/dom/echarts.test.tsx) ;;
     web/packages/ui/src/api/* | web/packages/ui/src/lib/specKit.ts | web/packages/ui/src/components/settings/*)

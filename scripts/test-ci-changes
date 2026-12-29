@@ -89,6 +89,7 @@ while read -r path test; do
   test -f "$(dirname "$0")/../$path" -a -f "$(dirname "$0")/../web/$test" || { echo "missing: $path or web/$test" >&2; failed=1; }
 done <<'EOT'
 docs/guide/getting-started.md packages/ui/tests/dom/login.test.tsx
+docs/guide/my-browser.md packages/ui/tests/dom/my-browser.test.tsx
 internal/web/artifact_theme.css packages/ui/tests/theme.test.ts
 internal/web/charts/options.go packages/ui/tests/dom/echarts.test.tsx
 EOT
