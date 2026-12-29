@@ -66,6 +66,18 @@ func TestARuleAllowsOnlyWhatItSays(t *testing.T) {
 		{"$a = foo *", []string{"$a = foo x"}, []string{"$a = foo x y"}},
 		{"Get-Date", []string{"Get-Date"}, []string{"Get-Date ", "Get-Date x", "Get-Date\n"}},
 		{"$a = 1\nGet-Item $a", []string{"$a = 1\nGet-Item $a"}, []string{"$a = 1"}},
+		// In a word or in quotes, ** stays there as * does. Only alone it is any text.
+		{`Get-Content C:\logs\**`, []string{`Get-Content C:\logs\a.txt`, `Get-Content C:\logs\a b -Tail 5`, `Get-Content C:\logs\a "b c"`}, []string{
+			`Get-Content C:\logs\..\x`, `Get-Content C:\logs\a -Destination ..\x`, `Get-Content C:\logs\."."\x`, `Get-Content C:\logs\'.'.\x`,
+			`Get-Content C:\logs\.$x.\y`, `Get-Content C:\logs\$x`, `Get-Content C:\logs\a $x`,
+		}},
+		{`Get-Content "C:\my logs\**"`, []string{`Get-Content "C:\my logs\a b.txt"`}, []string{`Get-Content "C:\my logs\..\x"`, `Get-Content "C:\my logs\.$x.\y"`}},
+		{`Get-Content $HOME\logs\**`, []string{`Get-Content $HOME\logs\a`}, []string{`Get-Content $HOME\logs\..\x`, `Get-Content $HOME\logs\$x`}},
+		{`Get-Content **\a.txt`, []string{`Get-Content C:\logs\a.txt`, `Get-Content $HOME\logs\a.txt`}, []string{`Get-Content ..\a.txt`, `Get-Content C:\$x\a.txt`}},
+		{"Start-Process http://localhost:**", []string{"Start-Process http://localhost:5173/a b"}, []string{
+			"Start-Process http://localhost:1@example.com", `Start-Process http://localhost:"1 x"@example.com`, "Start-Process http://localhost:5173/../x", "Start-Process http://localhost:$x",
+		}},
+		{"npm run **", []string{`npm run dev ..\x`, "npm run test -- a@b $x", `npm run ."."`}, nil},
 	} {
 		for _, command := range c.yes {
 			if !matches(rule(c.rule), command) {

@@ -109,6 +109,8 @@ Large and small letters count.
   the kinds `( ) { }`, or a comma outside quotes. So a rule cannot allow a second command.
 - `*` never stands for an option (`-x` or `/x`). It takes a variable only at the start of a
   path, such as `$HOME\Documents`. When UAM is not sure, it asks you.
+- In a word or in quotes, as in `C:\logs\**`, `**` is as strict as `*` there: UAM asks you
+  when the command has `..`, an `@` or a variable that does not start a path.
 - The first word of a rule must be the name of the program.
 - A rule with `*` cannot have a comment, a backtick or a quote that is not closed. If UAM
   cannot surely read it, it allows only its own text. Put a space between an option and `*`.
