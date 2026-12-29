@@ -166,6 +166,38 @@ func systemdUser(ctx context.Context) bool {
 
 func isBootUnit(data []byte) bool { return strings.HasPrefix(string(data), bootUnitMarker) }
 
+// otherSettingsFolder is the settings folder of the UAM that unit, which uam
+// wrote, starts, or "" when that is this one. There is one unit for all folders,
+// so a UAM with a folder of its own, such as one for a test, must leave it alone.
+// Each version named the folder by the environment file in it, also when no
+// variable did. One that wrote a relative path made a unit that does not work:
+// it belongs to nobody.
+func otherSettingsFolder(unit []byte) string {
+	own, err := filepath.Abs(filepath.Dir(bootEnvPath()))
+	if err != nil {
+		return ""
+	}
+	for _, m := range unitFileRE.FindAllStringSubmatch(string(unit), -1) {
+		path := strings.ReplaceAll(m[1], "%%", "%")
+		if !filepath.IsAbs(path) || filepath.Base(path) != bootEnvName {
+			continue // one the owner added
+		}
+		folder := filepath.Dir(path)
+		if folder == own || sameFolder(folder, own) {
+			return ""
+		}
+		return folder
+	}
+	return ""
+}
+
+// sameFolder reports whether a and b are one folder under two names.
+func sameFolder(a, b string) bool {
+	first, errA := os.Stat(a) // #nosec G703 -- read-only stat of a folder that uam's own unit names.
+	second, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(first, second)
+}
+
 // bootUnit renders the unit that runs `uam __web` with the flags this start
 // used. Its environment is only HOME, PATH and uam's directory settings,
 // like a start from a clean shell; the access token stays in its file.
@@ -227,8 +259,9 @@ func unitQuote(s string, command bool) (string, error) {
 // the service at boot and enables it (it does not start a second service),
 // then asks logind to keep the user's manager running without a login.
 // It does nothing without a systemd user manager, inside the unit's own
-// service, after uam web service remove, or when a uam-web.service that uam
-// did not write is there. Failures are logged only: the service already runs.
+// service, after uam web service remove, or when a uam-web.service is there
+// that uam did not write or that starts the UAM of another settings folder.
+// Failures are logged only: the service already runs.
 func installBootService(exe string, opts webOptions) {
 	if err := refreshBootService(exe, opts); err != nil {
 		log.Warn("boot service", "error", err)
@@ -253,6 +286,10 @@ func refreshBootService(exe string, opts webOptions) error {
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if folder := otherSettingsFolder(old); folder != "" {
+		log.Warn("the boot service stays as it is: it starts the uam of another settings folder", "folder", folder)
+		return nil
 	}
 	unit, err := bootUnit(exe, opts)
 	if err != nil {
@@ -304,7 +341,10 @@ func readBootService(ctx context.Context) web.BootService {
 	if _, err := os.Stat(bootRemovedPath()); err == nil {
 		b.Removed = true
 	}
-	if !b.Installed || b.Foreign || b.Removed {
+	if b.Installed && !b.Foreign {
+		b.Other = otherSettingsFolder(data)
+	}
+	if !b.Installed || b.Foreign || b.Removed || b.Other != "" {
 		return b
 	}
 	enabled, _ := bootRun(ctx, "systemctl", "--user", "is-enabled", bootUnitName)
@@ -326,7 +366,7 @@ var (
 // and of the environment files these name.
 func bootServiceWithEnv(ctx context.Context) web.BootService {
 	b := readBootService(ctx)
-	if !b.Installed || b.Foreign || b.Removed {
+	if !b.Installed || b.Foreign || b.Removed || b.Other != "" {
 		return b
 	}
 	add := func(re *regexp.Regexp, text string) {
@@ -371,6 +411,8 @@ func bootServiceStatus(network []string) []string {
 		line = path + " was not written by uam; uam leaves it as is"
 	case b.Removed:
 		line = "removed with uam web service remove; delete " + bootRemovedPath() + " to let uam web install it again"
+	case b.Other != "":
+		line = "starts the uam of another settings folder, " + b.Other + "; this one does not start at boot. To change that, run uam web service remove with UAM_CONFIG_DIR set to that folder, then uam web stop and uam web without it"
 	case !b.Installed:
 		line = "not installed; uam web installs it when it starts the service"
 	case !b.Enabled:
@@ -381,7 +423,7 @@ func bootServiceStatus(network []string) []string {
 		line = "enabled; starts at login, not at boot, and stops at logout (lingering is off). To start it at boot, an administrator runs: " + lingerCommand()
 	}
 	lines := []string{"Boot service: " + line}
-	if b.Installed && !b.Foreign {
+	if b.Installed && !b.Foreign && b.Other == "" {
 		carried := bootEnv()
 		lacks := func(names []string) string {
 			return strings.Join(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return carried[n] != "" }), ", ")
@@ -431,7 +473,8 @@ func byomKeyEnvs() ([]string, error) {
 }
 
 // runWebService is `uam web service remove`: it disables and deletes the
-// unit uam wrote, and keeps uam web from installing it again.
+// unit uam wrote for this settings folder, and keeps uam web from installing it
+// again.
 func runWebService(args []string) error {
 	if len(args) != 1 || args[0] != "remove" {
 		return errors.New("usage: uam web service remove")
@@ -447,6 +490,9 @@ func runWebService(args []string) error {
 	ctx, exists := context.Background(), err == nil
 	if exists && !isBootUnit(data) {
 		return fmt.Errorf("%s was not written by uam; left as is", path)
+	}
+	if folder := otherSettingsFolder(data); folder != "" {
+		return fmt.Errorf("%s starts the uam of another settings folder; left as is. To remove it, run uam web service remove with UAM_CONFIG_DIR=%s", path, folder)
 	}
 	removed := bootRemovedPath()
 	if err := os.MkdirAll(filepath.Dir(removed), 0o700); err != nil {

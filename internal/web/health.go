@@ -86,6 +86,9 @@ type BootService struct {
 	// uam web service remove ran.
 	Installed, Foreign, Removed bool
 	Enabled, Lingering          bool
+	// Other is the settings folder of the UAM that the unit starts when that is
+	// not this one, which then has no boot service.
+	Other string
 	// Env names the variables a start at boot gets, as far as uam knows.
 	Env []string
 }
@@ -431,6 +434,11 @@ func checkBoot(b BootService) HealthCheck {
 		return HealthCheck{State: healthOK, Text: "The unit is not one that UAM wrote. UAM leaves it as it is."}
 	case b.Removed:
 		return HealthCheck{State: healthOK, Text: "Off. It was removed with uam web service remove."}
+	case b.Other != "":
+		return HealthCheck{
+			State: healthLook, Text: "This UAM does not start at boot: the boot service starts the UAM of another settings folder.",
+			Fix: "uam web status on the server names that folder. To start this UAM at boot instead, run uam web service remove with UAM_CONFIG_DIR set to that folder, then uam web stop and uam web without it.",
+		}
 	case !b.Installed:
 		return HealthCheck{State: healthLook, Text: "Not installed.", Fix: start}
 	case !b.Enabled:

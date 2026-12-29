@@ -499,7 +499,8 @@ once. Until then, one ended command stops UAM and all Threads.
 
 Only one UAM can use a settings folder. A second one does not start and names the
 process that uses it. Stop that process, or set `UAM_CONFIG_DIR` to another folder for
-the second one.
+the second one. There is one [[guide/getting-started#Boot service|boot service]] for
+all folders: it starts the UAM that made it, and a second UAM does not change it.
 
 ## Read the log of one Thread
 

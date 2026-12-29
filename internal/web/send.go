@@ -157,7 +157,10 @@ type beforeTurn struct {
 	peerLed      bool
 	reasked      bool
 	resume       resumeMark
-	provCount    uint64
+	// cutOwed is set when a stop of uam cut the Thread's turn, and its creator
+	// did not hear of that end (childEndLocked).
+	cutOwed   bool
+	provCount uint64
 	// lift is the owner's Stop that the prompt lifted, and seq the turn.seq
 	// that the Thread works with: another one is another state.
 	lift stopLift
@@ -396,7 +399,7 @@ func (m *Manager) startWorkingLocked(t *turnSend) {
 	s, in := t.s, t.in
 	before := m.summaryLocked(s)
 	t.was = beforeTurn{base: s.base, detail: s.detail, failKind: s.failKind, peerLed: s.peers.led, reasked: s.asks.reasked,
-		resume: resumeMark{s.resume.state, s.resume.stoppedWork, s.resume.interrupted}, provCount: s.turn.provCount}
+		resume: resumeMark{s.resume.state, s.resume.stoppedWork, s.resume.interrupted}, cutOwed: s.resume.goesOn() && s.family.turnRan, provCount: s.turn.provCount}
 	t.title = m.titlePlanLocked(s, in, t.uploads)
 	if t.title != nil && t.title.afterReply {
 		// Set before the send, so a turn that ends at once still finds it.
@@ -611,8 +614,9 @@ func (m *Manager) putBack(t *turnSend, err error) (settled bool) {
 		closing = m.settleAgainLocked(s)
 		before = m.summaryLocked(s)
 	}
-	// A state put back after a send that started no turn is no turn's end.
-	s.sends.undone = s.turn.seq == t.was.seq
+	// A state put back after a send that started no turn is no turn's end. The
+	// turn that a stop cut has ended then, unless its continuation still goes.
+	s.sends.undone = s.turn.seq == t.was.seq && !t.was.cutOwed
 	m.changedLocked(s, before)
 	s.sends.undone = false
 	m.mu.Unlock()

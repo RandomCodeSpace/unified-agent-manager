@@ -811,7 +811,8 @@ type WebState struct {
 	// and what became of them, oldest first.
 	SentMessages []WebPeerMessage `json:"sent_messages,omitempty"`
 	// EndOwed marks a Thread that ended its turn to wait for an answer of the
-	// Thread that started it, which was not told of that end.
+	// Thread that started it, or whose turn a stop of uam cut and the next start
+	// is to continue: the Thread that started it was not told of that end.
 	EndOwed bool `json:"end_owed,omitempty"`
 	// Queue is the owner's prompts that wait for the Thread's turn, oldest
 	// first, as the web service holds them: the text, the files and stored

@@ -36,6 +36,10 @@ type threadResume struct {
 	note string
 }
 
+// goesOn reports whether uam is still to continue the work that a stop cut: in
+// this service or, as it stops, after the next start.
+func (r *threadResume) goesOn() bool { return r.state != "" }
+
 // An interruptedTurn belongs to a single startup. A fresh continuation goes
 // through the usual provider, permissions and submission checks. The previous
 // prompt, tool calls and queued messages are never replayed.

@@ -611,6 +611,48 @@ func TestCanceledCLICheckIsNotLogged(t *testing.T) {
 	}
 }
 
+// A check whose request went away, as when the owner leaves Settings, says
+// nothing of the releases: all stays as it was, and the next visit checks. The
+// npm it ended says only that it was killed. A check that took too long failed.
+func TestACLICheckThatWentAwayIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	release := agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true}
+	prov := newCLIFake(release)
+	m := startManager(t, openTestStore(t), prov)
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	look := func(ctx context.Context, refresh bool) ProviderCLI {
+		t.Helper()
+		cli, err := m.ProviderCLI(ctx, "fake", refresh)
+		noErr(t, err)
+		return cli
+	}
+	for _, err := range []error{fmt.Errorf("npm view @github/copilot: %w", context.Canceled), errors.New("npm view @github/copilot: signal: killed")} {
+		prov.setRelease(agentapi.CLIRelease{}, err)
+		if cli := look(left, false); cli.CheckError != "" {
+			t.Fatalf("after the owner left = %+v", cli)
+		}
+	}
+	prov.setRelease(release, nil)
+	first := look(t.Context(), false)
+	if first.Installed != "1.0.80" || !first.UpdateAvailable || first.CheckError != "" || prov.releaseReads() != 3 {
+		t.Fatalf("the next visit = %+v after %d reads", first, prov.releaseReads())
+	}
+	prov.setRelease(agentapi.CLIRelease{}, errors.New("npm view @github/copilot: signal: killed"))
+	if cli := look(left, true); cli != first {
+		t.Fatalf("Check again that the owner left = %+v, want %+v", cli, first)
+	}
+
+	prov.setRelease(agentapi.CLIRelease{}, fmt.Errorf("npm view @github/copilot: %w", context.DeadlineExceeded))
+	if cli := look(t.Context(), true); cli.CheckError == "" || cli.Installed != "1.0.80" {
+		t.Fatalf("after the time limit = %+v", cli)
+	}
+	reads := prov.releaseReads()
+	if cli := look(t.Context(), false); cli.CheckError == "" || prov.releaseReads() != reads {
+		t.Fatalf("the visit after the time limit = %+v, %d more reads", cli, prov.releaseReads()-reads)
+	}
+}
+
 // A failed update is counted by its cause, and the page says what the provider
 // has for the owner in place of its log. A refused release can be tried again.
 func TestCLIUpdateFailureIsCountedByCause(t *testing.T) {
