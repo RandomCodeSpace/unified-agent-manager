@@ -109,9 +109,8 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	m.publishInteractionLocked(s, cur)
 }
 
-// trim forgets the oldest resolved interactions beyond the cap.
-// Pending ones are kept: forgetting them would hide a request the provider
-// still waits on.
+// trim forgets the oldest resolved interactions beyond the cap. Keep the
+// requests that still wait and the grants that the owner can still revoke.
 func (asks *threadAsks) trim() {
 	excess := len(asks.all) - maxInteractions
 	if excess <= 0 {
@@ -119,7 +118,7 @@ func (asks *threadAsks) trim() {
 	}
 	kept := asks.all[:0]
 	for _, ix := range asks.all {
-		if excess > 0 && ix.State != agentapi.InteractionPending {
+		if excess > 0 && ix.State != agentapi.InteractionPending && !asks.activeGrant(ix) {
 			delete(asks.index, ix.ID)
 			excess--
 			continue
