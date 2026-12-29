@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,8 @@ import (
 
 // A copy never goes through a link in the worktree: the folder it leads to may
 // be one git does not ignore, or outside the worktree. The files beside it are
-// still copied, and the owner is told.
+// still copied, and the owner is told. No Thread starts in a Project's folder
+// that is outside.
 func TestIncludedFileBehindALinkInTheWorktreeStaysOut(t *testing.T) {
 	t.Parallel()
 	// Another repository of the owner's, which ignores the file too.
@@ -49,6 +51,12 @@ func TestIncludedFileBehindALinkInTheWorktreeStaysOut(t *testing.T) {
 			useWorktreeRoot(t, ts.m)
 			project := addProject(t, ts.m, filepath.Join(repo, tc.dir))
 			sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree, Base: "linked"}})
+			if tc.target == outside {
+				if statusOf(err) != http.StatusConflict || readFile(t, outside, ".env") != "(none)" {
+					t.Fatalf("create = %v, outside has %q", err, readFile(t, outside, ".env"))
+				}
+				return
+			}
 			noErr(t, err)
 			for _, path := range []string{filepath.Join(sum.Worktree.Path, "src/.env"), filepath.Join(outside, ".env")} {
 				if got := readFile(t, path); got != "(none)" {
