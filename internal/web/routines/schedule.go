@@ -1,6 +1,7 @@
 package routines
 
 import (
+	"slices"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -53,6 +54,31 @@ func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
 		return t
 	}
 	return now.Add(7 * 24 * time.Hour)
+}
+
+// soonerRun is when r is to run in place of its saved time, when that is later
+// than its schedule can give from now: the clock was ahead as it was saved, such
+// as at a start before the network set it. Else it is zero.
+//
+// It is the second time after now, and an earlier saved one stays: a clock that
+// went back a little just after a run shows the time of that run again. A clock
+// that is behind now moves nothing: the new time would be due at once when the
+// clock is right again. So does a run in the history that can be the one of the
+// new time: the saved time then comes soon after it.
+func soonerRun(r *store.WebRoutine, now time.Time) time.Time {
+	if !r.Enabled || r.NextRun.IsZero() || r.Schedule.Kind == store.ScheduleOnce || now.Before(r.CreatedAt) {
+		return time.Time{}
+	}
+	after := func(t time.Time) time.Time { return nextRun(r.Schedule, t, t) }
+	next := after(nextRun(r.Schedule, time.Time{}, now))
+	if !r.NextRun.After(next) {
+		return time.Time{}
+	}
+	ran := func(run store.WebRoutineRun) bool { return !run.At.Before(next) && run.At.Before(after(next)) }
+	if slices.ContainsFunc(r.Runs, ran) {
+		return time.Time{}
+	}
+	return next
 }
 
 // onceMoments are the clockMoments of a one-time schedule.
