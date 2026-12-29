@@ -113,7 +113,8 @@ Linux account, files and credentials.** They can run commands, change files, rea
 outside the Project and open web pages without asking.
 
 A command on [[guide/my-computer|your own computer]] is the exception: UAM asks you in Allow all
-too, if the command is not on your list.
+too, if the command is not on your list. A run of a routine can use your computer or your
+browser only if you [[guide/agents-and-automation#Routines|turn this on in the routine]].
 
 - The main agent can also add Projects and make folders, also outside your home folder,
   but not in the Thread of a routine or of an automatic investigation.

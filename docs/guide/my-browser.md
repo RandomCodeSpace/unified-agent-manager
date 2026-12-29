@@ -115,12 +115,17 @@ the agent's tab while it works: its next page can then load in one of your tabs.
 
 Only the main agent of a thread can connect a browser.
 
+A run of a [[guide/agents-and-automation#Routines|routine]] can use your browser only if you
+turn on **My browser** in that routine. Nobody watches a run. An automatic investigation of a
+failed pipeline can never use it. This does not apply to the [[#Browser on the server]].
+
 ## Stop it
 
 - **Disconnect** in **Settings → Server → My browser** takes the browser from all threads.
   They get it again only after **Check again**, or after a new start of UAM. To keep it
   away, turn off the feature.
 - Settle, archive or delete the thread, or turn off the feature.
+- Turn off **My browser** in the routine whose run uses it.
 - Close the browser, or stop the forwarding.
 - After 1 hour without a command, the connection of a thread ends by itself.
 

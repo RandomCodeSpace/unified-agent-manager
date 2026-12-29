@@ -367,6 +367,9 @@ export interface RoutineInput {
   autopilot: boolean;
   /** Whether a run can start subagents; absent from older servers, where it always can. */
   subagents?: boolean;
+  /** Whether a run can use the owner's own computer, and their browser, while the feature is on in Settings too; absent from older servers, where Settings alone decide. */
+  my_computer?: boolean;
+  my_browser?: boolean;
   max_runs_per_day: number;
   max_minutes: number;
   /** Where each run's Thread works (`routine-place-v1`): the Project folder when absent or `current`, or `worktree`, a new worktree for every run from `base`. */

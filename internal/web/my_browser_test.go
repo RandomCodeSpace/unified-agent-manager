@@ -28,9 +28,9 @@ case "$*" in
 esac
 `
 
-// browserFixture has a Thread and both settings on. The browser of the owner asks
-// for Allow, and nobody presses it. bin has the stub of playwright-cli.
-func browserFixture(t *testing.T) (f approvalFixture, bin string) {
+// browsersOn turns both settings on. The browser of the owner asks for Allow, and
+// nobody presses it. bin has the stub of playwright-cli.
+func browsersOn(t *testing.T, m *Manager) (bin string) {
 	t.Helper()
 	bin = t.TempDir()
 	noErr(t, os.WriteFile(filepath.Join(bin, "wait"), nil, 0o600))
@@ -39,9 +39,16 @@ func browserFixture(t *testing.T) (f approvalFixture, bin string) {
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
 	t.Cleanup(edge.Close)
 	port := new(edge.Listener.Addr().(*net.TCPAddr).Port)
-	m, prov, _ := newTestManager(t)
 	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true, "server_browser": true}, BrowserPort: &port})
 	noErr(t, err)
+	return bin
+}
+
+// browserFixture has a Thread and both browsers, as browsersOn makes them.
+func browserFixture(t *testing.T) (f approvalFixture, bin string) {
+	t.Helper()
+	m, prov, _ := newTestManager(t)
+	bin = browsersOn(t, m)
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, dir), Provider: prov.Name(), Mode: "yolo"})
 	noErr(t, err)

@@ -92,6 +92,9 @@ type Core interface {
 	BrowserPort() int
 	ServerBrowserOn() bool
 	ServerBrowserNoSandbox() bool
+	// BrowserFor is why the Thread id cannot use the owner's browser now, the
+	// switch aside, and nil when it can.
+	BrowserFor(id string) error
 	Thread(id string) (feature.Thread, error)
 	// StartTurnCall ties a tool call to its Thread, which must be active: the
 	// context ends when the Thread is put away or its turn is stopped. end must
@@ -206,7 +209,7 @@ func (f *Feature) call(ctx context.Context, offer Offer, id string, call agentap
 	if err != nil {
 		return "", err
 	}
-	if err := f.off(owner); err != nil {
+	if err := f.refused(key{id, owner}); err != nil {
 		return "", err
 	}
 	ctx, end, err := f.core.StartTurnCall(ctx, id)
@@ -257,6 +260,14 @@ func (f *Feature) off(owner bool) error {
 		return errServerOff
 	}
 	return nil
+}
+
+// refused is off, or why the Thread of k cannot use the owner's browser now.
+func (f *Feature) refused(k key) error {
+	if err := f.off(k.owner); err != nil || !k.owner {
+		return err
+	}
+	return f.core.BrowserFor(k.thread)
 }
 
 // take gives the session of k, a new one if there is none, once the earlier calls
@@ -312,8 +323,8 @@ func (f *Feature) take(ctx context.Context, k key) (*session, error) {
 // has the turn of s.
 func (f *Feature) connect(ctx context.Context, cli string, s *session, call agentapi.HostToolCall) error {
 	f.setOpen(s, false)
-	// Again, now that SettingsChanged can end s.
-	if err := f.off(s.owner); err != nil {
+	// Again, now that SettingsChanged and EndOwner can end s.
+	if err := f.refused(s.key); err != nil {
 		return err
 	}
 	// playwright-cli also reads its settings in the project's folder and in the home
@@ -464,6 +475,16 @@ func (f *Feature) ThreadEnded(id string) {
 		if s != nil {
 			<-s.gone
 		}
+	}
+}
+
+// EndOwner ends the session of the Thread id in the owner's browser for why, and
+// the call that connects it.
+func (f *Feature) EndOwner(id string, why error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s := f.sessions[key{id, true}]; s != nil {
+		f.endLocked(s, why)
 	}
 }
 

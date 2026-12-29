@@ -39,8 +39,9 @@ import (
 )
 
 // Core is what routines need of the service. AwaitChange, StartRun, StopRun
-// and RepoEvents can take long or wait for a Thread, so they are called
-// without Feature.mu; each other method can be called with it.
+// and RepoEvents can take long or wait for a Thread, and RoutineChanged asks the
+// routines, so they are called without Feature.mu; each other method can be
+// called with it.
 type Core interface {
 	// Now is the service's time.
 	Now() time.Time
@@ -88,6 +89,9 @@ type Core interface {
 	StartRun(r store.WebRoutine, name, prompt string) (thread string, err error)
 	// StopRun stops the turn of a run at its limit; detail says so in the Thread.
 	StopRun(thread, detail string) error
+	// RoutineChanged takes from the Threads of a routine that was changed what
+	// OwnerDevices does not allow them any more.
+	RoutineChanged(id string)
 	// RunWorktrees counts the worktrees of the routine's runs that are on disk.
 	RunWorktrees(routine string) int
 	// RepoEvents are the events of the schedule in the repository of dir, oldest
@@ -211,6 +215,8 @@ type Routine struct {
 	Mode          string                `json:"mode"`
 	Autopilot     bool                  `json:"autopilot"`
 	Subagents     bool                  `json:"subagents"`
+	MyComputer    bool                  `json:"my_computer"`
+	MyBrowser     bool                  `json:"my_browser"`
 	MaxRunsPerDay int                   `json:"max_runs_per_day"`
 	MaxMinutes    int                   `json:"max_minutes"`
 	Place         *Place                `json:"place,omitempty"`
@@ -244,7 +250,7 @@ func view(r *store.WebRoutine) Routine {
 		place = &Place{Mode: p.Mode, Base: p.Base, Remote: p.Remote}
 	}
 	return Routine{ID: r.ID, ProjectID: r.ProjectID, Name: r.Name, Prompt: r.Prompt, Provider: r.Provider, Model: r.Model, Schedule: r.Schedule,
-		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, Subagents: !r.NoSubagents, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: place, Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, DoneRun: r.DoneRun, Runs: runs}
+		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, Subagents: !r.NoSubagents, MyComputer: r.MyComputer, MyBrowser: r.MyBrowser, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: place, Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, DoneRun: r.DoneRun, Runs: runs}
 }
 
 // Load takes the saved routines, by their ID, once the service has its

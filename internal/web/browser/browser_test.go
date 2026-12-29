@@ -267,6 +267,23 @@ func TestSettingsEndTheSessions(t *testing.T) {
 		t.Error("the Chrome of the old setting is still in use")
 	}
 	f.ThreadEnded(threadB)
+	// One Thread loses the owner's browser, and nothing else.
+	both()
+	f.must(f.use(threadB, onOwner), false)
+	f.core.mu.Lock()
+	f.core.refused = errors.New("not in this run")
+	f.core.mu.Unlock()
+	f.EndOwner(threadA, f.core.refused)
+	f.EndOwner(threadA, f.core.refused)
+	if o, s := threads(); o != 1 || s != 1 {
+		t.Errorf("%d and %d Threads after one lost the owner's browser", o, s)
+	}
+	f.must(f.use(threadA, onOwner), true, "not in this run")
+	f.must(f.use(threadA, onServer), false)
+	f.core.mu.Lock()
+	f.core.refused = nil
+	f.core.mu.Unlock()
+	f.ThreadEnded(threadB)
 	both()
 	f.core.mu.Lock()
 	f.core.owner, f.core.server = false, false

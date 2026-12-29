@@ -38,6 +38,9 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
     'complete check deps',
   );
   const name = `Nightly ${Math.random().toString(36).slice(2, 6)}`;
+  // Only their settings make the switches of the owner's computer and browser show in the form.
+  const restore = await keepSettings(uam, ['my_computer', 'my_browser']);
+  await uam.api('PATCH', '/api/settings', { my_computer: true, my_browser: true });
   await openHome(page);
   await openRoutines(page);
   await page.getByRole('button', { name: 'New routine', exact: true }).click();
@@ -60,6 +63,12 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   await subagents.click();
   await expect(dialog.getByText('when the message asks for them')).toBeVisible();
   await subagents.click();
+  // And the owner's own computer and browser.
+  const computer = dialog.getByRole('switch', { name: 'My computer' });
+  await expect(computer).not.toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'My browser' })).not.toBeChecked();
+  await computer.click();
+  await expect(dialog.getByText('nobody watches')).toBeVisible();
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
   try {
@@ -74,14 +83,19 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
 
     await toggleRow(card, name);
     await expect(card).toContainText('At most 1 run a day');
-    await expect(card).toContainText('without subagents');
+    await expect(card).toContainText('without subagents, with My computer');
     await card.getByRole('button', { name: 'Open thread' }).click();
     await expect(conversation(page).getByText('check deps', { exact: true })).toBeVisible();
     await expect(conversation(page).getByText('Dependencies checked: all current.')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toContainText(name);
     // One run, one Thread, one model call: the skipped Run now started nothing.
     expect(model.served().map((s) => s.fixture)).toEqual(['complete check deps']);
+    // The run was offered the owner's computer, and not their browser.
+    const offered = JSON.stringify(model.served()[0].request);
+    expect(offered).toContain('uam_powershell');
+    expect(offered).not.toContain('uam_browser');
   } finally {
+    await restore();
     const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
     for (const r of routines.filter((x) => x.name === name)) await uam.api('DELETE', `/api/routines/${r.id}`);
   }

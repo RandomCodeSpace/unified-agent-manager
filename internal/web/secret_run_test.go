@@ -328,7 +328,7 @@ func TestSecretInputSetting(t *testing.T) {
 		t.Fatal("the setting did not survive a restart")
 	}
 	// An automated run gets neither.
-	tools, call := m.taskToolsLocked("run", false, true)
+	tools, call := m.taskToolsLocked("run", false, true, ownerDevices{})
 	if slices.Contains(toolNames(tools), secretTool.Name) || !call(context.Background(), agentapi.HostToolCall{Name: secretTool.Name}).Failed {
 		t.Fatal("an automated run can ask for a secret")
 	}

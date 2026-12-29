@@ -30,8 +30,10 @@ except `create` takes the `id` that `routines` lists.
 - Both take `mode` (`safe` or `yolo`, never above this Thread's mode),
   `model`, `max_runs_per_day`, `max_minutes`, `budget` (`credits`,
   `quota_percent`) and `worktree`.
-- `subagents` in a routine's row tells whether its runs can start subagents.
-  A new routine has none. Only the owner turns this on, in the routine's form.
+- `subagents` in a routine's row tells whether its runs can start subagents,
+  and `my_computer` and `my_browser` whether they can use the owner's own
+  computer and browser. A new routine has none of these. Only the owner turns
+  them on, in the routine's form.
 
 Outside Allow all UAM asks the owner once. Say in your reply what now
 runs and when.

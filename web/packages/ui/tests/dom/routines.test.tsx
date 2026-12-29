@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, type Routine } from '../../src/api';
+import { api, type Routine, type Settings } from '../../src/api';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
@@ -14,7 +14,8 @@ function Routines({
   scope: initial,
   events,
   scratch,
-}: Readonly<{ scope: string | null; events?: boolean; scratch?: string }>) {
+  on,
+}: Readonly<{ scope: string | null; events?: boolean; scratch?: string; on?: Partial<Settings> }>) {
   const [fixture] = useState(seed);
   const projects = scratch
     ? fixture.projects.map((p) => (p.id === scratch ? { ...p, scratch: true } : p))
@@ -24,7 +25,7 @@ function Routines({
     meta: fixture.meta,
     metaError: null,
     loaded: true,
-    settings: events ? { ...fixture.settings, routine_events: true } : fixture.settings,
+    settings: { ...fixture.settings, ...(events ? { routine_events: true } : {}), ...on },
     dispatch: () => {},
     narrow: false,
     refreshMeta: () => {},
@@ -285,6 +286,87 @@ describe('routines', () => {
       expect(update.mock.calls.at(-1)![1], name).toHaveProperty('subagents', on);
       expect(says(), name).toBe(!on);
     }
+  });
+
+  test('a new routine has My computer and My browser only by its switches, which show while the features are on', async () => {
+    install();
+    const { rerender } = render(<Routines scope="p1" />);
+    const user = userEvent.setup();
+    await screen.findByRole('region', { name: 'Dependency check' });
+    const sent = vi.spyOn(api, 'createRoutine');
+    onTestFinished(() => sent.mockRestore());
+    const switches = ['My computer', 'My browser'] as const;
+    const create = async (name: string, shown: readonly string[], press: readonly string[]) => {
+      await user.click(screen.getByRole('button', { name: 'New routine' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+      for (const label of switches) {
+        const toggle = dialog.queryByRole('switch', { name: label });
+        expect(toggle?.getAttribute('aria-checked'), label).toBe(shown.includes(label) ? 'false' : undefined);
+        if (!press.includes(label)) continue;
+        await user.click(toggle!);
+        expect(toggle!.getAttribute('aria-checked')).toBe('true');
+      }
+      // Each switch says what the agent can do with it, and that nobody watches.
+      expect(dialog.queryByText(/runs the commands on your list on your Windows computer/) !== null).toBe(
+        press.includes('My computer'),
+      );
+      expect(dialog.queryByText(/uses the Edge or Chrome on your computer, with your sign-ins/) !== null).toBe(
+        press.includes('My browser'),
+      );
+      await user.type(dialog.getByRole('textbox', { name: 'Name' }), name);
+      await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Open the page.');
+      await user.click(dialog.getByRole('button', { name: 'Create routine' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+      return sent.mock.calls.at(-1)![1];
+    };
+    const none = { my_computer: false, my_browser: false };
+    expect(await create('Features off', [], [])).toMatchObject(none);
+    rerender(<Routines scope="p1" on={{ my_computer: true, my_browser: true }} />);
+    expect(await create('Not pressed', switches, [])).toMatchObject(none);
+    expect(await create('Browser', switches, ['My browser'])).toMatchObject({ ...none, my_browser: true });
+    // The switches are off again for the next routine.
+    expect(await create('Both', switches, switches)).toMatchObject({ my_computer: true, my_browser: true });
+    rerender(<Routines scope="p1" on={{ my_computer: true, server_browser: true }} />);
+    expect(await create('Computer', ['My computer'], ['My computer'])).toMatchObject({ ...none, my_computer: true });
+  });
+
+  test('an edit keeps My computer and My browser of a routine, also while the features are off; its details name what a run has', async () => {
+    install();
+    const { id } = (await api.allRoutines()).routines.find((r) => r.name === 'Dependency check')!;
+    await api.updateRoutine(id, { my_computer: true, my_browser: true });
+    const { rerender } = render(<Routines scope="p1" />);
+    const user = userEvent.setup();
+    const update = vi.spyOn(api, 'updateRoutine');
+    onTestFinished(() => update.mockRestore());
+    const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    await user.click(row.getByRole('button', { name: 'Dependency check' }));
+    const save = async (press?: string) => {
+      await choose(user, row, 'Edit');
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+      const shown = dialog
+        .getAllByRole('switch')
+        .map((s) => `${s.getAttribute('aria-label')} ${s.getAttribute('aria-checked')}`);
+      if (press) await user.click(dialog.getByRole('switch', { name: press }));
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+      return { shown: shown.slice(2), sent: update.mock.calls.at(-1)![1] };
+    };
+    // Off in Settings: nothing to see, and nothing lost.
+    expect(fact(row, 'Limits')).toMatch(/, without subagents$/);
+    expect(await save()).toMatchObject({ shown: [], sent: { my_computer: true, my_browser: true } });
+    rerender(<Routines scope="p1" on={{ my_computer: true, my_browser: true }} />);
+    expect(fact(row, 'Limits')).toMatch(/, without subagents, with My computer and My browser$/);
+    expect(await save('My computer')).toMatchObject({
+      shown: ['My computer true', 'My browser true'],
+      sent: { my_computer: false, my_browser: true },
+    });
+    expect(fact(row, 'Limits')).toMatch(/, without subagents, with My browser$/);
+    // A routine from before the switches has neither.
+    const old = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
+    await choose(user, old, 'Edit');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    for (const label of ['My computer', 'My browser'])
+      expect(dialog.getByRole('switch', { name: label }).getAttribute('aria-checked'), label).toBe('false');
   });
 
   test('a routine’s budget for each run is set in its form, shown on its card, and removed by emptying it', async () => {

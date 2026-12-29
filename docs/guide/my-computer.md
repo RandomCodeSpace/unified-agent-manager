@@ -87,6 +87,11 @@ longer, such as an SSH tunnel, starts with `Start-Process` and has its own windo
 
 Only the main agent of a thread can use the computer. Subagents cannot.
 
+A run of a [[guide/agents-and-automation#Routines|routine]] can use it only if you turn on
+**My computer** in that routine. Nobody watches a run, and it runs the commands on your list
+without a question. Its other commands wait for you, and the time of the run goes on. An
+automatic investigation of a failed pipeline can never use it.
+
 ## Allowed commands
 
 A command runs without a question only if one rule on your list matches the whole command.

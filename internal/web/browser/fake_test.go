@@ -33,10 +33,12 @@ type testCore struct {
 	goOn                     chan struct{}                      // presses the button of a card
 	stops                    map[string]context.CancelCauseFunc // by Thread
 	counts                   map[string]int
+	refused                  error // the owner's browser, to a Thread
 }
 
-func (c *testCore) BrowserOn() bool       { c.mu.Lock(); defer c.mu.Unlock(); return c.owner }
-func (c *testCore) ServerBrowserOn() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.server }
+func (c *testCore) BrowserOn() bool         { c.mu.Lock(); defer c.mu.Unlock(); return c.owner }
+func (c *testCore) ServerBrowserOn() bool   { c.mu.Lock(); defer c.mu.Unlock(); return c.server }
+func (c *testCore) BrowserFor(string) error { c.mu.Lock(); defer c.mu.Unlock(); return c.refused }
 func (c *testCore) ServerBrowserNoSandbox() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

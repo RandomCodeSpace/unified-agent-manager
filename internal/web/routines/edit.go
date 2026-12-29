@@ -23,11 +23,11 @@ const (
 )
 
 // Input is the body of a routine's create (every field but Model,
-// Enabled, Mode, Autopilot, Subagents, Place, Budget and the limits required) or edit
-// (only the fields given change). Place takes mode current (the Project's
-// folder, also when a create leaves it out) or worktree, with its base.
-// Budget takes credits and quota_percent as a Thread's budget does: a limit
-// left out keeps its value (none in a create), zero removes it.
+// Enabled, Mode, Autopilot, Subagents, MyComputer, MyBrowser, Place, Budget and
+// the limits required) or edit (only the fields given change). Place takes mode
+// current (the Project's folder, also when a create leaves it out) or worktree,
+// with its base. Budget takes credits and quota_percent as a Thread's budget
+// does: a limit left out keeps its value (none in a create), zero removes it.
 type Input struct {
 	Name          *string                `json:"name"`
 	Prompt        *string                `json:"prompt"`
@@ -37,6 +37,8 @@ type Input struct {
 	Mode          *string                `json:"mode"`
 	Autopilot     *bool                  `json:"autopilot"`
 	Subagents     *bool                  `json:"subagents"`
+	MyComputer    *bool                  `json:"my_computer"`
+	MyBrowser     *bool                  `json:"my_browser"`
 	MaxRunsPerDay *int                   `json:"max_runs_per_day"`
 	MaxMinutes    *int                   `json:"max_minutes"`
 	Place         *Place                 `json:"place"`
@@ -97,6 +99,12 @@ func (f *Feature) apply(r *store.WebRoutine, in Input, create bool, now time.Tim
 	}
 	if in.Subagents != nil {
 		r.NoSubagents = !*in.Subagents
+	}
+	if in.MyComputer != nil {
+		r.MyComputer = *in.MyComputer
+	}
+	if in.MyBrowser != nil {
+		r.MyBrowser = *in.MyBrowser
 	}
 	if in.MaxRunsPerDay != nil {
 		if *in.MaxRunsPerDay < 1 || *in.MaxRunsPerDay > store.MaxRoutineRunsPerDay {
@@ -231,8 +239,16 @@ func (f *Feature) made(projectID string, in Input) (store.WebRoutine, error) {
 // Update edits a routine. Pausing clears its next run; resuming it, or
 // changing its schedule while enabled, sets the next one from now. A new
 // schedule sets a one-time routine that is done again. A run in progress is
-// not affected.
+// not affected, but for the switches of what its agent can use.
 func (f *Feature) Update(id string, in Input, check Check) (Routine, error) {
+	out, err := f.update(id, in, check)
+	if err == nil {
+		f.core.RoutineChanged(id)
+	}
+	return out, err
+}
+
+func (f *Feature) update(id string, in Input, check Check) (Routine, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	held := f.list[id]

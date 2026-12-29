@@ -67,6 +67,9 @@ var (
 type Core interface {
 	// ComputerOn is the setting, as last saved.
 	ComputerOn() bool
+	// ComputerFor is why the Thread id cannot use the computer now, the setting
+	// aside, and nil when it can.
+	ComputerFor(id string) error
 	// Computer has the port, the key and the list; ChangeComputer saves what change makes of them.
 	Computer() (store.WebComputer, error)
 	ChangeComputer(change func(*store.WebComputer) error) error
@@ -98,7 +101,8 @@ type Feature struct {
 	stopped bool
 	// shown is whether the Threads show the computer.
 	shown bool
-	calls map[*context.CancelCauseFunc]struct{}
+	// calls has the Thread of each call that goes on.
+	calls map[*context.CancelCauseFunc]string
 }
 
 // New builds the feature over core. dir is UAM's config folder.
@@ -109,7 +113,7 @@ func New(core Core, dir string) *Feature { return NewWithRecords(core, dir, nil)
 func NewWithRecords(core Core, dir string, records *store.Records) *Feature {
 	return &Feature{core: core, history: history{records: records, path: filepath.Join(dir, historyFile), now: time.Now},
 		client: client{extra: 15 * time.Second, stopEvery: time.Second, stopWait: 10 * time.Second},
-		calls:  map[*context.CancelCauseFunc]struct{}{}}
+		calls:  map[*context.CancelCauseFunc]string{}}
 }
 
 // Load shows the history on the Threads, which the core has loaded, while the
@@ -155,7 +159,7 @@ func (f *Feature) whenOn(handle http.HandlerFunc) http.HandlerFunc {
 // SettingsChanged ends the calls once the feature is off.
 func (f *Feature) SettingsChanged(on bool) {
 	if !on {
-		f.endCalls(errOff)
+		f.EndCalls("", errOff)
 	}
 	f.show(on)
 }
@@ -165,7 +169,7 @@ func (f *Feature) Stop() {
 	f.mu.Lock()
 	f.stopped = true
 	f.mu.Unlock()
-	f.endCalls(feature.ErrShuttingDown)
+	f.EndCalls("", feature.ErrShuttingDown)
 }
 
 // Wait waits, after Stop, until the calls have ended or ctx does.
@@ -178,16 +182,27 @@ func (f *Feature) Wait(ctx context.Context) {
 	}
 }
 
-func (f *Feature) endCalls(why error) {
+// EndCalls ends the calls of the Thread id for why, or those of all for "".
+func (f *Feature) EndCalls(id string, why error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for cancel := range f.calls {
-		(*cancel)(why)
+	for cancel, thread := range f.calls {
+		if id == "" || id == thread {
+			(*cancel)(why)
+		}
 	}
 }
 
-// start registers a call, which endCalls then ends.
-func (f *Feature) start(ctx context.Context) (context.Context, func(), error) {
+// off is why the Thread id cannot use the computer now.
+func (f *Feature) off(id string) error {
+	if !f.core.ComputerOn() {
+		return errOff
+	}
+	return f.core.ComputerFor(id)
+}
+
+// start registers a call of the Thread id, which EndCalls then ends.
+func (f *Feature) start(ctx context.Context, id string) (context.Context, func(), error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -195,7 +210,7 @@ func (f *Feature) start(ctx context.Context) (context.Context, func(), error) {
 		cancel(nil)
 		return nil, nil, feature.ErrShuttingDown
 	}
-	f.calls[&cancel] = struct{}{}
+	f.calls[&cancel] = id
 	f.work.Add(1)
 	return ctx, func() {
 		f.mu.Lock()
@@ -277,13 +292,13 @@ func (f *Feature) call(ctx context.Context, id string, call agentapi.HostToolCal
 		return "", false, err
 	}
 	defer end()
-	ctx, done, err := f.start(ctx)
+	ctx, done, err := f.start(ctx, id)
 	if err != nil {
 		return "", false, err
 	}
 	defer done()
-	if !f.core.ComputerOn() {
-		return "", false, errOff
+	if err := f.off(id); err != nil {
+		return "", false, err
 	}
 	set, err := f.core.Computer()
 	if err != nil {
@@ -351,12 +366,13 @@ func (f *Feature) allow(ctx context.Context, e *entry, a args, set store.WebComp
 			return err
 		}
 		now, err := f.core.Computer()
+		off := f.off(e.ThreadID)
 		switch why := context.Cause(ctx); {
 		case why != nil:
 			err = why
 		case err != nil:
-		case !f.core.ComputerOn():
-			err = errOff
+		case off != nil:
+			err = off
 		case now.Port != set.Port || now.Key != set.Key:
 			err = errors.New("the port or the key of the owner's computer changed in Settings before the command ran, so it did not run. Call this again")
 		}

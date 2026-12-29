@@ -39,8 +39,9 @@ func TestLoadSetsInvalidRoutinesAside(t *testing.T) {
 		t.Fatalf("good routine = %s, %v; want its unknown field kept", out, err)
 	}
 	// A routine stored before autopilot existed keeps its mode, without it, and
-	// one from before the choice of subagents keeps them.
-	if good := cfg.WebRoutines["good"]; good.Mode != ModeSafe || good.Autopilot || good.NoSubagents || strings.Contains(string(out), "autopilot") {
+	// one from before the choice of subagents keeps them. One from before the
+	// choice of the owner's computer and browser has neither.
+	if good := cfg.WebRoutines["good"]; good.Mode != ModeSafe || good.Autopilot || good.NoSubagents || good.MyComputer || good.MyBrowser || strings.Contains(string(out), "autopilot") {
 		t.Fatalf("good routine = %+v, %s", good, out)
 	}
 }

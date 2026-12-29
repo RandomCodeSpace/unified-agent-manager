@@ -166,7 +166,11 @@ type WebRoutineEvents struct {
 // while paused; Runs is the newest MaxRoutineRuns firings, oldest first.
 // Autopilot turns autopilot on in each run's Task: it keeps working until
 // the agent calls task_complete or the run's time limit stops it. NoSubagents
-// keeps a run from starting subagents; a routine from before it has them. Place is
+// keeps a run from starting subagents; a routine from before it has them.
+// MyComputer and MyBrowser give a run the owner's own computer and browser,
+// when they are on in the settings too. They say yes and not no, so that a
+// routine from before them, or one that an older version wrote without them,
+// has neither. Place is
 // where each run's Task works: nil is the Project's folder; Mode "worktree"
 // is a new worktree and branch for every run, started from Base ("" starts
 // where a new Task's worktree does). Its Branch, Worktree and Named are a
@@ -186,6 +190,8 @@ type WebRoutine struct {
 	Mode          Mode            `json:"mode"`
 	Autopilot     bool            `json:"autopilot,omitempty"`
 	NoSubagents   bool            `json:"no_subagents,omitempty"`
+	MyComputer    bool            `json:"my_computer,omitempty"`
+	MyBrowser     bool            `json:"my_browser,omitempty"`
 	MaxRunsPerDay int             `json:"max_runs_per_day"`
 	MaxMinutes    int             `json:"max_minutes"`
 	Place         *WebPlace       `json:"place,omitempty"`
