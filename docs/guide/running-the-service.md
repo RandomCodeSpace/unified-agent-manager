@@ -190,16 +190,43 @@ push key and data from Threads that you later deleted. After you check your data
 and a backup, you can stop UAM and remove the `before-sqlite-…` folder. Keep it
 if you need to go back to the old version.
 
+**Before you upgrade from a version before 0.24.40**, make sure that the disk has enough
+free space: 1 GB, or four times the size of the config folder if that is more. The
+import can take some minutes with many Threads on a slow disk. Let it finish. `uam web`
+waits as long as the import goes on.
+
+`web-attachments` and `charts` in the config folder must be folders. If one of them is
+a symbolic link, the import stops and shows the command that corrects this. To keep the
+data on another disk, move the whole config folder there and link that folder.
+
 **If the import stops**, correct the problem in the error message and start
-UAM again. UAM finishes any pending moves. If the old `sessions.json` is
-unreadable, UAM sets it aside as `sessions.json.bak.<number>` and refuses saves.
-Stop UAM and put a good copy at `sessions.json` before the next start.
-UAM does not read a file named `sessions.json` when there is a database.
+UAM again. UAM finishes any pending moves. After the first move, an older version does
+not start on this folder, so that it cannot delete files. If you used the older version
+again before the first move, UAM imports the files again. It keeps the first import as
+`uam.db.bak.<number>`. You can delete that file after you check your data.
+
+If the old `sessions.json` is unreadable, UAM sets it aside as
+`sessions.json.bak.<number>` and refuses saves. Stop UAM and put a good copy at
+`sessions.json` before the next start. UAM does not read a file named `sessions.json`
+when there is a database.
 
 **If the database cannot open**, stop UAM and keep a copy of the entire config
-folder. Check the disk and folder permissions. UAM refuses to replace a damaged
-database with an empty one. See [[guide/backups#Daily copies]] for recovery of
-settings and Threads when the database opens.
+folder. Check the free space, the disk and the folder permissions, then start UAM again.
+UAM refuses to replace a damaged database with an empty one. If the message says
+`file is not a database` or `database disk image is malformed`, start with a new
+database:
+
+1. Move `uam.db`, `uam.db-wal` and `uam.db-shm` from the config folder to another private
+   folder. The last two do not always exist.
+2. Remove the folder `sessions.json` from the config folder.
+3. Copy the newest file in `backups/daily` to `restore-sessions.json` in the config
+   folder. If there is none, use `sessions.json` from the `before-sqlite-…` folder.
+4. Start UAM.
+
+You have the settings, Projects, Threads and Routines of that copy. The Threads do not
+show their earlier uploads, published pages, turn details and usage. The files stay in
+`web-attachments`. If you have a full backup, [[guide/backups#Restore a backup|restore
+it]] after step 4: it brings back these too.
 
 **One broken Thread.** If UAM cannot read one Thread, it keeps the original
 record in the `invalid_threads` table and opens the other Threads. It keeps
@@ -297,13 +324,13 @@ installation and run `uam web`.
 
 ## Go back to the version before
 
-If the older version is from before `uam.db`, use
-[[#A version from before uam.db|a copy of your data]]. With all other versions your data
+Versions before 0.24.40 have no `uam.db`. For such a version, use
+[[#A version from before uam.db|a copy of your data]]. With all later versions your data
 stays. Put an older [release](https://github.com/RandomCodeSpace/unified-agent-manager/releases)
-in the place of `uam`:
+in the place of `uam`. Change `0.24.40` to the version that you want:
 
 ```sh
-VERSION=0.24.39 ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+VERSION=0.24.40 ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 UAM=$(readlink -f "$(command -v uam)")
 cd "$(mktemp -d)"
 curl -fL "https://github.com/RandomCodeSpace/unified-agent-manager/releases/download/v$VERSION/uam_${VERSION}_linux_$ARCH.tar.gz" | tar -xz uam && install uam "$UAM"
@@ -320,9 +347,14 @@ start.** The old version finds no Threads then, and deletes the uploads and publ
 pages of all of them.
 
 1. Stop UAM and copy the whole config folder to a new private folder.
-2. In the copy, remove `uam.db`, `uam.db-wal`, `uam.db-shm` and the folder
-   `sessions.json`.
-3. In the copy, move everything from `before-sqlite-…` back to its place.
+2. Go to the copy with `cd`. **Do not run the next commands in the original folder.**
+3. Remove the database and the folder `sessions.json`, and put the original files back:
+
+   ```sh
+   rm -r uam.db* sessions.json
+   cp -a before-sqlite-*/. .
+   ```
+
 4. Start the old version with `UAM_CONFIG_DIR` set to the copy.
 
 The copy has only the data from before the upgrade. The original folder keeps the
