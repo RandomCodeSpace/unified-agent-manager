@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/version"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web"
 )
 
 // Main is the process entrypoint shared by the root command and cmd/uam.
@@ -124,6 +125,9 @@ func runBeforeLogger(args []string) (bool, error) {
 	case "version", "--version", "-v":
 		fmt.Println(version.String())
 		return true, nil
+	case web.BundleCommand:
+		// The service runs it beside itself, for a page: it writes no log.
+		return true, web.RunBundler(os.Stdin, os.Stdout)
 	default:
 		return false, nil
 	}

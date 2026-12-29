@@ -6,12 +6,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/png"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -76,6 +78,65 @@ func TestProjectImageFiles(t *testing.T) {
 	writeProjectFile(t, dir, "favicon.ico", append(ico, buf.Bytes()...))
 	if got := findProjectImage(t.Context(), "p", dir); got == nil || got.mime != "image/x-icon" {
 		t.Fatalf("expected ICO, got %v", got)
+	}
+}
+
+// allocated is how many bytes this process asks for while run works. Nothing
+// else may run at the time, so its tests are not parallel.
+func allocated(run func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	run()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// pngWith is a picture with one more chunk, after its header.
+func pngWith(t *testing.T, kind string, data []byte) []byte {
+	t.Helper()
+	var file bytes.Buffer
+	noErr(t, png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 8, 8))))
+	const header = 8 + 25 // the signature and IHDR
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
+	chunk = append(append(chunk, kind...), data...)
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
+	return append(append(bytes.Clone(file.Bytes()[:header]), chunk...), file.Bytes()[header:]...)
+}
+
+// What an icon needs follows from its size alone, whatever it has in it.
+func TestProjectIconsAreReadWithALimit(t *testing.T) {
+	const root = `<svg xmlns="http://www.w3.org/2000/svg">`
+	fill := strings.Repeat("x", 16<<10)
+	for name, c := range map[string]struct {
+		file string
+		data []byte
+		mime string
+	}{
+		"plain":    {"icon.svg", []byte(root + "<title>" + fill + "</title></svg>"), "image/svg+xml"},
+		"elements": {"icon.svg", []byte(root + strings.Repeat("<g>", 5000) + strings.Repeat("</g>", 5000) + "</svg>"), "image/svg+xml"},
+		"names": {"icon.svg", []byte(`<!DOCTYPE svg [<!ENTITY a "` + fill + `">]>` + root + "<title>" + strings.Repeat("&a;", 5000) + "</title></svg>"),
+			"image/svg+xml"},
+		"namespaces": {"icon.svg", []byte(`<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]><svg xmlns="&ns;"><title>` + strings.Repeat("&ns;", 5000) + "</title></svg>"),
+			"image/svg+xml"},
+		"encodings": {"icon.svg", []byte(strings.Repeat(`<?xml version="1.0" encoding="ISO-8859-1"?>`, 16) + root + "<title>" + strings.Repeat("\xe9", 100) + "</title></svg>"), ""},
+		"png":       {"icon.png", pngWith(t, "zTXt", []byte(fill)), "image/png"},
+		"ico":       {"favicon.ico", append([]byte{0, 0, 1, 0, 0xff, 0x03}, make([]byte, 16<<10)...), "image/x-icon"},
+		"webp":      {"icon.webp", append(bytes.Clone(webpBytes), fill...), "image/webp"},
+	} {
+		dir := t.TempDir()
+		writeProjectFile(t, dir, c.file, c.data)
+		mime := ""
+		used := allocated(func() {
+			if found := findProjectImage(t.Context(), "p", dir); found != nil {
+				mime = found.mime
+			}
+		})
+		if mime != c.mime {
+			t.Errorf("%s: found %q, want %q", name, mime, c.mime)
+		}
+		if used > 4<<20 {
+			t.Errorf("%s: a file of %d KiB needed %d MiB", name, len(c.data)>>10, used>>20)
+		}
 	}
 }
 

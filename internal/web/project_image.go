@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
@@ -148,7 +149,7 @@ func projectImageType(ext string, data []byte) string {
 	switch ext {
 	case ".svg":
 		var svg struct {
-			XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"`
+			XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"` // svgNamespace
 		}
 		if svgDecoder(data).Decode(&svg) == nil {
 			return "image/svg+xml"
@@ -174,15 +175,28 @@ func projectImageType(ext string, data []byte) string {
 
 var svgEntity = regexp.MustCompile(`<!ENTITY\s+([\w.:-]+)\s+(?:"([^"]*)"|'([^']*)')`)
 
+const svgNamespace = "http://www.w3.org/2000/svg"
+
 // svgDecoder reads what drawing programs write too: an older encoding, and
-// names for its namespaces.
+// names for its namespaces. Neither makes the text much longer than the file,
+// which can come from anywhere: only the name of SVG's own namespace stands for
+// its text, any other name of the file for none, and the encoding is told once.
 func svgDecoder(data []byte) *xml.Decoder {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Entity = make(map[string]string)
 	for _, m := range svgEntity.FindAllSubmatch(data, -1) {
-		d.Entity[string(m[1])] = string(m[2]) + string(m[3])
+		value := string(m[2]) + string(m[3])
+		if value != svgNamespace {
+			value = ""
+		}
+		d.Entity[string(m[1])] = value
 	}
+	told := false
 	d.CharsetReader = func(_ string, in io.Reader) (io.Reader, error) {
+		if told {
+			return nil, errors.New("a second encoding")
+		}
+		told = true
 		// Each byte as a letter of its own: the tags are ASCII, and no other
 		// word of the file is used.
 		raw, err := io.ReadAll(in)

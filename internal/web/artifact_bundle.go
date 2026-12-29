@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -65,8 +64,10 @@ type bundler struct {
 	open     fileOpener
 	root     *os.Root
 	snap     *snapshotter
-	mu       sync.Mutex // esbuild loads files on several goroutines: guards read and the build counts
-	read     int64
+	process  *bundleProcess // runs esbuild, from the first build to close
+	broken   error          // why it did not start
+	read     int64          // bytes the builds and the page took, and written those the builds made
+	written  int64
 	bundled  []string
 	warnings []string
 }
@@ -115,6 +116,7 @@ func bundlePages(ctx context.Context, dir string, snap *snapshotter) (bundled, w
 		}
 		return served, err
 	}}
+	defer b.close()
 	for _, p := range pages {
 		if ctx.Err() != nil {
 			b.warnings = append(b.warnings, "bundling stopped after "+bundleTimeout.String()+"; the remaining pages are published as they are")
@@ -381,7 +383,7 @@ func (b *bundler) modules(p, dir, stem string, modules []pageTag) ([]pageEdit, [
 		fmt.Fprintf(&entry, "import %s;\n", quoted)
 	}
 	build.virtual[build.entry] = entry.String()
-	res, err := b.build(build)
+	made, err := b.build(build)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -390,7 +392,7 @@ func (b *bundler) modules(p, dir, stem string, modules []pageTag) ([]pageEdit, [
 	}
 	var outs []bundleFile
 	tags := ""
-	for _, f := range res.OutputFiles {
+	for _, f := range made {
 		ext := path.Ext(f.Path)
 		name := path.Join(dir, stem+bundleSuffix+ext)
 		ref := html.EscapeString((&url.URL{Path: path.Base(name)}).String())
@@ -424,12 +426,12 @@ func (b *bundler) style(p, dir, name string, s pageTag) (pageEdit, *bundleFile) 
 		return pageEdit{}, nil
 	}
 	build := &bundleBuild{dir: dir, entry: sheet, virtual: map[string]string{}}
-	res, err := b.build(build)
+	made, err := b.build(build)
 	if err != nil {
 		b.warn(p, fmt.Sprintf("the fonts of %s are not inlined: %v", href, err))
 		return pageEdit{}, nil
 	}
-	if build.fonts == 0 || len(res.OutputFiles) != 1 {
+	if build.fonts == 0 || len(made) != 1 {
 		return pageEdit{}, nil
 	}
 	attrs := slices.Clone(s.attrs)
@@ -438,88 +440,48 @@ func (b *bundler) style(p, dir, name string, s pageTag) (pageEdit, *bundleFile) 
 			attrs[i].Val = (&url.URL{Path: path.Base(name)}).String()
 		}
 	}
-	return pageEdit{start: s.start, end: s.end, text: tagText("link", attrs, false)}, &bundleFile{name: path.Join(dir, name), data: res.OutputFiles[0].Contents}
+	return pageEdit{start: s.start, end: s.end, text: tagText("link", attrs, false)}, &bundleFile{name: path.Join(dir, name), data: made[0].Contents}
 }
 
-// build runs esbuild for one entry. Its plugin resolves and loads every
-// path, so a bundle holds only the snapshot's files, read through root.
-// An import with a computed path is never bundled, whatever it would match.
-// Only the plugin's own errors are passed on.
-func (b *bundler) build(build *bundleBuild) (api.BuildResult, error) {
-	res := api.Build(api.BuildOptions{
-		EntryPoints: []string{build.entry},
-		Bundle:      true,
-		Write:       false,
-		Format:      api.FormatIIFE,
-		Platform:    api.PlatformBrowser,
-		Outfile:     "/" + bundleSuffix + ".js",
-		// Without its spaces a flat sheet has no comment naming its files.
-		MinifyWhitespace: build.flat,
-		LogLevel:         api.LogLevelSilent,
-		LogOverride:      map[string]api.LogLevel{"empty-glob": api.LogLevelError},
-		Plugins: []api.Plugin{{Name: "uam-snapshot", Setup: func(pb api.PluginBuild) {
-			pb.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-				return b.resolve(build, args)
-			})
-			pb.OnLoad(api.OnLoadOptions{Filter: ".*", Namespace: bundleNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
-				return b.load(build, args)
-			})
-			pb.OnLoad(api.OnLoadOptions{Filter: ".*"}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
-				return api.OnLoadResult{}, errComputedImport
-			})
-		}}},
-	})
-	if len(res.Errors) > 0 {
-		e := res.Errors[0]
-		switch {
-		case e.ID == "empty-glob":
-			return res, errComputedImport
-		case e.PluginName != "uam-snapshot":
-			// Only the plugin's own words are passed on: they name snapshot
-			// files alone, and a syntax error was already caught by its check.
-			return res, errors.New("esbuild could not bundle it")
-		case e.Location != nil:
-			return res, fmt.Errorf("%s: %s", strings.TrimPrefix(e.Location.File, bundleNamespace+":"), e.Text)
-		}
-		return res, errors.New(e.Text)
-	}
-	return res, nil
-}
+var (
+	errComputedImport = errors.New("an import with a computed path is not bundled; import each file by its own relative path")
+	errBundleTime     = errors.New("bundling took too long")
+)
 
-var errComputedImport = errors.New("an import with a computed path is not bundled; import each file by its own relative path")
-
-func (b *bundler) resolve(build *bundleBuild, args api.OnResolveArgs) (api.OnResolveResult, error) {
+// resolve answers where a path is that esbuild met. Every path comes here, so a
+// bundle holds only the snapshot's files, read through root.
+func (b *bundler) resolve(build *bundleBuild, args buildStep) (buildAnswer, error) {
 	if b.ctx.Err() != nil {
-		return api.OnResolveResult{}, errors.New("bundling took too long")
+		return buildAnswer{}, errBundleTime
 	}
 	// Only the generated module entry has already resolved its imports.
 	_, virtualEntry := build.virtual[build.entry]
 	if args.Kind == api.ResolveEntryPoint || (args.Importer == build.entry && virtualEntry && !build.flat) {
-		return api.OnResolveResult{Path: args.Path, Namespace: bundleNamespace}, nil
+		return buildAnswer{Path: args.Path}, nil
 	}
 	ref := args.Path
 	css := args.Kind == api.ResolveCSSImportRule || args.Kind == api.ResolveCSSURLToken
 	if !css && !strings.HasPrefix(ref, "./") && !strings.HasPrefix(ref, "../") {
-		return api.OnResolveResult{}, fmt.Errorf("%q is not a relative import; packages are not bundled, so copy the library into the published folder and import it by a relative path", ref)
+		return buildAnswer{}, fmt.Errorf("%q is not a relative import; packages are not bundled, so copy the library into the published folder and import it by a relative path", ref)
 	}
 	p, inside := snapshotRef(args.Importer, ref)
 	switch {
 	case !inside && css:
 		// Other hosts, data: URLs, fragments and root paths stay as written.
-		return api.OnResolveResult{Path: ref, External: true}, nil
+		return buildAnswer{Path: ref, External: true}, nil
 	case !inside:
-		return api.OnResolveResult{}, fmt.Errorf("%q is outside the published folder", ref)
+		return buildAnswer{}, fmt.Errorf("%q is outside the published folder", ref)
 	case !css:
 		p = b.probe(p)
 	}
 	if build.flat && (args.Kind == api.ResolveCSSURLToken || !b.isSheet(p)) {
-		return api.OnResolveResult{Path: fileMark + relativeRef(build.dir, p, ref), External: true}, nil
+		return buildAnswer{Path: fileMark + relativeRef(build.dir, p, ref), External: true}, nil
 	}
 	if args.Kind == api.ResolveCSSURLToken && bundleLoaders[strings.ToLower(path.Ext(p))] != api.LoaderDataURL {
 		// The output sits beside the page, so keep the file it names.
-		return api.OnResolveResult{Path: relativeRef(build.dir, p, ref), External: true}, nil
+		return buildAnswer{Path: relativeRef(build.dir, p, ref), External: true}, nil
 	}
-	return api.OnResolveResult{Path: p, Namespace: bundleNamespace}, nil
+	return buildAnswer{Path: p}, nil
 }
 
 // probe returns the file an import without an extension names, as a
@@ -571,8 +533,6 @@ func computedImport(name, text string, loader api.Loader) error {
 
 // take counts n more bytes read, unless they pass limit.
 func (b *bundler) take(n, limit int64) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.read+n > limit {
 		return false
 	}
@@ -598,47 +558,40 @@ func (b *bundler) isSheet(p string) bool {
 	return strings.HasPrefix(f.MIME, "text/css")
 }
 
-func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResult, error) {
+// load answers the text of a file for esbuild.
+func (b *bundler) load(build *bundleBuild, args buildStep) (buildAnswer, error) {
 	if text, ok := build.virtual[args.Path]; ok {
 		if build.flat {
-			return api.OnLoadResult{Contents: &text, Loader: api.LoaderCSS, ResolveDir: bundleResolveDir}, nil
+			return buildAnswer{Text: text, Loader: api.LoaderCSS}, nil
 		}
-		if err := computedImport(args.Path, text, api.LoaderJS); err != nil {
-			return api.OnLoadResult{}, err
-		}
-		return api.OnLoadResult{Contents: &text, Loader: api.LoaderJS, ResolveDir: bundleResolveDir}, nil
+		return buildAnswer{Text: text, Loader: api.LoaderJS}, nil
 	}
 	loader, ok := bundleLoaders[strings.ToLower(path.Ext(args.Path))]
 	if !ok {
-		return api.OnLoadResult{}, fmt.Errorf("%s is not bundled: uam bundles JavaScript, TypeScript, JSX, JSON, CSS and fonts", args.Path)
+		return buildAnswer{}, fmt.Errorf("%s is not bundled: uam bundles JavaScript, TypeScript, JSX, JSON, CSS and fonts", args.Path)
 	}
 	f, err := b.open(args.Path)
 	if err != nil {
-		return api.OnLoadResult{}, fmt.Errorf("%s is not in the published folder", args.Path)
+		return buildAnswer{}, fmt.Errorf("%s is not in the published folder", args.Path)
 	}
 	defer func() { _ = f.File.Close() }()
 	if loader == api.LoaderDataURL && f.Info.Size() > maxInlineFont {
-		return api.OnLoadResult{}, fmt.Errorf("%s is larger than %d MiB, too large to inline", args.Path, maxInlineFont>>20)
+		return buildAnswer{}, fmt.Errorf("%s is larger than %d MiB, too large to inline", args.Path, maxInlineFont>>20)
 	}
 	if !b.take(f.Info.Size(), maxBundleInput) {
-		return api.OnLoadResult{}, fmt.Errorf("the page's files pass %d MiB, too much to bundle", maxBundleInput>>20)
+		return buildAnswer{}, fmt.Errorf("the page's files pass %d MiB, too much to bundle", maxBundleInput>>20)
 	}
 	text, err := fileText(f)
 	if err != nil {
-		return api.OnLoadResult{}, fmt.Errorf("%s cannot be read", args.Path)
+		return buildAnswer{}, fmt.Errorf("%s cannot be read", args.Path)
 	}
-	b.mu.Lock()
 	if loader == api.LoaderDataURL {
 		build.fonts++
 	} else {
 		build.files++
 		text = strings.TrimPrefix(utf8Text(text), "\ufeff")
 	}
-	b.mu.Unlock()
-	if err := computedImport(args.Path, text, loader); err != nil {
-		return api.OnLoadResult{}, err
-	}
-	return api.OnLoadResult{Contents: &text, Loader: loader, ResolveDir: bundleResolveDir}, nil
+	return buildAnswer{Text: text, Loader: loader}, nil
 }
 
 // commit writes a page's new files and then the rewritten page, within the

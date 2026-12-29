@@ -252,6 +252,7 @@ func wholePage(ctx context.Context, doc, p string, open fileOpener, head string)
 		}
 		return f, err
 	}}
+	defer w.close()
 	keep, based := false, false
 	eachTag(doc, func(t pageTag) bool {
 		href, ok := tagAttr(t.attrs, "href")
@@ -494,11 +495,11 @@ var styleEnd = regexp.MustCompile(`(?i)</(style)`)
 // becomes <\/style, the same text in both.
 func (w *pageWriter) css(text, from string) (string, bool) {
 	if namesFiles(text) {
-		res, err := w.build(&bundleBuild{dir: path.Dir(w.base), entry: from, virtual: map[string]string{from: text}, flat: true})
-		if err != nil || len(res.OutputFiles) != 1 {
+		made, err := w.build(&bundleBuild{dir: path.Dir(w.base), entry: from, virtual: map[string]string{from: text}, flat: true})
+		if err != nil || len(made) != 1 {
 			return "", false
 		}
-		text = w.fileURLs(string(res.OutputFiles[0].Contents))
+		text = w.fileURLs(string(made[0].Contents))
 	}
 	if strings.Contains(text, "</") {
 		text = styleEnd.ReplaceAllString(text, `<\/$1`)
