@@ -54,6 +54,9 @@ const (
 var (
 	readyTimeout = 45 * time.Second
 	workingEvery = time.Second
+	// importNotice is how long after the first readyWorking a launcher says why
+	// the start takes long.
+	importNotice = 4 * time.Second
 )
 
 // DaemonState is web.json: how to find and verify the running service. It
@@ -309,19 +312,20 @@ func lockFree(dir string) bool {
 // Spawn starts `uam __web` detached, exactly like a session host: its own
 // session, stdio on /dev/null, readiness reported on fd 3, and its own
 // systemd scope where userScope finds one fitting. It returns once the
-// service is serving or with the error the service reported.
-func Spawn(ctx context.Context, exe string, args []string) error {
+// service is serving or with the error the service reported. A long import of
+// old files gets one line on out.
+func Spawn(ctx context.Context, exe string, args []string, out io.Writer) error {
 	argv := append([]string{exe, "__web"}, args...)
 	if run := userScope(); run != "" {
 		unit := "uam-web-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-		err := spawn(ctx, append([]string{run, "--user", "--scope", "--quiet", "--collect", "--unit=" + unit, "--"}, argv...), UserBusEnv()...)
+		err := spawn(ctx, out, append([]string{run, "--user", "--scope", "--quiet", "--collect", "--unit=" + unit, "--"}, argv...), UserBusEnv()...)
 		// systemd-run exits without a word when it cannot make the scope
 		// (no user bus here): start the service as before.
 		if !errors.Is(err, io.EOF) {
 			return err
 		}
 	}
-	return spawn(ctx, argv)
+	return spawn(ctx, out, argv)
 }
 
 // UserBusEnv returns what to add to this process's environment for
@@ -359,7 +363,7 @@ func userScope() string {
 
 // spawn runs argv detached, with env added to this process's environment,
 // and waits for its readiness report.
-func spawn(ctx context.Context, argv []string, env ...string) error {
+func spawn(ctx context.Context, out io.Writer, argv []string, env ...string) error {
 	devIn, err := os.Open(os.DevNull)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", os.DevNull, err)
@@ -395,13 +399,13 @@ func spawn(ctx context.Context, argv []string, env ...string) error {
 	// Reap it whenever it exits so it never lingers as a zombie of a
 	// long-lived launcher.
 	go func() { _ = cmd.Wait() }()
-	return waitReady(ctx, r, cmd.Process)
+	return waitReady(ctx, r, cmd.Process, out)
 }
 
 // waitReady waits for the readiness report on r. It ends a service that gives
 // no sign of life for readyTimeout, however long the work before that took: the
 // first start after an upgrade can import old files for minutes.
-func waitReady(ctx context.Context, r *os.File, proc *os.Process) error {
+func waitReady(ctx context.Context, r *os.File, proc *os.Process, out io.Writer) error {
 	type result struct {
 		line string
 		err  error
@@ -423,11 +427,17 @@ func waitReady(ctx context.Context, r *os.File, proc *os.Process) error {
 	}()
 	timer := time.NewTimer(readyTimeout)
 	defer timer.Stop()
+	var long <-chan time.Time
 	for {
 		select {
+		case <-long:
+			_, _ = fmt.Fprintln(out, "UAM imports the saved data of an older version. This can take some minutes. Let it finish.")
 		case res := <-ch:
 			if res.line == readyWorking && res.err == nil {
 				timer.Reset(readyTimeout)
+				if long == nil {
+					long = time.After(importNotice)
+				}
 				continue
 			}
 			if res.line == "ok" {

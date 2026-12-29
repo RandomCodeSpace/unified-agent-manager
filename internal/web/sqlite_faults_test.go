@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
+	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -232,6 +234,47 @@ func TestSQLiteTokenTotalsAreNeverLost(t *testing.T) {
 	}
 	if data, err := os.ReadFile(copies[0]); err != nil || string(data) != newer {
 		t.Fatalf("%s, %v", data, err)
+	}
+}
+
+// Damaged pages that only hide records do not stop the start. The log tells of
+// them, and so does Health.
+func TestSQLiteStartTellsOfDamagedPages(t *testing.T) {
+	t.Setenv("UAM_CACHE_DIR", t.TempDir())
+	previous := uamlog.SetLogger(nil)
+	file, err := uamlog.Init()
+	noErr(t, err)
+	t.Cleanup(func() { uamlog.SetLogger(previous); _ = file.Close() })
+	path := filepath.Join(t.TempDir(), store.DatabaseName)
+	open := func() *store.Store {
+		st, err := store.Open(path)
+		noErr(t, err)
+		t.Cleanup(func() { _ = st.Close() })
+		return st
+	}
+	st := open()
+	for _, name := range []string{"a", "b", "c", "d"} {
+		noErr(t, st.Records().Write(filepath.Join(filepath.Dir(path), "history", name), "", bytes.Repeat([]byte(name), 200<<10)))
+	}
+	noErr(t, st.Close())
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	noErr(t, err)
+	_, err = f.WriteAt(bytes.Repeat([]byte("damaged!"), 200<<10/8), 400<<10)
+	noErr(t, err)
+	noErr(t, f.Close())
+
+	startManager(t, open())
+	waitUntil(t, "Health tells of the damage", func() bool {
+		c := checkLastError(uamlog.Files(), time.Now())
+		return c.State == healthLook && strings.Contains(c.Text, "the database with the saved data is damaged")
+	})
+
+	logs := catchLog(t)
+	m, _, st := newTestManager(t)
+	noErr(t, os.Rename(st.Path(), st.Path()+".moved"))
+	m.checkDatabase()
+	if !strings.Contains(logs.String(), "could not check the database") || strings.Contains(logs.String(), "is damaged") {
+		t.Errorf("without the database: %s", logs)
 	}
 }
 

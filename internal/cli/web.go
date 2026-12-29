@@ -140,7 +140,7 @@ func runWeb(ctx context.Context, args []string) error {
 		return fmt.Errorf("invalid uam binary for the web service: %w", err)
 	}
 	restoreBootKeys()
-	if err := web.Spawn(ctx, exe, opts.args()); err != nil {
+	if err := web.Spawn(ctx, exe, opts.args(), os.Stdout); err != nil {
 		return err
 	}
 	st, running = web.ReadRunning(dir)

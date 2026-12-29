@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -94,6 +96,23 @@ func (s *Store) Records() *Records {
 		return nil
 	}
 	return s.records
+}
+
+// Damage says what is wrong with the pages of the database, "" for nothing.
+// SQLite itself tells of a damaged page only when something reads it. This
+// reads the whole file, with a connection of its own, so the service goes on.
+func (r *Records) Damage(ctx context.Context) (string, error) {
+	if r == nil {
+		return "", nil
+	}
+	db, err := connect(filepath.Join(r.dir, DatabaseName), true)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = db.Close() }()
+	var found string
+	err = db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&found)
+	return strings.TrimPrefix(found, "ok"), err
 }
 
 func (s *Store) Close() error {

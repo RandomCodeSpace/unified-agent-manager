@@ -178,7 +178,7 @@ and [`--log-headers`](docs/guide/running-the-service.md#log-request-headers).
 
 ## Build from source
 
-Source builds need Git, make, Go 1.26.12 or newer, Node.js 22 or newer and
+Source builds need Git, make, Go 1.26.12 or newer, Node.js 22.12 or newer and
 pnpm. `corepack enable` gives the pinned pnpm. Node.js 25 and newer and
 Fedora's package have no Corepack: run `npm install -g corepack` first.
 

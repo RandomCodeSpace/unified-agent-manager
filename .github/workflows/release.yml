@@ -163,10 +163,18 @@ jobs:
           fetch-depth: 0
 
       # Release tags are never merged back, so GoReleaser cannot find the previous
-      # one by itself; a nightly alpha lists the changes since the newest release.
+      # one by itself. The notes of a stable release start from the last stable one,
+      # those of a beta pass over the nightly alphas, and a nightly alpha lists the
+      # changes since the release before it.
       - name: Name the previous release
-        if: inputs.tag != ''
-        run: echo "GORELEASER_PREVIOUS_TAG=$(git tag -l 'v*' --sort=-creatordate | grep -vxF "${RELEASE_TAG}" | head -n 1)" >> "$GITHUB_ENV"
+        run: |
+          case "${RELEASE_TAG}" in
+            *-alpha.*) skip='^$' ;;
+            *-beta.*) skip='-alpha[.]' ;;
+            *) skip='-' ;;
+          esac
+          previous="$(git tag -l 'v*' --sort=-creatordate | awk -v tag="${RELEASE_TAG}" 'older; $0 == tag { older = 1 }' | grep -v -e "${skip}" | head -n 1)"
+          echo "GORELEASER_PREVIOUS_TAG=${previous}" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: ./.github/actions/go

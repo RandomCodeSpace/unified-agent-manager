@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -38,7 +39,7 @@ func TestAcceptanceSpawnReadinessProtocol(t *testing.T) {
 			if tc.cancel {
 				cancel()
 			}
-			err := Spawn(ctx, exe, nil)
+			err := Spawn(ctx, exe, nil, io.Discard)
 			switch {
 			case tc.cancel:
 				if !errors.Is(err, context.Canceled) {
@@ -51,24 +52,33 @@ func TestAcceptanceSpawnReadinessProtocol(t *testing.T) {
 			}
 		})
 	}
-	if err := Spawn(context.Background(), filepath.Join(t.TempDir(), "missing"), nil); err == nil {
+	if err := Spawn(context.Background(), filepath.Join(t.TempDir(), "missing"), nil, io.Discard); err == nil {
 		t.Fatal("missing executable reported readiness")
 	}
 }
 
 // An import of old files can take longer than the time a start has. The launcher
-// ends only one that does nothing.
+// ends only one that does nothing, and says one time why a long one takes long.
 func TestSpawnWaitsWhileTheServiceWorks(t *testing.T) {
-	before := readyTimeout
-	readyTimeout = 2 * time.Second
-	t.Cleanup(func() { readyTimeout = before })
-	start := func(script string) error {
+	timeout, notice := readyTimeout, importNotice
+	readyTimeout, importNotice = 2*time.Second, 700*time.Millisecond
+	t.Cleanup(func() { readyTimeout, importNotice = timeout, notice })
+	start := func(script string) (string, error) {
 		exe := filepath.Join(t.TempDir(), "ready-helper")
 		writeProgram(t, exe, "#!/bin/sh\n"+script+"\n")
-		return Spawn(t.Context(), exe, nil)
+		var out strings.Builder
+		err := Spawn(t.Context(), exe, nil, &out)
+		return out.String(), err
 	}
-	noErr(t, start("for i in 1 2 3 4 5; do echo working >&3; sleep 0.5; done; echo ok >&3"))
-	err := start("echo working >&3; exec sleep 30")
+	out, err := start("for i in 1 2 3 4 5; do echo working >&3; sleep 0.5; done; echo ok >&3")
+	noErr(t, err)
+	if !strings.HasPrefix(out, "UAM imports the saved data") || strings.Count(out, "\n") != 1 {
+		t.Errorf("a long import says %q", out)
+	}
+	if out, err = start("echo working >&3; echo ok >&3"); out != "" || err != nil {
+		t.Errorf("a short import says %q, %v", out, err)
+	}
+	_, err = start("echo working >&3; exec sleep 30")
 	if err == nil || !strings.Contains(err.Error(), "did nothing for 2s") {
 		t.Fatalf("a start that hangs = %v", err)
 	}
@@ -100,7 +110,7 @@ func TestAcceptanceSpawnLeavesTheLauncherServiceUnderTheUserManager(t *testing.T
 			_ = os.Remove(out)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			noErr(t, Spawn(ctx, exe, nil))
+			noErr(t, Spawn(ctx, exe, nil, io.Discard))
 			cgroup, err := os.ReadFile(out)
 			noErr(t, err)
 			if strings.Contains(string(cgroup), "/uam-web-") != tc.scope {

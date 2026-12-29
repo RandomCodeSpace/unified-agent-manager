@@ -193,7 +193,7 @@ if you need to go back to the old version.
 **Before you upgrade from a version before 0.24.40**, make sure that the disk has enough
 free space: 1 GB, or four times the size of the config folder if that is more. The
 import can take some minutes with many Threads on a slow disk. Let it finish. `uam web`
-waits as long as the import goes on.
+tells you when it takes longer, and waits as long as the import goes on.
 
 `web-attachments` and `charts` in the config folder must be folders. If one of them is
 a symbolic link, the import stops and shows the command that corrects this. To keep the
@@ -227,6 +227,12 @@ You have the settings, Projects, Threads and Routines of that copy. The Threads 
 show their earlier uploads, published pages, turn details and usage. The files stay in
 `web-attachments`. If you have a full backup, [[guide/backups#Restore a backup|restore
 it]] after step 4: it brings back these too.
+
+UAM can also start with a damaged database, when the damage does not reach the Threads.
+Uploads, published pages, turn details or usage can then be missing. UAM checks the
+database at each start. If it finds damage, **Last error** in **Settings → Server →
+Health** shows `the database with the saved data is damaged`. Stop UAM, keep a copy of
+the config folder, check the disk and do the steps above.
 
 **One broken Thread.** If UAM cannot read one Thread, it keeps the original
 record in the `invalid_threads` table and opens the other Threads. It keeps
