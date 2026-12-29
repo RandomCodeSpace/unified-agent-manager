@@ -245,6 +245,12 @@ UAM does not look for its own new releases.
    \<version\>**. [[guide/running-the-service#Restart UAM]] tells what
    happens to Threads that work.
 
+**After an update from a version before 0.24.40**, also run `uam web stop` one time, and
+then `uam web` with the flags that you use. A restart from Settings keeps the old
+[boot service](#boot-service). Only `uam web` writes the new one, which keeps your proxy
+and certificate variables for a start at boot. `uam web stop` interrupts Threads that
+work, so wait until none does.
+
 Update the Copilot CLI in **Settings → Accounts → GitHub Copilot**.
 
 ## Boot service
