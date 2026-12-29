@@ -254,7 +254,7 @@ which opens the list of all pages and versions.
   the same title becomes a new version.
 - A Thread keeps 20 pages with 10 versions each. A page can have 500 files and
   25 MiB. Deleting the Thread deletes its pages.
-- A page can use the colours of UAM, which follow its theme: `--uam-bg`,
+- A page can use the colours of UAM, which follow its look and its theme: `--uam-bg`,
   `--uam-surface`, `--uam-ink`, `--uam-muted`, `--uam-border`, `--uam-accent`,
   `--uam-success`, `--uam-warning` and `--uam-error`.
 

@@ -8,6 +8,7 @@ import { PublishedHead } from '../../src/components/PublishedHead';
 import { PanelWidth } from '../../src/components/ui/side-panel';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { ArtifactsRevisionContext, PreviewContext, type PreviewTarget } from '../../src/lib/previewContext';
+import { checked } from './render';
 
 const version = (n: number, call: string) => ({
   version: n,
@@ -93,7 +94,7 @@ test('the page is a still picture that exists only near the reader', async () =>
   expect(frame.getAttribute('src')).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/2/');
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
-  expect(frame.getAttribute('name')).toBe('uam-inline light');
+  expect(frame.getAttribute('name')).toBe('uam-inline light paper');
   expect(frame.getAttribute('scrolling')).toBe('no');
   expect(frame.getAttribute('tabindex')).toBe('-1');
   expect(frame.hasAttribute('inert')).toBe(true);
@@ -201,7 +202,7 @@ test("the panel's head opens another version and has the rare actions in its men
   await user.click(await screen.findByRole('button', { name: 'Version 2, choose another' }));
   const versions = await screen.findAllByRole('menuitemradio');
   expect(versions.map((v) => v.textContent?.slice(0, 9))).toEqual(['Version 2', 'Version 1']);
-  expect(versions[0].getAttribute('aria-checked')).toBe('true');
+  expect(checked(versions[0])).toBe('true');
   await user.click(versions[1]);
   expect(opened.map((t) => t.published)).toEqual([{ artifact: '0123456789abcdef', version: 1 }]);
   // The keyboard stays at the menu of the versions.

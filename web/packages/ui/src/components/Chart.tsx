@@ -8,7 +8,7 @@ import { isIdentifier } from '../lib/table-visual';
 import { chartTable, type ChartTable } from '../lib/chart-table';
 import { DataTable, useRovingFocus } from './DataTable';
 import { useCopied } from '../lib/clipboard';
-import { useScheme } from '../lib/theme';
+import { usePalette } from '../lib/theme';
 import { cn } from '../lib/cn';
 import { EChart } from './EChart';
 import { Note, Skeleton, timeAgo, useMedia } from './common';
@@ -20,13 +20,13 @@ type ChartRows = Pick<Chart, 'title' | 'kind' | 'x_label' | 'y_label' | 'x' | 'l
 
 /** Swatches in the order of SERIES_TOKENS (lib/chart), spelled out so the classes are generated. */
 const SWATCHES = [
-  'bg-badge-blue',
-  'bg-badge-orange',
-  'bg-badge-teal',
-  'bg-badge-pink',
-  'bg-badge-lime',
-  'bg-badge-cyan',
-  'bg-badge-green',
+  'bg-series-1',
+  'bg-series-2',
+  'bg-series-3',
+  'bg-series-4',
+  'bg-series-5',
+  'bg-series-6',
+  'bg-series-7',
 ];
 
 /** The chart's data is rendered directly. */
@@ -51,17 +51,17 @@ export function ChartImage({
   }
 >) {
   const compact = legend !== undefined;
-  const scheme = useScheme();
+  const onScreen = usePalette();
   const ids = useMemo(
     () => (chart.kind === 'echarts' ? undefined : sourceIds(rowIds, chart.labels.length)),
     [chart.kind, chart.labels.length, rowIds],
   );
   const linked = !!ids;
   // Advanced charts take colours from the ECharts theme. Swapping it preserves zoom and legend state.
-  const palette = chart.kind === 'echarts' ? null : scheme;
+  const palette = chart.kind === 'echarts' ? null : onScreen;
   const option = useMemo(
     () => chartOption(chart, { width, height, compact, linked }, hidden),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the option reads token colours from the page, which change with the scheme.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the option reads token colours from the page, which change with the look and the scheme.
     [chart, width, height, compact, linked, hidden, palette],
   );
   const label =
@@ -309,10 +309,7 @@ function ChartSnapshot({ sessionId, callId }: ChartSource) {
           {chart.title}
         </figcaption>
         <Popover.Root>
-          <Popover.Trigger
-            openOnHover
-            render={<Button size="icon-md" aria-label="Chart tools" className="text-muted" />}
-          >
+          <Popover.Trigger openOnHover render={<Button size="icon-md" aria-label="Chart tools" tone="neutral" />}>
             <Ellipsis />
           </Popover.Trigger>
           <Popover.Content side="bottom" align="end" className="w-56 gap-2">
@@ -321,7 +318,8 @@ function ChartSnapshot({ sessionId, callId }: ChartSource) {
               <Button
                 size="md"
                 aria-pressed={table}
-                className="justify-start px-2 text-muted"
+                className="justify-start"
+                tone="neutral"
                 onClick={() => setTable((t) => !t)}
               >
                 {table ? <Icon /> : <Table2 />}
@@ -329,7 +327,8 @@ function ChartSnapshot({ sessionId, callId }: ChartSource) {
               </Button>
               <Button
                 size="md"
-                className="justify-start px-2 text-muted"
+                className="justify-start"
+                tone="neutral"
                 onClick={() => copy(advanced ? JSON.stringify(chart.options, null, 2) : chartCsv(chart))}
               >
                 {copied ? <Check className="animate-glyph-in" /> : <Copy />}

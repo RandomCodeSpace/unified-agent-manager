@@ -1,7 +1,9 @@
-/* UAM's light and dark themes share a neutral scale, semantic status colours
-   and a single selection fill. Keep the rail, reading pane and raised controls
-   distinct even at low display brightness. */
+/* Each colour, edge, corner and font comes from the look of Nodaic on <html> (`data-nd-look`, `data-nd-scheme`, set in
+   theme.ts and lib/theme.ts). The names below say what UAM uses it for; none has a value of its own. */
 
+/* The design is Nodaic's (@nodaic/ui). Its styles are stronger than the reset, and the layout utilities are stronger
+   than its styles. */
+@layer theme, base, nodaic, components, utilities;
 @import 'tailwindcss' source('.');
 
 /* Collapsed content must settle immediately when its transition is disabled. */
@@ -22,100 +24,99 @@
 @theme {
   /* Surfaces and text: only the DESIGN.md ladder exists; Tailwind's palette is removed. */
   --color-*: initial;
-  --color-rail: #eae7e0;
-  --color-canvas: #f3f1ec;
-  --color-surface: #eeebe5;
-  --color-raised: #fcfbf8;
-  --color-sunken: #e7e4dc;
-  --color-bubble: #e1e7ee;
-  --color-ink: #17212b;
-  --color-direction: #4864e8;
-  --color-body: #343a41;
-  --color-muted: #585856;
+  --color-rail: var(--nd-rail);
+  --color-canvas: var(--nd-canvas);
+  --color-surface: var(--nd-panel);
+  --color-raised: var(--nd-raised);
+  --color-sunken: var(--nd-well);
+  --color-bubble: color-mix(in srgb, var(--nd-ink) 7%, var(--nd-canvas));
+  --color-ink: var(--nd-ink);
+  --color-direction: var(--nd-accent);
+  --color-body: var(--nd-ink);
+  --color-muted: var(--nd-dim);
   /* Non-text only (glyphs, chevrons, rules): 3:1 on every surface, never under words. Text that read as faint is `muted`. */
-  --color-faint: #64686d;
-  --color-hairline: #dad7cf;
-  --color-hairline-strong: #aaa79e;
-  --color-primary: #1c1c1c;
-  --color-on-primary: #ffffff;
+  --color-faint: color-mix(in srgb, var(--nd-dim) 70%, var(--nd-line-strong));
+  --color-hairline: var(--nd-line);
+  --color-hairline-strong: var(--nd-line-strong);
+  --color-primary: var(--nd-ink);
+  --color-on-primary: var(--nd-canvas);
   /* One blue for selection, focus, links, actions and running work (owner, 2026-12-22, palette 2). Outcomes carry their own colour. */
-  --color-accent: #1b51a5;
-  --color-on-accent: #ffffff;
-  --color-accent-wash: #d8e2ef;
-  --color-link: #1b51a5;
-  --color-file-link: #1b51a5;
-  --color-focus: #1b51a5;
-  --color-selection: #c6d9ee;
-  --color-attention: #7a3500;
-  --color-attention-wash: #f8dcc3;
+  --color-accent: var(--nd-link);
+  --color-accent-wash: var(--nd-info-wash);
+  --color-link: var(--nd-link);
+  --color-file-link: var(--nd-link);
+  --color-focus: var(--nd-focus);
+  --color-selection: var(--nd-row-selected);
+  --color-attention: var(--nd-attention-text);
+  --color-attention-wash: var(--nd-attention-wash);
   /* The one filled tag, for what waits on the owner: brighter than the word's colour, which must read on paper. */
-  --color-attention-fill: #bf5309;
-  --color-on-attention-fill: #ffffff;
-  --color-success: #162f21;
-  --color-success-wash: #ceeadb;
-  --color-warning: #6c4703;
-  --color-warning-wash: #f5e2ab;
-  --color-error: #ab0c22;
-  --color-error-wash: #f5d7dc;
-  --color-activity: #1b51a5;
-  --color-activity-wash: #d8e2ef;
-  --color-positive: #1f6b47;
-  --color-on-positive: #ffffff;
-  --color-destructive: #cb1331;
-  --color-on-destructive: #ffffff;
-  --color-info: #1c1c1c;
-  --color-info-wash: #e7e4dc;
-  --color-code-bg: #eae7e0;
-  --color-diff-add-bg: #ceeadb;
-  --color-diff-add-text: #006c40;
-  --color-diff-del-bg: #f5d7dc;
-  --color-diff-del-text: #b10a20;
-  --color-backdrop: rgba(17, 17, 17, 0.35);
-  --color-scrim: rgba(10, 10, 10, 0.8);
+  --color-attention-fill: var(--nd-attention-text);
+  --color-on-attention-fill: var(--nd-canvas);
+  --color-success: var(--nd-success-text);
+  --color-success-wash: var(--nd-success-wash);
+  --color-warning: var(--nd-warning-text);
+  --color-warning-wash: var(--nd-warning-wash);
+  --color-error: var(--nd-danger-text);
+  --color-error-wash: var(--nd-danger-wash);
+  --color-activity: var(--nd-info-text);
+  --color-activity-wash: var(--nd-info-wash);
+  --color-positive: var(--nd-success-text);
+  --color-on-positive: var(--nd-canvas);
+  --color-destructive: var(--nd-danger-fill);
+  --color-on-destructive: var(--nd-on-danger);
+  --color-info: var(--nd-ink);
+  --color-info-wash: var(--nd-neutral-wash);
+  --color-code-bg: var(--nd-well);
+  --color-diff-add-bg: var(--nd-success-wash);
+  --color-diff-add-text: var(--nd-success-text);
+  --color-diff-del-bg: var(--nd-danger-wash);
+  --color-diff-del-text: var(--nd-danger-text);
+  --color-backdrop: var(--nd-scrim);
+  --color-scrim: var(--nd-scrim);
   /* The three tint steps between the surfaces: hover on raised/canvas, selected row on the rail,
      and the well under chips and uploads, also the fill of settled question blocks and the finish card. */
-  --color-tint-hover: #e2dfd7;
-  --color-tint-selected: #d9e1ea;
-  --color-tint-well: #f7f5f1;
+  --color-tint-hover: var(--nd-highlight);
+  --color-tint-selected: var(--nd-row-selected);
+  --color-tint-well: color-mix(in srgb, var(--nd-raised) 50%, var(--nd-canvas));
 
   /* Tactile (2026-11-22): controls are tonal fills, not outlines. `float` is what floats (menus, popovers, dialogs).
      The `fill-*` ramp is translucent, so one value reads on the rail, the canvas and a raised surface alike: hover,
      a control at rest, selected, pressed. It never sits under a scroller's sticky head (use the opaque tints there).
      `accent-fill` is the primary button (contrasting label in each scheme); the `*-tint` ramps are the tinted and
      destructive buttons at rest, hover and press; `track` is a switch's off track (3:1 on every surface). */
-  --color-float: #fcfbf8;
-  --color-fill-hover: rgba(110, 110, 110, 0.08);
-  --color-fill: rgba(110, 110, 110, 0.12);
-  --color-fill-strong: rgba(110, 110, 110, 0.18);
-  --color-fill-press: rgba(110, 110, 110, 0.26);
-  --color-accent-fill: #1b51a5;
-  --color-accent-fill-hover: #2560b8;
-  --color-accent-fill-press: #154187;
-  --color-on-accent-fill: #ffffff;
-  --color-accent-tint: rgba(27, 81, 165, 0.1);
-  --color-accent-tint-hover: rgba(27, 81, 165, 0.16);
-  --color-accent-tint-press: rgba(27, 81, 165, 0.22);
-  --color-error-tint: rgba(200, 18, 25, 0.1);
-  --color-error-tint-hover: rgba(200, 18, 25, 0.16);
-  --color-error-tint-press: rgba(200, 18, 25, 0.22);
-  --color-warning-tint: rgba(134, 99, 2, 0.14);
-  --color-track: #808080;
-  --color-switch-thumb: #ffffff;
+  --color-float: var(--nd-float);
+  --color-fill-hover: color-mix(in srgb, var(--nd-fill) 60%, transparent);
+  --color-fill: var(--nd-fill);
+  --color-fill-strong: var(--nd-fill-hover);
+  --color-fill-press: var(--nd-fill-press);
+  --color-accent-fill: var(--nd-accent-fill);
+  --color-accent-fill-hover: var(--nd-accent-fill-hover);
+  --color-accent-fill-press: var(--nd-accent-fill-press);
+  --color-on-accent-fill: var(--nd-on-accent);
+  --color-accent-tint: color-mix(in srgb, var(--nd-accent) 11%, transparent);
+  --color-accent-tint-hover: color-mix(in srgb, var(--nd-accent) 18%, transparent);
+  --color-accent-tint-press: color-mix(in srgb, var(--nd-accent) 26%, transparent);
+  --color-error-tint: color-mix(in srgb, var(--nd-danger) 11%, transparent);
+  --color-error-tint-hover: color-mix(in srgb, var(--nd-danger) 18%, transparent);
+  --color-error-tint-press: color-mix(in srgb, var(--nd-danger) 26%, transparent);
+  --color-warning-tint: color-mix(in srgb, var(--nd-warning) 14%, transparent);
+  --color-track: var(--nd-switch-off);
+  --color-switch-thumb: var(--nd-switch-thumb);
 
   /* Project badge tones (DESIGN.md Badges): fills under `on-primary` text, and the Project name's text on a
      Thread row (rail, raised, tint-hover, tint-selected); every pair at least 4.5:1. */
-  --color-badge-red: #b90f15;
-  --color-badge-orange: #92470a;
-  --color-badge-amber: #765709;
-  --color-badge-lime: #5d6005;
-  --color-badge-green: #3a6703;
-  --color-badge-teal: #096761;
-  --color-badge-cyan: #076578;
-  --color-badge-blue: #065ea1;
-  --color-badge-pink: #9e2c56;
+  --color-badge-red: var(--nd-series-8-text);
+  --color-badge-orange: var(--nd-series-2-text);
+  --color-badge-amber: var(--nd-series-4-text);
+  --color-badge-lime: var(--nd-series-7-text);
+  --color-badge-green: var(--nd-series-3-text);
+  --color-badge-teal: var(--nd-series-3-text);
+  --color-badge-cyan: var(--nd-series-5-text);
+  --color-badge-blue: var(--nd-series-1-text);
+  --color-badge-pink: var(--nd-series-6-text);
 
-  --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-sans: var(--nd-font);
+  --font-mono: var(--nd-font-mono);
 
   /* Type scale: the DESIGN.md names, used as text-<name>. */
   --text-*: initial;
@@ -157,30 +158,24 @@
   --text-display-md--font-weight: 600;
 
   --radius-*: initial;
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-xs: var(--nd-radius-s);
+  --radius-sm: var(--nd-radius-m);
+  --radius-md: var(--nd-radius-l);
+  --radius-lg: var(--nd-radius-xl);
+  --radius-xl: var(--nd-radius-xl);
   --radius-full: 9999px;
 
-  /* Elevation (DESIGN.md Elevation & Depth): surfaces float on ink shadows instead of drawn borders.
-     Every level is two layers at most: a near-invisible 1px ring (0 blur, the crisp edge) and one soft
-     shadow. `well` is the inset ring of a sunken surface; `focus` lifts a focused field (it turns `raised` and rises, no coloured edge); `focus-float` the composer's deeper neutral shadow.
-     The values are the `--elevation-*` properties in the base layer, one set per scheme: Tailwind copies a
-     literal shadow into each utility, where the dark scheme could not override it. */
+  /* Depth. `well` is the edge of a sunken surface; `highlight` is on an accent fill, `highlight-tonal` on a grey one. */
   --shadow-*: initial;
-  --shadow-raised: var(--elevation-raised);
-  --shadow-float: var(--elevation-float);
-  --shadow-modal: var(--elevation-modal);
-  --shadow-well: var(--elevation-well);
-  --shadow-focus: var(--elevation-focus);
-  --shadow-focus-float: var(--elevation-focus-float);
-  /* Tactile: the still 1px top highlight of a raised control (`highlight` on an accent or ink fill, `highlight-tonal`
-     on a grey fill) and the small shadow under a switch or segmented thumb. Inset or 2px deep: none is a float. */
-  --shadow-highlight: var(--elevation-highlight);
-  --shadow-highlight-tonal: var(--elevation-highlight-tonal);
-  --shadow-thumb: var(--elevation-thumb);
+  --shadow-raised: var(--nd-edge-raised);
+  --shadow-float: var(--nd-edge-float);
+  --shadow-modal: var(--nd-edge-float);
+  --shadow-well: var(--nd-edge-field);
+  --shadow-focus: var(--nd-edge-raised);
+  --shadow-focus-float: var(--nd-edge-float);
+  --shadow-highlight: var(--nd-edge-accent);
+  --shadow-highlight-tonal: var(--nd-edge-control);
+  --shadow-thumb: var(--nd-edge-thumb);
 
   /* 30-FPS frame-budget motion (33.3ms/frame): snappy 90–160ms transitions on an aggressive
      ease-out curve so motion lands cleanly in 3–5 frames with zero overshoot jitter. Exits run
@@ -304,10 +299,18 @@
    getPropertyValue alone, where Tailwind cannot see a use and would drop the light values. Literal values,
    which a chart library can parse. */
 @theme static {
-  --color-viz-accent: #096761;
-  --color-viz-selected: rgba(9, 103, 97, 0.08);
-  --color-viz-neutral: #697781;
-  --color-viz-track: #e1ded7;
+  --color-series-1: var(--nd-series-1);
+  --color-series-2: var(--nd-series-2);
+  --color-series-3: var(--nd-series-3);
+  --color-series-4: var(--nd-series-4);
+  --color-series-5: var(--nd-series-5);
+  --color-series-6: var(--nd-series-6);
+  --color-series-7: var(--nd-series-7);
+  --color-series-8: var(--nd-series-8);
+  --color-viz-accent: var(--nd-accent);
+  --color-viz-selected: var(--nd-row-selected);
+  --color-viz-neutral: var(--nd-neutral);
+  --color-viz-track: var(--nd-track);
 }
 
 /* Updating one scroll position must not invalidate styles throughout the transcript. */
@@ -326,115 +329,6 @@
     --viz-stroke: 1.5px;
     --viz-stroke-dash: 4 4;
     --viz-selected-edge: 3px;
-    color-scheme: light;
-    --elevation-raised: 0 0 0 1px rgba(60, 60, 67, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
-    --elevation-float: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px -4px rgba(0, 0, 0, 0.16);
-    --elevation-modal: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 24px 56px -8px rgba(0, 0, 0, 0.24);
-    --elevation-well: inset 0 1px 1px rgba(0, 0, 0, 0.06);
-    --elevation-focus: 0 0 0 1px rgba(60, 60, 67, 0.14), 0 2px 8px rgba(0, 0, 0, 0.1);
-    --elevation-focus-float: 0 0 0 1px rgba(60, 60, 67, 0.16), 0 10px 28px rgba(0, 0, 0, 0.14);
-    --elevation-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.1);
-    --elevation-highlight-tonal: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-    --elevation-thumb: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.16);
-  }
-  /* Lift the rail and controls above the reading pane. Hairlines remain
-     visible where dark shadows disappear. */
-  :root[data-theme='dark'] {
-    color-scheme: dark;
-    --color-rail: #090b0e;
-    --color-canvas: #000000;
-    --color-surface: #12161b;
-    --color-raised: #12161b;
-    --color-sunken: #0e1115;
-    --color-bubble: #14202f;
-    --color-ink: #f3f6fa;
-    --color-direction: #8ca1ff;
-    --color-body: #d8dce1;
-    --color-muted: #babcbe;
-    --color-faint: #979da4;
-    --color-hairline: #222930;
-    --color-hairline-strong: #5a6673;
-    --color-primary: #ffffff;
-    --color-on-primary: #1c1c1c;
-    --color-accent: #82b2f0;
-    --color-on-accent: #07182c;
-    --color-accent-wash: #14263c;
-    --color-link: #82b2f0;
-    --color-file-link: #82b2f0;
-    --color-focus: #82b2f0;
-    --color-selection: #1a3350;
-    /* States sit on their own OKLab lightness rungs (success 0.95, warning 0.89, attention 0.81, activity 0.76,
-       error 0.70), so two that sit side by side stay apart on a dimmed screen. */
-    --color-attention: #f7ae7c;
-    --color-attention-wash: #502a12;
-    --color-attention-fill: #f0914a;
-    --color-on-attention-fill: #241003;
-    --color-success: #dbf6e7;
-    --color-success-wash: #103822;
-    --color-warning: #fed485;
-    --color-warning-wash: #433316;
-    --color-error: #e17d81;
-    --color-error-wash: #40171d;
-    --color-activity: #82b2f0;
-    --color-activity-wash: #14263c;
-    --color-positive: #74c79a;
-    --color-on-positive: #05261a;
-    --color-destructive: #ff6376;
-    --color-on-destructive: #310710;
-    --color-info: #f5f5f5;
-    --color-info-wash: #262626;
-    --color-code-bg: #0e1115;
-    --color-diff-add-bg: #103822;
-    --color-diff-add-text: #50e19e;
-    --color-diff-del-bg: #40171d;
-    --color-diff-del-text: #ff8293;
-    --color-backdrop: rgba(0, 0, 0, 0.6);
-    --color-scrim: rgba(0, 0, 0, 0.85);
-    --color-tint-hover: #161b21;
-    --color-tint-selected: #182636;
-    --color-tint-well: #0b0e12;
-    --color-float: #12161b;
-    --color-fill-hover: rgba(120, 120, 120, 0.18);
-    --color-fill: rgba(120, 120, 120, 0.24);
-    --color-fill-strong: rgba(120, 120, 120, 0.32);
-    --color-fill-press: rgba(120, 120, 120, 0.42);
-    --color-accent-fill: #82b2f0;
-    --color-accent-fill-hover: #a3c7f5;
-    --color-accent-fill-press: #6fa4e6;
-    --color-on-accent-fill: #07182c;
-    --color-accent-tint: rgba(130, 178, 240, 0.16);
-    --color-accent-tint-hover: rgba(130, 178, 240, 0.22);
-    --color-accent-tint-press: rgba(130, 178, 240, 0.3);
-    --color-error-tint: rgba(255, 130, 147, 0.12);
-    --color-error-tint-hover: rgba(255, 130, 147, 0.18);
-    --color-error-tint-press: rgba(255, 130, 147, 0.25);
-    --color-warning-tint: rgba(223, 184, 103, 0.14);
-    --color-track: #797979;
-    --color-switch-thumb: #ffffff;
-    /* Badge fills under `on-primary` (#1c1c1c here), each at least 4.5:1. */
-    --color-badge-red: #ffa195;
-    --color-badge-orange: #fea66e;
-    --color-badge-amber: #dfb867;
-    --color-badge-lime: #bfc569;
-    --color-badge-green: #97d269;
-    --color-badge-teal: #73d1c5;
-    --color-badge-cyan: #71cde6;
-    --color-badge-blue: #89c3fe;
-    --color-badge-pink: #ffa0c2;
-    --color-viz-accent: #73d1c5;
-    --color-viz-selected: rgba(115, 209, 197, 0.15);
-    --color-viz-neutral: #87939f;
-    --color-viz-track: #24292f;
-    --elevation-raised: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.5);
-    /* What floats also takes a still 1px top highlight, so it reads as lit from above and not only outlined. */
-    --elevation-float: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.6);
-    --elevation-modal: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 56px rgba(0, 0, 0, 0.7);
-    --elevation-well: inset 0 1px 1px rgba(0, 0, 0, 0.4);
-    --elevation-focus: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.5);
-    --elevation-focus-float: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 10px 28px rgba(0, 0, 0, 0.6);
-    --elevation-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.2);
-    --elevation-highlight-tonal: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-    --elevation-thumb: 0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.5);
   }
   html,
   body,
@@ -463,10 +357,6 @@
     font-size: 14px;
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
-  }
-  ::selection {
-    background: var(--color-selection);
-    color: var(--color-ink);
   }
   /* Keyboard focus: the 2px ring (≥3:1 on every surface), no halo. */
   :focus-visible {
@@ -661,7 +551,7 @@
 }
 @media (forced-colors: active) {
   :root {
-    --color-focus: Highlight;
+    --color-focus: var(--nd-focus);
   }
   /* Every focused control draws its ring, also a text field, which elsewhere has the caret alone. */
   :focus-visible {
@@ -1299,14 +1189,13 @@
   .md code {
     padding: 2.4px 4px;
     border-radius: var(--radius-xs);
-    background: var(--color-sunken);
+    background: var(--color-fill);
     color: var(--color-ink);
     font-size: 0.92em;
   }
-  /* In light the owner's bubble is the sunken tone already (1.01:1), so code there sits on the raised one (1.21:1). In dark
-     the bubble is lighter than sunken, which stays (1.13:1; raised would be 1.06:1). */
-  :root:not([data-theme='dark']) .md.md-own code {
-    background: var(--color-raised);
+  /* The owner's bubble has a tone of its own, so code there takes the stronger fill. */
+  .md.md-own code {
+    background: var(--color-fill-strong);
   }
   .md pre {
     margin: 10px 0;

@@ -129,5 +129,7 @@ change.
 ## This browser
 
 **Appearance & notifications** has the
-[[guide/running-the-service#Notifications|notifications]], the theme and the motion of
-this browser. If Windows High Contrast is on, the page uses its colours.
+[[guide/running-the-service#Notifications|notifications]], the look, the theme and the
+motion of this browser. **Look** is **Paper**, which is warm and quiet, or **Transit**,
+which has strong lines and signal colours. Each look has a light and a dark theme. If
+Windows High Contrast is on, the page uses its colours.

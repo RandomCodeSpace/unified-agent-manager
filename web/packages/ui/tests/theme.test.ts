@@ -3,15 +3,16 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
-import { THEME_KEY, parseTheme, resolveTheme } from '../src/lib/theme.ts';
+import { palette, palettes, names } from './palettes.ts';
+import { LOOK_KEY, THEME_KEY, parseLook, parseTheme, resolveTheme } from '../src/lib/theme.ts';
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
-const colors = (block) =>
-  Object.fromEntries([...block.matchAll(/--color-([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-// The light scheme: the main theme block and the static block of data-view tokens (always emitted).
-const staticLight = colors(css.match(/@theme static \{([\s\S]*?)\n\}/)[1]);
-const light = { ...colors(css.match(/@theme \{([\s\S]*?)--font-sans/)[1]), ...staticLight };
-const dark = colors(css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n {2}\}/)[1]);
+const light = palette('paper', 'light');
+const dark = palette('paper', 'dark');
+/** Data-view tokens: charts read them from the page, so Tailwind sees no use and only a static block keeps them. */
+const dataView = [...css.match(/@theme static \{([\s\S]*?)\n\}/)[1].matchAll(/--color-([a-z0-9-]+):/g)].map(
+  (m) => m[1],
+);
 
 test('the theme matches the system unless the browser stored Light or Dark', () => {
   assert.equal(THEME_KEY, 'uam.theme');
@@ -26,24 +27,37 @@ test('the theme matches the system unless the browser stored Light or Dark', () 
   assert.equal(resolveTheme('dark', false), 'dark');
 });
 
-test('the pre-paint script picks the scheme lib/theme.ts does', () => {
+test('the look is Paper unless the browser stored Transit', () => {
+  assert.equal(LOOK_KEY, 'uam.look');
+  assert.equal(parseLook(null), 'paper');
+  assert.equal(parseLook('paper'), 'paper');
+  assert.equal(parseLook('transit'), 'transit');
+  assert.equal(parseLook('garbage'), 'paper');
+});
+
+test('the pre-paint script picks the scheme and the look lib/theme.ts does', () => {
   const file = new URL('../src/theme.ts', import.meta.url);
   const script = new vm.Script(stripTypeScriptTypes(readFileSync(file, 'utf8')), { filename: file.href });
+  const shown = (stored, systemDark) => {
+    const root = { dataset: {} };
+    script.runInNewContext({
+      localStorage: stored && { getItem: (key) => stored[key] ?? null },
+      window: { matchMedia: () => ({ matches: systemDark }) },
+      document: { documentElement: root },
+    });
+    return root.dataset;
+  };
   for (const stored of [undefined, null, 'light', 'dark', 'garbage']) {
     for (const systemDark of [false, true]) {
-      const root = { dataset: {} };
-      script.runInNewContext({
-        localStorage: stored === undefined ? undefined : { getItem: (key) => (key === THEME_KEY ? stored : null) },
-        window: { matchMedia: () => ({ matches: systemDark }) },
-        document: { documentElement: root },
-      });
-      assert.equal(
-        root.dataset.theme,
-        resolveTheme(parseTheme(stored ?? null), systemDark),
-        `stored ${stored}, system dark ${systemDark}`,
-      );
+      const page = shown(stored === undefined ? undefined : { [THEME_KEY]: stored }, systemDark);
+      const scheme = resolveTheme(parseTheme(stored ?? null), systemDark);
+      assert.equal(page.theme, scheme, `stored ${stored}, system dark ${systemDark}`);
+      assert.equal(page.ndScheme, scheme, 'Nodaic has the scheme of the app');
+      assert.equal(page.ndLook, 'paper');
     }
   }
+  for (const stored of ['paper', 'transit', 'garbage'])
+    assert.equal(shown({ [LOOK_KEY]: stored }, false).ndLook, parseLook(stored), `stored ${stored}`);
 });
 
 test('every colour token has a dark value', () => {
@@ -65,10 +79,14 @@ test('a published page gets the colours of the app', () => {
     error: 'error',
   };
   const given = [...page.matchAll(/--uam-([a-z]+): light-dark\((#\w+), (#\w+)\);/g)].map((m) => m.slice(1));
+  // Paper on the root, then Transit under its attribute.
   assert.deepEqual(
     given,
-    Object.entries(names).map(([name, token]) => [name, light[token], dark[token]]),
+    ['paper', 'transit'].flatMap((look) =>
+      Object.entries(names).map(([name, token]) => [name, palette(look, 'light')[token], palette(look, 'dark')[token]]),
+    ),
   );
+  assert.match(page, /:root\[data-uam-look="transit"\] \{\s*--uam-bg/);
 });
 
 const sources = () => {
@@ -116,6 +134,14 @@ test("a page heading is `title` in a view's bar or `display-md` on an empty stat
   assert.deepEqual(headers, []);
 });
 
+/** The hue of `#rrggbb` in degrees. */
+const hue = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [max, d] = [Math.max(r, g, b), Math.max(r, g, b) - Math.min(r, g, b)];
+  if (!d) return 0;
+  const sector = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return sector * 60;
+};
 // WCAG relative luminance and contrast. A colour is a token value (#rrggbb or rgba()) or an [r, g, b] triple.
 const rgba = (c) =>
   c.startsWith('#') ? [...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), 1] : c.match(/[\d.]+/g).map(Number);
@@ -136,10 +162,7 @@ const over = (fill, ground) => {
   return [r, g, b].map((v, i) => v * a + rgba(ground)[i] * (1 - a));
 };
 
-for (const [scheme, tokens] of [
-  ['light', light],
-  ['dark', dark],
-]) {
+for (const { name: scheme, tokens } of palettes) {
   test(`${scheme} text keeps AA on every surface, and non-text faint keeps 3:1`, () => {
     const grounds = [
       'rail',
@@ -181,7 +204,6 @@ for (const [scheme, tokens] of [
       ['on-primary', 'primary', 4.5],
       ['on-positive', 'positive', 4.5],
       ['on-destructive', 'destructive', 4.5],
-      ['on-accent', 'accent', 4.5],
       ['on-accent-fill', 'accent-fill', 4.5],
       ['on-attention-fill', 'attention-fill', 4.5],
       ['on-accent-fill', 'accent-fill-hover', 4.5],
@@ -240,7 +262,7 @@ for (const [scheme, tokens] of [
   });
 }
 
-test("a diff's changed words and the token split's dimmed lines keep AA, in light and dark", () => {
+test("a diff's changed words and the token split's dimmed lines keep AA in every look, in light and dark", () => {
   const read = (file) => readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
   const changes = read('changes/hunk.tsx');
   // The mark's tone at its alpha (dark: its own alpha when it has one), blended over the line it marks.
@@ -259,20 +281,18 @@ test("a diff's changed words and the token split's dimmed lines keep AA, in ligh
   const opacities = [...tip.matchAll(/\bopacity-(\d+)\b/g)].map((m) => Number(m[1]) / 100);
   assert.ok(opacities.length);
   const low = [];
-  for (const [scheme, tokens] of [
-    ['light', light],
-    ['dark', dark],
-  ]) {
+  for (const { name, scheme, tokens } of palettes) {
     for (const [side, tone] of [
       ['add', 'success'],
       ['del', 'error'],
     ]) {
-      const onMark = (a) => contrast(tokens[`diff-${side}-text`], blend(tokens[tone], tokens[`diff-${side}-bg`], a));
-      const ratio = onMark(alpha(tone, scheme));
-      if (ratio < 4.5) low.push(`${scheme} ${side} mark: ${ratio.toFixed(2)}`);
-      // The mark is as strong as AA allows, so changed words stay visible on their line. The 0.05 margin covers
-      // the browser rounding the blend to 8-bit channels.
-      if (onMark(alpha(tone, scheme) + 0.01) >= 4.55) low.push(`${scheme} ${side} mark could be stronger`);
+      const line = tokens[`diff-${side}-bg`];
+      const mark = blend(tokens[tone], line, alpha(tone, scheme));
+      const ratio = contrast(tokens[`diff-${side}-text`], mark);
+      if (ratio < 4.5) low.push(`${name} ${side} mark: ${ratio.toFixed(2)}`);
+      // Changed words show on their line, and the mark stays a tint: the text is what counts.
+      const shows = contrast(mark, line);
+      if (shows < 1.25 || shows > 1.5) low.push(`${name} ${side} mark shows with ${shows.toFixed(2)}`);
     }
     // The tip is ink with on-primary text in light and float with ink text in dark; its copy for screen readers sits
     // in body text on the raised Usage popover.
@@ -280,24 +300,24 @@ test("a diff's changed words and the token split's dimmed lines keep AA, in ligh
     for (const [fg, bg] of [onTip, [tokens.body, tokens.raised]])
       for (const a of opacities) {
         const ratio = contrast(blend(fg, bg, a), bg);
-        if (ratio < 4.5) low.push(`${scheme} ${fg} at ${a} on ${bg}: ${ratio.toFixed(2)}`);
+        if (ratio < 4.5) low.push(`${name} ${fg} at ${a} on ${bg}: ${ratio.toFixed(2)}`);
       }
   }
   assert.deepEqual(low, []);
 });
 
-test('light is warm paper and dark is pure black with one raised step', () => {
+test('Paper is warm paper in light and warm charcoal in dark, and each look has one blue', () => {
   assert.deepEqual([light.canvas, light.raised, light.float, light.rail], ['#f3f1ec', '#fcfbf8', '#fcfbf8', '#eae7e0']);
   assert.deepEqual(
     [dark.canvas, dark.raised, dark.surface, dark.float, dark.rail],
-    ['#000000', '#12161b', '#12161b', '#12161b', '#090b0e'],
+    ['#1c1a17', '#282620', '#191814', '#2b2822', '#151411'],
   );
   // One blue for work, links and actions (owner, 2026-12-22, palette 2); orange is only for what waits on the owner.
-  for (const scheme of [light, dark])
-    assert.deepEqual(
-      [scheme.activity, scheme.link, scheme['file-link'], scheme.focus, scheme['accent-fill']],
-      Array(5).fill(scheme.accent),
-    );
+  for (const { name, tokens } of palettes) {
+    assert.deepEqual([tokens.link, tokens['file-link']], Array(2).fill(tokens.accent));
+    const apart = Math.abs(hue(tokens.activity) - hue(tokens.accent));
+    assert.ok(apart < 5, `${name}: work and links have one hue, not ${apart.toFixed(0)} degrees apart`);
+  }
 });
 
 test('an installed app opens on the light canvas before the page applies the theme', () => {
@@ -337,10 +357,7 @@ const dimmed = (c) => {
   ];
 };
 
-for (const [scheme, tokens] of [
-  ['light', light],
-  ['dark', dark],
-]) {
+for (const { name: scheme, tokens } of palettes) {
   test(`${scheme} state colours stay apart on a dimmed screen`, () => {
     // Todo bar segments, Thread row states and chips, the rail's count badges, a file link beside a done mark.
     const pairs = [
@@ -390,10 +407,12 @@ test('dark states sit on their own lightness rungs, at least 0.05 apart', () => 
   assert.ok(Math.abs(dimmedL(dark.warning, 0.25) - dimmedL(dark.attention, 0.25)) >= 0.05);
 });
 
-test("code in the owner's light bubble sits on a fill that shows against it", () => {
-  // The sunken tone inline code uses elsewhere is the bubble's own (1.01:1).
-  assert.ok(contrast(light.raised, light.bubble) >= 1.2);
-  assert.ok(contrast(dark.sunken, dark.bubble) >= 1.1);
+test("the owner's bubble shows on the canvas, and code in it sits on a fill that shows against it", () => {
+  for (const { name, scheme, tokens } of palettes) {
+    assert.ok(contrast(tokens.bubble, tokens.canvas) >= 1.1, `${name}: the bubble`);
+    const code = contrast(over(tokens['fill-strong'], tokens.bubble), tokens.bubble);
+    assert.ok(code >= (scheme === 'light' ? 1.2 : 1.1), `${name}: code at ${code.toFixed(2)}`);
+  }
 });
 
 test('the tinted button has no caller: its accent-tint pairs join the contrast test with its first one', () => {
@@ -439,19 +458,17 @@ test('a control that hides the outline and styles its focus draws the ring itsel
   assert.deepEqual(bad, []);
 });
 
-for (const [scheme, tokens] of [
-  ['light', light],
-  ['dark', dark],
-]) {
-  test(`${scheme} data views: one teal emphasis, a legible selected wash and neutral marks that show`, () => {
+for (const { name: scheme, tokens } of palettes) {
+  test(`${scheme} data views: one emphasis, a legible selected wash and neutral marks that show`, () => {
     // Charts read these with getPropertyValue alone, so Tailwind sees no use: only the static block keeps light values.
     const viz = Object.keys(tokens).filter((k) => k.startsWith('viz-'));
-    assert.deepEqual(viz.sort(), Object.keys(staticLight).sort());
-    // The emphasis is the shared teal (Project badge tone), so selection matches the rest of UAM.
-    assert.equal(tokens['viz-accent'], tokens['badge-teal']);
-    // Every data-view colour is a literal: charts read it with getPropertyValue and cannot resolve color-mix() or var().
-    for (const name of Object.keys(tokens).filter((k) => k.startsWith('viz-')))
+    assert.deepEqual(viz.sort(), dataView.filter((k) => k.startsWith('viz-')).sort());
+    // Every data-view colour is a value of the look as it is: charts read it with getPropertyValue, which resolves var()
+    // and not color-mix().
+    for (const name of dataView) {
+      assert.match(names[name], /^var\(--nd-[a-z0-9-]+\)$/, name);
       assert.match(tokens[name], /^(#[0-9a-f]{6}|rgba\([\d.,\s]+\))$/, name);
+    }
     const low = [];
     const check = (fg, bg, min, label) => {
       const ratio = contrast(fg, bg);
@@ -482,9 +499,9 @@ for (const [scheme, tokens] of [
   });
 
   test(`${scheme} selection stays apart from state colours on a dimmed screen`, () => {
-    // A selected row can hold a passed, failed or running mark: teal must not read as one of them. Data views mark
-    // passed with `success`, as the transcript does: `positive` (the confirm button's green) is too near teal dimmed.
-    const pairs = ['success', 'error', 'activity', 'attention', 'warning', 'viz-neutral'].map((k) => ['viz-accent', k]);
+    // A selected row can hold a passed, failed or waiting mark: the emphasis must not read as one of them. It shares its
+    // blue with a running mark, as links and actions do; the bar at the row's edge and the wash tell a selection.
+    const pairs = ['success', 'error', 'attention', 'warning', 'viz-neutral'].map((k) => ['viz-accent', k]);
     const close = pairs
       .map(([a, b]) => [a, b, Math.hypot(...dimmed(tokens[a]).map((v, i) => v - dimmed(tokens[b])[i]))])
       .filter(([, , d]) => d < 0.028)

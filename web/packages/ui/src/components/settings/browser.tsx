@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { saveMotion, type Motion } from '../../lib/motion';
 import { disableNotifications, enableNotifications, loadNotifyMode, notifySupport } from '../../lib/notify';
-import { saveTheme, type Theme } from '../../lib/theme';
+import { saveLook } from '../../lib/look';
+import { currentLook, saveTheme, type Look, type Theme } from '../../lib/theme';
 import { Note } from '../common';
 import { Row } from '../TaskDefaults';
 import { Segmented } from '../ui/segmented';
@@ -79,14 +80,60 @@ function NotifyRow() {
   );
 }
 
+const lookLabels: Record<Look, string> = { paper: 'Paper', transit: 'Transit' };
+
 export function searchBrowser(add: AddSetting, { theme, motion }: SearchSources) {
   add('browser', 'notify', 'Notify me when a thread needs me or finishes', 'notifications push alerts');
+  add(
+    'browser',
+    'look',
+    'Look',
+    'appearance design font colours',
+    lookLabels[currentLook()],
+    Object.values(lookLabels),
+  );
   add('browser', 'theme', 'Theme', 'appearance', { light: 'Light', dark: 'Dark', system: 'Match system' }[theme], [
     'Light',
     'Dark',
     'Match system',
   ]);
   add('browser', 'motion', 'Motion', 'animation reduced', motionLabels[motion], Object.values(motionLabels));
+}
+
+/** The look of the whole app. Its fonts and colours load on the first choice, so the page can change a moment later. */
+function LookRow() {
+  const [look, setLook] = useState(currentLook);
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <Row
+        id="look"
+        label="Look"
+        help="Paper is warm and quiet. Transit has strong lines and signal colours, and is near black in Dark."
+      >
+        <Segmented
+          aria-labelledby="look-label"
+          aria-describedby="look-help"
+          className={SETTINGS_SEGMENTS}
+          value={look}
+          onValueChange={(v) => {
+            setLook(v as Look);
+            setFailed(false);
+            saveLook(v as Look).catch(() => {
+              setLook(currentLook());
+              setFailed(true);
+            });
+          }}
+          items={(['paper', 'transit'] as const).map((value) => ({ value, label: lookLabels[value] }))}
+        />
+      </Row>
+      {failed && (
+        <Note tone="error" role="alert">
+          The look did not load. Check the connection and choose it again.
+        </Note>
+      )}
+    </>
+  );
 }
 
 /** Appearance & notifications. The window keeps the theme and the motion, which its list and its search name too. */
@@ -104,6 +151,7 @@ export function BrowserPage({
   return (
     <Section id="browser" title="Appearance & notifications">
       <NotifyRow />
+      <LookRow />
       <Row id="theme" label="Theme" help="Match system follows your OS's light or dark setting as it changes.">
         <Segmented
           aria-labelledby="theme-label"

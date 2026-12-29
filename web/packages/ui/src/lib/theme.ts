@@ -1,7 +1,7 @@
 // The Theme setting, kept per browser (`uam.theme`): Light, Dark, or Match system (the default),
 // which follows the OS colour scheme as it changes. The page's scheme is `data-theme="light|dark"`
-// on <html>, which index.css keys the dark tokens on. src/theme.ts sets it before the first
-// paint with the same rule, so a dark page never flashes light; this module keeps it current.
+// on <html>, and `data-nd-scheme` for Nodaic, whose look gives the colours. src/theme.ts sets them before the
+// first paint with the same rule, so a dark page never flashes light; this module keeps them current.
 
 import { useSyncExternalStore } from 'react';
 
@@ -31,6 +31,23 @@ export function loadTheme(): Theme {
   }
 }
 
+/** The look of Nodaic (`uam.look`, per browser): Paper, or Transit, whose styles load when it is chosen. */
+export type Look = 'paper' | 'transit';
+
+export const LOOK_KEY = 'uam.look';
+
+export function parseLook(raw: string | null): Look {
+  return raw === 'transit' ? raw : 'paper';
+}
+
+export function loadLook(): Look {
+  try {
+    return parseLook(localStorage.getItem(LOOK_KEY));
+  } catch {
+    return 'paper';
+  }
+}
+
 const listeners = new Set<() => void>();
 
 /** The scheme on screen. */
@@ -38,35 +55,61 @@ export function currentScheme(): Scheme {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
-/** Calls `listener` whenever the scheme on screen changes; returns the unsubscribe. */
+/** The look on screen. */
+export function currentLook(): Look {
+  return parseLook(document.documentElement.dataset.ndLook ?? null);
+}
+
+/** The scheme and the look on screen in one text: what is drawn with token values changes with both. */
+export function currentPalette(): string {
+  return typeof document === 'undefined' ? '' : `${currentScheme()} ${currentLook()}`;
+}
+
+/** Calls `listener` whenever the scheme or the look on screen changes; returns the unsubscribe. */
 export function subscribeScheme(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-/** The scheme on screen, for views that draw with token values (charts, diagrams). */
+/** The scheme on screen, for a view that takes only light or dark. */
 export function useScheme(): Scheme {
   return useSyncExternalStore(subscribeScheme, currentScheme, currentScheme);
 }
 
-export function applyTheme(theme: Theme): void {
-  const scheme = resolveTheme(theme, matchMedia(DARK_QUERY).matches);
+/** The scheme and the look on screen, for views that draw with token values (charts, diagrams, pages in a frame). */
+export function usePalette(): string {
+  return useSyncExternalStore(subscribeScheme, currentPalette, currentPalette);
+}
+
+/** Changes what the page shows and tells those that draw with it. */
+export function show(set: (page: DOMStringMap) => void): void {
   const root = document.documentElement;
-  const changed = root.dataset.theme !== scheme;
-  root.dataset.theme = scheme;
+  const before = currentPalette();
+  set(root.dataset);
   // The browser chrome (Android's address bar, an installed app's title bar) takes the canvas.
   const canvas = getComputedStyle(root).getPropertyValue('--color-canvas').trim();
   if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas);
-  if (changed) for (const listener of listeners) listener();
+  if (currentPalette() !== before) for (const listener of listeners) listener();
+}
+
+export function applyTheme(theme: Theme): void {
+  const scheme = resolveTheme(theme, matchMedia(DARK_QUERY).matches);
+  show((page) => {
+    page.theme = page.ndScheme = scheme;
+  });
+}
+
+export function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private mode or a full quota: the page still follows the choice until it reloads.
+  }
 }
 
 /** Stores the choice and applies it at once; storage that refuses still changes this page. */
 export function saveTheme(theme: Theme): void {
-  try {
-    localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    // Private mode or a full quota: the page still follows the choice until it reloads.
-  }
+  store(THEME_KEY, theme);
   applyTheme(theme);
 }
 

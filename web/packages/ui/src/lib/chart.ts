@@ -4,21 +4,21 @@
  */
 import type { EChartsOption } from 'echarts';
 import type { Chart } from '../api';
+import { currentPalette } from './theme.ts';
 export { CHART_TOOL, isChartCall } from './transcript.ts';
 
 /**
- * Series colours: the badge tones (DESIGN.md), each at least 4.5:1 on `raised`. The first four
- * are the Okabe-Ito hues (blue, orange, bluish green, pink), which stay apart under
- * the common colour-blindness types; red is left out so no chart reads as an error.
+ * Series colours: those of the look, in its order, which stay apart under the common colour-blindness types. The
+ * eighth is a red and is left out, so no chart reads as an error.
  */
 export const SERIES_TOKENS = [
-  'badge-blue',
-  'badge-orange',
-  'badge-teal',
-  'badge-pink',
-  'badge-lime',
-  'badge-cyan',
-  'badge-green',
+  'series-1',
+  'series-2',
+  'series-3',
+  'series-4',
+  'series-5',
+  'series-6',
+  'series-7',
 ] as const;
 const SERIES_FALLBACK = ['#3260c4', '#a84c12', '#13756b', '#ad3364', '#5d6005', '#0e7089', '#287541'];
 
@@ -34,19 +34,20 @@ export function seriesColorIndexes(series: readonly { name: string }[]): number[
   return [(hash >>> 0) % SERIES_TOKENS.length];
 }
 
-let tokens: { scheme: string | undefined; values: Record<string, string> } | null = null;
-/** A colour token's value from the live page in its current scheme, or the fallback (node tests have no page). */
-function token(name: string, fallback: string): string {
-  const scheme = typeof document === 'undefined' ? undefined : document.documentElement.dataset.theme;
-  if (!tokens || tokens.scheme !== scheme) tokens = { scheme, values: {} };
+let tokens: { palette: string; values: Record<string, string> } | null = null;
+/** A property's value from the live page in its current look and scheme, or the fallback (node tests have no page). */
+function property(name: string, fallback: string): string {
+  const palette = currentPalette();
+  if (tokens?.palette !== palette) tokens = { palette, values: {} };
   const values = tokens.values;
   if (!(name in values))
     values[name] =
       (typeof document === 'undefined'
         ? ''
-        : getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim()) || fallback;
+        : getComputedStyle(document.documentElement).getPropertyValue(name).trim()) || fallback;
   return values[name];
 }
+const token = (name: string, fallback: string) => property(`--color-${name}`, fallback);
 const seriesColors = () => SERIES_TOKENS.map((name, i) => token(name, SERIES_FALLBACK[i]));
 
 /** The side of a legend mark; ECharts' own is 25 by 14. */
@@ -76,8 +77,8 @@ export function chartTheme(): Record<string, unknown> {
     color: seriesColors(),
     backgroundColor: 'transparent',
     // A two-stop ramp for visual maps and heatmaps, low to high.
-    gradientColor: [token('selection', '#cfdaf3'), token('badge-blue', SERIES_FALLBACK[0])],
-    textStyle: { fontFamily: 'Figtree Variable, system-ui, sans-serif', fontSize: 13, color: body },
+    gradientColor: [token('selection', '#cfdaf3'), token('series-1', SERIES_FALLBACK[0])],
+    textStyle: { fontFamily: property('--font-sans', 'system-ui, sans-serif'), fontSize: 13, color: body },
     title: { textStyle: { color: ink, fontSize: 14, fontWeight: 600 }, subtextStyle: { color: muted, fontSize: 12 } },
     // Every series' legend mark is the 10px swatch a row chart's bar toggle has.
     legend: {
@@ -168,7 +169,7 @@ export function chartOption(
   hidden?: ReadonlySet<string>,
 ): EChartsOption {
   if (chart.kind === 'echarts') return specOption(chart.options ?? {}, look);
-  const accent = token('viz-accent', token('badge-teal', SERIES_FALLBACK[2]));
+  const accent = token('viz-accent', SERIES_FALLBACK[2]);
   const emphasis = look.linked
     ? { itemStyle: { borderColor: accent, borderWidth: 2, ...(chart.series.length === 1 && { color: accent }) } }
     : { disabled: true };

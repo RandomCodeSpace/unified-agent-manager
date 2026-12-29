@@ -23,7 +23,7 @@
   --xy-controls-button-color: var(--color-body);
   --xy-controls-button-color-hover: var(--color-ink);
   --xy-controls-button-border-color: var(--color-hairline);
-  --xy-controls-box-shadow: var(--elevation-raised);
+  --xy-controls-box-shadow: var(--shadow-raised);
   font: inherit;
 }
 

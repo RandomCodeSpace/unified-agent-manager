@@ -326,15 +326,16 @@ test('a parse error names its reason, not only the line, in at most 200 characte
 test('slices, sections and branches take the chart series tones, and only a dark scheme says it is dark', () => {
   const tokens = {
     raised: '#ffffff',
-    'badge-blue': '#0265c0',
-    'badge-orange': '#a74c0e',
-    'badge-teal': '#107469',
-    'badge-pink': '#ad3479',
-    'badge-lime': '#5d6005',
-    'badge-cyan': '#0d6f88',
-    'badge-green': '#21763e',
+    'series-1': '#0265c0',
+    'series-2': '#a74c0e',
+    'series-3': '#107469',
+    'series-4': '#ad3479',
+    'series-5': '#5d6005',
+    'series-6': '#0d6f88',
+    'series-7': '#21763e',
   };
-  const root = { dataset: { theme: 'light' } };
+  // The variables are kept for each look and scheme. The tests before this one drew in Paper.
+  const root = { dataset: { ndLook: 'transit', theme: 'light' } };
   globalThis.document = { documentElement: root };
   globalThis.getComputedStyle = () => ({ getPropertyValue: (name) => tokens[name.replace('--color-', '')] ?? '' });
   try {

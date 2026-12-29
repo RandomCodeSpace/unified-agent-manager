@@ -45,7 +45,8 @@ test('Home loads without the code of a Thread, of a menu and of Markdown', async
     '/src/components/common.tsx',
     '/src/components/ui/menu.tsx',
     '/src/lib/markdown.ts',
-    '/@base-ui/react/menu/',
+    // A dialog takes the menu's context, 256 bytes, to know a menu inside it; the menu itself is `root`.
+    '/@base-ui/react/menu/root/',
     '/react-markdown/',
   ])
     assert.ok(!has(path), `${path} is on the first load`);

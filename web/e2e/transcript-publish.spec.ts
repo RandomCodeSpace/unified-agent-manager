@@ -482,7 +482,7 @@ test('in the dark theme a published page does not flash white, and one with ligh
   await card.getByRole('button', { name: 'Open Light page' }).click();
   const panel = page.getByRole('complementary', { name: 'Preview Light page' });
   // Before the page is there, its frame has the colour of the panel.
-  await expect(panel.locator('iframe')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(panel.locator('iframe')).toHaveCSS('background-color', 'rgb(28, 26, 23)');
   pages.open();
   const view = panel.locator('iframe').contentFrame();
   await expect(view.getByRole('heading', { name: 'Light page' })).toBeVisible();
@@ -507,7 +507,7 @@ test('in the dark theme a published page does not flash white, and one with ligh
   }
 });
 
-test('a published page has the theme of UAM and not that of the computer, also when it changes', async ({
+test('a published page has the theme and the look of UAM and not the theme of the computer, also when it changes', async ({
   page,
   project,
   model,
@@ -539,7 +539,7 @@ test('a published page has the theme of UAM and not that of the computer, also w
   const panel = page.getByRole('complementary', { name: 'Preview Plain page' });
   const views = [card('Plain page'), panel].map((place) => place.locator('iframe').contentFrame());
   const own = card('Own page').locator('iframe').contentFrame();
-  const DARK = ['rgb(0, 0, 0)', 'rgb(243, 246, 250)'];
+  const DARK = ['rgb(28, 26, 23)', 'rgb(242, 238, 229)'];
   const LIGHT = ['rgb(243, 241, 236)', 'rgb(23, 33, 43)'];
   const show = async ([paper, ink]: string[]) => {
     for (const view of views) {
@@ -559,4 +559,9 @@ test('a published page has the theme of UAM and not that of the computer, also w
   await page.emulateMedia({ colorScheme: 'dark' });
   await show(LIGHT);
   await expect(views[1].locator('h1')).toHaveAttribute('data-kept', 'yes');
+  // In the look Transit it has the colours of that look.
+  await page.evaluate(() => localStorage.setItem('uam.look', 'transit'));
+  await page.reload();
+  await expect(views[0].locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(views[0].locator('h1')).toHaveCSS('color', 'rgb(21, 24, 26)');
 });

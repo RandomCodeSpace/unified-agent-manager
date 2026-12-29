@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compile } from '@tailwindcss/node';
+import { palettes } from './palettes.ts';
 
 const base = fileURLToPath(new URL('../src', import.meta.url));
 const styles = await compile(readFileSync(`${base}/index.css`, 'utf8'), { base, onDependency() {} });
@@ -802,7 +803,7 @@ test('the looks the DOM tests cannot see stay where they are set', () => {
   assert.deepEqual(broken, []);
 });
 
-test('no tone of purple: working and loading are blue, in light and dark; charts hold no violet', () => {
+test('no tone of purple in any look: working and loading are blue; charts hold no violet', () => {
   const hue = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
     const max = Math.max(r, g, b);
@@ -811,19 +812,29 @@ test('no tone of purple: working and loading are blue, in light and dark; charts
     const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
     return (h * 60 + 360) % 360;
   };
-  const tokens = [...source('index.css').matchAll(/--color-activity(?:-wash)?: (#[0-9a-f]{6});/g)].map((m) => m[1]);
-  assert.equal(tokens.length, 4, 'activity and its wash, in light and dark');
-  // No tone of purple anywhere in the UI's own colours: tokens, chart fallbacks, file marks.
+  for (const { name, tokens } of palettes) {
+    const working = hue(tokens.activity);
+    assert.ok(working >= 200 && working < 250, `${name}: activity is blue, not hue ${Math.round(working)}`);
+  }
+  const isPurple = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return Math.max(r, g, b) - Math.min(r, g, b) > 20 && hue(hex) >= 250 && hue(hex) <= 335;
+  };
+  // No tone of purple anywhere: what the looks give each token, and the UI's own colours (chart fallbacks, file marks).
   const files = ['index.css', 'lib/chart.ts', 'lib/fileMarks.tsx'];
-  const purple = files.flatMap((file) =>
-    [...source(file).matchAll(/#([0-9a-fA-F]{6})\b/g)]
-      .map((m) => `#${m[1].toLowerCase()}`)
-      .filter((hex) => {
-        const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-        return Math.max(r, g, b) - Math.min(r, g, b) > 20 && hue(hex) >= 250 && hue(hex) <= 335;
-      })
-      .map((hex) => `${file} ${hex} (hue ${Math.round(hue(hex))})`),
+  const colours = [
+    ...palettes.flatMap(({ name, tokens }) =>
+      Object.entries(tokens)
+        .filter(([, colour]) => colour.startsWith('#'))
+        .map(([token, colour]) => [`${name} ${token}`, colour]),
+    ),
+    ...files.flatMap((file) =>
+      [...source(file).matchAll(/#([0-9a-fA-F]{6})\b/g)].map((m) => [file, `#${m[1].toLowerCase()}`]),
+    ),
+  ];
+  assert.deepEqual(
+    colours.filter(([, hex]) => isPurple(hex)).map(([where, hex]) => `${where} ${hex} (hue ${Math.round(hue(hex))})`),
+    [],
   );
-  assert.deepEqual(purple, []);
   assert.doesNotMatch(source('index.css'), /--color-badge-violet/);
 });

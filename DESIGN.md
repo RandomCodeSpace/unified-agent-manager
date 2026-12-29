@@ -12,8 +12,11 @@ covers:
 
 # UAM Web Design System
 
-The [theme](web/packages/ui/src/index.css) and its
-[contrast tests](web/packages/ui/tests/theme.test.ts) cover light and dark modes.
+The interface uses the design system Nodaic. Colours, fonts, radii and shadows come
+from its looks: **Paper**, the default, and **Transit**, which the owner can choose in
+the settings. Each look has light and dark modes. UAM has no colours of its own: the
+[theme](web/packages/ui/src/index.css) only gives the names of Nodaic to the classes.
+The [contrast tests](web/packages/ui/tests/theme.test.ts) check all four palettes.
 
 ## Sidebar
 

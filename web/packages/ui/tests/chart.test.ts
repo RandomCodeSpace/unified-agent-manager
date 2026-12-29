@@ -465,7 +465,7 @@ test('series colours are fixed: several take the palette in order, a lone one th
 test('the chart theme takes its colours from the tokens of the scheme on screen', () => {
   const schemes = {
     light: {
-      'badge-blue': '#3260c4',
+      'series-1': '#3260c4',
       ink: '#25262b',
       body: '#494b53',
       hairline: '#e6e7ec',
@@ -473,7 +473,7 @@ test('the chart theme takes its colours from the tokens of the scheme on screen'
       selection: '#cfdaf3',
     },
     dark: {
-      'badge-blue': '#86a6ff',
+      'series-1': '#86a6ff',
       ink: '#ededed',
       body: '#c2c2c2',
       hairline: '#1f1f1f',
@@ -481,7 +481,7 @@ test('the chart theme takes its colours from the tokens of the scheme on screen'
       selection: '#213a6b',
     },
   };
-  const root = { dataset: {} };
+  const root = { dataset: { ndLook: 'paper' } };
   globalThis.document = { documentElement: root };
   globalThis.getComputedStyle = () => ({
     getPropertyValue: (name) => schemes[root.dataset.theme][name.replace('--color-', '')] ?? '',
@@ -490,12 +490,12 @@ test('the chart theme takes its colours from the tokens of the scheme on screen'
     for (const [scheme, t] of Object.entries(schemes)) {
       root.dataset.theme = scheme;
       const theme = chartTheme();
-      assert.equal(theme.color[0], t['badge-blue']);
+      assert.equal(theme.color[0], t['series-1']);
       assert.equal(theme.textStyle.color, t.body);
       assert.equal(theme.title.textStyle.color, t.ink);
       assert.equal(theme.valueAxis.splitLine.lineStyle.color, t.hairline);
       assert.equal(theme.tooltip.backgroundColor, t.raised);
-      assert.deepEqual(theme.gradientColor, [t.selection, t['badge-blue']]);
+      assert.deepEqual(theme.gradientColor, [t.selection, t['series-1']]);
       assert.equal(theme.pie.label.color, t.body);
       assert.equal(theme.treemap.label.color, t.raised);
       assert.equal(theme.sankey.label.color, t.body);

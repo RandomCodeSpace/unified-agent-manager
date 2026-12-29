@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { enableSocketStreams, UamApp } from '@uam/ui';
+import { enableSocketStreams, startLook, UamApp } from '@uam/ui';
 
 function render() {
   createRoot(document.getElementById('root')!).render(
@@ -23,4 +23,5 @@ if (
 // Over plain HTTP/1.1 every tab's event streams share six connections per host; the
 // service's event socket carries them outside that pool (lib/eventStream.ts).
 if (import.meta.env.PROD && window.location.protocol === 'http:') enableSocketStreams();
+await startLook();
 render();

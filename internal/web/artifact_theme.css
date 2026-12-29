@@ -4,16 +4,16 @@
   :root {
     color-scheme: light dark;
     /* The app's own colours (web/packages/ui/src/index.css), in this order: canvas, raised, ink, muted, hairline,
-       accent, positive, warning, error. */
-    --uam-bg: light-dark(#f3f1ec, #000000);
-    --uam-surface: light-dark(#fcfbf8, #12161b);
-    --uam-ink: light-dark(#17212b, #f3f6fa);
-    --uam-muted: light-dark(#585856, #babcbe);
-    --uam-border: light-dark(#dad7cf, #222930);
-    --uam-accent: light-dark(#1b51a5, #82b2f0);
-    --uam-success: light-dark(#1f6b47, #74c79a);
-    --uam-warning: light-dark(#6c4703, #fed485);
-    --uam-error: light-dark(#ab0c22, #e17d81);
+       accent, positive, warning, error. The theme test compares them with the look files of Nodaic. */
+    --uam-bg: light-dark(#f3f1ec, #1c1a17);
+    --uam-surface: light-dark(#fcfbf8, #282620);
+    --uam-ink: light-dark(#17212b, #f2eee5);
+    --uam-muted: light-dark(#535251, #c3bdb1);
+    --uam-border: light-dark(#e2dfd7, #38352e);
+    --uam-accent: light-dark(#1b51a5, #8fb8f5);
+    --uam-success: light-dark(#004526, #9cfdc6);
+    --uam-warning: light-dark(#5d4f01, #fff7ce);
+    --uam-error: light-dark(#870220, #fb8d94);
     font: 14px/1.5 system-ui, sans-serif;
     color: var(--uam-ink);
     accent-color: var(--uam-accent);
@@ -21,11 +21,23 @@
   /* UAM's own theme, which page_script.js keeps on the page; without it the computer's counts. */
   :root[data-uam-scheme="light"] { color-scheme: light; }
   :root[data-uam-scheme="dark"] { color-scheme: dark; }
+  /* The same names in the look Transit; the values above are the look Paper. */
+  :root[data-uam-look="transit"] {
+    --uam-bg: light-dark(#ffffff, #15181a);
+    --uam-surface: light-dark(#ffffff, #1b1f22);
+    --uam-ink: light-dark(#15181a, #ffffff);
+    --uam-muted: light-dark(#485053, #c1c6c8);
+    --uam-border: light-dark(#dfe3e0, #343a3e);
+    --uam-accent: light-dark(#0060a9, #66b5ee);
+    --uam-success: light-dark(#014d2d, #9fffcc);
+    --uam-warning: light-dark(#675101, #fffad0);
+    --uam-error: light-dark(#8a0216, #fe8c86);
+  }
   /* HTML fragments without a doctype otherwise stretch to the frame height. */
   html[data-uam-quirks], html[data-uam-quirks] body { height: fit-content; }
   body { background-color: var(--uam-bg); }
   /* A page can set light colours of its own in the dark theme, so these come from the colour of its text. */
-  a { color: light-dark(var(--uam-accent), color-mix(in srgb, var(--uam-accent) 60%, currentColor)); }
+  a { color: light-dark(var(--uam-accent), color-mix(in srgb, var(--uam-accent) 54%, currentColor)); }
   small, caption { color: color-mix(in srgb, currentColor 72%, transparent); }
   button, input, select, textarea { font: inherit; }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }

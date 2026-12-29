@@ -1,5 +1,6 @@
 import mermaid from 'mermaid';
-import figtree from '@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?inline';
+// By its path: Nodaic exports its fonts as styles only.
+import figtree from '../../node_modules/@nodaic/ui/dist/fonts/figtree-latin-wght-normal.woff2?inline';
 import { DIAGRAM_FONT, intrinsicSize, parseRequest, type DiagramReply } from '../lib/diagram';
 
 // The page's font, bundled as a data URL: the frame cannot fetch the page's font files (an

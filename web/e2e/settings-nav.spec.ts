@@ -195,6 +195,41 @@ test.describe('help tips', () => {
   });
 });
 
+test('Look is kept in this browser: Transit loads its styles when it is chosen, and shows from the first draw after a reload', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  const styles: string[] = [];
+  page.on('request', (r) => /transit.*\.css/.test(r.url()) && styles.push(r.url()));
+  await openSettings(page, 'Appearance & notifications');
+  const look = page
+    .getByRole('region', { name: 'Appearance & notifications' })
+    .getByRole('radiogroup', { name: 'Look' });
+  const root = page.locator('html');
+  const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await expect(look.getByRole('radio', { name: 'Paper' })).toBeChecked();
+  await expect(root).toHaveAttribute('data-nd-look', 'paper');
+  const paper = await canvas();
+  expect(styles).toEqual([]);
+
+  await look.getByRole('radio', { name: 'Transit' }).click();
+  await expect(root).toHaveAttribute('data-nd-look', 'transit');
+  expect(styles).toHaveLength(1);
+  const transit = await canvas();
+  expect(transit).not.toBe(paper);
+  // The bar of the browser takes the canvas of the look.
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fff');
+
+  await page.reload();
+  await expect(page.getByRole('main').first()).toBeVisible();
+  await expect(root).toHaveAttribute('data-nd-look', 'transit');
+  expect(await canvas()).toBe(transit);
+  await openSettings(page, 'Appearance & notifications');
+  await look.getByRole('radio', { name: 'Paper' }).click();
+  await expect(root).toHaveAttribute('data-nd-look', 'paper');
+  expect(await canvas()).toBe(paper);
+});
+
 test('Theme and Motion are kept in this browser, applied at once and still after a reload; Match system follows the OS', async ({
   page,
   uam,

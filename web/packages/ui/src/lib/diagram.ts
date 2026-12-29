@@ -9,6 +9,7 @@
  */
 
 import { SERIES_TOKENS } from './chart.ts';
+import { currentPalette } from './theme.ts';
 
 /**
  * A diagram's header, one of `types`, after any front matter, directives and comments. Whitespace is read in one place
@@ -255,12 +256,12 @@ const THEME_TOKENS: Record<string, string> = {
  */
 export const DIAGRAM_FONT = "'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
-let theme: { scheme: string | undefined; variables: Record<string, string> } | null = null;
+let theme: { palette: string; variables: Record<string, string> } | null = null;
 
-/** Theme variables from the live tokens in the current scheme; a token that is not emitted is left to Mermaid's default. */
+/** Theme variables from the live tokens in the current look and scheme; a token that is not emitted is left to Mermaid's default. */
 export function diagramTheme(): Record<string, string> {
-  const scheme = document.documentElement.dataset.theme;
-  if (theme && theme.scheme === scheme) return theme.variables;
+  const palette = currentPalette();
+  if (theme?.palette === palette) return theme.variables;
   const style = getComputedStyle(document.documentElement);
   // 14px, matched by the sequence sizes in the frame: Mermaid measures with the theme size and
   // draws sequence text with its own, and a mismatch overflows the boxes.
@@ -294,8 +295,8 @@ export function diagramTheme(): Record<string, string> {
     }
   }
   // Mermaid lightens what it derives unless told the scheme is dark; any string is true to it, so light sends none.
-  if (scheme === 'dark') out.darkMode = 'true';
-  theme = { scheme, variables: out };
+  if (document.documentElement.dataset.theme === 'dark') out.darkMode = 'true';
+  theme = { palette, variables: out };
   return out;
 }
 

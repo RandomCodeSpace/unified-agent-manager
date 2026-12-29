@@ -88,7 +88,7 @@ test("the drawing starts in the scheme's theme and a scheme flip swaps it once w
   const setOption = vi.spyOn(drawing, 'setOption');
   try {
     act(() => applyTheme('dark'));
-    await waitFor(() => expect(setTheme).toHaveBeenCalledWith('uam-dark'));
+    await waitFor(() => expect(setTheme).toHaveBeenCalledWith('uam-dark paper'));
     rerender(
       <StrictMode>
         <EChart option={option} width={480} height={240} label="Languages chart" />

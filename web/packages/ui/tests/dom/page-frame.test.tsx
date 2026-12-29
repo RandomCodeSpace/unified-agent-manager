@@ -135,16 +135,16 @@ test('a page that does not answer says why in place of the frame, and Try again 
 test('a page gets the theme on the screen with its first load, when it answers, and when the theme changes', () => {
   act(() => applyTheme('dark'));
   const { frame, tell } = show('uam-page');
-  expect(frame().getAttribute('name')).toBe('uam-page dark');
+  expect(frame().getAttribute('name')).toBe('uam-page dark paper');
   const told = vi.fn();
   Object.defineProperty(frame(), 'contentWindow', { value: { postMessage: told } });
   tell({ type: 'uam:page-ready' });
   act(() => applyTheme('light'));
   expect(told.mock.calls).toEqual([
-    [{ type: 'uam:scheme', scheme: 'dark' }, '*'],
-    [{ type: 'uam:scheme', scheme: 'light' }, '*'],
+    [{ type: 'uam:scheme', scheme: 'dark', look: 'paper' }, '*'],
+    [{ type: 'uam:scheme', scheme: 'light', look: 'paper' }, '*'],
   ]);
-  expect(frame().getAttribute('name')).toBe('uam-page light');
+  expect(frame().getAttribute('name')).toBe('uam-page light paper');
   expect(frame().getAttribute('src')).toBe(PUBLISHED);
 });
 

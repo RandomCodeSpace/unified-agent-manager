@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
 import { linkedPage, restPage } from '../lib/framedPage';
-import { currentScheme, useScheme } from '../lib/theme';
+import { currentLook, currentScheme, usePalette } from '../lib/theme';
 import { Button } from './ui/button';
 
 /** A page that did not load, in one sentence, with the way to try again. */
@@ -22,9 +22,9 @@ const MESSAGE_MS = 1000;
 /** The time a page may take to begin: the script that answers stands at its start. */
 const START_MS = 15_000;
 
-/** Tells a page the theme on the screen, which its own media query does not know. */
-const tellScheme = (frame: HTMLIFrameElement | null) =>
-  frame?.contentWindow?.postMessage({ type: 'uam:scheme', scheme: currentScheme() }, '*');
+/** Tells a page the theme and the look on the screen, which its own media query does not know. */
+const tellTheme = (frame: HTMLIFrameElement | null) =>
+  frame?.contentWindow?.postMessage({ type: 'uam:scheme', scheme: currentScheme(), look: currentLook() }, '*');
 
 /** Whether a message can come from a press in the frame, and not from a script that opens one file after another. */
 const pressed = (frame: HTMLIFrameElement) =>
@@ -58,13 +58,13 @@ export function PageFrame({
   const api = useApi();
   const [address, setAddress] = useState(url);
   const [failure, setFailure] = useState<string | null>(null);
-  const scheme = useScheme();
+  const palette = usePalette();
   const page = useRef<HTMLIFrameElement>(null);
   /** The address of the page in the frame. */
   const shown = useRef(url);
   // True from the app's own request until the page answers: what the page itself opens later is not watched.
   const waiting = useRef(true);
-  useEffect(() => tellScheme(page.current), [scheme]);
+  useEffect(() => tellTheme(page.current), [palette]);
   // A page that cannot rest, or had not begun, is out of the document until its tab comes back, and loads again then.
   const [out, setOut] = useState(false);
   const wake = useRef(() => {});
@@ -115,7 +115,7 @@ export function PageFrame({
         const { type, height, ...link } = (event.data ?? {}) as Record<string, unknown>;
         if (type === 'uam:page-ready') {
           settle();
-          tellScheme(frame);
+          tellTheme(frame);
         } else if (type === 'uam:page-height' && typeof height === 'number' && Number.isFinite(height) && height > 0)
           onHeight?.(height, frame);
         else if (type === 'uam:page-link' && !still && pressed(frame)) {
@@ -160,8 +160,8 @@ export function PageFrame({
   return (
     <iframe
       ref={attach}
-      // With the theme, so the first picture of the page has it.
-      name={name && `${name} ${scheme}`}
+      // With the theme and the look, so the first picture of the page has them.
+      name={name && `${name} ${palette}`}
       title={title}
       src={address}
       sandbox={sandbox}

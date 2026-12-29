@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { DiagramError, diagramHeader, errorReason, renderDiagram, svgDataUrl, type Rendered } from '../lib/diagram';
 import { drawnHeight, keepDrawnHeight } from '../lib/diagramHeights';
 import { usePreview } from '../lib/previewContext';
-import { useScheme } from '../lib/theme';
+import { usePalette } from '../lib/theme';
 import { Lightbox } from './Attachments';
 import { CodeBlock, DRAWN_BLOCK, Note, Spinner } from './common';
 import { Button } from './ui/button';
@@ -102,8 +102,8 @@ export function DiagramCard({
       cancel(handle);
     };
   }, [near, ready, view, reserved, source]);
-  // The SVG carries the scheme's colours, so a scheme change renders it again.
-  const scheme = useScheme();
+  // The SVG carries the colours on screen, so a change of the look or the scheme renders it again.
+  const palette = usePalette();
 
   useEffect(() => {
     if (!ready || view !== 'mermaid') return;
@@ -116,7 +116,7 @@ export function DiagramCard({
     return () => {
       on = false;
     };
-  }, [source, ready, scheme, view]);
+  }, [source, ready, palette, view]);
 
   const rendered = result?.source === source ? result.rendered : undefined;
   const error = result?.source === source ? result.error : undefined;
@@ -179,7 +179,7 @@ export function DiagramCard({
   const toggle = ready && (
     <div role="group" aria-label="View" className="flex items-center gap-0.5">
       {views.map((v) => (
-        <Button key={v} size="xs" className="text-muted" aria-pressed={view === v} onClick={() => setView(v)}>
+        <Button key={v} size="xs" tone="neutral" aria-pressed={view === v} onClick={() => setView(v)}>
           {VIEW_LABELS[v]}
         </Button>
       ))}

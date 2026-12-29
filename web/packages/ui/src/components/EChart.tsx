@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { createPortal } from 'react-dom';
 import type { RowSelection } from '../lib/chart-selection';
 import { cn } from '../lib/cn';
-import { useScheme } from '../lib/theme';
+import { usePalette } from '../lib/theme';
 import { Note } from './common';
 import { Button, corner } from './ui/button';
 
@@ -98,9 +98,9 @@ export function EChart({
 >) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
-  // The registered theme the drawing has; a scheme change swaps it without redrawing the option.
+  // The registered theme the drawing has; a change of the look or the scheme swaps it without redrawing the option.
   const theme = useRef('');
-  const scheme = useScheme();
+  const palette = usePalette();
   // The drawing library's reason when it rejected the option; null while the drawing stands.
   const [failure, setFailure] = useState<string | null>(null);
   const error = failure !== null;
@@ -206,7 +206,7 @@ export function EChart({
     return () => {
       active = false;
     };
-  }, [scheme]);
+  }, [palette]);
 
   useEffect(
     () => () => {
