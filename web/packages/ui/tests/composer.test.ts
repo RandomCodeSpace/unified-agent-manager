@@ -18,6 +18,7 @@ import {
   removeToken,
   triggerAt,
 } from '../src/lib/composer.ts';
+import { sentWith } from '../src/lib/drafts.ts';
 
 test('the active composer permits draft settings and retains settings in prompt identity and payload', async () => {
   // The composer's code without its types, so each expression below runs as written.
@@ -88,13 +89,15 @@ test('the active composer permits draft settings and retains settings in prompt 
     compacts: false,
     specKit: null,
   };
-  const key = init('key', input);
-  // Compact first is another request: the same words sent with it are not a repeat of the plain send.
-  assert.notEqual(init('key', { ...input, compacts: true }), key);
-  assert.notEqual(init('key', { ...input, specKit: 'all' }), key);
-  assert.equal(init('key', { ...input, selection: { ...current } }), key);
+  const what = init('what', { ...input, sentWith });
+  // Compact first and Spec Kit come and go by themselves, so they make no other request: a message that the service has
+  // is not repeated for them, and one that it does not have goes with what is chosen now.
+  assert.equal(init('what', { ...input, sentWith, compacts: true, specKit: 'all' }), what);
+  assert.equal(init('what', { ...input, sentWith, selection: { ...current } }), what);
+  assert.notEqual(init('what', { ...input, sentWith, files: [] }), what);
+  assert.notEqual(init('what', { ...input, sentWith, attachmentIds: [] }), what);
   for (const change of [{ model: 'b' }, { effort: 'high' }, { context_size: 'long_context' }])
-    assert.notEqual(init('key', { ...input, selection: { ...current, ...change } }), key);
+    assert.notEqual(init('what', { ...input, sentWith, selection: { ...current, ...change } }), what);
   let sent;
   const call = (compacts, specKit = null, locked = false) =>
     evaluate(promptCall, {

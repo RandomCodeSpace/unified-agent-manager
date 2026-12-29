@@ -11,6 +11,9 @@ import {
   newTaskKey,
   parseDraft,
   readDraft,
+  sameMessage,
+  sentOf,
+  sentWith,
   serializeDraft,
   staleDraftKeys,
   sweepsStale,
@@ -29,8 +32,9 @@ test('a draft round-trips through storage; an empty one serializes to nothing', 
   assert.equal(draftKey('t1'), `${DRAFT_PREFIX}t1`);
   assert.deepEqual(parseDraft(serializeDraft(full)), full);
   assert.equal(serializeDraft({ text: '  \n', files: [], attachments: [] }), null);
-  const failed = { ...full, specKit: 'plan', sentAs: 'r-1' } as const;
+  const failed = { ...full, specKit: 'plan', sentAs: 'r-1', sentWith: '[]' } as const;
   assert.deepEqual(parseDraft(serializeDraft(failed)), failed);
+  assert.deepEqual(parseDraft(JSON.stringify({ ...full, sentWith: '[]' })), full);
   assert.deepEqual(parseDraft(JSON.stringify({ ...full, specKit: 'some', sentAs: 3 })), full);
   assert.ok(serializeDraft({ text: '', files: ['a.go'], attachments: [] }));
   assert.ok(serializeDraft({ text: '', files: [], attachments: full.attachments }));
@@ -160,6 +164,38 @@ test('a message on its way is no draft, and stays stored for a reload until its 
   assert.deepEqual(parseDraft(held.get('k')), full, 'the empty composer does not clear it');
   ended(true, { left: NO_DRAFT });
   assert.equal(held.has('k'), false);
+});
+
+test('a message is the one that was sent while its text, files and settings are the same', () => {
+  const settings = { model: 'm', effort: '', context_size: 'default' };
+  const what = sentWith(['a.go'], ['att-1'], settings);
+  const sent = sentOf({ ...full, sentAs: 'r-1', sentWith: what });
+  assert.equal(sameMessage(sent, full.text, what), true);
+  assert.equal(sameMessage(sent, `${full.text}!`, what), false);
+  for (const other of [
+    sentWith([], ['att-1'], settings),
+    sentWith(['a.go'], [], settings),
+    sentWith(['a.go'], ['att-1'], { ...settings, model: 'n' }),
+    sentWith(['a.go'], ['att-1'], 'compact'),
+  ])
+    assert.equal(sameMessage(sent, full.text, other), false);
+  assert.equal(sameMessage(sentOf({ ...full, sentAs: 'r-1' }), full.text, what), true, 'a draft of an older version');
+  assert.equal(sameMessage(sentOf(full), full.text, what), false, 'one that was not sent');
+});
+
+test('a message that comes back keeps its ID while it is the same, and not once the service refused it', (t) => {
+  storage(t);
+  const sent = { ...full, sentAs: 'r-1', sentWith: '[]' };
+  const back = (end: { why: string; refused?: boolean }, since?: object) => {
+    writeDraft('k', sent);
+    const ended = draftSent('k', sent);
+    if (since) writeDraft('k', { ...typed, ...since });
+    ended(true, end);
+    return readDraft('k').sentAs;
+  };
+  assert.equal(back({ why: 'offline' }), 'r-1');
+  assert.equal(back({ why: 'offline' }, { sentAs: 'r-2' }), undefined, 'joined with what was typed since');
+  assert.equal(back({ why: 'no model', refused: true }), undefined);
 });
 
 test('the sidebar hears when a Thread starts or stops holding a draft, not of each word', (t) => {

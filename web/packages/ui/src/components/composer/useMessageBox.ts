@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import type { SessionDetail } from '../../api';
-import { draftKey, newTaskKey, readDraft } from '../../lib/drafts';
+import { newRequestId, type SessionDetail } from '../../api';
+import { draftKey, newTaskKey, readDraft, sameMessage, sentOf, type SentMessage } from '../../lib/drafts';
 import type { Browsing } from '../../lib/history';
 import type { ComposerProps, Fill, NewTask } from './shared';
 
@@ -27,8 +27,21 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     pendingCaret.current = null;
     textarea.current?.setSelectionRange(c, c);
   }, [text]);
-  // The request ID that the draft's message went under before, while its words are the same.
-  const [sentAs, setSentAs] = useState(draft?.sentAs);
+  /** The message that went before and may have arrived, also when the box holds another text now. */
+  const [sent, drawSent] = useState(() => sentOf(draft));
+  // The same for a second press that comes before the next render.
+  const latestSent = useRef(sent);
+  function setSent(next: SentMessage | undefined) {
+    latestSent.current = next;
+    drawSent(next);
+  }
+  /** The request ID a message goes under: its own when it is the one that went before, else a new one. The draft keeps it. */
+  function requestFor(message: string, what: string): string {
+    const before = latestSent.current;
+    const id = sameMessage(before, message, what) ? before.id : newRequestId();
+    setSent({ id, text: message, with: what });
+    return id;
+  }
   /** Replaces the text, the caret at its end unless told. */
   function put(next: string, at = next.length) {
     setText(next);
@@ -52,8 +65,9 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     textarea,
     put,
     placeCaret,
-    sentAs: text.trim() === draft?.text.trim() ? sentAs : undefined,
-    setSentAs,
+    sent,
+    setSent,
+    requestFor,
   };
 }
 

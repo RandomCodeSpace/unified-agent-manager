@@ -9,7 +9,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../../api';
-import { changeSettings } from '../../lib/drafts';
+import { changeSettings, ownSettings } from '../../lib/drafts';
 import { visibleModels } from '../../lib/models';
 import { SUMMARY_KEYS } from '../../state/lists';
 import { useApp } from '../common';
@@ -29,11 +29,8 @@ export function useNextSettings(session: SessionDetail, newTask: NewTask | undef
   // Kept across keystrokes, with the catalog and models below, so the memoized toolbar skips a key's render.
   const selection: PromptSettings = useMemo(
     () =>
-      promptSettings ?? {
-        model: session.model,
-        effort: session.effort ?? '',
-        context_size: session.context_size || 'default',
-      },
+      promptSettings ??
+      ownSettings({ model: session.model, effort: session.effort, context_size: session.context_size }),
     [promptSettings, session.model, session.effort, session.context_size],
   );
   const selectionChanged =
