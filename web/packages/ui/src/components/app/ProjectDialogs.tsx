@@ -1,11 +1,12 @@
 // Add project and Edit project: the two dialogs of a project, and what the page does once one is added, changed or removed.
-import { Suspense, lazy, useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { Suspense, useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Project } from '../../api';
 import { tasksOf } from '../../lib/tasks';
 import type { Action, State } from '../../state';
+import { lazyAgain } from '../../lib/lazyAgain';
 
-const AddProjectDialog = lazy(() => import('../Projects').then((m) => ({ default: m.AddProjectDialog })));
-const EditProjectDialog = lazy(() => import('../Projects').then((m) => ({ default: m.EditProjectDialog })));
+const AddProjectDialog = lazyAgain(() => import('../Projects').then((m) => ({ default: m.AddProjectDialog })));
+const EditProjectDialog = lazyAgain(() => import('../Projects').then((m) => ({ default: m.EditProjectDialog })));
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 

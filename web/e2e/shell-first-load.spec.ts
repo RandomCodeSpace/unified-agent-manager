@@ -208,3 +208,20 @@ test('a search whose code does not load loads the page anew once, and opens when
   await expect(page.getByRole('dialog', { name: 'Search threads' })).toBeVisible();
   expect(await page.evaluate(() => !!(window as unknown as { same?: boolean }).same)).toBe(true);
 });
+
+test('Settings whose code did not come once opens at the next press', async ({ page }) => {
+  let lost = 0;
+  await page.route(/\/assets\/Settings-[\w-]+\.js$/, (route) =>
+    lost++ ? route.continue() : route.abort('connectionfailed'),
+  );
+  await openHome(page);
+  const settings = page.getByRole('button', { name: /^Settings/ });
+  const failure = page.getByText('Settings could not be shown.');
+  await settings.click();
+  await expect(failure).toBeVisible();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(failure).toHaveCount(0);
+  await settings.click();
+  await expect(page.getByRole('searchbox', { name: 'Find a setting' })).toBeVisible();
+  expect(lost).toBe(2);
+});

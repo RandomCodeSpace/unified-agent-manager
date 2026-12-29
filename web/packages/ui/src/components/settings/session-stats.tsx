@@ -1,5 +1,5 @@
 import { Check, Copy, QrCode, RefreshCw } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionStats } from '../../api';
 import { useCopied } from '../../lib/clipboard';
@@ -10,8 +10,9 @@ import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Segmented } from '../ui/segmented';
 import { Section } from './parts';
+import { lazyAgain } from '../../lib/lazyAgain';
 
-const StatsCodes = lazy(() => import('./stats-codes').then((m) => ({ default: m.StatsCodes })));
+const StatsCodes = lazyAgain(() => import('./stats-codes').then((m) => ({ default: m.StatsCodes })));
 
 /** A key that may wrap after each `_` or `-` (wbr: copied text stays the key). */
 function breakable(name: string) {

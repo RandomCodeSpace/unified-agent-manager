@@ -1,12 +1,13 @@
 import { FileText } from 'lucide-react';
-import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type Item, type PlanAction, type PlanReview, type PlanDraft } from '../api';
 import { cn } from '../lib/cn';
 import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
+import { lazyAgain } from '../lib/lazyAgain';
 
-const PlanReader = lazy(() => import('./PlanReader').then((m) => ({ default: m.PlanReader })));
+const PlanReader = lazyAgain(() => import('./PlanReader').then((m) => ({ default: m.PlanReader })));
 
 export const PLAN_ACTION_LABEL: Record<PlanAction, string> = {
   autopilot: 'Implement in autopilot',

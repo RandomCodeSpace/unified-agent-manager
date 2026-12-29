@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DiagramError, diagramHeader, errorReason, renderDiagram, svgDataUrl, type Rendered } from '../lib/diagram';
 import { drawnHeight, keepDrawnHeight } from '../lib/diagramHeights';
 import { usePreview } from '../lib/previewContext';
@@ -7,8 +7,9 @@ import { Lightbox } from './Attachments';
 import { CodeBlock, DRAWN_BLOCK, Note, Spinner } from './common';
 import { Button } from './ui/button';
 import type { ReactNode } from 'react';
+import { lazyAgain } from '../lib/lazyAgain';
 
-const FlowDiagram = lazy(() => import('./FlowDiagram'));
+const FlowDiagram = lazyAgain(() => import('./FlowDiagram'));
 /** The card's height before a diagram never drawn here is laid out (FlowDiagram's least). */
 const LEAST_HEIGHT = 120;
 

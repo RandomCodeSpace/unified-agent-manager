@@ -1,5 +1,5 @@
 import { Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
-import { Suspense, lazy, useContext, useState, type RefObject } from 'react';
+import { Suspense, useContext, useState, type RefObject } from 'react';
 import type { Item, TurnTiming } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { lineCountsText } from '../../lib/cost';
@@ -12,8 +12,9 @@ import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
 import { CopyButton, type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
+import { lazyAgain } from '../../lib/lazyAgain';
 
-const TurnChangesReader = lazy(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
+const TurnChangesReader = lazyAgain(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
 
 /** The end line's files part: "2 files +52 −3" (the counts when known), never a file's name; it opens the turn's changes. */
 function FilesPart({
