@@ -139,6 +139,8 @@ test('a snapshot sweeps local state of missing Tasks only while the service can 
   assert.equal(sweepsStale({}), true);
   assert.equal(sweepsStale({ save_error: '' }), true);
   assert.equal(sweepsStale({ save_error: 'the saved state could not be read and was set aside' }), false);
+  // The threads of a project that this version cannot read are not listed, and still there.
+  assert.equal(sweepsStale({ unreadable: '1 project' }), false);
 });
 
 /** A browser's storage for the calls that read and write drafts. */

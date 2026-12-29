@@ -233,10 +233,11 @@ export function takeBack(key: string, take: (sent: Draft, why: string) => void):
 /**
  * Whether a snapshot may drop this browser's drafts, review keys, cached archives and marks of
  * Tasks it does not list: not while the service cannot save, as then its list may be an empty
- * state started after the saved one was set aside.
+ * state started after the saved one was set aside, nor while it keeps entries that it cannot
+ * read, as a Project among them has its Tasks still.
  */
-export function sweepsStale(snapshot: { save_error?: string }): boolean {
-  return !snapshot.save_error;
+export function sweepsStale(snapshot: { save_error?: string; unreadable?: string }): boolean {
+  return !snapshot.save_error && !snapshot.unreadable;
 }
 
 /** Draft keys whose Task (or, for a new Task's, Project) is gone, from every storage key and the ids that still exist. */
