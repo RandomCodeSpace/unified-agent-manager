@@ -14,6 +14,34 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
+func TestRemoteAddressesAgreeOnThePort(t *testing.T) {
+	t.Parallel()
+	const origin = "git@gitlab.example.com:o/r.git"
+	for address, same := range map[string]bool{
+		"ssh://git@gitlab.example.com/o/r.git":      true,
+		"ssh://git@gitlab.example.com:22/o/r.git":   true,
+		"https://gitlab.example.com/o/r":            true,
+		"ssh://git@gitlab.example.com:2223/o/r.git": false,
+		"https://gitlab.example.com:8443/o/r":       false,
+	} {
+		if sameRepository(origin, address) != same || sameRepository(address, origin) != same {
+			t.Errorf("same repository at %s = %v", address, !same)
+		}
+	}
+	h := newShipHost(t, false)
+	mergedOnHost(t, h)
+	r := h.goneHere()
+	gitIn(t, h.repo, "config", "ssh.variant", "ssh")
+	gitIn(t, h.repo, "remote", "set-url", "--push", "origin", "ssh://git@gitlab.example.com:2223/o/r.git")
+	if got, _ := h.m.deleteRemoteBranch(t.Context(), r); got != remoteRefused || !h.onRemote(h.branch) {
+		t.Fatalf("another port = %v", got)
+	}
+	gitIn(t, h.repo, "remote", "set-url", "--push", "origin", origin)
+	if got, err := h.m.deleteRemoteBranch(t.Context(), r); got != remoteGone || err != nil || h.onRemote(h.branch) {
+		t.Fatalf("same port = %v, %v", got, err)
+	}
+}
+
 func TestReadRemoteDelete(t *testing.T) {
 	t.Parallel()
 	for command, want := range map[string]remoteDelete{
