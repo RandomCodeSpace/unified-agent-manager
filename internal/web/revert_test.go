@@ -8,12 +8,47 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
+
+// A staged removal makes a new file at the same path untracked. If it is
+// ignored, neither restore may overwrite it with the copy in HEAD.
+func TestRestoreKeepsIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	dir := worktreeRepo(t)
+	f := newApprovalFixture(t, dir)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	gitIn(t, dir, "clone", "-q", "--bare", dir, bare)
+	gitIn(t, dir, "remote", "add", "origin", bare)
+	const name = "README.md"
+	gitIn(t, dir, "rm", "-q", name)
+	writeRepoFile(t, dir, ".git/info/exclude", name+"\n")
+	writeRepoFile(t, dir, name, "private work\n")
+	a := &ownerApproval{dir: dir, approvalArgs: approvalArgs{Action: "discard_changes"}}
+	if _, err := f.m.previewGit(t.Context(), f.s, a); err == nil || !strings.Contains(err.Error(), name) {
+		t.Errorf("discard = %v", err)
+	}
+	repo, _, err := openRepo(t.Context(), dir)
+	noErr(t, err)
+	if err := revertFile(t.Context(), repo, name, "HEAD"); err == nil || !strings.Contains(err.Error(), name) {
+		t.Errorf("revert = %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	noErr(t, err)
+	if string(data) != "private work\n" {
+		t.Fatal("replaced the ignored file")
+	}
+	// After the owner moves the file away the ignore rule alone is safe.
+	noErr(t, os.Rename(filepath.Join(dir, name), filepath.Join(dir, "saved.md")))
+	_, err = f.m.previewGit(t.Context(), f.s, a)
+	noErr(t, err)
+	noErr(t, revertFile(t.Context(), repo, name, "HEAD"))
+}
 
 func TestRevertChange(t *testing.T) {
 	t.Parallel()

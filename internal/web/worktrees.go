@@ -140,8 +140,15 @@ func validBase(base string) bool {
 // Without a place the Thread runs in dir as it is. A branch it makes is
 // named from text (workName). A No Project Thread runs in a new folder of
 // its own (scratchFolder), never on a branch or in a worktree.
-func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, text string, typed bool) (string, *store.WebPlace, func(), error) {
-	none := func() {}
+func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, text string, typed bool) (string, *store.WebPlace, func() error, error) {
+	none := func() error { return nil }
+	// Only a branch switch can leave the Project folder on another branch.
+	folderUndo := func(undo func()) func() error {
+		return func() error {
+			undo()
+			return nil
+		}
+	}
 	if project.Scratch {
 		if req != nil && req.Mode != "" && req.Mode != placeCurrent {
 			return "", nil, none, newError(http.StatusBadRequest, "No Project has no branches or worktrees")
@@ -150,7 +157,7 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 		if err != nil {
 			return "", nil, none, err
 		}
-		return dir, nil, undo, nil
+		return dir, nil, folderUndo(undo), nil
 	}
 	if req == nil || req.Mode == "" || req.Mode == placeCurrent {
 		return project.Dir, nil, none, nil
@@ -173,7 +180,8 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 		return project.Dir, nil, undo, nil
 	}
 	if req.Mode == placeWorktree && req.Branch != "" {
-		return m.existingWorktree(ctx, project, repo, req.Branch, req.Remote)
+		dir, place, undo, err := m.existingWorktree(ctx, project, repo, req.Branch, req.Remote)
+		return dir, place, folderUndo(undo), err
 	}
 	// Named before any lock is taken: the Utility model may be asked.
 	if !typed && req.About != "" {
@@ -186,7 +194,8 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 		if err != nil {
 			return "", nil, none, err
 		}
-		return m.makeNewWorktree(ctx, project, repo, name, source)
+		dir, place, undo, err := m.makeNewWorktree(ctx, project, repo, name, source)
+		return dir, place, folderUndo(undo), err
 	}
 	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), name)
 	if err != nil {
@@ -277,8 +286,8 @@ func refExists(ctx context.Context, repo *gitRepo, ref string) bool {
 
 // makeBranch switches the Project's folder to branch, a new branch from
 // HEAD, under the rules of checkSwitch.
-func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo, branch string) (string, *store.WebPlace, func(), error) {
-	none := func() {}
+func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo, branch string) (string, *store.WebPlace, func() error, error) {
+	none := func() error { return nil }
 	if err := m.checkSwitch(ctx, repo, false); err != nil {
 		return "", nil, none, err
 	}
@@ -288,22 +297,23 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 	}
 	defer end()
 	previous, _ := readBranch(ctx, repo.top)
-	if _, err := runGitWrite(ctx, repo.top, nil, "switch", "--no-track", "-c", branch); err != nil {
+	if err := switchBranch(ctx, repo.top, "--no-track", "-c", branch); err != nil {
 		return "", nil, none, gitFailed("Could not make the new branch", err)
 	}
 	log.Info("web thread branch made", "project", project.ID, "branch", branch)
 	m.recordBranch(repo.common, branch)
 	tip := branchTip(ctx, repo, branch)
-	undo := func() {
+	undo := func() error {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
 		if previous != "" {
-			if _, err := runGitWrite(ctx, repo.top, nil, "switch", previous); err != nil {
+			if err := switchBranch(ctx, repo.top, previous); err != nil {
 				log.Warn("web thread branch left checked out", "branch", branch, "error", err)
-				return
+				return gitFailed("Could not switch the project folder back to "+previous, err)
 			}
 		}
 		_ = m.deleteMadeBranch(ctx, repo, branch, tip)
+		return nil
 	}
 	return project.Dir, &store.WebPlace{Mode: placeBranch, Branch: branch, Base: previous}, undo, nil
 }

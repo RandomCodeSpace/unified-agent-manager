@@ -534,7 +534,7 @@ func TestShutdownUndoRemovesWorktreeAndBranch(t *testing.T) {
 	_, place, undo, err := ts.m.makePlace(t.Context(), Project{ID: project, Dir: repo}, &PlaceRequest{Mode: placeWorktree}, "Shutdown undo", true)
 	noErr(t, err)
 	ts.m.cancel()
-	undo()
+	noErr(t, undo())
 
 	if _, err := os.Stat(place.Worktree); !os.IsNotExist(err) {
 		t.Fatalf("worktree still exists after cancelled-ctx undo: %v", err)

@@ -219,8 +219,7 @@ func (m *Manager) checkCreateIn(req *CreateRequest, pending *Project) (agentapi.
 
 // createChecked is Create once checkCreate has taken req. The caller has begun
 // a change (beginChange).
-func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workdir string, mode store.Mode) (SessionSummary, error) {
-	var err error
+func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workdir string, mode store.Mode) (summary SessionSummary, err error) {
 	hasPrompt := strings.TrimSpace(req.Prompt) != ""
 	if req.RequestID != "" && !validRequestID(req.RequestID) {
 		return SessionSummary{}, newError(http.StatusBadRequest, msgRequestIDNotUUID)
@@ -263,7 +262,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	m.mu.Unlock()
 	project.Dir = workdir
-	undoPlace := func() {}
+	undoPlace := func() error { return nil }
 	if req.samePlace != nil {
 		release, err := m.keepWorktree(m.ctx, project, req.sameWorkdir, req.samePlace)
 		if err != nil {
@@ -288,7 +287,10 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	registered := false
 	defer func() {
 		if !registered {
-			undoPlace()
+			if back := undoPlace(); back != nil {
+				status, why := feature.ErrorStatus(err)
+				err = newError(status, "%s. %s", why, back)
+			}
 		}
 	}()
 	m.buildThread(n)

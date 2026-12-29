@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -245,6 +246,36 @@ func hunkCount(s string) int {
 	return n
 }
 
+// checkRestore protects ignored files that git restore would replace. A
+// path in the source can already be absent from the index. Ignore rules
+// alone do not prevent restoring a file that is still absent on disk.
+func checkRestore(ctx context.Context, repo *gitRepo, paths ...string) error {
+	var names strings.Builder
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(repo.top, path)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return newError(http.StatusConflict, "Could not check %s. Check the file before restoring it.", path)
+		}
+		// A leading colon in a file name must not introduce a pathspec.
+		names.WriteString("./" + path + "\x00")
+	}
+	if names.Len() == 0 {
+		return nil
+	}
+	out, code, _, err := runGitInput(ctx, repo.git, repo.top, strings.NewReader(names.String()), maxStatusBytes, "check-ignore", "-z", "--stdin")
+	if err == nil && code == 1 {
+		return nil
+	}
+	if name, _, ok := strings.Cut(string(out), "\x00"); ok && code == 0 {
+		return newError(http.StatusConflict, "Move the ignored file %s before you restore it.", strings.TrimPrefix(name, "./"))
+	}
+	return newError(http.StatusConflict, "Git could not check for ignored files. Check the files before you restore them.")
+}
+
 // revertFile restores path from source (a commit), or removes it when source
 // has no such file (a file the Thread created). The removal stays inside the
 // repository.
@@ -254,6 +285,9 @@ func revertFile(ctx context.Context, repo *gitRepo, path, source string) error {
 		var gerr *gitError
 		switch {
 		case err == nil:
+			if err := checkRestore(ctx, repo, path); err != nil {
+				return err
+			}
 			if _, err := runGitWrite(ctx, repo.top, nil, "restore", "--source="+source, "--worktree", "--", path); err != nil {
 				return gitFailed("git restore failed", err)
 			}

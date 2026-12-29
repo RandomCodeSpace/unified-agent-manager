@@ -58,13 +58,21 @@ func folderUncommitted(ctx context.Context, repo *gitRepo) (int, error) {
 	return n, nil
 }
 
+// switchBranch lets git check for files it would overwrite as it switches.
+// Its default is to replace ignored files, even on the way back after a
+// Thread failed to open.
+func switchBranch(ctx context.Context, dir string, args ...string) error {
+	_, err := runGitWrite(ctx, dir, nil, append([]string{"switch", "--no-overwrite-ignore"}, args...)...)
+	return err
+}
+
 // switchFolder checks out the existing branch name in repo's working tree
 // (checkSwitch): a local branch, or with remote a remote-tracking one,
 // which a new local branch of the same name then tracks. It returns the
 // checked-out local branch name and the function that switches back and
 // deletes the branch it made.
-func (m *Manager) switchFolder(ctx context.Context, repo *gitRepo, name string, remote bool) (string, func(), error) {
-	none := func() {}
+func (m *Manager) switchFolder(ctx context.Context, repo *gitRepo, name string, remote bool) (string, func() error, error) {
+	none := func() error { return nil }
 	shown := clipRunes(displaytext.Sanitize(name), maxDetailRunes)
 	local, create := name, false
 	if remote {
@@ -97,26 +105,27 @@ func (m *Manager) switchFolder(ctx context.Context, repo *gitRepo, name string, 
 		return "", none, err
 	}
 	defer end()
-	args := []string{"switch", "--no-guess", local}
+	args := []string{"--no-guess", local}
 	if create {
-		args = []string{"switch", "--track", "-c", local, name}
+		args = []string{"--track", "-c", local, name}
 	}
-	if _, err := runGitWrite(ctx, repo.top, nil, args...); err != nil {
+	if err := switchBranch(ctx, repo.top, args...); err != nil {
 		return "", none, gitFailed("Could not switch the branch", err)
 	}
 	log.Info("web project folder switched branch", "branch", local, "created", create)
-	undo := func() {
+	undo := func() error {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
 		if previous != "" {
-			if _, err := runGitWrite(ctx, repo.top, nil, "switch", previous); err != nil {
+			if err := switchBranch(ctx, repo.top, previous); err != nil {
 				log.Warn("web project folder left on the switched branch", "branch", local, "error", err)
-				return
+				return gitFailed("Could not switch the project folder back to "+previous, err)
 			}
 		}
 		if create {
 			_, _ = runGitWrite(ctx, repo.top, nil, "branch", "-D", local)
 		}
+		return nil
 	}
 	return local, undo, nil
 }
