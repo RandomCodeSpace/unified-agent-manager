@@ -175,6 +175,7 @@ test.each(['it shows', 'another thread shows'])(
 
 test('the files of a new thread go with its project', async () => {
   const { mock } = await pasted();
+  await waitFor(() => expect(localStorage.getItem(NEW)).toContain('pasted-text.txt'));
   act(() => mock.broadcast('project_removed', { project_id: 'p3' }));
   await waitFor(() => expect(composer()).toBeNull());
   expect(filesWait()).toBe(false);
