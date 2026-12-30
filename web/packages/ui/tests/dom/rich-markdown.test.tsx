@@ -593,7 +593,7 @@ test('a complete numbered list of bold leads is steps; one that starts later, or
   const words = ['Split the audit. One per survey.', 'Check the contrast. Against WCAG AA.'];
   expect(steps(list)).toEqual(words);
   // With space between them, each item has a paragraph.
-  expect(steps(list.replace('\n', '\n\n')).map((text) => text?.trim())).toEqual(words);
+  expect(steps(list.replaceAll('\n', '\n\n')).map((text) => text?.trim())).toEqual(words);
   expect(steps(list, { streaming: true })).toEqual([]);
   expect(steps(list, { rich: false })).toEqual([]);
   // The rows count from 01, so a list from 3 keeps its own numbers.
