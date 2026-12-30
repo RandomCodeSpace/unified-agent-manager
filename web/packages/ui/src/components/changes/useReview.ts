@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type ChangeFile, type SessionSummary } from '../../api';
 import {
@@ -34,13 +34,11 @@ function writeReview(id: string, r: Review) {
 
 /** The comments that are being written, each in a box of its own. */
 export interface CommentDrafts {
-  /** Their text here can be older than `textOf`: only whether there is any is as it is now. */
+  /** They change with a box that opens, closes, or gets its first letter, and not with each letter. */
   all: ReviewComment[];
-  textOf: (id: string) => string;
-  /** The one that was just opened, whose box takes the focus. */
-  fresh: RefObject<string | null>;
-  /** Where the reader is in their box, for the one that takes its place at once; null while they are in none. */
-  caret: RefObject<{ id: string; at: [start: number, end: number] } | null>;
+  /** They change with each letter. */
+  live: () => ReviewComment[];
+  subscribe: (changed: () => void) => () => void;
   open: (at: Omit<ReviewComment, 'id' | 'body'>) => void;
   write: (id: string, body: string) => void;
   close: (id: string) => void;
@@ -54,15 +52,17 @@ export function useReview(session: SessionSummary) {
   const review = stored.id === session.id ? stored.review : readReview(session.id);
   // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
   const latest = useRef(stored);
-  const now = useCallback(
-    () => (latest.current.id === session.id ? latest.current.review : readReview(session.id)),
-    [session.id],
-  );
+  const now = useCallback(() => {
+    if (latest.current.id !== session.id) latest.current = { id: session.id, review: readReview(session.id) };
+    return latest.current.review;
+  }, [session.id]);
+  const readers = useRef(new Set<() => void>());
   const keepReview = useCallback(
     (change: (r: Review) => Review) => {
       const next = change(now());
       writeReview(session.id, next);
       latest.current = { id: session.id, review: next };
+      for (const read of readers.current) read();
     },
     [session.id, now],
   );
@@ -73,31 +73,31 @@ export function useReview(session: SessionSummary) {
     },
     [keepReview],
   );
-  const fresh = useRef<string | null>(null);
-  const caret = useRef<{ id: string; at: [start: number, end: number] } | null>(null);
   const all = review.drafts;
-  const drafts = useMemo<CommentDrafts>(() => {
-    const textOf = (id: string) => now().drafts.find((d) => d.id === id)?.body ?? '';
-    return {
+  const drafts = useMemo<CommentDrafts>(
+    () => ({
       all,
-      textOf,
-      fresh,
-      caret,
-      open: (at) => {
-        const id = newRequestId();
-        fresh.current = id;
-        // A box with nothing in it gives way to the next one.
-        updateReview((r) => ({ ...r, drafts: [...r.drafts.filter(written), { id, ...at, body: '' }] }));
+      live: () => now().drafts,
+      subscribe: (changed) => {
+        readers.current.add(changed);
+        return () => readers.current.delete(changed);
       },
-      // Every letter is kept, and only the box draws it: the rest shows whether there is anything in it.
-      write: (id, body) =>
-        (!textOf(id).trim() === !body.trim() ? keepReview : updateReview)((r) => ({
+      open: (at) =>
+        // A box with nothing in it gives way to the next one.
+        updateReview((r) => ({ ...r, drafts: [...r.drafts.filter(written), { id: newRequestId(), ...at, body: '' }] })),
+      write: (id, body) => {
+        const before = now().drafts.find((d) => d.id === id);
+        const same = before && written(before) === written({ ...before, body });
+        // Every letter is kept, and only the file that is open draws it.
+        (same ? keepReview : updateReview)((r) => ({
           ...r,
           drafts: r.drafts.map((d) => (d.id === id ? { ...d, body } : d)),
-        })),
+        }));
+      },
       close: (id) => updateReview((r) => ({ ...r, drafts: r.drafts.filter((d) => d.id !== id) })),
-    };
-  }, [all, now, updateReview, keepReview]);
+    }),
+    [all, now, keepReview, updateReview],
+  );
   const toggleViewed = (f: ChangeFile, viewed: boolean) =>
     updateReview((r) => {
       const marks = { ...r.viewed };

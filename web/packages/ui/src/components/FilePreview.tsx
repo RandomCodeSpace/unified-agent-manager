@@ -10,7 +10,8 @@ import {
   RotateCw,
   Undo2,
 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { ButtonLink, ConfirmDialog, Row, Tag } from '@nodaic/ui';
 import { describeError, type ChangeFile, type Changes, type FileList } from '../api';
 import { formatSize } from '../lib/attachments';
 import { cn } from '../lib/cn';
@@ -28,9 +29,9 @@ import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
 import { PageFailure, PageFrame } from './PageFrame';
 import { PublishedHead } from './PublishedHead';
-import { PanelClose, PanelHeader, SidePanel, TakesFocus, useKeptScroll } from './ui/side-panel';
-import { Button, buttonVariants, rowClass } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { PanelHeader, useKeptScroll } from './ui/side-panel';
+import { Button } from './ui/button';
+import { useConfirm } from './ui/confirm';
 import { Segmented } from './ui/segmented';
 
 /** What Changes says of the file at `path`, when this Thread changed it. */
@@ -122,9 +123,8 @@ function FolderList({
             const folder = f.type === 'directory';
             return (
               <li key={f.path}>
-                <button
-                  type="button"
-                  className={cn(rowClass, 'pointer-coarse:min-h-11')}
+                <Row
+                  size="small"
                   title={f.path}
                   onClick={(event) => {
                     if (folder) onFolder(f.path, event.currentTarget);
@@ -143,12 +143,12 @@ function FolderList({
                         event.currentTarget,
                       );
                   }}
+                  end={f.status ? <span className="text-caption">{f.status}</span> : undefined}
                 >
-                  <span className="-my-0.5 flex min-w-0 flex-1">
+                  <span className="flex min-w-0">
                     <FileLink row path={f.path} kind={folder ? 'folder' : 'file'} />
-                  </span>
-                  {f.status && <span className="shrink-0 text-caption text-muted">{f.status}</span>}
-                </button>
+                  </span>{' '}
+                </Row>
               </li>
             );
           })}
@@ -167,23 +167,14 @@ function FolderList({
           footer={
             <div className="flex flex-wrap items-center justify-end gap-2">
               {from && <p className="mr-auto text-caption text-muted">{projectPlace(from)}</p>}
-              <a
-                href={image.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-              >
+              <ButtonLink href={image.url} target="_blank" rel="noopener noreferrer" size="small">
                 <ExternalLink />
                 Open original
-              </a>
-              <a
-                href={downloadUrl(image.url)}
-                download={image.name}
-                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-              >
+              </ButtonLink>
+              <ButtonLink href={downloadUrl(image.url)} download={image.name} size="small">
                 <Download />
                 Download
-              </a>
+              </ButtonLink>
             </div>
           }
         />
@@ -209,7 +200,7 @@ export function FilePreview({
   onReverted,
 }: Readonly<{
   target: PreviewTarget;
-  /** False while it leaves; `onClosed` follows, and the owner unmounts it. */
+  /** Whether it is in front. */
   open: boolean;
   /** Whether the Thread is the one shown, so that its files can be read. */
   active?: boolean;
@@ -219,7 +210,8 @@ export function FilePreview({
   onClose: () => void;
   /** A file that turns out to be an image shows over the page: closing it closes no panel. */
   onCloseImage?: () => void;
-  onClosed: () => void;
+  /** An image over the page is out of view. */
+  onClosed?: () => void;
   /** This Thread's changed files: a file among them shows its changes (Lens). */
   changes?: Changes | null;
   readOnly?: boolean;
@@ -230,7 +222,6 @@ export function FilePreview({
   onReverted?: () => void;
 }>) {
   const api = useApi();
-  const closeButton = useRef<HTMLButtonElement>(null);
   const scroller = useKeptScroll();
   // Read again when the agent changed the file, or for a page any file in its folder, and when anything else did.
   const page = !!asked.published || /\.html?$/i.test(asked.path ?? '');
@@ -267,7 +258,7 @@ export function FilePreview({
     if (!asked) return;
     setReverting(true);
     setRevertError('');
-    api
+    return api
       .revertChange(sessionId, asked.path, asked.hunk)
       .then(
         () => {
@@ -276,10 +267,7 @@ export function FilePreview({
         },
         (e: unknown) => setRevertError(`Could not revert: ${describeError(e)}`),
       )
-      .finally(() => {
-        setReverting(false);
-        confirm.close();
-      });
+      .finally(() => setReverting(false));
   };
   const dir = target.folder;
   // A folder goes up to its parent, a file opened from a folder listing back up to that listing.
@@ -287,13 +275,6 @@ export function FilePreview({
   const preview = usePreview();
   const top = workdir.split('/').filter(Boolean).pop() || workdir;
   const name = dir === undefined ? target.name : dir.split('/').pop() || top;
-  const takesFocus = useContext(TakesFocus);
-  useEffect(() => {
-    if (!takesFocus) return;
-    // Another version of a page, chosen in the panel's own menu, leaves the focus there.
-    if (target.published && document.activeElement?.closest('[role="menu"], [aria-haspopup="menu"]')) return;
-    closeButton.current?.focus({ preventScroll: true });
-  }, [target, takesFocus]);
   // A folder lists in the place of the one before it.
   const browse = (folder: string, from: HTMLElement) =>
     preview?.({ folder, name: folder.split('/').pop() || top, description: folder }, from);
@@ -342,23 +323,14 @@ export function FilePreview({
           Reload
         </Button>
       )}
-      <a
-        href={target.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-      >
+      <ButtonLink href={target.url} target="_blank" rel="noopener noreferrer" variant="secondary" size="small">
         <ExternalLink />
         {image ? 'Open original' : 'Open in new tab'}
-      </a>
-      <a
-        href={downloadUrl(target.url)}
-        download={target.name}
-        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-      >
+      </ButtonLink>
+      <ButtonLink href={downloadUrl(target.url)} download={target.name} variant="secondary" size="small">
         <Download />
         Download
-      </a>
+      </ButtonLink>
     </>
   );
   // An image over the page stays there while it is asked for, and says there that it cannot be had.
@@ -417,16 +389,15 @@ export function FilePreview({
   else if (file.kind === 'text') {
     // The same code view as Go to file: line numbers, highlighting, and the cited line marked.
     const source = file.text ? (
-      <div ref={scroller} className="min-h-64 flex-1 overflow-x-auto rounded-sm bg-canvas">
-        <CodeView
-          path={target.path ?? target.name}
-          text={file.text}
-          line={since.focus === undefined ? line : undefined}
-          changes={lens?.changes}
-          focus={at >= 0 ? at : undefined}
-          onFocus={setFocus}
-        />
-      </div>
+      <CodeView
+        variant="plain"
+        path={target.path ?? target.name}
+        text={file.text}
+        line={since.focus === undefined ? line : undefined}
+        changes={lens?.changes}
+        focus={at >= 0 ? at : undefined}
+        onFocus={setFocus}
+      />
     ) : (
       <Note>This file is empty.</Note>
     );
@@ -482,9 +453,7 @@ export function FilePreview({
       shown = (
         <>
           {read.truncated && <Note>Showing the first 64 KiB. Open or download the file to read the rest.</Note>}
-          <div ref={scroller} className="min-h-64 flex-1 overflow-x-auto rounded-sm bg-canvas">
-            <CodeView path={target.path ?? target.name} text={read.text ?? ''} line={line} />
-          </div>
+          <CodeView variant="plain" path={target.path ?? target.name} text={read.text ?? ''} line={line} />
         </>
       );
     // A published page has these in the menu of its head.
@@ -492,7 +461,7 @@ export function FilePreview({
       shown
     ) : (
       <>
-        <div className={cn('flex flex-wrap gap-2', !inline && 'px-3')}>
+        <div className={cn('flex flex-wrap gap-2', !inline && view !== 'source' && 'px-3')}>
           <Segmented
             aria-label="Show the page as"
             value={view}
@@ -528,7 +497,7 @@ export function FilePreview({
     );
   } else body = <Note>Not shown here. Open it in a new tab or download it.</Note>;
   return (
-    <SidePanel inline={inline} open={open} onClose={onClose} onClosed={onClosed} label={`Preview ${name}`}>
+    <>
       {published && target.url ? (
         <PublishedHead
           sessionId={sessionId}
@@ -540,7 +509,6 @@ export function FilePreview({
           onSource={framed ? (on) => changeView(on ? 'source' : 'preview') : undefined}
           phone={viewport === 'phone'}
           onPhone={framed && inline && view !== 'source' ? (on) => setViewport(on ? 'phone' : 'panel') : undefined}
-          closeButton={closeButton}
           onClose={onClose}
         />
       ) : (
@@ -574,14 +542,13 @@ export function FilePreview({
               <h2 className="min-w-0 flex-1 truncate text-title text-ink" title={name}>
                 {name}
                 {target.badge && (
-                  <span className="ml-2 inline-flex h-5 items-center rounded-full bg-activity-wash px-1.5 align-middle text-caption font-medium text-activity">
+                  <Tag tone="info" className="ml-2 align-middle">
                     {target.badge}
-                  </span>
+                  </Tag>
                 )}
               </h2>
             </>
           }
-          end={<PanelClose ref={closeButton} label="Close preview" onClick={onClose} />}
         />
       )}
       {/* On a phone a page runs edge to edge, its frame the only scroller. */}
@@ -592,13 +559,13 @@ export function FilePreview({
           'flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden',
           framed && published && view !== 'source'
             ? 'overflow-y-hidden'
-            : framed && !published && !inline
+            : framed && !published && !inline && view !== 'source'
               ? 'overflow-y-hidden pt-3'
               : 'overflow-y-auto p-3',
         )}
       >
         {!published && (
-          <p className={cn('break-all text-caption text-muted', framed && !inline && 'px-3')}>
+          <p className={cn('break-all text-caption text-muted', framed && !inline && view !== 'source' && 'px-3')}>
             {dir !== undefined ? dir || workdir : (target.description ?? target.name)}
             {file?.size !== undefined ? ` · ${formatSize(file.size)}` : ''}
           </p>
@@ -663,9 +630,8 @@ export function FilePreview({
         </div>
       )}
       {!published && <div className="flex shrink-0 flex-wrap gap-2 p-3">{actions}</div>}
-      <AlertDialog
+      <ConfirmDialog
         {...confirm.props}
-        className="max-w-88"
         title="Revert this change?"
         description={
           confirm.target
@@ -673,9 +639,9 @@ export function FilePreview({
             : undefined
         }
         confirmLabel="Revert change"
-        busy={reverting}
+        variant="danger"
         onConfirm={revert}
       />
-    </SidePanel>
+    </>
   );
 }

@@ -1,6 +1,7 @@
+import { ForecastKey, ForecastMeter, Link, Stat, Tag, type Tone } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import { Check, Info, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Check, Info, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useId, useState, type ComponentProps } from 'react';
 import {
   describeError,
   type ApiClient,
@@ -9,15 +10,16 @@ import {
   type TokenPriceCatalog,
   type TokenUsageReport,
 } from '../api';
-import { cn } from '../lib/cn';
 import { accountQuota, formatCount, planName, quotaBurn, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
 import { dateTime, Num, timeAgo, useApp, useUsage } from './common';
 import { aggregateUsageModels, estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
-import { Count, costText, MODEL_COLORS, modelNames, ModelRows, TokenSplitValues } from './UsageModels';
-import { Button, coarseHit } from './ui/button';
-import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
+import { Count, costText, modelNames, ModelRows, TokenSplitValues } from './UsageModels';
+import { Button } from './ui/button';
+import { Segmented } from './ui/segmented';
+import { PanelSection } from './ui/panel';
+import { AnchoredReader } from './ui/reader';
 import { HelpTip, Tip } from './ui/tooltip';
-import { allowanceName, daysText, QUOTA_FILLS, QUOTA_TONES } from './UsageButton';
+import { allowanceName, daysText, QUOTA_TONES } from './UsageButton';
 
 const PERIODS: { key: TokenPeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -42,13 +44,16 @@ interface Reading {
 }
 const UNREAD: Reading = { report: null, error: null, prices: null, priceError: false };
 
+/** How many models lack a price for some or all of their tokens. */
+const withoutPrice = (models: ReturnType<typeof groupUsageModels>) =>
+  models.filter((model) => model.cost_usd === null || model.cost_partial).length;
+
 /** Reads the recorded usage and prices while the popover is open, every 15 seconds. */
 function UsageReader({
-  id,
   client,
   retry,
   onRead,
-}: Readonly<{ id: string; client: ApiClient; retry: number; onRead: (id: string, patch: Partial<Reading>) => void }>) {
+}: Readonly<{ client: ApiClient; retry: number; onRead: (patch: Partial<Reading>) => void }>) {
   useEffect(() => {
     let current = true;
     let usagePending = false;
@@ -58,9 +63,9 @@ function UsageReader({
       usagePending = true;
       try {
         const result = await client.tokenUsage();
-        if (current) onRead(id, { report: result, error: null });
+        if (current) onRead({ report: result, error: null });
       } catch (e) {
-        if (current) onRead(id, { error: describeError(e) });
+        if (current) onRead({ error: describeError(e) });
       } finally {
         usagePending = false;
       }
@@ -70,9 +75,9 @@ function UsageReader({
       pricesPending = true;
       try {
         const result = await client.tokenPrices();
-        if (current) onRead(id, { prices: result, priceError: false });
+        if (current) onRead({ prices: result, priceError: false });
       } catch {
-        if (current) onRead(id, { prices: null, priceError: true });
+        if (current) onRead({ prices: null, priceError: true });
       } finally {
         pricesPending = false;
       }
@@ -88,39 +93,69 @@ function UsageReader({
       current = false;
       window.clearInterval(timer);
     };
-  }, [id, client, retry, onRead]);
+  }, [client, retry, onRead]);
   return null;
 }
 
-export function UsageContent({
-  onClose,
-  onAddPrices,
+/** The panel beside the button that opens it (UsageButton.tsx). */
+export function UsagePanel({
   now,
-}: Readonly<{ onClose: () => void; onAddPrices?: () => void; now: number }>) {
+  onAddPrices,
+  onClose,
+  ...reader
+}: Readonly<
+  Pick<ComponentProps<typeof AnchoredReader>, 'id' | 'open' | 'anchor' | 'onClose' | 'onClosed'> & {
+    now: number;
+    onAddPrices?: () => void;
+  }
+>) {
+  const quota = accountQuota(useUsage()?.quotas);
+  const balanceId = useId();
+  const [period, setPeriod] = useState<TokenPeriodKey>('today');
+  const [reading, setReading] = useState(UNREAD);
+  const onRead = useCallback((patch: Partial<Reading>) => setReading((was) => ({ ...was, ...patch })), []);
+  return (
+    <AnchoredReader
+      {...reader}
+      onClose={onClose}
+      title="Usage"
+      aside={
+        quota && (
+          <span id={balanceId} className="text-title text-ink tabular-nums">
+            {quotaFace(quota)}
+          </span>
+        )
+      }
+      aria-describedby={quota ? balanceId : undefined}
+      // In a low window it stays in sight under the counts, which scroll.
+      actions={<UsageFoot report={reading.report} period={period} onClose={onClose} onAddPrices={onAddPrices} />}
+    >
+      <UsageContent now={now} period={period} onPeriod={setPeriod} reading={reading} onRead={onRead} />
+    </AnchoredReader>
+  );
+}
+
+function UsageContent({
+  now,
+  period,
+  onPeriod,
+  reading,
+  onRead,
+}: Readonly<{
+  now: number;
+  period: TokenPeriodKey;
+  onPeriod: (period: TokenPeriodKey) => void;
+  reading: Reading;
+  onRead: (patch: Partial<Reading>) => void;
+}>) {
   const api = useApi();
   const usage = useUsage();
   const { meta } = useApp();
   const quotas = (usage?.quotas ?? []).filter(
     (q, _i, all) => !q.unlimited || !all.some((other) => other.provider === q.provider && !other.unlimited),
   );
-  const [period, setPeriod] = useState<TokenPeriodKey>('today');
-  const [readings, setReadings] = useState<Record<string, Reading>>({});
   const [retry, setRetry] = useState(0);
   const [all, setAll] = useState(false);
-  const [colors, setColors] = useState<Map<string, string>>(() => new Map());
-  const onRead = useCallback((id: string, patch: Partial<Reading>) => {
-    setReadings((previous) => ({ ...previous, [id]: { ...(previous[id] ?? UNREAD), ...patch } }));
-    const report = patch.report;
-    if (report)
-      setColors((previous) => {
-        const next = new Map(previous);
-        const models = groupUsageModels(report.periods.lifetime.models);
-        for (const model of models)
-          if (!next.has(model.model)) next.set(model.model, MODEL_COLORS[next.size % MODEL_COLORS.length]);
-        return next;
-      });
-  }, []);
-  const reading = readings[''] ?? UNREAD;
   const report = reading.report;
   const error = reading.error;
   const pricesLoading = reading.prices === null && !reading.priceError;
@@ -128,113 +163,97 @@ export function UsageContent({
   const models = groupUsageModels(shown?.models ?? []);
   const combined = aggregateUsageModels(models, 'All models');
   const saved = estimateCacheSaving(shown?.models ?? [], reading.prices);
-  const unpriced = models.filter((model) => model.cost_usd === null || model.cost_partial).length;
+  const unpriced = withoutPrice(models);
   const names = modelNames(meta);
-  const account = accountQuota(quotas);
-  const [scrolled, setScrolled] = useState(false);
   return (
     <>
-      <UsageReader id="" client={api} retry={retry} onRead={onRead} />
-      <PanelHead scrolled={scrolled} className="px-4 pt-3 pb-2">
-        <div className="flex items-center gap-1">
-          <h2 className="text-display-sm text-ink">Usage</h2>
-          {report && (
-            <HelpTip label="Usage">
-              <span className="block">
-                Since {new Date(report.since).toLocaleDateString(undefined, { dateStyle: 'medium' })} · server time
-              </span>
-              {report.collection && (
-                <>
-                  <span className="block">External Copilot since {dateTime(report.collection.copilot_since)}</span>
-                  {report.collection.status !== 'ready' && (
-                    <span className="mt-2 block">{COLLECTION_STATUS[report.collection.status]}</span>
-                  )}
-                </>
-              )}
-            </HelpTip>
+      <UsageReader client={api} retry={retry} onRead={onRead} />
+      {/* One column: the allowance above the tokens. The Tokens rows keep only the section's own gap, so the allowance, the top five models and the row of the others fit an 800px-tall window and an 844px-tall phone. */}
+      <div className="flex flex-col gap-4 max-sm:gap-3">
+        <div className="flex min-w-0 shrink-0 flex-col gap-6">
+          {quotas.length === 0 && (
+            <PanelSection label="Allowance">
+              <p className="text-caption text-muted">Account usage not reported yet.</p>
+            </PanelSection>
           )}
-          <span className="flex-1" />
-          {account && <span className="mr-1 text-title tabular-nums text-ink">{quotaFace(account)}</span>}
-          <Button size="icon-sm" aria-label="Close usage" tone="neutral" onClick={onClose}>
-            <X aria-hidden="true" />
-          </Button>
+          {quotas.map((quota) => (
+            <Allowance
+              key={`${quota.provider}:${quota.type}`}
+              quota={quota}
+              now={now}
+              stale={usage?.stale}
+              provider={meta?.providers.find((p) => p.name === quota.provider)?.display_name ?? quota.provider}
+            />
+          ))}
         </div>
-      </PanelHead>
-      {/* One column: the allowance above the tokens. In All models only the model list scrolls; the whole body scrolls only when the screen is too short for the rest. The Tokens rows keep only the section's own gap, so the allowance, the top five models and the row of the others fit an 800px-tall window and an 844px-tall phone. */}
-      <div
-        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
-        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
-      >
-        <div className="flex min-h-0 flex-1 flex-col gap-4 max-sm:gap-3">
-          <div className="flex min-w-0 shrink-0 flex-col gap-6">
-            {quotas.length === 0 && (
-              <PanelSection label="Allowance">
-                <p className="text-caption text-muted">Account usage not reported yet.</p>
-              </PanelSection>
-            )}
-            {quotas.map((quota) => (
-              <Allowance
-                key={`${quota.provider}:${quota.type}`}
-                quota={quota}
-                now={now}
-                stale={usage?.stale}
-                provider={meta?.providers.find((p) => p.name === quota.provider)?.display_name ?? quota.provider}
-              />
-            ))}
-          </div>
-          <PanelSection
-            label="Tokens"
-            meta="recorded by UAM"
-            className={cn('@container min-w-0', all ? 'min-h-48 flex-1' : 'shrink-0')}
-          >
-            <div role="group" aria-label="Usage period" className="flex rounded-sm bg-sunken p-0.5">
-              {PERIODS.map(({ key, label }) => (
-                <Button
-                  key={key}
-                  size="sm"
-                  className="flex-1"
-                  aria-pressed={key === period}
-                  onClick={() => setPeriod(key)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-            {error && (
-              <div role="alert" className="mt-3 flex items-center gap-2 text-caption text-error">
-                <span className="min-w-0 flex-1">
-                  {report ? 'Could not refresh usage. Showing the last read. ' : 'Could not load usage. '}
-                  {error}
+        <PanelSection
+          label="Tokens"
+          meta="recorded by UAM"
+          action={
+            report && (
+              <HelpTip label="Usage">
+                <span className="block">
+                  Since {new Date(report.since).toLocaleDateString(undefined, { dateStyle: 'medium' })} · server time
                 </span>
-                <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
-                  Retry
-                </Button>
-              </div>
-            )}
-            {reading.priceError && shown && (
-              <div className="mt-3 flex items-center gap-2 text-caption text-muted">
-                <span className="min-w-0 flex-1">Could not load token prices.</span>
-                <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
-                  Retry prices
-                </Button>
-              </div>
-            )}
-            {!shown && !error && (
-              <p role="status" className="py-4 text-muted">
-                Loading usage…
-              </p>
-            )}
-            {shown && (
-              <>
-                <div className="grid grid-cols-3 gap-3 py-2 @max-[22rem]:grid-cols-2 pointer-coarse:pt-3">
-                  <div className="@max-[22rem]:col-span-2">
-                    <p className="flex min-h-6 items-center text-caption text-muted">Total tokens</p>
-                    <p className="mt-1 text-display-md text-ink tabular-nums">
-                      <Count value={shown.total.total} />
-                    </p>
-                  </div>
-                  <div>
-                    <div className="flex min-h-6 items-center gap-0.5 text-caption text-muted">
+                {report.collection && (
+                  <>
+                    <span className="block">External Copilot since {dateTime(report.collection.copilot_since)}</span>
+                    {report.collection.status !== 'ready' && (
+                      <span className="mt-2 block">{COLLECTION_STATUS[report.collection.status]}</span>
+                    )}
+                  </>
+                )}
+              </HelpTip>
+            )
+          }
+          className="@container"
+        >
+          <Segmented
+            aria-label="Usage period"
+            wide
+            value={period}
+            onValueChange={(key) => onPeriod(key as TokenPeriodKey)}
+            items={PERIODS.map(({ key, label }) => ({ value: key, label }))}
+          />
+          {error && (
+            <div role="alert" className="mt-3 flex items-center gap-2 text-caption text-error">
+              <span className="min-w-0 flex-1">
+                {report ? 'Could not refresh usage. Showing the last read. ' : 'Could not load usage. '}
+                {error}
+              </span>
+              <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
+                Retry
+              </Button>
+            </div>
+          )}
+          {reading.priceError && shown && (
+            <div className="mt-3 flex items-center gap-2 text-caption text-muted">
+              <span className="min-w-0 flex-1">Could not load token prices.</span>
+              <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
+                Retry prices
+              </Button>
+            </div>
+          )}
+          {!shown && !error && (
+            <p role="status" className="py-4 text-muted">
+              Loading usage…
+            </p>
+          )}
+          {shown && (
+            <>
+              <div className="grid grid-cols-3 gap-2 py-2 @max-[21rem]:grid-cols-2 pointer-coarse:pt-3">
+                <Stat
+                  size="medium"
+                  className="self-start @max-[21rem]:col-span-2"
+                  label={<span className="flex min-h-6 items-center">Total tokens</span>}
+                  value={<Count value={shown.total.total} />}
+                />
+                <Stat
+                  size="medium"
+                  className="self-start"
+                  value={costText(shown.cost_usd)}
+                  label={
+                    <span className="flex min-h-6 items-center gap-0.5">
                       {/* One line: on a phone the label is a little wider than its column, and a second line makes the sheet scroll. */}
                       <span className="whitespace-nowrap">Estimated cost</span>
                       <HelpTip label="Estimated cost">
@@ -250,13 +269,21 @@ export function UsageContent({
                           )
                         )}
                       </HelpTip>
-                    </div>
-                    <p className="mt-1 text-display-md text-ink tabular-nums [overflow-wrap:anywhere]">
-                      {costText(shown.cost_usd)}
-                    </p>
-                  </div>
-                  <div>
-                    <div className="flex min-h-6 items-center gap-0.5 text-caption text-muted">
+                    </span>
+                  }
+                />
+                <Stat
+                  size="small"
+                  className="self-start"
+                  value={
+                    pricesLoading && models.length ? (
+                      <span className="text-caption font-normal text-muted">Loading…</span>
+                    ) : (
+                      <span className="text-muted">{costText(saved.saving)}</span>
+                    )
+                  }
+                  label={
+                    <span className="flex min-h-6 items-center gap-0.5">
                       <span>Cache saving</span>
                       <HelpTip label="Cache saving">
                         <span className="block">
@@ -277,120 +304,111 @@ export function UsageContent({
                           An estimate, not a refund.
                         </span>
                       </HelpTip>
-                    </div>
-                    <p
-                      className={cn(
-                        'mt-1 text-muted tabular-nums [overflow-wrap:anywhere]',
-                        pricesLoading && models.length ? 'text-caption' : 'text-title',
-                      )}
-                    >
-                      {pricesLoading && models.length ? 'Loading…' : costText(saved.saving)}
-                    </p>
-                  </div>
+                    </span>
+                  }
+                />
+              </div>
+              <div role="group" aria-label="Total token split">
+                <TokenSplitValues value={combined} />
+              </div>
+              <Segmented
+                aria-label="Usage view"
+                // The list below is its own, the split above belongs to the totals.
+                className="mt-1 self-start sm:mt-2"
+                value={all ? 'all' : 'overview'}
+                onValueChange={(view) => setAll(view === 'all')}
+                items={[
+                  { value: 'overview', label: 'Overview' },
+                  { value: 'all', label: `All models · ${models.length}` },
+                ]}
+              />
+              {models.length > 0 && (
+                <div className="flex items-center justify-between gap-2 pt-1 pb-1">
+                  <h3 className="font-medium text-ink">
+                    {all ? 'All models' : models.length > 5 ? 'Top 5 models' : 'Models'}
+                  </h3>
+                  <span className="text-meta text-muted">By token usage</span>
                 </div>
-                <div className="rounded-sm bg-surface px-3 py-1.5" role="group" aria-label="Total token split">
-                  <TokenSplitValues
-                    value={combined}
-                    colors={models.slice(0, 3).map((model) => colors.get(model.model) ?? MODEL_COLORS[0])}
-                  />
-                </div>
-                <div role="group" aria-label="Usage view" className="flex gap-1">
-                  <Button size="sm" aria-pressed={!all} onClick={() => setAll(false)}>
-                    Overview
-                  </Button>
-                  <Button size="sm" aria-pressed={all} onClick={() => setAll(true)}>
-                    All models · {models.length}
-                  </Button>
-                </div>
-                {models.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 pb-1">
-                    <h3 className="font-medium text-ink">
-                      {all ? 'All models' : models.length > 5 ? 'Top 5 models' : 'Models'}
-                    </h3>
-                    <span className="text-meta text-muted">By token usage</span>
-                  </div>
-                )}
-              </>
-            )}
-            {shown && (
-              <>
-                {/* Keyed by view, so the other view cross-fades in (`base`); the totals above change in place. */}
-                <div
-                  key={String(all)}
-                  className={cn(
-                    'min-w-0 animate-fade-in',
-                    all && 'min-h-24 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain',
-                  )}
-                  role="region"
-                  aria-label="Model usage"
-                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
-                  tabIndex={all ? 0 : undefined}
-                >
-                  {models.length === 0 ? (
-                    <p className="py-4 text-caption text-muted">No usage recorded for this period.</p>
-                  ) : (
-                    <ModelRows models={models} colors={colors} names={names} limit={all ? undefined : 5} />
-                  )}
-                </div>
-              </>
-            )}
-          </PanelSection>
-        </div>
-      </div>
-      {/* Narrow, the foot wraps rather than cutting "Updated" short. For a finger its lines stand apart: each control reacts on 44px. */}
-      <PanelFoot className="gap-x-3 gap-y-1 pointer-coarse:gap-y-7.5 max-[959px]:h-auto max-[959px]:flex-wrap max-[959px]:py-2 pointer-coarse:py-3.5">
-        {report?.collection?.updated_at && (
-          <p role="status" className="shrink-0">
-            Updated{' '}
-            <time dateTime={report.collection.updated_at} title={dateTime(report.collection.updated_at)}>
-              {timeAgo(report.collection.updated_at)}
-            </time>
-          </p>
-        )}
-        <span className="flex-1" />
-        {shown && unpriced > 0 && (
-          <p className="shrink-0">
-            {unpriced} {unpriced === 1 ? 'model' : 'models'} unpriced ·{' '}
-            <a
-              href="#settings"
-              className={cn(
-                "relative text-ink underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
-                coarseHit,
               )}
-              onClick={(event) => {
-                if (onAddPrices) {
-                  event.preventDefault();
-                  onAddPrices();
-                }
-                onClose();
-              }}
-            >
-              Add prices
-            </a>
-          </p>
-        )}
-        <Tip label="Estimates include known costs only. They are not provider bills.">
-          <button
-            type="button"
-            className={cn(
-              "relative flex shrink-0 items-center gap-1 rounded-xs after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:text-body",
-              coarseHit,
-            )}
-          >
-            <Info aria-hidden="true" className="size-3" />
-            Estimates
-          </button>
-        </Tip>
-      </PanelFoot>
+            </>
+          )}
+          {shown && (
+            <>
+              {/* Keyed by view, so the other view cross-fades in (`base`); the totals above change in place. */}
+              <div key={String(all)} className="min-w-0" role="region" aria-label="Model usage">
+                {models.length === 0 ? (
+                  <p className="py-4 text-caption text-muted">No usage recorded for this period.</p>
+                ) : (
+                  <ModelRows models={models} names={names} limit={all ? undefined : 5} />
+                )}
+              </div>
+            </>
+          )}
+        </PanelSection>
+      </div>
     </>
   );
 }
 
-const PACE_CHIPS = {
-  healthy: 'bg-success-wash text-success',
-  attention: 'bg-warning-wash text-warning',
-  danger: 'bg-error-wash text-error',
-  muted: 'bg-tint-well text-muted',
+/** Under the counts: when they are from, the models without a price, and what an estimate is. */
+function UsageFoot({
+  report,
+  period,
+  onClose,
+  onAddPrices,
+}: Readonly<{
+  report: TokenUsageReport | null;
+  period: TokenPeriodKey;
+  onClose: () => void;
+  onAddPrices?: () => void;
+}>) {
+  const unpriced = withoutPrice(groupUsageModels(report?.periods[period]?.models ?? []));
+  return (
+    // Narrow, the foot wraps rather than cutting "Updated" short. For a finger its lines stand apart: each control reacts on 44px.
+    <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted pointer-coarse:gap-y-7.5 pointer-coarse:py-3.5">
+      {report?.collection?.updated_at && (
+        <p role="status" className="shrink-0">
+          Updated{' '}
+          <time dateTime={report.collection.updated_at} title={dateTime(report.collection.updated_at)}>
+            {timeAgo(report.collection.updated_at)}
+          </time>
+        </p>
+      )}
+      <span className="flex-1" />
+      {unpriced > 0 && (
+        <p className="shrink-0">
+          {unpriced} {unpriced === 1 ? 'model' : 'models'} unpriced ·{' '}
+          <Link
+            href="#settings"
+            // The link reacts on 44px for a finger, which is more than it shows.
+            className="relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] pointer-coarse:after:inset-[min(0px,calc(50%-22px))]"
+            onClick={(event) => {
+              if (onAddPrices) {
+                event.preventDefault();
+                onAddPrices();
+              }
+              onClose();
+            }}
+          >
+            Add prices
+          </Link>
+        </p>
+      )}
+      <Tip label="Estimates include known costs only. They are not provider bills.">
+        <Button size="xs" variant="ghost" tone="neutral">
+          <Info aria-hidden="true" />
+          Estimates
+        </Button>
+      </Tip>
+    </div>
+  );
+}
+
+const PACE_TONES: Record<keyof typeof QUOTA_TONES, Tone> = {
+  healthy: 'success',
+  attention: 'warning',
+  danger: 'danger',
+  muted: 'neutral',
 };
 
 /** "Nov 1": a day of the month, in the browser's locale and time zone, or in `timeZone` (the reset's is UTC, where Copilot's month turns). */
@@ -443,19 +461,14 @@ function Allowance({
               )}
             </p>
             {!QUIET_PACE.has(pace.label) && (
-              <span
-                className={cn(
-                  'flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-caption font-medium',
-                  PACE_CHIPS[pace.tone],
-                )}
-              >
+              <Tag tone={PACE_TONES[pace.tone]}>
                 {pace.tone === 'healthy' ? (
                   <Check aria-hidden="true" className="size-3.5" />
                 ) : (
                   <TriangleAlert aria-hidden="true" className="size-3.5" />
                 )}
                 {pace.label}
-              </span>
+              </Tag>
             )}
           </div>
           {burn && <BurnBar burn={burn} tone={pace.tone} used={quota.used} entitlement={quota.entitlement} />}
@@ -502,40 +515,24 @@ function BurnBar({
   const label = `${usedText} used; ${n(burn.elapsed)} is the even budget to date; at this pace ${burn.runsOut ? `it runs out ${day(burn.runsOut)}` : `about ${n(burn.projected)} by the reset`}.`;
   return (
     <figure className="flex flex-col gap-1.5">
-      <div role="img" aria-label={label} className="relative h-2">
-        <span className="absolute inset-0 overflow-hidden rounded-full bg-hairline">
-          <span
-            className={cn('absolute inset-0 origin-left opacity-30', QUOTA_FILLS[tone])}
-            style={{ transform: `scaleX(${Math.min(1, burn.projected)})` }}
-          />
-          <span
-            className={cn('absolute inset-0 origin-left rounded-full', QUOTA_FILLS[tone])}
-            style={{ transform: `scaleX(${Math.min(1, burn.used)})` }}
-          />
-        </span>
-        <span
-          aria-hidden="true"
-          className="absolute -top-1 -bottom-1 w-0.5 -translate-x-1/2 rounded-full bg-ink"
-          style={{ left: `${burn.elapsed * 100}%` }}
+      <ForecastMeter
+        label={label}
+        valueText=""
+        used={burn.used}
+        forecast={burn.projected}
+        expected={burn.elapsed}
+        max={1}
+        tone={PACE_TONES[tone]}
+      />
+      <figcaption aria-hidden="true" className="flex items-end gap-3 text-meta text-muted">
+        <ForecastKey
+          className="min-w-0 flex-1 tabular-nums"
+          tone={PACE_TONES[tone]}
+          used={`Used ${usedText}`}
+          forecast={burn.runsOut ? `Runs out ~${day(burn.runsOut)}` : `At this pace ~${n(burn.projected)}`}
+          expected={`Budget to date ${n(burn.elapsed)}`}
         />
-      </div>
-      <figcaption
-        aria-hidden="true"
-        className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-meta tabular-nums text-muted"
-      >
-        <span className="flex items-center gap-1">
-          <span className={cn('size-2 rounded-xs', QUOTA_FILLS[tone])} />
-          Used {usedText}
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2.5 w-0.5 rounded-full bg-ink" />
-          Budget to date {n(burn.elapsed)}
-        </span>
-        <span className={cn('flex items-center gap-1', burn.runsOut && 'text-error')}>
-          <span className={cn('size-2 rounded-xs opacity-30', QUOTA_FILLS[tone])} />
-          {burn.runsOut ? `Runs out ~${day(burn.runsOut)}` : `At this pace ~${n(burn.projected)}`}
-        </span>
-        <span className="ml-auto">
+        <span className="shrink-0 tabular-nums">
           <Num value={entitlement} />
         </span>
       </figcaption>

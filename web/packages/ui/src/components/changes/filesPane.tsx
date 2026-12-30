@@ -1,3 +1,4 @@
+import { Text } from '@nodaic/ui';
 import { Fragment, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { LARGE_CHANGE, written } from '../../lib/review';
@@ -30,31 +31,32 @@ export function FilesPane({
   return (
     <div
       className={cn(
-        '@container/files flex min-h-0 min-w-0 flex-col',
+        '@container/files flex min-h-0 flex-col',
         !openFile
-          ? 'flex-1'
+          ? 'min-w-0 flex-1'
           : expanded
             ? 'w-[28%] min-w-80 bg-rail pt-2'
             : // In a low window (a page at 200%) the pane scrolls: what does not fit would be drawn over the file.
-              'max-h-[40%] shrink-0 overflow-y-auto border-b border-hairline',
+              'max-h-[40%] min-w-0 shrink-0 overflow-y-auto border-b border-hairline',
       )}
     >
       {evidence}
       {data?.supported && data.reason && (
-        <Note tone="warn" className="shrink-0 px-3 pb-1">
+        <Note tone="warn" className="mx-3 mb-1 shrink-0">
           {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
         </Note>
       )}
       {countsKnown && adds + dels > LARGE_CHANGE && (
-        <Note tone="warn" className="shrink-0 px-3 pb-1">
+        <Note tone="warn" className="mx-3 mb-1 shrink-0">
           Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file by file
           and mark each one viewed.
         </Note>
       )}
       {committedCount > 0 && (
         <Segmented
+          wide
           aria-label="Show files"
-          className="mx-3 mb-2 self-start whitespace-nowrap @max-[420px]/files:[&_[role=radio]]:px-1.5"
+          className="mx-3 mb-2 whitespace-nowrap"
           value={filter}
           onValueChange={(v) => setFilter(v as typeof filter)}
           items={[
@@ -62,7 +64,10 @@ export function FilesPane({
               value: 'all',
               label: (
                 <>
-                  All <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{files.length}</span>
+                  All{' '}
+                  <Text as="span" tone="neutral" numeric className="ml-1 @max-[420px]/files:sr-only">
+                    {files.length}
+                  </Text>
                 </>
               ),
             },
@@ -71,9 +76,9 @@ export function FilesPane({
               label: (
                 <>
                   Not committed{' '}
-                  <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">
+                  <Text as="span" tone="neutral" numeric className="ml-1 @max-[420px]/files:sr-only">
                     {files.length - committedCount}
-                  </span>
+                  </Text>
                 </>
               ),
               disabled: files.length === committedCount,
@@ -83,7 +88,9 @@ export function FilesPane({
               label: (
                 <>
                   Committed{' '}
-                  <span className="ml-1 text-muted tabular-nums @max-[420px]/files:sr-only">{committedCount}</span>
+                  <Text as="span" tone="neutral" numeric className="ml-1 @max-[420px]/files:sr-only">
+                    {committedCount}
+                  </Text>
                 </>
               ),
             },
@@ -104,9 +111,7 @@ export function FilesPane({
             </Button>
           </Note>
         )}
-        {!data && !error && (
-          <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
-        )}
+        {!data && !error && <Skeleton label="Loading the changes…" rows={3} className="gap-2" />}
         {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
         {data?.supported && files.length === 0 && <Note>This thread changed no files.</Note>}
         {listed.length > 0 && (
@@ -124,7 +129,7 @@ export function FilesPane({
                   <Fragment key={folder.dir}>
                     {folder.dir && (
                       <p
-                        className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
+                        className="truncate px-2 pt-1.5 pb-0.5 font-mono text-caption text-muted"
                         translate="no"
                         title={folder.dir}
                       >

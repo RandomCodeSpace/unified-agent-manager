@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ChevronRight, MessageSquare, MessageSquareDashed, ShieldAlert } from 'lucide-react';
+import { Row } from '@nodaic/ui';
+import { MessageSquare, MessageSquareDashed, ShieldAlert } from 'lucide-react';
 import type { ChangeFile } from '../../api';
 import { PHONE_LINES, cn } from '../../lib/cn';
 import { riskOf } from '../../lib/review';
 import { LineCounts, Note } from '../common';
 import { FileIcon } from '../FileIcon';
-import { rowClass } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Counts, StatusLetter, changeCounts, splitPath } from './fileFacts';
 
@@ -52,46 +52,51 @@ export function FileRow({
   ].filter(Boolean);
   const { dir, name } = splitPath(f.path);
   return (
-    <li className="flex items-center">
-      <button
-        type="button"
+    <li className="flex items-center text-ui">
+      <Row
         data-change-file={f.path}
-        aria-current={current || undefined}
+        chosen={current ? 'quiet' : false}
         title={f.path}
-        className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')}
+        className="min-w-0 flex-1"
         onClick={onOpen}
+        mark={<StatusLetter status={f.status} />}
+        end={
+          <>
+            <Counts file={f} />
+            <span className="sr-only">
+              , {f.status}
+              {dir && `, in ${dir}`}
+            </span>
+          </>
+        }
       >
-        <StatusLetter status={f.status} />
-        <span className={cn('min-w-0 truncate', viewed === 'viewed' ? 'text-muted' : 'font-medium text-ink')}>
-          {name}
+        <span className="flex items-center gap-2">
+          <span className={cn('min-w-0 truncate', viewed === 'viewed' ? 'text-muted' : 'font-medium text-ink')}>
+            {name}
+          </span>{' '}
+          {risk && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
+              <ShieldAlert aria-hidden="true" className="size-3" />
+              {risk.label}
+            </span>
+          )}{' '}
+          {/* The notes give way before the name does. */}
+          <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>{' '}
+          {comments > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-accent tabular-nums">
+              <MessageSquare aria-hidden="true" className="size-3" />
+              {comments}
+              <span className="sr-only"> {comments === 1 ? 'comment' : 'comments'}</span>
+            </span>
+          )}{' '}
+          {unfinished && (
+            <span className="shrink-0 text-accent" title="Unfinished comment">
+              <MessageSquareDashed aria-hidden="true" className="size-3" />
+              <span className="sr-only">Unfinished comment</span>
+            </span>
+          )}
         </span>{' '}
-        {risk && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
-            <ShieldAlert aria-hidden="true" className="size-3" />
-            {risk.label}
-          </span>
-        )}{' '}
-        {/* The notes give way before the name does. */}
-        <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>{' '}
-        {comments > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-file-link tabular-nums">
-            <MessageSquare aria-hidden="true" className="size-3" />
-            {comments}
-            <span className="sr-only"> {comments === 1 ? 'comment' : 'comments'}</span>
-          </span>
-        )}{' '}
-        {unfinished && (
-          <span className="shrink-0 text-file-link" title="Unfinished comment">
-            <MessageSquareDashed aria-hidden="true" className="size-3" />
-            <span className="sr-only">Unfinished comment</span>
-          </span>
-        )}{' '}
-        <Counts file={f} />
-        <span className="sr-only">
-          , {f.status}
-          {dir && `, in ${dir}`}
-        </span>
-      </button>
+      </Row>
       <span className="flex size-8 shrink-0 items-center justify-center pointer-coarse:size-11">
         <Checkbox aria-label={`Viewed ${f.path}`} checked={viewed === 'viewed'} onCheckedChange={onViewed} />
       </span>
@@ -115,9 +120,7 @@ export function GroupHead({
   return (
     <div className="flex flex-col gap-1 px-2 pt-1">
       <h3 className="flex items-baseline gap-1.5 text-caption">
-        <span className="text-meta font-medium tracking-wide text-muted uppercase">
-          {group === 'open' ? 'Not committed' : 'Committed'}
-        </span>
+        <span className="text-meta font-semibold text-muted">{group === 'open' ? 'Not committed' : 'Committed'}</span>
         <span className="text-muted tabular-nums">
           {files.length} {files.length === 1 ? 'file' : 'files'}
           {commits?.length ? ` · ${commits.length} ${commits.length === 1 ? 'commit' : 'commits'}` : ''}
@@ -133,7 +136,7 @@ export function GroupHead({
         <ul className="flex flex-col">
           {commits.map((c) => (
             <li key={c.hash} className="flex items-baseline gap-2 text-caption">
-              <code className="shrink-0 font-mono text-code-sm text-muted">{c.hash}</code>
+              <code className="shrink-0 font-mono text-caption text-muted">{c.hash}</code>
               <span className={cn('min-w-0 flex-1 truncate text-ink', PHONE_LINES)} title={c.subject}>
                 {c.subject}
               </span>
@@ -153,24 +156,15 @@ export function OtherFiles({ files }: Readonly<{ files: ChangeFile[] }>) {
   const [open, setOpen] = useState(false);
   return (
     <section aria-label="Also changed in this folder" className="-mx-2 mt-3 flex flex-col">
-      <button
-        type="button"
-        aria-expanded={open}
-        className={cn(rowClass, 'text-caption text-muted pointer-coarse:min-h-11')}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0 transition-transform duration-100', open && 'rotate-90')}
-        />
-        <span className="min-w-0 flex-1">
+      <Row expanded={open} onExpandedChange={setOpen}>
+        <span className="text-caption whitespace-normal text-muted">
           <span className="tabular-nums">{files.length}</span> other changed {files.length === 1 ? 'file' : 'files'} in
           this folder, not by this thread
         </span>
-      </button>
+      </Row>
       {open && (
         <>
-          <Note className="px-2 pb-1">
+          <Note className="mx-2 mb-1">
             Not attributed to this thread: neither its edit tools nor its session tracking list these files.
           </Note>
           <ul className="flex flex-col">

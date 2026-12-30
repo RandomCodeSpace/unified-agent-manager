@@ -5,7 +5,7 @@ import type { SubagentStatus } from '../../api';
 import { countParts, countSubagents } from '../../lib/subagents';
 import { formatMs } from '../../lib/transcript';
 import { useOffScreen, useSecond } from '../common';
-import { CoveredContext } from '../ui/reader';
+import { CoveredContext } from '../../lib/covered';
 import { KeptFold, RIGHT } from './parts';
 
 /** Time since `start` (to `end` once it ended), a second at a time while it runs on screen; still once the column closes or scrolls away. */

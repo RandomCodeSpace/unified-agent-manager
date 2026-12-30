@@ -14,17 +14,21 @@ export function HeadCounts({
 }: Readonly<{ files: ChangeFile[]; committedCount: number; viewedCount: number }>) {
   const { countsKnown, adds, dels } = totals(files);
   return (
-    <span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">
-      {files.length} {files.length === 1 ? 'file' : 'files'}
+    <span className="@container/counts flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption whitespace-nowrap tabular-nums text-muted">
+      <span className="truncate">
+        {files.length} {files.length === 1 ? 'file' : 'files'}
+      </span>
       {countsKnown && (adds > 0 || dels > 0) && (
-        <>
-          {' '}
-          · <LineCounts additions={adds} deletions={dels} />
-        </>
+        <span className="inline-flex shrink-0 items-center gap-1 @max-[96px]/counts:sr-only">
+          <span aria-hidden="true"> · </span>
+          <LineCounts additions={adds} deletions={dels} />
+        </span>
       )}
-      {committedCount > 0 && <span className="@max-[520px]/changes:sr-only"> · {committedCount} committed</span>}
+      {committedCount > 0 && (
+        <span className="shrink-0 @max-[520px]/changes:sr-only"> · {committedCount} committed</span>
+      )}
       {viewedCount > 0 && (
-        <span className="@max-[440px]/changes:sr-only">
+        <span className="shrink-0 @max-[440px]/changes:sr-only">
           {' '}
           ·{' '}
           <span>

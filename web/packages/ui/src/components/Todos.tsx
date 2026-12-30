@@ -1,24 +1,13 @@
 // The todo list the agents keep, read-only: the live list, opened from the status strip's todo
 // button (see StatusLine); a turn's own rows sit with its activity (`TurnTodoCard`), live while
-// it works, then as the turn left them. The strip's lists open in the anchored reader (`Reader`): a modal popover beside what opened
-// it, that lifted above the dim, a compact head with the count and meter, eyebrow sections (by the
-// turn that added the rows once the kept records are read, else by stage), and a keycap foot. A
-// phone gets a sheet from the bottom. Dependencies are drawn as rails beside the rows (`Rails`). A
+// it works, then as the turn left them. The whole list opens in a reader (`TodoReader`) beside its row: the count and
+// the meter, then a section for each turn that added rows once the kept records are read, else for each stage. Dependencies are drawn as rails beside the rows (`Rails`). A
 // row's title opens its detail. The owner changes the list by asking in the chat.
 
-import {
-  ArrowUpRight,
-  Ban,
-  Check,
-  ChevronRight,
-  Circle,
-  CircleDot,
-  ListChecks,
-  RotateCw,
-  type LucideIcon,
-} from 'lucide-react';
+import { ArrowUpRight, Ban, Check, ChevronRight, Circle, CircleDot, RotateCw, type LucideIcon } from 'lucide-react';
+import { DescriptionList, Row, RowLinks, SegmentMeter, type Description, Text } from '@nodaic/ui';
 import { flushSync } from 'react-dom';
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { type Todo, type TodoCounts, type TodoHistory, type TodoStatus, type TurnTiming } from '../api';
 import { cn } from '../lib/cn';
 import {
@@ -39,41 +28,42 @@ import {
   type TurnSection,
 } from '../lib/todos';
 import { clockTime } from './common';
-import { Key } from './InlinePicker';
 import { SubagentTag, useActions, useScope } from './Subagents';
 import { plural } from '../lib/plural';
-import { Button, rowClass } from './ui/button';
-import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
+import { Button } from './ui/button';
+import { PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 
-/** Each stage's colour, the same on every surface: its words, numbers and glyph (`text`) and its meter segments (`fill`). */
-const TONE: Record<TodoStatus, { text: string; fill: string }> = {
-  in_progress: { text: 'text-activity', fill: 'bg-activity' },
-  blocked: { text: 'text-warning', fill: 'bg-warning' },
-  pending: { text: 'text-muted', fill: 'bg-muted' },
-  done: { text: 'text-success', fill: 'bg-success' },
+/** Each stage's colour, the same on every surface: its words, numbers and glyph and its meter segments (`METER_STATES`). */
+const TONE: Record<TodoStatus, { text: string }> = {
+  in_progress: { text: 'text-activity' },
+  blocked: { text: 'text-warning' },
+  pending: { text: 'text-muted' },
+  done: { text: 'text-success' },
 };
 
 const GLYPH: Record<TodoStatus, LucideIcon> = { in_progress: CircleDot, blocked: Ban, pending: Circle, done: Check };
 
+/** The tone of each stage's segment. */
+const METER_STATES = [
+  { value: 'in_progress', label: 'in progress', tone: 'info' },
+  { value: 'blocked', label: 'blocked', tone: 'warning' },
+  { value: 'pending', label: 'to do', tone: 'neutral' },
+  { value: 'done', label: 'done', tone: 'success' },
+] as const;
+
 /** One short segment per row in its state's colour; the words beside it always say the same. */
 export function TodoMeter({ statuses, className }: Readonly<{ statuses: readonly TodoStatus[]; className?: string }>) {
-  return (
-    <span aria-hidden="true" data-todo-meter="" className={cn('flex shrink-0 items-center gap-0.5', className)}>
-      {statuses.map((status, i) => (
-        <span key={i} className={cn('h-1 w-3 rounded-full', TONE[status].fill)} />
-      ))}
-    </span>
-  );
+  return <SegmentMeter decorative data-todo-meter="" states={METER_STATES} items={statuses} className={className} />;
 }
 
 /** A stage's glyph in its colour, never a ring (the ring stays at the running step): `◉` in progress, `⊘` blocked, `○` to do, `✓` done. */
-function TodoMark({ status, className }: Readonly<{ status: TodoStatus; className?: string }>) {
+function TodoMark({ status, className = 'size-3.5' }: Readonly<{ status: TodoStatus; className?: string }>) {
   const Glyph = GLYPH[status];
   return (
     <Glyph
       aria-hidden="true"
-      className={cn('size-3.5 shrink-0', TONE[status].text, className)}
+      className={cn('shrink-0', TONE[status].text, className)}
       strokeWidth={status === 'done' ? 2.5 : undefined}
     />
   );
@@ -90,7 +80,7 @@ function AgentTag({
   /** The dot alone on screen: the row's title already says the name. */ quiet?: boolean;
 }>) {
   return (
-    <span className="flex h-5 max-w-36 shrink-0 items-center text-caption text-muted">
+    <span className="flex h-5 max-w-36 shrink-0 items-center text-caption text-muted pointer-coarse:h-7">
       <span className="sr-only">, by </span>
       {/* The tag's -mx-0.5 reaches 4px past the box; its cap must too, or its name is cut by them. */}
       <SubagentTag
@@ -118,21 +108,17 @@ function TodoRow({
   open = false,
   onToggle,
   children,
-  className,
-  ...li
-}: Readonly<
-  {
-    todo: Todo;
-    name?: string;
-    now?: boolean;
-    /** A name that repeats the title shows as the dot alone. */ quietName?: boolean;
-    stamp?: ReactNode;
-    waits?: string;
-    open?: boolean;
-    onToggle?: () => void;
-    children?: ReactNode;
-  } & Pick<ComponentProps<'li'>, 'onPointerEnter' | 'onPointerLeave' | 'onPointerDown' | 'className'>
->) {
+}: Readonly<{
+  todo: Todo;
+  name?: string;
+  now?: boolean;
+  /** A name that repeats the title shows as the dot alone. */ quietName?: boolean;
+  stamp?: ReactNode;
+  waits?: string;
+  open?: boolean;
+  onToggle?: () => void;
+  children?: ReactNode;
+}>) {
   const words = (
     <>
       <span
@@ -158,26 +144,25 @@ function TodoRow({
     </>
   );
   return (
-    <li data-row={todo.id} className={cn('py-1', className)} {...li}>
+    <li data-row={todo.id} className="py-1">
       <div className="flex min-h-5 items-start gap-2 pointer-coarse:min-h-7">
-        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+        <span className="flex h-5 w-4 shrink-0 items-center justify-center pointer-coarse:h-7">
           <TodoMark status={todo.status} />
         </span>
         {onToggle ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={onToggle}
-            className={cn(
-              rowClass,
-              '-mx-1 -my-0.5 min-h-6 w-auto flex-1 flex-col items-stretch justify-center gap-0 px-1 py-0.5 text-[length:inherit] text-[color:inherit] pointer-coarse:min-h-11',
-              open && 'bg-fill text-ink shadow-highlight-tonal',
-            )}
+          <Row
+            size="tiny"
+            wrap="all"
+            foldPlace="none"
+            highlighted={open}
+            expanded={open}
+            onExpandedChange={onToggle}
+            className="-mx-1.5 -my-1 min-w-0 flex-1 pointer-coarse:-my-2"
           >
-            {words}
-          </button>
+            <span className="flex flex-col pointer-coarse:py-2">{words}</span>
+          </Row>
         ) : (
-          <span className="flex min-w-0 flex-1 flex-col">{words}</span>
+          <span className="flex min-w-0 flex-1 flex-col pointer-coarse:py-1">{words}</span>
         )}
         {todo.agent_id && <AgentTag id={todo.agent_id} name={name} quiet={quietName && sameWords(todo.title, name)} />}
         <span className="sr-only">
@@ -194,20 +179,15 @@ function TodoRow({
 function DetailLink({ todo, onRow }: Readonly<{ todo: Todo; onRow: (id: string) => void }>) {
   return (
     <li>
-      <button
-        type="button"
+      <Row
+        size="tiny"
+        className="-mx-1.5"
         onClick={() => onRow(todo.id)}
-        className={cn(
-          rowClass,
-          '-mx-1 w-auto max-w-full items-start gap-1.5 px-1 py-0 text-[length:inherit] pointer-coarse:min-h-11 pointer-coarse:items-center',
-        )}
+        mark={<TodoMark status={todo.status} className="size-3" />}
       >
-        <span className="flex h-4.5 shrink-0 items-center">
-          <TodoMark status={todo.status} className="size-3" />
-        </span>
-        <span className="min-w-0 break-words">{todo.title}</span>
+        <span className="block break-words whitespace-normal">{todo.title}</span>
         <span className="sr-only">, {todoWord(todo.status)}</span>
-      </button>
+      </Row>
     </li>
   );
 }
@@ -236,61 +216,48 @@ function TodoDetail({
 }: Readonly<DetailParts & { onRow: (id: string) => void }>) {
   const show = useActions()?.show;
   const note = todo.status !== 'blocked' && todo.note;
+  const links = (todos: readonly Todo[]) => (
+    <ul>
+      {todos.map((t) => (
+        <DetailLink key={t.id} todo={t} onRow={onRow} />
+      ))}
+    </ul>
+  );
+  const facts: Description[] = [];
+  if (detail.waits.length) facts.push({ key: 'waits', label: 'Waits on', value: links(detail.waits) });
+  if (detail.unblocks.length) facts.push({ key: 'unblocks', label: 'Unblocks', value: links(detail.unblocks) });
+  if (detail.history.length)
+    facts.push({
+      key: 'history',
+      label: 'History',
+      value: (
+        <span className="text-caption tabular-nums text-muted">
+          {detail.history.map((s, i) => (
+            <span key={i}>
+              {i > 0 && ' · '}
+              <span className="text-body">{s.word}</span>
+              {s.at && ` ${clockTime(s.at)}`}
+            </span>
+          ))}
+        </span>
+      ),
+    });
   return (
-    <div className="mt-1 mb-1 ml-6 flex flex-col gap-1.5 rounded-md bg-tint-well px-3 py-2 text-caption">
-      {note && <p className="break-words text-body">{note}</p>}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-        {detail.waits.length > 0 && (
-          <>
-            <dt className="text-muted">Waits on</dt>
-            <dd>
-              <ul>
-                {detail.waits.map((t) => (
-                  <DetailLink key={t.id} todo={t} onRow={onRow} />
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
-        {detail.unblocks.length > 0 && (
-          <>
-            <dt className="text-muted">Unblocks</dt>
-            <dd>
-              <ul>
-                {detail.unblocks.map((t) => (
-                  <DetailLink key={t.id} todo={t} onRow={onRow} />
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
-        {detail.history.length > 0 && (
-          <>
-            <dt className="text-muted">History</dt>
-            <dd className="tabular-nums text-muted">
-              {detail.history.map((s, i) => (
-                <span key={i}>
-                  {i > 0 && ' · '}
-                  <span className="text-body">{s.word}</span>
-                  {s.at && ` ${clockTime(s.at)}`}
-                </span>
-              ))}
-            </dd>
-          </>
-        )}
-      </dl>
+    <div className="mt-1 mb-1.5 ml-6 flex flex-col gap-1.5">
+      {note && <p className="text-caption break-words text-body">{note}</p>}
+      {facts.length > 0 && <DescriptionList compact items={facts} />}
       {(onTurn || (todo.agent_id && name && show)) && (
-        <div className="flex flex-wrap gap-x-3">
+        <div className="flex flex-wrap gap-x-3 text-caption">
           {onTurn && (
-            <Button variant="link" onClick={onTurn}>
+            <Button variant="link" tone="info" quiet onClick={onTurn}>
               {turn ? `Go to turn ${turn}` : 'Go to turn'}
-              <ArrowUpRight aria-hidden="true" />
+              <ArrowUpRight aria-hidden="true" className="inline" />
             </Button>
           )}
           {todo.agent_id && name && show && (
-            <Button variant="link" onClick={() => show(todo.agent_id!)}>
+            <Button variant="link" tone="info" quiet onClick={() => show(todo.agent_id!)}>
               {`Open ${name}`}
-              <ChevronRight aria-hidden="true" />
+              <ChevronRight aria-hidden="true" className="inline" />
             </Button>
           )}
         </div>
@@ -299,103 +266,37 @@ function TodoDetail({
   );
 }
 
-/** A rail's colour: a loop in the accent, a blocked row's wait in the warning tone, any other link quiet. */
-const RAIL: Record<TodoLink['kind'], string> = { loop: 'text-link', wait: 'text-warning', link: 'text-faint' };
-/** Quiet links first, so a loop or a wait sharing a trunk draws over them. */
-const RAIL_ORDER: Record<TodoLink['kind'], number> = { link: 0, wait: 1, loop: 2 };
-/** A lane's width, and the y of a row's glyph centre below the row's top (its `py-1` plus half its 20 px line). */
-const LANE = 7;
-const GLYPH_Y = 14;
+/** A dependency's colour: a loop in the accent, a blocked row's wait in the warning tone, any other link quiet. */
+const LINK_TONE = { loop: 'info', wait: 'warning', link: 'neutral' } as const;
 
-/**
- * The dependencies among `rows` drawn in one gutter left of them, from the row waited on to the
- * arrow at the row that waits (`todoLinks`), across whatever stands between them (the section
- * heads). `children` holds the rows' `li`s (`data-row`), measured here; `focus`, the row pointed
- * at (an index in `rows`), lights its links and dims the others.
- */
+/** The dependencies among `todos` as lines beside their rows, across whatever stands between them (the section heads). */
 function Rails({
-  rows,
+  todos,
   links,
-  lanes,
-  focus,
   children,
-}: Readonly<{
-  rows: readonly Todo[];
-  links: readonly TodoLink[];
-  lanes: number;
-  focus: number | null;
-  children: ReactNode;
-}>) {
-  const box = useRef<HTMLDivElement>(null);
-  const [ys, setYs] = useState<number[]>([]);
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => {
-      const top = el.getBoundingClientRect().top;
-      const at = new Map(
-        Array.from(el.querySelectorAll<HTMLElement>('li[data-row]'), (li) => [
-          li.dataset.row,
-          li.getBoundingClientRect().top - top + GLYPH_Y,
-        ]),
-      );
-      const next = rows.map((t) => at.get(t.id) ?? NaN);
-      setYs((was) => (was.length === next.length && was.every((y, i) => y === next[i]) ? was : next));
-      setHeight(el.offsetHeight);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [rows]);
-  const gutter = lanes * LANE + 6;
+}: Readonly<{ todos: readonly Todo[]; links: readonly TodoLink[]; children: ReactNode }>) {
   return (
-    <div ref={box} className="relative">
-      <svg
-        aria-hidden="true"
-        width={gutter}
-        height={height}
-        className="pointer-events-none absolute top-0 left-0 overflow-visible"
-        fill="none"
-        strokeWidth={1.25}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {ys.length === rows.length &&
-          [...links]
-            .sort((a, b) => RAIL_ORDER[a.kind] - RAIL_ORDER[b.kind])
-            .map((l) => {
-              const x = gutter - 4 - l.lane * LANE,
-                from = ys[l.from],
-                to = ys[l.to],
-                dir = to > from ? 1 : -1,
-                r = Math.min(4, Math.abs(to - from) / 2);
-              if (Number.isNaN(from) || Number.isNaN(to)) return null;
-              const end = gutter + 2;
-              const lit = focus === null || focus === l.from || focus === l.to;
-              return (
-                <g
-                  key={`${l.from}>${l.to}`}
-                  data-kind={l.kind}
-                  stroke="currentColor"
-                  className={cn(RAIL[l.kind], 'transition-opacity duration-100', !lit && 'opacity-25')}
-                >
-                  <path
-                    d={`M${end} ${from} H${x + r} Q${x} ${from} ${x} ${from + dir * r} V${to - dir * r} Q${x} ${to} ${x + r} ${to} H${end}`}
-                  />
-                  <path d={`M${end - 3} ${to - 2.5} L${end} ${to} L${end - 3} ${to + 2.5}`} />
-                </g>
-              );
-            })}
-      </svg>
-      <div style={{ paddingLeft: gutter + 2 }}>{children}</div>
-    </div>
+    <RowLinks
+      rings={false}
+      rows={todos.map((t) => t.id)}
+      links={links.map(({ from, to, kind }) => ({ from, to, tone: LINK_TONE[kind] }))}
+    >
+      {children}
+    </RowLinks>
   );
 }
 
-/** What a reader shows: the rows the meter draws, the counts, the facts line, the sections, the rows in the list's own order the rails need when some wait on others (`rows`), the row the work is at (`now`, the live list), the foot's words, each row's subagent name, and the strip's blocks a phone's sheet repeats on top (it covers the strip). The history reader swaps the head's `glyph` and its `right`-hand words, and stamps each row. With the Thread's kept records (`history`) and its `timings`, the rows group by the turn that added them. */
+/** Where a reader opens, and its name. */
+export interface ReaderPlace {
+  id: string;
+  open: boolean;
+  anchor: HTMLElement | null;
+  title: string;
+  onClose: () => void;
+  onClosed: () => void;
+}
+
+/** What a reader shows: the rows the meter draws, the counts, the facts line, the sections, the rows in the list's own order the rails need when some wait on others (`rows`), the row the work is at (`now`, the live list), the foot's words and each row's subagent name. The history has words of its own for the count (`right`), and stamps each row. With the Thread's kept records (`history`) and its `timings`, the rows group by the turn that added them. */
 export interface ReaderParts {
   todos: readonly Todo[];
   counts: TodoCounts;
@@ -405,9 +306,7 @@ export interface ReaderParts {
   now?: string;
   foot: string;
   name: (todo: Todo) => string | undefined;
-  blocks?: ReactNode;
-  glyph?: LucideIcon;
-  right?: ReactNode;
+  right?: string;
   stamp?: (todo: Todo) => ReactNode;
   history?: TodoHistory | null;
   timings?: readonly TurnTiming[];
@@ -478,20 +377,14 @@ function TurnSectionView({
   if (section.folded) {
     return (
       <section aria-label={label} className="flex min-w-0 flex-col gap-1.5">
-        <button
-          type="button"
-          aria-expanded={unfolded}
-          onClick={onFold}
-          className={cn(rowClass, '-mx-1 h-6 w-auto px-1 py-0 text-caption text-muted pointer-coarse:min-h-11')}
-        >
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('size-3 shrink-0 transition-transform duration-100', unfolded && 'rotate-90')}
-          />
-          <span className="shrink-0 text-eyebrow uppercase">{label}</span>
-          <span className="shrink-0 tabular-nums">{tally}</span>
-          {!unfolded && quote}
-        </button>
+        <Row size="tiny" className="-mx-1.5" expanded={unfolded} onExpandedChange={onFold}>
+          <span className="flex min-w-0 items-center gap-2 text-caption text-muted">
+            <Text as="span" size="xs" tone="neutral" strong className="shrink-0">
+              {label}
+            </Text>{' '}
+            <span className="shrink-0 tabular-nums">{tally}</span> {!unfolded && quote}
+          </span>
+        </Row>
         {unfolded && (
           <>
             {(quote || onTurn) && <TurnPrompt quote={quote} onTurn={onTurn} />}
@@ -515,9 +408,9 @@ function TurnPrompt({ quote, onTurn }: Readonly<{ quote: ReactNode; onTurn?: () 
       {quote}
       <span className="flex-1" />
       {onTurn && (
-        <Button variant="link" className="shrink-0" onClick={onTurn}>
+        <Button variant="link" tone="info" quiet className="shrink-0" onClick={onTurn}>
           Go to turn
-          <ArrowUpRight aria-hidden="true" />
+          <ArrowUpRight aria-hidden="true" className="inline" />
         </Button>
       )}
     </p>
@@ -525,36 +418,20 @@ function TurnPrompt({ quote, onTurn }: Readonly<{ quote: ReactNode; onTurn?: () 
 }
 
 /**
- * The list in the reader: the count and meter in the head, the facts, then the sections, each row
+ * The list in its reader: the count, the facts and the meter, then the sections, each row
  * with the subagent that wrote it. With the kept records the sections are the turns that added the
  * rows, newest first, and any dependencies among the rows shown run in one gutter across them.
  * Without them the sections are the stages; when open rows wait on others, the open rows show as
  * one list on rails (by stage, newest first) and Done stays its own section below. A row's title
  * opens its detail under it, one row at a time.
  */
-function TodoBody({
-  parts,
-  sheet,
-  heading,
-  close,
-  title,
-  onClose,
-}: Readonly<{
-  parts: ReaderParts;
-  sheet: boolean;
-  heading: RefObject<HTMLHeadingElement | null>;
-  close: ReactNode;
-  title: string;
-  onClose: () => void;
-}>) {
+export function TodoReader({ parts, title, onClose, ...reader }: Readonly<{ parts: ReaderParts } & ReaderPlace>) {
   const { done = 0, total = 0 } = parts.counts;
-  const Glyph = parts.glyph ?? ListChecks;
   const actions = useActions();
   const messages = useScope((d) => d.messages);
   const body = useRef<HTMLDivElement>(null);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   const [openRow, setOpenRow] = useState<string | null>(parts.open ?? null);
-  const [focus, setFocus] = useState<number | null>(null);
   const origin = parts.history ? todoOrigins(parts.history, parts.timings ?? []) : null;
   const turns = origin
     ? turnSections(
@@ -578,12 +455,9 @@ function TodoBody({
     ...parts.facts,
     turns && !parts.right && changed ? plural(changed, 'turn') : '',
     rails?.loops ? (rails.loops === 1 ? '1 loop' : `${rails.loops} loops`) : '',
-    rails?.hidden ? `${rails.hidden} more links not drawn` : '',
   ].filter(Boolean);
   const all = parts.rows ?? parts.todos;
-  const railed = rails ? railRows : [];
-  const railAt = new Map(railed.map((t, i) => [t.id, i]));
-  const titles = new Map(railed.map((t) => [t.id, t.title]));
+  const titles = new Map(rails ? railRows.map((t) => [t.id, t.title]) : []);
   const goTo = (o: TurnOrigin) => {
     const user = o.timing?.user_item_id;
     return user && actions
@@ -614,7 +488,6 @@ function TodoBody({
     };
   };
   const row = (todo: Todo) => {
-    const i = railAt.get(todo.id);
     const name = todo.agent_id ? parts.name(todo) : undefined;
     return (
       <TodoRow
@@ -625,20 +498,15 @@ function TodoBody({
         quietName
         stamp={parts.stamp?.(todo)}
         waits={
-          i === undefined
-            ? undefined
-            : todo.depends_on
+          titles.has(todo.id)
+            ? todo.depends_on
                 ?.map((id) => titles.get(id))
                 .filter(Boolean)
                 .join(', ')
+            : undefined
         }
         open={openRow === todo.id}
         onToggle={() => setOpenRow((r) => (r === todo.id ? null : todo.id))}
-        {...(i !== undefined && {
-          onPointerEnter: (e) => e.pointerType === 'mouse' && setFocus(i),
-          onPointerLeave: (e) => e.pointerType === 'mouse' && setFocus(null),
-          onPointerDown: (e) => e.pointerType !== 'mouse' && setFocus((f) => (f === i ? null : i)),
-        })}
       >
         <TodoDetail {...detailOf(todo)} onRow={openTo} />
       </TodoRow>
@@ -667,35 +535,31 @@ function TodoBody({
     />
   ));
   return (
-    <div className="flex min-h-0 flex-col">
-      <PanelHead className={cn('gap-1 pt-2 pb-2', sheet ? 'pr-2 pl-4' : 'pr-3 pl-4')}>
-        <div className="flex min-h-7 min-w-0 items-center gap-2">
-          <Glyph aria-hidden="true" className="size-4 shrink-0 text-muted" />
-          <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 truncate text-title text-ink outline-hidden">
-            {title}
-          </h2>
-          {parts.right ?? (
-            <>
-              {total <= METER_ROWS && parts.todos.length === total && (
-                <TodoMeter statuses={parts.todos.map((t) => t.status)} />
-              )}
-              <span className="shrink-0 text-caption tabular-nums text-muted">
-                <span className="text-body">{done} done</span> of {total}
-              </span>
-            </>
-          )}
-          {close}
-        </div>
-        {facts.length > 0 && <p className="pl-6 text-caption text-muted">{facts.join(' · ')}</p>}
-      </PanelHead>
-      <div
-        ref={body}
-        className="flex min-h-0 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-3"
-      >
-        {sheet && parts.blocks}
+    <AnchoredReader
+      {...reader}
+      title={title}
+      aside={
+        parts.right ?? (
+          <>
+            {total <= METER_ROWS && parts.todos.length === total && (
+              <TodoMeter statuses={parts.todos.map((t) => t.status)} />
+            )}
+            <span className="shrink-0 tabular-nums">
+              <span className="text-body">{done} done</span> of {total}
+            </span>
+          </>
+        )
+      }
+      description={facts.length > 0 ? facts.join(' · ') : undefined}
+      hints={[{ keys: 'Esc', label: 'close' }]}
+      actions={<p className="self-center text-caption text-muted max-sm:mr-auto">{parts.foot}</p>}
+      className="sm:w-[440px]"
+      onClose={onClose}
+    >
+      <div ref={body} className="flex flex-col gap-3">
         {parts.pending ? null : turnList ? (
           rails ? (
-            <Rails rows={railRows!} links={rails.links} lanes={rails.lanes} focus={focus}>
+            <Rails todos={railRows} links={rails.links}>
               <div className="flex flex-col gap-3">{turnList}</div>
             </Rails>
           ) : (
@@ -704,7 +568,7 @@ function TodoBody({
         ) : (
           <>
             {rails && (
-              <Rails rows={openRows} links={rails.links} lanes={rails.lanes} focus={focus}>
+              <Rails todos={openRows} links={rails.links}>
                 <ul>{openRows.map(row)}</ul>
               </Rails>
             )}
@@ -714,68 +578,6 @@ function TodoBody({
           </>
         )}
       </div>
-      {sheet ? (
-        <p className="flex min-h-11 shrink-0 items-center px-4 pb-2 text-caption text-muted">{parts.foot}</p>
-      ) : (
-        <PanelFoot>
-          <span className="flex items-center gap-1.5">
-            <Key>Esc</Key>close
-          </span>
-          <span className="flex-1" />
-          <span>{parts.foot}</span>
-        </PanelFoot>
-      )}
-    </div>
-  );
-}
-
-/**
- * The reader beside `anchor` on its `side`, or on a phone (`phone`, chosen when it opened, so a
- * resize does not remount it) the sheet. It opens on its "Todo" heading and gives focus back to
- * `anchor` when it closes; Esc, its close button and a press outside close it.
- */
-export function Reader({
-  id,
-  open,
-  phone,
-  anchor,
-  side,
-  label,
-  title = 'Todo',
-  parts,
-  onClose,
-  onClosed,
-}: Readonly<{
-  id: string;
-  open: boolean;
-  phone: boolean;
-  anchor: HTMLElement | null;
-  side: 'top' | 'bottom' | 'left';
-  label: string;
-  title?: string;
-  parts: ReaderParts;
-  onClose: () => void;
-  onClosed: () => void;
-}>) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const sheet = phone || !anchor;
-  return (
-    <AnchoredReader
-      id={id}
-      open={open}
-      sheet={sheet}
-      anchor={anchor}
-      side={side}
-      label={label}
-      className="w-[440px]"
-      initialFocus={heading}
-      finalFocus={() => anchor}
-      onClose={onClose}
-      onClosed={onClosed}
-    >
-      {(close) => (
-        <TodoBody title={title} parts={parts} sheet={sheet} heading={heading} close={close} onClose={onClose} />
-      )}
     </AnchoredReader>
   );
 }

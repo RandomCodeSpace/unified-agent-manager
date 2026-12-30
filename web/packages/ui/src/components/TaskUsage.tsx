@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { DescriptionList, Meter, Stat, Table } from '@nodaic/ui';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -11,14 +11,13 @@ import {
   type UsageMetricAgent,
   type UsageMetricModel,
 } from '../api';
-import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { LineCounts, Note, Num, useApp } from './common';
 import { plural } from '../lib/plural';
+import { PanelFold } from './PanelFold';
 import { shares, time, ToolTimes, useTimeSplit } from './TimeSplit';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { Meter } from './ui/meter';
 import { PanelSection } from './ui/panel';
 import { HelpTip } from './ui/tooltip';
 
@@ -39,75 +38,34 @@ const premium = (
 );
 
 export function Counts({ rows }: Readonly<{ rows: readonly (readonly [ReactNode, ReactNode])[] }>) {
-  return (
-    <dl className="space-y-1 tabular-nums">
-      {rows.map(([label, value], i) => (
-        <div key={i} className="flex items-start justify-between gap-4">
-          <dt className="text-muted">{label}</dt>
-          <dd className="shrink-0 text-body">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <DescriptionList compact items={rows.map(([label, value], i) => ({ key: `${i}`, label, value }))} />;
 }
 
-/** A small table: the first column names the row, `numeric` columns are right-aligned figures. */
-function Table({
+/** The first column names the row, `numeric` columns are figures. */
+function UsageTable({
+  caption,
   head,
   rows,
   numeric = (i) => i > 0,
 }: Readonly<{
+  caption: string;
   head: readonly ReactNode[];
   rows: readonly (readonly ReactNode[])[];
   numeric?: (column: number) => boolean;
 }>) {
   return (
-    <table className="w-full text-ui tabular-nums">
-      <thead>
-        <tr>
-          {head.map((h, i) => (
-            <th
-              key={i}
-              scope="col"
-              className={cn('pb-1 font-normal text-caption text-muted', numeric(i) ? 'pl-2 text-right' : 'text-left')}
-            >
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((cells, r) => (
-          <tr key={r}>
-            {cells.map((c, i) => (
-              <td
-                key={i}
-                className={cn(
-                  'py-0.5 align-top',
-                  numeric(i) ? 'pl-2 text-right whitespace-nowrap text-body' : '[overflow-wrap:anywhere]',
-                )}
-              >
-                {c}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-/** One folded breakdown: a chevron, its name and a muted count; closed by default. */
-function Fold({ label, meta, children }: Readonly<{ label: string; meta: ReactNode; children: ReactNode }>) {
-  return (
-    <details className="group">
-      <summary className="flex h-6 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden="true" className="size-3 shrink-0 text-faint group-open:rotate-90" />
-        <span className="text-ui text-ink">{label}</span>
-        <span className="min-w-0 truncate text-caption text-muted">{meta}</span>
-      </summary>
-      <div className="pb-2 pl-5">{children}</div>
-    </details>
+    <Table
+      caption={caption}
+      size="small"
+      columns={head.map((header, i) => ({
+        key: `${i}`,
+        header,
+        numeric: numeric(i),
+        cell: (row: { cells: readonly ReactNode[] }) => row.cells[i],
+      }))}
+      rows={rows.map((cells, i) => ({ key: `${i}`, cells }))}
+      rowKey={(row) => row.key}
+    />
   );
 }
 
@@ -118,11 +76,13 @@ export function Tile({
   muted,
 }: Readonly<{ label: string; value: ReactNode; sub?: ReactNode; muted?: boolean }>) {
   return (
-    <div className="rounded-md bg-tint-well px-3 py-1.5">
-      <p className="text-caption text-muted">{label}</p>
-      <p className={cn('text-title tabular-nums', muted ? 'text-muted' : 'text-ink')}>{value}</p>
-      {sub && <p className="text-caption tabular-nums text-muted">{sub}</p>}
-    </div>
+    <Stat
+      tile
+      size="small"
+      label={label}
+      value={muted ? <span className="text-muted">{value}</span> : value}
+      change={sub && <span className="font-normal text-muted">{sub}</span>}
+    />
   );
 }
 
@@ -225,9 +185,12 @@ function Budget({
       {b?.credits ? (
         <>
           <Meter
-            share={b.spent / b.credits}
-            className="h-2"
-            fill={b.spent >= b.credits ? 'bg-error' : b.spent >= b.credits * 0.8 ? 'bg-warning' : 'bg-success'}
+            aria-hidden="true"
+            label="AI credits spent"
+            value={b.spent}
+            max={b.credits}
+            tone={b.spent >= b.credits ? 'danger' : b.spent >= b.credits * 0.8 ? 'warning' : 'success'}
+            size="large"
           />
           <p className="flex justify-between gap-4 text-ui tabular-nums text-muted">
             <span>
@@ -240,7 +203,14 @@ function Budget({
       ) : null}
       {b?.quota_percent ? (
         <>
-          <Meter share={(b.quota_used ?? 0) / b.quota_percent} className="h-1" fill="bg-hairline-strong" />
+          <Meter
+            aria-hidden="true"
+            label="Account quota used"
+            value={b.quota_used ?? 0}
+            max={b.quota_percent}
+            tone="neutral"
+            size="small"
+          />
           <p className="flex justify-between gap-4 text-caption tabular-nums text-muted">
             <span>
               Account quota {b.quota_used === undefined ? 'not read yet' : `${formatCredits(b.quota_used)}% used`}
@@ -508,9 +478,10 @@ export function UsageTab({
       {(snapshot || split) && (
         <div className="flex flex-col">
           {snapshot && (
-            <Fold label="By model" meta={plural(snapshot.models.length, 'model')}>
+            <PanelFold label="By model" end={plural(snapshot.models.length, 'model')}>
               {snapshot.models.length ? (
-                <Table
+                <UsageTable
+                  caption="Usage by model"
                   head={['Model', 'Requests', premium, 'AI credits', 'In', 'Out']}
                   rows={snapshot.models.map((m) => [
                     named(m.model),
@@ -533,13 +504,14 @@ export function UsageTab({
                     </p>
                   ),
               )}
-            </Fold>
+            </PanelFold>
           )}
           {snapshot && (
-            <Fold label="By agent" meta={plural(snapshot.agents.length, 'agent')}>
+            <PanelFold label="By agent" end={plural(snapshot.agents.length, 'agent')}>
               {snapshot.agents.length ? (
                 <>
-                  <Table
+                  <UsageTable
+                    caption="Usage by agent"
                     head={['Agent', 'AI credits', 'Model time', 'Model']}
                     numeric={(i) => i === 1 || i === 2}
                     rows={snapshot.agents.map((a) => [
@@ -560,17 +532,18 @@ export function UsageTab({
               ) : (
                 <p className="text-caption text-muted">No agent metrics reported.</p>
               )}
-            </Fold>
+            </PanelFold>
           )}
           {split && split.tools.length > 0 && (
-            <Fold label="Local time by tool" meta={plural(split.tools.length, 'tool')}>
+            <PanelFold label="Local time by tool" end={plural(split.tools.length, 'tool')}>
               <ToolTimes split={split} />
-            </Fold>
+            </PanelFold>
           )}
           {snapshot && (
-            <Fold label="Tokens" meta="by model and type">
+            <PanelFold label="Tokens" end="by model and type">
               {snapshot.models.length > 0 && (
-                <Table
+                <UsageTable
+                  caption="Tokens by model and type"
                   head={['Model', 'In', 'Out', 'Cache read', 'Cache write', 'Reasoning']}
                   rows={snapshot.models.map((m) => [
                     named(m.model),
@@ -591,7 +564,7 @@ export function UsageTab({
                   ]}
                 />
               </div>
-            </Fold>
+            </PanelFold>
           )}
         </div>
       )}

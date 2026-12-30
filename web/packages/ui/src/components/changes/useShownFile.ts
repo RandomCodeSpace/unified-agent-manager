@@ -96,7 +96,7 @@ export function useShownFile({
   const followed = shown?.at;
   useEffect(() => {
     if (!loaded) return;
-    if (memory.file !== filePath) markPlace(memory, { file: filePath, diff: 0 });
+    if (memory.file !== filePath) markPlace(memory, { file: filePath, diff: undefined });
     markPlace(memory, { turn: followed });
   }, [memory, loaded, filePath, followed]);
   useLayoutEffect(() => {

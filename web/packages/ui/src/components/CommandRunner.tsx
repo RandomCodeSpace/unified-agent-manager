@@ -1,3 +1,4 @@
+import { ConfirmDialog, Separator, Tag } from '@nodaic/ui';
 import { Square, SquareTerminal, X } from 'lucide-react';
 import {
   memo,
@@ -14,8 +15,7 @@ import { useApi } from '../ApiContext';
 import { appendChunk, capRuns, commandHistory, formatDuration, type Logged } from '../lib/commandRunner';
 import { OutputPre } from './CommandOutput';
 import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { useConfirm } from './ui/confirm';
 import { Input } from './ui/input';
 
 /** What the Task header's Terminal control asks of the open terminal: close it (null), or move it to another Project's folder. */
@@ -36,10 +36,10 @@ interface Run extends Logged {
 const running = (run: Run | undefined) => !!run && !run.done && run.problem === undefined;
 
 /** How a command that is not running ended, for the header and its own line. */
-function outcome(run: Run): { label: string; tone: 'success' | 'error' | 'muted' } {
-  if (!run.done) return { label: 'Failed', tone: 'error' };
-  if (run.done.canceled) return { label: 'Canceled', tone: 'muted' };
-  return { label: `Exit ${run.done.code}`, tone: run.done.code === 0 ? 'success' : 'error' };
+function outcome(run: Run): { label: string; tone: 'success' | 'danger' | 'neutral' } {
+  if (!run.done) return { label: 'Failed', tone: 'danger' };
+  if (run.done.canceled) return { label: 'Canceled', tone: 'neutral' };
+  return { label: `Exit ${run.done.code}`, tone: run.done.code === 0 ? 'success' : 'danger' };
 }
 
 /** A running command's time so far. It ticks on its own, so the log does not render with it. */
@@ -58,17 +58,17 @@ const Entry = memo(function Entry({ run }: Readonly<{ run: Run }>) {
   return (
     <div className="pt-2">
       <div className="flex items-start gap-2">
-        <span translate="no" className="min-w-0 flex-1 font-mono text-code-sm text-ink [overflow-wrap:anywhere]">
+        <span translate="no" className="min-w-0 flex-1 font-mono text-caption text-ink [overflow-wrap:anywhere]">
           <span aria-hidden="true" className="text-muted select-none">
             ${' '}
           </span>
           {run.command}
         </span>
         {ended && (
-          <Chip tone={ended.tone}>
+          <Tag variant="plain" tone={ended.tone}>
             {ended.label}
             {run.done && ` · ${formatDuration(run.done.ms)}`}
-          </Chip>
+          </Tag>
         )}
       </div>
       {run.cut && <p className="text-caption text-muted">Earlier output was dropped.</p>}
@@ -216,7 +216,7 @@ export function CommandRunner({
   const ended = last && !active ? outcome(last) : null;
   return (
     <>
-      <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3 pointer-coarse:h-11 pointer-coarse:pr-2">
+      <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3 pointer-coarse:h-13 pointer-coarse:pr-2">
         <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="text-title text-ink">Terminal</span>
         {/* RTL cuts a long path from its start, so the folder's own name stays in view; bdi keeps the path left-to-right. */}
@@ -236,16 +236,17 @@ export function CommandRunner({
         <Button size="sm" tone="neutral" disabled={!runs.length} onClick={clear}>
           Clear
         </Button>
-        <span aria-hidden="true" className="fade-rule-y mx-1 h-5 w-px shrink-0" />
+        <Separator orientation="vertical" strong aria-hidden="true" className="mx-1 my-2 pointer-coarse:my-3" />
         <Button size="icon" aria-label="Close terminal" tone="neutral" onClick={() => end(null)}>
           <X />
         </Button>
       </div>
-      <AlertDialog
+      <ConfirmDialog
         {...ending.props}
         title={moving ? 'Move the terminal?' : 'Close the terminal?'}
         description={`This stops the running command${moving ? `, then moves the terminal to ${moving.name}` : ''}.`}
         confirmLabel={moving ? 'Move terminal' : 'Close terminal'}
+        variant="danger"
         onConfirm={() => {
           ending.close();
           if (ending.target) onClose(ending.target === 'close' ? null : ending.target);
@@ -258,7 +259,7 @@ export function CommandRunner({
         aria-label="Command output"
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrolling log must accept keyboard scrolling.
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2 focus-visible:-outline-offset-2"
         onKeyDown={onKeys}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -281,13 +282,13 @@ export function CommandRunner({
           start();
         }}
       >
-        <span aria-hidden="true" className="font-mono text-code text-muted">
+        <span aria-hidden="true" className="font-mono text-ui text-muted">
           $
         </span>
         <Input
           ref={field}
           aria-label="Command"
-          className="font-mono text-code"
+          code
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"

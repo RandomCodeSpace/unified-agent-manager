@@ -30,7 +30,7 @@ export function StatusLetter({ status }: Readonly<{ status: string }>) {
       title={status}
       data-letter={letter}
       className={cn(
-        'w-3 shrink-0 text-center font-mono text-code-sm font-semibold before:content-[attr(data-letter)]',
+        'w-3 shrink-0 text-center font-mono text-caption font-semibold before:content-[attr(data-letter)]',
         STATUS_TONE[letter] ?? 'text-muted',
       )}
     />

@@ -1,22 +1,11 @@
-import { Row } from '@nodaic/ui';
+import { DiffCount, Row } from '@nodaic/ui';
 import { memo, useMemo } from 'react';
 import type { Changes as ChangesData } from '../../api';
-import { nameTails } from '../../lib/filePaths';
-import { FileTailsContext } from '../common/codeBlock';
-import { FileLink } from '../common/fileLink';
-import { SECTION, ROW, Head } from './parts';
+import { nameTails, tailOf } from '../../lib/filePaths';
 import { plural } from '../../lib/plural';
-
-/** "+31 −6", a side only when it has lines: green added, red removed. */
-export function Diff({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
-  return (
-    <>
-      {additions > 0 && <span className="text-diff-add-text">+{additions}</span>}
-      {additions > 0 && deletions > 0 && ' '}
-      {deletions > 0 && <span className="text-diff-del-text">−{deletions}</span>}
-    </>
-  );
-}
+import { fileLabel } from '../../lib/preview';
+import { FileIcon } from '../FileIcon';
+import { GLYPH, Head, ROW, SECTION } from './parts';
 
 /** The most file rows Changes shows before "N more files". */
 export const CHANGE_ROWS = 8;
@@ -51,7 +40,7 @@ export const ChangesSection = memo(function ChangesSection({
         label="Changes"
         right={
           totals.known ? (
-            <Diff additions={totals.additions} deletions={totals.deletions} />
+            <DiffCount added={totals.additions} removed={totals.deletions} />
           ) : (
             plural(totals.files, 'file')
           )
@@ -59,27 +48,32 @@ export const ChangesSection = memo(function ChangesSection({
         action={totals.known ? `${plural(totals.files, 'file')}. Show them` : 'Show them'}
         onOpen={() => onOpen()}
       />
-      <FileTailsContext.Provider value={tails}>
-        <ul className="flex flex-col">
-          {shown.map((f) => (
+      <ul className="flex flex-col">
+        {shown.map((f) => {
+          const label = tailOf(tails, f.path) || fileLabel(f.path).name;
+          return (
             <li key={f.path}>
               <Row
                 size="small"
                 className={ROW}
                 title={f.path}
-                end={f.counts_unknown ? undefined : <Diff additions={f.additions} deletions={f.deletions} />}
+                mark={<FileIcon path={f.path} className={GLYPH} />}
+                end={f.counts_unknown ? undefined : <DiffCount added={f.additions} removed={f.deletions} />}
                 onClick={() => onOpen(f.path)}
               >
-                <span translate="no" className="flex min-w-0">
-                  <FileLink row path={f.path} />
+                <span translate="no" data-row-file={f.path} className="contents">
+                  <span aria-hidden="true" title={f.path} className="block truncate font-mono text-caption">
+                    {label}
+                  </span>
+                  <span className="sr-only">{f.path}</span>
                 </span>{' '}
               </Row>
             </li>
-          ))}
-        </ul>
-      </FileTailsContext.Provider>
+          );
+        })}
+      </ul>
       {more > 0 && (
-        <Row size="small" className={ROW} onClick={() => onOpen()}>
+        <Row size="small" look="quiet" className={ROW} onClick={() => onOpen()}>
           {plural(more, 'more file')}
         </Row>
       )}

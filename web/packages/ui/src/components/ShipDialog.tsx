@@ -1,7 +1,7 @@
+import { ConfirmDialog } from '@nodaic/ui';
 import type { SessionSummary } from '../api';
 import { shipActions, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
-import { AlertDialog } from './ui/dialog';
 import type { useShipConfirm } from '../lib/useShipConfirm';
 
 /** Ship and Stop shipping in the head of Changes; nothing for a Thread that cannot ship. A narrow panel keeps the glyphs. */
@@ -54,21 +54,18 @@ export function ShipDialog({
     onShip(session.id, merge, merge ? faulty : undefined);
   };
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
       onClosed={onClosed}
       anchor={anchor}
+      // Room for the three answers in one line beside the control.
+      className="min-[40rem]:w-88"
       title="Ship this thread?"
       description={`${accept}${faults}The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
       confirmLabel="Ship"
-      danger={false}
       onConfirm={() => go(true)}
-      aside={
-        <Button size="sm" variant="ghost" className="mr-auto -ml-1.5" tone="neutral" onClick={() => go(false)}>
-          Open it, do not merge
-        </Button>
-      }
+      extraAction={{ label: 'Open it, do not merge', onClick: () => go(false) }}
     />
   );
 }

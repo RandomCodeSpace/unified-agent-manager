@@ -1,11 +1,12 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { FileDiff, Maximize2, Minimize2, RefreshCw } from 'lucide-react';
+import { useBackButton } from '@nodaic/ui';
+import { useState, type ReactNode } from 'react';
+import { FileDiff, RefreshCw } from 'lucide-react';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import type { PanelPlace } from '../lib/panelTabs';
-import { useBackCloses } from '../lib/sheetHistory';
 import { readJSON, writeJSON } from '../lib/storage';
-import { AwayComment, CommentBatch } from './changes/comments';
+import { CommentBatch } from './changes/comments';
+import { AwayFile } from './changes/fileView';
 import { FilesPane } from './changes/filesPane';
 import { FileSteps, HeadCounts } from './changes/head';
 import { OpenFile } from './changes/openFile';
@@ -15,7 +16,7 @@ import { useReview } from './changes/useReview';
 import { useShownFile, type ChangesTurn } from './changes/useShownFile';
 import { Note } from './common';
 import { ShipButton } from './ShipDialog';
-import { PanelClose, PanelHeader, SidePanel, TakesFocus } from './ui/side-panel';
+import { PanelHeader } from './ui/side-panel';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
@@ -37,12 +38,9 @@ export function ChangesSheet({
   isDefaultPending,
   inline,
   expanded = false,
-  onExpand,
   open,
   active,
   onChanges,
-  onClose,
-  onClosed,
   onOpenFile,
   memory,
 }: Readonly<{
@@ -57,75 +55,41 @@ export function ChangesSheet({
   isDefaultPending: () => boolean;
   inline: boolean;
   expanded?: boolean;
-  onExpand?: (expanded: boolean) => void;
-  /** False while the sheet leaves; `onClosed` follows, and the owner unmounts it. */
+  /** Whether it is in front. */
   open: boolean;
   active: boolean;
   onChanges: (changes: ChangesData) => void;
-  onClose: () => void;
-  onClosed: () => void;
   /** Opens the whole file in the file viewer (Lens). */
   onOpenFile: (path: string, opener: HTMLElement) => void;
   /** Where the reader left the list and which file was open; a turn's ask opens its file instead. */
   memory: PanelPlace;
 }>) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const takesFocus = useContext(TakesFocus);
-  useEffect(() => {
-    if (takesFocus) closeRef.current?.focus({ preventScroll: true });
-  }, [takesFocus]);
-
   const list = useChanges({ session, changes, changesError, isDefaultPending, open, active, onChanges });
   const { data, files, reread } = list;
   const review = useReview(session);
   const { viewed, comments, drafts } = review;
   const shown = useShownFile({ session, loaded: !!data, files, turn, memory });
   const { listed, at, openFile, toList } = shown;
-  useBackCloses(open && !inline && !!toList, () => toList?.());
-  const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
+  // On a phone Back goes from the open file to the list, before it closes the panel.
+  useBackButton(open && !inline && !!toList, () => toList?.());
+  const { revertible, revert, revertError, confirm, revertFile } = useRevert(session, reread);
   const editable = !readOnly(session);
   // The files of unfinished comments can leave the list.
-  const away = editable && data?.supported ? drafts.all.filter((c) => !files.some((f) => f.path === c.path)) : [];
+  const away = new Set(
+    editable && data?.supported
+      ? drafts.all.map((c) => c.path).filter((path) => !files.some((f) => f.path === path))
+      : [],
+  );
   const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
 
   return (
-    <SidePanel
-      inline={inline}
-      expanded={expanded}
-      open={open}
-      onClose={expanded && onExpand ? () => onExpand(false) : onClose}
-      onClosed={onClosed}
-      label="Changes"
-      focusSheet
-    >
+    <>
       <PanelHeader
         className="@container/changes gap-1"
         title={
           <>
             <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
             <h2 className="shrink-0 text-title text-ink">Changes</h2>
-          </>
-        }
-        end={
-          <>
-            {onExpand && (
-              <Button
-                size={expanded ? 'md' : 'icon-md'}
-                aria-label={expanded ? 'Show beside the thread, Esc' : 'Expand changes'}
-                title={expanded ? 'Show beside the thread (Esc)' : 'Expand changes'}
-                tone="neutral"
-                onClick={() => onExpand(!expanded)}
-              >
-                {expanded ? (
-                  <>
-                    <Minimize2 /> Show beside the thread <kbd className="text-caption">Esc</kbd>
-                  </>
-                ) : (
-                  <Maximize2 />
-                )}
-              </Button>
-            )}
-            <PanelClose ref={closeRef} label="Close changes" esc={!expanded} onClick={onClose} />
           </>
         }
       >
@@ -147,7 +111,7 @@ export function ChangesSheet({
         </Tip>
       </PanelHeader>
       {revertError && (
-        <Note tone="error" role="alert" className="shrink-0 px-3 pb-1">
+        <Note tone="error" role="alert" className="mx-3 mb-1 shrink-0">
           {revertError}
         </Note>
       )}
@@ -191,16 +155,10 @@ export function ChangesSheet({
           />
         )}
       </div>
-      {away.length > 0 && (
-        <div className="max-h-1/2 shrink-0 overflow-y-auto px-3 pt-2">
-          {away.map((c) => (
-            <AwayComment
-              key={c.id}
-              at={c}
-              drafts={drafts}
-              why="has no changes any more"
-              onComment={review.addComment}
-            />
+      {away.size > 0 && (
+        <div className="flex max-h-1/2 shrink-0 flex-col gap-2 overflow-y-auto px-3 pt-2">
+          {[...away].map((path) => (
+            <AwayFile key={path} path={path} drafts={drafts} onComment={review.addComment} />
           ))}
         </div>
       )}
@@ -215,7 +173,7 @@ export function ChangesSheet({
           onSend={review.sendComments}
         />
       )}
-      <RevertDialog confirm={confirm} reverting={reverting} revertFile={revertFile} />
-    </SidePanel>
+      <RevertDialog confirm={confirm} revertFile={revertFile} />
+    </>
   );
 }

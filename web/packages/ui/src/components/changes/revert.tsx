@@ -1,9 +1,10 @@
 // Revert in Changes: what may be reverted, the call that does it, and the question before a whole file. Work can be
 // lost here.
+import { ConfirmDialog } from '@nodaic/ui';
 import { useCallback, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, readOnly, type ChangeFile, type SessionSummary } from '../../api';
-import { AlertDialog, useConfirm } from '../ui/dialog';
+import { useConfirm } from '../ui/confirm';
 
 /** A committed rename reverts as a pair: its old path comes back and the new one goes. */
 const renamedBack = (f: ChangeFile) => !!f.committed && f.status === 'renamed' && !!f.old_path;
@@ -14,7 +15,6 @@ export function useRevert(session: SessionSummary, reread: () => void) {
   const editable = !readOnly(session);
   const revertible = (f: ChangeFile) => editable && !f.session_tracked && !f.no_revert;
   const confirm = useConfirm<ChangeFile>();
-  const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState<string | null>(null);
   const { id } = session;
   // Stable, so that a long diff is left alone while the panel around it changes.
@@ -36,24 +36,22 @@ export function useRevert(session: SessionSummary, reread: () => void) {
   const revertFile = () => {
     const f = confirm.target;
     if (!f) return;
-    setReverting(true);
-    (renamedBack(f) ? revert(f.path, undefined, f.digest, f.old_path) : revert(f.path, undefined, f.digest))
-      .then(confirm.close, () => confirm.close())
-      .finally(() => setReverting(false));
+    // `revert` says a failure in Changes itself; the question closes either way.
+    return (
+      renamedBack(f) ? revert(f.path, undefined, f.digest, f.old_path) : revert(f.path, undefined, f.digest)
+    ).catch(() => {});
   };
-  return { revertible, revert, revertError, confirm, reverting, revertFile };
+  return { revertible, revert, revertError, confirm, revertFile };
 }
 
 /** Asks before a whole file is reverted. */
 export function RevertDialog({
   confirm,
-  reverting,
   revertFile,
-}: Readonly<Pick<ReturnType<typeof useRevert>, 'confirm' | 'reverting' | 'revertFile'>>) {
+}: Readonly<Pick<ReturnType<typeof useRevert>, 'confirm' | 'revertFile'>>) {
   return (
-    <AlertDialog
+    <ConfirmDialog
       {...confirm.props}
-      className="max-w-88"
       title="Revert this file?"
       description={
         confirm.target && renamedBack(confirm.target)
@@ -63,7 +61,7 @@ export function RevertDialog({
             : undefined
       }
       confirmLabel="Revert file"
-      busy={reverting}
+      variant="danger"
       onConfirm={revertFile}
     />
   );

@@ -1,25 +1,15 @@
 import { Gauge } from 'lucide-react';
-import { Suspense, useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
-import { Skeleton, useUsage } from './common/primitives';
+import { readAhead, useLateCode } from '../lib/useLateCode';
+import { useCodeLost, useUsage } from './common/primitives';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
-import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
-import { lazyAgain } from '../lib/lazyAgain';
 
-// The popover's content (Usage.tsx) loads apart from the app: with its first opening, or once the page is
-// idle. The module, once here, is rendered directly: it never suspends, so an opening never waits for
-// React's fallback throttle (about 300 ms) the lazy wrapper incurs on its first render.
-let usageModule: typeof import('./Usage') | null = null;
-const loadUsage = () =>
-  import('./Usage').then((m) => {
-    usageModule = m;
-    return m;
-  });
-const UsageContentLazy = lazyAgain(() => loadUsage().then((m) => ({ default: m.UsageContent })));
+/** The panel's code comes once the page is idle, else with the first press. */
+const loadUsage = () => import('./Usage');
 
 export const QUOTA_TONES = {
   healthy: 'text-ink',
@@ -34,32 +24,24 @@ export function daysText(days: number, unit = 'day'): string {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
-export const QUOTA_FILLS = { healthy: 'bg-success', attention: 'bg-warning', danger: 'bg-error', muted: 'bg-faint' };
-
 /** "Premium requests", "AI credits": the allowance's unit, as a label. */
 export function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
   const label = quotaLabel(quota).replace(/\bai\b/, 'AI');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-type UsageSide = 'top' | 'bottom' | 'right';
-
-function useUsageReader(side: UsageSide, onAddPrices?: () => void) {
+function useUsagePanel(onAddPrices?: () => void) {
   const id = useId();
   const [now, setNow] = useState(Date.now);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  // The phone sheet or the anchored reader, chosen as it opens, so a resize does not remount it.
-  const [reader, setReader] = useState<{ open: boolean; phone: boolean } | null>(null);
-  const open = !!reader?.open;
-  // Chosen as it opens: turning from the lazy wrapper to the module while open would remount the content.
-  const [UsageContent, setUsageContent] = useState(() => usageModule?.UsageContent ?? UsageContentLazy);
-  const close = () => setReader((r) => r && { ...r, open: false });
-  const show = () => {
-    if (open) return close();
-    setNow(Date.now());
-    setUsageContent(() => usageModule?.UsageContent ?? UsageContentLazy);
-    setReader({ open: true, phone: window.matchMedia(PHONE).matches });
-  };
+  const [panel, setPanel] = useState<{ open: boolean } | null>(null);
+  const open = !!panel?.open;
+  const close = () => setPanel((p) => p && { open: false });
+  const codeLost = useCodeLost();
+  const usage = useLateCode(!!panel && loadUsage, () => {
+    setPanel(null);
+    codeLost();
+  });
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60000);
     return () => window.clearInterval(timer);
@@ -67,34 +49,17 @@ function useUsageReader(side: UsageSide, onAddPrices?: () => void) {
   const opener = {
     ref: setAnchor,
     'aria-haspopup': 'dialog' as const,
-    'aria-expanded': open,
-    'aria-controls': open ? id : undefined,
-    onClick: show,
+    'aria-expanded': open && !!usage,
+    loading: open && !usage,
+    'aria-controls': open && usage ? id : undefined,
+    onClick: () => {
+      if (open) return close();
+      setNow(Date.now());
+      setPanel({ open: true });
+    },
   };
-  const panel = reader && (
-    <AnchoredReader
-      id={id}
-      open={reader.open}
-      sheet={reader.phone}
-      anchor={anchor}
-      side={side}
-      align="start"
-      sideOffset={side === 'right' ? 12 : 6}
-      label="Usage"
-      className="w-[36rem] max-h-[min(50rem,calc(100dvh-2rem),var(--available-height))]"
-      initialFocus={() => document.getElementById(id)}
-      finalFocus={() => anchor}
-      onClose={close}
-      onClosed={() => setReader(null)}
-    >
-      {() => (
-        <Suspense fallback={<Skeleton label="Loading usage…" rows={3} className="p-4" />}>
-          <UsageContent now={now} onClose={close} onAddPrices={onAddPrices} />
-        </Suspense>
-      )}
-    </AnchoredReader>
-  );
-  return { opener, panel, open, now };
+  const props = { id, open, anchor, now, onClose: close, onClosed: () => setPanel(null), onAddPrices };
+  return { opener, panel: panel && usage && <usage.UsagePanel {...props} />, open, now };
 }
 
 /** What is left of the account's allowance; it opens Usage. The Threads at work have their own button (sidebar/working.tsx). */
@@ -102,26 +67,23 @@ export function UsageButton({
   variant = 'chip',
   side = variant === 'rail' ? 'right' : 'bottom',
   onAddPrices,
-}: Readonly<{ side?: UsageSide; variant?: 'chip' | 'rail'; onAddPrices?: () => void }>) {
+}: Readonly<{ side?: 'top' | 'bottom' | 'right'; variant?: 'chip' | 'rail'; onAddPrices?: () => void }>) {
   const usage = useUsage();
   const rail = variant === 'rail';
-  const { opener, panel, open, now } = useUsageReader(side, onAddPrices);
+  const quota = accountQuota(usage?.quotas);
+  const face = quota && `${allowanceName(quota)}: ${quotaFace(quota)}`;
+  const { opener, panel, open, now } = useUsagePanel(onAddPrices);
   const descriptionId = useId();
-  // Fetched once the page is idle, so the first opening is as fast as the next.
   useEffect(() => {
-    if (usageModule) return;
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1000));
     const cancel = window.cancelIdleCallback ?? window.clearTimeout;
-    const handle = idle(() => {
-      void loadUsage();
-    });
+    const handle = idle(() => readAhead(loadUsage));
     return () => cancel(handle);
   }, []);
-  const quota = accountQuota(usage?.quotas);
   const pace = quotaPace(quota, now, usage?.stale);
   const available = quota && pace.remaining !== null;
   const remaining = pace.remaining === null ? 'N/A' : quota?.unlimited ? '∞' : `${Math.round(pace.remaining)}%`;
-  const allowance = available ? `${allowanceName(quota)}: ${quotaFace(quota)}` : 'Account usage unavailable';
+  const allowance = (available && face) || 'Account usage unavailable';
   const reset =
     available && !quota.unlimited && pace.daysUntilReset !== null ? `. Resets in ${daysText(pace.daysUntilReset)}` : '';
   const assessment = available ? pace.label + reset : '';
@@ -140,20 +102,15 @@ export function UsageButton({
           {...opener}
           size="sm"
           data-account-usage=""
-          data-tone={pace.tone}
+          data-pace={pace.tone}
           aria-describedby={descriptionId}
-          className={cn(
-            'aria-expanded:bg-tint-selected tabular-nums',
-            rail
-              ? 'h-auto w-11 flex-col gap-0.5 px-0 py-1.5 text-meta [&>span]:max-w-full [&>span]:whitespace-normal'
-              : 'h-8 gap-2 px-1.5 text-caption',
-          )}
+          className={cn('tabular-nums', rail ? 'h-auto w-12 flex-col gap-0.5' : 'h-8 gap-2')}
         >
           {/* The name starts with what it opens and goes on with the words in sight, which a voice command says. */}
           <span className="sr-only">Usage</span>
           <span className={cn('flex items-center', QUOTA_TONES[pace.tone], rail ? 'flex-col gap-0.5' : 'gap-1.5')}>
             <Gauge aria-hidden="true" className="size-4" />
-            <span>{remaining}</span>
+            <span className="whitespace-nowrap">{remaining}</span>
           </span>
         </Button>
       </Tip>

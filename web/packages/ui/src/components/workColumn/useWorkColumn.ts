@@ -16,18 +16,17 @@ export function useWorkColumn(
   const { anyOpen, setPanelsAside, bringPanelsBack, waiting } = panels;
   // Beside open panels the column is a tab, also for an owner who keeps the column itself closed: a tab takes no room.
   const tabbed = anyOpen || waiting > 0;
-  // The column stays mounted under a panel, which holds its place while open; as the panel closes the column comes
-  // back at once, the panel leaving without its slide, so the conversation takes one width step.
+  // The column stays mounted under a panel, which holds its place while open, and comes back at once as that closes.
   const columnMounted = sidePanelInline && (columnOpen || tabbed) && workShown;
   const columnShown = columnMounted && !anyOpen;
-  if (columnShown && panels.anyMounted) panels.dropClosed();
   // A column with nothing to show has no tab: a panel is in front again, so that none is out of sight. The last thing in
   // it can go, or be gone or not read yet as the Thread, or a wide window, comes back at that tab.
   if (waiting && !workShown) bringPanelsBack();
   // The count line and the header open the column at a section: inline, as the tab in front when panels are open; else as
   // a sheet. Only without panels do they change whether the owner keeps the column open.
   const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);
-  if (workSheet && (sidePanelInline || !workShown)) setWorkSheet(null);
+  // A panel that a row of it opened takes its place.
+  if (workSheet && (sidePanelInline || !workShown || (anyOpen && !workSheet.open))) setWorkSheet(null);
   const leaveWorkSheet = useCallback(() => setWorkSheet((s) => s && { open: false }), []);
   const [seek, setSeek] = useState<{ section: WorkSection; n: number } | null>(null);
   const openColumn = useCallback(() => {

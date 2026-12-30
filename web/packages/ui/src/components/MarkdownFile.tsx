@@ -47,10 +47,7 @@ export function MarkdownFile({
           <WorkdirContext.Provider value={workdir}>
             <MdBaseContext.Provider value={base}>
               {/* A document, not a reply: its headings step down in size (a reply's stay at the body size). */}
-              <Markdown
-                text={text}
-                className="shrink-0 text-chat text-ink [&_h1]:text-display-md [&_h2]:text-display-sm [&_h3]:text-chat-lg"
-              />
+              <Markdown text={text} size="page" className="shrink-0" />
             </MdBaseContext.Provider>
           </WorkdirContext.Provider>
         </SessionContext.Provider>

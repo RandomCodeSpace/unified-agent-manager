@@ -5,7 +5,7 @@ import { useDisclosure } from '../Details';
 
 export const SECTION = 'flex min-w-0 flex-col pb-4';
 /** A row reaches past the section's text on both sides, so its words stand under the head's. */
-export const ROW = '-mx-2';
+export const ROW = '-mx-2.5';
 export const RIGHT = 'shrink-0 font-normal tabular-nums';
 export const GLYPH = 'size-3.5 shrink-0';
 
@@ -34,9 +34,10 @@ export function Head({
     onClick: (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget),
   };
   return (
-    <h3 className="mb-0.5 text-caption font-semibold">
+    <h3 className="mb-0.5">
       <Row
         size="small"
+        look="strong"
         className={ROW}
         end={
           (right !== undefined || action) && (
@@ -76,6 +77,7 @@ export function Fold({
     <>
       <Row
         size="small"
+        look="quiet"
         expanded={open}
         onExpandedChange={onOpen}
         aria-controls={open ? id : undefined}

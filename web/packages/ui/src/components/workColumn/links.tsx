@@ -1,4 +1,4 @@
-import { Row } from '@nodaic/ui';
+import { Popover, Row } from '@nodaic/ui';
 import { AppWindow, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
 import { memo, useContext, type ReactNode } from 'react';
 import type { EvidenceCheck, IssueRef, Ship } from '../../api';
@@ -10,7 +10,6 @@ import { ArtifactsRevisionContext, usePreview } from '../../lib/previewContext';
 import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
 import { clockTime } from '../common';
 import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
-import { Popover } from '../ui/popover';
 import { SECTION, ROW, RIGHT, GLYPH } from './parts';
 import { statusLabel } from '../../lib/words';
 
@@ -191,36 +190,26 @@ export const LinksSection = memo(function LinksSection({
           )}
         {pipeline && gl && (
           <li>
-            <Popover.Root>
-              <Popover.Trigger
-                id="branch-pipeline"
-                render={
-                  <Row
-                    size="small"
-                    className={ROW}
-                    mark={
-                      <KindGlyph
-                        r={{ kind: 'pipeline', id: pipeline.id }}
-                        state={pipeline.status}
-                        className="size-3.5"
-                      />
-                    }
-                    end={statusLabel(pipeline.status)}
-                  >
-                    {`Pipeline #${pipeline.id} `}
-                  </Row>
-                }
-              />
-              <Popover.Content
-                aria-label={`Pipeline #${pipeline.id}`}
-                side="left"
-                align="start"
-                sideOffset={8}
-                className="max-h-(--available-height) w-md gap-3 overflow-y-auto p-3"
-              >
-                <PipelineView gl={gl} />
-              </Popover.Content>
-            </Popover.Root>
+            <Popover
+              aria-label={`Pipeline #${pipeline.id}`}
+              side="left"
+              className="w-md max-w-md"
+              trigger={
+                <Row
+                  id="branch-pipeline"
+                  size="small"
+                  className={ROW}
+                  mark={
+                    <KindGlyph r={{ kind: 'pipeline', id: pipeline.id }} state={pipeline.status} className="size-3.5" />
+                  }
+                  end={statusLabel(pipeline.status)}
+                >
+                  {`Pipeline #${pipeline.id} `}
+                </Row>
+              }
+            >
+              <PipelineView gl={gl} />
+            </Popover>
           </li>
         )}
         {pipelineNote(gl?.state) && (

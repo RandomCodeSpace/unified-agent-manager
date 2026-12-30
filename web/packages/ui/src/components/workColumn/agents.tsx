@@ -91,7 +91,8 @@ export const AgentsSection = memo(function AgentsSection({
               <li key={p.id || i}>
                 <Row
                   size="small"
-                  className={cn(ROW, !status && 'opacity-70')}
+                  className={ROW}
+                  look={status ? undefined : 'quiet'}
                   mark={
                     status === 'failed' ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined
                   }
@@ -117,6 +118,7 @@ export const AgentsSection = memo(function AgentsSection({
       {!steps.length && !agents.length && (
         <Row
           size="small"
+          look="quiet"
           className={ROW}
           mark={<History aria-hidden="true" className={cn(GLYPH, 'text-faint')} />}
           aria-haspopup="dialog"

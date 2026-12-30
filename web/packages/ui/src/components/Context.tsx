@@ -10,8 +10,9 @@ import {
   type SessionDetail,
 } from '../api';
 import { formatCount } from '../lib/cost';
-import { Num, Summary, useApp } from './common';
+import { Num, useApp } from './common';
 import { contextLabel } from './ComposerUsage';
+import { PanelFold } from './PanelFold';
 import { Button } from './ui/button';
 import { PanelSection } from './ui/panel';
 
@@ -50,12 +51,8 @@ function Sources({ attribution }: Readonly<{ attribution: ContextAttribution }>)
         Source counts can overlap. A parent includes its children; do not add these rows together.
       </p>
       {[...groups].map(([kind, entries]) => (
-        <details key={kind} className="py-2" open={groups.size === 1}>
-          <Summary className="text-ui text-ink">
-            {kind}
-            <span className="text-caption text-muted">({entries.length})</span>
-          </Summary>
-          <ul className="mt-2 space-y-2">
+        <PanelFold key={kind} label={kind} end={entries.length} defaultOpen={groups.size === 1}>
+          <ul className="space-y-2">
             {entries.map((entry) => (
               <li key={entry.id} className="flex items-start justify-between gap-4">
                 <span className="min-w-0 break-words text-ui">
@@ -70,7 +67,7 @@ function Sources({ attribution }: Readonly<{ attribution: ContextAttribution }>)
               </li>
             ))}
           </ul>
-        </details>
+        </PanelFold>
       ))}
       {!attribution.entries.length && <p className="text-caption text-muted">No source entries reported.</p>}
       {attribution.truncated && (
@@ -167,14 +164,16 @@ function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
               : "No MCP tools in this thread's tool set."}
           </p>
           {servers.map((server) => (
-            <details key={server.name} className="py-1">
-              <Summary className="text-ui text-ink">
-                <span className="min-w-0 break-words">{server.name}</span>
-                <span className="text-caption text-muted">({server.tools.length})</span>
-                <span className="flex-1" />
-                <span className="shrink-0 text-caption tabular-nums">{tokens(server.tokens)}</span>
-              </Summary>
-              <ul aria-label={`${server.name} tools`} className="mt-2 space-y-2 pl-5.5">
+            <PanelFold
+              key={server.name}
+              label={
+                <>
+                  {server.name} <span className="font-normal text-muted">({server.tools.length})</span>
+                </>
+              }
+              end={<span className="tabular-nums">{tokens(server.tokens)}</span>}
+            >
+              <ul aria-label={`${server.name} tools`} className="space-y-2">
                 {server.tools.map((tool) => (
                   <li key={tool.name} className="flex items-start justify-between gap-4">
                     <span className="min-w-0 break-words text-ui">{tool.name}</span>
@@ -184,7 +183,7 @@ function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
                   </li>
                 ))}
               </ul>
-            </details>
+            </PanelFold>
           ))}
         </PanelSection>
       )}

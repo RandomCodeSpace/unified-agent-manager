@@ -1,4 +1,4 @@
-import { Row } from '@nodaic/ui';
+import { List, ListItem, Row } from '@nodaic/ui';
 import { ArrowUpRight, Ban, Check, Circle, CircleDot, History } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { Todo, TodoHistory, TodoView, TurnTiming } from '../../api';
@@ -20,9 +20,8 @@ import {
 } from '../../lib/todos';
 import { clockTime } from '../common';
 import { useActions, useScope } from '../Subagents';
-import { Reader, type ReaderParts } from '../Todos';
+import { TodoReader, type ReaderParts } from '../Todos';
 import { Button } from '../ui/button';
-import { PHONE } from '../ui/dialog';
 import { SECTION, ROW, GLYPH, Head, Fold, KeptFold, showRow } from './parts';
 import type { TodoRecords, EarlierOpen } from './useTodos';
 import { plural } from '../../lib/plural';
@@ -69,6 +68,8 @@ function TurnTodos({
       {user && actions && (
         <Button
           variant="link"
+          tone="info"
+          quiet
           aria-label={prompt && `Go to the turn “${prompt}”`}
           className="flex max-w-full justify-start self-start"
           onClick={() => actions.jumpToReply(user)}
@@ -80,22 +81,22 @@ function TurnTodos({
       {list ? (
         <>
           {list.partial && <p className="py-0.5 text-meta text-muted">Changed in this turn</p>}
-          <ul aria-label="Todos as this turn left them" className="flex flex-col">
+          <List compact aria-label="Todos as this turn left them">
             {list.todos.map((t) => (
-              <li key={t.id} className="flex min-w-0 items-start gap-2 py-1 text-ui">
-                {TODO_GLYPH[t.status]}
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={cn('break-words', t.status === 'done' ? 'text-muted' : 'text-body')}>
+              <ListItem
+                key={t.id}
+                mark={TODO_GLYPH[t.status]}
+                title={
+                  <span className={t.status === 'done' ? 'text-muted' : 'text-body'}>
                     {t.title}
                     <span className="sr-only">{`, ${todoWord(t.status).toLowerCase()}`}</span>
                   </span>
-                  {t.status === 'blocked' && t.note && (
-                    <span className="text-meta break-words text-muted">{t.note}</span>
-                  )}
-                </span>
-              </li>
+                }
+              >
+                {t.status === 'blocked' && t.note ? t.note : undefined}
+              </ListItem>
             ))}
-          </ul>
+          </List>
           {list.omitted > 0 && <p className="py-0.5 text-meta text-muted">{`${list.omitted} more not kept`}</p>}
         </>
       ) : (
@@ -107,7 +108,7 @@ function TurnTodos({
   );
 }
 
-type TodoReaderState = { kind: 'list' | 'history'; anchor: HTMLElement; open: boolean; phone: boolean; row?: string };
+type TodoReaderState = { kind: 'list' | 'history'; anchor: HTMLElement; open: boolean; row?: string };
 
 /**
  * Todos: "3 of 6" at the right of the head, the row the work is at first (in ink, its mark blue), then the open and
@@ -181,7 +182,7 @@ export const TodosSection = memo(
     const open = view ? openTodos(view) : [];
     const now = working ? open.find((t) => t.status === 'in_progress')?.id : undefined;
     const openReader = (kind: TodoReaderState['kind'], anchor: HTMLElement, row?: string) => {
-      setReader({ kind, anchor, open: true, phone: window.matchMedia(PHONE).matches, row });
+      setReader({ kind, anchor, open: true, row });
       // The reader groups the rows by the turn that added each, which only the kept records say.
       readRecords();
     };
@@ -217,10 +218,7 @@ export const TodosSection = memo(
     const ledgerParts: ReaderParts = {
       todos: [],
       counts: {},
-      glyph: History,
-      right: (
-        <span className="shrink-0 text-caption tabular-nums text-muted">{`${plural(ledger.length, 'row')} · ${plural(turns.length, 'turn')}`}</span>
-      ),
+      right: `${plural(ledger.length, 'row')} · ${plural(turns.length, 'turn')}`,
       facts: [
         records?.data
           ? 'Every row the agents kept, with when it changed; rows they removed stay here'
@@ -250,6 +248,7 @@ export const TodosSection = memo(
     const historyRow = turns.length > 0 && (
       <Row
         size="small"
+        look="quiet"
         className={ROW}
         mark={<History aria-hidden="true" className={cn(GLYPH, 'text-faint')} />}
         aria-haspopup="dialog"
@@ -269,7 +268,7 @@ export const TodosSection = memo(
           <Row
             size="small"
             className={ROW}
-            wrap
+            wrap="all"
             mark={TODO_GLYPH[t.status]}
             detail={t.status === 'blocked' && t.note ? <span title={t.note}>{firstLine(t.note)}</span> : undefined}
             aria-haspopup="dialog"
@@ -341,13 +340,10 @@ export const TodosSection = memo(
           historyRow
         )}
         {reader && (reader.kind === 'history' || parts) && (
-          <Reader
+          <TodoReader
             id={readerId}
             open={reader.open}
-            phone={reader.phone}
             anchor={reader.anchor}
-            side="left"
-            label={reader.kind === 'history' ? 'Todo history' : title}
             title={reader.kind === 'history' ? 'Todo history' : title}
             parts={reader.kind === 'history' ? ledgerParts : parts!}
             onClose={() => setReader((r) => r && { ...r, open: false })}

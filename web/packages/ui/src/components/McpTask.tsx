@@ -1,3 +1,4 @@
+import { Card, Dialog, Link } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
@@ -11,7 +12,6 @@ import {
 } from '../api';
 import { Dot, Note, Skeleton, type Tone } from './common';
 import { Collapse, usePresence } from './ui/collapse';
-import { Dialog } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Switch } from './ui/switch';
@@ -51,69 +51,63 @@ function SignInPanel({
   onCancel,
 }: Readonly<{ s: SigningIn; onPaste: (v: string) => void; onFinish: (e: SubmitEvent) => void; onCancel: () => void }>) {
   return (
-    <form
-      aria-label={`Sign in to ${s.name}`}
-      className="mt-2 flex flex-col gap-2 rounded-md bg-tint-well p-3"
-      onSubmit={onFinish}
-    >
-      <ol className="flex list-decimal flex-col gap-2 pl-5 text-ui text-body">
-        <li>
-          <a
-            href={s.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-link underline-offset-2 hover:underline"
-          >
-            Open the sign-in page
-            <ExternalLink aria-hidden="true" className="size-3.5" />
-          </a>{' '}
-          and approve access.
-        </li>
-        {s.callback ? (
+    <Card className="mt-2">
+      <form aria-label={`Sign in to ${s.name}`} className="flex flex-col gap-2" onSubmit={onFinish}>
+        <ol className="flex list-decimal flex-col gap-2 pl-5 text-ui text-body">
           <li>
-            Finish in that tab, then return to this thread. Its server status updates when sign-in completes; use
-            Refresh if needed.
+            <Link href={s.url!} target="_blank">
+              Open the sign-in page
+              <ExternalLink aria-hidden="true" className="ml-1 inline size-3.5" />
+            </Link>{' '}
+            and approve access.
           </li>
-        ) : s.relay ? (
-          <li>
-            The browser then goes to an address on 127.0.0.1 or localhost. From another computer that page does not
-            load; that is expected. Copy the whole address from the address bar and paste it here. (On the server's own
-            desktop it finishes by itself.)
-          </li>
-        ) : (
-          <li>
-            Finish in that tab. If it ends on a page that does not load, sign in on the server machine instead: run
-            copilot there and use /mcp.
-          </li>
+          {s.callback ? (
+            <li>
+              Finish in that tab, then return to this thread. Its server status updates when sign-in completes; use
+              Refresh if needed.
+            </li>
+          ) : s.relay ? (
+            <li>
+              The browser then goes to an address on 127.0.0.1 or localhost. From another computer that page does not
+              load; that is expected. Copy the whole address from the address bar and paste it here. (On the server's
+              own desktop it finishes by itself.)
+            </li>
+          ) : (
+            <li>
+              Finish in that tab. If it ends on a page that does not load, sign in on the server machine instead: run
+              copilot there and use /mcp.
+            </li>
+          )}
+        </ol>
+        {s.relay && !s.sent && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="Address the browser ended on"
+              code
+              className="min-w-0 flex-1"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="http://127.0.0.1:…/?code=…&state=…"
+              disabled={s.busy}
+              value={s.pasted}
+              onChange={(e) => onPaste(e.target.value)}
+            />
+            <Button type="submit" size="md" variant="primary" loading={s.busy} disabled={!s.pasted.trim()}>
+              Finish sign-in
+            </Button>
+          </div>
         )}
-      </ol>
-      {s.relay && !s.sent && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Address the browser ended on"
-            className="min-w-0 flex-1 font-mono text-code-sm"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="http://127.0.0.1:…/?code=…&state=…"
-            disabled={s.busy}
-            value={s.pasted}
-            onChange={(e) => onPaste(e.target.value)}
-          />
-          <Button type="submit" size="md" variant="primary" loading={s.busy} disabled={!s.pasted.trim()}>
-            Finish sign-in
-          </Button>
-        </div>
-      )}
-      {s.sent && <Note role="status">Sent. The server connects in a moment.</Note>}
-      {s.error && (
-        <Note tone="error" role="alert">
-          {s.error}
-        </Note>
-      )}
-      <Button size="sm" className="self-start" disabled={s.busy} onClick={onCancel}>
-        {s.sent ? 'Close' : 'Cancel'}
-      </Button>
-    </form>
+        {s.sent && <Note role="status">Sent. The server connects in a moment.</Note>}
+        {s.error && (
+          <Note tone="error" role="alert">
+            {s.error}
+          </Note>
+        )}
+        <Button size="sm" className="self-start" disabled={s.busy} onClick={onCancel}>
+          {s.sent ? 'Close' : 'Cancel'}
+        </Button>
+      </form>
+    </Card>
   );
 }
 
@@ -197,9 +191,11 @@ function ServerRow({
             {s.status === 'connected' && (
               <>
                 <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  className="rounded-xs text-meta text-muted underline-offset-2 hover:text-ink hover:underline pointer-coarse:min-h-11"
+                <Button
+                  size="xs"
+                  variant="link"
+                  tone="neutral"
+                  quiet
                   aria-expanded={toolsOpen}
                   onClick={() => {
                     if (!toolsOpen) {
@@ -211,7 +207,7 @@ function ServerRow({
                 >
                   {/* The count is known once listed: reading a server's tools is left to this button. */}
                   {tools === null ? 'Show tools' : tools.length === 1 ? '1 tool' : `${tools.length} tools`}
-                </button>
+                </Button>
               </>
             )}
           </span>
@@ -246,14 +242,16 @@ function ServerRow({
           )}
           {tools && tools.length === 0 && <Note>This server offers no tools.</Note>}
           {tools && tools.length > 0 && (
-            <ul aria-label={`${s.name} tools`} className="mt-1 flex flex-col gap-1 rounded-md bg-tint-well px-3 py-2">
-              {tools.map((t) => (
-                <li key={t.name} className="flex min-w-0 flex-col">
-                  <code className="font-mono text-code-sm break-all text-ink">{t.name}</code>
-                  {t.description && <span className="line-clamp-2 text-caption text-muted">{t.description}</span>}
-                </li>
-              ))}
-            </ul>
+            <Card className="mt-1">
+              <ul aria-label={`${s.name} tools`} className="flex flex-col gap-1">
+                {tools.map((t) => (
+                  <li key={t.name} className="flex min-w-0 flex-col">
+                    <code className="font-mono text-caption break-all text-ink">{t.name}</code>
+                    {t.description && <span className="line-clamp-2 text-caption text-muted">{t.description}</span>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
           )}
         </Collapse>
       )}
@@ -385,7 +383,7 @@ export function McpTaskDialog({
       onClosed={onClose}
       title="MCP servers"
       description="The tool servers this thread's agent can use. Switches here last until configuration reloads or the conversation closes. Apply current settings to refresh configuration for the next turn."
-      footer={
+      actions={
         <>
           <Button size="lg" loading={busy === 'refresh'} disabled={!!busy} onClick={() => void refresh()}>
             Refresh

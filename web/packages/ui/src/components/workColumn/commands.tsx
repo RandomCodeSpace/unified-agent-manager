@@ -1,4 +1,4 @@
-import { Row } from '@nodaic/ui';
+import { CodeBlock, ConfirmDialog, Row } from '@nodaic/ui';
 import { CircleX, Square } from 'lucide-react';
 import { memo, useId, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
@@ -7,7 +7,7 @@ import { cn } from '../../lib/cn';
 import { commandRunning, workCount, workCountText, type BackgroundCommand } from '../../lib/subagents';
 import { STATUS_WORD, useActions, useScope } from '../Subagents';
 import { Button } from '../ui/button';
-import { AlertDialog, useConfirm } from '../ui/dialog';
+import { useConfirm } from '../ui/confirm';
 import { Tip } from '../ui/tooltip';
 import { GLYPH, Head, ROW, SECTION } from './parts';
 import { Elapsed, Runs } from './runs';
@@ -50,7 +50,8 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
     size: 'small',
     mark: status === 'failed' ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined,
     detail: c.description ? (
-      <code translate="no" className="font-mono">
+      // The room at the end is the stop button's.
+      <code translate="no" className={cn('block truncate font-mono', stoppable && 'mr-6')}>
         {c.command}
       </code>
     ) : undefined,
@@ -116,24 +117,27 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
           {stop.error}
         </p>
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...confirm.props}
         title={c.description ? `Stop “${c.description}”?` : 'Stop this command?'}
         description="This kills the process. Output it has not written yet is lost, and the agent is not told."
         confirmLabel="Stop command"
+        variant="danger"
         onConfirm={() => {
           confirm.close();
           void kill();
         }}
       >
-        <code
+        <CodeBlock
           translate="no"
-          className="mt-3 block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
-          title={c.command}
-        >
-          {c.command}
-        </code>
-      </AlertDialog>
+          variant="quiet"
+          copy="none"
+          wrap="anywhere"
+          height="small"
+          code={c.command}
+          className="mt-3"
+        />
+      </ConfirmDialog>
     </li>
   );
 }

@@ -1,8 +1,7 @@
-import { ArrowUpFromLine, FileDiff, FilePen } from 'lucide-react';
+import { ConfirmDialog, type OpenDetails } from '@nodaic/ui';
+import { ArrowUpFromLine, FilePen } from 'lucide-react';
 import type { UnsavedTarget } from '../lib/useUnsavedGuard';
 import { Blocks } from './ui/blocks';
-import { Button } from './ui/button';
-import { AlertDialog } from './ui/dialog';
 
 const VERB = { settle: 'Settle', archive: 'Archive' } as const;
 const BACK = { settle: 'Reopen', archive: 'Unarchive' } as const;
@@ -12,7 +11,7 @@ const WHERE = {
 } as const;
 
 /**
- * The compact anchored confirmation (settle mock C): the counts as pills with their glyphs and
+ * The anchored confirmation (settle mock C): the counts as pills with their glyphs and
  * words, the first files and how many more, Open Changes, Cancel and "Settle anyway". It hangs
  * under the sidebar row that asked, or the control that asked, or is centred on a phone.
  */
@@ -21,49 +20,39 @@ export function SettleGuard({
   open,
   onOpenChange,
   onClosed,
-  busy,
   onConfirm,
 }: Readonly<{
   target: UnsavedTarget | null;
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange: (open: boolean, details: OpenDetails) => void;
   onClosed: () => void;
-  busy: boolean;
-  onConfirm: () => void;
+  /** Resolves once the Thread is put away, or once a refusal filled `target`. */
+  onConfirm: () => unknown;
 }>) {
   if (!target) return null;
   const { kind, pending: p, ships, paths, openChanges, anchor } = target;
   const more = (p?.uncommitted ?? 0) - paths.length;
-  // One popover: a request refused while it asks plainly fills this one in place, never a second.
+  // One question: a request refused while it asks plainly fills this one in place, never a second.
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
       onClosed={onClosed}
       anchor={anchor}
+      // Room for the three answers in one line beside the row.
+      className={openChanges ? 'min-[40rem]:w-96' : undefined}
       title={`${VERB[kind]} ${p ? 'with unsaved work' : 'this thread'}?`}
       description={`${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
         ships ? ` This ends its Ship. ${BACK[kind]} does not start it again.` : ''
       }`}
       confirmLabel={`${VERB[kind]} ${p ? 'anyway' : 'thread'}`}
-      danger={!!p}
-      busy={busy}
+      variant={p ? 'danger' : 'primary'}
       onConfirm={onConfirm}
-      aside={
-        openChanges &&
-        p &&
-        p.uncommitted > 0 && (
-          <Button size="sm" variant="ghost" className="mr-auto -ml-1.5" tone="neutral" onClick={openChanges}>
-            <FileDiff />
-            Open Changes
-          </Button>
-        )
-      }
+      extraAction={openChanges && p && p.uncommitted > 0 ? { label: 'Open Changes', onClick: openChanges } : undefined}
     >
       {/* Counts are blocks (DESIGN.md): neutral cells, the tone on the glyph and the word; nothing here is a filled tag. */}
       {p && (
         <Blocks
-          className="mt-1.5"
           items={[
             ...(p.uncommitted > 0
               ? [
@@ -91,7 +80,7 @@ export function SettleGuard({
         />
       )}
       {paths.length > 0 && (
-        <ul aria-label="Not committed" className="mt-1 flex flex-col">
+        <ul aria-label="Not committed" className="flex flex-col">
           {paths.map((path) => {
             const slash = path.lastIndexOf('/');
             return (
@@ -106,6 +95,6 @@ export function SettleGuard({
           {more > 0 && <li className="h-6 text-caption text-muted">and {more} more</li>}
         </ul>
       )}
-    </AlertDialog>
+    </ConfirmDialog>
   );
 }

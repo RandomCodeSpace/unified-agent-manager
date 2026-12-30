@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Copy, Ellipsis, Eye, GitCommitHorizontal, ShieldAlert, Undo2 } from 'lucide-react';
+import { Menu, MenuCheckboxItem, MenuSeparator, Tag, Text } from '@nodaic/ui';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { Copy, Ellipsis, Eye, ShieldAlert, Undo2 } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import { describeError, type ChangeFile, type FileDiff as FileDiffData } from '../../api';
 import { useCopied } from '../../lib/clipboard';
+import { PlaceContext, markPlace } from '../../lib/panelTabs';
 import { fileDigest, riskOf, type ReviewComment } from '../../lib/review';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
-import { Menu, type ActionItem } from '../ui/menu';
+import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
-import { AwayComment } from './comments';
-import { Counts, splitPath } from './fileFacts';
-import { useKeptScroll } from '../ui/side-panel';
 import { FileView } from './fileView';
 import { filePatch, lineIndex, numberedLines, placeOf, withoutWhitespace, type Anchor } from './patch';
 import type { CommentDrafts } from './useReview';
@@ -136,61 +135,62 @@ export function OpenFile({
         : []),
   ];
   const risk = riskOf(f.path);
-  const { dir, name } = splitPath(f.path);
-  const scroller = useKeptScroll('diff');
-  // The file changed since: their lines are not in the diff any more, or cannot be told from others.
-  const away = file ? writing.filter((c) => !placeOf(lines, c)) : [];
+  const place = useContext(PlaceContext);
   return (
-    <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 min-w-0 flex-1 flex-col">
-      <div className="shrink-0 px-3 py-1.5">
-        {/* The list beside it holds the status letter: the head is the name, its counts and what is exceptional. */}
-        <div className="flex min-h-8 flex-wrap items-center gap-x-2 text-caption text-muted">
-          <p className="min-w-0 text-ui break-all text-muted" translate="no">
-            {dir}
-            <span className="font-semibold text-ink">{name}</span>
-          </p>
-          <Counts file={f} />
-          {f.old_path && <span className="min-w-0 break-all">{`${f.status} from ${f.old_path}`}</span>}
-          {risk && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
-              <ShieldAlert aria-hidden="true" className="size-3" />
-              {risk.label}
-            </span>
-          )}
-          {quiet?.hides && (
-            <span className="shrink-0 text-meta text-muted">
-              {quiet.hunks.length ? 'Whitespace changes hidden' : 'Only whitespace'}
-            </span>
-          )}
-          {viewed === 'changed' && <span className="shrink-0 text-meta text-warning">Changed since viewed</span>}
-          {f.committed && (
-            <Tip
-              label={
-                f.committed === 'committed'
-                  ? 'All of this change is in commits.'
-                  : 'Part of this change is in commits; the rest is not committed yet.'
-              }
-            >
-              <span className="inline-flex shrink-0 items-center gap-1 text-meta text-muted">
-                <GitCommitHorizontal aria-hidden="true" className="size-3" />
-                {f.committed === 'committed' ? 'Committed' : 'Partly committed'}
-              </span>
-            </Tip>
-          )}
-          {f.session_tracked && (
-            <Tip label="The provider's session tracking lists this file, so this thread's session saw it change (a shell command, say). No edit tool touched it.">
-              <span className="shrink-0 text-meta text-muted">Session tracking</span>
-            </Tip>
-          )}
-          {/* Viewed, Open and the menu wrap as one group, so "⋯" never lands on a line alone. */}
-          <div className="ml-auto flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
-            <Checkbox
-              className="shrink-0"
-              aria-label={`Viewed ${f.path}`}
-              checked={viewed === 'viewed'}
-              onCheckedChange={onViewed}
-            >
-              Viewed
+    <div data-change-file={f.path} className="flex min-h-40 min-w-0 flex-1 flex-col px-3 pt-1.5 pb-3">
+      <FileView
+        path={f.path}
+        file={file}
+        status={f.status}
+        counts={f.binary || f.counts_unknown ? undefined : f}
+        patch={patch}
+        error={diff?.error ?? null}
+        comments={fileComments}
+        drafts={drafts}
+        onComment={onComment}
+        onRemoveComment={onRemoveComment}
+        onRevert={onRevert}
+        draftLine={draftLine}
+        quiet={quiet}
+        onAsked={onAsked}
+        position={place?.diff}
+        onPosition={(at) => markPlace(place, { diff: at })}
+        aside={
+          <span className="flex flex-wrap items-center gap-2 pointer-coarse:mr-0.5 pointer-coarse:gap-5">
+            {risk && (
+              <Tip label={risk.detail}>
+                <Tag tone="warning">
+                  <ShieldAlert aria-hidden="true" />
+                  {risk.label}
+                </Tag>
+              </Tip>
+            )}
+            {quiet?.hides && quiet.hunks.length > 0 && <Tag variant="plain">Whitespace changes hidden</Tag>}
+            {viewed === 'changed' && (
+              <Tag variant="plain" tone="warning">
+                Changed since viewed
+              </Tag>
+            )}
+            {f.committed && (
+              <Tip
+                label={
+                  f.committed === 'committed'
+                    ? 'All of this change is in commits.'
+                    : 'Part of this change is in commits; the rest is not committed yet.'
+                }
+              >
+                <Tag variant="plain">{f.committed === 'committed' ? 'Committed' : 'Partly committed'}</Tag>
+              </Tip>
+            )}
+            {f.session_tracked && (
+              <Tip label="The provider's session tracking lists this file, so this thread's session saw it change (a shell command, say). No edit tool touched it.">
+                <Tag variant="plain">Session tracking</Tag>
+              </Tip>
+            )}
+            <Checkbox aria-label={`Viewed ${f.path}`} checked={viewed === 'viewed'} onCheckedChange={onViewed}>
+              <Text as="span" size="s" tone="neutral">
+                Viewed
+              </Text>
             </Checkbox>
             {onOpenFile && (
               <Tip label="Open file">
@@ -205,59 +205,23 @@ export function OpenFile({
                 </Button>
               </Tip>
             )}
-            <Menu.Root modal={false}>
-              <Menu.Trigger render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} tone="neutral" />}>
-                <Ellipsis />
-              </Menu.Trigger>
-              <Menu.Content align="end">
-                <Menu.Actions items={items} />
-                <Menu.Separator />
-                <Menu.SwitchItem checked={hideWhitespace} onCheckedChange={onHideWhitespace}>
-                  Hide whitespace changes
-                </Menu.SwitchItem>
-              </Menu.Content>
-            </Menu.Root>
-          </div>
-        </div>
-      </div>
-      {/* Over the diff, not in it: a line that goes while its comment is written takes the box out of no reader's sight. */}
-      {drafts && onComment && away.length > 0 && (
-        <div className="max-h-1/2 shrink-0 overflow-y-auto px-3">
-          {away.map((c) => (
-            <AwayComment
-              key={c.id}
-              at={c}
-              drafts={drafts}
-              why="changed or is not in the diff any more"
-              onComment={onComment}
-            />
-          ))}
-        </div>
-      )}
-      {/* Its place comes back once there is something to scroll. The panel's own background again: the browser scrolls only an opaque pane without drawing the page anew (css.test.ts). */}
-      <div
-        ref={diff?.file ? scroller : undefined}
-        data-diff-scroller=""
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3"
-      >
-        <div className="overflow-hidden rounded-md bg-raised shadow-raised">
-          <FileView
-            path={f.path}
-            file={file}
-            patch={patch}
-            error={diff?.error ?? null}
-            bare
-            comments={fileComments}
-            drafts={drafts}
-            onComment={onComment}
-            onRemoveComment={onRemoveComment}
-            onRevert={onRevert}
-            draftLine={draftLine}
-            quiet={quiet}
-            onAsked={onAsked}
-          />
-        </div>
-      </div>
-    </section>
+            <Menu
+              align="end"
+              trigger={
+                <Button size="icon-sm" aria-label={`Actions for ${f.path}`} tone="neutral">
+                  <Ellipsis />
+                </Button>
+              }
+            >
+              <ActionItems items={items} />
+              <MenuSeparator />
+              <MenuCheckboxItem mark="switch" checked={hideWhitespace} onCheckedChange={onHideWhitespace}>
+                Hide whitespace changes
+              </MenuCheckboxItem>
+            </Menu>
+          </span>
+        }
+      />
+    </div>
   );
 }

@@ -1,17 +1,14 @@
+import { MeterKey, ShareMeter, Text } from '@nodaic/ui';
 import type { Meta, TokenCounts } from '../api';
-import { cn } from '../lib/cn';
 import { formatCount, fullNumber } from '../lib/cost';
 import { aggregateUsageModels, cacheHitRate, splitTokens, type UsageModel } from '../lib/token-usage';
 import { HelpTip } from './ui/tooltip';
 
-/** One neutral hue for every model's bar: the row's name tells the models apart (Output and Cache shade it lighter). */
-export const MODEL_COLORS = ['bg-ink'];
 const PARTS = [
-  { key: 'input', label: 'Input', shade: 'opacity-100' },
-  { key: 'output', label: 'Output', shade: 'opacity-60' },
-  { key: 'cache', label: 'Cache', shade: 'opacity-25' },
+  { key: 'input', label: 'Input' },
+  { key: 'output', label: 'Output' },
+  { key: 'cache', label: 'Cache' },
 ] as const;
-type Colors = ReadonlyMap<string, string>;
 type Names = ReadonlyMap<string, string>;
 const modelName = (model: UsageModel, names?: Names) => names?.get(model.model) || model.model || 'Unspecified model';
 
@@ -40,48 +37,31 @@ export function Count({ value }: Readonly<{ value: number }>) {
   return <span title={`${fullNumber(value)} tokens`}>{formatCount(value)}</span>;
 }
 
-/** The totals with a key to the bars: each part's swatch is that part's shade of the leading models' colours. */
-export function TokenSplitValues({ value, colors = [] }: Readonly<{ value: TokenCounts; colors?: readonly string[] }>) {
+/** The parts of a token split for a meter and its key: shades of one neutral colour, the row's name tells the models apart. */
+const meterParts = (split: ReturnType<typeof splitTokens>, format: (n: number) => string) =>
+  PARTS.map(({ key, label }) => ({ label, value: split[key], valueText: format(split[key]) }));
+
+/** The totals, which are the key to the bars too; the title has the exact figures. */
+export function TokenSplitValues({ value }: Readonly<{ value: TokenCounts }>) {
   const split = splitTokens(value);
-  const swatches = colors.length ? colors : ['bg-muted'];
   return (
-    <dl className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-meta">
-      {PARTS.map(({ key, label, shade }) => (
-        <div key={key} className="flex items-baseline gap-1.5">
-          <dt className="flex items-center gap-1.5 text-muted">
-            <span aria-hidden="true" className="flex shrink-0 overflow-hidden rounded-xs">
-              {swatches.map((color, i) => (
-                <span key={i} className={cn('h-2 w-1.5', color, shade)} />
-              ))}
-            </span>
-            {label}
-          </dt>
-          <dd className="text-caption text-ink tabular-nums">
-            <Count value={split[key]} />
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <MeterKey
+      tone="neutral"
+      parts={meterParts(split, formatCount)}
+      title={PARTS.map(({ key, label }) => `${label} ${fullNumber(split[key])} tokens`).join(', ')}
+    />
   );
 }
 
-function TokenBar({ model, color, names }: Readonly<{ model: UsageModel; color: string; names?: Names }>) {
-  const split = splitTokens(model);
-  const total = split.input + split.output + split.cache;
+function TokenBar({ model, names }: Readonly<{ model: UsageModel; names?: Names }>) {
+  const parts = meterParts(splitTokens(model), (n) => n.toLocaleString('en-US'));
   return (
-    <div
-      role="img"
-      aria-label={`${modelName(model, names)} token split: ${PARTS.map(({ key, label }) => `${label} ${split[key].toLocaleString('en-US')}`).join('; ')}`}
-      className="flex h-2 w-full overflow-hidden rounded-xs bg-sunken"
-    >
-      {PARTS.map(({ key, shade }) => (
-        <span
-          key={key}
-          className={cn('h-full', color, shade)}
-          style={{ width: `${(split[key] / Math.max(1, total)) * 100}%` }}
-        />
-      ))}
-    </div>
+    <ShareMeter
+      label={`${modelName(model, names)} token split`}
+      valueText={parts.map((part) => `${part.label} ${part.valueText}`).join('; ')}
+      tone="neutral"
+      parts={parts}
+    />
   );
 }
 
@@ -93,7 +73,9 @@ function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: N
     <HelpTip label={`${name} token split`}>
       <span className="block font-medium [overflow-wrap:anywhere]">{name}</span>
       {name !== model.model && model.model && (
-        <span className="block text-meta opacity-80 [overflow-wrap:anywhere]">{model.model}</span>
+        <Text as="span" size="xs" tone="neutral" className="block [overflow-wrap:anywhere]">
+          {model.model}
+        </Text>
       )}
       <span className="mt-2 block space-y-1 tabular-nums">
         {PARTS.map(({ key, label }) => (
@@ -101,14 +83,16 @@ function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: N
             <span>{label}</span>
             <span>
               {formatCount(split[key])}{' '}
-              <span className="opacity-80">({Math.round((split[key] / Math.max(1, total)) * 100)}%)</span>
+              <Text as="span" tone="neutral">
+                ({Math.round((split[key] / Math.max(1, total)) * 100)}%)
+              </Text>
             </span>
           </span>
         ))}
       </span>
-      <span className="mt-2 block text-meta opacity-80">
+      <Text as="span" size="xs" tone="neutral" className="mt-2 block">
         Cache: {formatCount(model.cache_read)} read · {formatCount(model.cache_write)} written.
-      </span>
+      </Text>
       <span className="mt-2 block">
         {model.input > 0
           ? `Cache hit: ${cacheHitText(model)} of input tokens served by cache reads. Cache writes are not hits.`
@@ -129,7 +113,9 @@ function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: N
       )}
       {model.tools.length > 1 && (
         <span className="mt-2 block space-y-1 pt-2">
-          <span className="block text-meta opacity-80">By tool</span>
+          <Text as="span" size="xs" tone="neutral" className="block">
+            By tool
+          </Text>
           {model.tools.map((tool) => (
             <span key={tool.provider} className="flex justify-between gap-4 tabular-nums">
               <span className="min-w-0 [overflow-wrap:anywhere]">{tool.provider}</span>
@@ -163,12 +149,7 @@ function ModelName({ model, names }: Readonly<{ model: UsageModel; names?: Names
  * Model rows, one line each (name, then cost, tokens and cache hit) over the model's token bar. With
  * `limit`, the rows past it fold into one "n other models" row (or "1 other model"); without it, every model shows.
  */
-export function ModelRows({
-  models,
-  colors,
-  names,
-  limit,
-}: Readonly<{ models: UsageModel[]; colors: Colors; names?: Names; limit?: number }>) {
+export function ModelRows({ models, names, limit }: Readonly<{ models: UsageModel[]; names?: Names; limit?: number }>) {
   const remainder = limit === undefined ? [] : models.slice(limit);
   const rows = remainder.length
     ? [
@@ -196,11 +177,7 @@ export function ModelRows({
                 </span>
               </span>
             </div>
-            <TokenBar
-              model={model}
-              names={names}
-              color={i === other ? 'bg-faint' : (colors.get(model.model) ?? MODEL_COLORS[0])}
-            />
+            <TokenBar model={model} names={names} />
           </div>
         ))}
       </div>
