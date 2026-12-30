@@ -1,13 +1,13 @@
-import { Check, Copy, KeyRound, LogOut, MonitorX } from 'lucide-react';
+import { Card, Code, CodeBlock, ConfirmDialog } from '@nodaic/ui';
+import { KeyRound, LogOut, MonitorX } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, errorCode } from '../api';
-import { useCopied } from '../lib/clipboard';
 import { pushEndpoint } from '../lib/notify';
 import { Note } from './common';
 import { Row } from './TaskDefaults';
 import { Button } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { useConfirm } from './ui/confirm';
 
 const CONFIRMS = {
   others: {
@@ -35,7 +35,6 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
   const [error, setError] = useState<string | null>(null);
   const [othersOut, setOthersOut] = useState(false);
   const [token, setToken] = useState<string | null>(null);
-  const [copied, copy] = useCopied();
 
   async function run(what: keyof typeof CONFIRMS) {
     setBusy(true);
@@ -59,7 +58,6 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
       );
     } finally {
       setBusy(false);
-      confirm.close();
     }
   }
 
@@ -94,33 +92,24 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
         </Button>
       </Row>
       {token && (
-        <div role="status" className="flex flex-col gap-2 rounded-md bg-tint-well px-3 py-2">
+        <Card role="status" className="flex flex-col gap-2">
           <Note>
-            The new access token, shown once. On the server, <code className="font-mono">uam web</code> prints it again.
+            The new access token, shown once. On the server, <Code>uam web</Code> prints it again.
           </Note>
-          <code className="font-mono text-ui break-all text-ink select-all">{token}</code>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={`${copied ? 'Copied' : 'Copy'} the new access token`}
-              onClick={() => copy(token)}
-            >
-              {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
+          <CodeBlock code={token} copyLabel="Copy the new access token" wrap="anywhere" />
+          <div>
             <Button size="sm" variant="ghost" onClick={() => setToken(null)}>
               Done
             </Button>
           </div>
-        </div>
+        </Card>
       )}
       {error && (
         <Note tone="error" role="alert">
           {error}
         </Note>
       )}
-      <AlertDialog {...confirm.props} {...ask} busy={busy} onConfirm={() => void run(confirm.target ?? 'others')} />
+      <ConfirmDialog {...confirm.props} {...ask} variant="danger" onConfirm={() => run(confirm.target ?? 'others')} />
     </div>
   );
 }

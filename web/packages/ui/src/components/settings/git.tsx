@@ -1,3 +1,4 @@
+import { Heading as NdHeading } from '@nodaic/ui';
 import { useState, type FormEvent } from 'react';
 import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../api';
 import { useApp, Note } from '../common';
@@ -39,7 +40,9 @@ export function GitSettings({
       />
       <div data-setting="git-coauthor" className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="text-ui font-medium text-ink">Co-author</h3>
+          <NdHeading level={3} size="s">
+            Co-author
+          </NdHeading>
           <Note id="git-coauthor-description">
             Add a Co-authored-by trailer to agents' commits. Off: commits carry no AI credit.
           </Note>
@@ -103,9 +106,9 @@ function Instructions({
   return (
     <form className="flex min-w-0 flex-col gap-2" onSubmit={onSubmit}>
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-ui font-medium text-ink">
+        <NdHeading level={3} size="s">
           <label htmlFor={id}>{label}</label>
-        </h3>
+        </NdHeading>
         <Note id={`${id}-help`}>{help}</Note>
       </div>
       <Textarea

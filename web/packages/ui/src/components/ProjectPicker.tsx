@@ -1,71 +1,37 @@
-import { Autocomplete } from '@base-ui/react/autocomplete';
-import { Combobox } from '@base-ui/react/combobox';
-import { Check, ChevronDown, Clock, Layers, FolderPlus, Search, Settings, X } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  ChoiceList,
+  Kbd,
+  Popover,
+  Row,
+  RowGroup,
+  RowList,
+  SearchDialog,
+  SearchInput,
+  type ChoiceHint,
+} from '@nodaic/ui';
+import { Check, ChevronDown, Clock, Layers, FolderPlus, Settings } from 'lucide-react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import type { Project, SessionSummary } from '../api';
-import { cn } from '../lib/cn';
 import { newTaskProject, searchProjects } from '../lib/tasks';
 import { HostMark, ProjectBadge } from './common/status';
-import { Skeleton, useApp } from './common/primitives';
-import { Key } from './InlinePicker';
-import { Button, buttonVariants } from './ui/button';
-import { CommandDialog } from './ui/dialog';
-import { Popover } from './ui/popover';
-import { Tip } from './ui/tooltip';
-import { itemClass, labelClass } from './ui/floating';
+import { useApp } from './common/primitives';
+import { Button } from './ui/button';
 
-const inputClass =
-  'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge pointer-coarse:h-11';
+/** The keys of Search and New thread. */
+export const KEY_HINTS: readonly ChoiceHint[] = [
+  { keys: '↑ ↓', label: 'Navigate' },
+  { keys: 'Enter', label: 'Select' },
+  { keys: 'Esc', label: 'Close' },
+];
 
-/**
- * A Project as Search and New thread list it, in one 44px row: badge, name, and its folder on a muted second line.
- * No Project's folder is UAM's own and stays unnamed.
- * `pathId`: the folder is the row's description, so its name stays the Project's (Search's buttons).
- */
-function ProjectRowText({ project, pathId }: Readonly<{ project: Project; pathId?: string }>) {
-  return (
-    <>
-      <ProjectBadge badge={project.badge} />
-      <span className="flex min-w-0 flex-1 flex-col text-left">
-        <span className="truncate text-ink">{project.name}</span>
-        {!project.scratch && (
-          <span
-            id={pathId}
-            aria-hidden={pathId ? true : undefined}
-            className="truncate text-meta text-muted"
-            title={project.dir}
-          >
-            {project.dir}
-          </span>
-        )}
-      </span>
-    </>
-  );
-}
-
-/** The key hints under Search and New thread. Keys mean nothing on a touch screen. */
-export function KeyHints() {
-  return (
-    <>
-      <div className="fade-rule mx-3 pointer-coarse:hidden" aria-hidden="true" />
-      <footer className="pointer-coarse:hidden flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-caption text-muted">
-        <span className="flex items-center gap-1">
-          <Key>↑</Key>
-          <Key>↓</Key> Navigate
-        </span>
-        <span className="flex items-center gap-1">
-          <Key>Enter</Key> Select
-        </span>
-        <span className="flex items-center gap-1">
-          <Key>Esc</Key> Close
-        </span>
-      </footer>
-    </>
-  );
-}
-
-/** A Project row's icon buttons: on touch each is a full 44px wide, so its neighbour does not take its presses. */
-const ROW_ICON = 'text-muted';
+/** The row of no filter. A Project's id is never empty. */
+const ALL = 'all';
+/** As wide as a project's icon, so all names start on one line. */
+const ALL_MARK = (
+  <span className="grid size-6 place-items-center">
+    <Layers className="size-4" />
+  </span>
+);
 
 /** Inside Search, selecting a project scopes the sidebar and leaves the input ready for a query. */
 export function SearchProjects({
@@ -83,69 +49,55 @@ export function SearchProjects({
   onEdit: (project: Project) => void;
   onRoutines: (project: Project) => void;
 }>) {
-  const id = useId();
   const matches = searchProjects(projects, query);
   if (!matches.length && query.trim()) return null;
   return (
-    <section aria-label="Projects" className="mb-1">
-      <h2 className={labelClass}>Projects</h2>
-      {!query.trim() && (
-        <Button
-          size="sm"
-          data-scope=""
-          aria-pressed={!filter}
-          className="w-full justify-start"
-          onClick={() => onPick(null)}
-        >
-          <Layers />
-          All projects{!filter && <Check className="ml-auto" />}
-        </Button>
-      )}
-      {matches.map((p) => (
-        <div
-          key={p.id}
-          className={cn(
-            'flex items-center gap-0.5 rounded-sm pr-1 hover:bg-fill-hover',
-            p.id === filter && 'bg-tint-selected',
-          )}
-        >
-          <Button
-            size="sm"
-            data-scope={p.id}
-            aria-pressed={p.id === filter}
-            aria-describedby={p.scratch ? undefined : `${id}-${p.id}`}
-            onClick={() => onPick(p.id)}
-            className="min-w-0 flex-1 justify-start"
+    <RowList label="Project filter" className="mb-1">
+      <RowGroup fixed title="Projects">
+        {!query.trim() && (
+          <Row
+            data-scope=""
+            mark={ALL_MARK}
+            chosen={filter ? false : 'quiet'}
+            end={!filter && <Check aria-hidden="true" />}
+            chosenAs="pressed"
+            onClick={() => onPick(null)}
           >
-            <ProjectRowText project={p} pathId={`${id}-${p.id}`} />
-            {p.id === filter && <Check />}
-          </Button>
-          <Tip label="Routines">
-            <Button size="icon" aria-label={`Routines of ${p.name}`} tone="neutral" onClick={() => onRoutines(p)}>
-              <Clock />
-            </Button>
-          </Tip>
-          {p.web_url && (
-            <Tip label="Open on the web">
-              <a
-                href={p.web_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Open ${p.name} on the web`}
-                className={buttonVariants({ size: 'icon', className: ROW_ICON })}
-              >
-                <HostMark href={p.web_url} branchLink={p.branch_link} />
-              </a>
-            </Tip>
-          )}
-          <Tip label="Edit project">
-            <Button size="icon" aria-label={`Edit ${p.name}`} tone="neutral" onClick={() => onEdit(p)}>
-              <Settings />
-            </Button>
-          </Tip>
-        </div>
-      ))}
-    </section>
+            All projects
+          </Row>
+        )}
+        {matches.map((p) => (
+          <Row
+            key={p.id}
+            data-scope={p.id}
+            mark={<ProjectBadge badge={p.badge} size="m" />}
+            detail={p.scratch ? undefined : p.dir}
+            chosen={p.id === filter ? 'quiet' : false}
+            center
+            end={p.id === filter && <Check aria-hidden="true" />}
+            chosenAs="pressed"
+            onClick={() => onPick(p.id)}
+            actionsShow="always"
+            actions={[
+              { label: `Routines of ${p.name}`, icon: <Clock />, onClick: () => onRoutines(p) },
+              ...(p.web_url
+                ? [
+                    {
+                      label: `Open ${p.name} on the web`,
+                      icon: <HostMark href={p.web_url} branchLink={p.branch_link} />,
+                      href: p.web_url,
+                      target: '_blank' as const,
+                    },
+                  ]
+                : []),
+              { label: `Edit ${p.name}`, icon: <Settings />, onClick: () => onEdit(p) },
+            ]}
+          >
+            {p.name}
+          </Row>
+        ))}
+      </RowGroup>
+    </RowList>
   );
 }
 
@@ -160,21 +112,25 @@ export function RoutinesProjectPicker({
   const project = projects.find((p) => p.id === value);
   const name = project?.name ?? 'All projects';
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        render={<Button size="md" aria-label={`Project: ${name}`} className="min-w-0 max-w-64 shrink sm:ml-1" />}
-      >
-        {project ? <ProjectBadge badge={project.badge} /> : <Layers className="text-muted" />}
-        <span className="min-w-0 truncate">{name}</span>
-        <ChevronDown className="text-muted" />
-      </Popover.Trigger>
-      <Popover.Content
+    // Limit the space for a long project name before it pushes the toolbar actions off the phone.
+    <div className="flex min-w-0 max-w-64 max-sm:-mx-1 sm:ml-1">
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
         aria-label="Project filter"
-        side="bottom"
-        align="start"
-        sideOffset={4}
         initialFocus={input}
-        className="w-72 max-w-(--available-width) gap-0 p-1"
+        className="w-72"
+        trigger={
+          <Button size="md" aria-label={`Project: ${name}`} className="shrink-0">
+            {project ? (
+              <ProjectBadge badge={project.badge} className="max-[24rem]:hidden" />
+            ) : (
+              <Layers className="text-muted max-[24rem]:hidden" />
+            )}
+            <span className="min-w-0 truncate">{name}</span>
+            <ChevronDown className="text-muted" />
+          </Button>
+        }
       >
         <FilterList
           projects={projects}
@@ -185,8 +141,8 @@ export function RoutinesProjectPicker({
             setOpen(false);
           }}
         />
-      </Popover.Content>
-    </Popover.Root>
+      </Popover>
+    </div>
   );
 }
 
@@ -202,60 +158,37 @@ function FilterList({
   onPick: (id: string | null) => void;
 }>) {
   const [query, setQuery] = useState('');
-  const rows = query.trim() ? searchProjects(projects, query) : [null, ...projects];
+  const options = useMemo(
+    () => [
+      ...(query.trim() ? [] : [{ value: ALL, label: 'All projects', mark: ALL_MARK }]),
+      ...searchProjects(projects, query).map((p) => ({
+        value: p.id,
+        label: p.name,
+        mark: <ProjectBadge badge={p.badge} />,
+      })),
+    ],
+    [projects, query],
+  );
   return (
-    // Inline: the popover around it is the surface, so Esc bubbles to it. A row press would fill the box with its value; the list closes instead.
-    <Autocomplete.Root
-      inline
-      open
-      mode="none"
-      autoHighlight="always"
-      keepHighlight
-      loopFocus={false}
-      value={query}
-      onValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
-    >
-      <div className="flex items-center gap-1.5 px-2 pb-1 text-muted">
-        <Search aria-hidden="true" className="size-3.5 shrink-0" />
-        <Autocomplete.Input
-          ref={input}
-          type="search"
-          aria-label="Search projects"
-          placeholder="Search projects…"
-          className={inputClass}
-        />
-      </div>
-      <Autocomplete.List
-        aria-label="Projects"
-        className="max-h-[min(60dvh,360px)] overflow-y-auto overflow-x-hidden overscroll-contain pt-1"
-      >
-        {rows.map((project) => {
-          const id = project?.id ?? null;
-          return (
-            <Autocomplete.Item
-              key={id ?? 'all'}
-              value={id ?? 'all'}
-              aria-current={filter === id || undefined}
-              className={cn(
-                itemClass,
-                'gap-2 data-highlighted:bg-fill data-highlighted:text-ink',
-                filter === id && 'text-ink',
-              )}
-              onClick={() => onPick(id)}
-            >
-              {project ? <ProjectBadge badge={project.badge} /> : <Layers />}
-              <span className="min-w-0 flex-1 truncate">{project?.name ?? 'All projects'}</span>
-              {filter === id && <Check aria-hidden="true" strokeWidth={2.5} className="!size-3.5 !text-accent" />}
-            </Autocomplete.Item>
-          );
-        })}
-        {rows.length === 0 && (
-          <p role="status" className="px-2 py-2 text-caption text-muted">
-            No project matches
-          </p>
-        )}
-      </Autocomplete.List>
-    </Autocomplete.Root>
+    <>
+      <SearchInput
+        ref={input}
+        label="Search projects"
+        placeholder="Search projects…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <ChoiceList
+        label="Projects"
+        className="max-h-[min(60dvh,360px)]"
+        field={input}
+        options={options}
+        start={filter ?? ALL}
+        current={filter ?? ALL}
+        onTake={(id) => onPick(id === ALL ? null : id)}
+        empty="No project matches"
+      />
+    </>
   );
 }
 
@@ -292,162 +225,92 @@ export function NewTaskPalette({
   onNewRoutine: () => void;
   onAllRoutines: () => void;
 }>) {
-  const input = useRef<HTMLInputElement>(null);
+  const { loaded } = useApp();
+  const [query, setQuery] = useState('');
   const pending = useRef<(() => void) | null>(null);
-  // A draft and the Add project dialog move focus themselves. Other actions need the opener to restore focus on close.
-  const leaveFocus = useRef(false);
+  // A draft and the Add project dialog take the focus themselves. Other actions need it back on the opener.
+  const [takesFocus, setTakesFocus] = useState(false);
   const choose = (action: () => void, ownFocus = false) => {
     pending.current = action;
-    leaveFocus.current = ownFocus;
+    setTakesFocus(ownFocus);
     onOpenChange(false);
   };
-  const entries: PaletteEntry[] = projects.map((project) => ({ key: project.id, project }));
+  const matches = useMemo(() => searchProjects(projects, query), [projects, query]);
+  const options = useMemo(
+    () =>
+      matches.map((project) => {
+        const place = projects.indexOf(project) + 1;
+        return {
+          value: project.id,
+          label: project.name,
+          // UAM's own folder of No Project stays unnamed.
+          detail: project.scratch ? undefined : <span title={project.dir}>{project.dir}</span>,
+          mark: <ProjectBadge badge={project.badge} size="m" />,
+          end:
+            place < 10 ? (
+              <span className="contents pointer-coarse:hidden">
+                <Kbd quiet>Alt+{place}</Kbd>
+              </span>
+            ) : undefined,
+        };
+      }),
+    [matches, projects],
+  );
+  const pick = (id: string) => choose(() => onPick(id), true);
   return (
-    <CommandDialog
+    <SearchDialog
       open={open}
-      onOpenChange={(o) => {
-        if (o) leaveFocus.current = false;
-        onOpenChange(o);
-      }}
+      onOpenChange={onOpenChange}
+      finalFocus={takesFocus ? false : undefined}
       onClosed={() => {
+        setQuery('');
+        setTakesFocus(false);
         const action = pending.current;
         pending.current = null;
         action?.();
       }}
-      initialFocus={input}
-      finalFocus={() => !leaveFocus.current}
       label="New thread"
-    >
-      <PaletteBody
-        entries={entries}
-        start={newTaskProject(projects, sessions, filter, selectedId)?.id}
-        input={input}
-        onClose={() => onOpenChange(false)}
-        onPick={(entry) => choose(() => onPick(entry.project.id), true)}
-        onAddProject={() => choose(onAddProject, true)}
-        onNewRoutine={() => choose(onNewRoutine)}
-        onAllRoutines={() => choose(onAllRoutines)}
-      />
-    </CommandDialog>
-  );
-}
-
-interface PaletteEntry {
-  key: string;
-  project: Project;
-}
-
-function PaletteBody({
-  entries,
-  start,
-  input,
-  onClose,
-  onPick,
-  onAddProject,
-  onNewRoutine,
-  onAllRoutines,
-}: Readonly<{
-  entries: PaletteEntry[];
-  start: string | undefined;
-  input: RefObject<HTMLInputElement | null>;
-  onClose: () => void;
-  onPick: (entry: PaletteEntry) => void;
-  onAddProject: () => void;
-  onNewRoutine: () => void;
-  onAllRoutines: () => void;
-}>) {
-  const id = useId();
-  const { loaded } = useApp();
-  const [query, setQuery] = useState('');
-  const matches = useMemo(
-    () =>
-      searchProjects(
-        entries.map((e) => e.project),
-        query,
-      ).map((project) => entries.find((e) => e.project === project)!),
-    [entries, query],
-  );
-  // Rows off screen skip style, layout and paint (content-visibility): with 300 Projects the palette opens about 10 frames sooner at 4x CPU throttle.
-  const option = (e: PaletteEntry) => (
-    <Combobox.Item
-      key={e.key}
-      value={e.key}
-      className={cn(
-        itemClass,
-        'h-11 gap-2.5 px-2.5 text-left [contain-intrinsic-size:auto_44px] [content-visibility:auto]',
-      )}
-      onClick={() => onPick(e)}
-    >
-      <ProjectRowText project={e.project} />
-      {entries.indexOf(e) < 9 && (
-        <span className="contents pointer-coarse:hidden">
-          <Key>Alt+{entries.indexOf(e) + 1}</Key>
-        </span>
-      )}
-    </Combobox.Item>
-  );
-  return (
-    // Inline in the dialog, which owns Esc. The start row is the selection, so it holds the highlight on open and when the search is cleared.
-    <Combobox.Root
-      inline
-      open
-      autoHighlight
-      loopFocus={false}
-      value={start ?? entries[0]?.key ?? null}
-      inputValue={query}
-      onInputValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
-    >
-      <div className="flex items-center gap-1 px-2 py-1.5 pointer-coarse:gap-2 pointer-coarse:py-0">
-        <Button size="icon" aria-label="Close" tone="neutral" onClick={onClose}>
-          <X />
-        </Button>
-        <Combobox.Input
-          ref={input}
-          aria-label="Search projects"
-          placeholder="Search projects…"
-          className={inputClass}
-          onKeyDown={(e) => {
-            const digit = e.altKey && !e.ctrlKey && !e.metaKey ? DIGIT.exec(e.code)?.[1] : undefined;
-            // A Project's number is its place in the full list; it picks the Project while the search shows it.
-            const hit = digit && matches.find((m) => m === entries[Number(digit) - 1]);
-            if (hit) {
-              e.preventDefault();
-              onPick(hit);
-            }
-          }}
-        />
-      </div>
-      <div className="max-h-[min(60dvh,420px)] overflow-y-auto overflow-x-hidden overscroll-contain p-1">
-        <p id={`${id}-label`} className={labelClass}>
-          New thread in
-        </p>
-        <Combobox.List aria-labelledby={`${id}-label`}>{matches.map(option)}</Combobox.List>
-        {matches.length === 0 && !loaded && (
-          <Skeleton label="Loading projects…" rows={3} className="gap-1 px-1 pb-1" rowClassName="h-10 w-full" />
-        )}
-        {matches.length === 0 && loaded && (
-          <p role="status" className="px-2 py-3 text-caption text-muted">
-            {entries.length ? 'No project matches' : 'No projects yet'}
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-hairline p-2">
-        <Button size="sm" onClick={onAddProject}>
-          <FolderPlus />
-          Add project
-        </Button>
-        {entries.length > 0 && (
-          <Button size="sm" onClick={onNewRoutine}>
-            <Clock />
-            New routine
+      fieldLabel="Search projects"
+      placeholder="Search projects…"
+      query={query}
+      onQueryChange={setQuery}
+      onKeyDown={(e) => {
+        const digit = e.altKey && !e.ctrlKey && !e.metaKey ? DIGIT.exec(e.code)?.[1] : undefined;
+        // A Project's number is its place in the full list; it picks the Project while the search shows it.
+        const hit = digit && matches.find((m) => m === projects[Number(digit) - 1]);
+        if (!hit) return;
+        e.preventDefault();
+        pick(hit.id);
+      }}
+      title="New thread in"
+      options={options}
+      detailPlace="below"
+      // The start row has the highlight at the start and with an empty search.
+      start={query.trim() ? undefined : newTaskProject(projects, sessions, filter, selectedId)?.id}
+      onTake={pick}
+      loading={!loaded}
+      empty={projects.length ? 'No project matches' : 'No projects yet'}
+      hints={KEY_HINTS}
+      foot={
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" onClick={() => choose(onAddProject, true)}>
+            <FolderPlus className="max-sm:hidden" />
+            Add project
           </Button>
-        )}
-        <Button size="sm" className="ml-auto" tone="neutral" onClick={onAllRoutines}>
-          All routines
-          <ChevronDown className="-rotate-90" />
-        </Button>
-      </div>
-      <KeyHints />
-    </Combobox.Root>
+          <div className="flex flex-1 items-center gap-1">
+            {projects.length > 0 && (
+              <Button size="sm" onClick={() => choose(onNewRoutine)}>
+                <Clock className="max-sm:hidden" />
+                New routine
+              </Button>
+            )}
+            <Button size="sm" className="ml-auto" tone="neutral" onClick={() => choose(onAllRoutines)}>
+              All routines
+              <ChevronDown className="-rotate-90 max-sm:hidden" />
+            </Button>
+          </div>
+        </div>
+      }
+    />
   );
 }

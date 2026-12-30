@@ -1,14 +1,28 @@
+import {
+  Card,
+  Code,
+  ColorChoice,
+  type ColorChoiceOption,
+  ConfirmDialog,
+  DescriptionList,
+  Dialog,
+  Heading as NdHeading,
+  IconChoice,
+  type IconChoiceOption,
+  Separator,
+  Steps,
+} from '@nodaic/ui';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
-import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
+import { ArrowRight, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
-  PICKED_BADGE_COLORS,
   DEFAULT_BRANCH_PREFIX,
   describeError,
   offers,
   isStatus,
   type Badge,
+  type BadgeColor,
   type BranchLinkDetection,
   type Project,
   type SessionSummary,
@@ -22,12 +36,30 @@ import { PreviousSessionsDialog, canImport } from './PreviousSessions';
 import { Field } from './TaskDefaults';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
-import { BADGE_TEXT, PROJECT_ICONS, PROJECT_EMOJI, projectIcon } from './common/status';
+import { BADGE_SERIES, PROJECT_ICONS, PROJECT_EMOJI, projectIcon } from './common/status';
 import { usePresence } from './ui/collapse';
-import { AlertDialog, Dialog } from './ui/dialog';
+import { useOpenAnchor } from './ui/confirm';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { lazyAgain } from '../lib/lazyAgain';
+
+/** The colors to pick for a Project's badge, each a color of data of the look. */
+const COLORS: ColorChoiceOption<BadgeColor>[] = [
+  { value: 'red', label: 'Red', series: 8 },
+  { value: 'orange', label: 'Orange', series: 2 },
+  { value: 'amber', label: 'Amber', series: 4 },
+  { value: 'lime', label: 'Lime', series: 7 },
+  { value: 'green', label: 'Green', series: 3 },
+  { value: 'cyan', label: 'Cyan', series: 5 },
+  { value: 'blue', label: 'Blue', series: 1 },
+  { value: 'pink', label: 'Pink', series: 6 },
+];
+const ICONS: IconChoiceOption[] = [
+  ...PROJECT_ICONS.map(([value, label, Glyph]) => ({ value, label, icon: <Glyph /> })),
+  ...PROJECT_EMOJI.map(([value, label]) => ({ value, label, text: value })),
+];
+/** The badges of earlier versions that show as one of these. */
+const COLOR_AS: Partial<Record<BadgeColor, BadgeColor>> = { teal: 'green', violet: 'blue' };
 
 /** The folder picker loads when Add project opens, never with the app. */
 const FolderPicker = lazyAgain(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
@@ -123,8 +155,7 @@ export function AddProjectDialog({
       initialFocus={first}
       title={review ? 'Add a project' : 'Choose a project folder'}
       description="Threads will run inside the folder you choose."
-      className="max-w-sheet-wide"
-      footer={
+      actions={
         <>
           {!review && dir && (
             <div className="mr-auto flex min-w-0 flex-1 items-center gap-2 self-center text-caption text-muted max-sm:basis-full">
@@ -158,34 +189,19 @@ export function AddProjectDialog({
         </>
       }
     >
-      <ol aria-label="Project setup" className="mb-5 flex items-center gap-3 text-caption">
-        <li
-          aria-current={!review ? 'step' : undefined}
-          className={cn('flex items-center gap-2', review ? 'text-muted' : 'text-ink')}
-        >
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-fill text-on-accent-fill">
-            {review ? <Check aria-hidden="true" className="size-3.5" /> : '1'}
-          </span>
-          Choose folder
-        </li>
-        <li aria-hidden="true" className="h-px min-w-3 flex-1 bg-hairline" />
-        <li
-          aria-current={review ? 'step' : undefined}
-          className={cn('flex items-center gap-2', review ? 'text-ink' : 'text-muted')}
-        >
-          <span
-            className={cn(
-              'flex size-6 shrink-0 items-center justify-center rounded-full',
-              review ? 'bg-accent-fill text-on-accent-fill' : 'bg-sunken',
-            )}
-          >
-            2
-          </span>
-          Review project
-        </li>
-      </ol>
+      <div className="mb-4">
+        <Steps
+          aria-label="Project setup"
+          direction="row"
+          narrow="line"
+          options={[
+            { label: 'Choose folder', state: review ? 'done' : 'current' },
+            { label: 'Review project', state: review ? 'current' : 'open' },
+          ]}
+        />
+      </div>
       {/* Keep the browser mounted through review so Back restores the same folder and selection. */}
-      <div ref={chooser} hidden={review} className={cn('flex-col gap-4', review ? 'hidden' : 'flex')}>
+      <div ref={chooser} hidden={review} className={cn('flex-col gap-3', review ? 'hidden' : 'flex')}>
         <Suspense fallback={<Loading />}>
           <FolderPicker
             key={browseKey}
@@ -199,6 +215,7 @@ export function AddProjectDialog({
         </Suspense>
         {recent.length > 0 && (
           <Select
+            wide
             aria-label="Recent folders"
             value=""
             items={[
@@ -214,14 +231,17 @@ export function AddProjectDialog({
           <div className="flex items-start gap-3">
             <FolderOpen aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted" />
             <div className="min-w-0">
-              <h3 className="break-words text-title text-ink">Ready to add {name.trim() || folderName}?</h3>
+              <NdHeading level={3} size="m" className="break-words">
+                Ready to add {name.trim() || folderName}?
+              </NdHeading>
               <Note>Review where your threads will run.</Note>
             </div>
           </div>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-sm bg-canvas p-3 text-ui">
-            <dt className="text-muted">Folder</dt>
-            <dd className="break-all text-ink">{dir}</dd>
-          </dl>
+          <Card>
+            <DescriptionList
+              items={[{ key: 'folder', label: 'Folder', value: <span className="break-all">{dir}</span> }]}
+            />
+          </Card>
           <Field id="add-name" label="Project name" hint="Leave empty to use the folder name.">
             <Input
               id="add-name"
@@ -367,6 +387,7 @@ export function EditProjectDialog({
       onOpenChange={(o) => !o && onClose()}
       onClosed={onClosed}
       initialFocus={first}
+      more
       title={
         <span className="flex items-center gap-2">
           <ProjectBadge badge={badge} />
@@ -374,7 +395,7 @@ export function EditProjectDialog({
         </span>
       }
       description={project.scratch ? undefined : <span className="text-caption">{project.dir}</span>}
-      footer={
+      actions={
         <>
           {/* In the foot, not the scrolling form, so it shows at any height (a phone's) without a scroll. */}
           {error && (
@@ -411,7 +432,7 @@ export function EditProjectDialog({
         <fieldset className="@container flex min-w-0 flex-col gap-2" disabled={busy || generating}>
           <legend className="mb-1 text-ui font-medium text-ink">Project icon</legend>
           <div className="flex flex-wrap items-center gap-2">
-            <ProjectBadge badge={badge} className="size-8 rounded-sm text-display-md" />
+            <ProjectBadge badge={badge} size="l" />
             <Button variant="secondary" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
               Choose icon
             </Button>
@@ -441,45 +462,24 @@ export function EditProjectDialog({
             </Button>
           )}
           {choosing && (
-            <div className="grid grid-cols-5 justify-items-center gap-1 @min-[356px]:grid-cols-10 pointer-coarse:@max-[480px]:grid-cols-5">
-              {[...PROJECT_ICONS, ...PROJECT_EMOJI].map(([value, label]) => (
-                <Button
-                  key={value}
-                  variant={!image && value === icon ? 'secondary' : 'ghost'}
-                  size="icon-md"
-                  aria-label={label}
-                  title={label}
-                  aria-pressed={!image && value === icon}
-
-                  onClick={() => {
-                    setBadge({ ...badge, icon: value, pinned: true });
-                    setLocalChoice(false);
-                  }}
-                >
-                  <ProjectBadge
-                    badge={{ ...badge, icon: value, pinned: true }}
-                    className="size-6 bg-transparent text-chat-lg"
-                  />
-                </Button>
-              ))}
-              {PICKED_BADGE_COLORS.map((color) => (
-                <Button
-                  key={color}
-                  variant="ghost"
-                  size="icon-md"
-                  aria-label={`Use ${color}`}
-                  title={color}
-                  aria-pressed={badge.color === color}
-                  onClick={() => setBadge({ ...badge, color })}
-                >
-                  <span
-                    className={cn('flex size-5 items-center justify-center rounded-full bg-current', BADGE_TEXT[color])}
-                  >
-                    {badge.color === color && <Check aria-hidden="true" className="text-canvas" />}
-                  </span>
-                </Button>
-              ))}
-            </div>
+            <IconChoice
+              label="Icon"
+              options={ICONS}
+              value={image ? '' : icon}
+              series={BADGE_SERIES[badge.color]}
+              onValueChange={(value) => {
+                setBadge({ ...badge, icon: value, pinned: true });
+                setLocalChoice(false);
+              }}
+            />
+          )}
+          {choosing && (
+            <ColorChoice
+              label="Color"
+              options={COLORS}
+              value={COLOR_AS[badge.color] ?? badge.color}
+              onValueChange={(color) => setBadge({ ...badge, color })}
+            />
           )}
         </fieldset>
         {!project.scratch && (
@@ -515,6 +515,7 @@ export function EditProjectDialog({
             hintVisible
           >
             <Select
+              wide
               id="edit-output-style"
               aria-describedby="edit-output-style-hint"
               value={style}
@@ -532,7 +533,7 @@ export function EditProjectDialog({
           >
             <Input
               id="edit-branch-prefix"
-              className="font-mono text-code-sm"
+              code
               spellCheck={false}
               autoComplete="off"
               aria-describedby="edit-branch-prefix-hint"
@@ -552,7 +553,7 @@ export function EditProjectDialog({
           </div>
         </section>
         {/* The Project's other doors, secondary here: Routines opens its view in place of this dialog; the others open over it and land back on their button. */}
-        <div className="fade-rule mt-1" aria-hidden="true" />
+        <Separator className="mt-1" />
         <div className="flex flex-wrap gap-2 pt-3">
           {onRoutines && (
             <Button
@@ -620,12 +621,11 @@ export function RemoveProjectDialog({
   onRemoved,
 }: DialogLifecycle & { project: Project; tasks: SessionSummary[]; onRemoved: (id: string) => void }) {
   const api = useApi();
-  const [busy, setBusy] = useState(false);
+  const anchor = useOpenAnchor(open);
   const [error, setError] = useState<string | null>(null);
   const unarchived = tasks.filter((t) => t.stage !== 'archived').length;
 
   async function confirm() {
-    setBusy(true);
     setError(null);
     try {
       // A 409 says what is in the way: an unarchived thread, or worktrees still on disk.
@@ -634,46 +634,43 @@ export function RemoveProjectDialog({
       onClose();
     } catch (e) {
       setError(describeError(e));
-    } finally {
-      setBusy(false);
+      // The question stays open, with the reason.
+      throw e;
     }
   }
 
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={open}
+      anchor={anchor}
       onOpenChange={(o) => !o && onClose()}
       onClosed={onClosed}
       title={`Remove ${project.name}?`}
       description={
         <>
           This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from UAM. The
-          directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
-          provider conversations in it are untouched.
+          directory <Code>{project.dir}</Code> and the provider conversations in it are untouched.
         </>
       }
+      className="min-[40rem]:w-96"
       confirmLabel="Remove project"
-      busy={busy}
+      variant="danger"
       disabled={unarchived > 0}
-      onConfirm={() => void confirm()}
+      errorText={error ?? undefined}
+      onConfirm={confirm}
     >
-      <div className="mt-3 flex min-w-0 items-center gap-2 text-ui font-medium text-ink">
+      <div className="flex min-w-0 items-center gap-2 text-ui font-medium text-ink">
         <ProjectBadge badge={project.badge} />
         <span className="truncate" title={project.name}>
           {project.name}
         </span>
       </div>
       {unarchived > 0 && (
-        <Note tone="warn" className="mt-3">
+        <Note tone="warn">
           {unarchived === 1 ? 'One thread is' : `${unarchived} threads are`} not archived. Archive every thread before
           removing this project.
         </Note>
       )}
-      {error && (
-        <Note tone="error" role="alert" className="mt-3">
-          {error}
-        </Note>
-      )}
-    </AlertDialog>
+    </ConfirmDialog>
   );
 }

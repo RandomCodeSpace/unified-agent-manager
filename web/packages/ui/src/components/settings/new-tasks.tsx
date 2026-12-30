@@ -158,7 +158,6 @@ export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'savi
         >
           <Select
             id="compact-threshold"
-            className="w-40 max-w-full"
             aria-describedby="compact-threshold-hint"
             value={String(settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD)}
             disabled={saving}

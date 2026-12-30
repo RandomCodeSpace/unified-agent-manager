@@ -1,9 +1,8 @@
+import { Card, ConfirmDialog, Heading as NdHeading, Separator, Stat } from '@nodaic/ui';
 import { ChevronLeft } from 'lucide-react';
 import { backupWhen, countsText, unmapped } from '../../../lib/backups';
-import { cn } from '../../../lib/cn';
 import { Note, Skeleton } from '../../common';
-import { AlertDialog } from '../../ui/dialog';
-import { Button, corner } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/checkbox';
 import { Input } from '../../ui/input';
 import { Mark, Heading } from './parts';
@@ -35,7 +34,6 @@ export function ImportPreview({
     unlockError,
     unlock,
     busy,
-    inFlight,
     error,
     replace,
     restore,
@@ -57,14 +55,9 @@ export function ImportPreview({
     </nav>
   );
   const heading = (
-    <h2
-      ref={title}
-      tabIndex={-1}
-      id="import-preview-title"
-      className="text-display-sm break-all text-ink outline-hidden"
-    >
+    <NdHeading level={2} size="m" ref={title} tabIndex={-1} id="import-preview-title" className="break-all">
       {name}
-    </h2>
+    </NdHeading>
   );
   if (!preview)
     return (
@@ -107,7 +100,7 @@ export function ImportPreview({
             .join(' ')}
         </p>
       </div>
-      <dl className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {(
           [
             ['Projects', preview.counts.projects],
@@ -115,12 +108,11 @@ export function ImportPreview({
             ['Routines', preview.counts.routines],
           ] as const
         ).map(([label, n]) => (
-          <div key={label} className={cn('flex flex-col-reverse bg-fill px-4 py-3', corner.md)}>
-            <dt className="text-caption text-muted">{label}</dt>
-            <dd className="text-display-sm text-ink tabular-nums">{n.toLocaleString()}</dd>
-          </div>
+          <Card key={label}>
+            <Stat label={label} value={n.toLocaleString()} />
+          </Card>
         ))}
-      </dl>
+      </div>
       {preview.projects.length > 0 && (
         <ProjectFolders
           preview={preview}
@@ -236,7 +228,8 @@ export function ImportPreview({
           </ul>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
+      <Separator />
+      <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
         <Button disabled={busy} onClick={onBack}>
           Cancel
@@ -250,15 +243,13 @@ export function ImportPreview({
           {error}
         </Note>
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...replace.props}
-        onOpenChange={(open) => !open && !inFlight.current && replace.close()}
         title="Replace UAM data?"
         description={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
         confirmLabel="Replace UAM data"
-        danger
-        busy={busy}
-        onConfirm={() => void restore(preview)}
+        variant="danger"
+        onConfirm={() => restore(preview)}
       />
     </section>
   );

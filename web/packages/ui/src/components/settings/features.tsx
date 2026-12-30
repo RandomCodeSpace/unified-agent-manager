@@ -1,3 +1,4 @@
+import { List, ListItem } from '@nodaic/ui';
 import {
   AppWindow,
   ChevronRight,
@@ -66,13 +67,15 @@ function FeatureRow({
   more,
 }: Readonly<{ icon: LucideIcon; children: ReactNode; more?: ReactNode }>) {
   return (
-    <div className="flex items-start gap-3 border-t border-hairline pt-3 first:border-t-0 first:pt-0">
-      <Icon aria-hidden="true" className="mt-2 size-4 shrink-0 text-muted" />
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        {children}
-        {more && <div className="flex flex-wrap items-center gap-2">{more}</div>}
-      </div>
-    </div>
+    <ListItem
+      mark={<Icon aria-hidden="true" className="text-muted" />}
+      title={
+        <div className="flex min-w-0 flex-col gap-2 font-normal">
+          {children}
+          {more && <div className="flex flex-wrap items-center gap-2">{more}</div>}
+        </div>
+      }
+    />
   );
 }
 
@@ -156,7 +159,8 @@ function SpecKitField({
   const field = {
     id,
     placeholder,
-    className: 'min-w-0 flex-1 basis-48 font-mono text-code-sm',
+    className: 'min-w-0 flex-1 basis-48',
+    code: true,
     spellCheck: false,
     autoComplete: 'off',
     'aria-describedby': `${id}-hint`,
@@ -217,9 +221,9 @@ function SpecKitSettings({ saving, save }: Readonly<Pick<SettingsSave, 'saving' 
         <div className="flex flex-col gap-3">
           {found === false && (
             <Note tone="warn">
-              UAM does not find <code className="font-mono text-code-sm">specify</code> on this server. Projects that
+              UAM does not find <code className="font-mono text-caption">specify</code> on this server. Projects that
               have Spec Kit in Git work without it. For all others, install it:{' '}
-              <code className="block font-mono text-code-sm [overflow-wrap:anywhere]">{INSTALL_SPECIFY}</code>
+              <code className="block font-mono text-caption [overflow-wrap:anywhere]">{INSTALL_SPECIFY}</code>
             </Note>
           )}
           <SpecKitField
@@ -250,7 +254,7 @@ function SpecKitSettings({ saving, save }: Readonly<Pick<SettingsSave, 'saving' 
 /** At the switch of a browser that agents cannot use yet, because the server has no `playwright-cli` that works. */
 const NoPlaywright = () => (
   <Note tone="warn">
-    This does not work yet: UAM finds no <code className="font-mono text-code-sm">playwright-cli</code> on this server
+    This does not work yet: UAM finds no <code className="font-mono text-caption">playwright-cli</code> on this server
     that it can use. The page below shows what to do.
   </Note>
 );
@@ -275,7 +279,7 @@ export function FeaturesPage({
   }, [api, browsers]);
   return loaded ? (
     <Section id="features" title="Features" subtitle="Turning a feature off hides its settings and keeps your choices.">
-      <div className="flex flex-col gap-3">
+      <List compact lines>
         <SpecKitSettings saving={saving} save={save} />
         <FeatureRow
           icon={ListChecks}
@@ -428,7 +432,7 @@ export function FeaturesPage({
             onChange={(backups) => void save({ backups })}
           />
         </FeatureRow>
-      </div>
+      </List>
     </Section>
   ) : (
     <PendingSection id="features" title="Features" label="Loading settings…" />

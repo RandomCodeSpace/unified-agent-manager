@@ -1,16 +1,16 @@
+import { ButtonLink, ListItem, Menu, Progress } from '@nodaic/ui';
 // The rows of the list of backups: a job with its progress, and a kept file.
 import { Archive, Download, Ellipsis, FileInput, Trash2, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BackupItem, BackupRun } from '../../../api';
 import { backupSize, backupWhen, RESTART_WAIT_MS, runTitle } from '../../../lib/backups';
-import { cn } from '../../../lib/cn';
-import { Button, buttonVariants } from '../../ui/button';
-import { Menu } from '../../ui/menu';
-import { Meter } from '../../ui/meter';
+import { PHONE } from '../../../lib/phone';
+import { useMedia } from '../../common/primitives';
+import { Button } from '../../ui/button';
+import { ActionItems } from '../../ui/actions';
 
 const kindLabel = (kind: BackupItem['kind']) => (kind === 'export' ? 'Export' : 'Automatic');
 
-const rowBox = 'flex min-h-14 items-center gap-3 px-3 py-2';
 const LOCKED_REASON = 'UAM is replacing its data.';
 
 /** A row for a job: its progress bar (none for a failed one), a caption, and its one action. */
@@ -35,41 +35,33 @@ export function ProgressRow({
 }>) {
   const percent = Math.round(Math.min(1, Math.max(0, share ?? 0)) * 100);
   return (
-    <li
+    <ListItem
       data-backup-running={running || undefined}
       tabIndex={running ? -1 : undefined}
-      className={cn(rowBox, 'bg-fill outline-hidden')}
+      mark={<Archive aria-hidden="true" className="text-muted" />}
+      title={<span className="block truncate">{title}</span>}
+      actions={
+        action && (
+          <Button variant="ghost" size="sm" aria-label={action.label} loading={action.busy} onClick={action.onClick}>
+            {action.text}
+          </Button>
+        )
+      }
     >
-      <Archive aria-hidden="true" className="size-4 shrink-0 text-muted" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-ui text-ink">{title}</span>
+      <div className="flex min-w-0 flex-col gap-1">
         {share !== null && (
           <>
-            <div
-              role="progressbar"
-              aria-label={title}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={percent}
-              className="max-w-72"
-            >
-              <Meter share={share} fill="bg-activity" />
-            </div>
+            <Progress label={title} value={percent} className="max-w-72" />
             {/* Read out in steps of 10%, not at every frame. */}
             <span role="status" className="sr-only">
               {title} {Math.floor(percent / 10) * 10}%
             </span>
           </>
         )}
-        <span className={cn('text-caption', tone === 'error' ? 'text-error' : 'text-muted')}>{caption}</span>
+        <span className={tone === 'error' ? 'text-error' : undefined}>{caption}</span>
         {children}
       </div>
-      {action && (
-        <Button variant="ghost" size="sm" aria-label={action.label} loading={action.busy} onClick={action.onClick}>
-          {action.text}
-        </Button>
-      )}
-    </li>
+    </ListItem>
   );
 }
 
@@ -163,19 +155,13 @@ export function ItemRow({
     item.secrets === 'encrypted' && 'keys and tokens',
   ].filter(Boolean);
   const lockedReason = locked ? LOCKED_REASON : undefined;
-  return (
-    <li data-backup-id={item.id} className={cn(rowBox, 'max-sm:flex-wrap', fresh && 'bg-fill')}>
-      <Archive aria-hidden="true" className="size-4 shrink-0 text-muted" />
-      {/* On a phone the buttons go under the name, so it has the line. */}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-sm:basis-4/5">
-        <span className="text-ui text-ink sm:truncate max-sm:[overflow-wrap:anywhere]">{item.name}</span>
-        <span className="text-caption text-muted">{details.join(' · ')}</span>
-      </div>
+  const phone = useMedia(PHONE);
+  const buttons = (
+    <>
       {automatic ? (
         <Button
           variant="secondary"
           size="sm"
-          className="max-sm:ml-auto"
           aria-label={`Restore ${item.name}`}
           disabled={jobRunning}
           onClick={onRestore}
@@ -184,66 +170,77 @@ export function ItemRow({
           Restore
         </Button>
       ) : (
-        <a
+        <ButtonLink
           href={href}
           download={item.name}
           aria-label={`Download ${item.name}`}
-          className={cn(buttonVariants({ variant: fresh ? 'primary' : 'secondary', size: 'sm' }), 'max-sm:ml-auto')}
+          variant={fresh ? 'primary' : 'secondary'}
+          size="small"
         >
           <Download aria-hidden="true" />
           Download
-        </a>
+        </ButtonLink>
       )}
-      <Menu.Root modal={false}>
-        <Menu.Trigger
-          render={
-            <Button
-              size="icon"
-              data-backup-actions=""
-              aria-label={`Actions for ${item.name}`}
-              className="shrink-0"
-              tone="neutral"
-            />
-          }
-        >
-          <Ellipsis />
-        </Menu.Trigger>
-        <Menu.Content align="end">
-          <Menu.Actions
-            items={[
-              ...(automatic
-                ? [
-                    {
-                      key: 'download',
-                      label: 'Download',
-                      icon: <Download />,
-                      onSelect: () => window.location.assign(href),
-                    },
-                  ]
-                : [
-                    {
-                      key: 'preview',
-                      label: 'Import…',
-                      icon: <FileInput />,
-                      disabled: locked,
-                      reason: lockedReason,
-                      // The preview's title takes focus.
-                      takesFocus: true,
-                      onSelect: onPreview,
-                    },
-                  ]),
-              {
-                key: 'delete',
-                label: 'Delete…',
-                icon: <Trash2 />,
-                disabled: locked,
-                reason: lockedReason,
-                onSelect: onDelete,
-              },
-            ]}
-          />
-        </Menu.Content>
-      </Menu.Root>
-    </li>
+      <Menu
+        align="end"
+        trigger={
+          <Button
+            size="icon"
+            data-backup-actions=""
+            aria-label={`Actions for ${item.name}`}
+            className="shrink-0"
+            tone="neutral"
+          >
+            <Ellipsis />
+          </Button>
+        }
+      >
+        <ActionItems
+          items={[
+            ...(automatic
+              ? [
+                  {
+                    key: 'download',
+                    label: 'Download',
+                    icon: <Download />,
+                    onSelect: () => window.location.assign(href),
+                  },
+                ]
+              : [
+                  {
+                    key: 'preview',
+                    label: 'Import…',
+                    icon: <FileInput />,
+                    disabled: locked,
+                    reason: lockedReason,
+                    // The preview's title takes focus.
+                    takesFocus: true,
+                    onSelect: onPreview,
+                  },
+                ]),
+            {
+              key: 'delete',
+              label: 'Delete…',
+              icon: <Trash2 />,
+              disabled: locked,
+              reason: lockedReason,
+              onSelect: onDelete,
+            },
+          ]}
+        />
+      </Menu>
+    </>
+  );
+  return (
+    <ListItem
+      data-backup-id={item.id}
+      mark={<Archive aria-hidden="true" className="text-muted" />}
+      title={<span className="block sm:truncate">{item.name}</span>}
+      // On a phone the buttons go under the name, so it has the line.
+      actions={phone ? undefined : buttons}
+    >
+      {details.join(' · ')}
+      {phone && <div className="flex justify-end gap-1.5 pt-1.5">{buttons}</div>}
+    </ListItem>
   );
 }

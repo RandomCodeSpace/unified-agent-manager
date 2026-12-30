@@ -10,7 +10,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Switch } from '../ui/switch';
-import { SETTINGS_SEGMENTS, Section, type AddSetting } from './parts';
+import { Section, type AddSetting } from './parts';
 
 const FORMATS: { value: AlertFormat; label: string }[] = [
   { value: 'json', label: 'Plain JSON' },
@@ -179,8 +179,8 @@ export function AlertsSettings() {
           Format
         </span>
         <Segmented
+          className="self-start"
           aria-labelledby={`${id}-format`}
-          className={SETTINGS_SEGMENTS}
           disabled={saving}
           value={alerts.format}
           onValueChange={(format) => void save({ format: format as AlertFormat })}

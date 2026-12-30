@@ -1,3 +1,4 @@
+import { Heading as NdHeading } from '@nodaic/ui';
 import type { Model, Settings } from '../../api';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../../lib/cost';
 import { customProviders, type CustomProvider } from '../../lib/customModels';
@@ -90,11 +91,11 @@ export function ModelsPage({
             const hidden = settings.hidden_models?.[p.owner] ?? [];
             return (
               <div key={p.key} role="group" aria-label={`${p.label} models`} className="flex flex-col gap-1">
-                <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-ui font-medium">
+                <NdHeading level={3} size="s" className="mb-1 flex flex-wrap items-baseline gap-x-2">
                   {p.label}
                   {p.custom && <span className="text-meta font-normal text-muted">Custom provider</span>}
                   {p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}
-                </h3>
+                </NdHeading>
                 {p.custom?.key_present === false && (
                   <Note tone="warn">
                     {p.custom.api_key_env

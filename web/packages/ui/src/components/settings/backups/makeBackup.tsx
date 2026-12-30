@@ -57,32 +57,29 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
           Make backup
         </Button>
       </div>
-      <Checkbox checked={usage} onCheckedChange={setUsage} aria-describedby={`${id}-usage`}>
-        <span className="flex flex-col gap-0.5">
-          <span className="text-ui text-ink">Include the detailed usage database</span>
-          <span id={`${id}-usage`} className="text-caption text-muted">
-            Every request since the first install. Adds about {backupSize(e.usage_detail_bytes)} to the file.
-          </span>
-        </span>
-      </Checkbox>
-      <Checkbox
-        checked={keys}
-        onCheckedChange={(on) => {
-          setKeys(on);
-          if (on) return;
-          setPassphrase('');
-          setConfirm('');
-        }}
-        aria-describedby={`${id}-keys`}
-      >
-        <span className="flex flex-col gap-0.5">
-          <span className="text-ui text-ink">Include keys and tokens</span>
-          <span id={`${id}-keys`} className="text-caption text-muted">
-            Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted with a passphrase
-            you choose.
-          </span>
-        </span>
-      </Checkbox>
+      <div className="-my-1 flex flex-col">
+        <Checkbox
+          id="backup-usage"
+          checked={usage}
+          onCheckedChange={setUsage}
+          help={`Every request since the first install. Adds about ${backupSize(e.usage_detail_bytes)} to the file.`}
+        >
+          Include the detailed usage database
+        </Checkbox>
+        <Checkbox
+          id="backup-keys"
+          checked={keys}
+          onCheckedChange={(on) => {
+            setKeys(on);
+            if (on) return;
+            setPassphrase('');
+            setConfirm('');
+          }}
+          help="Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted with a passphrase you choose."
+        >
+          Include keys and tokens
+        </Checkbox>
+      </div>
       {keys && (
         <div className="flex flex-col gap-2 pl-7">
           <label htmlFor={`${id}-pass`} className="flex flex-col gap-1 text-caption text-muted">

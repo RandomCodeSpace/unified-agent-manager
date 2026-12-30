@@ -1,11 +1,9 @@
-import { Check } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type SkillOption } from '../api';
 import { byCodeUnit } from '../lib/order';
 import { Note } from './common';
-import { rowClass } from './ui/button';
-import { cn } from '../lib/cn';
+import { Checkbox } from './ui/checkbox';
 import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
 
@@ -95,38 +93,20 @@ export function SkillChoices({
       )}
       {!skills && !error && <Spinner className="size-4 self-center text-muted" />}
       {skills && !every && (
-        <ul aria-label="Skills" className="-mx-2 flex flex-col">
+        <ul aria-label="Skills" className="flex flex-col gap-1">
           {/* A started Thread lists only what it pinned. */}
-          {(reason ? skills.filter((s) => effective.includes(s.name)) : skills).map((s) => {
-            const on = effective.includes(s.name);
-            return (
-              <li key={s.name}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  disabled={!!reason}
-                  onClick={() => toggle(s.name)}
-                  className={cn(
-                    rowClass,
-                    'min-h-8 cursor-default items-start py-1.5 text-[length:inherit] text-[color:inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
-                  )}
-                >
-                  <Check
-                    aria-hidden="true"
-                    strokeWidth={2.5}
-                    className={on ? 'mt-0.5 size-3.5 shrink-0 text-accent' : 'invisible mt-0.5 size-3.5 shrink-0'}
-                  />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-ui text-ink">{s.name}</span>
-                    {s.description && <span className="line-clamp-2 text-caption text-muted">{s.description}</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+          {(reason ? skills.filter((s) => effective.includes(s.name)) : skills).map((s) => (
+            <li key={s.name}>
+              <Checkbox checked={effective.includes(s.name)} disabled={!!reason} onCheckedChange={() => toggle(s.name)}>
+                <span className="flex min-w-0 flex-col">
+                  <span>{s.name} </span>
+                  {s.description && <span className="line-clamp-2 text-caption text-muted">{s.description}</span>}
+                </span>
+              </Checkbox>
+            </li>
+          ))}
           {missing.map((n) => (
-            <li key={n} className="px-2 py-1.5 text-ui text-muted">
+            <li key={n} className="py-1.5 text-ui text-muted">
               {n} <span className="text-caption">(not installed)</span>
             </li>
           ))}

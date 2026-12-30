@@ -1,3 +1,13 @@
+import {
+  Code,
+  ConfirmDialog,
+  Heading as NdHeading,
+  List,
+  ListItem,
+  MeterKey,
+  Row as ListRow,
+  ShareMeter,
+} from '@nodaic/ui';
 import { FolderOpen, TriangleAlert } from 'lucide-react';
 import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
@@ -21,19 +31,18 @@ import { Field, Row } from '../TaskDefaults';
 import { TaskList } from '../taskActions';
 import { Collapse, usePresence } from '../ui/collapse';
 import { Button } from '../ui/button';
-import { Chip } from '../ui/chip';
-import { AlertDialog, useConfirm } from '../ui/dialog';
+import { useConfirm } from '../ui/confirm';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { HelpTip } from '../ui/tooltip';
-import { SETTINGS_SEGMENTS, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
+import { SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 import { BranchRow, WorktreeRow } from './worktree-rows';
 import { lazyAgain } from '../../lib/lazyAgain';
 
 const RULE =
   'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
 // A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
-const card = 'flex flex-col gap-2 px-1';
+const card = 'flex flex-col px-1';
 /** While a size is still being measured, the sizes are read again this often. */
 const MEASURING_POLL_MS = 3000;
 const MB = 1024 ** 2;
@@ -115,9 +124,9 @@ export function WorktreesSettings({
       <FolderCard list={list} projectFolder={projectFolder} />
       {branches && (
         <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
-          <h2 id="worktrees-branches-title" className="text-title text-ink">
+          <NdHeading level={2} size="m" id="worktrees-branches-title">
             Branches
-          </h2>
+          </NdHeading>
           {branches}
         </section>
       )}
@@ -144,17 +153,16 @@ export function SetupCard() {
   const rows = projects.filter((p) => !p.scratch && (p.setup_command || offers(p, 'worktree')));
   if (!rows.length) return null;
   return (
-    <section aria-labelledby="setup-commands" className={card}>
-      <h2 id="setup-commands" tabIndex={-1} className="text-title text-ink outline-hidden">
+    <section aria-labelledby="setup-commands" className={cn(card, 'gap-2')}>
+      <NdHeading level={2} size="m" id="setup-commands" tabIndex={-1}>
         Worktree setup
-      </h2>
+      </NdHeading>
       <p className="text-caption text-muted">
         A Project&apos;s command runs once in each new worktree, before the first message goes to the agent. The files
-        that <code className="font-mono text-code-sm">.worktreeinclude</code> names are copied first.{' '}
-        <code className="font-mono text-code-sm">$UAM_PORT_BASE</code> is the first of ten ports the worktree has to
-        itself.
+        that <Code>.worktreeinclude</Code> names are copied first. <Code>$UAM_PORT_BASE</Code> is the first of ten ports
+        the worktree has to itself.
       </p>
-      <ul aria-label="Worktree setup">
+      <List aria-label="Worktree setup">
         {rows.map((p) => (
           <CommandRow
             key={p.id}
@@ -165,7 +173,7 @@ export function SetupCard() {
             placeholder="e.g. npm ci"
           />
         ))}
-      </ul>
+      </List>
     </section>
   );
 }
@@ -191,10 +199,10 @@ export function CheckGateCard() {
     };
   }, [api]);
   return (
-    <section aria-labelledby="check-commands" className={card}>
-      <h2 id="check-commands" tabIndex={-1} className="text-title text-ink outline-hidden">
+    <section aria-labelledby="check-commands" className={cn(card, 'gap-2')}>
+      <NdHeading level={2} size="m" id="check-commands" tabIndex={-1}>
         Check commands
-      </h2>
+      </NdHeading>
       <p className="text-caption text-muted">
         The Check gate runs a Project&apos;s command after a turn that edited files, in Allow all threads only.
       </p>
@@ -204,13 +212,13 @@ export function CheckGateCard() {
         </Note>
       )}
       {!error && (
-        <ul aria-label="Check commands">
+        <List aria-label="Check commands">
           {projects
             .filter((p) => !p.scratch)
             .map((p) => (
               <CheckCommandRow key={p.id} project={p} found={found?.[p.id]} looking={!found} />
             ))}
-        </ul>
+        </List>
       )}
     </section>
   );
@@ -287,56 +295,60 @@ function CommandRow({
     if (editing) input.current?.focus();
   }, [editing]);
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-hairline py-3 last:pb-0">
-      <div className="flex min-w-0 flex-1 basis-48 flex-col">
-        <span className="truncate text-ui text-ink">{project.name}</span>
-        <span className="text-caption text-muted">{where}</span>
-      </div>
-      {draft === null ? (
-        <div className="flex min-w-0 items-center gap-2">
-          {command && <code className="truncate font-mono text-code-sm text-ink">{command}</code>}
-          <Button
-            variant="link"
-            aria-label={`${command ? 'Change' : 'Set'} the ${kind} command of ${project.name}`}
-            onClick={() => setDraft(command ?? '')}
+    <ListItem
+      title={project.name}
+      actions={
+        draft === null ? (
+          <>
+            {command && <code className="truncate font-mono text-caption text-ink">{command}</code>}
+            <Button
+              size="sm"
+              flush="end"
+              tone="info"
+              aria-label={`${command ? 'Change' : 'Set'} the ${kind} command of ${project.name}`}
+              onClick={() => setDraft(command ?? '')}
+            >
+              <span className="font-medium">{command ? 'Change' : 'Set'}</span>
+            </Button>
+          </>
+        ) : (
+          <form
+            className="flex min-w-0 flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!saving) save(draft.trim());
+            }}
           >
-            {command ? 'Change' : 'Set'}
-          </Button>
-        </div>
-      ) : (
-        <form
-          className="flex min-w-0 flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!saving) save(draft.trim());
-          }}
-        >
-          <Input
-            id={fieldId}
-            aria-label={`${kind === 'check' ? 'Check' : 'Setup'} command of ${project.name}`}
-            className="w-64 min-w-0 font-mono text-code-sm"
-            spellCheck={false}
-            autoComplete="off"
-            ref={input}
-            placeholder={placeholder}
-            value={draft}
-            readOnly={saving}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button type="submit" variant="primary" size="sm" disabled={saving}>
-            Save
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
-            Cancel
-          </Button>
-        </form>
-      )}
+            <Input
+              id={fieldId}
+              aria-label={`${kind === 'check' ? 'Check' : 'Setup'} command of ${project.name}`}
+              className="w-64 min-w-0"
+              code
+              spellCheck={false}
+              autoComplete="off"
+              ref={input}
+              placeholder={placeholder}
+              value={draft}
+              readOnly={saving}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <Button type="submit" variant="primary" size="sm" disabled={saving}>
+              Save
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
+              Cancel
+            </Button>
+          </form>
+        )
+      }
+    >
+      {where}
       {error && (
-        <Note tone="error" role="alert" className="basis-full">
+        <Note tone="error" role="alert">
           {error}
         </Note>
       )}
-    </li>
+    </ListItem>
   );
 }
 
@@ -372,7 +384,8 @@ export function BranchPrefixField({
         <div className="flex flex-wrap items-center gap-2">
           <Input
             id="branch-prefix"
-            className="min-w-0 flex-1 basis-48 font-mono text-code-sm"
+            className="min-w-0 flex-1 basis-48"
+            code
             spellCheck={false}
             autoComplete="off"
             placeholder="No prefix"
@@ -397,47 +410,31 @@ export function BranchPrefixField({
 /** The disk: free of total, a bar of everything else, the worktrees and free space, and the 10% line. */
 function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: number }>) {
   const other = Math.max(0, disk.total_bytes - disk.free_bytes - worktrees);
-  const width = (n: number) => `${(n / disk.total_bytes) * 100}%`;
-  const legend = (swatch: string, label: string, value?: number) => (
-    <span className="flex items-center gap-1.5">
-      <span aria-hidden="true" className={cn('size-2.5 rounded-xs', swatch)} />
-      {label}
-      {value !== undefined && <span className="text-ink tabular-nums">{sizeText(value)}</span>}
-    </span>
-  );
+  const part = (label: string, value: number) => ({ label, value, valueText: sizeText(value) });
+  const used = { ...part('UAM worktrees', worktrees), tone: 'info' as const };
+  const rest = { ...part('Everything else', other), tone: 'neutral' as const };
+  const free = { label: 'Free', value: disk.free_bytes, ...(disk.low ? { tone: 'warning' as const } : { free: true }) };
   return (
-    <section aria-labelledby="worktrees-disk-title" className={cn(card, 'gap-4')}>
+    <section aria-labelledby="worktrees-disk-title" className={cn(card, 'gap-3')}>
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 id="worktrees-disk-title" className="text-title text-ink">
+        <NdHeading level={2} size="m" id="worktrees-disk-title">
           Disk
-        </h2>
+        </NdHeading>
         <span className={cn('flex items-center gap-1.5 text-ui tabular-nums', disk.low ? 'text-warning' : 'text-body')}>
           {disk.low && <TriangleAlert aria-hidden="true" className="size-4 self-center" />}
           <span className="font-medium">{sizeText(disk.free_bytes)} free</span> of {sizeText(disk.total_bytes)} ·{' '}
           {percentFree(disk)}%{disk.low && <span className="font-medium">· below 10%</span>}
         </span>
       </div>
-      <div className="relative pb-4">
-        <div
-          role="img"
-          aria-label={`Worktrees ${sizeText(worktrees)}, everything else ${sizeText(other)}, free ${sizeText(disk.free_bytes)}`}
-          className="flex h-3 overflow-hidden rounded-xs bg-sunken"
-        >
-          <span className="h-full bg-hairline-strong" style={{ width: width(other) }} />
-          <span className="h-full border-l-2 border-raised bg-accent" style={{ width: width(worktrees) }} />
-          <span className={cn('h-full flex-1 border-l-2 border-raised', disk.low ? 'bg-warning-wash' : 'bg-sunken')} />
-        </div>
-        {/* The 10% line: the warning starts once free space falls right of it. */}
-        <span aria-hidden="true" className="absolute -top-1 right-[10%] h-5 w-px bg-ink" />
-        <span aria-hidden="true" className="absolute top-4 right-[10%] translate-x-1/2 text-meta text-muted">
-          10%
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted">
-        {legend('bg-accent', 'UAM worktrees', worktrees)}
-        {legend('bg-hairline-strong', 'Everything else', other)}
-        {legend(disk.low ? 'bg-warning-wash ring-1 ring-warning' : 'bg-sunken ring-1 ring-hairline-strong', 'Free')}
-      </div>
+      {/* The mark is the 10% line: the warning starts once free space falls right of it. */}
+      <ShareMeter
+        label="Disk"
+        valueText={`Worktrees ${sizeText(worktrees)}, everything else ${sizeText(other)}, free ${sizeText(disk.free_bytes)}`}
+        parts={[rest, used, free]}
+        limit={disk.total_bytes * 0.9}
+        limitText="10% free"
+      />
+      <MeterKey parts={[used, rest, free]} />
     </section>
   );
 }
@@ -468,14 +465,17 @@ function WorktreeList({
     setError(null);
     setCleaned(null);
     let done: CleanResult | void = undefined;
+    let ok = true;
     try {
       done = await work();
     } catch (e) {
+      ok = false;
       setError(describeError(e));
     }
     await onChanged();
     setBusy(null);
     if (done) setCleaned(done);
+    return ok;
   };
   const remove = (w: WorktreeEntry, force: boolean) =>
     run('one', async () => {
@@ -490,17 +490,17 @@ function WorktreeList({
         });
       }
     });
-  const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b).finally(confirm.close));
+  const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b));
   const projectOf = (id?: string) => projects.find((p) => p.id === id);
   const { worktree, branch } = confirm.target ?? {};
   return (
-    <section aria-labelledby="worktrees-title" className={card}>
+    <section aria-labelledby="worktrees-title" className={cn(card, 'gap-2')}>
       {/* On a phone the button is a row of its own: 18px below, the 44px that it and the help above react on just meet. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pointer-coarse:gap-y-4.5">
         <div className="flex shrink-0 items-center gap-1">
-          <h2 id="worktrees-title" className="text-title text-ink">
+          <NdHeading level={2} size="m" id="worktrees-title">
             Worktrees and branches
-          </h2>
+          </NdHeading>
           <HelpTip label="Worktrees and branches" id="worktrees-help">
             {RULE}
           </HelpTip>
@@ -516,8 +516,17 @@ function WorktreeList({
                 .filter(Boolean)
                 .join(' · ')}
             </span>
-            <Button size="sm" disabled={busy !== null} onClick={() => void run('all', () => api.cleanMerged())}>
-              {busy === 'all' ? 'Cleaning up…' : onRemote ? 'Clean up merged, also on origin' : 'Clean up merged'}
+            <Button
+              size="sm"
+              flush="end"
+              // On a phone it has a line of its own, and its words start at the edge.
+              className="max-sm:-ml-2.5"
+              disabled={busy !== null}
+              onClick={() => void run('all', () => api.cleanMerged())}
+            >
+              <span className="font-medium">
+                {busy === 'all' ? 'Cleaning up…' : onRemote ? 'Clean up merged, also on origin' : 'Clean up merged'}
+              </span>
             </Button>
           </div>
         )}
@@ -532,7 +541,7 @@ function WorktreeList({
       {none ? (
         <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
       ) : (
-        <ul aria-label="Worktrees and branches" className="-mx-2 flex flex-col">
+        <ul aria-label="Worktrees and branches" className="flex flex-col gap-0.5">
           {list.worktrees.map((w) => (
             <WorktreeRow
               key={w.path}
@@ -540,6 +549,7 @@ function WorktreeList({
               project={projectOf(w.project_id)}
               largest={largest}
               busy={busy !== null}
+              asked={confirm.props.open && worktree?.path === w.path}
               onRemove={() => (w.uncommitted > 0 ? confirm.ask({ worktree: w }) : void remove(w, false))}
             />
           ))}
@@ -549,35 +559,34 @@ function WorktreeList({
               b={b}
               project={projectOf(b.project_id)}
               busy={busy !== null}
+              asked={confirm.props.open && branch?.project_id === b.project_id && branch.branch === b.branch}
               onDelete={() => confirm.ask({ branch: b })}
             />
           ))}
         </ul>
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...confirm.props}
-        className="max-w-88"
         title={branch ? 'Delete this branch?' : 'Remove this worktree?'}
         description={branch ? branchLoss(branch) : worktree && worktreeLoss(worktree)}
         confirmLabel={branch ? 'Delete branch' : 'Remove worktree'}
-        busy={busy !== null}
-        onConfirm={() => {
-          if (worktree) void remove(worktree, true);
-          else if (branch) void removeBranch(branch);
+        variant="danger"
+        errorText={error ?? undefined}
+        onConfirm={async () => {
+          // A worktree that could not be removed leaves the question open, with the reason.
+          if (worktree && !(await remove(worktree, true))) throw new Error('not removed');
+          if (branch) await removeBranch(branch);
         }}
       >
         {(branch ?? worktree)?.branch && (
-          <p className="mt-1 text-caption text-muted">
-            Branch{' '}
-            <Chip fill="well" className="h-auto px-1 font-mono text-ink">
-              {(branch ?? worktree)?.branch}
-            </Chip>
+          <p className="text-caption text-muted">
+            Branch <Code>{(branch ?? worktree)?.branch}</Code>
             {worktree &&
               ` stays${worktree.unpushed ? `, with ${counted(worktree.unpushed, 'commit')} not pushed` : ''}.`}
             {branch && (branch.pushed ? ' stays on origin.' : ' is not on origin.')}
           </p>
         )}
-      </AlertDialog>
+      </ConfirmDialog>
     </section>
   );
 }
@@ -619,11 +628,11 @@ function RemovedCard({ list }: Readonly<{ list: Worktrees }>) {
   const { projects } = useContext(TaskList);
   useMinuteTick();
   return (
-    <section aria-labelledby="worktrees-removed-title" className={card}>
+    <section aria-labelledby="worktrees-removed-title" className={cn(card, 'gap-2')}>
       <div className="flex items-center gap-1">
-        <h2 id="worktrees-removed-title" className="text-title text-ink">
+        <NdHeading level={2} size="m" id="worktrees-removed-title">
           Removed on settling
-        </h2>
+        </NdHeading>
         <HelpTip label="Removed on settling" id="worktrees-removed-help">
           {RULE}
         </HelpTip>
@@ -632,32 +641,29 @@ function RemovedCard({ list }: Readonly<{ list: Worktrees }>) {
         {list.removed.map((r) => {
           const project = projects.find((p) => p.id === r.project_id);
           return (
-            <li
-              key={`${r.path}:${r.at}`}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 rounded-sm px-2 py-2 text-ui text-muted sm:flex sm:min-h-9 sm:items-center sm:py-1.5"
-            >
-              <div className="flex min-w-0 items-center gap-2 sm:flex-1">
-                {project ? (
-                  <ProjectBadge badge={project.badge} className="opacity-60" />
-                ) : (
-                  <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
-                )}
-                <span className="min-w-0 flex-1 truncate">{r.thread || 'New thread'}</span>
-              </div>
-              <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-6 text-caption sm:col-span-1 sm:row-start-auto sm:max-w-[55%] sm:pl-0">
-                <span className="min-w-0 truncate font-mono text-code-sm">{r.branch}</span>
-                {r.branch_removed && <span className="shrink-0">merged, branch removed</span>}
-                {r.size_bytes !== undefined && (
-                  <span className="shrink-0 text-right tabular-nums">{worktreeSizeText(r.size_bytes)} freed</span>
-                )}
-              </div>
-              <time
-                dateTime={r.at}
-                title={dateTime(r.at)}
-                className="col-start-2 row-start-1 shrink-0 text-right text-caption tabular-nums sm:w-16"
+            <li key={`${r.path}:${r.at}`}>
+              <ListRow
+                size="small"
+                look="quiet"
+                wrap
+                mark={project ? <ProjectBadge badge={project.badge} /> : undefined}
+                detail={
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+                    <span className="min-w-0 truncate font-mono text-caption">{r.branch}</span>
+                    {r.branch_removed && <span>merged, branch removed</span>}
+                    {r.size_bytes !== undefined && (
+                      <span className="tabular-nums">{worktreeSizeText(r.size_bytes)} freed</span>
+                    )}{' '}
+                  </span>
+                }
+                end={
+                  <time dateTime={r.at} title={dateTime(r.at)}>
+                    {timeAgo(r.at)}
+                  </time>
+                }
               >
-                {timeAgo(r.at)}
-              </time>
+                {r.thread || 'New thread'}{' '}
+              </ListRow>
             </li>
           );
         })}
@@ -679,16 +685,16 @@ function homePath(path: string, defaultRoot?: string): string {
 function FolderCard({ list, projectFolder }: Readonly<{ list: Worktrees; projectFolder?: ReactNode }>) {
   return (
     <section aria-labelledby="worktrees-folder-title" className={cn(card, 'gap-4')}>
-      <h2 id="worktrees-folder-title" className="text-title text-ink">
+      <NdHeading level={2} size="m" id="worktrees-folder-title">
         Folders
-      </h2>
+      </NdHeading>
       {projectFolder}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
           <h3 className="text-caption text-muted">Folder for new worktrees</h3>
           <p className="text-caption text-muted">Existing worktrees stay where they are.</p>
         </div>
-        <code className="min-w-0 truncate font-mono text-code-sm text-body" title={list.root}>
+        <code className="min-w-0 truncate font-mono text-caption text-body" title={list.root}>
           {homePath(list.root, list.default_root)}
         </code>
       </div>
@@ -752,7 +758,6 @@ export function WorktreesPage({
         <Segmented
           aria-labelledby="threads-in-folder-label"
           aria-describedby="threads-in-folder-help"
-          className={SETTINGS_SEGMENTS}
           disabled={saving}
           value={settings.threads_in_folder ? 'folder' : 'worktree'}
           onValueChange={(v) => void save({ threads_in_folder: v === 'folder' })}
@@ -795,7 +800,7 @@ export function WorktreesPage({
           <Input
             ref={projectInput}
             id="default-project-dir"
-            className="min-w-0 flex-1 basis-full text-ui sm:basis-48"
+            className="min-w-0 flex-1 basis-full sm:basis-48"
             spellCheck={false}
             autoComplete="off"
             placeholder="/path/to/projects"

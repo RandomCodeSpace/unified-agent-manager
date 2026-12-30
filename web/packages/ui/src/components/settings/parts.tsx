@@ -1,3 +1,4 @@
+import { Heading as NdHeading } from '@nodaic/ui';
 // What every Settings page shares: its cards, its rows, and how a change is saved.
 import { useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../../ApiContext';
@@ -12,10 +13,6 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { HelpTip } from '../ui/tooltip';
-
-// Fit short choices to their labels. On a phone, let longer labels like “Match system” wrap within the track.
-export const SETTINGS_SEGMENTS =
-  'h-auto min-h-7 w-fit max-w-full pointer-coarse:h-auto pointer-coarse:min-h-11 [&_[role=radio]]:px-1.5 [&_[role=radio]]:whitespace-normal';
 
 /**
  * One titled group inside the Settings dialog. Its Add button reaches the header's right through `SectionAction`.
@@ -39,25 +36,22 @@ export function Section({
   const pageTitle = SETTINGS_PAGES.some((p) => p.label === title);
   return (
     // Plain `flex`: `not-hidden:flex` never applied (the cards stayed display block and lost their gaps); preflight keeps `[hidden]` at display none.
-    <section
-      hidden={hidden}
-      aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:w-fit [&_button[role=combobox]]:min-w-40 [&_button[role=combobox]]:max-w-80"
-    >
+    <section hidden={hidden} aria-labelledby={`${id}-title`} className="flex flex-col gap-4 px-1">
       {/* On a phone, the head goes with its title: an empty line would leave a gap (Settings.tsx). */}
       <div data-page-head={(pageTitle && !subtitle && !help) || undefined} className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* A page's own title: a phone shows it in the sheet's head already, and says the first sentence of its help
               in its place (`data-page-title`, `data-page-help`: Settings.tsx). */}
           <div className="flex items-center gap-1">
-            <h2
+            <NdHeading
+              level={2}
+              size="m"
               id={`${id}-title`}
               data-page-title={pageTitle || undefined}
               tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
-              className="text-display-sm text-ink"
             >
               {title}
-            </h2>
+            </NdHeading>
             {pageTitle && typeof help === 'string' && (
               <p data-page-help aria-hidden="true" className="hidden text-caption text-muted">
                 {firstSentence(help)}
@@ -87,9 +81,9 @@ export function PendingSection({
 }: Readonly<{ id: string; title: string; label: string; hidden?: boolean }>) {
   return (
     <section hidden={hidden} aria-labelledby={`${id}-title`} aria-busy="true" className="flex flex-col gap-4 px-1">
-      <h2 id={`${id}-title`} className="text-display-sm text-ink">
+      <NdHeading level={2} size="m" id={`${id}-title`}>
         {title}
-      </h2>
+      </NdHeading>
       <Skeleton label={label} rows={3} />
     </section>
   );

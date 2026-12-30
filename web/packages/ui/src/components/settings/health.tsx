@@ -1,13 +1,12 @@
+import { Card, Dialog, List, ListItem } from '@nodaic/ui';
 import { Check, CircleX, Download, RefreshCw, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type Health, type HealthCheck } from '../../api';
 import { saveBlob } from '../../lib/assist';
-import { cn } from '../../lib/cn';
 import { Note, Skeleton, dateTime, timeAgo } from '../common';
 import { SETTINGS_PAGES, type SettingsPage } from '../SettingsNav';
 import { Button } from '../ui/button';
-import { Dialog } from '../ui/dialog';
 import { Section } from './parts';
 
 const STATES: Record<HealthCheck['state'], { label: string; icon: LucideIcon; tone: string }> = {
@@ -20,29 +19,31 @@ function CheckRow({ check, onOpenPage }: Readonly<{ check: HealthCheck; onOpenPa
   const { label, icon: Icon, tone } = STATES[check.state];
   const page = SETTINGS_PAGES.find((p) => p.id === check.page);
   return (
-    <li className="flex items-start gap-3 py-2.5">
-      <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', tone)} />
-      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
-          <p className="text-ui text-body [overflow-wrap:anywhere]">
-            <span className="font-medium text-ink">{check.name}</span> <span className="sr-only">{label}</span>{' '}
-            <span>{check.text}</span>
-            {check.detail && (
-              <>
-                {' '}
-                <span className="text-muted">{check.detail}</span>
-              </>
-            )}
-          </p>
-          {check.fix && <Note>{check.fix}</Note>}
-        </div>
-        {page && (
-          <Button size="sm" variant="secondary" className="-my-1" onClick={() => onOpenPage(page.id)}>
+    <ListItem
+      mark={<Icon aria-hidden="true" className={tone} />}
+      title={
+        <p className="text-body [overflow-wrap:anywhere]">
+          <span className="font-medium text-ink">{check.name}</span> <span className="sr-only">{label}</span>{' '}
+          <span>{check.text}</span>
+          {check.detail && (
+            <>
+              {' '}
+              <span className="text-muted">{check.detail}</span>
+            </>
+          )}
+        </p>
+      }
+      actions={
+        page && (
+          <Button size="sm" variant="secondary" onClick={() => onOpenPage(page.id)}>
             {`Open ${page.label}`}
           </Button>
-        )}
-      </div>
-    </li>
+        )
+      }
+      className="min-h-10 content-center"
+    >
+      {check.fix && <Note>{check.fix}</Note>}
+    </ListItem>
   );
 }
 
@@ -95,11 +96,11 @@ export function HealthSettings({ onOpenPage }: Readonly<{ onOpenPage: (id: Setti
   return (
     <div className="flex flex-col gap-3">
       {health ? (
-        <ul aria-label="Checks" aria-busy={running} className="flex flex-col divide-y divide-hairline">
+        <List compact lines aria-label="Checks" aria-busy={running}>
           {health.checks.map((check, i) => (
             <CheckRow key={`${i}-${check.name}`} check={check} onOpenPage={onOpenPage} />
           ))}
-        </ul>
+        </List>
       ) : (
         running && <Skeleton label="Running the checks…" rows={6} />
       )}
@@ -139,8 +140,8 @@ export function HealthSettings({ onOpenPage }: Readonly<{ onOpenPage: (id: Setti
         onClosed={() => setReport(null)}
         title="Report"
         description="This is the whole file, as it is saved."
-        className="sm:max-w-3xl"
-        footer={
+        size="large"
+        actions={
           <Button
             variant="primary"
             onClick={() => {
@@ -153,8 +154,10 @@ export function HealthSettings({ onOpenPage }: Readonly<{ onOpenPage: (id: Setti
           </Button>
         }
       >
-        <section aria-label="Report text" className="overflow-x-auto rounded-md bg-tint-well p-3">
-          <pre className="font-mono text-meta text-body">{report?.text}</pre>
+        <section aria-label="Report text">
+          <Card className="overflow-x-auto">
+            <pre className="font-mono text-meta text-body">{report?.text}</pre>
+          </Card>
         </section>
       </Dialog>
     </div>

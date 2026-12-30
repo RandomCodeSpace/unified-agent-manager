@@ -1,11 +1,10 @@
-import { Radio } from '@base-ui/react/radio';
-import { RadioGroup } from '@base-ui/react/radio-group';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { RadioGroup, Disclosure, Heading as NdHeading } from '@nodaic/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { PROVIDER_STYLE, type OutputStyle, type Settings } from '../api';
 import { cn } from '../lib/cn';
-import { Note, Summary } from './common';
-import { Button, rowClass } from './ui/button';
+import { Note } from './common';
+import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Select, type SelectOption } from './ui/select';
 import { Textarea } from './ui/textarea';
@@ -64,33 +63,21 @@ export function ChoiceRadioGroup({
       aria-label={label}
       value={value}
       disabled={disabled}
-      onValueChange={(v) => v !== value && onChange(v as string)}
-      className="-mx-2 flex flex-col"
-    >
-      {rows.map((r) => (
-        <Radio.Root
-          key={r.id}
-          value={r.id}
-          disabled={r.disabled}
-          className={cn(
-            rowClass,
-            'group/choice min-h-8 cursor-default items-start py-1.5 focus-visible:bg-fill-hover focus-visible:-outline-offset-2 data-disabled:pointer-events-none pointer-coarse:min-h-11',
-          )}
-        >
-          <Check
-            aria-hidden="true"
-            strokeWidth={2.5}
-            className="invisible mt-0.5 size-3.5 shrink-0 text-accent group-data-checked/choice:visible"
-          />
+      onValueChange={(v) => v !== value && onChange(v)}
+      className="gap-1"
+      options={rows.map((r) => ({
+        value: r.id,
+        disabled: r.disabled,
+        label: (
           <span className="flex min-w-0 flex-col">
-            <span className="text-ui text-ink">{r.name}</span>
+            <span>{r.name} </span>
             {r.description && (
               <span className={cn('text-caption text-muted', clampDescription && 'line-clamp-2')}>{r.description}</span>
             )}
           </span>
-        </Radio.Root>
-      ))}
-    </RadioGroup>
+        ),
+      }))}
+    />
   );
 }
 
@@ -179,9 +166,9 @@ export function OutputStyleSettings({
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <h3 className="text-ui font-medium text-ink">
+        <NdHeading level={3} size="s">
           <label htmlFor="output-style-default">Default style</label>
-        </h3>
+        </NdHeading>
         <Note id="output-style-default-help">What threads use unless their Project or the thread picks another.</Note>
         <Select
           id="output-style-default"
@@ -200,12 +187,13 @@ export function OutputStyleSettings({
       </div>
       {builtin.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
-          <h3 className="text-ui font-medium text-ink">Built in</h3>
+          <NdHeading level={3} size="s">
+            Built in
+          </NdHeading>
           {builtin.map((b) => (
-            <details key={b.name} className="rounded-sm bg-tint-well px-2.5 py-2">
-              <Summary className="text-ui text-ink">{b.name}</Summary>
-              <p className="mt-2 text-caption whitespace-pre-line text-muted">{b.text}</p>
-            </details>
+            <Disclosure key={b.name} summary={<span className="font-normal">{b.name}</span>}>
+              <p className="text-caption whitespace-pre-line text-muted">{b.text}</p>
+            </Disclosure>
           ))}
         </div>
       )}
@@ -223,7 +211,9 @@ export function OutputStyleSettings({
           else clear(result);
         }}
       >
-        <h3 className="text-ui font-medium text-ink">Library</h3>
+        <NdHeading level={3} size="s">
+          Library
+        </NdHeading>
         {rows.length === 0 && <Note>No styles yet. Add one to pick it here, in a Project or in a thread's Tools.</Note>}
         {rows.map((r, i) => (
           <fieldset key={r.key} className="flex min-w-0 flex-col gap-2">

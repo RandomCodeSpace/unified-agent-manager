@@ -1,12 +1,11 @@
+import { Link, Meter, RowGround, RowPress, Tag } from '@nodaic/ui';
 import { ArrowUp, Check, CircleDot } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { offers, type KeptBranch, type Project, type WorktreeEntry } from '../../api';
-import { cn } from '../../lib/cn';
 import { worktreeSizeText } from '../../lib/worktrees';
 import { ProjectBadge } from '../common';
 import { useTaskActions } from '../taskActions';
-import { Button, coarseHit } from '../ui/button';
-import { Chip } from '../ui/chip';
+import { Button } from '../ui/button';
 
 const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
 
@@ -16,44 +15,47 @@ function Row({
   project,
   lead,
   trail,
-}: Readonly<{ entry: WorktreeEntry | KeptBranch; project?: Project; lead: ReactNode; trail: ReactNode }>) {
+}: Readonly<{
+  entry: WorktreeEntry | KeptBranch;
+  project?: Project;
+  lead: ReactNode;
+  trail: ReactNode;
+}>) {
   const actions = useTaskActions();
   const path = 'path' in entry ? entry.path : undefined;
   return (
-    // For a finger the lines stand apart: the thread's name and the button react on 44px, which is more than they show.
-    <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-2 hover:bg-fill-hover pointer-coarse:gap-y-2 pointer-coarse:py-3">
-      <div className="flex w-32 shrink-0 flex-col items-end gap-1 max-sm:w-20">{lead}</div>
-      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          {project ? (
-            <ProjectBadge badge={project.badge} />
-          ) : (
-            <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
-          )}
-          {entry.task_id ? (
-            // The name truncates inside, so the button's own hit area (::after) is not clipped with it.
-            <button
-              type="button"
-              className={cn(
-                "relative flex min-w-0 text-left text-ui text-ink after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:underline",
-                coarseHit,
+    <RowGround as="li" className="-ml-2.5 max-sm:-mr-2.5 sm:-mr-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-0.5 max-sm:py-1.5 sm:pr-1.5">
+        <div className="flex w-32 shrink-0 flex-col items-end gap-1 max-sm:w-20">{lead}</div>
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+          {project && <ProjectBadge badge={project.badge} className="shrink-0" />}
+          <div className="min-w-0">
+            <p className="flex min-w-0 items-center gap-2 text-ui text-ink">
+              {entry.task_id ? (
+                // A press anywhere on the row opens the thread.
+                <RowPress className="min-w-0 truncate" onClick={() => actions.select(entry.task_id!)}>
+                  {entry.thread || 'New thread'}
+                </RowPress>
+              ) : (
+                <span className="truncate text-muted">No thread</span>
               )}
-              onClick={() => actions.select(entry.task_id!)}
+              {entry.stage && entry.stage !== 'active' && <Tag>{STAGE[entry.stage]}</Tag>}
+            </p>
+            {/* Above the area of the press, so the name can be selected and its tip shows. */}
+            <p
+              className="pointer-fine:relative pointer-fine:z-1 w-fit max-w-full truncate font-mono text-caption text-muted"
+              title={path ?? entry.branch}
             >
-              <span className="min-w-0 truncate">{entry.thread || 'New thread'}</span>
-            </button>
-          ) : (
-            <span className="min-w-0 truncate text-ui text-muted">No thread</span>
-          )}
-          {entry.stage && entry.stage !== 'active' && <Chip fill="outline">{STAGE[entry.stage]}</Chip>}
+              {entry.branch || path}
+            </p>
+            <Kept entry={entry} />
+          </div>
         </div>
-        <span className="truncate font-mono text-code-sm text-muted" title={path ?? entry.branch}>
-          {entry.branch || path}
-        </span>
-        <Kept entry={entry} />
+        <div className="flex shrink-0 items-center justify-between gap-3 max-sm:w-full sm:ml-4 sm:grid sm:grid-cols-[10rem_4.5rem]">
+          {trail}
+        </div>
       </div>
-      <div className="ml-auto flex shrink-0 items-center justify-between gap-3 max-sm:w-full">{trail}</div>
-    </li>
+    </RowGround>
   );
 }
 
@@ -62,16 +64,21 @@ function Kept({ entry }: Readonly<{ entry: WorktreeEntry | KeptBranch }>) {
   if (!entry.kept || ('uncommitted' in entry && entry.uncommitted > 0 && entry.kept.endsWith('not committed')))
     return null;
   const text = entry.kept.charAt(0).toUpperCase() + entry.kept.slice(1);
-  if (!entry.url) return <span className="text-caption text-body">{text}</span>;
   return (
-    <a
-      href={entry.url}
-      target="_blank"
-      rel="noreferrer"
-      className="self-start text-caption text-link underline-offset-2 hover:underline pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center"
-    >
-      {text}
-    </a>
+    <p className="text-caption text-muted">
+      {entry.url ? (
+        <Link
+          href={entry.url}
+          target="_blank"
+          rel="noreferrer"
+          className="pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center"
+        >
+          {text}
+        </Link>
+      ) : (
+        text
+      )}
+    </p>
   );
 }
 
@@ -81,8 +88,16 @@ export function WorktreeRow({
   project,
   largest,
   busy,
+  asked,
   onRemove,
-}: Readonly<{ w: WorktreeEntry; project?: Project; largest: number; busy: boolean; onRemove: () => void }>) {
+}: Readonly<{
+  w: WorktreeEntry;
+  project?: Project;
+  largest: number;
+  busy: boolean;
+  asked: boolean;
+  onRemove: () => void;
+}>) {
   return (
     <Row
       entry={w}
@@ -96,12 +111,14 @@ export function WorktreeRow({
               `${w.size_partial ? '≥ ' : ''}${worktreeSizeText(w.size_bytes)}`
             )}
           </span>
-          <span aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-sunken">
-            <span
-              className="block h-full origin-right rounded-full bg-accent"
-              style={{ transform: `scaleX(${w.size_bytes ? Math.min(1, w.size_bytes / largest) : 0})` }}
-            />
-          </span>
+          <Meter
+            aria-hidden="true"
+            label="Share of the largest worktree"
+            size="small"
+            value={w.size_bytes ?? 0}
+            max={largest || 1}
+            className="w-full"
+          />
         </>
       }
       trail={
@@ -113,7 +130,17 @@ export function WorktreeRow({
             ]}
           />
           {offers(w, 'remove') && (
-            <Button size="sm" aria-label={`Remove worktree ${w.branch || w.path}`} disabled={busy} onClick={onRemove}>
+            <Button
+              size="sm"
+              flush="end"
+              className="sm:justify-self-end"
+              aria-label={`Remove worktree ${w.branch || w.path}`}
+              // Without files to lose it goes at once.
+              aria-haspopup={asked || w.uncommitted > 0 ? 'dialog' : undefined}
+              aria-expanded={asked || w.uncommitted > 0 ? asked : undefined}
+              disabled={busy}
+              onClick={onRemove}
+            >
               Remove
             </Button>
           )}
@@ -128,8 +155,9 @@ export function BranchRow({
   b,
   project,
   busy,
+  asked,
   onDelete,
-}: Readonly<{ b: KeptBranch; project?: Project; busy: boolean; onDelete: () => void }>) {
+}: Readonly<{ b: KeptBranch; project?: Project; busy: boolean; asked: boolean; onDelete: () => void }>) {
   return (
     <Row
       entry={b}
@@ -143,8 +171,17 @@ export function BranchRow({
             ]}
           />
           {offers(b, 'remove') && (
-            <Button size="sm" aria-label={`Delete branch ${b.branch}`} disabled={busy} onClick={onDelete}>
-              Delete
+            <Button
+              size="sm"
+              flush="end"
+              className="sm:justify-self-end"
+              aria-label={`Delete branch ${b.branch}`}
+              aria-haspopup="dialog"
+              aria-expanded={asked}
+              disabled={busy}
+              onClick={onDelete}
+            >
+              <span className="font-medium">Delete</span>
             </Button>
           )}
         </>
@@ -158,14 +195,14 @@ function Pending({ items }: Readonly<{ items: { icon: typeof Check; count: numbe
   const lost = items.filter((i) => i.count > 0);
   if (!lost.length) {
     return (
-      <span className="flex shrink-0 items-center gap-1 text-caption text-muted sm:w-40">
+      <span className="flex shrink-0 items-center gap-1 text-caption text-muted">
         <Check aria-hidden="true" className="size-3.5" />
         Saved
       </span>
     );
   }
   return (
-    <span className="flex shrink-0 flex-col gap-0.5 text-caption text-warning sm:w-40">
+    <span className="flex shrink-0 flex-col gap-0.5 text-caption text-warning">
       {lost.map(({ icon: Icon, count, text }) => (
         <span key={text} className="flex items-center gap-1 whitespace-nowrap">
           <Icon aria-hidden="true" className="size-3.5" />

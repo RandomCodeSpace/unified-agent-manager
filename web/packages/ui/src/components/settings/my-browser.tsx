@@ -1,3 +1,4 @@
+import { Link, List, ListItem } from '@nodaic/ui';
 import { Check, Circle, CircleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
@@ -29,18 +30,20 @@ type Mark = 'done' | 'problem' | 'waiting' | 'open';
 /** One part of the setup: its mark, what is the case, and what to do. */
 function CheckRow({ mark, title, children }: Readonly<{ mark: Mark; title: string; children?: ReactNode }>) {
   return (
-    <li className="flex items-start gap-3 border-t border-hairline py-3 first:border-t-0 first:pt-0">
-      <span aria-hidden="true" className="mt-0.5 flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">
-        {mark === 'done' && <Check className="text-success" />}
-        {mark === 'problem' && <CircleAlert className="text-warning" />}
-        {mark === 'waiting' && <Spinner className="border-2 border-current/22 border-t-current text-muted" />}
-        {mark === 'open' && <Circle className="text-faint" />}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="text-ui font-medium text-ink">{title}</span>
-        {children && <div className="flex flex-col gap-1.5 text-caption text-muted">{children}</div>}
-      </div>
-    </li>
+    <ListItem
+      mark={
+        <span aria-hidden="true" className="flex size-4 items-center justify-center [&_svg]:size-4">
+          {mark === 'done' && <Check className="text-success" />}
+          {mark === 'problem' && <CircleAlert className="text-warning" />}
+          {mark === 'waiting' && <Spinner className="text-muted" />}
+          {mark === 'open' && <Circle className="text-faint" />}
+        </span>
+      }
+      title={<span className="font-medium">{title}</span>}
+      className="min-h-8"
+    >
+      {children && <div className="flex flex-col gap-1.5">{children}</div>}
+    </ListItem>
   );
 }
 
@@ -190,7 +193,7 @@ const ThreadsRow = ({
   run,
 }: Readonly<{ title: string; label: string; what: Action }> & Run) => (
   <CheckRow mark="done" title={title}>
-    <div>
+    <div className="pt-1">
       <Button size="sm" variant="secondary" loading={busy === what} disabled={!!busy} onClick={() => run(what)}>
         {label}
       </Button>
@@ -211,7 +214,7 @@ function MyBrowser({
   return (
     <div className="flex flex-col gap-4">
       {owner && (
-        <ul aria-label="Setup" aria-live="polite" className="flex flex-col">
+        <List compact aria-label="Setup" aria-live="polite" className="flex flex-col gap-1">
           <PortRow owner={owner} />
           <StartRow owner={owner} />
           {owner.threads > 0 && (
@@ -222,7 +225,7 @@ function MyBrowser({
               {...run}
             />
           )}
-        </ul>
+        </List>
       )}
       <NumberRow
         id="browser-port"
@@ -237,9 +240,9 @@ function MyBrowser({
       <Note>
         Agents can use everything that this browser is signed in to. A page can try to give an agent instructions.
         Follow the rules of your company.{' '}
-        <a href={GUIDE} target="_blank" rel="noopener noreferrer" className="text-link hover:underline">
+        <Link href={GUIDE} target="_blank" rel="noopener noreferrer">
           Read the guide
-        </a>
+        </Link>
       </Note>
     </div>
   );
@@ -256,7 +259,7 @@ function ServerBrowser({
   return (
     <>
       {server && (
-        <ul aria-label="Browser on the server" aria-live="polite" className="flex flex-col">
+        <List compact aria-label="Browser on the server" aria-live="polite" className="flex flex-col gap-1">
           {server.program ? (
             <CheckRow mark="done" title={`${server.version || 'A browser'} at ${server.program}`} />
           ) : (
@@ -279,7 +282,7 @@ function ServerBrowser({
           {server.runs && (
             <ThreadsRow title={`Runs, ${threadsOf(server.threads)}`} label="Close it" what="close" {...run} />
           )}
-        </ul>
+        </List>
       )}
       {(settings.server_browser_no_sandbox || server?.problem === 'sandbox') && (
         <SwitchRow
@@ -330,9 +333,9 @@ export function MyBrowserPage(props: Readonly<Pick<SettingsSave, 'saving' | 'sav
         subtitle="Agents use a browser with this program of Microsoft. Both browsers need it."
       >
         {status ? (
-          <ul aria-label="playwright-cli" aria-live="polite" className="flex flex-col">
+          <List compact aria-label="playwright-cli" aria-live="polite">
             <CliRow cli={status.cli} />
-          </ul>
+          </List>
         ) : (
           !error && <Skeleton label="Looking for the browser…" rows={1} />
         )}

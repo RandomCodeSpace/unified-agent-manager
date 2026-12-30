@@ -1,10 +1,10 @@
+import { Link } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { describeError, type TokenPrice, type TokenPriceCatalog } from '../api';
-import { cn } from '../lib/cn';
 import { useApp } from './common';
 import { Field } from './TaskDefaults';
-import { Button, coarseHit } from './ui/button';
+import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
@@ -206,17 +206,13 @@ export function TokenPricing() {
       {catalog && (
         <p className="text-meta text-muted">
           Prices from LiteLLM (
-          <a
-            className={cn(
-              "relative inline-block underline underline-offset-2 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']",
-              coarseHit,
-            )}
+          <Link
+            className="relative inline-block after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] pointer-coarse:after:inset-[min(0px,calc(50%-22px))]"
             href={`https://github.com/BerriAI/litellm/blob/${catalog.commit}/model_prices_and_context_window.json`}
             target="_blank"
-            rel="noreferrer"
           >
             {catalog.commit.slice(0, 7)}
-          </a>
+          </Link>
           )
         </p>
       )}

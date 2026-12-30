@@ -1,3 +1,4 @@
+import { Meter, Row as ListRow, Tag, Heading as NdHeading } from '@nodaic/ui';
 import { Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useApi } from '../../ApiContext';
@@ -10,6 +11,7 @@ import {
   type UtilityCall,
   type UtilityLog,
 } from '../../api';
+import { cn } from '../../lib/cn';
 import { modelCostLine, formatCredits } from '../../lib/cost';
 import { UTILITY_NONE, cheapestLabel, modelChoices } from '../../lib/models';
 import {
@@ -26,13 +28,11 @@ import {
   sizeText,
   tokenText,
 } from '../../lib/utility';
-import { cn } from '../../lib/cn';
 import { useApp, Note, Num, Skeleton } from '../common';
 import { choiceLabel, Row } from '../TaskDefaults';
 import { TaskList } from '../taskActions';
 import { Select } from '../ui/select';
 import { Button } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { Collapse } from '../ui/collapse';
 import { HelpTip } from '../ui/tooltip';
 import {
@@ -66,33 +66,30 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
     .filter(Boolean)
     .join(' · ');
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 py-2">
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0 text-caption text-muted tabular-nums">{clockText(call.at)}</span>
-        <span className="shrink-0 text-ui font-medium text-ink">{purposeLabel(call.purpose)}</span>
-        <span className="flex min-w-0 flex-1">
-          {task ? (
-            <Button
-              size="sm"
-              variant="subtle"
-              className="max-w-full min-w-0"
-              title="Open the thread"
-              onClick={() => openTask(task.id)}
-            >
-              <span className="truncate">{taskName(task)}</span>
-            </Button>
-          ) : (
-            <span className="min-w-0 truncate text-ui text-muted">
-              {project?.name ?? (call.task_id ? 'A removed thread' : '')}
-            </span>
-          )}
+    <li>
+      <ListRow
+        mark={<span className="text-caption text-muted tabular-nums">{clockText(call.at)}</span>}
+        wrap="all"
+        detail={meta && <span className="tabular-nums">{meta}</span>}
+        end={
+          outcome && (
+            <Tag variant="plain" tone={call.outcome === 'error' ? 'danger' : 'warning'}>
+              {outcome}
+            </Tag>
+          )
+        }
+        below={
+          call.outcome === 'error' &&
+          call.reason && <span className="text-caption text-error [overflow-wrap:anywhere]">{call.reason}</span>
+        }
+        title={task && 'Open the thread'}
+        onClick={task && (() => openTask(task.id))}
+      >
+        <span className="font-medium">{purposeLabel(call.purpose)}</span>{' '}
+        <span className={cn('ml-1.5', task ? 'text-body' : 'text-muted')}>
+          {task ? taskName(task) : (project?.name ?? (call.task_id ? 'A removed thread' : ''))}
         </span>
-        {outcome && <Chip tone={call.outcome === 'error' ? 'error' : 'warning'}>{outcome}</Chip>}
-      </div>
-      {meta && <span className="min-w-0 text-caption text-muted tabular-nums [overflow-wrap:anywhere]">{meta}</span>}
-      {call.outcome === 'error' && call.reason && (
-        <span className="min-w-0 text-caption text-error [overflow-wrap:anywhere]">{call.reason}</span>
-      )}
+      </ListRow>
     </li>
   );
 }
@@ -209,7 +206,6 @@ export function BackgroundAI({
 
   const today = log.today;
   const days = new Map(log.days.map((d) => [d.day, d]));
-  const fraction = today.limit > 0 ? Math.min(1, today.calls / today.limit) : 1;
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -228,19 +224,14 @@ export function BackgroundAI({
           </span>
         </div>
         {!today.unlimited && (
-          <div
-            role="meter"
-            aria-label="Background AI calls today"
-            aria-valuemin={0}
-            aria-valuemax={today.limit}
-            aria-valuenow={Math.min(today.calls, today.limit)}
-            className="h-1.5 w-full max-w-md overflow-hidden rounded-xs bg-sunken shadow-well"
-          >
-            <div
-              className={today.paused ? 'h-full origin-left bg-warning' : 'h-full origin-left bg-success'}
-              style={{ transform: `scaleX(${fraction})` }}
-            />
-          </div>
+          <Meter
+            label="Background AI calls today"
+            // With a limit of 0 nothing is left, so the bar is full.
+            max={today.limit || 1}
+            value={today.limit ? Math.min(today.calls, today.limit) : 1}
+            tone={today.paused ? 'warning' : 'success'}
+            className="w-full max-w-md"
+          />
         )}
         {today.paused && (
           <Note tone="warn" role="status" className="max-w-3xl">
@@ -271,25 +262,28 @@ export function BackgroundAI({
             Could not refresh Background AI: {error}
           </Note>
         )}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center">
           <Button
             variant="subtle"
-            className="-ml-3 self-start"
+            flush
             tone="neutral"
             aria-expanded={open}
             aria-controls="utility-log"
             onClick={() => setOpen((o) => !o)}
           >
-            <ChevronRight className={cn('transition-transform duration-120 ease-app', open && 'rotate-z-90')} />
+            <ChevronRight className={open ? 'rotate-z-90' : undefined} />
             {open ? 'Hide log' : 'Show log'}
           </Button>
-          <HelpTip label="Background AI log">
-            Newest first. Tokens marked ≈ are estimated from the characters; the others are what the provider reported.
-          </HelpTip>
+          <span className="-ml-1.5 inline-flex">
+            <HelpTip label="Background AI log">
+              Newest first. Tokens marked ≈ are estimated from the characters; the others are what the provider
+              reported.
+            </HelpTip>
+          </span>
         </div>
         <Collapse open={open}>
           <div id="utility-log" className="flex flex-col gap-1">
-            {!logRead && <Skeleton label="Loading the log…" rows={3} className="pt-2" />}
+            {!logRead && <Skeleton label="Loading the log…" rows={3} className="gap-3 pt-2" />}
             {logRead && calls.length === 0 && <Note>No Background AI calls in the last 30 days.</Note>}
             {byDay(calls).map((group) => {
               const totals = days.get(group.day);
@@ -297,10 +291,12 @@ export function BackgroundAI({
               return (
                 <section key={group.day} aria-label={label} className="flex flex-col pt-2">
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                    <h3 className="text-ui font-medium text-ink">{label}</h3>
+                    <NdHeading level={3} size="s">
+                      {label}
+                    </NdHeading>
                     {totals && <span className="text-caption text-muted tabular-nums">{dayText(totals)}</span>}
                   </div>
-                  <ul className="flex flex-col pl-3">
+                  <ul className="flex flex-col">
                     {group.calls.map((c) => (
                       <CallRow key={c.id} call={c} />
                     ))}

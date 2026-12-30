@@ -1,16 +1,14 @@
+import { ConfirmDialog, List, Separator } from '@nodaic/ui';
 import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, type BackupItem, type Backups } from '../../../api';
 import { backupWhen, jobActive } from '../../../lib/backups';
-import { cn } from '../../../lib/cn';
 import { Note } from '../../common';
-import { AlertDialog, useConfirm } from '../../ui/dialog';
-import { Button, corner } from '../../ui/button';
+import { useConfirm } from '../../ui/confirm';
+import { Button } from '../../ui/button';
 import { focusRow, Heading } from './parts';
 import { ProgressRow, RunRow, ItemRow } from './rows';
-
-const listClass = cn('flex flex-col divide-y divide-hairline overflow-hidden border border-hairline', corner.md);
 
 /** The backups kept on the server, newest first, under the run in progress or an upload. */
 export function BackupList({
@@ -45,7 +43,7 @@ export function BackupList({
   const inFlight = useRef(false);
   // The row to focus once the delete's confirmation has closed: the next one in the list.
   const deleted = useRef<number | null>(null);
-  // The file a backup just made: its row stays marked, with Download as the main action. It is the export the list
+  // The file a backup just made: its row has Download as the main action. It is the export the list
   // gained when the run ended; a failed or cancelled run adds none.
   const [run, setRun] = useState<{ id: string; ids: string[] } | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -99,7 +97,8 @@ export function BackupList({
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t border-hairline pt-4">
+    <div className="flex flex-col gap-3">
+      <Separator className="mb-1" />
       <div className="flex items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Heading>Backups on this server</Heading>
@@ -130,7 +129,7 @@ export function BackupList({
         />
       </div>
       {(upload || data.running || data.items.length > 0) && (
-        <ul aria-label="Backups" className={listClass}>
+        <List aria-label="Backups">
           {upload && (
             <ProgressRow
               title={`Uploading ${upload.name}…`}
@@ -161,7 +160,7 @@ export function BackupList({
               onDelete={() => removal.ask(item)}
             />
           ))}
-        </ul>
+        </List>
       )}
       {!upload && !data.running && data.items.length === 0 && <Note>No backups yet.</Note>}
       <p className="text-caption text-muted">
@@ -174,9 +173,8 @@ export function BackupList({
           {error}
         </Note>
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...removal.props}
-        onOpenChange={(open) => !open && !inFlight.current && removal.close()}
         onClosed={() => {
           removal.props.onClosed();
           if (deleted.current === null) return;
@@ -186,35 +184,26 @@ export function BackupList({
         title={`Delete ${removal.target?.name ?? 'this backup'}?`}
         description="The file is removed from this server. Copies you downloaded stay."
         confirmLabel="Delete backup"
-        danger
-        busy={busy}
-        onConfirm={() => {
+        variant="danger"
+        onConfirm={async () => {
           const item = removal.target;
           if (!item) return;
           const index = data.items.indexOf(item);
-          void act(() => api.deleteBackup(item.id), 'Could not delete the backup').then(async (ok) => {
-            if (ok) {
-              deleted.current = index;
-              await refresh();
-            }
-            removal.close();
-          });
+          if (await act(() => api.deleteBackup(item.id), 'Could not delete the backup')) {
+            deleted.current = index;
+            await refresh();
+          }
         }}
       />
-      <AlertDialog
+      <ConfirmDialog
         {...restore.props}
-        onOpenChange={(open) => !open && !inFlight.current && restore.close()}
         title={`Restore ${restore.target?.name ?? 'this backup'}?`}
         description="UAM puts this data back in place of its current projects, threads and settings, then restarts. The current data is backed up first."
         confirmLabel="Restore"
-        danger
-        busy={busy}
-        onConfirm={() => {
+        variant="danger"
+        onConfirm={async () => {
           const item = restore.target;
-          if (!item) return;
-          void act(() => onRestore(() => api.restoreBackup(item.id, {})), 'Could not restore').then(() =>
-            restore.close(),
-          );
+          if (item) await act(() => onRestore(() => api.restoreBackup(item.id, {})), 'Could not restore');
         }}
       />
     </div>

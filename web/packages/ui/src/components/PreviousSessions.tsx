@@ -1,3 +1,4 @@
+import { Card, Dialog, List, ListItem } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -11,7 +12,6 @@ import {
 import { Note, Skeleton, Spinner, dateTime, useApp } from './common';
 import { useTaskActions } from './taskActions';
 import { Button } from './ui/button';
-import { Dialog } from './ui/dialog';
 
 /** An available provider can import its recorded conversations; Edit project offers Previous sessions only then. */
 export const canImport = (meta: Meta | null): boolean =>
@@ -117,7 +117,7 @@ export function PreviousSessionsDialog({
       onClosed={onClosed}
       title={`Previous sessions in ${project.name}`}
       description="Import a recorded conversation as a thread. Importing reads its history without sending a message."
-      footer={
+      actions={
         <>
           {progress && (
             <Note role="status" className="mr-auto">
@@ -160,36 +160,33 @@ export function PreviousSessionsDialog({
           {error}
         </Note>
       )}
-      {sessions === null && !error && (
-        <Skeleton label="Loading previous sessions…" rows={3} className="gap-1" rowClassName="h-12 w-full rounded-md" />
-      )}
+      {sessions === null && !error && <Skeleton label="Loading previous sessions…" rows={3} className="gap-1" />}
       {sessions?.length === 0 && <Note>No previous sessions are available to import in this project.</Note>}
       {sessions && sessions.length > 0 && (
-        <ul className="flex max-h-[60dvh] flex-col gap-1 overflow-y-auto overflow-x-hidden">
-          {sessions.map((s) => (
-            <li
-              key={`${s.provider}:${s.conversation_id}`}
-              className="flex items-center gap-3 rounded-md bg-tint-well px-3 py-2.5"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-ui text-ink">{s.title || 'Untitled session'}</p>
-                <p className="mt-1 text-caption text-muted">
-                  {providerLabel(meta, s.provider)} · <time dateTime={s.updated_at}>{dateTime(s.updated_at)}</time>
-                </p>
-                {s.in_use && <Note>In use by another client. Close it there, then refresh.</Note>}
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={s.in_use || !!busy}
-                aria-label={`Import ${s.title || 'untitled session'}`}
-                onClick={() => void importSession(s)}
+        <Card padding="none">
+          <List className="mx-3 my-2">
+            {sessions.map((s) => (
+              <ListItem
+                key={`${s.provider}:${s.conversation_id}`}
+                title={s.title || 'Untitled session'}
+                actions={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={s.in_use || !!busy}
+                    aria-label={`Import ${s.title || 'untitled session'}`}
+                    onClick={() => void importSession(s)}
+                  >
+                    {busy === s.conversation_id ? 'Importing…' : 'Import'}
+                  </Button>
+                }
               >
-                {busy === s.conversation_id ? 'Importing…' : 'Import'}
-              </Button>
-            </li>
-          ))}
-        </ul>
+                {providerLabel(meta, s.provider)} · <time dateTime={s.updated_at}>{dateTime(s.updated_at)}</time>
+                {s.in_use && <Note>In use by another client. Close it there, then refresh.</Note>}
+              </ListItem>
+            ))}
+          </List>
+        </Card>
       )}
     </Dialog>
   );

@@ -1,23 +1,12 @@
+import { ChoiceList } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import {
-  Check,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  FolderUp,
-  GitBranch,
-  Link,
-  X,
-} from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Check, Eye, EyeOff, Folder, FolderOpen, FolderPlus, FolderUp, GitBranch, Link, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ApiError, describeError, isStatus, type DirList } from '../api';
 import { cn } from '../lib/cn';
-import { breadcrumbs, cleanPath, listingError, matchFrom, parentOf } from '../lib/folders';
-import { Loading, Note } from './common';
-import { Button, rowClass } from './ui/button';
+import { breadcrumbs, cleanPath, listingError, parentOf } from '../lib/folders';
+import { Note } from './common';
+import { Button } from './ui/button';
 import { Input } from './ui/input';
 
 /** One listing request. A fresh object each time, so the same folder can be listed again after a folder is created in it. */
@@ -41,14 +30,6 @@ interface Listing extends DirList {
 const TYPEAHEAD_MS = 700;
 /** How long typing in the filter rests before a capped folder is listed again, filtered by the server. */
 const FILTER_MS = 250;
-
-/** The row an arrow or Home/End moves the selection to. */
-function nextIndex(key: string, current: number, last: number): number {
-  if (key === 'Home') return 0;
-  if (key === 'End') return last;
-  if (key === 'ArrowDown') return Math.min(current + 1, last);
-  return Math.max(current - 1, 0);
-}
 
 /**
  * The inline browser shared by Add project and its default location setting (DESIGN.md: Folder picker). A breadcrumb, a
@@ -77,7 +58,6 @@ export function FolderPicker({
 }>) {
   const api = useApi();
   const root = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const typed = useRef({ text: '', at: 0 });
   const [want, setWant] = useState<Want>(() => ({
@@ -99,6 +79,7 @@ export function FolderPicker({
   const loading = listing?.for !== want;
   const entries = (listing?.entries ?? []).filter((entry) => entry.name.toLowerCase().includes(filter.toLowerCase()));
   const selIndex = entries.findIndex((e) => e.path === selected);
+  const filtered = filter ? 'No matching folders' : 'No folders here';
   // A path, not an index: a folder just created is the target before the re-list shows it.
   const target = selected ?? listing?.path;
   const crumbs = breadcrumbs(listing?.path ?? '');
@@ -152,15 +133,10 @@ export function FolderPicker({
     return () => window.clearTimeout(timer);
   }, [serverFilter, want.filter]);
 
-  // The listbox takes focus so the arrow keys work at once; on a phone the picker scrolls into view.
+  // On a phone the picker scrolls into view. The list takes the focus itself, so the arrow keys work at once.
   useEffect(() => {
-    list.current?.focus({ preventScroll: true });
     root.current?.scrollIntoView({ block: 'nearest' });
   }, []);
-
-  useEffect(() => {
-    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [selIndex, listing]);
 
   useEffect(() => {
     if (creating) nameInput.current?.focus();
@@ -178,7 +154,7 @@ export function FolderPicker({
     setPathDraft(null);
     setCreating(false);
     setCreateError(null);
-    list.current?.focus();
+    focusList();
   }
 
   function up() {
@@ -210,7 +186,7 @@ export function FolderPicker({
   function cancelCreate() {
     setCreating(false);
     setCreateError(null);
-    list.current?.focus();
+    focusList();
   }
 
   async function create() {
@@ -229,7 +205,7 @@ export function FolderPicker({
         setPathDraft(null);
         setWant({ path: at.path, hidden: latest.current.hidden || name.startsWith('.') });
       }
-      list.current?.focus();
+      focusList();
     } catch (e) {
       setCreateError(isStatus(e, 409) ? 'A folder with this name already exists' : describeError(e));
     } finally {
@@ -249,63 +225,28 @@ export function FolderPicker({
     }
   }
 
-  function onListKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    switch (e.key) {
-      case 'ArrowDown':
-      case 'ArrowUp':
-      case 'Home':
-      case 'End': {
-        e.preventDefault();
-        if (entries.length === 0 || loading) return;
-        const last = entries.length - 1;
-        const next = nextIndex(e.key, selIndex, last);
-        select(entries[next].path);
-        return;
-      }
-      case 'Enter':
-        e.preventDefault();
-        if (!loading && selIndex >= 0) open(entries[selIndex].path);
-        return;
-      case 'Backspace':
-        e.preventDefault();
-        up();
-        return;
-    }
-    if (e.key.length !== 1 || loading) return;
-    e.preventDefault();
+  /** The list jumps to a name by itself. Past the listing's cap the name may still be there: the filter asks the server. */
+  function onListType(e: KeyboardEvent<HTMLDivElement>) {
+    if (!listing?.truncated || loading || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
     // Keys within TYPEAHEAD_MS of each other extend the prefix; the event's own clock is enough.
     const extending = typed.current.text !== '' && e.timeStamp - typed.current.at < TYPEAHEAD_MS;
     typed.current = { text: extending ? typed.current.text + e.key : e.key, at: e.timeStamp };
-    const hit = matchFrom(
-      entries.map((x) => x.name),
-      extending ? selIndex - 1 : selIndex,
-      typed.current.text,
-    );
-    if (hit >= 0) select(entries[hit].path);
-    // Past the listing's cap the name may still be there: the filter asks the server.
-    else if (listing?.truncated) {
+    const prefix = typed.current.text.toLowerCase();
+    if (!entries.some((x) => x.name.toLowerCase().startsWith(prefix))) {
       setFilter(typed.current.text);
       setSelected(null);
     }
   }
 
-  /** The option is one button. Its chevron is a hit region, not a control: a press there opens the folder, anywhere else selects it. */
-  function onRowClick(e: MouseEvent<HTMLButtonElement>, path: string) {
-    if ((e.target as HTMLElement).closest('[data-opens]')) {
-      open(path);
-      return;
-    }
-    select(path);
-    list.current?.focus();
+  function focusList() {
+    root.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
   }
 
   const markClass = 'flex shrink-0 items-center gap-1 text-caption text-muted';
-  const statusClass = 'shrink-0 px-3 py-3 text-caption text-muted';
 
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- every control inside is focusable; this only relays Ctrl/Cmd+Enter and Escape from them.
-    <div ref={root} id={id} className="flex flex-col gap-2 animate-fade-in" onKeyDown={onRootKey}>
+    <div ref={root} id={id} className="flex flex-col gap-2" onKeyDown={onRootKey}>
       {variant === 'project' && (
         <div className="mb-2">
           <label htmlFor={`${id}-path`} className="mb-1.5 block text-ui text-ink">
@@ -314,7 +255,7 @@ export function FolderPicker({
           <div className="flex gap-2">
             <Input
               id={`${id}-path`}
-              className="min-w-0 flex-1 text-ui"
+              className="min-w-0 flex-1"
               placeholder="/path/to/project"
               spellCheck={false}
               autoComplete="off"
@@ -384,7 +325,6 @@ export function FolderPicker({
       {(variant === 'project' || listing?.truncated || want.filter) && (
         <Input
           aria-label="Filter folders"
-          className="text-ui"
           placeholder="Filter folders…"
           value={filter}
           onChange={(e) => {
@@ -394,7 +334,15 @@ export function FolderPicker({
         />
       )}
 
-      <div className="flex h-picker flex-col overflow-hidden rounded-sm bg-canvas max-sm:h-picker-phone">
+      {/* Keep room for the actions and recent folders. The new name and the list share the remaining space. */}
+      <div
+        className={cn(
+          'flex flex-col',
+          variant === 'project'
+            ? 'h-[clamp(9rem,100dvh-33rem,20rem)] max-sm:h-[clamp(9rem,100dvh-37rem,20rem)]'
+            : 'h-picker max-sm:h-picker-phone',
+        )}
+      >
         {creating && (
           <div className="shrink-0 p-1.5 pl-3">
             <div className="flex items-center gap-2">
@@ -404,7 +352,7 @@ export function FolderPicker({
                 aria-label="New folder name"
                 aria-invalid={createError ? true : undefined}
                 aria-describedby={createError ? `${id}-create-error` : undefined}
-                className="min-w-0 flex-1 text-ui"
+                className="min-w-0 flex-1"
                 placeholder="Folder name"
                 spellCheck={false}
                 autoComplete="off"
@@ -441,87 +389,68 @@ export function FolderPicker({
                 <X />
               </Button>
             </div>
-            {createError && (
-              <Note id={`${id}-create-error`} tone="error" role="alert" className="pt-1.5 pl-6">
-                {createError}
-              </Note>
-            )}
           </div>
         )}
-        {loading && !listing && <Loading className="shrink-0 px-2" />}
-        {listing?.error && <output className={statusClass}>{listing.error}</output>}
-        {listing && !listing.error && !loading && entries.length === 0 && (
-          <p className={statusClass}>{filter ? 'No matching folders' : 'No folders here'}</p>
-        )}
-        <div
-          ref={list}
+        <ChoiceList
           id={`${id}-list`}
-          role="listbox"
-          aria-label="Folders"
-          aria-busy={loading || undefined}
-          aria-activedescendant={selIndex >= 0 ? `${id}-opt-${selIndex}` : undefined}
-          tabIndex={0}
-          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-1 focus-visible:-outline-offset-2"
-          onKeyDown={onListKey}
-        >
-          {entries.map((e, i) => {
-            const sel = i === selIndex;
-            return (
-              <button
-                key={e.path}
-                type="button"
-                role="option"
-                id={`${id}-opt-${i}`}
-                aria-selected={sel}
-                tabIndex={-1}
-                disabled={variant === 'project' && loading}
-                className={cn(
-                  rowClass,
-                  'h-8 cursor-default py-0 pr-0 pl-2 outline-none pointer-coarse:h-11',
-                  e.hidden && !sel && 'text-muted',
-                  loading && 'opacity-60',
-                )}
-                onMouseDown={(ev) => ev.preventDefault()}
-                onClick={(ev) => onRowClick(ev, e.path)}
-                onDoubleClick={() => open(e.path)}
-              >
-                <Folder aria-hidden="true" className="size-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate text-ui" title={e.name}>
+          label="Folders"
+          className="min-h-20 flex-1"
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the arrow keys work at once, as the picker opens on a press
+          autoFocus
+          arrow
+          loading={loading}
+          options={entries.map((e) => ({
+            value: e.path,
+            label: e.name,
+            mark: <Folder aria-hidden="true" className="size-4 text-muted" />,
+            // With its own content an option is named by its label alone: a marked folder keeps the plain form, so that
+            // "git" and "link" are part of its name.
+            content:
+              e.git || e.link ? undefined : (
+                <span className={cn('block truncate', e.hidden && e.path !== selected && 'text-muted')} title={e.name}>
                   {e.name}
                 </span>
-                {e.git && (
-                  <span className={markClass}>
-                    <GitBranch aria-hidden="true" className="size-3" />
-                    git
-                  </span>
-                )}
-                {e.link && (
-                  <span className={markClass}>
-                    <Link aria-hidden="true" className="size-3" />
-                    link
-                  </span>
-                )}
-                <span
-                  data-opens=""
-                  aria-hidden="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-xs text-muted hover:bg-fill-hover hover:text-ink pointer-coarse:size-11"
-                >
-                  <ChevronRight className="size-4" />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {listing?.truncated && (
-          <p className={cn(statusClass, 'py-1.5')}>
-            {want.filter
+              ),
+            end:
+              e.git || e.link ? (
+                <>
+                  {e.git && (
+                    <span className={markClass}>
+                      <GitBranch aria-hidden="true" className="size-3" />
+                      git
+                    </span>
+                  )}
+                  {e.link && (
+                    <span className={markClass}>
+                      <Link aria-hidden="true" className="size-3" />
+                      link
+                    </span>
+                  )}
+                </>
+              ) : undefined,
+          }))}
+          value={selIndex >= 0 ? selected : null}
+          onValueChange={(path) => path && !loading && select(path)}
+          onTake={(path) => !loading && open(path)}
+          onBack={up}
+          onKeyDownCapture={onListType}
+          empty={listing?.error ?? (listing && !loading ? filtered : null)}
+          note={
+            listing?.truncated &&
+            (want.filter
               ? 'Showing the first 1,000 matches'
-              : 'Showing the first 1,000. Filter folders to search them all.'}
-          </p>
-        )}
+              : 'Showing the first 1,000. Filter folders to search them all.')
+          }
+        />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">
+      {creating && createError && (
+        <Note id={`${id}-create-error`} tone="error" role="alert">
+          {createError}
+        </Note>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:grow">
         <Button variant="subtle" disabled={!listing?.parent} onClick={up}>
           <FolderUp />
           Up

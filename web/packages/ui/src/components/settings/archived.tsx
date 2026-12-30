@@ -1,13 +1,13 @@
+import { Menu, Row } from '@nodaic/ui';
 import { Ellipsis } from 'lucide-react';
 import { useContext, useState } from 'react';
 import { taskName, type SessionSummary } from '../../api';
-import { cn } from '../../lib/cn';
 import { matchesTask } from '../../lib/tasks';
 import { useApp, Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
 import { TaskList, taskMenuItems, useTaskActions } from '../taskActions';
-import { Button, rowClass } from '../ui/button';
+import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
-import { Menu } from '../ui/menu';
+import { ActionItems } from '../ui/actions';
 import { PendingSection, Section } from './parts';
 
 /** The filter box shows once the list is longer than this. */
@@ -54,45 +54,41 @@ export function ArchivedTasks() {
             const at = archivedAt(s);
             return (
               <li key={s.id} className="flex min-w-0 items-center gap-1">
-                <button
-                  type="button"
-                  className={cn(
-                    rowClass,
-                    'min-h-9 w-auto flex-1 py-0 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
-                  )}
+                <Row
+                  size="large"
+                  className="min-w-0 flex-1"
+                  mark={<ProjectBadge badge={project.badge} />}
+                  end={
+                    <>
+                      <span aria-hidden="true" className="max-w-48 min-w-0 shrink truncate max-sm:hidden">
+                        {project.name}
+                      </span>
+                      <span className="sr-only">, archived </span>
+                      <time dateTime={at} title={dateTime(at)} className="shrink-0">
+                        {timeAgo(at)}
+                      </time>
+                    </>
+                  }
                   onClick={() => a.select(s.id)}
                 >
-                  <ProjectBadge badge={project.badge} />
                   <span className="sr-only">{project.name}, </span>
-                  <TaskTitle session={s} className="min-w-0 flex-1 truncate" />
-                  <span
-                    aria-hidden="true"
-                    className="max-w-48 min-w-0 shrink truncate text-meta text-muted max-sm:hidden"
-                  >
-                    {project.name}
-                  </span>
-                  <span className="sr-only">, archived </span>
-                  <time dateTime={at} title={dateTime(at)} className="shrink-0 text-meta text-muted tabular-nums">
-                    {timeAgo(at)}
-                  </time>
-                </button>
-                <Menu.Root modal={false}>
-                  <Menu.Trigger
-                    render={
-                      <Button
-                        size="icon"
-                        aria-label={`Actions for ${taskName(s) || 'New thread'}`}
-                        className="shrink-0"
-                        tone="neutral"
-                      />
-                    }
-                  >
-                    <Ellipsis />
-                  </Menu.Trigger>
-                  <Menu.Content align="end">
-                    <Menu.Actions items={taskMenuItems(s, a, 'row')} />
-                  </Menu.Content>
-                </Menu.Root>
+                  <TaskTitle session={s} />{' '}
+                </Row>
+                <Menu
+                  align="end"
+                  trigger={
+                    <Button
+                      size="icon"
+                      aria-label={`Actions for ${taskName(s) || 'New thread'}`}
+                      className="shrink-0"
+                      tone="neutral"
+                    >
+                      <Ellipsis />
+                    </Button>
+                  }
+                >
+                  {() => <ActionItems items={taskMenuItems(s, a, 'row')} />}
+                </Menu>
               </li>
             );
           })}

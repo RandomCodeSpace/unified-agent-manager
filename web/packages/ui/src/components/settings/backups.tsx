@@ -1,10 +1,10 @@
+import { Note as Callout } from '@nodaic/ui';
 import { Check, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { countsText, markImportSeen, seenImport } from '../../lib/backups';
-import { cn } from '../../lib/cn';
 import { Note, Skeleton, useApp } from '../common';
 import type { SettingsPage } from '../SettingsNav';
-import { Button, corner } from '../ui/button';
+import { Button } from '../ui/button';
 import { PendingSection, Section, type AddSetting } from './parts';
 import { MakeBackup } from './backups/makeBackup';
 import { BackupList } from './backups/list';
@@ -121,10 +121,7 @@ function ImportBanner({
   onDismiss: () => void;
 }>) {
   return (
-    <div
-      role="status"
-      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 bg-success-wash px-4 py-3', corner.md)}
-    >
+    <Callout tone="success" role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="text-ui font-semibold text-ink">Imported {countsText(counts)}</p>
@@ -138,7 +135,7 @@ function ImportBanner({
       <Button size="icon" aria-label="Dismiss" tone="neutral" onClick={onDismiss}>
         <X />
       </Button>
-    </div>
+    </Callout>
   );
 }
 

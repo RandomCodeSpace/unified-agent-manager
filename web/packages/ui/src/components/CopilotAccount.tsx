@@ -1,3 +1,4 @@
+import { ButtonLink, Code, ConfirmDialog, Dot, Link } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
@@ -10,20 +11,14 @@ import {
   type ProviderInfo,
 } from '../api';
 import { copyText, useCopied } from '../lib/clipboard';
-import { Dot, Note, Skeleton, useApp, WorkingMark } from './common';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { Note, Skeleton, useApp, WorkingMark } from './common';
+import { useConfirm } from './ui/confirm';
 import { HelpTip } from './ui/tooltip';
-import { Button, buttonVariants } from './ui/button';
+import { Button } from './ui/button';
 import { Input } from './ui/input';
 
 /** GitHub's page for a new fine-grained personal access token. */
 export const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
-
-const codeClass = 'rounded-xs bg-sunken px-1 font-sans text-caption text-ink';
-
-function Code({ children }: Readonly<{ children: ReactNode }>) {
-  return <code className={codeClass}>{children}</code>;
-}
 
 /** How a signed-in Copilot gets its credential, in words; never the credential. */
 export function sourceText(a: ProviderAccount): ReactNode {
@@ -343,6 +338,7 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
   const unlinkButton = linked && (
     <Button
       size={account.signed_in && !mismatch ? 'md' : 'sm'}
+      flush="end"
       disabled={busy}
       onClick={() => unlink.ask({ login: linked.login, signsOut: unlinkSignsOut, text: unlinkText })}
     >
@@ -355,7 +351,7 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1" role="status">
           <span className="flex items-center gap-2 text-ui font-medium text-ink">
-            <Dot tone={rejected ? 'error' : account.signed_in ? 'success' : 'warning'} />
+            <Dot tone={rejected ? 'danger' : account.signed_in ? 'success' : 'warning'} />
             {account.signed_in ? (
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {rejected ? 'GitHub rejects the sign-in' : 'Signed in'}
@@ -368,7 +364,7 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
             )}
             {viaGh && (
               <HelpTip label="gh sign-in">
-                To sign this account out, run <code className="font-mono">gh auth logout</code> on the server.
+                To sign this account out, run <Code>gh auth logout</Code> on the server.
               </HelpTip>
             )}
           </span>
@@ -450,16 +446,12 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
           ) : waiting ? (
             <>
               {code && (
-                <div
-                  role="group"
-                  aria-label="Device code"
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 animate-rise"
-                >
+                <div role="group" aria-label="Device code" className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <span className="min-w-0 select-all font-mono text-display-md text-ink [overflow-wrap:anywhere]">
                     {code}
                   </span>
                   <Button ref={copyButton} size="md" variant="secondary" onClick={() => copy(code)}>
-                    {copied ? <Check className="animate-glyph-in" /> : <Copy />}
+                    {copied ? <Check /> : <Copy />}
                     {copied ? 'Copied' : 'Copy code'}
                   </Button>
                 </div>
@@ -471,17 +463,12 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
                     : 'Enter the code on GitHub and approve Copilot CLI. This page updates when you are done.'}
                 </Note>
               )}
-              <div className="flex flex-wrap items-center gap-2 animate-rise">
+              <div className="flex flex-wrap items-center gap-2">
                 {code && device?.verification_uri && (
-                  <a
-                    href={device.verification_uri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={buttonVariants({ variant: 'primary', size: 'md' })}
-                  >
+                  <ButtonLink href={device.verification_uri} target="_blank" variant="primary">
                     Open GitHub
                     <ExternalLink aria-hidden="true" />
-                  </a>
+                  </ButtonLink>
                 )}
                 <Button size="md" variant="secondary" onClick={() => void cancelDevice()}>
                   Cancel
@@ -528,14 +515,9 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
               Use a fine-grained personal access token with the{' '}
               <strong className="font-medium text-body">Copilot Requests</strong> permission; classic tokens (
               <Code>ghp_…</Code>) do not work.{' '}
-              <a
-                href={TOKEN_PAGE}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-link underline underline-offset-2"
-              >
+              <Link href={TOKEN_PAGE} target="_blank">
                 Create one on GitHub
-              </a>
+              </Link>
               . The token goes straight to Copilot, which checks it with GitHub and stores it; UAM does not keep it.
             </Note>
           </div>
@@ -596,26 +578,27 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
           on the server as the user that runs UAM, then choose Check again.
         </Note>
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...replace.props}
         title="Replace the Copilot sign-in?"
         description={`Every thread on this server, and the copilot command run as the same user here, will use the token's account instead of ${account.login || 'the current one'}.`}
         confirmLabel="Sign in"
-        danger={false}
         onConfirm={() => void signIn()}
       />
-      <AlertDialog
+      <ConfirmDialog
         {...signOut.props}
         title="Sign out of GitHub Copilot?"
         description="Every thread on this server stops working until Copilot is signed in again, and the copilot command run as the same user here is signed out too."
         confirmLabel="Sign out"
+        variant="danger"
         onConfirm={() => void confirmSignOut()}
       />
-      <AlertDialog
+      <ConfirmDialog
         {...unlink.props}
         title={`Change the account from ${unlink.target?.login ?? 'the present one'}?`}
         description={unlink.target?.text ?? unlinkText}
         confirmLabel="Change account"
+        variant="danger"
         onConfirm={() => void confirmUnlink()}
       />
     </>

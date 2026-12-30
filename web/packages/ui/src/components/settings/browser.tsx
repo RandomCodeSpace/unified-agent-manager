@@ -6,7 +6,7 @@ import { currentLook, saveTheme, type Look, type Theme } from '../../lib/theme';
 import { Note } from '../common';
 import { Row } from '../TaskDefaults';
 import { Segmented } from '../ui/segmented';
-import { Section, SwitchRow, SETTINGS_SEGMENTS, type AddSetting, type SearchSources } from './parts';
+import { Section, SwitchRow, type AddSetting, type SearchSources } from './parts';
 
 const motionLabels: Record<Motion, string> = {
   minimal: 'Minimal',
@@ -114,7 +114,6 @@ function LookRow() {
         <Segmented
           aria-labelledby="look-label"
           aria-describedby="look-help"
-          className={SETTINGS_SEGMENTS}
           value={look}
           onValueChange={(v) => {
             setLook(v as Look);
@@ -156,7 +155,6 @@ export function BrowserPage({
         <Segmented
           aria-labelledby="theme-label"
           aria-describedby="theme-help"
-          className={SETTINGS_SEGMENTS}
           value={theme}
           onValueChange={(v) => {
             setTheme(v as Theme);
@@ -177,7 +175,6 @@ export function BrowserPage({
         <Segmented
           aria-labelledby="motion-label"
           aria-describedby="motion-help"
-          className={SETTINGS_SEGMENTS}
           value={motion}
           onValueChange={(v) => {
             setMotion(v as Motion);

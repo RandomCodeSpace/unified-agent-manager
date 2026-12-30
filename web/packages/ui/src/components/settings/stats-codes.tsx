@@ -1,32 +1,14 @@
-import { useEffect, useState } from 'react';
-import { encode } from 'uqr';
+import { Dialog, QrCode } from '@nodaic/ui';
+import { useEffect, useId, useState } from 'react';
 import { describeError } from '../../api';
 import { statsCodes } from '../../lib/statsCodes';
 import { Note, Skeleton } from '../common';
-import { Dialog } from '../ui/dialog';
-
-function Code({ text, label }: Readonly<{ text: string; label: string }>) {
-  const { size, data } = encode(text, { ecc: 'L', border: 4 });
-  const dots = data.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ''))).join('');
-  // Black on white in each theme: a camera reads no other pair as well.
-  return (
-    <svg
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${size} ${size}`}
-      shapeRendering="crispEdges"
-      className="size-full"
-    >
-      <path fill="#fff" d={`M0 0h${size}v${size}h-${size}z`} />
-      <path fill="#000" d={dots} />
-    </svg>
-  );
-}
 
 /** All the counts in four QR codes that fit one picture. */
 export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose: () => void }>) {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState('');
+  const about = useId();
   useEffect(() => {
     let over = false;
     statsCodes(lines).then(
@@ -42,10 +24,11 @@ export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose
       open
       onOpenChange={(open) => open || onClose()}
       title="Session stats as QR codes"
-      className="max-w-none sm:w-fit"
+      aria-describedby={about}
+      size="content"
     >
-      <div className="flex flex-col gap-3">
-        <p className="text-caption text-muted">
+      <div className="flex flex-col">
+        <p id={about} className="text-pretty text-caption text-muted max-lg:w-0 max-lg:min-w-full lg:whitespace-nowrap">
           Let the four codes fill the picture. They hold what Copy gives: counts, settings and names of models and
           tools, no text of a thread.
         </p>
@@ -54,10 +37,13 @@ export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose
             Could not make the codes: {error}
           </Note>
         ) : codes ? (
-          <div className="grid aspect-square w-full grid-cols-2 self-center sm:w-[min(calc(var(--app-height,100dvh)-160px),calc(100vw-80px))]">
-            {codes.map((text, i) => (
-              <Code key={i} text={text} label={`Code ${i + 1} of ${codes.length}`} />
-            ))}
+          <div className="mt-2 self-center max-sm:-mx-2 max-sm:self-stretch sm:-mb-2">
+            <QrCode
+              size="fill"
+              value={codes}
+              label={`${codes.length} QR codes with the counts`}
+              className="sm:w-[min(calc(var(--app-height,100dvh)-130px),calc(100vw-80px))]"
+            />
           </div>
         ) : (
           <Skeleton label="Making the codes…" rows={4} />

@@ -1,20 +1,13 @@
+import { Separator } from '@nodaic/ui';
 import type { SendDefault, Settings } from '../../api';
 import { cn } from '../../lib/cn';
 import { resumeText } from '../../lib/utility';
 import { Note, useApp } from '../common';
-import { ROW_GRID, Row } from '../TaskDefaults';
+import { FILLS, ROW_GRID, Row } from '../TaskDefaults';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
 import { Switch } from '../ui/switch';
-import {
-  PendingSection,
-  Section,
-  SwitchRow,
-  SETTINGS_SEGMENTS,
-  type AddSetting,
-  type SearchSources,
-  type SettingsSave,
-} from './parts';
+import { PendingSection, Section, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 /** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */
 const SETTLE_CHECK_MINUTES = [5, 15, 30, 60];
@@ -146,7 +139,6 @@ export function ComposerPage({
           <Segmented
             aria-labelledby="send-default-label"
             aria-describedby="send-default-help"
-            className={SETTINGS_SEGMENTS}
             disabled={saving}
             value={settings.send_default}
             onValueChange={(v) => void save({ send_default: v as SendDefault })}
@@ -177,21 +169,23 @@ export function ComposerPage({
           <div
             id="settle-check-minutes"
             data-setting="settle-check-minutes"
-            className={cn(ROW_GRID, '-mt-2 items-center')}
+            className={cn(ROW_GRID, FILLS, '-mt-2 items-center')}
           >
-            <div className="flex flex-col border-l-2 border-hairline pl-3">
-              <span id="settle-check-label" className="text-ui text-body">
-                Check finished threads every
-              </span>
-              <span id="settle-check-default" className="text-caption text-muted">
-                {DEFAULT_SETTLE_CHECK_MINUTES} min by default
-              </span>
+            <div className="flex gap-3">
+              <Separator orientation="vertical" />
+              <div className="flex flex-col">
+                <span id="settle-check-label" className="text-ui text-body">
+                  Check finished threads every
+                </span>
+                <span id="settle-check-default" className="text-caption text-muted">
+                  {DEFAULT_SETTLE_CHECK_MINUTES} min by default
+                </span>
+              </div>
             </div>
             <div>
               <Segmented
                 aria-labelledby="settle-check-label"
                 aria-describedby="settle-check-default"
-                className={SETTINGS_SEGMENTS}
                 value={String(settings.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES)}
                 disabled={saving}
                 items={SETTLE_CHECK_MINUTES.map((n) => ({ value: String(n), label: `${n} min` }))}
@@ -258,7 +252,6 @@ export function ComposerPage({
           <Segmented
             aria-labelledby="resume-interrupted-label"
             aria-describedby="resume-interrupted-help"
-            className={SETTINGS_SEGMENTS}
             value={settings.resume_turns ?? 'allow_all'}
             disabled={saving}
             items={RESUME_TURNS}

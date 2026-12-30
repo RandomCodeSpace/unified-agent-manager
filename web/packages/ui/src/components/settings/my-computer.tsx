@@ -1,3 +1,4 @@
+import { Link, List, ListItem, Separator } from '@nodaic/ui';
 import { Check, CircleAlert, Copy, Download } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
@@ -47,14 +48,14 @@ function Connection({
   }[state] as [string, ReactNode];
   const Icon = state === 'ready' ? Check : CircleAlert;
   return (
-    <div role="status" className="flex min-w-0 flex-1 basis-72 items-start gap-3">
+    <div role="status" className="flex min-w-0 flex-1 basis-72 items-start gap-2">
       <Icon
         aria-hidden="true"
         className={cn('mt-0.5 size-4 shrink-0', state === 'ready' ? 'text-success' : 'text-warning')}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-ui font-medium text-ink">{title}</span>
-        <div className="flex flex-col gap-1.5 text-caption text-muted">{help}</div>
+        <div className="flex flex-col gap-1.5 text-caption text-balance text-muted">{help}</div>
       </div>
     </div>
   );
@@ -118,7 +119,7 @@ function KeyRow({
 
 const focusNow = (el: HTMLInputElement | null) => el?.focus();
 const HEADING = 'text-ui font-medium text-ink';
-const CODE = 'min-w-0 font-mono text-code-sm [overflow-wrap:anywhere] whitespace-pre-wrap text-ink';
+const CODE = 'min-w-0 font-mono text-caption [overflow-wrap:anywhere] whitespace-pre-wrap text-ink';
 
 /** The commands that run without a question. */
 function Rules({
@@ -134,7 +135,7 @@ function Rules({
   }
   return (
     <section aria-labelledby={id} data-setting="computer-rules" className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline pb-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2">
         <h3 id={id} className={HEADING}>
           Allowed commands
         </h3>
@@ -145,14 +146,13 @@ function Rules({
           Add
         </Button>
       </div>
+      <Separator />
       {draft !== null && (
-        <form
-          className="flex flex-wrap items-center gap-2 border-b border-hairline py-2"
-          onSubmit={(e) => void submit(e)}
-        >
+        <form className="flex flex-wrap items-center gap-2 py-2" onSubmit={(e) => void submit(e)}>
           <Input
             aria-label="Command to allow"
-            className="flex-1 basis-56 font-mono"
+            className="flex-1 basis-56"
+            code
             ref={focusNow}
             autoComplete="off"
             autoCapitalize="none"
@@ -170,30 +170,37 @@ function Rules({
           </Button>
         </form>
       )}
+      {draft !== null && <Separator />}
       {rules.length === 0 && draft === null && (
         <p className="py-2 text-caption text-muted">None. UAM asks you before each command.</p>
       )}
-      <ul>
+      <List compact lines>
         {rules.map((rule) => (
-          <li
+          <ListItem
             key={`${rule.exact} ${rule.text}`}
-            className="flex min-w-0 items-center gap-3 border-b border-hairline py-1.5"
-          >
-            <code translate="no" className={cn(CODE, 'flex-1')}>
-              {rule.text}
-            </code>
-            {rule.exact && <span className="shrink-0 text-caption text-muted">only this text</span>}
-            <Button
-              size="sm"
-              aria-label={`Remove ${rule.text}`}
-              disabled={saving}
-              onClick={() => void save({ remove_rule: rule })}
-            >
-              Remove
-            </Button>
-          </li>
+            className="min-h-8"
+            title={
+              <code translate="no" className={cn(CODE, 'block')}>
+                {rule.text}
+              </code>
+            }
+            actions={
+              <>
+                {rule.exact && <span className="text-caption text-muted">only this text</span>}
+                <Button
+                  size="sm"
+                  flush="end"
+                  aria-label={`Remove ${rule.text}`}
+                  disabled={saving}
+                  onClick={() => void save({ remove_rule: rule })}
+                >
+                  Remove
+                </Button>
+              </>
+            }
+          />
         ))}
-      </ul>
+      </List>
     </section>
   );
 }
@@ -263,7 +270,7 @@ function History({ looks }: Readonly<{ looks: number }>) {
   }
   return (
     <section aria-labelledby={id} data-setting="computer-history" className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline pb-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2">
         <h3 id={id} className={HEADING}>
           History
         </h3>
@@ -281,6 +288,7 @@ function History({ looks }: Readonly<{ looks: number }>) {
           Download
         </Button>
       </div>
+      <Separator />
       {error && (
         <Note tone="error" role="alert" className="mt-2">
           {error}
@@ -291,33 +299,38 @@ function History({ looks }: Readonly<{ looks: number }>) {
           {query.trim() ? 'No command has this text.' : 'No commands yet.'}
         </p>
       )}
-      <ul>
+      <List compact lines>
         {list?.map((c) => (
-          <li
+          <ListItem
             key={c.id}
-            className="grid grid-cols-[4.5rem_8rem_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-hairline py-1.5 text-caption text-muted max-sm:grid-cols-[4.5rem_minmax(0,1fr)]"
-          >
-            <time dateTime={c.at} title={dateTime(c.at)}>
-              {today(c.at)
-                ? clockTime(c.at)
-                : new Date(c.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-            </time>
-            <span className="truncate text-ui text-body" title={c.thread}>
-              {c.thread}
-            </span>
-            {/* A long command is folded to three lines; the title and the download have all of it. */}
-            <code translate="no" title={c.command} className={cn(CODE, 'line-clamp-3 max-sm:col-span-2')}>
-              {c.command}
-            </code>
-            <span className="flex gap-x-3 max-sm:col-span-2 sm:justify-end">
-              <span className={cn(c.decided === 'refused' && 'text-warning')} title={c.rule && `Allowed by ${c.rule}`}>
-                {DECIDED[c.decided]}
-              </span>
-              <span className="tabular-nums sm:min-w-16 sm:text-right">{ending(c)}</span>
-            </span>
-          </li>
+            title={
+              <div className="grid grid-cols-[4.5rem_8rem_minmax(0,1fr)_auto] items-baseline gap-x-3 text-caption text-muted max-sm:grid-cols-[4.5rem_minmax(0,1fr)]">
+                <time dateTime={c.at} title={dateTime(c.at)}>
+                  {today(c.at)
+                    ? clockTime(c.at)
+                    : new Date(c.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                </time>
+                <span className="truncate text-ui text-body" title={c.thread}>
+                  {c.thread}
+                </span>
+                {/* A long command is folded to three lines; the title and the download have all of it. */}
+                <code translate="no" title={c.command} className={cn(CODE, 'line-clamp-3 max-sm:col-span-2')}>
+                  {c.command}
+                </code>
+                <span className="flex gap-x-3 max-sm:col-span-2 sm:justify-end">
+                  <span
+                    className={cn(c.decided === 'refused' && 'text-warning')}
+                    title={c.rule && `Allowed by ${c.rule}`}
+                  >
+                    {DECIDED[c.decided]}
+                  </span>
+                  <span className="tabular-nums sm:min-w-16 sm:text-right">{ending(c)}</span>
+                </span>
+              </div>
+            }
+          />
         ))}
-      </ul>
+      </List>
     </section>
   );
 }
@@ -421,9 +434,9 @@ function MyComputer() {
       <Note>
         Commands run with your rights. The window of the script shows each one, and a log on your computer keeps it.
         Close the window to end the access. Follow the rules of your company.{' '}
-        <a href={GUIDE} target="_blank" rel="noopener noreferrer" className="text-link hover:underline">
+        <Link href={GUIDE} target="_blank" rel="noopener noreferrer">
           Read the guide
-        </a>
+        </Link>
       </Note>
     </div>
   );

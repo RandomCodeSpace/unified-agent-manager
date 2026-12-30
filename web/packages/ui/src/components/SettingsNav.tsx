@@ -1,10 +1,8 @@
-import { ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
-import { Fragment, useId, useState, type KeyboardEvent } from 'react';
+import { ChoiceList, Dot, Row, RowGroup, RowList, ScrollArea, SearchInput, Text } from '@nodaic/ui';
+import { SlidersHorizontal } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
-import { Dot, Note, useScrolled } from './common';
-import { onListKeyDown } from './sidebar/keys';
-import { rowClass } from './ui/button';
-import { SearchInput } from './ui/input';
+import { Note } from './common';
 
 /**
  * The Settings pages, in groups (DESIGN.md Settings view). `keywords` are words a page holds that its label does not
@@ -271,188 +269,187 @@ export function SettingsRail({
   list: boolean;
 }>) {
   const id = useId();
-  const [index, setIndex] = useState(0);
-  const active = results[index] ? index : 0;
-  const resultId = (i: number) => `${id}-result-${i}`;
+  const field = useRef<HTMLInputElement>(null);
+  const [active, setActive] = useState<string | null>(null);
+  const area = useRef<HTMLElement>(null);
   const groups = SETTINGS_GROUPS.map((group) => ({
     group,
     pages: pages.filter((page) => page.group === group),
   })).filter((g) => g.pages.length);
-  // The pages are one tab stop, as the sidebar's list: the page last focused, else the open one, else the first.
-  const shownPage = results[active]?.page ?? current;
-  const [focused, setFocused] = useState<SettingsPage | null>(null);
-  const [more, end] = useScrolled();
-  const tabStop = [focused, shownPage].find((key) => key && pages.some((page) => page.id === key)) ?? pages[0]?.id;
+  const shownPage = results.find((result) => result.id === active)?.page ?? current;
+  const options = useMemo(
+    () =>
+      results.map((result) => ({
+        value: result.id,
+        // What a screen reader says: all that the row shows.
+        label: [result.path, result.label, result.current && `Now · ${result.current}`].filter(Boolean).join(' '),
+        content: <Result result={result} />,
+      })),
+    [results],
+  );
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
-    // Escape clears the search first; an empty field lets it through (it closes Settings).
+    // The list of results has its own keys. Escape clears the search first; an empty field lets it through (it closes Settings).
     if (event.key === 'Escape' && query) {
       event.preventDefault();
       event.stopPropagation();
       onQuery('');
     }
-    if (results.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-      event.preventDefault();
-      const next = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
-      setIndex(next);
-      document.getElementById(resultId(next))?.scrollIntoView({ block: 'nearest' });
-    }
     if (event.key === 'Enter' && query.trim() && pages.length) {
       event.preventDefault();
-      const result = results[active];
-      if (result) onOpen(result.page, result.id);
-      else onOpen(pages[0].id);
+      onOpen(pages[0].id);
     }
   }
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Arrow keys, Home and End move focus between the pages, as in the sidebar's list.
     <nav
       aria-label="Settings sections"
-      onKeyDown={onListKeyDown}
-      className={cn(
-        'flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-3',
-        list ? 'w-full pb-6' : 'w-64 pb-4',
-      )}
+      className={cn('flex min-h-0 shrink-0 flex-col gap-2 px-3', list ? 'w-full' : 'w-64')}
     >
-      {/* Stays at the top while the pages scroll; its padding paints over them in place of the gap below it. */}
-      <div className="sticky top-0 z-10 -mb-2 bg-canvas pt-2 pb-3">
+      <div className="shrink-0 pt-2">
         <SearchInput
+          ref={field}
           label="Find a setting"
           placeholder="Find a setting"
           spellCheck={false}
           autoComplete="off"
           value={query}
-          aria-autocomplete={results.length ? 'list' : undefined}
-          aria-controls={results.length ? `${id}-results` : undefined}
-          aria-activedescendant={results.length ? resultId(active) : undefined}
           onChange={(e) => {
-            setIndex(0);
-            e.currentTarget.closest('nav')?.scrollTo({ top: 0 });
+            area.current?.scrollTo({ top: 0 });
             onQuery(e.target.value);
           }}
           onKeyDown={onKeyDown}
         />
       </div>
-      {results.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <span role="status" className="px-2 text-caption text-muted">
-            {results.length} {results.length === 1 ? 'result' : 'results'} · ↑↓ select · ↵ jump
-          </span>
-          <div id={`${id}-results`} role="listbox" aria-label="Matching settings" className="flex flex-col gap-1">
-            {results.map((result, i) => (
-              <button
-                key={result.id}
-                type="button"
-                role="option"
-                id={resultId(i)}
-                tabIndex={-1}
-                aria-selected={i === active}
-                className={cn(rowClass, 'scroll-mt-20 flex-col items-start gap-0.5 py-2')}
-                onClick={() => onOpen(result.page, result.id)}
-              >
-                <span className="text-caption text-muted">{result.path}</span>
-                <span className="font-medium text-ink">{result.label}</span>
-                {result.option && result.option !== result.current && (
-                  <span className="text-caption text-muted">
-                    <span className="text-ink underline underline-offset-2">{result.option}</span> is an option
-                  </span>
-                )}
-                {result.current && <span className="text-caption text-muted">Now · {result.current}</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {groups.length === 0 && (
-        <Note role="status" className="px-2">
-          No setting matches “{query.trim()}”.
-        </Note>
-      )}
-      {groups.map(({ group, pages: items }, index) => {
-        // A page that is its own group (Features) stands first with its icon and no heading.
-        const lead = items.length === 1 && items[0].label === group.label;
-        return (
-          // The index, not the label, in the id: a label with spaces would split `aria-labelledby` into ids that do not exist.
-          <div
-            key={group.label}
-            role={lead ? undefined : 'group'}
-            aria-labelledby={lead ? undefined : `${id}-group-${index}`}
-            className="flex flex-col gap-0.5"
-          >
-            {!lead && (
-              <div id={`${id}-group-${index}`} className="truncate px-2 pb-0.5 text-eyebrow uppercase text-muted">
-                {group.label}
-              </div>
-            )}
-            {items.map((page) => {
-              const mark = attention[page.id];
-              const on = page.id === shownPage;
-              // The current values describe the row on a phone; the button's name stays the page's.
-              const describedBy =
-                [list && summary[page.id] && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`]
-                  .filter(Boolean)
-                  .join(' ') || undefined;
-              return (
-                <Fragment key={page.id}>
-                  <button
-                    type="button"
-                    data-settings-page={page.id}
-                    data-nav=""
-                    tabIndex={page.id === tabStop ? 0 : -1}
-                    aria-current={on ? 'page' : undefined}
-                    aria-describedby={describedBy}
-                    onFocus={() => setFocused(page.id)}
-                    onClick={() => onOpen(page.id)}
-                    className={cn(
-                      rowClass,
-                      'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
-                      on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected forced-chosen',
-                    )}
-                  >
-                    {lead && <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />}
-                    <span className={cn('flex min-w-0 flex-1 flex-col py-1', lead && 'font-medium text-ink')}>
-                      <span className="truncate">{page.label}</span>
-                      {list && summary[page.id] && (
-                        <span
-                          id={`${id}-${page.id}-values`}
-                          aria-hidden="true"
-                          className="line-clamp-2 text-caption text-muted"
-                        >
-                          {summary[page.id]}
-                        </span>
-                      )}
-                    </span>
-                    {mark && <Dot tone={mark.tone} />}
-                    {list && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />}
-                  </button>
-                  {mark && (
-                    <span id={`${id}-${page.id}-mark`} className="sr-only">
-                      {mark.text}
-                    </span>
-                  )}
-                </Fragment>
-              );
-            })}
-          </div>
-        );
-      })}
-      {/* The rail's end: `more` while it is below the foot. */}
-      <div ref={end} aria-hidden="true" className="-mt-2 -mb-px h-px shrink-0" />
-      {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops) and says so; at the end it rests in that padding, over nothing. */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none sticky -mt-2 flex shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted forced-colors:bg-[Canvas]',
-          list ? '-bottom-6 -mb-6 h-6' : '-bottom-4 -mb-4 h-4',
-        )}
+      {/* Its rows take the focus, so it is no stop of the Tab key itself. */}
+      <ScrollArea
+        ref={area}
+        label="All pages"
+        fade
+        more
+        tabIndex={-1}
+        className="max-h-none min-h-0 flex-1 overscroll-contain"
       >
-        {more && (
-          <span className="flex items-center gap-0.5 bg-canvas pl-1">
-            More below
-            <ChevronDown className="size-3.5" />
-          </span>
+        {results.length > 0 && (
+          <ChoiceList
+            label="Matching settings"
+            className="mb-2"
+            field={field}
+            title={`${results.length} ${results.length === 1 ? 'result' : 'results'} · ↑↓ select · ↵ jump`}
+            options={options}
+            onHighlight={setActive}
+            onClear={() => onQuery('')}
+            onTake={(target) => onOpen(results.find((result) => result.id === target)!.page, target)}
+          />
         )}
-      </div>
+        {groups.length === 0 && (
+          <Note role="status" className="mx-2">
+            No setting matches “{query.trim()}”.
+          </Note>
+        )}
+        <RowList label="Settings pages">
+          {groups.map(({ group, pages: items }, at) => {
+            // A page that is its own group (Features) stands first with its icon and no heading.
+            const lead = items.length === 1 && items[0].label === group.label;
+            const rows = items.map((page) => (
+              <PageRow
+                key={page.id}
+                id={`${id}-${page.id}`}
+                page={page}
+                lead={lead}
+                chosen={page.id === shownPage}
+                list={list}
+                summary={list ? summary[page.id] : undefined}
+                mark={attention[page.id]}
+                onOpen={onOpen}
+              />
+            ));
+            return lead ? (
+              rows
+            ) : (
+              // The first group follows a page of its own, not a group, which keeps the distance itself.
+              <RowGroup key={group.label} fixed title={group.label} className={at === 1 ? 'mt-2' : undefined}>
+                {rows}
+              </RowGroup>
+            );
+          })}
+        </RowList>
+      </ScrollArea>
     </nav>
+  );
+}
+
+/** A setting that the search found: its page, its name, and what it is set to. */
+function Result({ result }: Readonly<{ result: SettingResult }>) {
+  return (
+    <span className="-mr-1 flex flex-col py-1.5 whitespace-normal">
+      <Text as="span" size="s" tone="neutral">
+        {result.path}{' '}
+      </Text>
+      <span className="font-medium">{result.label} </span>
+      {result.option && result.option !== result.current && (
+        <Text as="span" size="s" tone="neutral">
+          <span className="font-medium text-ink">{result.option}</span> is an option{' '}
+        </Text>
+      )}
+      {result.current && (
+        <Text as="span" size="s" tone="neutral">
+          Now · {result.current}
+        </Text>
+      )}
+    </span>
+  );
+}
+
+function PageRow({
+  id,
+  page,
+  lead,
+  chosen,
+  list,
+  summary,
+  mark,
+  onOpen,
+}: Readonly<{
+  id: string;
+  page: Page;
+  lead: boolean;
+  chosen: boolean;
+  list: boolean;
+  summary?: string;
+  mark?: PageAttention;
+  onOpen: (page: SettingsPage) => void;
+}>) {
+  // The current values and the mark describe the row; the button's name stays the page's.
+  const describedBy = [summary && `${id}-values`, mark && `${id}-mark`].filter(Boolean).join(' ') || undefined;
+  return (
+    <Row
+      data-settings-page={page.id}
+      chosen={chosen}
+      chosenAs="page"
+      wrap={list}
+      aria-describedby={describedBy}
+      onClick={() => onOpen(page.id)}
+      mark={lead ? <SlidersHorizontal aria-hidden="true" className="size-4" /> : undefined}
+      detail={
+        summary ? (
+          <span id={`${id}-values`} aria-hidden="true" className="line-clamp-2">
+            {summary}
+          </span>
+        ) : undefined
+      }
+      end={
+        mark && (
+          <>
+            <Dot tone={mark.tone === 'error' ? 'danger' : 'warning'} />
+            <span id={`${id}-mark`} hidden>
+              {mark.text}
+            </span>
+          </>
+        )
+      }
+      arrow={list}
+    >
+      {page.label}
+    </Row>
   );
 }

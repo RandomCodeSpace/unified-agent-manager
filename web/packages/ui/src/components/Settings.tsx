@@ -1,10 +1,11 @@
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { useBackButton } from '@nodaic/ui';
+import { ViewBar } from './ui/viewBar';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
-import { useBackCloses } from '../lib/sheetHistory';
 import { loadTheme } from '../lib/theme';
-import { BAR_BOX, Note, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
+import { Note, Spinner, useApp, useMedia } from './common';
 import { SettingsRail, pageMatches, pagePath, type SETTINGS_PAGES, type SettingsPage } from './SettingsNav';
 import { AlertsPage } from './settings/alerts';
 import { ArchivedPage } from './settings/archived';
@@ -79,15 +80,18 @@ function PageSlot({
   let head: ReactNode = null;
   if (searching) {
     head = (
-      <Button size="xs" className="self-start" tone="neutral" onClick={() => onOpen(page.id)}>
-        {pagePath(page) !== page.label && (
-          <>
-            {page.group.label}
-            <ChevronRight aria-hidden="true" className="size-3.5" />
-          </>
-        )}
-        <span className="font-medium text-ink">{page.label}</span>
-      </Button>
+      // The words start at the edge of the headings below, which have the same padding.
+      <div className="px-1">
+        <Button size="xs" flush tone="neutral" onClick={() => onOpen(page.id)}>
+          {pagePath(page) !== page.label && (
+            <>
+              {page.group.label}
+              <ChevronRight aria-hidden="true" className="size-3.5" />
+            </>
+          )}
+          <span className="font-medium text-ink">{page.label}</span>
+        </Button>
+      </div>
     );
   }
   return (
@@ -104,7 +108,7 @@ function PageSlot({
  * refusal puts the old value back and says why. Each page is a module of `settings/`.
  */
 export function SettingsView({
-  onClose,
+  close,
   onLogout,
   tokenPricesRequest = 0,
   focusAccount,
@@ -112,7 +116,8 @@ export function SettingsView({
   focusPage,
   focusSetting,
 }: Readonly<{
-  onClose: () => void;
+  /** The button that closes the window. */
+  close?: ReactNode;
   onLogout?: () => void;
   tokenPricesRequest?: number;
   focusAccount?: string;
@@ -199,7 +204,6 @@ export function SettingsView({
   // The one-time reduced-motion dot on This browser, due when Settings opens and gone once that page has been on screen.
   const [motionDue] = useState(motionNoticeDue);
   const [theme, setTheme] = useState(loadTheme);
-  const [scrolled, sentinel] = useScrolled();
   const [utilityPaused, setUtilityPaused] = useState(false);
   // Background AI purposes paused after unusable answers, and when they resume.
   const [pausedPurposes, setPausedPurposes] = useState<{ purposes: string[]; resetsAt: string }>({
@@ -225,7 +229,7 @@ export function SettingsView({
     returnTo.current = page;
     setPage(null);
   };
-  useBackCloses(!wide && !!page, toList);
+  useBackButton(!wide && !!page, toList);
   const [jump, setJump] = useState(focusSetting);
   useEffect(() => {
     const area = scrollArea.current;
@@ -237,7 +241,7 @@ export function SettingsView({
     function locate() {
       const row = area?.querySelector<HTMLElement>(`[data-setting="${key}"]`);
       target =
-        row?.querySelector<HTMLElement>('[role="switch"], [role="radio"][aria-checked="true"]') ??
+        row?.querySelector<HTMLElement>('[role="switch"], input[type="radio"]:checked') ??
         area?.querySelector<HTMLElement>(`#${key}`) ??
         null;
       if (!target) return;
@@ -324,41 +328,35 @@ export function SettingsView({
   };
   return (
     <FieldHelpProvider>
-      <div ref={paneRef} className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
-        <header className={VIEW_BAR} data-scrolled={((wide || shown) && scrolled) || undefined}>
-          <div className={BAR_BOX}>
-            <div className="flex min-w-0 flex-1 items-center gap-1">
-              {!wide && current ? (
-                <>
-                  <Tip label="All settings">
-                    <Button
-                      ref={back}
-                      size="icon-md"
-                      aria-label="All settings"
-                      className="-ml-1"
-                      tone="neutral"
-                      onClick={toList}
-                    >
-                      <ChevronLeft />
-                    </Button>
-                  </Tip>
-                  <h1 className="min-w-0 truncate text-title text-ink">
-                    {current.label}
-                    <span className="sr-only"> · Settings</span>
-                  </h1>
-                </>
-              ) : (
-                <h1 className="shrink-0 text-title text-ink">Settings</h1>
-              )}
-            </div>
-            {saving && <Spinner className="shrink-0" />}
-            <Tip label="Close settings">
-              <Button size="icon-md" aria-label="Close settings" tone="neutral" onClick={onClose}>
-                <X />
-              </Button>
-            </Tip>
+      <div ref={paneRef} className="flex min-h-0 flex-1 flex-col">
+        <ViewBar of={scrollArea}>
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            {!wide && current ? (
+              <>
+                <Tip label="All settings">
+                  <Button
+                    ref={back}
+                    size="icon-md"
+                    aria-label="All settings"
+                    className="-ml-1"
+                    tone="neutral"
+                    onClick={toList}
+                  >
+                    <ChevronLeft />
+                  </Button>
+                </Tip>
+                <h1 className="min-w-0 truncate text-title text-ink">
+                  {current.label}
+                  <span className="sr-only"> · Settings</span>
+                </h1>
+              </>
+            ) : (
+              <h1 className="shrink-0 text-title text-ink">Settings</h1>
+            )}
           </div>
-        </header>
+          {saving && <Spinner className="shrink-0" />}
+          {close}
+        </ViewBar>
         <div className="flex min-h-0 flex-1">
           {(wide || !shown) && (
             <SettingsRail
@@ -385,7 +383,6 @@ export function SettingsView({
             hidden={!shown && !wide}
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable] [&_[data-setting-match]]:outline-2 [&_[data-setting-match]]:outline-offset-4 [&_[data-setting-match]]:outline-focus"
           >
-            <ScrollSentinel sentinelRef={sentinel} />
             <div
               className={cn(
                 'flex w-full min-w-0 flex-col py-4',
@@ -407,7 +404,7 @@ export function SettingsView({
                 );
               })}
               {error && (
-                <div ref={errorNote} tabIndex={-1} className="outline-hidden">
+                <div ref={errorNote} tabIndex={-1}>
                   <Note tone="error" role="alert">
                     {error}
                   </Note>

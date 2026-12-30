@@ -1,3 +1,21 @@
+import {
+  Card,
+  ConfirmDialog,
+  DescriptionList,
+  Dialog,
+  EmptyState,
+  Link,
+  Menu,
+  RowGround,
+  RowPress,
+  Separator,
+  Tag,
+  Text,
+  Timeline,
+  TimelineItem,
+  type Tone,
+} from '@nodaic/ui';
+import { ViewBar } from './ui/viewBar';
 import { useApi } from '../ApiContext';
 import { ChevronRight, Clock, Ellipsis, History, Pause, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
@@ -40,28 +58,17 @@ import {
   type RoutineMode,
   type ScheduleKind,
 } from '../lib/routines';
-import {
-  BAR_BOX,
-  Note,
-  ProjectBadge,
-  ScrollSentinel,
-  Skeleton,
-  VIEW_BAR,
-  timeAgo,
-  useApp,
-  useMinuteTick,
-  useScrolled,
-} from './common';
+import { PHONE } from '../lib/phone';
+import { Note, ProjectBadge, Skeleton, timeAgo, useApp, useMedia, useMinuteTick } from './common';
 import { RISKS } from './composer/shared';
 import { DraftPlaceFoot } from './PlacePicker';
 import { RoutinesProjectPicker } from './ProjectPicker';
 import { Field, choiceLabel } from './TaskDefaults';
 import { Button } from './ui/button';
-import { Chip } from './ui/chip';
 import { Collapse, usePresence } from './ui/collapse';
-import { AlertDialog, Dialog, useConfirm } from './ui/dialog';
+import { useConfirm } from './ui/confirm';
 import { Input } from './ui/input';
-import { Menu, type ActionItem } from './ui/menu';
+import { ActionItems, type ActionItem } from './ui/actions';
 import { Segmented } from './ui/segmented';
 import { Select } from './ui/select';
 import { Switch } from './ui/switch';
@@ -78,6 +85,16 @@ const TONE: Record<OutcomeTone, string> = {
   warning: 'text-warning',
   muted: 'text-muted',
   ink: 'text-ink',
+};
+
+/** The stop of a run in the history; a finished one needs no colour. */
+const STOP: Record<OutcomeTone, Tone> = {
+  accent: 'info',
+  attention: 'attention',
+  error: 'danger',
+  warning: 'warning',
+  muted: 'neutral',
+  ink: 'neutral',
 };
 
 /**
@@ -110,12 +127,11 @@ export function RoutinesView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ routine?: Routine; project?: Project } | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [scrolled, sentinel] = useScrolled();
   const removal = useConfirm<Routine>();
-  const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const project = scope ? projects.find((p) => p.id === scope) : undefined;
 
+  const area = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
   const load = () => setTick((n) => n + 1);
 
@@ -157,23 +173,22 @@ export function RoutinesView({
   async function remove() {
     const r = removal.target;
     if (!r) return;
-    setRemoving(true);
     setRemoveError(null);
     try {
       await api.deleteRoutine(r.id);
       setRoutines((list) => (list ?? []).filter((x) => x.id !== r.id));
-      removal.close();
     } catch (e) {
       setRemoveError(describeError(e));
-    } finally {
-      setRemoving(false);
+      // The question stays open, with the reason.
+      throw e;
     }
   }
 
-  const rows = (of: Routine[], heading: 'h2' | 'h3', className?: string) => (
-    <ul className={cn('flex flex-col divide-y divide-hairline', className)}>
-      {of.map((r) => (
+  const rows = (of: Routine[], heading: 'h2' | 'h3') => (
+    <ul className="flex flex-col">
+      {of.map((r, i) => (
         <li key={r.id}>
+          {i > 0 && <Separator />}
           <RoutineRow
             routine={r}
             heading={heading}
@@ -182,7 +197,6 @@ export function RoutinesView({
             onChange={put}
             onEdit={() => edit(r)}
             onDelete={() => {
-              setRemoveError(null);
               removal.ask(r);
             }}
             onOpenTask={onOpenTask}
@@ -211,81 +225,88 @@ export function RoutinesView({
     );
   } else if (routines === null) {
     body = (
-      <section aria-busy="true" className="rounded-lg bg-raised p-5 shadow-raised">
+      <Card aria-busy="true">
         <Skeleton label="Loading routines…" rows={3} />
-      </section>
+      </Card>
     );
   } else if (groups.length === 0) {
     body = (
-      <section className="flex flex-col items-start gap-3 rounded-lg bg-raised p-5 shadow-raised">
-        <h2 className="text-title text-ink">No routines yet</h2>
-        <p className="max-w-3xl text-ui text-body">
-          Start a thread on a schedule, for example weekdays at {clockText('09:00')} to check dependencies.
-        </p>
-        <Button variant="primary" onClick={() => edit()}>
-          <Plus />
-          New routine
-        </Button>
-      </section>
+      <Card>
+        <EmptyState
+          title="No routines yet"
+          action={
+            <Button variant="primary" onClick={() => edit()}>
+              <Plus />
+              New routine
+            </Button>
+          }
+        >
+          <p>Start a thread on a schedule, for example weekdays at {clockText('09:00')} to check dependencies.</p>
+        </EmptyState>
+      </Card>
     );
   } else if (project) {
-    body = <div className={CARD}>{rows(groups[0].routines, 'h2')}</div>;
+    body = (
+      <Card padding="none" className="@container">
+        {rows(groups[0].routines, 'h2')}
+      </Card>
+    );
   } else {
     body = groups.map((g) => (
-      <section key={g.project.id} aria-labelledby={`routines-${g.project.id}`} className={CARD}>
-        <div className="flex min-w-0 items-center gap-2 py-2 pr-4 pl-4">
-          <ProjectBadge badge={g.project.badge} className="shrink-0" />
-          <h2 id={`routines-${g.project.id}`} className="min-w-0 truncate text-title text-ink">
-            {g.project.name}
-          </h2>
-          <span className="text-caption tabular-nums text-muted">{g.routines.length}</span>
-          <span className="flex-1" />
-          <Tip label={`New routine in ${g.project.name}`}>
-            <Button
-              size="icon"
-              variant="subtle"
-              aria-label={`New routine in ${g.project.name}`}
-              tone="neutral"
-              onClick={() => edit(undefined, g.project)}
-            >
-              <Plus />
-            </Button>
-          </Tip>
-        </div>
-        {rows(g.routines, 'h3', 'border-t border-hairline')}
+      <section key={g.project.id} aria-labelledby={`routines-${g.project.id}`}>
+        <Card padding="none" className="@container">
+          <div className="flex min-w-0 items-center gap-2 py-2 pr-4 pl-4">
+            <ProjectBadge badge={g.project.badge} className="shrink-0" />
+            <h2 id={`routines-${g.project.id}`} className="min-w-0 truncate text-title text-ink">
+              {g.project.name}
+            </h2>
+            <span className="text-caption tabular-nums text-muted">{g.routines.length}</span>
+            <span className="flex-1" />
+            <Tip label={`New routine in ${g.project.name}`}>
+              <Button
+                size="icon"
+                variant="subtle"
+                aria-label={`New routine in ${g.project.name}`}
+                tone="neutral"
+                onClick={() => edit(undefined, g.project)}
+              >
+                <Plus />
+              </Button>
+            </Tip>
+          </div>
+          <Separator />
+          {rows(g.routines, 'h3')}
+        </Card>
       </section>
     ));
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col animate-rise">
-      <header className={VIEW_BAR} data-scrolled={scrolled || undefined}>
-        <div className={BAR_BOX}>
-          {leading}
-          <Clock aria-hidden="true" className="size-4 shrink-0 text-muted max-sm:hidden" />
-          <h1 className="shrink-0 text-title text-ink">Routines</h1>
-          <RoutinesProjectPicker projects={projects} value={project?.id ?? null} onPick={onScope} />
-          <span className="flex-1" />
-          {loadError && routines !== null && (
-            <Tip label={`Could not refresh: ${loadError}`}>
-              <span className="text-caption text-warning">Not refreshed</span>
-            </Tip>
-          )}
-          {groups.length > 0 && (
-            <Button variant="secondary" aria-label="New routine" onClick={() => edit()}>
-              <Plus />
-              <span className="max-[480px]:hidden">New routine</span>
-            </Button>
-          )}
-          <Tip label="Close routines">
-            <Button size="icon-md" aria-label="Close routines" tone="neutral" onClick={onClose}>
-              <X />
-            </Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ViewBar of={area}>
+        {leading}
+        <Clock aria-hidden="true" className="size-4 shrink-0 text-muted max-sm:hidden" />
+        <h1 className="shrink-0 text-title text-ink">Routines</h1>
+        <RoutinesProjectPicker projects={projects} value={project?.id ?? null} onPick={onScope} />
+        <span className="flex-1" />
+        {loadError && routines !== null && (
+          <Tip label={`Could not refresh: ${loadError}`}>
+            <span className="text-caption text-warning">Not refreshed</span>
           </Tip>
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-        <ScrollSentinel sentinelRef={sentinel} />
+        )}
+        {groups.length > 0 && (
+          <Button variant="secondary" aria-label="New routine" onClick={() => edit()}>
+            <Plus />
+            <span className="max-[480px]:hidden">New routine</span>
+          </Button>
+        )}
+        <Tip label="Close routines">
+          <Button size="icon-md" aria-label="Close routines" tone="neutral" onClick={onClose}>
+            <X />
+          </Button>
+        </Tip>
+      </ViewBar>
+      <div ref={area} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">{body}</div>
       </div>
       {editing && (
@@ -300,20 +321,15 @@ export function RoutinesView({
           onSaved={put}
         />
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...removal.props}
         title={`Delete ${removal.target?.name ?? 'this routine'}?`}
         description="It stops running and its run history goes with it. The threads its runs started stay."
         confirmLabel="Delete routine"
-        busy={removing}
-        onConfirm={() => void remove()}
-      >
-        {removeError && (
-          <Note tone="error" role="alert" className="mt-3">
-            {removeError}
-          </Note>
-        )}
-      </AlertDialog>
+        variant="danger"
+        errorText={removeError ?? undefined}
+        onConfirm={remove}
+      />
     </div>
   );
 }
@@ -323,9 +339,6 @@ function tomorrow(): string {
   const d = new Date();
   return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 1)).toISOString().slice(0, 10);
 }
-
-/** The card a Project's routines share, one row each. */
-const CARD = '@container overflow-hidden rounded-lg bg-raised shadow-raised';
 
 /** One routine: a two-line row whose press opens the rest of it, its limits, place, prompt and runs, in place. */
 function RoutineRow({
@@ -355,6 +368,7 @@ function RoutineRow({
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const details = usePresence(open);
+  const phone = useMedia(PHONE);
   const history = useRef<HTMLOListElement>(null);
   // A one-time routine that is done says how it went in place of its schedule, a skip with its reason.
   const done = doneRun(r);
@@ -427,168 +441,179 @@ function RoutineRow({
 
   return (
     <section aria-labelledby={titleId}>
-      {/* The name's button covers the row (its `after:`), so a press anywhere on it opens the details; Run now and the menu sit over it. */}
-      <div className="relative flex flex-col gap-x-5 gap-y-2 px-4 py-3 hover:bg-fill-hover @2xl:grid @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto]">
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <Heading className="flex min-w-0">
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-controls={details.mounted ? detailsId : undefined}
-                className="flex min-w-0 items-center gap-2 text-left text-ui font-semibold text-ink after:absolute after:inset-0 after:content-['']"
-                onClick={() => setOpen((o) => !o)}
-              >
-                <ChevronRight
-                  aria-hidden="true"
-                  className={cn(
-                    'size-4 shrink-0 text-muted transition-transform duration-120 ease-app',
-                    open && 'rotate-z-90',
-                  )}
-                />
-                <span id={titleId} className="min-w-0 truncate">
-                  {r.name}
-                </span>
-              </button>
-            </Heading>
-            {!r.enabled && !r.done_run && <Chip fill="outline">Paused</Chip>}
-            {marked && (
-              <Chip tone="warning" fill="well">
-                <Shield aria-hidden="true" className="size-3" />
-                {routineModeLabel(r)}
-              </Chip>
-            )}
+      {/* A press anywhere on the row opens the details; Run now and the menu sit over it. */}
+      <RowGround className="m-1">
+        <div className="flex flex-col gap-x-5 gap-y-2 px-0.5 py-1 @2xl:grid @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto]">
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <Heading className="flex min-w-0 text-ui font-semibold">
+                <RowPress
+                  aria-expanded={open}
+                  aria-controls={details.mounted ? detailsId : undefined}
+                  className="flex min-w-0 items-center gap-2"
+                  onClick={() => setOpen((o) => !o)}
+                >
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn('size-4 shrink-0 text-muted', open && 'rotate-z-90')}
+                  />
+                  <span id={titleId} className="min-w-0 truncate">
+                    {r.name}
+                  </span>
+                </RowPress>
+              </Heading>
+              {!r.enabled && !r.done_run && (
+                <Tag>
+                  <Pause aria-hidden="true" className="size-3" />
+                  Paused
+                </Tag>
+              )}
+              {marked && (
+                <Tag tone="warning" variant="plain">
+                  <Shield aria-hidden="true" className="size-3" />
+                  {routineModeLabel(r)}
+                </Tag>
+              )}
+            </div>
+            {/* Open, the details show it whole. */}
+            {!open && <p className="truncate pl-6 text-caption text-muted">{r.prompt}</p>}
           </div>
-          {/* Open, the details show it whole. */}
-          {!open && <p className="truncate pl-6 text-caption text-muted">{r.prompt}</p>}
+          <div className="min-w-0 @max-2xl:pl-6">
+            <p className={cn('text-ui text-ink', line)}>{doneText(r) ?? describeSchedule(r.schedule)}</p>
+            <p className={cn('text-caption text-muted', line)}>{next}</p>
+          </div>
+          <div className="min-w-0 @max-2xl:pl-6">
+            <p className={cn('text-ui text-muted', line)}>
+              {last ? (
+                <>
+                  <span className={cn('font-medium', TONE[outcomeTone(last, lastState)])}>
+                    {outcomeLabel(last, lastState)}
+                  </span>{' '}
+                  <time dateTime={last.at}>{timeAgo(last.at)}</time>
+                </>
+              ) : (
+                'Not run yet'
+              )}
+            </p>
+            <p className={cn('text-caption text-muted', line)}>
+              {marked ? model : `${model} · ${routineModeLabel(r)}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 self-center @max-2xl:self-start @max-2xl:pl-6">
+            <Button
+              variant="secondary"
+              loading={busy === 'run'}
+              disabled={!!busy}
+              onClick={() => void act('run', () => api.runRoutine(r.id))}
+            >
+              <Play />
+              Run now
+            </Button>
+            <Menu
+              align="end"
+              trigger={
+                <Button size="icon-md" aria-label={`Actions for ${r.name}`} tone="neutral">
+                  <Ellipsis />
+                </Button>
+              }
+            >
+              {() => <ActionItems items={items} />}
+            </Menu>
+          </div>
         </div>
-        <div className="min-w-0 @max-2xl:pl-6">
-          <p className={cn('text-ui text-ink', line)}>{doneText(r) ?? describeSchedule(r.schedule)}</p>
-          <p className={cn('text-caption text-muted', line)}>{next}</p>
-        </div>
-        <div className="min-w-0 @max-2xl:pl-6">
-          <p className={cn('text-ui text-muted', line)}>
-            {last ? (
-              <>
-                <span className={cn('font-medium', TONE[outcomeTone(last, lastState)])}>
-                  {outcomeLabel(last, lastState)}
-                </span>{' '}
-                <time dateTime={last.at}>{timeAgo(last.at)}</time>
-              </>
-            ) : (
-              'Not run yet'
-            )}
-          </p>
-          <p className={cn('text-caption text-muted', line)}>{marked ? model : `${model} · ${routineModeLabel(r)}`}</p>
-        </div>
-        <div className="flex items-center gap-1 self-center @max-2xl:self-start @max-2xl:pl-6">
-          <Button
-            variant="secondary"
-            loading={busy === 'run'}
-            disabled={!!busy}
-            onClick={() => void act('run', () => api.runRoutine(r.id))}
-          >
-            <Play />
-            Run now
-          </Button>
-          <Menu.Root modal={false}>
-            <Menu.Trigger render={<Button size="icon-md" aria-label={`Actions for ${r.name}`} tone="neutral" />}>
-              <Ellipsis />
-            </Menu.Trigger>
-            <Menu.Content>
-              <Menu.Actions items={items} />
-            </Menu.Content>
-          </Menu.Root>
-        </div>
-      </div>
+      </RowGround>
       {!open && skip && (
         <p className="truncate px-4 pb-3 pl-10 text-caption text-muted">
           Skipped {runTime(skip.at)}: {skip.reason}
         </p>
       )}
       {error && (
-        <Note tone="error" role="alert" className="px-4 pb-3 pl-10">
+        <Note tone="error" role="alert" className="mr-4 mb-3 ml-10">
           {error}
         </Note>
       )}
       {details.mounted && (
         <Collapse open={open} onClosed={details.onClosed} inner="px-4 pb-4 pl-10">
-          <dl
-            id={detailsId}
-            className="grid items-baseline gap-x-6 gap-y-1.5 text-ui @2xl:grid-cols-[max-content_minmax(0,1fr)] @max-2xl:gap-y-0 @max-2xl:[&>dt]:mt-2 @max-2xl:[&>dt]:text-caption @max-2xl:[&>dt:first-child]:mt-0"
-          >
-            <dt className="text-muted">Prompt</dt>
-            <dd className="whitespace-pre-line text-body [overflow-wrap:anywhere]">{r.prompt}</dd>
-            <dt className="text-muted">Limits</dt>
-            <dd className="text-body">
-              At most {r.max_runs_per_day} {r.max_runs_per_day === 1 ? 'run' : 'runs'} a day, stopped after{' '}
-              {r.max_minutes} min
-              {r.budget?.credits ? `, budget ${r.budget.credits} AI credits a run` : ''}
-              {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
-              {r.subagents === false ? ', without subagents' : ''}
-              {devices.length > 0 ? `, with ${devices.join(' and ')}` : ''}
-            </dd>
-            <dt className="text-muted">Runs in</dt>
-            <dd className="text-body [overflow-wrap:anywhere]">{placeLabel(r.place, scratch)}</dd>
+          <div id={detailsId} className="flex flex-col gap-2 text-ui">
+            <DescriptionList
+              compact
+              // On a phone, a column of names would leave the words half the line.
+              orientation={phone ? 'vertical' : 'horizontal'}
+              items={[
+                {
+                  key: 'prompt',
+                  label: 'Prompt',
+                  value: <span className="whitespace-pre-line">{r.prompt}</span>,
+                },
+                {
+                  key: 'limits',
+                  label: 'Limits',
+                  value: (
+                    <>
+                      At most {r.max_runs_per_day} {r.max_runs_per_day === 1 ? 'run' : 'runs'} a day, stopped after{' '}
+                      {r.max_minutes} min
+                      {r.budget?.credits ? `, budget ${r.budget.credits} AI credits a run` : ''}
+                      {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
+                      {r.subagents === false ? ', without subagents' : ''}
+                      {devices.length > 0 ? `, with ${devices.join(' and ')}` : ''}
+                    </>
+                  ),
+                },
+                { key: 'place', label: 'Runs in', value: placeLabel(r.place, scratch) },
+              ]}
+            />
             {r.runs.length > 0 && (
               <>
-                <dt className="text-muted">History</dt>
-                <dd className="min-w-0">
-                  <ol
-                    ref={history}
-                    tabIndex={-1}
-                    aria-label={`${r.name} runs`}
-                    className="flex flex-col rounded-md bg-tint-well p-1"
-                  >
-                    {r.runs.map((run) => (
-                      <RunRow key={run.id} run={run} sessions={sessions} onOpenTask={onOpenTask} />
-                    ))}
-                  </ol>
-                </dd>
+                <Text caption>History</Text>
+                <Timeline ref={history} tabIndex={-1} aria-label={`${r.name} runs`}>
+                  {r.runs.map((run) => (
+                    <RunRow key={run.id} run={run} sessions={sessions} onOpenTask={onOpenTask} />
+                  ))}
+                </Timeline>
               </>
             )}
-          </dl>
+          </div>
         </Collapse>
       )}
     </section>
   );
 }
 
-/** One run of the history: when, how it went and what fired it. A phone stacks the outcome under the time and the trigger. */
+/** One run of the history: when, how it went and why, and what fired it, each in its column where there is room. */
 function RunRow({
   run,
   sessions,
   onOpenTask,
 }: Readonly<{ run: RoutineRun; sessions: SessionSummary[]; onOpenTask: (id: string) => void }>) {
   const task = run.task_id ? sessions.find((s) => s.id === run.task_id) : undefined;
+  const tone = outcomeTone(run, task?.state);
   return (
-    <li className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 rounded-sm px-2 py-1.5 text-ui @2xl:grid-cols-[9.5rem_minmax(0,1fr)_auto]">
-      <span className="tabular-nums text-body">{runTime(run.at)}</span>
-      <span className="col-span-full row-start-2 inline-flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 @2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1">
-        <span className={cn('font-medium', TONE[outcomeTone(run, task?.state)])}>{outcomeLabel(run, task?.state)}</span>
-        {run.reason && <span className="min-w-0 text-body [overflow-wrap:anywhere]">{run.reason}</span>}
-        {task && (
-          <Button variant="subtle" size="sm" className="-my-1" tone="info" onClick={() => onOpenTask(task.id)}>
-            Open thread
-          </Button>
-        )}
-      </span>
-      <span className="text-right text-caption text-muted">
-        {run.event?.url ? (
-          <a
-            href={run.event.url}
-            target="_blank"
-            rel="noreferrer"
-            title={run.event.title}
-            className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-          >
-            {run.event.ref}
-          </a>
-        ) : (
-          (run.event?.ref ?? TRIGGER_LABEL[run.trigger])
-        )}
-      </span>
-    </li>
+    <TimelineItem
+      tone={STOP[tone]}
+      title={
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 font-normal @2xl:grid @2xl:grid-cols-[10rem_minmax(0,1fr)_auto]">
+          <span className="whitespace-nowrap tabular-nums text-body">{runTime(run.at)}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className={cn('font-medium', TONE[tone])}>{outcomeLabel(run, task?.state)}</span>
+            {run.reason && <span className="ml-3 text-body">{run.reason}</span>}
+            {task && (
+              <Button variant="subtle" size="sm" className="-my-1 ml-1" tone="info" onClick={() => onOpenTask(task.id)}>
+                Open thread
+              </Button>
+            )}
+          </span>
+          <span className="ml-auto text-caption text-muted">
+            {run.event?.url ? (
+              <Link href={run.event.url} target="_blank" rel="noreferrer" title={run.event.title}>
+                {run.event.ref}
+              </Link>
+            ) : (
+              (run.event?.ref ?? TRIGGER_LABEL[run.trigger])
+            )}
+          </span>
+        </span>
+      }
+    />
   );
 }
 
@@ -732,6 +757,7 @@ function RoutineDialog({
       onOpenChange={(o) => !o && onClose()}
       onClosed={onClosed}
       initialFocus={first}
+      more
       title={routine ? 'Edit routine' : 'New routine'}
       description={
         target &&
@@ -742,7 +768,7 @@ function RoutineDialog({
           </span>
         )
       }
-      footer={
+      actions={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
@@ -765,6 +791,7 @@ function RoutineDialog({
             {/* A worktree's source branch is one Project's: another Project starts without it. */}
             <Select
               id="routine-project"
+              wide
               value={projectId}
               items={projects.map((p) => ({ value: p.id, label: p.name }))}
               onValueChange={(id) => {
@@ -811,6 +838,7 @@ function RoutineDialog({
             >
               <Select
                 id="routine-when"
+                wide
                 aria-describedby="routine-when-hint"
                 value={kind}
                 // Off in Settings, the events are not offered; a stored one still shows as chosen.
@@ -838,6 +866,7 @@ function RoutineDialog({
             <Field id="routine-day" label="Day">
               <Select
                 id="routine-day"
+                wide
                 value={String(weekday)}
                 items={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: WEEKDAYS[d] }))}
                 onValueChange={(d) => setWeekday(Number(d))}
@@ -871,6 +900,7 @@ function RoutineDialog({
         <Field id="routine-model" label="Model">
           <Select
             id="routine-model"
+            wide
             value={model}
             items={choices.map(({ model: m, note }) => ({
               value: m.id,
@@ -885,6 +915,7 @@ function RoutineDialog({
             Mode
           </span>
           <Segmented
+            wide="phone"
             aria-labelledby="routine-mode-label"
             aria-describedby="routine-mode-hint"
             className="self-start max-sm:self-stretch"

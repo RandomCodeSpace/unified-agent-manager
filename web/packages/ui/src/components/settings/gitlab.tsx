@@ -1,3 +1,4 @@
+import { Card, Tag, Heading as NdHeading } from '@nodaic/ui';
 import { Check, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useApi } from '../../ApiContext';
@@ -11,7 +12,6 @@ import {
 import { useApp, dateTime, Note, Skeleton } from '../common';
 import { Field } from '../TaskDefaults';
 import { Button } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { Section, type SettingsSave } from './parts';
@@ -74,7 +74,9 @@ function GitLabHosts({
   return (
     <form aria-label="GitLab hosts" className="flex min-w-0 flex-col gap-2" onSubmit={(e) => void save(e)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-ui font-medium text-ink">Authentication</h3>
+        <NdHeading level={3} size="s">
+          Authentication
+        </NdHeading>
         <Button
           size="sm"
           variant="secondary"
@@ -91,88 +93,86 @@ function GitLabHosts({
       {rows.map((r) => {
         const kept = !!r.saved?.token_present && r.saved.host === r.host.trim() && !r.clear;
         return (
-          <section
-            key={r.key}
-            aria-label={r.host.trim() || 'New host'}
-            className="flex min-w-0 flex-col gap-3 rounded-md bg-tint-well p-3"
-          >
-            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
-              <Field id={`gitlab-host-${r.key}`} label="Host">
-                <Input
-                  id={`gitlab-host-${r.key}`}
-                  className="text-ui"
-                  required
-                  spellCheck={false}
-                  autoComplete="off"
-                  placeholder="gitlab.example.com"
-                  disabled={saving}
-                  value={r.host}
-                  onChange={(e) => edit(r.key, { host: e.target.value })}
-                />
-              </Field>
-              <Field id={`gitlab-source-${r.key}`} label="Sign in with">
-                <Select
-                  id={`gitlab-source-${r.key}`}
-                  disabled={saving}
-                  value={r.auth_source || 'auto'}
-                  items={SOURCES}
-                  onValueChange={(auth_source) => edit(r.key, { auth_source: auth_source as GitLabAuthSource })}
-                />
-              </Field>
-            </div>
-            {usesToken(r.auth_source) &&
-              (kept && !r.replacing ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Chip tone="success">
-                    <Check aria-hidden="true" className="size-3.5" />
-                    Saved
-                  </Chip>
-                  <span className="text-caption text-muted">Personal access token</span>
-                  <span className="flex-1" />
-                  <Button size="sm" disabled={saving} onClick={() => edit(r.key, { replacing: true })}>
-                    Replace
-                  </Button>
-                  <Button size="sm" disabled={saving} onClick={() => edit(r.key, { clear: true, token: '' })}>
-                    Clear
-                  </Button>
-                </div>
-              ) : (
-                <Field id={`gitlab-token-${r.key}`} label="Personal access token">
+          <section key={r.key} aria-label={r.host.trim() || 'New host'}>
+            <Card className="flex min-w-0 flex-col gap-3">
+              <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+                <Field id={`gitlab-host-${r.key}`} label="Host">
                   <Input
-                    id={`gitlab-token-${r.key}`}
-                    type="password"
-                    className="text-ui"
-                    autoComplete="new-password"
+                    id={`gitlab-host-${r.key}`}
+                    required
                     spellCheck={false}
-                    required={r.auth_source === 'pat' && !kept && !r.clear}
+                    autoComplete="off"
+                    placeholder="gitlab.example.com"
                     disabled={saving}
-                    placeholder={kept ? 'Leave blank to keep the saved token' : 'glpat-…'}
-                    value={r.token}
-                    onChange={(e) =>
-                      edit(r.key, {
-                        token: e.target.value,
-                        ...(e.target.value && r.clear ? { clear: false, replacing: true } : {}),
-                      })
-                    }
+                    value={r.host}
+                    onChange={(e) => edit(r.key, { host: e.target.value })}
                   />
-                  <Note>
-                    {r.clear
-                      ? 'The saved token is removed when you save.'
-                      : 'Saved privately on the server. The token is never shown again.'}
-                  </Note>
                 </Field>
-              ))}
-            {r.saved?.token_error && <Note tone="error">{r.saved.token_error}</Note>}
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                disabled={saving}
-                aria-label={`Remove ${r.host.trim() || 'host'}`}
-                onClick={() => setDraft(rows.filter((o) => o.key !== r.key))}
-              >
-                Remove
-              </Button>
-            </div>
+                <Field id={`gitlab-source-${r.key}`} label="Sign in with">
+                  <Select
+                    id={`gitlab-source-${r.key}`}
+                    wide
+                    disabled={saving}
+                    value={r.auth_source || 'auto'}
+                    items={SOURCES}
+                    onValueChange={(auth_source) => edit(r.key, { auth_source: auth_source as GitLabAuthSource })}
+                  />
+                </Field>
+              </div>
+              {usesToken(r.auth_source) &&
+                (kept && !r.replacing ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Tag tone="success">
+                      <Check aria-hidden="true" className="size-3.5" />
+                      Saved
+                    </Tag>
+                    <span className="text-caption text-muted">Personal access token</span>
+                    <span className="flex-1" />
+                    <Button size="sm" disabled={saving} onClick={() => edit(r.key, { replacing: true })}>
+                      Replace
+                    </Button>
+                    <Button size="sm" disabled={saving} onClick={() => edit(r.key, { clear: true, token: '' })}>
+                      Clear
+                    </Button>
+                  </div>
+                ) : (
+                  <Field id={`gitlab-token-${r.key}`} label="Personal access token">
+                    <Input
+                      id={`gitlab-token-${r.key}`}
+                      type="password"
+                      autoComplete="new-password"
+                      spellCheck={false}
+                      required={r.auth_source === 'pat' && !kept && !r.clear}
+                      disabled={saving}
+                      placeholder={kept ? 'Leave blank to keep the saved token' : 'glpat-…'}
+                      value={r.token}
+                      onChange={(e) =>
+                        edit(r.key, {
+                          token: e.target.value,
+                          ...(e.target.value && r.clear ? { clear: false, replacing: true } : {}),
+                        })
+                      }
+                    />
+                    <Note>
+                      {r.clear
+                        ? 'The saved token is removed when you save.'
+                        : 'Saved privately on the server. The token is never shown again.'}
+                    </Note>
+                  </Field>
+                ))}
+              {r.saved?.token_error && <Note tone="error">{r.saved.token_error}</Note>}
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  flush="end"
+                  disabled={saving}
+                  aria-label={`Remove ${r.host.trim() || 'host'}`}
+                  onClick={() => setDraft(rows.filter((o) => o.key !== r.key))}
+                >
+                  Remove
+                </Button>
+              </div>
+            </Card>
           </section>
         );
       })}
@@ -244,7 +244,9 @@ export function GitLabSettings({
     <div className="flex min-w-0 flex-col gap-5">
       {hosts && <GitLabHosts {...hosts} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-ui font-medium text-ink">Connection</h3>
+        <NdHeading level={3} size="s">
+          Connection
+        </NdHeading>
         <Button variant="secondary" size="lg" loading={busy} onClick={() => setCheck((n) => n + 1)}>
           <RefreshCw aria-hidden="true" />
           Check access
@@ -260,10 +262,10 @@ export function GitLabSettings({
         <div aria-busy={busy} className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2" role="status">
             <span className="break-all text-ui font-medium text-ink">{status.hostname || 'GitLab connection'}</span>
-            <Chip tone={busy ? 'muted' : status.authenticated ? 'success' : 'warning'}>
+            <Tag variant="plain" tone={busy ? 'neutral' : status.authenticated ? 'success' : 'warning'}>
               {!busy && status.authenticated && <Check aria-hidden="true" className="size-3.5" />}
               {busy ? 'Checking…' : status.authenticated ? 'Authenticated' : 'Not verified'}
-            </Chip>
+            </Tag>
           </div>
           {status.authenticated && status.auth_source && SIGNED_IN[status.auth_source] && (
             <Note>Signed in with {SIGNED_IN[status.auth_source]}</Note>

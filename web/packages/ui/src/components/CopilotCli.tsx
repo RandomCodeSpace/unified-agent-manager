@@ -1,9 +1,10 @@
+import { ConfirmDialog } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react';
 import { describeError, LIVE, type ProviderCLI, type ProviderInfo } from '../api';
 import { dateTime, Loading, Note, timeAgo, useApp } from './common';
 import { Button } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { useConfirm } from './ui/confirm';
 
 const threads = (n: number) => `${n} thread${n === 1 ? '' : 's'}`;
 
@@ -52,6 +53,7 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
   const [answered, setAnswered] = useState(reads);
   const checking = answered !== reads;
   const [starting, setStarting] = useState(false);
+  const [recycling, setRecycling] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [checked, setChecked] = useState(reads);
@@ -61,7 +63,6 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
   }
   // The restart's confirmation carries the names of the Threads it would stop.
   const restart = useConfirm<string[]>();
-  const [recycling, setRecycling] = useState(false);
   const titleId = useId();
   const name = provider.name;
   const refresh = useRef(refreshMeta);
@@ -156,7 +157,6 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
       setFormError(`Could not restart Copilot: ${describeError(e)}`);
     } finally {
       setRecycling(false);
-      restart.close();
     }
   }
 
@@ -249,7 +249,7 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
         </Note>
       )}
       {done && <Note role="status">{done}</Note>}
-      <AlertDialog
+      <ConfirmDialog
         {...restart.props}
         title="Restart the Copilot runtime?"
         description={
@@ -258,8 +258,8 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
             : 'No thread is working or waiting. Idle threads reopen on their next message.'
         }
         confirmLabel="Restart"
-        busy={recycling}
-        onConfirm={() => void confirmRestart()}
+        variant="danger"
+        onConfirm={confirmRestart}
       >
         {!!restart.target?.length && (
           <ul className="flex flex-col gap-1 text-meta">
@@ -270,7 +270,7 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
             ))}
           </ul>
         )}
-      </AlertDialog>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Card } from '@nodaic/ui';
 import { useState, type SubmitEvent } from 'react';
 import { AccessSettings } from '../AccessSettings';
 import { Note, useApp } from '../common';
@@ -23,7 +24,7 @@ export function describeTrustedDomain(domain: string): string {
 }
 
 /**
- * Trusted domains for agent-made pages (published pages, opened HTML files and diagrams).
+ * Trusted domains for agent-made pages (published pages and opened HTML files).
  * Validation stays on the server: adding posts the candidate list and shows the server's message under the input.
  */
 function TrustedDomains({
@@ -97,17 +98,19 @@ function TrustedDomains({
       {domains.length === 0 ? (
         <Note>No trusted domains.</Note>
       ) : (
-        <ul aria-label="Trusted domains" className="divide-y divide-hairline rounded-md bg-tint-well px-3">
-          {domains.map((domain) => (
-            <li key={domain} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 sm:flex-nowrap">
-              <span className="min-w-0 shrink-0 break-all text-ui font-medium text-ink sm:w-56">{domain}</span>
-              <span className="min-w-0 flex-1 text-caption text-muted">{describeTrustedDomain(domain)}</span>
-              <Button size="sm" disabled={busy} aria-label={`Remove ${domain}`} onClick={() => void remove(domain)}>
-                Remove
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <Card padding="none">
+          <ul aria-label="Trusted domains" className="divide-y divide-hairline px-3">
+            {domains.map((domain) => (
+              <li key={domain} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 sm:flex-nowrap">
+                <span className="min-w-0 shrink-0 break-all text-ui font-medium text-ink sm:w-56">{domain}</span>
+                <span className="min-w-0 flex-1 text-caption text-muted">{describeTrustedDomain(domain)}</span>
+                <Button size="sm" disabled={busy} aria-label={`Remove ${domain}`} onClick={() => void remove(domain)}>
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
       {adding && (
         <form
@@ -160,8 +163,7 @@ function TrustedDomains({
       ) : (
         domains.length > 0 && (
           <Note>
-            Applies to published pages, opened HTML files and diagrams. A page already open uses a change after you
-            reopen it.
+            Applies to published pages and opened HTML files. A page already open uses a change after you reopen it.
           </Note>
         )
       )}
@@ -211,7 +213,7 @@ export function UamPage({
             id="trusted-domains"
             title="Trusted domains"
             subtitle="Pages that agents make can load files from these domains, and can send data to them."
-            help="This is for published pages, opened HTML files and diagrams: their images, fonts, scripts and data. With no domains, those pages load only their own files."
+            help="This is for published pages and opened HTML files: their images, fonts, scripts and data. With no domains, those pages load only their own files."
           >
             <TrustedDomains
               domains={settings.trusted_domains ?? []}

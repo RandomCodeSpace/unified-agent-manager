@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, isStatus, type BackupPreview } from '../../../api';
 import { initialRemap, remapBody } from '../../../lib/backups';
-import { useConfirm } from '../../ui/dialog';
+import { useConfirm } from '../../ui/confirm';
 
 /**
  * What the preview holds: the backup as the server reads it, the folder chosen for each Project, the passphrase that
@@ -102,7 +102,6 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
     unlockError,
     unlock,
     busy,
-    inFlight,
     error,
     replace,
     restore,
