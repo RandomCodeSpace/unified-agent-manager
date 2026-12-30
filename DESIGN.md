@@ -12,11 +12,35 @@ covers:
 
 # UAM Web Design System
 
-The interface uses the design system Nodaic. Colours, fonts, radii and shadows come
-from its looks: **Paper**, the default, and **Transit**, which the owner can choose in
-the settings. Each look has light and dark modes. UAM has no colours of its own: the
-[theme](web/packages/ui/src/index.css) only gives the names of Nodaic to the classes.
-The [contrast tests](web/packages/ui/tests/theme.test.ts) check all four palettes.
+The interface uses the design system Nodaic. It has two looks: **Paper**, the default,
+and **Transit**, which the owner can choose in the settings. Each look has light and
+dark modes.
+
+Each control, surface, colour, size, font, edge and movement comes from Nodaic. UAM
+gives the data, the words, the layout and the logic. A part that Nodaic does not have
+is added there first, for each application, and then UAM uses it. The
+[theme](web/packages/ui/src/index.css) only gives names to the values of Nodaic, and
+the [tests](web/packages/ui/tests/theme.test.ts) check this and the contrast of the
+words in all four palettes.
+
+## Materials
+
+Each ground has one job, so a reader sees at once what a part is:
+
+- **Paper**, the page: text, lists and notes, without a box.
+- **Well**, a little lower than the page: what a machine writes, such as code,
+  commands and output.
+- **Card**, raised: only an object with its own actions, such as a question, an
+  approval, a chart, a table or a file.
+- **Tint**, a quiet blue: the words of the owner.
+
+Menus and the message field float above the page, and windows are above both. In
+the dark, a higher part is lighter.
+
+Titles and strong words have the full ink, text to read is softer, and small data
+is the quietest. Weights are 400, 500 and 600. Each line of text is a whole number
+of pixels high. Blue is for actions, the selection and running work; each other
+colour names a state.
 
 ## Sidebar
 
@@ -27,7 +51,7 @@ action moves the text of a row.
 
 A Thread and the Threads it started are one raised card. Its head has the bar
 with one part for each child, and each child is one line of 32px. Pinned Threads
-lie in a tray of their own tone, one line of 34px each. A line is 44px high for
+lie in a tray of their own tone, one line of 32px each. A line is 44px high for
 a finger.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
@@ -37,6 +61,11 @@ a finger.
 [[guide/conversation#Composer layout]] · [[guide/conversation#Prompt delivery]] · [[guide/threads#Stop turn]]
 
 ## Transcript
+
+The conversation, the message field and the row with the counts are one frame. The
+row stands above the field and never covers text. A reader further up has a round
+button to the newest message. In a wide window, marks at the right edge show the
+owner's messages.
 
 The newest version of a published page shows its start as a still picture, 350px
 high and 280px on a phone. The height is there from the first draw and does not

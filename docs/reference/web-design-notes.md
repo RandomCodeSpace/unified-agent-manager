@@ -16,9 +16,9 @@ covers:
 
 [[guide/approvals-and-safety#Terminal]]
 
-## Diagrams in a sandboxed frame
+## Diagrams and charts
 
-[[guide/conversation#Diagrams and code]]
+[[guide/conversation#Diagrams and code]] · [[guide/agents-and-automation#Charts]]
 
 ## Browser attachments
 

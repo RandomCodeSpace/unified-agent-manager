@@ -60,15 +60,15 @@ subagents that the agent waited for are done.
 **What happens between agents is in the details**: the ends of subagents, the messages of
 other Threads, the Threads that the agent started, and what UAM did, such as a restart. The
 line gives their number, or the name if it is only one Thread. What you must act on stays in
-the conversation. The search, the marks at the left edge and links open the details when the
+the conversation. The search, the marks at the right edge and links open the details when the
 place that you look for is there.
 
-You can scroll up while Copilot writes. **Jump to bottom** follows the reply
-again. A very long reply shows only its start until it is complete. **Show full
+You can scroll up while Copilot writes. The round button with an arrow, above the
+message field, goes to the newest message and follows the reply again. A very long reply shows only its start until it is complete. **Show full
 message** opens a shortened one.
 
-From eight messages on, a wide window with a mouse shows **your messages** as thin marks at
-the left edge. Point at one to read it, and click to go there. With the keyboard, Tab to
+From four messages on, a wide window with a mouse shows **your messages** as thin marks at
+the right edge. Point at one to read it, and click to go there. With the keyboard, Tab to
 the marks, use the arrow keys and press Enter.
 
 ## Composer layout
@@ -162,12 +162,12 @@ lists all changes and removed items.
 
 ## Diagrams and code
 
-Ask for a fenced Mermaid diagram to explore a flow. A flowchart opens as a
-**Diagram** whose nodes you can move. **Reset layout** puts them back. All other
-types, such as state, class, ER, C4, block and mindmap diagrams, are a **Static**
-picture. A flowchart with more than 60 nodes, or one that UAM cannot read, is
-also **Static**. No diagram uses a model. If drawing fails, copy the error and the
-**Source**, and ask for a correction.
+Ask for a fenced Mermaid diagram to explore a flow. Its card has up to three views.
+**Live** is a flowchart that you can move and zoom, if it has at most 60 steps.
+**Picture** is a drawing, and **Text** is the source. A button shows the diagram as
+large as the window. A diagram takes its colors from the look of the page. No diagram
+uses a model. If drawing fails, the card shows the text and the reason. Copy them and
+ask for a correction.
 
 A reply shows raw HTML as text. For an interactive page, ask the agent to save
 an HTML file or to [[guide/agents-and-automation#Published pages|publish it]].

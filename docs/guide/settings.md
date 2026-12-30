@@ -119,8 +119,8 @@ hides its controls and keeps your choices.
 - **Session stats** shows [[guide/usage-and-budgets#Session stats|counts over all
   sessions]].
 
-**Trusted domains**, on the page **UAM and access**, lets published pages, opened HTML
-files and diagrams load from other hosts. Add a host such as `grafana.example.com`, a
+**Trusted domains**, on the page **UAM and access**, lets published pages and opened HTML
+files load from other hosts. Add a host such as `grafana.example.com`, a
 wildcard such as `*.example.com`, or an IPv4 address, with a port if necessary.
 **These pages can also send data to the hosts you add.** UAM refuses a wildcard such as
 `*.com` or `*.github.io`, because it covers sites of anybody. Reopen a page to use a
@@ -132,4 +132,5 @@ change.
 [[guide/running-the-service#Notifications|notifications]], the look, the theme and the
 motion of this browser. **Look** is **Paper**, which is warm and quiet, or **Transit**,
 which has strong lines and signal colours. Each look has a light and a dark theme. If
-Windows High Contrast is on, the page uses its colours.
+Windows High Contrast is on, the page uses its colours. With the motion **Minimal**, the
+default on a computer, only the live line of a thread moves.

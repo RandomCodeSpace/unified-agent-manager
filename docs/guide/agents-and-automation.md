@@ -228,6 +228,10 @@ Ask for a chart and say what to compare, for example "Show commits per day for
 the last month". **Chart tools** shows the numbers as a **Table** or as **Data**
 that you can copy.
 
+A chart takes its colors from the look of the page. A color in a chart option
+changes to the nearest color of the look and keeps its meaning: red for a fault,
+green for success.
+
 ## Forms
 
 When the agent needs several decisions, it can ask them in one form. Each field
