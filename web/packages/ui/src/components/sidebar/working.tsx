@@ -1,13 +1,15 @@
-import { useContext, useState } from 'react';
+import { Row, RowList, Text } from '@nodaic/ui';
+import { useContext, useId, useState } from 'react';
 import { taskName, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
+import { useStillMarks } from '../../lib/motion';
 import { plural } from '../../lib/plural';
 import type { ThreadActivity } from '../../lib/tasks';
 import { ProjectBadge, WorkingMark } from '../common/status';
 import { ModelCallsContext } from '../ModelPhase';
 import { TaskList } from '../taskActions';
-import { Button, rowClass } from '../ui/button';
-import { Popover } from '../ui/popover';
+import { Button } from '../ui/button';
+import { ButtonPopover } from '../ui/late';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
 
@@ -30,41 +32,43 @@ function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivit
   const { openTask } = useContext(TaskList);
   const { words, background } = useNow();
   return (
-    <ul className="min-h-0 overflow-y-auto overscroll-contain">
+    // The row's own side room is taken back, so its words start where the title does.
+    <RowList label="Threads at work" className="-mx-2.5">
       {activity.working.map((thread) => {
         const project = activity.projectOf.get(thread.project_id)!;
         const now = words(thread);
         return (
-          <li key={thread.id}>
-            <button
-              type="button"
-              className={cn(
-                rowClass,
-                'h-11.5 flex-col items-stretch justify-center gap-0.5 text-ink focus-visible:-outline-offset-2',
-              )}
-              onClick={() => {
-                onOpen();
-                openTask(thread.id);
-              }}
-            >
-              <span className="truncate">{uamText(taskName(thread) || 'New thread')}</span>{' '}
-              <span className="flex items-center gap-1.5 text-caption text-muted">
-                <ProjectBadge badge={project.badge} />
-                <span className="truncate">{project.name}</span>{' '}
-                <span className={cn('ml-auto shrink-0', now === 'Running a tool' ? 'text-body' : 'text-activity')}>
-                  {now}
-                </span>
-              </span>
-            </button>
-          </li>
+          <Row
+            key={thread.id}
+            mark={<ProjectBadge badge={project.badge} size="m" />}
+            detail={project.name}
+            detailEnd={
+              <Text as="span" size="s" tone={now === 'Running a tool' ? undefined : 'info'}>
+                {now}
+              </Text>
+            }
+            onClick={() => {
+              onOpen();
+              openTask(thread.id);
+            }}
+          >
+            {uamText(taskName(thread) || 'New thread')}
+          </Row>
         );
       })}
       {background > 0 && (
-        <li className="flex h-8 items-center justify-between px-2 text-caption text-muted">
-          <span>Background AI</span> <span className="text-activity">{plural(background, 'call')}</span>
-        </li>
+        <Row
+          look="quiet"
+          end={
+            <Text as="span" size="s" tone="info">
+              {plural(background, 'call')}
+            </Text>
+          }
+        >
+          Background AI
+        </Row>
       )}
-    </ul>
+    </RowList>
   );
 }
 
@@ -73,8 +77,8 @@ const WIDE = '@max-[18.5rem]/foot:hidden';
 const NARROW = 'hidden @max-[18.5rem]/foot:inline-flex';
 
 /** The ring with the number in it: the sidebar's foot when narrow, and the collapsed rail. */
-const RingCount = ({ n, className }: Readonly<{ n: number; className?: string }>) => (
-  <span className={cn('relative inline-flex size-5.5 items-center justify-center', className)}>
+const RingCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; className?: string }>) => (
+  <span className={cn('relative size-5.5 items-center justify-center', className)}>
     <WorkingMark className="absolute inset-0 size-full" />
     <span className="text-meta leading-none">{n}</span>
   </span>
@@ -83,44 +87,50 @@ const RingCount = ({ n, className }: Readonly<{ n: number; className?: string }>
 /** How many Threads work, only while one does, and the list of them. Beside Usage in the sidebar's foot and on the rail. */
 export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadActivity; rail?: boolean }>) {
   const [open, setOpen] = useState(false);
+  const countId = useId();
+  const still = useStillMarks();
   const n = activity.working.length;
   // Closed with the last one, so the list does not come back by itself with the next.
   if (n === 0 && open) setOpen(false);
   if (n === 0) return null;
   const label = `${n} working`;
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tip label={label} side={rail ? 'right' : 'top'}>
-        <Popover.Trigger
-          render={<Button size={rail ? 'icon' : 'sm'} aria-label={label} className="tabular-nums" tone="info" />}
-        >
-          {/* index.css stops the ring while the sidebar is hidden under the rail. */}
-          <span data-row-mark="" className="inline-flex">
-            {rail ? (
-              <RingCount n={n} />
-            ) : (
-              <>
-                <span className={cn('flex items-center gap-1.5', WIDE)}>
-                  <WorkingMark />
-                  {label}
-                </span>
-                <RingCount n={n} className={NARROW} />
-              </>
-            )}
+    <ButtonPopover
+      open={open}
+      onOpenChange={setOpen}
+      side={rail ? 'right' : 'top'}
+      className="w-88 max-w-88"
+      title={
+        <span className="flex flex-wrap items-baseline justify-between gap-2">
+          Working now
+          <span aria-hidden="true" id={countId} className="text-caption font-normal text-muted tabular-nums">
+            {plural(n, 'thread')}
           </span>
-        </Popover.Trigger>
-      </Tip>
-      <Popover.Content
-        side={rail ? 'right' : 'top'}
-        sideOffset={rail ? 14 : 6}
-        className="w-88 max-h-[min(70dvh,var(--available-height))] p-2"
-      >
-        <div className="flex items-center justify-between px-2 py-1">
-          <Popover.Title>Working now</Popover.Title>
-          <span className="text-caption text-muted">{plural(n, 'thread')}</span>
-        </div>
-        <WorkingThreads activity={activity} onOpen={() => setOpen(false)} />
-      </Popover.Content>
-    </Popover.Root>
+        </span>
+      }
+      aria-describedby={countId}
+      button={
+        <Tip label={label} side={rail ? 'right' : 'top'}>
+          <Button size={rail ? 'icon' : 'sm'} aria-label={label} className="tabular-nums" tone="info">
+            {/* index.css stops the ring while the sidebar is hidden under the rail. */}
+            <span data-row-mark="" data-nd-marks={still} className="inline-flex">
+              {rail ? (
+                <RingCount n={n} />
+              ) : (
+                <>
+                  <span className={cn('flex items-center gap-1.5', WIDE)}>
+                    <WorkingMark />
+                    {label}
+                  </span>
+                  <RingCount n={n} className={NARROW} />
+                </>
+              )}
+            </span>
+          </Button>
+        </Tip>
+      }
+    >
+      <WorkingThreads activity={activity} onOpen={() => setOpen(false)} />
+    </ButtonPopover>
   );
 }

@@ -1,21 +1,19 @@
-import { Search, X } from 'lucide-react';
+import { Dialog, Row, RowArea, RowGroup, RowList, SearchFilter, SearchInput, Text } from '@nodaic/ui';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
-import { cn } from '../../lib/cn';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
 import { openAtTurn } from '../../lib/turnTarget';
 import { useLateCode } from '../../lib/useLateCode';
-import { useCodeLost } from '../common/primitives';
+import { PHONE } from '../../lib/phone';
+import { useCodeLost, useMedia } from '../common/primitives';
 import { ProjectBadge } from '../common/status';
-import { KeyHints, SearchProjects } from '../ProjectPicker';
+import { KEY_HINTS, SearchProjects } from '../ProjectPicker';
 import { useTaskActions } from '../taskActions';
-import { Button, rowClass as baseRowClass } from '../ui/button';
-import { CommandDialog } from '../ui/dialog';
 import { uamText } from '../ui/uam';
 import type { WorkspaceActions } from './controls';
-import { NAV, onListKeyDown } from './keys';
 import { ThreadLists, type RenderRow } from './tree';
+import { POPUP } from '../../lib/overlays';
 
 /** The pages of Settings name what can be found, and are read with the first word typed here; without them the search goes on. */
 const loadHits = () => import('./settingHits');
@@ -69,50 +67,42 @@ function ConversationHits({
   else if (shown.data && !shown.data.available) note = shown.data.reason ?? '';
   else if (hits.length === 0) note = 'No conversation mentions it.';
   return (
-    <section aria-label="In conversations" className="mt-4 flex flex-col gap-1">
-      <h2 className="px-2 py-1 text-caption text-muted">In conversations</h2>
-      {note && (
-        <p role="status" className={cn('px-2 text-caption', shown?.error ? 'text-error' : 'text-muted')}>
-          {note}
-        </p>
-      )}
-      {hits.length > 0 && (
-        <ul className="flex flex-col gap-1 animate-fade-in">
-          {hits.map((h) => {
-            const s = byId.get(h.thread_id)!;
-            return (
-              <li key={h.thread_id}>
-                <button
-                  type="button"
-                  data-hit=""
-                  onClick={() => {
-                    if (h.turn) openAtTurn(s.id, h.turn, h.snippet);
-                    a.select(s.id);
-                  }}
-                  className={cn(
-                    baseRowClass,
-                    'flex-col items-stretch gap-0.5 px-2.5 py-2 text-caption focus-visible:-outline-offset-2',
-                  )}
-                >
-                  <span className="truncate text-ui text-ink">{uamText(taskName(s))}</span>
-                  <span className="line-clamp-2 text-muted">
-                    {h.snippet.map((p, i) =>
-                      p.match ? (
-                        <mark key={i} className="bg-transparent font-medium text-ink">
-                          {p.text}
-                        </mark>
-                      ) : (
-                        <span key={i}>{p.text}</span>
-                      ),
-                    )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    <RowList label="Matching conversations" className="mt-4">
+      <RowGroup fixed title="In conversations">
+        {note && (
+          <li role="status" className="px-2">
+            <Text as="span" size="s" tone={shown?.error ? 'danger' : 'neutral'}>
+              {note}
+            </Text>
+          </li>
+        )}
+        {hits.map((h) => {
+          const s = byId.get(h.thread_id)!;
+          return (
+            <Row
+              key={h.thread_id}
+              data-hit=""
+              wrap
+              detail={h.snippet.map((p, i) =>
+                p.match ? (
+                  <mark key={i} className="bg-transparent font-medium text-ink">
+                    {p.text}
+                  </mark>
+                ) : (
+                  <span key={i}>{p.text}</span>
+                ),
+              )}
+              onClick={() => {
+                if (h.turn) openAtTurn(s.id, h.turn, h.snippet);
+                a.select(s.id);
+              }}
+            >
+              {uamText(taskName(s))}
+            </Row>
+          );
+        })}
+      </RowGroup>
+    </RowList>
   );
 }
 
@@ -139,9 +129,13 @@ export function SearchDialog({
 }>) {
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
+  const phone = useMedia(PHONE);
+  const scope = chosen
+    ? 'Search threads, conversations and settings'
+    : 'Search projects, threads, conversations and settings';
   const { searchOpen: spotlight, onSearchChange: setSpotlight } = actions;
   // A pick moves focus to the Thread it opens, not back to the search button.
-  const picked = useRef(false);
+  const [picked, setPicked] = useState(false);
   // Wait for the search dialog to return focus before opening another view.
   const afterSearch = useRef<(() => void) | null>(null);
   const leaveSearch = (run: () => void) => {
@@ -159,15 +153,23 @@ export function SearchDialog({
   const named = searching ? matches.slice(0, SPOTLIGHT_CAP) : [];
   const spotlightBody = searching && (
     <>
-      <h2 className="px-2 py-2 text-caption font-medium text-muted" aria-live="polite">
-        {matches.length ? 'Threads' : 'No thread names match'}
-      </h2>
-      <ThreadLists
-        label="Matching threads"
-        sections={threadTree(named, context)}
-        render={renderThread}
-        selectedId={selectedId}
-      />
+      {/* It stays in the page, because a screen reader says only a change of its text. */}
+      <output className="block px-2 not-empty:py-2">
+        {!matches.length && (
+          <Text as="span" size="s" tone="neutral">
+            No thread names match
+          </Text>
+        )}
+      </output>
+      {matches.length > 0 && (
+        <ThreadLists
+          label="Matching threads"
+          title="Threads"
+          sections={threadTree(named, context)}
+          render={renderThread}
+          selectedId={selectedId}
+        />
+      )}
       <ConversationHits
         query={query}
         sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
@@ -194,78 +196,62 @@ export function SearchDialog({
       pickProject(null);
       return;
     }
-    if (
-      event.key !== 'ArrowDown' &&
-      event.key !== 'ArrowUp' &&
-      !(target === search.current && event.key === 'Enter' && searching)
-    ) {
-      if (target.closest('[data-task-row]')) onListKeyDown(event);
-      return;
-    }
-    const results = target.closest('[data-popup]')?.querySelectorAll<HTMLElement>(`[data-scope], ${NAV}, [data-hit]`);
-    if (!results?.length) return;
+    const typing = target === search.current;
+    if (typing ? event.key !== 'ArrowDown' && !(event.key === 'Enter' && searching) : event.key !== 'ArrowUp') return;
+    const first = target.closest(POPUP)?.querySelector<HTMLElement>('[data-scope], [data-task-row], [data-hit]');
+    if (!first || (!typing && target !== first)) return;
+    // Up from the first row goes back to the words; the list has its other keys itself.
     event.preventDefault();
-    if (event.key === 'Enter') return results[0].click();
-    const index = Array.from(results).indexOf(target);
-    if (event.key === 'ArrowUp' && index <= 0) search.current?.focus();
-    else results[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    if (!typing) search.current?.focus();
+    else if (event.key === 'Enter') first.click();
+    else first.focus();
   };
 
   return (
-    <CommandDialog
+    <Dialog
       open={spotlight}
       onOpenChange={setSpotlight}
       onClosed={() => {
         setQuery('');
-        picked.current = false;
+        setPicked(false);
         const run = afterSearch.current;
         afterSearch.current = null;
         run?.();
       }}
-      initialFocus={search}
-      finalFocus={() => !picked.current}
-      label="Search threads"
-    >
-      <div className="flex items-center gap-2 border-b border-hairline px-3 text-muted">
-        <Search aria-hidden="true" className="size-4 shrink-0" />
-        {chosen && (
-          <Button
-            size="xs"
-            className="max-w-[42%] bg-tint-selected"
-            aria-label={`Clear project filter: ${chosen.name}`}
-            onClick={() => pickProject(null)}
-          >
-            <ProjectBadge badge={chosen.badge} />
-            <span className="truncate">{chosen.name}</span>
-            <X />
-          </Button>
-        )}
-        <input
+      finalFocus={picked ? false : undefined}
+      aria-label="Search threads"
+      hints={KEY_HINTS}
+      search={
+        <SearchInput
           ref={search}
-          type="search"
-          aria-label="Search threads"
-          placeholder={
-            chosen
-              ? 'Search threads, conversations and settings'
-              : 'Search projects, threads, conversations and settings'
+          label="Search threads"
+          filter={
+            chosen ? (
+              <SearchFilter
+                label={chosen.name}
+                mark={<ProjectBadge badge={chosen.badge} />}
+                onRemove={() => pickProject(null)}
+              />
+            ) : undefined
           }
+          placeholder={phone ? (chosen ? 'Search' : 'Search all') : scope}
+          aria-description={scope}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={searchKeys}
-          className="text-ellipsis h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge"
         />
-      </div>
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}
-      <div
-        className="max-h-[min(60dvh,32rem)] overflow-y-auto overscroll-contain p-2 empty:hidden"
-        onKeyDown={searchKeys}
+      }
+      results={{
+        onKeyDown: searchKeys,
         // On bubble, after the row's own click: closed in capture, the dialog can unmount before the row hears it.
-        onClick={(e) => {
-          if (!(e.target as Element).closest('[data-nav], [data-hit]')) return;
-          picked.current = true;
+        onClick: (e) => {
+          if (!(e.target as Element).closest('[data-task-row], [data-hit]')) return;
+          setPicked(true);
           setSpotlight(false);
-        }}
-      >
+        },
+      }}
+    >
+      <RowArea>
         {spotlight && (
           <SearchProjects
             projects={projects}
@@ -277,8 +263,7 @@ export function SearchDialog({
           />
         )}
         {spotlightBody}
-      </div>
-      <KeyHints />
-    </CommandDialog>
+      </RowArea>
+    </Dialog>
   );
 }

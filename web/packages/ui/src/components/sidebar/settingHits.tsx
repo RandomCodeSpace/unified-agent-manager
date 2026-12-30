@@ -1,10 +1,9 @@
+import { Row, RowGroup, RowList } from '@nodaic/ui';
 import { loadMotion } from '../../lib/motion';
 import { loadTheme } from '../../lib/theme';
 import { useApp } from '../common/primitives';
 import { type SettingResult, type SettingsPage } from '../SettingsNav';
 import { findSettings, offeredPages } from '../settings/find';
-import { rowClass } from '../ui/button';
-import { cn } from '../../lib/cn';
 
 /** The most rows the search gives to Settings. */
 const CAP = 5;
@@ -38,32 +37,23 @@ export function SettingHits({
   const hits = [...found.filter(named), ...pages.filter(named), ...found.filter((hit) => !named(hit))].slice(0, CAP);
   if (!hits.length) return null;
   return (
-    <section aria-label="Settings" className="mt-4 flex flex-col gap-1">
-      <h2 className="px-2 py-1 text-caption text-muted">Settings</h2>
-      <ul className="flex flex-col gap-1">
-        {hits.map((hit) => (
-          <li key={`${hit.page}/${hit.id ?? ''}`}>
-            <button
-              type="button"
+    <section className="mt-4">
+      <RowList label="Settings">
+        <RowGroup fixed title="Settings">
+          {hits.map((hit) => (
+            <Row
+              key={`${hit.page}/${hit.id ?? ''}`}
               data-scope={hit.page}
+              detail={hit.path}
+              detailPlace="beside"
+              end={hit.current}
               onClick={() => onOpen(hit.page, hit.id)}
-              className={cn(
-                rowClass,
-                'min-h-9 items-baseline gap-2 px-2.5 py-1.5 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
-              )}
             >
-              <span className="min-w-0 truncate text-ui text-ink">{hit.label}</span>{' '}
-              <span className="min-w-0 flex-1 truncate text-caption text-muted">{hit.path}</span>
-              {hit.current && (
-                <>
-                  {' '}
-                  <span className="max-w-[40%] shrink-0 truncate text-caption text-muted">{hit.current}</span>
-                </>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
+              {hit.label}
+            </Row>
+          ))}
+        </RowGroup>
+      </RowList>
     </section>
   );
 }

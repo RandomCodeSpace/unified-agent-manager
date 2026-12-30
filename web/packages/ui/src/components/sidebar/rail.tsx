@@ -1,13 +1,13 @@
+import { Row, RowArea } from '@nodaic/ui';
 import { MessagesSquare } from 'lucide-react';
-import { useContext, useMemo, useState } from 'react';
-import { cn } from '../../lib/cn';
+import { cloneElement, useContext, useMemo, useState, type PointerEvent } from 'react';
 import { filteredProject, groupTasks, sidebarTasks, threadTree, type ThreadActivity } from '../../lib/tasks';
 import type { Connection } from '../../state';
 import { unclearBadges } from '../common/status';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
-import { Popover } from '../ui/popover';
+import { useWindows } from '../ui/late';
 import { UsageButton } from '../UsageButton';
 import { ConnectionMark } from './connection';
 import {
@@ -18,7 +18,7 @@ import {
   SettingsButton,
   type WorkspaceActions,
 } from './controls';
-import { TaskRowContent, threadRowClass } from './rowContent';
+import { cardFold, threadRow } from './rowContent';
 import { SidebarToggle } from './toggle';
 import { WorkingButton } from './working';
 import { ThreadLists } from './tree';
@@ -33,6 +33,12 @@ function RailThreads({ selectedId, activity }: RailSelection) {
   const { projects, sessions, openTask } = useContext(TaskList);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // The popover opens under the pointer, so its code has to be there when the pointer comes.
+  const [near, setNear] = useState(false);
+  const windows = useWindows(near || open, () => {
+    setNear(false);
+    setOpen(false);
+  });
   const { working } = activity;
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const unclear = useMemo(() => unclearBadges(open ? projects : []), [open, projects]);
@@ -46,29 +52,34 @@ function RailThreads({ selectedId, activity }: RailSelection) {
       query ? sessions.filter((s) => activity.projectOf.has(s.project_id)) : undefined,
     );
   }, [open, projects, sessions, query, working, activity.projectOf]);
+  const button = (
+    <Button size="icon" aria-label="All threads" tone="neutral">
+      <MessagesSquare />
+    </Button>
+  );
+  if (!windows)
+    return cloneElement(button, {
+      'aria-haspopup': 'dialog',
+      'aria-expanded': false,
+      onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && setNear(true),
+      onClick: () => setOpen(true),
+    });
   return (
-    <Popover.Root
+    <windows.Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setQuery('');
       }}
+      openOnHover
+      openDelay={180}
+      closeDelay={220}
+      side="right"
+      title="All threads"
+      className="w-88"
+      trigger={button}
     >
-      <Popover.Trigger
-        openOnHover
-        delay={180}
-        closeDelay={220}
-        render={<Button size="icon" aria-label="All threads" tone="neutral" />}
-      >
-        <MessagesSquare />
-      </Popover.Trigger>
-      <Popover.Content
-        side="right"
-        sideOffset={14}
-        initialFocus={(type) => type === 'keyboard'}
-        className="max-h-[min(70dvh,var(--available-height))] w-88 gap-2 p-2"
-      >
-        <Popover.Title className="px-1 pt-1">All threads</Popover.Title>
+      <div className="flex flex-col gap-2">
         <SearchInput
           label="Filter threads"
           placeholder="Filter by thread or project"
@@ -77,52 +88,49 @@ function RailThreads({ selectedId, activity }: RailSelection) {
           className="shrink-0"
         />
         {/* As wide as the popover, so the edge of a card shows. */}
-        <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
-          <ThreadLists
-            sections={sections}
-            label="All threads"
-            selectedId={selectedId}
-            fold={
-              query
-                ? undefined
-                : {
-                    closed: (id) => !!closed[id],
-                    toggle: (id) => setClosed((old) => ({ ...old, [id]: !old[id] })),
-                    roving: false,
-                    settled: NO_SETTLED,
-                  }
-            }
-            render={(s, line) => (
-              <button
-                type="button"
-                aria-current={s.id === selectedId || undefined}
-                className={cn(
-                  threadRowClass(line),
-                  'text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none',
-                )}
-                onClick={() => {
-                  setOpen(false);
-                  setQuery('');
-                  openTask(s.id);
-                }}
-              >
-                <TaskRowContent
-                  session={s}
-                  project={activity.projectOf.get(s.project_id)}
-                  selected={s.id === selectedId}
-                  unread={!!s.unread}
-                  named={unclear.has(s.project_id)}
-                  line={line}
+        <RowArea className="@container/threads -mx-1 max-h-[min(60dvh,36rem)] overflow-y-auto overscroll-contain">
+          <div className="px-1">
+            <ThreadLists
+              sections={sections}
+              label="All threads"
+              selectedId={selectedId}
+              fold={
+                query
+                  ? undefined
+                  : {
+                      closed: (id) => !!closed[id],
+                      toggle: (id) => setClosed((old) => ({ ...old, [id]: !old[id] })),
+                      settled: NO_SETTLED,
+                    }
+              }
+              render={(s, line, fold) => (
+                <Row
+                  key={s.id}
+                  {...threadRow({
+                    session: s,
+                    project: activity.projectOf.get(s.project_id),
+                    selected: s.id === selectedId,
+                    unread: !!s.unread,
+                    named: unclear.has(s.project_id),
+                    line,
+                  })}
+                  {...cardFold(s, line, fold?.onFold)}
+                  chosen={s.id === selectedId}
+                  onClick={() => {
+                    setOpen(false);
+                    setQuery('');
+                    openTask(s.id);
+                  }}
                 />
-              </button>
+              )}
+            />
+            {!sections.others.length && !sections.pinned.length && (
+              <p className="p-2 text-caption text-muted">{query ? 'No matching threads.' : 'No threads yet.'}</p>
             )}
-          />
-          {!sections.others.length && !sections.pinned.length && (
-            <p className="p-2 text-caption text-muted">{query ? 'No matching threads.' : 'No threads yet.'}</p>
-          )}
-        </div>
-      </Popover.Content>
-    </Popover.Root>
+          </div>
+        </RowArea>
+      </div>
+    </windows.Popover>
   );
 }
 
@@ -136,10 +144,11 @@ export function SidebarRail({
 }: RailSelection & Readonly<{ actions: WorkspaceActions; connection: Connection; count: number }>) {
   const { projects, sessions } = useContext(TaskList);
   const anyProject = projects.length > 0;
+  // With the edge of the frame around it, the logo and Settings stay at the height that they have in the open sidebar.
   return (
     <nav
       aria-label="Sidebar"
-      className="flex h-full w-rail-collapsed flex-col items-center gap-3 overflow-y-auto bg-rail py-3 text-body pointer-coarse:gap-4"
+      className="flex h-full w-rail-collapsed flex-col items-center gap-3 overflow-y-auto bg-rail pb-0.5 text-body pointer-coarse:gap-4"
     >
       <div className="flex shrink-0 flex-col items-center gap-[inherit]">
         <SidebarToggle

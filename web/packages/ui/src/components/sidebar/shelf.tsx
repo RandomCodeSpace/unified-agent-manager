@@ -1,7 +1,5 @@
-import { ChevronRight } from 'lucide-react';
+import { Row, RowList } from '@nodaic/ui';
 import { startTransition, useEffect, useState, type ReactNode } from 'react';
-import { cn } from '../../lib/cn';
-import { Button, rowClass as baseRowClass } from '../ui/button';
 import { Collapse, usePresence } from '../ui/collapse';
 import type { ListRow } from './order';
 
@@ -20,23 +18,8 @@ function capRows(rows: ListRow[], all: boolean, selectedKey: string | null, cap 
   return picked && !head.includes(picked) ? [...head, picked] : head;
 }
 
-/** The keys of a section's rows on screen, in order: its header (`shelf:<label>`), then its Tasks while open (and `more:<label>` past the cap), else the selected one pinned below it. */
-export function shelfKeys(
-  label: string,
-  rows: ListRow[],
-  open: boolean,
-  selectedKey: string | null,
-  all: boolean,
-): string[] {
-  if (rows.length === 0) return [];
-  return [
-    `shelf:${label}`,
-    ...capRows(rows, all, selectedKey)
-      .filter((r) => open || r.key === selectedKey)
-      .map((r) => r.key),
-    ...(open && rows.length > SHELF_CAP ? [`more:${label}`] : []),
-  ];
-}
+/** The row that opens and closes the shelf. */
+export const SHELF_ID = 'sidebar-shelf';
 
 /** Settled, under the Task list's scroller: its open rows scroll on their own within 40% of the screen, so the Task list keeps the rest. */
 export function Shelf({
@@ -45,7 +28,6 @@ export function Shelf({
   selectedKey,
   open,
   onToggle,
-  tabStop,
   render,
   all,
   onAll,
@@ -55,7 +37,6 @@ export function Shelf({
   selectedKey: string | null;
   open: boolean;
   onToggle: () => void;
-  /** The key of the row holding the list's tab stop. */ tabStop?: string;
   /** Every row, not only the latest SHELF_CAP. */ all: boolean;
   onAll: () => void;
   render: (row: ListRow, compact: boolean) => ReactNode;
@@ -76,47 +57,33 @@ export function Shelf({
   const shown = capRows(rows, all, selectedKey, mounted);
   return (
     <>
-      <button
-        type="button"
-        data-nav={`shelf:${label}`}
-        tabIndex={tabStop === `shelf:${label}` ? 0 : -1}
-        aria-expanded={open}
-        className={cn(
-          baseRowClass,
-          'mt-1 h-7 shrink-0 py-0 text-caption text-muted hover:text-body focus-visible:-outline-offset-2 pointer-coarse:h-11',
-        )}
-        onClick={onToggle}
+      <Row
+        id={SHELF_ID}
+        size="small"
+        look="quiet"
+        className="mt-1 shrink-0"
+        expanded={open}
+        onExpandedChange={onToggle}
+        foldPlace="end"
+        end={rows.length}
       >
-        <span>{label}</span>
-        <span className="ml-auto tabular-nums">{rows.length}</span>
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3.5 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
-        />
-      </button>
+        {label}
+      </Row>
       <Collapse open={open} onClosed={list.onClosed}>
         {/* The Thread list keeps most of the height: the open shelf scrolls within a quarter of the screen, at most 15rem (5 rows). */}
-        <div className="max-h-[min(25dvh,15rem)] overflow-y-auto overscroll-contain">
-          <ul className="flex flex-col gap-px pt-px">
+        <div className="max-h-[min(25dvh,15rem)] overflow-y-auto overscroll-contain pb-1.5">
+          <RowList label={`${label} threads`}>
             {/* The pinned copy below owns the selected row while the shelf is closed. */}
             {shown.filter((r) => r !== pinned).map((r) => render(r, true))}
-          </ul>
-          {rows.length > SHELF_CAP && (
-            <Button
-              size="sm"
-              variant="subtle"
-              data-nav={`more:${label}`}
-              tabIndex={tabStop === `more:${label}` ? 0 : -1}
-              className="mt-px w-full justify-start focus-visible:-outline-offset-2"
-              tone="neutral"
-              onClick={onAll}
-            >
-              {all ? 'Show fewer' : `Show all ${rows.length}`}
-            </Button>
-          )}
+            {rows.length > SHELF_CAP && (
+              <Row size="small" look="quiet" onClick={onAll}>
+                {all ? 'Show fewer' : `Show all ${rows.length}`}
+              </Row>
+            )}
+          </RowList>
         </div>
       </Collapse>
-      {pinned && <ul className="flex flex-col gap-px">{render(pinned, true)}</ul>}
+      {pinned && <RowList label={`${label} threads`}>{render(pinned, true)}</RowList>}
     </>
   );
 }

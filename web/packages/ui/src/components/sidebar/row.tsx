@@ -1,31 +1,17 @@
-import { Check, CheckCheck, GitBranch } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { ContextMenu, Row } from '@nodaic/ui';
+import { Check, CheckCheck, GitBranch, Sparkles } from 'lucide-react';
+import { memo } from 'react';
 import { readOnly, taskName, type CustomModel, type Project, type SessionSummary } from '../../api';
-import { cn } from '../../lib/cn';
-import { formatCredits, lineCountsText } from '../../lib/cost';
-import type { BrandUse } from '../../lib/models';
-import { putAwayWork, taskStatus } from '../../lib/tasks';
-import { InlineName, dateTime } from '../common/primitives';
+import { lineCountsText } from '../../lib/cost';
+import { needsYouNow, putAwayWork, taskStatus } from '../../lib/tasks';
+import { dateTime } from '../common/primitives';
 import { ProjectBadge, TaskTitle } from '../common/status';
-import { ModelIcon } from '../ModelIcon';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
-import { Button, rowClass as baseRowClass } from '../ui/button';
+import { ActionItems } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
-import { DraftMark } from './draftMark';
-import { NAV, navRows } from './keys';
-import {
-  brandName,
-  CARD_BRANDS,
-  MORE_PILL,
-  rowBrands,
-  RowState,
-  rowState,
-  TaskRowContent,
-  threadRowClass,
-  type RowLine,
-} from './rowContent';
-import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
+import { DraftMark, useDraft } from './draftMark';
+import { cardFold, threadRow, type RowLine, type RowLook } from './rowContent';
 
 /** A shelf row's tip: the full title, its Project with the directory (none for No Project), and when the Task was created and settled. */
 function shelfTip(s: SessionSummary, project: Project) {
@@ -102,39 +88,25 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
   );
 }
 
-/** What a brand used, for the +N tip: AI credits, or requests while it reports none. */
-function brandUseText(use: BrandUse) {
-  if (use.ai_units > 0) return `${formatCredits(use.ai_units)} AI credits`;
-  return `${use.requests} ${use.requests === 1 ? 'request' : 'requests'}`;
-}
-
-/** The +N tip: the brands the stack leaves out, each with what it used; "Models used" when the stack shows none. */
-function AlsoUsed({ more, alone }: Readonly<{ more: readonly BrandUse[]; alone: boolean }>) {
-  return (
+/** The Settled shelf's row: the Project's mark and the title alone, quiet. Its tip holds the rest. */
+const shelfRow = (s: SessionSummary, project: Project, selected: boolean, strong: boolean): RowLook => ({
+  mark: <ProjectBadge badge={project.badge} />,
+  children: (
     <>
-      <span className="block font-medium">{alone ? 'Models used' : 'Also used'}</span>
-      {more.map((b) => (
-        <span key={b.brand ?? `model:${b.model}`} className="mt-1 flex items-center gap-1.5">
-          <ModelIcon model={b.model} className="size-3 shrink-0" fallback={<span className="size-3 shrink-0" />} />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{brandName(b)}</span>
-          <span className="shrink-0 text-muted tabular-nums">{brandUseText(b)}</span>
-        </span>
-      ))}
+      <span className="sr-only">{project.name}, </span>
+      <TaskTitle session={s} />
     </>
-  );
-}
+  ),
+  end: !selected && <DraftMark id={s.id} />,
+  look: selected || strong ? 'strong' : 'quiet',
+});
 
-/**
- * `compact`: a Settled shelf row, the Project badge and title alone, faded until hovered, focused or selected.
- * The tip holds the rest: the full title, the Project, the branch and the changed files.
- * `tabStop`: the row holds the list's one tab stop.
- */
+/** `compact`: a row of the Settled shelf. */
 export const TaskRow = memo(function TaskRow({
   session: s,
   project,
   selected,
   unread,
-  attention,
   named,
   compact = false,
   place,
@@ -142,7 +114,8 @@ export const TaskRow = memo(function TaskRow({
   parts,
   waiting = 0,
   closed = false,
-  tabStop,
+  holdsSelected = false,
+  onFold,
   customModels,
   providerIcons,
 }: Readonly<{
@@ -150,8 +123,7 @@ export const TaskRow = memo(function TaskRow({
   project: Project;
   selected: boolean;
   unread: boolean;
-  attention: boolean;
-  /** The badge does not tell the Project apart: its name follows the title. */
+  /** The mark does not tell the Project apart: its name follows the title. */
   named: boolean;
   /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number;
   compact?: boolean;
@@ -161,221 +133,81 @@ export const TaskRow = memo(function TaskRow({
   parts?: string;
   waiting?: number;
   closed?: boolean;
-  tabStop: boolean;
+  /** The open Thread is in this closed card. */
+  holdsSelected?: boolean;
+  /** Closes the card of this Thread and opens it. */
+  onFold?: (id: string) => void;
   /** Settings' custom models: a failed turn on one names its cause in that provider's words. */
   customModels: readonly CustomModel[];
   /** Settings' Show provider icons on Threads. */
   providerIcons: boolean;
 }>) {
   const a = useTaskActions();
+  const draft = useDraft(s.id, selected);
   const line: RowLine = { place, foreign, group: parts === undefined ? undefined : { parts, waiting, closed } };
-  const twoLines = place === 'list' || !!line.group;
-  // A touch release after opening the context menu must not select the Task and close the drawer.
-  const contextOpen = useRef(false);
-  const context = useLazyContextMenu((open) => {
-    contextOpen.current = open;
-  });
-  const rowRef = useRef<HTMLDivElement>(null);
-  const strong = selected || attention || unread;
   const items = taskMenuItems(s, a, 'row');
   // The menu's own Settle item, shown on hover only while its rules allow it.
   const settle = compact ? undefined : items.find((item) => item.key === 'settle' && !item.disabled);
   const renaming = a.renaming?.id === s.id && a.renaming.place === 'row';
-  // Enter or Esc ends a rename with its input focused: focus goes back to the row once the input is gone.
-  const refocus = useRef(false);
-  const endRename = () => {
-    refocus.current = !!rowRef.current?.contains(document.activeElement);
-  };
-  useEffect(() => {
-    if (renaming || !refocus.current) return;
-    refocus.current = false;
-    rowRef.current?.querySelector<HTMLElement>(NAV)?.focus();
-  }, [renaming]);
-  // A row leaving the list (settled, archived) with keyboard focus inside hands it to the row now in its place.
-  useLayoutEffect(() => {
-    const node = rowRef.current;
-    return () => {
-      const nav = node?.closest('nav');
-      if (!nav || !node?.querySelector(':focus-visible')) return;
-      const at = navRows(nav).indexOf(node.querySelector<HTMLElement>(NAV)!);
-      queueMicrotask(() => {
-        const rows = navRows(nav);
-        (rows[at] ?? rows.at(-1))?.focus();
-      });
-    };
-  }, []);
-  // Settle or +N leaving under keyboard focus (the row went busy settling, the switch went off) hands focus to the row.
-  const actionRef = useCallback(
-    (el: HTMLButtonElement) => () => {
-      if (el.matches(':focus-visible')) queueMicrotask(() => rowRef.current?.querySelector<HTMLElement>(NAV)?.focus());
-    },
-    [],
-  );
   const status = taskStatus(s, unread, undefined, customModels);
-  const providers = providerIcons && !compact ? rowBrands(s, line, rowState(s, unread)) : null;
   const SettleIcon = status.label === 'Finished' && s.settle_suggestion ? CheckCheck : Check;
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
-  // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
-  // The whole row, including Settle, uses `fill-hover` under the pointer. The open Thread keeps `bg-tint-selected`.
-  const weight = strong ? 'font-medium text-ink' : 'text-body';
-  const selectedRow = 'bg-tint-selected text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none';
-  let rowClass: string;
-  if (compact) {
-    rowClass = cn(
-      baseRowClass,
-      'h-8 py-0 focus-visible:-outline-offset-2 pointer-coarse:h-11',
-      weight,
-      // Quiet at rest by colour, never by opacity (it would take the title under AA); the row's own ink on hover and focus.
-      !selected &&
-        cn('text-muted', strong ? 'hover:text-ink focus-visible:text-ink' : 'hover:text-body focus-visible:text-body'),
-      selected && selectedRow,
-    );
-  } else {
-    rowClass = cn(
-      threadRowClass(line),
-      selected ? selectedRow : 'group-hover/row:bg-fill-hover',
-      readOnly(s) && !selected ? 'text-muted' : 'text-ink',
-    );
-  }
-
-  const row = (
-    <div
-      ref={rowRef}
-      data-task-row={s.id}
-      data-unread={unread || undefined}
-      className={compact ? undefined : 'group/row relative'}
-    >
-      {renaming ? (
-        // Not a button while the input is inside: interactive content cannot nest in one.
-        <div className={cn(rowClass, line.group && 'pr-10 pointer-coarse:pr-12')}>
-          <ProjectBadge
-            badge={project.badge}
-            className={!compact && twoLines ? 'size-6.5 rounded-xs text-display-sm' : undefined}
-          />
-          <InlineName
-            initial={taskName(s)}
-            onSave={(v) => {
-              endRename();
-              void a.rename(s.id, v);
-            }}
-            onCancel={() => {
-              endRename();
-              a.cancelRename();
-            }}
-            onSuggest={a.regenerateTitle && (() => a.regenerateTitle!(s.id))}
-            suggesting={!!s.title_pending || !!a.titling?.[s.id]}
-            className="h-7"
-            label="Thread name"
-          />
-        </div>
-      ) : (
-        <Tip label={compact ? shelfTip(s, project) : rowTip(s, project, status.text, diff)} side="right">
-          <button
-            type="button"
-            data-nav={s.id}
-            tabIndex={tabStop ? 0 : -1}
-            aria-current={selected ? 'true' : undefined}
-            className={rowClass}
-            onClick={(event) => {
-              if (contextOpen.current) {
-                event.preventDefault();
-                return;
-              }
-              a.select(s.id);
-            }}
-            onDoubleClick={() => canRename(s, a) && a.startRename(s.id, 'row')}
-            onKeyDown={(e) => {
-              if (e.key === 'F2' && canRename(s, a)) {
-                e.preventDefault();
-                a.startRename(s.id, 'row');
-              }
-            }}
-          >
-            {compact ? (
-              <>
-                <ProjectBadge badge={project.badge} />
-                <span className="sr-only">{project.name}, </span>
-                <TaskTitle session={s} className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')} />
-                {!selected && <DraftMark id={s.id} />}
-              </>
-            ) : (
-              <TaskRowContent
-                session={s}
-                project={project}
-                selected={selected}
-                unread={unread}
-                line={line}
-                named={named}
-                settleable={!!settle}
-                providerIcons={providerIcons}
-              />
-            )}
-          </button>
-        </Tip>
-      )}
-      {settle && !renaming && (
-        // A sibling of the row button, so Settle works without selecting the Task.
-        // No touch target of its own: a tap on the status opens the Thread; touch Settle is in the long-press and header menus.
-        // Not a tab stop of its own: Right from the row reaches it (onListKeyDown), and the row's menu has it too.
-        <Tip label={settle.label}>
-          <Button
-            ref={actionRef}
-            size="icon-sm"
-            tabIndex={-1}
-            data-settle=""
-            aria-label={`Settle ${taskName(s) || 'New thread'}`}
-            className={cn(
-              'pointer-events-none absolute right-1.5 text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0',
-              // Over the time; on a card beside its chevron.
-              line.group ? 'top-4 right-9 pointer-coarse:right-11' : twoLines ? 'top-1' : 'inset-y-0 my-auto',
-            )}
-            onClick={settle.onSelect}
-          >
-            <SettleIcon aria-hidden="true" />
-          </Button>
-        </Tip>
-      )}
-      {providers && providers.more.length > 0 && !renaming && (
-        // A sibling of the row button, laid over the row's own +N: the same line with nothing but it to see, so its tip
-        // opens on hover, a tap, or focus from Right, without opening the Thread.
-        <div
-          className={cn(
-            'pointer-events-none absolute inset-x-0 flex items-center gap-2 px-2.5',
-            // The marks end the second line of a row that has two.
-            twoLines ? 'top-[27px] h-[18px]' : 'inset-y-0',
-            line.group && ['top-7 pr-14.5 pointer-coarse:pr-17.5', CARD_BRANDS],
-          )}
-        >
-          <span className="flex-1" />
-          <Tip label={<AlsoUsed more={providers.more} alone={!providers.shown.length} />} side="right" openOnClick>
-            <button
-              ref={actionRef}
-              type="button"
-              tabIndex={-1}
-              data-more=""
-              aria-label={`+${providers.more.length}, ${providers.shown.length ? 'also used' : 'models used'}: ${providers.more.map(brandName).join(', ')}`}
-              className={cn(
-                MORE_PILL,
-                'pointer-events-auto relative text-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3',
-              )}
-            >
-              +{providers.more.length}
-            </button>
-          </Tip>
-          {!twoLines && (
-            <span aria-hidden="true" className="invisible flex min-w-6 shrink-0 items-center justify-end">
-              <RowState session={s} state={rowState(s, unread)} glyphs={place !== 'child'} />
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-
+  const name = taskName(s) || 'New thread';
+  const look = compact
+    ? shelfRow(s, project, selected, unread || needsYouNow(s))
+    : threadRow({ session: s, project, selected, unread, line, named, providerIcons, draft });
   return (
-    <div {...context.shell}>
-      {row}
-      {context.menu(<ContextActions items={items} />)}
-    </div>
+    <ContextMenu
+      trigger={
+        <Tip label={compact ? shelfTip(s, project) : rowTip(s, project, status.text, diff)} side="right">
+          <Row
+            {...look}
+            {...cardFold(s, line, onFold)}
+            data-task-row={s.id}
+            data-unread={unread || undefined}
+            chosen={selected || holdsSelected}
+            chosenAs={holdsSelected ? 'location' : 'current'}
+            onClick={() => a.select(s.id)}
+            // Not on a finger: touch Settle is in the long-press and header menus.
+            actionsOnTouch="hidden"
+            actions={
+              settle && [
+                {
+                  // With the points of the menu's own item where it asks first.
+                  label: `Settle ${name}${settle.label.endsWith('…') ? '…' : ''}`,
+                  icon: <SettleIcon />,
+                  onClick: () => settle.onSelect?.(),
+                },
+              ]
+            }
+            rename={
+              renaming || canRename(s, a)
+                ? {
+                    label: 'Thread name',
+                    value: taskName(s),
+                    open: renaming,
+                    onOpen: () => a.startRename(s.id, 'row'),
+                    onDone: (value) => (value === null ? a.cancelRename() : void a.rename(s.id, value)),
+                    suggest: a.regenerateTitle && {
+                      label: 'Suggest a title',
+                      icon: <Sparkles />,
+                      disabled: !!s.title_pending || !!a.titling?.[s.id],
+                      reason: 'A title is being written',
+                      // The title is made in the background: the row shows it when it is there, and a line says how it ended.
+                      run: async () => {
+                        a.cancelRename();
+                        a.regenerateTitle!(s.id);
+                        return null;
+                      },
+                    },
+                  }
+                : undefined
+            }
+          />
+        </Tip>
+      }
+    >
+      <ActionItems items={items} />
+    </ContextMenu>
   );
 });

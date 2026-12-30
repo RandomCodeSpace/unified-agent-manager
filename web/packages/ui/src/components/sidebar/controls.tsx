@@ -1,6 +1,6 @@
-import { Count } from '@nodaic/ui';
-import { CheckCheck, ChevronRight, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { Count, Link, List, ListItem, Row } from '@nodaic/ui';
+import { CheckCheck, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
 import { readOnly, taskName, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { accountProblem, cliProblem } from '../../lib/health';
@@ -11,8 +11,8 @@ import { Dot } from '../common/status';
 import { useApp } from '../common/primitives';
 import type { SettingsPage } from '../SettingsNav';
 import { useTaskActions } from '../taskActions';
-import { Button, rowClass } from '../ui/button';
-import { Popover } from '../ui/popover';
+import { Button } from '../ui/button';
+import { ButtonPopover } from '../ui/late';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
 import { restartNotice } from '../../lib/restart';
@@ -84,52 +84,53 @@ export function NewTaskButton({
  */
 export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary[]; rail?: boolean }>) {
   const a = useTaskActions();
+  const [open, setOpen] = useState(false);
   const ready = sessions.filter((s) => (s.stage ?? 'active') === 'active' && !!s.settle_suggestion && !readOnly(s));
+  if (ready.length === 0 && open) setOpen(false);
   if (ready.length === 0) return null;
   const label = `${ready.length} can settle`;
-  return (
-    <Popover.Root>
-      {rail ? (
-        <Count count={ready.length} tone="success" label={label}>
+  const list = (
+    <ButtonPopover
+      open={open}
+      onOpenChange={setOpen}
+      side={rail ? 'right' : 'top'}
+      className="w-72"
+      title="Can settle"
+      button={
+        rail ? (
           <Tip label={label} side="right">
-            <Popover.Trigger render={<Button size="icon" aria-label={label} tone="success" />}>
+            <Button size="icon" aria-label={label} tone="success">
               <CheckCheck />
-            </Popover.Trigger>
+            </Button>
           </Tip>
-        </Count>
-      ) : (
-        <Popover.Trigger
-          className={cn(
-            rowClass,
-            'mt-1 h-7 shrink-0 py-0 text-caption text-positive hover:text-positive focus-visible:-outline-offset-2 pointer-coarse:h-11',
-          )}
-        >
-          <CheckCheck aria-hidden="true" className="size-3.5" />
-          {label}
-          <ChevronRight aria-hidden="true" className="ml-auto size-3.5 text-faint" />
-        </Popover.Trigger>
-      )}
-      <Popover.Content
-        side={rail ? 'right' : 'top'}
-        sideOffset={rail ? 8 : 4}
-        className="w-72 max-h-(--available-height) overflow-y-auto"
-      >
-        <Popover.Title className="text-eyebrow text-muted uppercase">Can settle</Popover.Title>
-        <ul className="flex flex-col">
-          {ready.map((s) => {
-            const name = taskName(s) || 'New thread';
-            return (
-              <li key={s.id} className="flex min-h-8 items-center gap-2">
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 truncate text-left text-ui text-ink hover:underline"
-                  onClick={() => a.select(s.id)}
-                >
+        ) : (
+          <Row
+            size="small"
+            className="mt-1 shrink-0"
+            mark={<CheckCheck aria-hidden="true" className="size-3.5 text-success" />}
+            arrow
+          >
+            <span className="text-caption text-success">{label}</span>
+          </Row>
+        )
+      }
+    >
+      <List compact>
+        {ready.map((s) => {
+          const name = taskName(s) || 'New thread';
+          return (
+            <ListItem
+              key={s.id}
+              // A row holds its button's touch area, so the last one does not make the popover scroll.
+              className="min-h-8 items-center pointer-coarse:min-h-11"
+              title={
+                <Link quiet className="block max-w-full truncate" onClick={() => a.select(s.id)}>
                   {uamText(name)}
-                </button>
+                </Link>
+              }
+              actions={
                 <Button
                   size="xs"
-                  variant="link"
                   tone="neutral"
                   aria-label={`Settle ${name}`}
                   loading={!!a.busy[s.id]}
@@ -138,12 +139,19 @@ export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: Session
                   <CheckCheck aria-hidden="true" />
                   Settle
                 </Button>
-              </li>
-            );
-          })}
-        </ul>
-      </Popover.Content>
-    </Popover.Root>
+              }
+            />
+          );
+        })}
+      </List>
+    </ButtonPopover>
+  );
+  return rail ? (
+    <Count count={ready.length} tone="success" label={false}>
+      {list}
+    </Count>
+  ) : (
+    list
   );
 }
 
@@ -169,7 +177,7 @@ export function SearchButton({
         onClick={() => actions.onSearchChange(true)}
       >
         <Search />
-        {!rail && <span className="truncate">{named ?? 'Search'}</span>}
+        {!rail && <span className={cn('truncate', !named && 'font-normal text-muted')}>{named ?? 'Search'}</span>}
       </Button>
     </Tip>
   );
@@ -179,7 +187,7 @@ export function SearchButton({
 export function NeedsYouButton({ count, actions }: Readonly<{ count: number; actions: WorkspaceActions }>) {
   const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
   return (
-    <Count count={count} tone="attention" label={`${count} need you`}>
+    <Count count={count} tone="attention" label={false}>
       <Tip label={count > 0 ? `Needs you (${count})` : 'Needs you'} side="right">
         <Button
           size="icon"

@@ -1,5 +1,6 @@
+import { Row as ListRow, Card, Note, Heading as NdHeading } from '@nodaic/ui';
 import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, SquarePen } from 'lucide-react';
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useMemo, useState, type ReactNode } from 'react';
 import { readOnly, type CustomModel, type NextRun, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
@@ -20,7 +21,7 @@ import {
 import { comingTime, untilText } from '../lib/routines';
 import { LineCounts, Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, type Tone } from './common/status';
 import { dateTime, relTime, useMedia, useMinuteTick } from './common/primitives';
-import { Button, rowClass } from './ui/button';
+import { Button } from './ui/button';
 import { plural } from '../lib/plural';
 import { statusLabel } from '../lib/words';
 import { hintPath } from '../lib/filePaths';
@@ -62,6 +63,7 @@ export function Home({
   customModels?: readonly CustomModel[];
 }>) {
   useMinuteTick();
+  const phone = useMedia('(max-width: 639px)');
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   // The sidebar's scope; a removed Project falls back to all of them, as the sidebar does.
   const scopedProject = filteredProject(projects, filter);
@@ -117,127 +119,133 @@ export function Home({
   const where = scopedProject?.name ?? '';
 
   return (
-    <section aria-label="Home" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-      {/* Fills the pane (no centred column). Needs you is the page; only the clean first run is a centred launcher. */}
-      <div
-        className={cn(
-          'w-full px-5 pb-12 min-[960px]:px-10',
-          firstRun ? 'pt-16 min-[960px]:pt-24' : 'pt-3 min-[960px]:pt-6',
-        )}
-      >
-        {firstRun ? (
-          <div className="mx-auto flex max-w-[650px] flex-col gap-3">
-            <h1 className="text-display-md text-ink">Start your first thread</h1>
-            <div className="flex flex-col gap-3 rounded-md bg-raised p-4 shadow-raised sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-file-link" />
-                <div className="min-w-0">
-                  <p className="text-ui font-semibold text-ink">Work in a project</p>
-                  <p className="text-caption text-muted">Choose a folder on this host.</p>
-                </div>
-              </div>
-              <Button variant="primary" size="md" onClick={onAddProject}>
-                <FolderOpen aria-hidden="true" />
-                Open a project
-              </Button>
-            </div>
-            {scratchProject && onStartScratch && (
-              <div className="flex flex-col gap-3 rounded-md px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <OnPhone value={phone}>
+      <section aria-label="Home" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        {/* Fills the pane (no centred column). Needs you is the page; only the clean first run is a centred launcher. */}
+        <div
+          className={cn(
+            'w-full px-5 pb-12 min-[960px]:px-10',
+            firstRun ? 'pt-16 min-[960px]:pt-24' : 'pt-3 min-[960px]:pt-6',
+          )}
+        >
+          {firstRun ? (
+            <div className="mx-auto flex max-w-[650px] flex-col gap-3">
+              <NdHeading level={1} size="l">
+                Start your first thread
+              </NdHeading>
+              <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-3">
-                  <SquarePen aria-hidden="true" className="size-4 shrink-0 text-muted" />
+                  <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-accent" />
                   <div className="min-w-0">
-                    <p className="text-ui font-semibold text-ink">Use a scratch folder</p>
-                    <p className="text-caption text-muted">Start with an empty folder of your own.</p>
+                    <p className="text-ui font-semibold text-ink">Work in a project</p>
+                    <p className="text-caption text-muted">Choose a folder on this host.</p>
                   </div>
                 </div>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  disabled={!newTaskReady}
-                  onClick={() => onStartScratch(scratchProject.id)}
-                >
-                  <SquarePen aria-hidden="true" />
-                  Start without a project
+                <Button variant="primary" size="md" onClick={onAddProject}>
+                  <FolderOpen aria-hidden="true" />
+                  Open a project
                 </Button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="mb-2.5 flex min-h-9 flex-wrap items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
-            <div className="flex min-w-0 flex-1 flex-col max-[960px]:basis-full min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
-              <h1 className="text-display-md text-ink">
-                {title}
-                {needs.length > 0 && (
-                  <>
-                    {' '}
-                    <span className="font-medium text-muted tabular-nums">{needs.length}</span>
-                  </>
-                )}
-              </h1>
-              {(introduction || where) && <p className="text-caption text-muted">{introduction || where}</p>}
+              </Card>
+              {scratchProject && onStartScratch && (
+                <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <SquarePen aria-hidden="true" className="size-4 shrink-0 text-muted" />
+                    <div className="min-w-0">
+                      <p className="text-ui font-semibold text-ink">Use a scratch folder</p>
+                      <p className="text-caption text-muted">Start with an empty folder of your own.</p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    disabled={!newTaskReady}
+                    onClick={() => onStartScratch(scratchProject.id)}
+                  >
+                    <SquarePen aria-hidden="true" />
+                    Start without a project
+                  </Button>
+                </div>
+              )}
             </div>
-            <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
-              <SquarePen aria-hidden="true" />
-              New thread
-            </Button>
-          </div>
-        )}
+          ) : (
+            <div className="mb-2.5 flex min-h-9 flex-wrap items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
+              <div className="flex min-w-0 flex-1 flex-col max-[960px]:basis-full min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
+                <NdHeading level={1} size="l">
+                  {title}
+                  {needs.length > 0 && (
+                    <>
+                      {' '}
+                      <span className="font-medium text-muted tabular-nums">{needs.length}</span>
+                    </>
+                  )}
+                </NdHeading>
+                {(introduction || where) && <p className="text-caption text-muted">{introduction || where}</p>}
+              </div>
+              <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
+                <SquarePen aria-hidden="true" />
+                New thread
+              </Button>
+            </div>
+          )}
 
-        {!firstRun && elsewhere.length > 0 && <Elsewhere rows={elsewhere} onShowAll={onShowAll} />}
-        {!firstRun && needs.length > 0 && <NeedsYou rows={needs} onOpen={onSelect} customModels={customModels} />}
-        {!firstRun && ready.length > 0 && (
-          <Ready
-            rows={ready}
-            where={where}
-            onOpen={onSelect}
-            onMarkRead={() => onMarkRead(ended.map(({ session }) => session.id))}
-          />
-        )}
-        {!firstRun && going.length > 0 && (
-          <Part title="In progress" where={where}>
-            <Rows
-              rows={going.slice(0, QUIET_CAP * 2)}
+          {!firstRun && elsewhere.length > 0 && <Elsewhere rows={elsewhere} onShowAll={onShowAll} />}
+          {!firstRun && needs.length > 0 && <NeedsYou rows={needs} onOpen={onSelect} customModels={customModels} />}
+          {!firstRun && ready.length > 0 && (
+            <Ready
+              rows={ready}
+              where={where}
               onOpen={onSelect}
-              line={({ session }) => ({ text: progressText(session, customModels), tone: 'muted' })}
+              onMarkRead={() => onMarkRead(ended.map(({ session }) => session.id))}
             />
-          </Part>
-        )}
-        {!firstRun && coming.length > 0 && (
-          <Part title="Next routines" where={where}>
-            <ul className={LIST}>
-              {coming.map((run) => {
-                const project = projectById.get(run.project_id)!;
-                return (
-                  <HomeRow
-                    key={run.routine_id}
-                    leading={<ProjectBadge badge={project.badge} />}
-                    title={<span className={ROW_TITLE}>{run.name}</span>}
-                    project={project}
-                    line={{
-                      text: comingTime(run.at),
-                      tone: 'muted',
-                    }}
-                    time={run.at}
-                    when={untilText(run.at)}
-                    onClick={() => onRoutines?.(project.id)}
-                  />
-                );
-              })}
-            </ul>
-          </Part>
-        )}
-        {!firstRun && last.length > 0 && (
-          <Part title="Last finished" where={where}>
-            <Rows rows={last.slice(0, QUIET_CAP)} onOpen={onSelect} line={readyLine} />
-          </Part>
-        )}
-        {!firstRun && budgets.length > 0 && (
-          <Part title="Budgets" where={where}>
-            <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
-          </Part>
-        )}
-      </div>
-    </section>
+          )}
+          {!firstRun && going.length > 0 && (
+            <Part title="In progress" where={where}>
+              <Rows
+                rows={going.slice(0, QUIET_CAP * 2)}
+                onOpen={onSelect}
+                line={({ session }) => ({ text: progressText(session, customModels), tone: 'muted' })}
+              />
+            </Part>
+          )}
+          {!firstRun && coming.length > 0 && (
+            <Part title="Next routines" where={where}>
+              <Card padding="none">
+                <ul className="p-1">
+                  {coming.map((run) => {
+                    const project = projectById.get(run.project_id)!;
+                    return (
+                      <HomeRow
+                        key={run.routine_id}
+                        leading={<ProjectBadge badge={project.badge} />}
+                        title={<span className={ROW_TITLE}>{run.name}</span>}
+                        project={project}
+                        line={{
+                          text: comingTime(run.at),
+                          tone: 'muted',
+                        }}
+                        time={run.at}
+                        when={untilText(run.at)}
+                        onClick={() => onRoutines?.(project.id)}
+                      />
+                    );
+                  })}
+                </ul>
+              </Card>
+            </Part>
+          )}
+          {!firstRun && last.length > 0 && (
+            <Part title="Last finished" where={where}>
+              <Rows rows={last.slice(0, QUIET_CAP)} onOpen={onSelect} line={readyLine} />
+            </Part>
+          )}
+          {!firstRun && budgets.length > 0 && (
+            <Part title="Budgets" where={where}>
+              <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
+            </Part>
+          )}
+        </div>
+      </section>
+    </OnPhone>
   );
 }
 
@@ -258,7 +266,9 @@ function Part({ title, where, children }: Readonly<{ title: string; where: strin
   return (
     <section aria-label={title} className="mt-8">
       <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
-        <h2 className="text-title font-semibold text-ink">{title}</h2>
+        <NdHeading level={2} size="m">
+          {title}
+        </NdHeading>
         {where && <p className="text-caption text-muted">{where}</p>}
       </div>
       {children}
@@ -286,22 +296,21 @@ function Elsewhere({ rows, onShowAll }: Readonly<{ rows: Row[]; onShowAll?: () =
     counts.set(project.id, count);
   }
   return (
-    <section
-      aria-label="Needs you in other projects"
-      className="mb-5.5 flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-attention-wash px-3 py-2 text-caption text-attention"
-    >
-      <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0" />
-      <p className="min-w-0 flex-1">
-        <span className="font-semibold">{`${rows.length} need${rows.length === 1 ? 's' : ''} you in other projects`}</span>
-        {' · '}
-        {[...counts.values()].map(({ project, n }) => `${project.name} ${n}`).join(', ')}
-      </p>
-      {onShowAll && (
-        <Button variant="ghost" size="sm" onClick={onShowAll}>
-          Show all projects
-          <ChevronRight aria-hidden="true" />
-        </Button>
-      )}
+    <section aria-label="Needs you in other projects" className="mb-5.5">
+      <Note tone="attention" className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+        <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0" />
+        <p className="min-w-0 flex-1">
+          <span className="font-medium">{`${rows.length} need${rows.length === 1 ? 's' : ''} you in other projects`}</span>
+          {' · '}
+          {[...counts.values()].map(({ project, n }) => `${project.name} ${n}`).join(', ')}
+        </p>
+        {onShowAll && (
+          <Button variant="ghost" size="sm" onClick={onShowAll}>
+            Show all projects
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        )}
+      </Note>
     </section>
   );
 }
@@ -372,9 +381,9 @@ function Ready({
   return (
     <section aria-label="Ready for you" className="mt-8">
       <div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 min-[960px]:px-2.5">
-        <h2 className="text-title font-semibold text-ink">
+        <NdHeading level={2} size="m">
           Ready for you <span className="font-medium text-muted tabular-nums">{rows.length}</span>
-        </h2>
+        </NdHeading>
         {where && <p className="min-w-0 truncate text-caption text-muted">{where}</p>}
         <Button variant="ghost" size="sm" className="ml-auto" tone="neutral" onClick={onMarkRead}>
           Mark all as read
@@ -460,9 +469,7 @@ function budgetStatus(b: NonNullable<SessionSummary['budget']>): { text: ReactNo
   };
 }
 
-const LIST = 'rounded-md bg-raised p-1 shadow-raised';
-const ROW_TITLE =
-  'col-start-2 row-start-1 min-w-0 truncate text-ui leading-6 font-medium text-ink min-[960px]:leading-[1.4]';
+const ROW_TITLE = 'min-w-0 truncate';
 
 /** A Home list: a Thread per row inside a raised surface, opening it, with its Project's badge or `leading` before it. */
 function Rows({
@@ -477,32 +484,37 @@ function Rows({
   line: (row: Row) => Line;
 }>) {
   return (
-    <ul className={LIST}>
-      {rows.map((row) => {
-        const { session, project } = row;
-        const badge = <ProjectBadge badge={project.badge} />;
-        return (
-          <HomeRow
-            key={session.id}
-            leading={leading ? leading(row) : badge}
-            badge={leading && <ProjectBadge badge={project.badge} className="mx-0" />}
-            title={<TaskTitle session={session} className={ROW_TITLE} />}
-            project={project}
-            line={line(row)}
-            time={session.updated_at}
-            when={relTime(session.updated_at)}
-            onClick={() => onOpen(session.id)}
-          />
-        );
-      })}
-    </ul>
+    <Card padding="none">
+      <ul className="p-1">
+        {rows.map((row) => {
+          const { session, project } = row;
+          const badge = <ProjectBadge badge={project.badge} />;
+          return (
+            <HomeRow
+              key={session.id}
+              leading={leading ? leading(row) : badge}
+              badge={leading && <ProjectBadge badge={project.badge} className="mx-0" />}
+              title={<TaskTitle session={session} className={ROW_TITLE} />}
+              project={project}
+              line={line(row)}
+              time={session.updated_at}
+              when={relTime(session.updated_at)}
+              onClick={() => onOpen(session.id)}
+            />
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
+
+/** Read once for all rows. */
+const OnPhone = createContext(false);
 
 /**
  * Title and Project on one line, `line` on one line under it with its `facts` beside it, the time and chevron opposite.
  * Under 960px nothing hovers, so the Project moves into the second line, which wraps to two, and the facts take a line
- * of their own.
+ * of their own. A phone has no room for the chevron.
  */
 function HomeRow({
   leading,
@@ -525,6 +537,7 @@ function HomeRow({
   when: string;
   onClick: () => void;
 }>) {
+  const phone = useContext(OnPhone);
   const place = (
     <>
       <Sep />
@@ -532,35 +545,22 @@ function HomeRow({
     </>
   );
   return (
-    <li>
-      <button
-        type="button"
-        className={cn(
-          rowClass,
-          'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-2 py-2.5 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_auto] min-[960px]:items-center min-[960px]:p-2.5',
-        )}
-        onClick={onClick}
-      >
-        <span className="mt-1 flex items-center justify-center min-[960px]:mt-0">{leading}</span>
-        <span className="contents min-[960px]:block min-[960px]:min-w-0">
-          <span className="contents min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-center min-[960px]:gap-2">
-            {title}
-            <span className="hidden min-w-0 shrink-[10] items-center gap-1 truncate text-meta text-muted min-[960px]:inline-flex">
-              {badge}
-              <span className="truncate">{place}</span>
-            </span>
-          </span>
-          <span className="contents min-[960px]:mt-0.5 min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-baseline min-[960px]:gap-3">
+    <li className="max-[959px]:py-1">
+      <ListRow
+        size="large"
+        wrap
+        arrow={!phone}
+        center={!phone}
+        mark={<span className="flex w-6 justify-center">{leading}</span>}
+        detail={
+          <span className="flex min-w-0 flex-col min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
             <span
               title={typeof shown.text === 'string' ? shown.text : undefined}
-              className={cn(
-                'col-span-2 col-start-2 row-start-2 line-clamp-2 text-caption min-[960px]:block min-[960px]:truncate',
-                TONE_TEXT[shown.tone],
-              )}
+              className={cn('line-clamp-2 min-w-0 min-[960px]:block min-[960px]:truncate', TONE_TEXT[shown.tone])}
             >
               <span className="text-muted min-[960px]:hidden">
                 {place}
-                <span aria-hidden="true" className="mx-1.5 text-faint">
+                <span aria-hidden="true" className="mx-1.5">
                   ·
                 </span>
               </span>
@@ -568,32 +568,33 @@ function HomeRow({
               {shown.text}
             </span>
             {shown.facts && (
-              <span className="col-span-2 col-start-2 row-start-3 flex shrink-0 flex-wrap items-baseline gap-x-3 text-caption text-muted tabular-nums">
-                {shown.facts}
-              </span>
+              <span className="flex shrink-0 flex-wrap items-baseline gap-x-3 tabular-nums">{shown.facts}</span>
             )}
           </span>
-          {shown.detail && (
-            <span
-              title={shown.detail}
-              className="col-span-2 col-start-2 row-start-3 block min-w-0 truncate font-mono text-code-sm text-muted"
-            >
+        }
+        below={
+          shown.detail ? (
+            <span title={shown.detail} className="block truncate font-mono text-caption text-muted">
               {shown.detail}
             </span>
-          )}
-        </span>
-        <span className="col-start-3 row-start-1 inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-          <time
-            dateTime={time}
-            title={dateTime(time)}
-            className="text-right text-meta leading-6 text-muted tabular-nums min-[960px]:leading-[1.3]"
-          >
+          ) : undefined
+        }
+        end={
+          <time dateTime={time} title={dateTime(time)}>
             <Sep />
             {when}
           </time>
-          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint max-sm:hidden" />
-        </span>
-      </button>
+        }
+        onClick={onClick}
+      >
+        <span className="flex min-w-0 items-center gap-2 font-medium">
+          {title}
+          <span className="hidden min-w-0 shrink-[10] items-center gap-1 truncate text-meta font-normal text-muted min-[960px]:inline-flex">
+            {badge}
+            <span className="truncate">{place}</span>
+          </span>
+        </span>{' '}
+      </ListRow>
     </li>
   );
 }

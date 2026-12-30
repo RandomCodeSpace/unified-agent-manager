@@ -1,15 +1,9 @@
+import { Note, RowArea, Separator, flash } from '@nodaic/ui';
 import { FolderPlus } from 'lucide-react';
-import { memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CustomModel, Project, SessionSummary } from '../api';
 import { cn } from '../lib/cn';
-import {
-  filteredProject,
-  needsYouNow,
-  settledChildren,
-  sidebarTasks,
-  threadTree,
-  type ThreadActivity,
-} from '../lib/tasks';
+import { filteredProject, settledChildren, sidebarTasks, threadTree, type ThreadActivity } from '../lib/tasks';
 import type { Connection } from '../state';
 import { BAR_ROW, Dot, unclearBadges } from './common/status';
 import { Skeleton, useMinuteTick } from './common/primitives';
@@ -23,16 +17,14 @@ import {
   VersionMeta,
   type WorkspaceActions,
 } from './sidebar/controls';
-import { onListKeyDown } from './sidebar/keys';
 import { useSidebarGroups, type ListRow } from './sidebar/order';
 import { TaskRow } from './sidebar/row';
 import type { RowLine } from './sidebar/rowContent';
 import type { SearchDialog as Search } from './sidebar/search';
-import { Shelf, shelfKeys } from './sidebar/shelf';
+import { Shelf, SHELF_ID } from './sidebar/shelf';
 import { SidebarToggle } from './sidebar/toggle';
-import { ThreadLists, type RenderRow } from './sidebar/tree';
+import { ThreadLists, type CardFold, type RenderRow } from './sidebar/tree';
 import { Button } from './ui/button';
-import { FLASH_MS } from './ui/collapse';
 import { WorkingButton } from './sidebar/working';
 import { UsageButton } from './UsageButton';
 
@@ -46,12 +38,20 @@ function readShelves(): Record<string, boolean> {
   }
 }
 
+/** The shelves and cards with this one changed; only the ones not in their first state are kept. */
+function flipped(shelves: Record<string, boolean>, key: string): Record<string, boolean> {
+  const next = { ...shelves };
+  if (shelves[key]) delete next[key];
+  else next[key] = true;
+  return next;
+}
+
 /** How many rows a progressive list mounts at first and then per frame: a little more than a desktop sidebar shows. */
 const ROW_BATCH = 24;
 
 /**
  * The Threads beside the main pane: the header's controls, the list with Settled under it, and the footer. Its parts are
- * in `sidebar/`; what is open, focused and mounted is kept here. On a phone app/SidebarColumn.tsx shows it in the drawer.
+ * in `sidebar/`; what is open, focused and mounted is kept here. On a phone app/PageFrame.tsx shows it in the drawer.
  */
 export const Sidebar = memo(function Sidebar({
   activity,
@@ -128,17 +128,12 @@ export const Sidebar = memo(function Sidebar({
   const [settledAll, setSettledAll] = useState(false);
   // A row settling out of the list flashes the closed shelf's header: where it went.
   const wasActive = useRef<ReadonlySet<string>>(new Set());
-  const flash = useRef<number>(undefined);
   useEffect(() => {
     const moved = !settledOpen && settled.some((r) => wasActive.current.has(r.key));
     wasActive.current = new Set(active.map((r) => r.key));
-    const header = moved && list.current?.querySelector<HTMLElement>('[data-nav="shelf:Settled"]');
-    if (!header) return;
-    window.clearTimeout(flash.current);
-    header.classList.add('animate-flash');
-    flash.current = window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
+    const header = moved && list.current?.querySelector(`#${SHELF_ID}`)?.parentElement;
+    if (header) flash(header);
   }, [active, settled, settledOpen]);
-  useEffect(() => () => window.clearTimeout(flash.current), []);
   // A progressive list first mounts the rows that fill the list, then a batch per frame while it is on screen: each
   // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task (a phone, a cold
   // open beside a long Thread). Rows
@@ -151,19 +146,19 @@ export const Sidebar = memo(function Sidebar({
     const frame = requestAnimationFrame(() => startTransition(() => setMountedRows((n) => n + ROW_BATCH)));
     return () => cancelAnimationFrame(frame);
   }, [moreRows, mountedRows, listShown]);
-  // The row holding the list's one tab stop: the last focused while it is on screen, else the open Task's, else the first.
-  const [focused, setFocused] = useState<string | null>(null);
-  const keys = [...listed, ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
-  const tabStop = [focused, selectedRow].find((key) => key && keys.includes(key)) ?? keys[0];
   const anyProject = projects.length > 0;
-  const renderRow = (r: ListRow, compact = false, { place, foreign, group }: RowLine = { place: 'list' }) => (
+  const renderRow = (
+    r: ListRow,
+    compact = false,
+    { place, foreign, group }: RowLine = { place: 'list' },
+    fold?: CardFold,
+  ) => (
     <TaskRow
       project={r.project}
       key={r.key}
       session={r.task}
       selected={r.key === selectedKey}
       unread={!!r.task.unread}
-      attention={needsYouNow(r.task)}
       named={unclear.has(r.project.id)}
       minute={minute}
       compact={compact}
@@ -172,20 +167,21 @@ export const Sidebar = memo(function Sidebar({
       parts={group?.parts}
       waiting={group?.waiting}
       closed={group?.closed}
-      tabStop={r.key === tabStop}
+      holdsSelected={fold?.holdsSelected}
+      onFold={fold?.onFold}
       customModels={customModels}
       providerIcons={providerIcons}
     />
   );
-  const renderThread: RenderRow = (task, line) =>
-    renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, line);
-  const toggleShelf = (key: string) =>
-    setShelves((s) => {
-      const next = { ...s };
-      if (s[key]) delete next[key];
-      else next[key] = true;
-      return next;
-    });
+  const renderThread: RenderRow = (task, line, fold) =>
+    renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, line, fold);
+  const toggleShelf = (key: string) => setShelves((s) => flipped(s, key));
+
+  // One function while the Project filter stays, so the memoized rows keep their props.
+  const toggleCard = useCallback(
+    (id: string) => setShelves((s) => flipped(s, `${shelfScope}:closed:${id}`)),
+    [shelfScope],
+  );
 
   // Reveal an external selection once, without undoing a manual collapse while reading it.
   const reveal = parentId && selectedKey ? closedKey(parentId) + ':' + selectedKey : null;
@@ -224,7 +220,7 @@ export const Sidebar = memo(function Sidebar({
   let body: ReactNode;
   let shelvesBody: ReactNode = null;
   if (!loaded) {
-    body = <Skeleton label="Loading threads…" rows={8} className="gap-px" rowClassName="h-[30px] w-full rounded-xs" />;
+    body = <Skeleton label="Loading threads…" rows={8} size="row" className="gap-px" />;
   } else if (!anyProject) {
     body = (
       <div className="flex flex-col items-start gap-3 px-2 pt-6">
@@ -243,7 +239,7 @@ export const Sidebar = memo(function Sidebar({
           label="Unsettled threads"
           mounted={moreRows ? new Set(listed.slice(0, mountedRows)) : undefined}
           selectedId={selectedId}
-          fold={{ closed, toggle: (id) => toggleShelf(closedKey(id)), roving: true, settled: settledKids }}
+          fold={{ closed, toggle: toggleCard, settled: settledKids }}
           render={renderThread}
         />
         {active.length === 0 && <p className="px-2 py-3 text-caption text-muted">No active threads.</p>}
@@ -259,8 +255,7 @@ export const Sidebar = memo(function Sidebar({
           selectedKey={selectedKey}
           open={settledOpen}
           onToggle={() => toggleShelf(`${shelfScope}:settled`)}
-          tabStop={tabStop}
-          render={(row, compact) => <li key={row.key}>{renderRow(row, compact)}</li>}
+          render={renderRow}
           all={settledAll}
           onAll={() => setSettledAll((v) => !v)}
         />
@@ -277,7 +272,7 @@ export const Sidebar = memo(function Sidebar({
           <SidebarToggle
             id="sidebar-hide"
             inHeader
-            open={actions.sidebarOpen}
+            open
             onToggle={actions.onToggleSidebar}
             onSuggestSettle={actions.onSuggestSettle}
           />
@@ -301,40 +296,32 @@ export const Sidebar = memo(function Sidebar({
           renderThread={renderThread}
         />
       )}
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this only relays arrow keys between them. */}
-      <div
-        ref={list}
-        className="@container/threads flex min-h-0 flex-1 flex-col"
-        aria-busy={!loaded || undefined}
-        onKeyDown={(e) => onListKeyDown(e)}
-        onFocus={(e) => {
-          const key = (e.target as HTMLElement).dataset.nav;
-          if (key) setFocused(key);
-        }}
-      >
+      {/* One tab stop for the Threads and the shelf below them. */}
+      <RowArea ref={list} className="@container/threads flex min-h-0 flex-1 flex-col" aria-busy={!loaded || undefined}>
         {/* The sidebar's own background again: the browser scrolls only an opaque pane without drawing the page anew. All its
             rows are painted: one skipped while out of view comes in empty where the page's thread is slow (css.test.ts). */}
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-rail px-2 pt-1 pb-3">
           {body}
         </div>
         {shelvesBody}
-      </div>
+      </RowArea>
 
       {/* Only in the narrow layout's drawer, which covers the main pane's banner; side by side, that banner says it once. */}
       {connection !== 'connected' && (
-        <output
-          className={cn(
-            'mx-2 mb-2 flex items-start gap-2 rounded-sm px-2 py-1.5 text-caption min-[960px]:hidden',
-            connection === 'offline' ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning',
-          )}
+        <Note
+          role="status"
+          tone={connection === 'offline' ? 'danger' : 'warning'}
+          className="mx-2 mb-2 shrink-0 min-[960px]:hidden"
         >
-          <Dot tone={conn} className="mt-1.5" />
-          <ConnectionWords connection={connection} />
-        </output>
+          <span className="flex items-start gap-2">
+            <Dot tone={conn} className="mt-1.5" />
+            <ConnectionWords connection={connection} />
+          </span>
+        </Note>
       )}
       {/* Connection problems appear above. The footer keeps Settings, Usage, the Threads at work and the installed version. */}
       <footer className="@container/foot flex shrink-0 flex-col gap-1 px-2 pb-2">
-        <div className="fade-rule mx-1 mb-1" aria-hidden="true" />
+        <Separator strong className="mx-1 mb-1" />
         <div className="flex min-w-0 items-center gap-1 @max-[18.5rem]/foot:gap-0.5 pointer-coarse:gap-2">
           <SettingsButton actions={actions} />
           <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
