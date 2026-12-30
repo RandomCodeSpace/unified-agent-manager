@@ -322,7 +322,7 @@ export const Sidebar = memo(function Sidebar({
       {/* Connection problems appear above. The footer keeps Settings, Usage, the Threads at work and the installed version. */}
       <footer className="@container/foot flex shrink-0 flex-col gap-1 px-2 pb-2">
         <Separator strong className="mx-1 mb-1" />
-        <div className="flex min-w-0 items-center gap-1 @max-[18.5rem]/foot:gap-0.5 pointer-coarse:gap-2">
+        <div className="flex min-w-0 items-center gap-0.5 pointer-coarse:gap-2">
           <SettingsButton actions={actions} />
           <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
           <WorkingButton activity={activity} />

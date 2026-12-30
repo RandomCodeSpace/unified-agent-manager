@@ -100,7 +100,7 @@ export function UsageButton({
       <Tip label={hint} side={side} disabled={open}>
         <Button
           {...opener}
-          size="sm"
+          size={rail ? 'sm' : 'xs'}
           data-account-usage=""
           data-pace={pace.tone}
           aria-describedby={descriptionId}

@@ -74,7 +74,7 @@ function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivit
 
 /** Below this width of the sidebar's foot the words have no room beside the whole version: the number stands in the ring. */
 const WIDE = '@max-[18.5rem]/foot:hidden';
-const NARROW = 'hidden @max-[18.5rem]/foot:inline-flex';
+const NARROW = '-mx-1 hidden @max-[18.5rem]/foot:inline-flex';
 
 /** The ring with the number in it: the sidebar's foot when narrow, and the collapsed rail. */
 const RingCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; className?: string }>) => (
@@ -111,7 +111,12 @@ export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadAct
       aria-describedby={countId}
       button={
         <Tip label={label} side={rail ? 'right' : 'top'}>
-          <Button size={rail ? 'icon' : 'sm'} aria-label={label} className="tabular-nums" tone="info">
+          <Button
+            size={rail ? 'icon' : 'xs'}
+            aria-label={label}
+            className={cn('tabular-nums', !rail && 'h-8')}
+            tone="info"
+          >
             {/* index.css stops the ring while the sidebar is hidden under the rail. */}
             <span data-row-mark="" data-nd-marks={still} className="inline-flex">
               {rail ? (

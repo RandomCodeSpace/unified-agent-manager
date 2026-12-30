@@ -298,7 +298,7 @@ const LOOKS = [
   ],
   [
     'components/UsageButton.tsx',
-    /'aria-expanded': open && !!usage,[^]*<Button\s+\{\.\.\.opener\}\s+size="sm"/,
+    /'aria-expanded': open && !!usage,[^]*<Button\s+\{\.\.\.opener\}\s+size=\{rail \? 'sm' : 'xs'\}/,
     'the Usage gauge is a button that says it is open, which Nodaic tints',
   ],
   [

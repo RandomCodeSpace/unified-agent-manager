@@ -90,6 +90,12 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
   await expect(live).toContainText('printf x > phase.txt && sleep 3');
   await working.click();
   await expect(now).toContainText('Running a tool');
+  // Beside the count, the sidebar's foot has room for the whole version of a release, also a long one.
+  const cut = await page.locator('footer [data-version]').evaluate((version) => {
+    document.createTreeWalker(version, NodeFilter.SHOW_TEXT).nextNode()!.textContent = 'v0.24.40-beta.144';
+    return version.scrollWidth - version.clientWidth;
+  });
+  expect(cut).toBe(0);
 
   await expect(conversation(page).getByText('Phases done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
