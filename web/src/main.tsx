@@ -23,5 +23,5 @@ if (
 // Over plain HTTP/1.1 every tab's event streams share six connections per host; the
 // service's event socket carries them outside that pool (lib/eventStream.ts).
 if (import.meta.env.PROD && window.location.protocol === 'http:') enableSocketStreams();
-await startLook();
-render();
+// Not a top-level await: esbuild cannot put one into the one script of a published page (bundle_process_test.go).
+void startLook().then(render);
