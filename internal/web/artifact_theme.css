@@ -8,12 +8,12 @@
     --uam-bg: light-dark(#f3f1ec, #1c1a17);
     --uam-surface: light-dark(#fcfbf8, #282620);
     --uam-ink: light-dark(#17212b, #f2eee5);
-    --uam-muted: light-dark(#535251, #c3bdb1);
-    --uam-border: light-dark(#e2dfd7, #38352e);
+    --uam-muted: light-dark(#55534f, #c3bdb1);
+    --uam-border: light-dark(#dad7cf, #38352e);
     --uam-accent: light-dark(#1b51a5, #8fb8f5);
-    --uam-success: light-dark(#004526, #9cfdc6);
-    --uam-warning: light-dark(#5d4f01, #fff7ce);
-    --uam-error: light-dark(#870220, #fb8d94);
+    --uam-success: light-dark(#024526, #c7f7db);
+    --uam-warning: light-dark(#6c4600, #fcd891);
+    --uam-error: light-dark(#aa0b21, #f2919a);
     font: 14px/1.5 system-ui, sans-serif;
     color: var(--uam-ink);
     accent-color: var(--uam-accent);
@@ -29,9 +29,9 @@
     --uam-muted: light-dark(#485053, #c1c6c8);
     --uam-border: light-dark(#dfe3e0, #343a3e);
     --uam-accent: light-dark(#0060a9, #66b5ee);
-    --uam-success: light-dark(#014d2d, #9fffcc);
-    --uam-warning: light-dark(#675101, #fffad0);
-    --uam-error: light-dark(#8a0216, #fe8c86);
+    --uam-success: light-dark(#014d2d, #99ffca);
+    --uam-warning: light-dark(#6c4e05, #fffd9f);
+    --uam-error: light-dark(#880216, #fe8c86);
   }
   /* HTML fragments without a doctype otherwise stretch to the frame height. */
   html[data-uam-quirks], html[data-uam-quirks] body { height: fit-content; }

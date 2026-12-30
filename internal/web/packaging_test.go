@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -60,14 +58,14 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 	if !hasStyles || !regexp.MustCompile(`<script src="/assets/theme-[^"]+\.js"></script>`).MatchString(beforeStyles) {
 		t.Fatal("the classic theme script must load before the first stylesheet")
 	}
-	startup := []string{"/", "/" + frameDocument, "/" + serviceWorker}
+	startup := []string{"/", "/" + serviceWorker}
 	for _, asset := range assets {
 		if w := get(asset[1]); w.Code != http.StatusOK || w.Body.Len() == 0 {
 			t.Fatalf("embedded asset %s: %d, %d bytes", asset[1], w.Code, w.Body.Len())
 		}
 		startup = append(startup, asset[1])
 	}
-	// The page, its scripts and styles and the diagram frame go as the build
+	// The page, its scripts and styles go as the build
 	// compressed them (web/scripts/precompress.ts), and a file so small that
 	// a copy is no shorter as it is.
 	for _, path := range startup {
@@ -88,19 +86,6 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 				t.Fatalf("the gzip copy of %s differs from it", name)
 			}
 		}
-	}
-	// The diagram frame: one classic inline script, since the frame's own
-	// requests carry no cookie a sign-in proxy would accept, and a policy that
-	// allows exactly that script by its hash.
-	frame := get("/diagram-frame.html")
-	body := frame.Body.String()
-	scripts := regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`).FindAllStringSubmatch(body, -1)
-	if frame.Code != http.StatusOK || len(scripts) != 1 || strings.TrimSpace(scripts[0][1]) != "" || len(scripts[0][2]) == 0 {
-		t.Fatalf("embedded frame must hold exactly one inline classic script: %d, %d scripts", frame.Code, len(scripts))
-	}
-	sum := sha256.Sum256([]byte(scripts[0][2]))
-	if policy := frame.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"';") {
-		t.Fatalf("embedded frame policy does not pin its script: %q", policy)
 	}
 }
 

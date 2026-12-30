@@ -17,7 +17,7 @@ import (
 )
 
 func TestDirectoryGrants(t *testing.T) {
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	pid := addProject(t, ts.m, t.TempDir())
 	project := "/api/projects/" + pid + "/directories"
 	create := func() SessionSummary {

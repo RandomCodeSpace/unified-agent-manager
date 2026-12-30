@@ -1,15 +1,15 @@
+import { ConfirmDialog, IconLink, Menu, MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuSeparator } from '@nodaic/ui';
 import { AppWindow, ChevronDown, Download, Ellipsis, ExternalLink, RotateCw, Trash2 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
 import { downloadUrl } from '../lib/preview';
 import { ArtifactsRevisionContext, usePreview, type PreviewTarget } from '../lib/previewContext';
 import { useArtifacts, versionFacts, versionTarget } from '../lib/useArtifacts';
 import { Note } from './common';
-import { Button, buttonVariants } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
-import { Menu } from './ui/menu';
-import { PanelClose, PanelHeader, usePanelWidth } from './ui/side-panel';
+import { Button } from './ui/button';
+import { useConfirm } from './ui/confirm';
+import { PanelHeader, usePanelWidth } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
 
 /**
@@ -26,7 +26,6 @@ export function PublishedHead({
   onSource,
   phone,
   onPhone,
-  closeButton,
   onClose,
 }: Readonly<{
   sessionId: string;
@@ -40,7 +39,6 @@ export function PublishedHead({
   onSource?: (on: boolean) => void;
   phone: boolean;
   onPhone?: (on: boolean) => void;
-  closeButton: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }>) {
   const api = useApi();
@@ -96,101 +94,90 @@ export function PublishedHead({
             </h2>
           </>
         }
-        end={<PanelClose ref={closeButton} label="Close preview" onClick={onClose} />}
       >
         {versions.some((v) => v.version !== published.version) ? (
-          <Menu.Root>
-            <Menu.Trigger
-              render={<Button size="sm" tone="neutral" aria-label={`Version ${published.version}, choose another`} />}
-            >
-              <span className="text-caption tabular-nums">version {published.version}</span>
-              <ChevronDown aria-hidden="true" />
-            </Menu.Trigger>
-            <Menu.Content align="start">
-              <Menu.RadioGroup value={published.version} onValueChange={(v) => show(v as number)}>
-                {versions.map((v) => (
-                  <Menu.RadioItem key={v.version} value={v.version} closeOnClick description={versionFacts(v)}>
-                    Version {v.version}
-                  </Menu.RadioItem>
-                ))}
-              </Menu.RadioGroup>
-            </Menu.Content>
-          </Menu.Root>
+          <Menu
+            trigger={
+              <Button size="sm" tone="neutral" aria-label={`Version ${published.version}, choose another`}>
+                <span className="text-caption tabular-nums">version {published.version}</span>
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            }
+          >
+            <MenuRadioGroup
+              closeOnChoice
+              label="Versions"
+              value={String(published.version)}
+              onValueChange={(v) => show(Number(v))}
+              options={versions.map((v) => ({
+                value: String(v.version),
+                label: `Version ${v.version}`,
+                detail: versionFacts(v),
+              }))}
+            />
+          </Menu>
         ) : (
           <span className="shrink-0 text-caption text-muted tabular-nums">version {published.version}</span>
         )}
         <span className="flex-1" />
         <Tip label="Open in new tab">
-          <a
-            href={target.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open in new tab"
-            className={buttonVariants({ size: 'icon-md', className: 'text-muted' })}
-          >
+          <IconLink label="Open in new tab" href={target.url} target="_blank">
             <ExternalLink />
-          </a>
+          </IconLink>
         </Tip>
-        <Menu.Root>
-          <Menu.Trigger render={<Button size="icon-md" tone="neutral" aria-label="Page actions" />}>
-            <Ellipsis />
-          </Menu.Trigger>
-          <Menu.Content>
-            {onReload && (
-              <Menu.Item onClick={onReload}>
-                <RotateCw />
-                Reload
-              </Menu.Item>
-            )}
-            <Menu.Item render={<a href={downloadUrl(target.url)} download={target.name} aria-label="Download" />}>
-              <Download />
-              Download
-            </Menu.Item>
-            {(onSource || onPhone || width) && <Menu.Separator />}
-            {onSource && (
-              <Menu.SwitchItem checked={source} onCheckedChange={onSource}>
-                Source
-              </Menu.SwitchItem>
-            )}
-            {onPhone && (
-              <Menu.SwitchItem checked={phone} onCheckedChange={onPhone}>
-                Phone width
-              </Menu.SwitchItem>
-            )}
-            {width && (
-              <Menu.SwitchItem checked={width.wide} onCheckedChange={width.toggleWide}>
-                Wide panel
-              </Menu.SwitchItem>
-            )}
-            {!gone && (
-              <>
-                <Menu.Separator />
-                <Menu.Actions
-                  items={[
-                    {
-                      key: 'delete',
-                      label: 'Delete this version',
-                      icon: <Trash2 />,
-                      onSelect: () => confirm.ask(published.version),
-                    },
-                  ]}
-                />
-              </>
-            )}
-          </Menu.Content>
-        </Menu.Root>
+        <Menu
+          align="end"
+          trigger={
+            <Button size="icon-md" tone="neutral" aria-label="Page actions">
+              <Ellipsis />
+            </Button>
+          }
+        >
+          {onReload && (
+            <MenuItem icon={<RotateCw />} onClick={onReload}>
+              Reload
+            </MenuItem>
+          )}
+          <MenuItem icon={<Download />} href={downloadUrl(target.url)} download={target.name}>
+            Download
+          </MenuItem>
+          {(onSource || onPhone || width) && <MenuSeparator />}
+          {onSource && (
+            <MenuCheckboxItem mark="switch" checked={source} onCheckedChange={onSource}>
+              Source
+            </MenuCheckboxItem>
+          )}
+          {onPhone && (
+            <MenuCheckboxItem mark="switch" checked={phone} onCheckedChange={onPhone}>
+              Phone width
+            </MenuCheckboxItem>
+          )}
+          {width && (
+            <MenuCheckboxItem mark="switch" checked={width.wide} onCheckedChange={width.toggleWide}>
+              Wide panel
+            </MenuCheckboxItem>
+          )}
+          {!gone && (
+            <>
+              <MenuSeparator />
+              <MenuItem icon={<Trash2 />} onClick={() => confirm.ask(published.version)}>
+                Delete this version
+              </MenuItem>
+            </>
+          )}
+        </Menu>
       </PanelHeader>
       {gone && (
-        <Note tone="warn" role="status" className="px-3 pb-2">
+        <Note tone="warn" role="status" className="mx-3 mb-2">
           This version is no longer kept.
         </Note>
       )}
       {failure.version === version && failure.text && (
-        <Note tone="error" role="alert" className="px-3 pb-2">
+        <Note tone="error" role="alert" className="mx-3 mb-2">
           {failure.text}
         </Note>
       )}
-      <AlertDialog
+      <ConfirmDialog
         {...confirm.props}
         title={`Delete version ${confirm.target ?? published.version}?`}
         description={
@@ -199,6 +186,7 @@ export function PublishedHead({
             : 'It is the only version, so the page is removed. The files in the thread folder stay.'
         }
         confirmLabel="Delete"
+        variant="danger"
         onConfirm={() => void remove()}
       />
     </>

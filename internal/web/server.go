@@ -105,8 +105,6 @@ type Server struct {
 	terminalOrigins []string
 	// mcpCallbackOrigins are configured HTTPS origins indexed by exact Host.
 	mcpCallbackOrigins map[string]string
-	// frameSecurity and frameETag are framePolicy's for the embedded frame document.
-	frameSecurity, frameETag string
 	// publicOrigins are the normalised public origins.
 	publicOrigins []string
 	// health is the last run of the Health page's checks.
@@ -154,10 +152,6 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			return nil, errors.New("web assets are not built; run make build or make install, or install a release tag")
 		}
 		s.assets = sub
-		s.frameSecurity, s.frameETag = embeddedFramePolicy(sub)
-	} else {
-		frame, _ := fs.ReadFile(s.assets, frameDocument)
-		s.frameSecurity, s.frameETag = framePolicy(frame)
 	}
 	if s.m.store == nil || s.m.ctx == nil {
 		return nil, errors.New("web server needs persistent manager state")

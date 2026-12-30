@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -168,11 +166,6 @@ func TestTrustedDomainCSPCompositionAndEmptyPin(t *testing.T) {
 	const wantMedia = "frame-ancestors 'self'"
 	const wantArtifact = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'"
 
-	sum := sha256.Sum256([]byte(frameScript))
-	hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	wantFrame := "default-src 'none'; script-src " + hash + "; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
-	gotFrameBase, _ := framePolicy([]byte(`<!doctype html><script>` + frameScript + `</script>`))
-
 	if contentSecurity != wantContent {
 		t.Fatalf("contentSecurity changed:\n got %q\nwant %q", contentSecurity, wantContent)
 	}
@@ -185,9 +178,6 @@ func TestTrustedDomainCSPCompositionAndEmptyPin(t *testing.T) {
 	if artifactSecurity != wantArtifact {
 		t.Fatalf("artifactSecurity changed:\n got %q\nwant %q", artifactSecurity, wantArtifact)
 	}
-	if gotFrameBase != wantFrame {
-		t.Fatalf("framePolicy changed:\n got %q\nwant %q", gotFrameBase, wantFrame)
-	}
 
 	// Empty list (nil or empty slice) keeps every policy byte-identical.
 	for _, empty := range [][]string{nil, {}} {
@@ -196,9 +186,6 @@ func TestTrustedDomainCSPCompositionAndEmptyPin(t *testing.T) {
 		}
 		if got := viewPolicyWithDomains("text/html", empty); got != wantView {
 			t.Errorf("viewPolicyWithDomains(empty) = %q, want %q", got, wantView)
-		}
-		if got := framePolicyWithDomains(gotFrameBase, empty); got != wantFrame {
-			t.Errorf("framePolicyWithDomains(empty) = %q, want %q", got, wantFrame)
 		}
 	}
 
@@ -224,19 +211,6 @@ func TestTrustedDomainCSPCompositionAndEmptyPin(t *testing.T) {
 		" frame-ancestors 'self'"
 	if got := viewPolicyWithDomains("text/html", domains); got != wantViewWith {
 		t.Errorf("viewPolicyWithDomains:\n got %q\nwant %q", got, wantViewWith)
-	}
-
-	wantFrameWith := "default-src 'none';" +
-		" script-src " + hash + ";" +
-		" style-src 'self' 'unsafe-inline' " + joined + ";" +
-		" img-src data: " + joined + ";" +
-		" font-src 'self' " + joined + ";" +
-		" connect-src 'none';" +
-		" base-uri 'none';" +
-		" form-action 'none';" +
-		" frame-ancestors 'self'"
-	if got := framePolicyWithDomains(gotFrameBase, domains); got != wantFrameWith {
-		t.Errorf("framePolicyWithDomains:\n got %q\nwant %q", got, wantFrameWith)
 	}
 
 	// Media types keep mediaSecurity unchanged even with trusted domains.
@@ -327,7 +301,7 @@ func TestTrustedDomainsSettingsRoundTripAndPersistence(t *testing.T) {
 func TestTrustedDomainsAppliedToHTTPResponses(t *testing.T) {
 	t.Parallel()
 	grantDir := t.TempDir()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets(), grantTempDir: grantDir, grantRuntimeDir: t.TempDir()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets(), grantTempDir: grantDir, grantRuntimeDir: t.TempDir()})
 	auth := withCookie(ts)
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 
@@ -402,15 +376,6 @@ func TestTrustedDomainsAppliedToHTTPResponses(t *testing.T) {
 		t.Errorf("temp grant HTML CSP:\n got %q\nwant %q", got, want)
 	}
 
-	// Mermaid frame route includes trusted domains on img-src, style-src, font-src, keeping hash-only script-src.
-	frameResp := ts.do(http.MethodGet, "/diagram-frame.html", "")
-	if frameResp.Code != http.StatusOK {
-		t.Fatalf("diagram frame = %d", frameResp.Code)
-	}
-	if got, want := frameResp.Header().Get("Content-Security-Policy"), framePolicyWithDomains(ts.srv.frameSecurity, domains); got != want {
-		t.Errorf("diagram frame CSP:\n got %q\nwant %q", got, want)
-	}
-
 	// UAM's own pages and API stay on contentSecurity unchanged.
 	for _, p := range []string{"/", "/api/settings"} {
 		r := ts.do(http.MethodGet, p, "", auth)
@@ -426,8 +391,5 @@ func TestTrustedDomainsAppliedToHTTPResponses(t *testing.T) {
 	}
 	if got := view(http.MethodGet, viewURL(sum.ID, "report.html")).Header().Get("Content-Security-Policy"); got != viewSecurity {
 		t.Errorf("cleared view CSP = %q, want %q", got, viewSecurity)
-	}
-	if got := ts.do(http.MethodGet, "/diagram-frame.html", "").Header().Get("Content-Security-Policy"); got != ts.srv.frameSecurity {
-		t.Errorf("cleared frame CSP = %q, want %q", got, ts.srv.frameSecurity)
 	}
 }

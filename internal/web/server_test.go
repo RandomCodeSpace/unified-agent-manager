@@ -179,7 +179,7 @@ func TestAPIRequiresLoginAndCookieWorks(t *testing.T) {
 func TestServerRejectsInvalidTokens(t *testing.T) {
 	t.Parallel()
 	for _, token := range []string{"", "too-short", strings.Repeat("x", 257), strings.Repeat("x", 24) + " ", strings.Repeat("x", 24) + "\x01"} {
-		if srv, err := NewServer(ServerConfig{Manager: &Manager{}, Token: token, Assets: frameAssets()}); err == nil || srv != nil {
+		if srv, err := NewServer(ServerConfig{Manager: &Manager{}, Token: token, Assets: staticAssets()}); err == nil || srv != nil {
 			t.Fatal("invalid token created a server")
 		} else if token != "" && strings.Contains(err.Error(), token) {
 			t.Fatal("validation error disclosed the token")

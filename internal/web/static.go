@@ -1,18 +1,13 @@
 package web
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"embed"
-	"encoding/base64"
-	"fmt"
 	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
 	"strings"
-	"sync"
 )
 
 // The placeholder keeps source-only checkouts buildable; release tags include dist.
@@ -21,16 +16,6 @@ import (
 var embedded embed.FS
 
 const (
-	// frameDocument is the only response with another policy: the document
-	// Mermaid renders in (docs/reference/web-design-notes.md, "Diagrams in a sandboxed frame"). The page
-	// embeds it with sandbox="allow-scripts" and no allow-same-origin, so its
-	// origin is opaque: it holds no cookie and, with connect-src 'none', can
-	// reach no route. Its requests carry no cookie either, so a sign-in proxy in
-	// front of the service would answer a separate script with a redirect to
-	// its login page: the one script is inline, and framePolicy allows exactly
-	// that script by its hash. Inline styles are allowed because Mermaid's SVG
-	// needs them.
-	frameDocument = "diagram-frame.html"
 	// indexDocument is the app's page, served for every client-side route.
 	indexDocument = "index.html"
 	// serviceWorker is the app's service worker; it must sit at the root to
@@ -38,38 +23,6 @@ const (
 	serviceWorker = "sw.js"
 	noCache       = "no-cache"
 )
-
-var (
-	embeddedFrameOnce     sync.Once
-	embeddedFrameSecurity string
-	embeddedFrameETag     string
-)
-
-// embeddedFramePolicy caches framePolicy for the compile-time embedded dist
-// assets so NewServer does not re-hash the multi-megabyte frame document.
-func embeddedFramePolicy(assets fs.FS) (policy, etag string) {
-	embeddedFrameOnce.Do(func() {
-		frame, _ := fs.ReadFile(assets, frameDocument)
-		embeddedFrameSecurity, embeddedFrameETag = framePolicy(frame)
-	})
-	return embeddedFrameSecurity, embeddedFrameETag
-}
-
-// framePolicy returns the frame document's policy, which allows the document's
-// one inline script by its SHA-256 (no script without one), and a weak
-// validator for the document; weak, since it may be sent gzipped.
-func framePolicy(doc []byte) (policy, etag string) {
-	script := "'none'"
-	if _, rest, ok := bytes.Cut(doc, []byte("<script>")); ok {
-		if code, _, ok := bytes.Cut(rest, []byte("</script>")); ok {
-			sum := sha256.Sum256(code)
-			script = "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-		}
-	}
-	sum := sha256.Sum256(doc)
-	return "default-src 'none'; script-src " + script + "; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
-		fmt.Sprintf(`W/"%x"`, sum[:12])
-}
 
 // handleStatic serves the embedded single-page application: real files as
 // themselves, anything else that looks like an app route as index.html, and
@@ -122,13 +75,6 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 		// revalidated so a changed name or icon reaches installed apps.
 		w.Header().Set(headerContentType, "application/manifest+json")
 		w.Header().Set(headerCacheControl, noCache)
-	case frameDocument:
-		// The document carries the whole renderer: revalidated, it costs a 304.
-		h := w.Header()
-		h.Set(headerContentSecurity, s.diagramFramePolicy())
-		h.Set(headerFrameOptions, "SAMEORIGIN")
-		h.Set(headerCacheControl, noCache)
-		h.Set("ETag", s.frameETag)
 	default:
 		switch ext := path.Ext(name); {
 		case strings.HasPrefix(name, "assets/"):

@@ -121,7 +121,7 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 
 func TestCustomModelsRoute(t *testing.T) {
 	t.Setenv("UAM_BYOM_TEST_ACME", "acme-secret")
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	auth := withCookie(ts)
 	patch := func(body string, want int) string {
 		t.Helper()
@@ -461,7 +461,7 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 
 func TestCustomModelsDirectKeyRoute(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	auth := withCookie(ts)
 	body := `{"custom_models":[{"name":"direct","base_url":"https://llm.example/v1","model_id":"m","api_key":"fixture-route-key"}]}`
 	for _, method := range []string{http.MethodPatch, http.MethodGet} {

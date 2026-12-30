@@ -105,6 +105,8 @@ export function PageFrame({
       };
       const wait = () => {
         waiting.current = true;
+        // The check of the page before must not judge this one, which has not loaded yet.
+        window.clearTimeout(timer);
         window.clearTimeout(limit);
         limit = window.setTimeout(() => settle(`It did not start within ${START_MS / 1000} seconds.`), START_MS);
       };

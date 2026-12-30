@@ -3,6 +3,7 @@
  * conversation, and the Thread's list of them beside it, with their versions. Each version is an immutable
  * snapshot the service keeps; it opens in the preview panel.
  */
+import { Card, ConfirmDialog, IconLink } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { AppWindow, ExternalLink, Trash2 } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -13,9 +14,9 @@ import { useArtifacts, versionFacts, versionTarget } from '../lib/useArtifacts';
 import { Note, Skeleton } from './common';
 import { PageCardSkeleton } from './PageCardSkeleton';
 import { PageFrame } from './PageFrame';
-import { PanelClose, PanelHeader, SidePanel, useKeptScroll } from './ui/side-panel';
-import { Button, buttonVariants } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { PanelHeader, useKeptScroll } from './ui/side-panel';
+import { Button } from './ui/button';
+import { useConfirm } from './ui/confirm';
 
 /**
  * The start of a page, as a picture of it: it takes no focus and no press of its own, so the wheel and a finger scroll
@@ -110,37 +111,35 @@ export const ArtifactCard = memo(function ArtifactCard({
   if (!artifact || !version) return <Note>This published version is no longer kept.</Note>;
   const url = api.artifactUrl(sessionId, artifact.id, version.version);
   return (
-    <section
-      aria-label={`Published: ${artifact.title}, version ${version.version}`}
-      // In forced colours a ring is not drawn, and the page would cover an outline inside the card.
-      className="min-w-0 max-w-full overflow-hidden rounded-md bg-raised ring-1 ring-hairline forced-colors:border"
-    >
-      <header className="flex h-11 min-w-0 items-center gap-2 pr-2 pl-3">
-        <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <h3 className="min-w-0 truncate text-ui font-medium text-ink" title={artifact.title}>
-          {artifact.title}
-        </h3>
-        <span className="shrink-0 text-caption text-muted tabular-nums">version {version.version}</span>
-        <Button
-          ref={open}
-          size="sm"
-          variant="secondary"
-          className="ml-auto"
-          aria-label={`Open ${artifact.title}, version ${version.version}`}
-          onClick={(e) => preview?.(versionTarget(api, sessionId, artifact, version), e.currentTarget)}
-        >
-          Open
-        </Button>
-      </header>
-      {!row && (
-        <PageStart
-          key={url}
-          callId={callId}
-          url={url}
-          title={`Start of ${artifact.title}, version ${version.version}`}
-          onOpen={() => open.current?.click()}
-        />
-      )}
+    <section aria-label={`Published: ${artifact.title}, version ${version.version}`} className="min-w-0 max-w-full">
+      <Card padding="none">
+        <header className="flex h-11 min-w-0 items-center gap-2 pr-2 pl-3">
+          <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
+          <h3 className="min-w-0 truncate text-ui font-medium text-ink" title={artifact.title}>
+            {artifact.title}
+          </h3>
+          <span className="shrink-0 text-caption text-muted tabular-nums">version {version.version}</span>
+          <Button
+            ref={open}
+            size="sm"
+            variant="secondary"
+            className="ml-auto"
+            aria-label={`Open ${artifact.title}, version ${version.version}`}
+            onClick={(e) => preview?.(versionTarget(api, sessionId, artifact, version), e.currentTarget)}
+          >
+            Open
+          </Button>
+        </header>
+        {!row && (
+          <PageStart
+            key={url}
+            callId={callId}
+            url={url}
+            title={`Start of ${artifact.title}, version ${version.version}`}
+            onOpen={() => open.current?.click()}
+          />
+        )}
+      </Card>
     </section>
   );
 });
@@ -151,20 +150,11 @@ type Doomed = { artifact: Artifact; version?: number };
 export function ArtifactsPanel({
   sessionId,
   revision,
-  inline,
-  open,
-  onClose,
-  onClosed,
   onOpen,
 }: Readonly<{
   sessionId: string;
   /** The Thread's `artifacts_revision`: a publish or delete elsewhere reads the list again. */
   revision: number;
-  inline: boolean;
-  /** False while the panel leaves; `onClosed` follows, and the owner unmounts it. */
-  open: boolean;
-  onClose: () => void;
-  onClosed: () => void;
   onOpen: OpenPreview;
 }>) {
   const api = useApi();
@@ -193,7 +183,7 @@ export function ArtifactsPanel({
   const scroller = useKeptScroll();
 
   return (
-    <SidePanel inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Published pages">
+    <>
       <PanelHeader
         title={
           <>
@@ -201,7 +191,6 @@ export function ArtifactsPanel({
             <h2 className="min-w-0 flex-1 truncate text-title text-ink">Published pages</h2>
           </>
         }
-        end={<PanelClose label="Close published pages" onClick={onClose} />}
       />
       <div
         ref={list ? scroller : undefined}
@@ -224,64 +213,62 @@ export function ArtifactsPanel({
         {!list && !error && <Skeleton label="Loading the published pages…" rows={3} />}
         {list?.length === 0 && <Note>This thread has published no pages.</Note>}
         {list?.map((a) => (
-          <section
-            key={a.id}
-            aria-label={a.title}
-            className="flex flex-col gap-1 rounded-lg bg-raised p-3.5 shadow-raised"
-          >
-            <div className="flex min-w-0 items-center gap-1">
-              <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-ink" title={a.title}>
-                {a.title}
-              </h3>
-              <Button
-                size="icon"
-                aria-label={`Delete ${a.title}`}
-                tone="neutral"
-                onClick={() => confirm.ask({ artifact: a })}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-            <p className="truncate text-meta text-muted" title={a.source}>
-              {a.source}
-            </p>
-            <ul aria-label={`Versions of ${a.title}`} className="flex flex-col">
-              {[...a.versions].reverse().map((v) => (
-                <li key={v.version} className="flex min-w-0 items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="subtle"
-                    className="min-w-0 flex-1 justify-start"
-                    onClick={(e) => onOpen(versionTarget(api, sessionId, a, v), e.currentTarget)}
-                  >
-                    <span className="tabular-nums text-ink">Version {v.version}</span>{' '}
-                    <span className="min-w-0 truncate font-normal text-muted">{versionFacts(v)}</span>
-                    <span className="sr-only">. Open {a.title}</span>
-                  </Button>
-                  <a
-                    href={api.artifactUrl(sessionId, a.id, v.version)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Open version ${v.version} of ${a.title} in a new tab`}
-                    className={buttonVariants({ size: 'icon', className: 'text-muted' })}
-                  >
-                    <ExternalLink />
-                  </a>
-                  <Button
-                    size="icon"
-                    aria-label={`Delete version ${v.version} of ${a.title}`}
-                    tone="neutral"
-                    onClick={() => confirm.ask({ artifact: a, version: v.version })}
-                  >
-                    <Trash2 />
-                  </Button>
-                </li>
-              ))}
-            </ul>
+          <section key={a.id} aria-label={a.title} className="flex flex-col">
+            <Card className="flex flex-col gap-1">
+              <div className="flex min-w-0 items-center gap-1">
+                <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-ink" title={a.title}>
+                  {a.title}
+                </h3>
+                <Button
+                  size="icon"
+                  aria-label={`Delete ${a.title}`}
+                  tone="neutral"
+                  onClick={() => confirm.ask({ artifact: a })}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+              <p className="truncate text-meta text-muted" title={a.source}>
+                {a.source}
+              </p>
+              <ul aria-label={`Versions of ${a.title}`} className="flex flex-col">
+                {[...a.versions].reverse().map((v) => (
+                  <li key={v.version} className="flex min-w-0 items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      flush
+                      className="min-w-0 flex-1 justify-start"
+                      onClick={(e) => onOpen(versionTarget(api, sessionId, a, v), e.currentTarget)}
+                    >
+                      <span className="font-medium tabular-nums text-ink">Version {v.version}</span>{' '}
+                      <span className="min-w-0 truncate font-normal text-muted">{versionFacts(v)}</span>
+                      <span className="sr-only">. Open {a.title}</span>
+                    </Button>
+                    <IconLink
+                      href={api.artifactUrl(sessionId, a.id, v.version)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      label={`Open version ${v.version} of ${a.title} in a new tab`}
+                    >
+                      <ExternalLink />
+                    </IconLink>
+                    <Button
+                      size="icon"
+                      aria-label={`Delete version ${v.version} of ${a.title}`}
+                      tone="neutral"
+                      onClick={() => confirm.ask({ artifact: a, version: v.version })}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           </section>
         ))}
       </div>
-      <AlertDialog
+      <ConfirmDialog
         {...confirm.props}
         title={
           doomed?.version && doomed.artifact.versions.length > 1
@@ -294,11 +281,12 @@ export function ArtifactsPanel({
             : 'Every version is removed. The files in the thread folder stay.'
         }
         confirmLabel="Delete"
+        variant="danger"
         onConfirm={() => {
           confirm.close();
           if (doomed) void remove(doomed);
         }}
       />
-    </SidePanel>
+    </>
   );
 }

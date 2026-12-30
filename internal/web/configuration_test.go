@@ -22,7 +22,7 @@ func configurationManager(t *testing.T) *Manager {
 // service has no route that reads, drafts, installs or changes them.
 func TestConfigurationFileRoutesAreGone(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	ts.m.mu.Lock()
 	ts.m.homeDir = t.TempDir()
 	ts.m.copilotHome = filepath.Join(t.TempDir(), ".copilot")
