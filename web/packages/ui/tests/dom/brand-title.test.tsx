@@ -12,7 +12,7 @@ describe('the UAM logo', () => {
     const hide = side.getByRole('button', { name: /^Hide sidebar/ });
     expect(hide.querySelector('svg')).toBeTruthy();
     expect(hide.textContent).not.toContain('UAM');
-    expect(hide.querySelectorAll('svg .fill-direction')).toHaveLength(1);
+    expect(hide.querySelectorAll('svg [data-arrow]')).toHaveLength(1);
     const home = within(await screen.findByRole('region', { name: 'Home' }));
     expect(home.getByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
     expect(home.queryByText('UAM')).toBeNull();
@@ -26,7 +26,7 @@ describe('the UAM logo', () => {
   test('sign in names UAM accessibly and shows the standalone mark', () => {
     render(<Login onLoggedIn={() => {}} />);
     const heading = screen.getByRole('heading', { level: 1, name: 'Sign in to UAM' });
-    expect(heading.querySelector('svg .fill-direction')).toBeTruthy();
+    expect(heading.querySelector('svg [data-arrow]')).toBeTruthy();
     expect(heading.querySelector('[title]')?.getAttribute('title')).toBe('UAM');
     expect(heading.textContent).toBe('Sign in');
   });
@@ -54,7 +54,7 @@ describe('the tab title', () => {
 
   test('names Settings and Routines', async () => {
     const { user } = renderApp('#settings');
-    const close = await screen.findByRole('button', { name: 'Close settings' });
+    const close = await screen.findByRole('button', { name: 'Close' });
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
     await user.click(close);
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
@@ -79,7 +79,7 @@ describe('UAM named in the conversation', () => {
       'Ask uam, then **uam** again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, `uam` [uam](https://example.dev) uamx.';
     const { container } = render(<Markdown text={text} uam />);
     expect(container.querySelectorAll('svg')).toHaveLength(2);
-    expect(container.querySelectorAll('.fill-direction')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-arrow]')).toHaveLength(0);
     expect(container.querySelector('.sr-only')?.textContent).toBe('uam');
     expect(container.querySelector('[data-uam-name]')?.getAttribute('title')).toBe('UAM');
     expect(container.textContent).toBe(

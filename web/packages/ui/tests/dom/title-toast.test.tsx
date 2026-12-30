@@ -40,7 +40,8 @@ function setup() {
       rejected: () => act(() => watch.rejected()),
     };
   };
-  const shown = () => hook.result.current.toast;
+  /** The newest toast. */
+  const shown = () => hook.result.current.toasts.at(-1) ?? null;
   return { hook, set, start, shown };
 }
 
@@ -52,7 +53,7 @@ afterEach(() => {
 });
 
 describe('useTitleToast', () => {
-  test('a new title shows "updated" for 5 seconds, then the toast hides', () => {
+  test('a new title is told as updated', () => {
     const t = setup();
     const w = t.start('a');
     expect(t.hook.result.current.watched.a).toBeTruthy();
@@ -62,19 +63,25 @@ describe('useTitleToast', () => {
     t.set({ sessions: [made('a', 2), row('b')] });
     expect(t.shown()).toEqual({ id: 'a', kept: false, title: 'New a' });
     expect(t.hook.result.current.watched.a).toBeUndefined();
-    act(() => vi.advanceTimersByTime(4999));
-    expect(t.shown()).not.toBeNull();
-    act(() => vi.advanceTimersByTime(1));
-    expect(t.shown()).toBeNull();
   });
 
-  test('the hide timer is cleared on unmount', () => {
+  test('a toast that was shown is not kept, a newer one is', () => {
+    const t = setup();
+    t.start('a').accepted(2);
+    t.set({ sessions: [made('a', 2), row('b')] });
+    const first = t.hook.result.current.toasts;
+    t.start('b').accepted(2);
+    t.set({ sessions: [made('a', 2), made('b', 2)] });
+    act(() => t.hook.result.current.told(first));
+    expect(t.hook.result.current.toasts.map((x) => x.id)).toEqual(['b']);
+  });
+
+  test('the bound of a watch is cleared on unmount', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.set({ sessions: [kept('a', 2), row('b')] });
     expect(t.shown()).toMatchObject({ kept: true, title: 'Old a' });
-    // The toast's hide timer and the watch's 2-minute bound.
-    expect(vi.getTimerCount()).toBe(2);
+    expect(vi.getTimerCount()).toBe(1);
     t.hook.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -127,16 +134,15 @@ describe('useTitleToast', () => {
     expect(t.shown()).toBeNull();
   });
 
-  test('two Threads done together each show for 5 seconds, in turn', () => {
+  test('two Threads done together each have a toast, in turn', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.start('b').accepted(4);
     t.set({ sessions: [made('a', 2), kept('b', 4)] });
-    expect(t.shown()).toMatchObject({ id: 'a', kept: false });
-    act(() => vi.advanceTimersByTime(5000));
-    expect(t.shown()).toMatchObject({ id: 'b', kept: true, title: 'Old b' });
-    act(() => vi.advanceTimersByTime(5000));
-    expect(t.shown()).toBeNull();
+    expect(t.hook.result.current.toasts).toMatchObject([
+      { id: 'a', kept: false },
+      { id: 'b', kept: true, title: 'Old b' },
+    ]);
   });
 
   test('a rename that won shows the name as kept', () => {

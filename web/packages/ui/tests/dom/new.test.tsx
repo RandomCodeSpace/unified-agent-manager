@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
+import { rowLines } from './look';
 import { renderApp, sidebar } from './render';
 
 test('sidebar New offers the only project and other actions while Alt+N opens its draft directly', async () => {
@@ -53,7 +54,7 @@ test('New routine opens the filtered editor even without matches and All routine
     return within(await screen.findByRole('dialog', { name: 'New thread' }));
   };
   const picker = await open();
-  await user.type(picker.getByRole('combobox'), 'zzzz');
+  await user.type(picker.getByRole('combobox', { name: 'Search projects' }), 'zzzz');
   expect(picker.getByText('No project matches')).toBeTruthy();
   await user.click(picker.getByRole('button', { name: 'New routine' }));
   const editor = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -80,15 +81,18 @@ test('Search and New thread list a Project in one row, name over its folder, and
   history.replaceState(null, '', '/');
   const { user } = renderApp();
   const rail = await sidebar();
-  const hints = (dialog: HTMLElement) => dialog.querySelector('footer')?.textContent;
-  const rowText = (row: HTMLElement) =>
-    [...row.querySelectorAll('span.flex-col > span')].map((part) => part.textContent);
+  // The words of each key hint, in order.
+  const hints = (dialog: HTMLElement) =>
+    within(dialog)
+      .getByText(/Navigate$/)
+      .parentElement!.textContent!.replaceAll(/\s+/g, ' ');
 
   await user.click(rail.getByRole('button', { name: 'Search threads' }));
   const search = await screen.findByRole('dialog', { name: 'Search threads' });
   const scope = search.querySelector<HTMLElement>(`[data-scope="${project.id}"]`)!;
-  expect(scope.className).toContain('h-11');
-  expect(rowText(scope)).toEqual([project.name, project.dir]);
+  const box = scope.parentElement!;
+  expect(box.hasAttribute('data-two')).toBe(true);
+  expect(rowLines(box)).toEqual([project.name, project.dir]);
   // The trailing slot holds the Project's actions.
   expect(within(scope.parentElement!).getByRole('button', { name: `Routines of ${project.name}` })).toBeTruthy();
   const searchHints = hints(search);
@@ -99,7 +103,7 @@ test('Search and New thread list a Project in one row, name over its folder, and
   await user.click(rail.getByRole('button', { name: 'New thread' }));
   const picker = await screen.findByRole('dialog', { name: 'New thread' });
   const option = within(picker).getByRole('option', { name: new RegExp(project.name) });
-  expect(option.className).toContain('h-11');
-  expect(rowText(option)).toEqual([project.name, project.dir]);
+  expect(option.hasAttribute('data-two')).toBe(true);
+  expect(rowLines(option)).toEqual([project.name, project.dir]);
   expect(hints(picker)).toBe(searchHints);
 });

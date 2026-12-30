@@ -100,7 +100,11 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     const rail = page
       .getByRole('navigation', { name: 'Settings sections' })
       .getByRole('button', { name: 'UAM and access', exact: true });
-    const gear = page.getByRole('complementary').getByRole('button', { name: 'Settings', exact: true });
+    // The open sidebar, or its rail while there is no Thread.
+    const gear = page
+      .getByRole('region', { name: 'Threads' })
+      .or(page.getByRole('navigation', { name: 'Sidebar' }))
+      .getByRole('button', { name: 'Settings', exact: true });
     // The service looks at the file when Settings reads the status, at most every 5 s, and runs its `version`.
     const status = async () =>
       (await context.request.get(`${url}/api/service`)).json() as Promise<{
@@ -135,7 +139,7 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     await expect(card.getByText(`UAM v9.9.9-pack is installed (running ${running}).`, { exact: true })).toBeVisible();
     await expect(card.getByText(running, { exact: true })).toBeVisible();
     await expect(rail).toHaveAccessibleDescription('Restart available');
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(gear).toHaveAccessibleDescription(/UAM v9\.9\.9-pack installed; restart to run it/);
     await openSettings(page, 'UAM and access');
     expect(await status()).toMatchObject({ running, installed: 'v9.9.9-pack', restart: 'available' });

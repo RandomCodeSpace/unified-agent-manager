@@ -28,7 +28,7 @@ async function branchRows(page: Page, menu: 'Switch the branch' | 'Worktree bran
   await expect(dialog.getByText('Reading branches…')).toHaveCount(0);
   const rows = await dialog
     .getByRole('option')
-    .evaluateAll((els) => els.map((e) => e.firstElementChild?.nextElementSibling?.textContent ?? ''));
+    .evaluateAll((els) => els.map((e) => e.querySelector('[title]')?.textContent ?? ''));
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   return rows;
@@ -49,7 +49,7 @@ test('a repository without a commit offers no place to choose; one without a rem
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
   await expect(place(page)).toHaveCount(0);
   await expect(branchButton(page)).toHaveCount(0);
-  await expect(page.locator('[data-place]')).toHaveText('main');
+  await expect(page.locator('[data-place=""]')).toHaveText('main');
 
   // The fixture repository has a commit and no remote: a worktree can be made, origin's copy cannot.
   await newThread(page, project);

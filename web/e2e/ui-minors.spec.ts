@@ -64,7 +64,12 @@ test('the Settings dialog keeps the selected Thread and takes the sidebar out of
   await nav.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(nav).toBeHidden();
-  await expect(page.locator(`[inert] [data-task-row="${id}"] [aria-current="true"]`)).toHaveCount(1);
+  // A modal can make the page inert without putting an inert attribute on the sidebar.
+  const selected = page.locator(`[data-task-row="${id}"][aria-current="true"]`);
+  await expect(selected).toHaveCount(1);
+  await selected.evaluate((el: HTMLElement) => el.focus());
+  await expect(selected).not.toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Settings' }).locator(':scope:focus, :focus')).toHaveCount(1);
 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();

@@ -27,7 +27,7 @@ test('the line tells the service that it shows, opens the switch, and goes when 
   due();
   const told = vi.spyOn(api, 'remoteNotice');
   const { user } = renderApp();
-  expect((await screen.findByText(LINE)).closest('output')).toBeTruthy();
+  expect((await screen.findByText(LINE)).closest('[role=status]')).toBeTruthy();
   await waitFor(() => expect(told.mock.calls).toEqual([[false]]));
 
   await user.click(screen.getByRole('button', { name: 'Open the settings' }));
@@ -38,7 +38,7 @@ test('the line tells the service that it shows, opens the switch, and goes when 
   expect(screen.getByRole('radiogroup', { name: 'New threads start in' })).toBeTruthy();
   await user.keyboard('{Escape}');
 
-  await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
+  await user.click(await screen.findByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByText(LINE)).toBeNull());
   expect(told.mock.calls).toEqual([[false], [true]]);
 });

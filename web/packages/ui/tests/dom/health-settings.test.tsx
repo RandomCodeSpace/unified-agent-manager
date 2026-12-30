@@ -148,11 +148,11 @@ describe('the Settings icon', () => {
     // The fake server has a custom chat model.
     await user.click(icon);
     await screen.findByRole('button', { name: 'GitHub Copilot', description: 'Signed out' });
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(description(icon)).not.toContain('Signed out');
     await act(() => api.updateWebSettings({ custom_models: [] }));
     await waitFor(() => expect(description(icon)).toContain('GitHub Copilot: Signed out'));
-    expect(icon.querySelector('[data-tone="error"]')).toBeTruthy();
+    expect(icon.querySelector('[data-tone="danger"]')).toBeTruthy();
   });
 
   test('has no mark while nothing is known to be wrong', async () => {

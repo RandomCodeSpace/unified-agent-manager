@@ -7,7 +7,7 @@ import { AppProvider, ProjectBadge, type AppContextValue } from '../../src/compo
 import type { Connection } from '../../src/state';
 import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
 import { install } from '../../src/mock/install';
-import { openMenu, openSearch, openTask, pickInSubmenu, renderApp, sidebar, type User } from './render';
+import { openMenu, openSearch, openTask, renderApp, sidebar, type User, pickOption, openSubmenu } from './render';
 
 async function addProjectDialog(user: User) {
   const side = await sidebar();
@@ -60,7 +60,7 @@ describe('add project', () => {
     await user.click(dialog.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('dialog', { name: 'Add a project' });
     expect(projectWrites()).toHaveLength(0);
-    expect(dialog.getByText('/home/user/projects/scratch')).toBeTruthy();
+    expect(dialog.getByText('/home/user/projects/scratch', { selector: ':not(option)' })).toBeTruthy();
     await user.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Scratch pad');
     await user.click(dialog.getByRole('button', { name: 'Back' }));
     await screen.findByRole('dialog', { name: 'Choose a project folder' });
@@ -78,14 +78,13 @@ describe('add project', () => {
     requests.mockRestore();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Search threads' }));
-    expect(await screen.findByRole('button', { name: 'Scratch pad' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Scratch pad / })).toBeTruthy();
   });
 
   test('a recent directory that already has a project selects that project after review', async () => {
     const { user } = renderApp();
     const dialog = await addProjectDialog(user);
-    await user.click(dialog.getByRole('combobox', { name: 'Recent folders' }));
-    await user.click(await screen.findByRole('option', { name: '/home/user/dotfiles' }));
+    await pickOption(user, dialog.getByRole('combobox', { name: 'Recent folders' }), '/home/user/dotfiles');
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', false));
     expect(dialog.getByRole('textbox', { name: 'Folder path' })).toHaveProperty('value', '/home/user/dotfiles');
     await user.click(dialog.getByRole('button', { name: 'Continue' }));
@@ -163,7 +162,7 @@ describe('add project', () => {
     await user.click(dialog.getByRole('button', { name: 'Add project' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a project' })).toBeNull());
     await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
-    expect(await screen.findByRole('button', { name: 'archive' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^archive / })).toBeTruthy();
     expect(suggest).not.toHaveBeenCalled();
   });
 
@@ -296,17 +295,17 @@ describe('edit project', () => {
     const replacement = update('2');
     await waitFor(() => expect(preview().querySelector('img')?.getAttribute('src')).toBe(replacement));
     await user.click(dialog.getByRole('button', { name: 'Choose icon' }));
-    const book = dialog.getByRole('button', { name: 'Book' });
+    const book = dialog.getByRole('radio', { name: 'Book' });
     expect(book.querySelector('img')).toBeNull();
     await user.click(book);
     expect(preview().getAttribute('data-project-icon')).toBe('book');
     await user.click(dialog.getByRole('button', { name: 'Use public/icon.svg' }));
     expect(preview().querySelector('img')?.getAttribute('src')).toBe(replacement);
-    await user.click(dialog.getByRole('button', { name: 'Use teal' }));
+    await user.click(dialog.getByRole('radio', { name: 'Cyan' }));
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
       const badge = (await api.projects()).find((p) => p.id === project.id)!.badge;
-      expect(badge).toMatchObject({ pinned: false, color: 'teal', icon: 'book' });
+      expect(badge).toMatchObject({ pinned: false, color: 'cyan', icon: 'book' });
       expect(badge.image).toBeUndefined();
     });
   });
@@ -371,12 +370,12 @@ describe('edit project', () => {
     dialog = await editProjectDialog(user, 'notes-site');
     expect(preview()).toBe(initial);
     await user.click(dialog.getByRole('button', { name: 'Choose icon' }));
-    await user.click(dialog.getByRole('button', { name: 'Book' }));
+    await user.click(dialog.getByRole('radio', { name: 'Book' }));
     expect(preview()).toBe('book');
-    await user.click(dialog.getByRole('button', { name: 'Rocket' }));
-    await user.click(dialog.getByRole('button', { name: 'Use teal' }));
+    await user.click(dialog.getByRole('radio', { name: 'Rocket' }));
+    await user.click(dialog.getByRole('radio', { name: 'Cyan' }));
     await user.click(dialog.getByRole('button', { name: 'Save' }));
-    await waitFor(async () => expect(await saved()).toEqual({ ...original, icon: '🚀', color: 'teal', pinned: true }));
+    await waitFor(async () => expect(await saved()).toEqual({ ...original, icon: '🚀', color: 'cyan', pinned: true }));
     expect(suggest).toHaveBeenCalledTimes(1);
   });
 
@@ -517,11 +516,16 @@ describe('project filter', () => {
   });
 
   test('the Thread menu opens the Project on the web when its address is known, and has no such item otherwise', async () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    onTestFinished(() => open.mockRestore());
     const known = await openTask('t8');
-    await pickInSubmenu(known.user, 'Open on the web', 'Project');
-    expect(open).toHaveBeenCalledWith('https://gitlab.example.com/web/notes-site', '_blank', 'noopener,noreferrer');
+    await openMenu(known.user, 'Thread actions');
+    // A link now: the browser opens it, and can copy its address.
+    const link = (await openSubmenu(known.user, 'Open on the web')).getByRole('menuitem', { name: 'Project' });
+    expect([link.tagName, link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]).toEqual([
+      'A',
+      'https://gitlab.example.com/web/notes-site',
+      '_blank',
+      'noopener noreferrer',
+    ]);
     known.unmount();
     const unknown = await openTask('t6');
     const menu = await openMenu(unknown.user, 'Thread actions');
@@ -531,22 +535,46 @@ describe('project filter', () => {
   test('Search scopes thread names and conversations, then clears the scope without losing the query', async () => {
     const { user } = renderApp();
     const { box, dialog } = await openSearch(user);
-    const dotfiles = dialog.getByRole('button', { name: 'dotfiles' });
+    const dotfiles = dialog.getByRole('button', { name: /^dotfiles / });
     await user.keyboard('{ArrowDown}{ArrowDown}');
     expect(document.activeElement).toBe(dotfiles);
     await user.click(dotfiles);
     await user.type(box, 'release');
     expect(await dialog.findByText('No thread names match')).toBeTruthy();
     expect(await dialog.findByText('No conversation mentions it.')).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: 'Clear project filter: dotfiles' }));
+    await user.click(dialog.getByRole('button', { name: /^Remove .*dotfiles$/ }));
     expect(box).toHaveProperty('value', 'release');
     expect(document.activeElement).toBe(box);
     expect(
       await within(dialog.getByRole('list', { name: 'Matching threads' })).findByText('Sign the release archives'),
     ).toBeTruthy();
     expect(
-      (await within(dialog.getByRole('region', { name: 'In conversations' })).findAllByRole('button')).length,
+      (await within(dialog.getAllByRole('list', { name: 'In conversations' })[0]).findAllByRole('button')).length,
     ).toBeGreaterThan(0);
+  });
+
+  test('phone search keeps the full scope for screen readers and has a text Close button', async () => {
+    const width = window.innerWidth;
+    onTestFinished(() => {
+      window.innerWidth = width;
+    });
+    window.innerWidth = 390;
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
+    await user.click(screen.getByRole('button', { name: /^Show sidebar/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'Threads' }));
+    await user.click(await drawer.findByRole('button', { name: 'Search threads' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Search threads' }));
+    const box = dialog.getByRole('searchbox', { name: 'Search threads' });
+    expect(box).toHaveProperty('placeholder', 'Search all');
+    expect(box.getAttribute('aria-description')).toBe('Search projects, threads, conversations and settings');
+    await user.click(dialog.getByRole('button', { name: /^dotfiles / }));
+    expect(box).toHaveProperty('placeholder', 'Search');
+    expect(box.getAttribute('aria-description')).toBe('Search threads, conversations and settings');
+    const close = dialog.getByRole('button', { name: 'Close' });
+    expect(close.textContent).toBe('Close');
+    await user.click(close);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
   });
 
   test('Search supports keyboard project selection, clearing, and Escape back to the trigger', async () => {
@@ -555,7 +583,7 @@ describe('project filter', () => {
     const opener = side.getByRole('button', { name: 'Search threads' });
     const { box, dialog } = await openSearch(user);
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(dialog.getByRole('button', { name: 'dotfiles' }).getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.getByRole('button', { name: /^dotfiles / }).getAttribute('aria-pressed')).toBe('true');
     expect(document.activeElement).toBe(box);
     await user.keyboard('{Backspace}');
     expect(dialog.getByRole('button', { name: 'All projects' }).getAttribute('aria-pressed')).toBe('true');

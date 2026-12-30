@@ -79,13 +79,13 @@ describe('UAM version and restart', () => {
     const buttons = dialog.getAllByRole('button');
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
       'Restart now (stops 2 threads)',
-      'Restart when idle',
       'Cancel',
+      'Restart when idle',
     ]);
     await waitFor(() => expect(document.activeElement).toBe(buttons[0]));
 
     // Cancel leaves the service unchanged.
-    await user.click(buttons[2]);
+    await user.click(buttons[1]);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(group.getByRole('button', { name: 'Restart onto v0.16.0' })).toBeTruthy();
 
@@ -160,7 +160,7 @@ describe('UAM version and restart', () => {
     const menu = await openLogoMenu();
     expect(menu.getByRole('menuitem', { name: 'Suggest auto settle' })).toBeTruthy();
     const restartItem = menu.getByRole('menuitem', { name: 'Restart onto v0.16.0' });
-    expect(restartItem.className).toContain('text-warning');
+    expect(restartItem.getAttribute('data-tone')).toBe('attention');
 
     // Selecting while busy opens the same confirm anchored to the logo.
     await user.click(restartItem);
@@ -358,6 +358,11 @@ describe('UAM version and restart', () => {
     await user.click((await openLogoMenu()).getByRole('menuitem', { name: 'Restart onto v0.16.0' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart when idle' }));
     expect(await screen.findByText('Could not restart: cannot restart: run uam version: exit status 2')).toBeTruthy();
+    // The question stays after a refusal, says so, and Cancel leaves it.
+    const refused = within(screen.getByRole('alertdialog'));
+    expect((await refused.findByRole('alert')).textContent).toBe('Could not restart.');
+    await user.click(refused.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 
     await user.click((await openLogoMenu()).getByRole('menuitem', { name: 'Restart onto v0.16.0' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart when idle' }));

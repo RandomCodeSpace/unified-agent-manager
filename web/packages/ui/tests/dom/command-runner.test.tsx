@@ -52,7 +52,11 @@ test('a command runs in the Project folder: its output streams apart, and its ex
   expect(printed(d.log)).toEqual([`${DIR}\noops\n`]);
   expect(d.log.querySelector('pre .text-error')!.textContent).toBe('oops\n');
   expect(within(d.log).getByText('pwd; echo oops >&2; exit 3')).toBeTruthy();
-  expect(within(d.log).getByText(/^Exit 3 · \d+ms$/)).toBeTruthy();
+  expect(
+    within(d.log)
+      .getByText(/^Exit 3 · \d+ms$/)
+      .getAttribute('data-variant'),
+  ).toBe('plain');
   expect(d.input.value).toBe('');
   expect(composer().value).toBe('');
   await run(d, 'nope', 'Exit 127');
@@ -226,52 +230,64 @@ test("in another Project's Thread, the Terminal button moves an idle terminal at
   expect(dock.getByRole('status').textContent).toBe('');
 });
 
-test('closing hands the header and focus back at once while the dock slides out; a Terminal press meanwhile opens a new dock', async () => {
+test('closing hands the header and focus back at once, and a Terminal press then opens a new dock', async () => {
   const d = await openDock();
   const toggle = screen.getByRole('button', { name: 'Terminal' });
   await d.user.click(d.dock.getByRole('button', { name: 'Close terminal' }));
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
   expect(document.activeElement).toBe(toggle);
-  expect(d.region.isConnected).toBe(true);
-  expect(d.region.querySelector('[inert]')).not.toBeNull();
+  // Nothing of it stays to be pressed.
+  expect(screen.queryByRole('region', { name: 'Terminal' })).toBeNull();
   await d.user.click(toggle);
   const next = await screen.findByRole('region', { name: 'Terminal' });
   expect(next).not.toBe(d.region);
   expect(d.region.isConnected).toBe(false);
+  expect(next.closest('[inert]')).toBeNull();
   expect(next.querySelector('[inert]')).toBeNull();
 });
 
+/** happy-dom lays nothing out: the dock takes the height it was given (else 320px) in a column of this height. */
+function layOut(region: HTMLElement, column: number) {
+  region.getBoundingClientRect = () =>
+    new DOMRect(0, 0, 800, parseFloat(region.style.getPropertyValue('--nd-size')) || 320);
+  Object.defineProperty(region.parentElement, 'clientHeight', { configurable: true, value: column });
+  // Its computed padding is "" there, where a browser says "0px".
+  region.parentElement!.style.padding = '0px';
+}
+
 test('the dock keeps its height across Threads and resizes from the keyboard', async () => {
   const d = await openDock();
-  const handle = d.dock.getByRole('separator');
+  layOut(d.region, 768);
+  const handle = d.dock.getByRole('separator', { name: 'Terminal' });
   handle.focus();
   await d.user.keyboard('{ArrowUp}{ArrowUp}');
-  await waitFor(() => expect(localStorage.getItem('uam.panel.terminal-h') ?? '').not.toBe(''));
-  expect(Number(localStorage.getItem('uam.panel.terminal-h'))).toBe(352);
-  await d.user.dblClick(handle);
-  await waitFor(() => expect(d.region.style.getPropertyValue('--panel-h')).toBe('320px'));
+  await waitFor(() => expect(localStorage.getItem('uam:bottom')).toBe('352'));
+  expect(d.region.style.getPropertyValue('--nd-size')).toBe('352px');
   await show(d.user, 't4', 'Bump GitHub Actions pins');
   expect(screen.getByRole('region', { name: 'Terminal' })).toBe(d.region);
+  expect(d.region.style.getPropertyValue('--nd-size')).toBe('352px');
+  // A double click goes back to the height of the style sheet.
+  await d.user.dblClick(d.dock.getByRole('separator', { name: 'Terminal' }));
+  await waitFor(() => expect(d.region.style.getPropertyValue('--nd-size')).toBe(''));
+  expect(localStorage.getItem('uam:bottom')).toBeNull();
 });
 
-test('reset in a short window keeps the dock inside its height limit', async () => {
-  const height = window.innerHeight;
-  try {
-    window.innerHeight = 500;
-    const d = await openDock();
-    const handle = d.dock.getByRole('separator');
-    handle.focus();
-    await d.user.keyboard('{Enter}');
-    expect(handle.getAttribute('aria-valuenow')).toBe('220');
-    expect(d.region.style.getPropertyValue('--panel-h')).toBe('220px');
-  } finally {
-    window.innerHeight = height;
-  }
+test('in a short window the dock does not grow past what is left for the Thread above it', async () => {
+  const d = await openDock();
+  layOut(d.region, 500);
+  const handle = d.dock.getByRole('separator', { name: 'Terminal' });
+  handle.focus();
+  await d.user.keyboard('{End}');
+  expect(d.region.style.getPropertyValue('--nd-size')).toBe('340px');
+  await d.user.keyboard('{ArrowUp}');
+  expect(d.region.style.getPropertyValue('--nd-size')).toBe('340px');
+  await d.user.keyboard('{Enter}');
+  expect(d.region.style.getPropertyValue('--nd-size')).toBe('');
 });
 
 test('a drag on the dock edge hands focus back, and typing on the edge never reaches the composer', async () => {
   const d = await openDock();
-  const handle = d.dock.getByRole('separator');
+  const handle = d.dock.getByRole('separator', { name: 'Terminal' });
   await d.user.pointer([
     { keys: '[MouseLeft>]', target: handle, coords: { clientY: 400 } },
     { target: handle, coords: { clientY: 340 } },
@@ -291,9 +307,9 @@ test('the dock shows with the Thread only: Settings hides it and its command kee
   await d.user.click(screen.getByRole('button', { name: 'Settings' }));
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Settings'));
   expect(d.region.isConnected).toBe(true);
-  expect(d.region.classList.contains('hidden')).toBe(true);
-  await d.user.click(screen.getByRole('button', { name: 'Close settings' }));
-  await waitFor(() => expect(d.region.classList.contains('hidden')).toBe(false));
+  expect(d.region.hidden).toBe(true);
+  await d.user.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(d.region.hidden).toBe(false));
   expect(d.dock.getByRole('status').textContent).toBe('Running');
 });
 

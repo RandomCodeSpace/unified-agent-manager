@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
-import { renderApp, sidebar, checked } from './render';
+import { renderApp, sidebar, checked, shown, pickOption } from './render';
 
 describe('model token prices', () => {
   test('defaults to models without prices and can show all catalog models', async () => {
@@ -10,20 +10,18 @@ describe('model token prices', () => {
     await section.findByText('Unpriced. Add input and output prices to estimate cost.');
     const showAll = section.getByRole('checkbox', { name: 'Show all models' });
     expect(checked(showAll)).toBe('false');
-    await user.click(section.getByRole('combobox', { name: 'Model', exact: true }));
-    expect(await screen.findByRole('option', { name: /copilot · gpt-6-luna/ })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: /copilot · claude-sonnet-5/ })).toBeNull();
-    await user.keyboard('{Escape}');
+    const list = () => within(section.getByRole('combobox', { name: 'Model', exact: true }));
+    expect(list().getByRole('option', { name: /copilot · gpt-6-luna/ })).toBeTruthy();
+    expect(list().queryByRole('option', { name: /copilot · claude-sonnet-5/ })).toBeNull();
     await user.click(showAll);
     expect(checked(showAll)).toBe('true');
-    await user.click(section.getByRole('combobox', { name: 'Model', exact: true }));
-    expect(await screen.findByRole('option', { name: /copilot · gpt-6-luna/ })).toBeTruthy();
-    await user.click(screen.getByRole('option', { name: /copilot · claude-sonnet-5/ }));
+    expect(list().getByRole('option', { name: /copilot · gpt-6-luna/ })).toBeTruthy();
+    await pickOption(user, section.getByRole('combobox', { name: 'Model', exact: true }), /copilot · claude-sonnet-5/);
     await section.findByText('Bundled LiteLLM prices');
     await user.click(showAll);
     expect(checked(showAll)).toBe('false');
     await section.findByText('Unpriced. Add input and output prices to estimate cost.');
-    expect(section.getByRole('combobox', { name: 'Model', exact: true }).textContent).toContain('gpt-6-luna');
+    expect(shown(section.getByRole('combobox', { name: 'Model', exact: true }))).toContain('gpt-6-luna');
   });
 
   test('saves input/output prices without cache, persists on reopening, and recalculates Usage', async () => {
@@ -41,21 +39,24 @@ describe('model token prices', () => {
     await section.findByText('All models have prices. Select Show all models to edit them.');
     expect(section.queryByRole('combobox', { name: 'Model', exact: true })).toBeNull();
     expect(section.queryByRole('button', { name: 'Save token prices' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     await popover.findByText('$0.08');
     expect(popover.queryByText(/^Prices missing for/)).toBeNull();
     expect(popover.queryByRole('link', { name: 'Add prices' })).toBeNull();
-    await user.click(popover.getByRole('button', { name: 'Close usage' }));
+    await user.click(popover.getByRole('button', { name: 'Close' }));
     await user.click(await nav.findByRole('button', { name: 'Settings', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'Models', exact: true }));
     const reopened = within(await screen.findByRole('region', { name: 'Token costs' }));
     await reopened.findByText('All models have prices. Select Show all models to edit them.');
     await user.click(reopened.getByRole('checkbox', { name: 'Show all models' }));
-    await user.click(await reopened.findByRole('combobox', { name: 'Model', exact: true }));
-    await user.click(await screen.findByRole('option', { name: /copilot · gpt-6-luna/ }));
+    await pickOption(
+      user,
+      await reopened.findByRole('combobox', { name: 'Model', exact: true }),
+      /copilot · gpt-6-luna/,
+    );
     await reopened.findByText('Manual prices');
     expect(reopened.getByRole('spinbutton', { name: 'Input', exact: true })).toHaveProperty('value', '2');
     // Zero is an explicit cache rate; it must not be treated as an absent one.
@@ -70,7 +71,7 @@ describe('model token prices', () => {
     await user.click(reopened.getByRole('button', { name: 'Remove override' }));
     await reopened.findByText('Unpriced. Add input and output prices to estimate cost.');
     await user.click(reopened.getByRole('checkbox', { name: 'Show all models' }));
-    expect(reopened.getByRole('combobox', { name: 'Model', exact: true }).textContent).toContain('gpt-6-luna');
+    expect(shown(reopened.getByRole('combobox', { name: 'Model', exact: true }))).toContain('gpt-6-luna');
     expect(reopened.queryByText('All models have prices. Select Show all models to edit them.')).toBeNull();
   });
 });

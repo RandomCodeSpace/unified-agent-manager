@@ -85,7 +85,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
     else
       await page
         .getByRole('dialog', { name: 'Settings', exact: true })
-        .getByRole('button', { name: 'Close settings' })
+        .getByRole('button', { name: 'Close', exact: true })
         .click();
     await expect(sections).toBeHidden();
     await expect(page).toHaveURL(/#task=/);

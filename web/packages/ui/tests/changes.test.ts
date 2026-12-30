@@ -12,7 +12,7 @@ async function components(api, environment = {}) {
   const parts = (await readdir(new URL('changes/', dir))).sort().map((name) => `changes/${name}`);
   // Changes and its parts as one module without imports (the names they bound are answered below), exporting the
   // components under test alongside what they export themselves.
-  const exported = new Set(['FileView', 'FileRow', 'OpenFile', 'Counts', 'DiffRows', 'DiffSlice']);
+  const exported = new Set(['FileView', 'FileRow', 'OpenFile', 'Counts']);
   const statements = [];
   for (const file of [...parts, 'Changes.tsx']) {
     const { program, text } = parse(file, await readFile(new URL(file, dir), 'utf8'));
@@ -68,6 +68,9 @@ async function components(api, environment = {}) {
     useId() {
       return 'glyph';
     },
+    useSyncExternalStore(_subscribe, read) {
+      return read();
+    },
     memo(component) {
       return component;
     },
@@ -112,7 +115,15 @@ async function components(api, environment = {}) {
     'Menu',
     'Textarea',
     'Tip',
-    'AlertDialog',
+    'ConfirmDialog',
+    'ActionItems',
+    'Diff',
+    'MenuCheckboxItem',
+    'MenuSeparator',
+    'Tag',
+    'Text',
+    'Row',
+    'Separator',
   ];
   const lens = await import('../src/lib/lens.ts');
   const review = { ...(await import('../src/lib/review.ts')), ...(await import('../src/lib/reviewKeys.ts')) };
@@ -155,6 +166,8 @@ async function components(api, environment = {}) {
       PHONE_LINES: '',
       rowClass: '',
       useBackCloses: (open, close) => (back = open ? close : null),
+      useBackButton: (open, close) => (back = open ? close : null),
+      PlaceContext: 'PlaceContext',
       ...environment,
       ...Object.fromEntries(names.map((name) => [name, name])),
       Fragment: 'fragment',
@@ -693,10 +706,7 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
     },
     changes: async () => ({ supported: true, files: [] }),
   };
-  const { ChangesSheet, FileRow, OpenFile, FileView, DiffRows, DiffSlice, mount } = await components(
-    api,
-    environment(),
-  );
+  const { ChangesSheet, FileRow, OpenFile, FileView, mount } = await components(api, environment());
   const listing = {
     supported: true,
     files: [{ path: 'a.txt', status: 'modified', additions: 1, deletions: 1, digest: 'd' }],
@@ -717,45 +727,43 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
   assert.deepEqual(reverts, [{ path: 'a.txt', hunk: '@@ -1,1 +1,1 @@\n-a\n+b\n' }]);
   card.props.onRevertFile();
   tree = await sheet.flush();
-  const dialog = find(tree, (node) => node.type === 'AlertDialog');
+  const dialog = find(tree, (node) => node.type === 'ConfirmDialog');
   assert.equal(dialog.props.open, true, 'a whole-file revert asks first');
   assert.equal(reverts.length, 1);
   dialog.props.onConfirm();
   await sheet.flush();
   assert.deepEqual(reverts.at(-1), { path: 'a.txt', hunk: undefined });
-  // The diff's hunk bar carries the hunk's own text to Revert.
+  // Each part of the diff has a Revert, which carries that part's own text.
+  const { filePatch } = await components(api);
   const hunks = [];
+  const file = { path: 'a.txt', before: 'one\ntwo\n', after: 'one\nTWO\n' };
   const view = mount(FileView, {
     path: 'a.txt',
-    file: { path: 'a.txt', before: 'one\ntwo\n', after: 'one\nTWO\n' },
+    file,
+    patch: filePatch(file),
     error: null,
-    bare: true,
     onRevert: async (path, hunk) => {
       hunks.push([path, hunk]);
     },
   });
-  const rows = find(await view.flush(), (node) => node.type === DiffRows);
-  const slice = find(await mount(DiffRows, rows.props).flush(), (node) => node.type === DiffSlice);
-  const bar = find(
-    await mount(DiffSlice, slice.props).flush(),
-    (node) => node.type === 'Button' && JSON.stringify(node.props.children).includes('Revert'),
-  );
-  assert.ok(bar, 'each hunk has a Revert');
-  bar.props.onClick();
+  const diff = find(await view.flush(), (node) => node.type === 'Diff');
+  const revert = diff.props.hunkActions(diff.props.hunks[0]).find((action) => action.label === 'Revert');
+  assert.ok(revert, 'each hunk has a Revert');
+  revert.onClick();
   assert.deepEqual(hunks, [['a.txt', '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n']]);
   sheet.close();
   view.close();
 });
 
 test('native binary and truncated changes do not claim zero line changes or an empty text diff', async () => {
-  const { FileView, Counts, mount } = await components({ changeFile: async () => new Promise(() => {}) });
+  const { FileView, Counts, filePatch, mount } = await components({ changeFile: async () => new Promise(() => {}) });
   for (const flags of [{ binary: true }, { truncated: true }]) {
     const file = { path: 'native.bin', status: 'modified', additions: 0, deletions: 0, counts_unknown: true, ...flags };
     const card = mount(Counts, { file });
     const tree = await card.flush();
     assert.equal(JSON.stringify(tree).includes('+0'), false);
     assert.match(JSON.stringify(tree), flags.binary ? /"binary"/ : /"—"/);
-    const view = mount(FileView, { path: file.path, file, error: null });
+    const view = mount(FileView, { path: file.path, file, patch: filePatch(file), error: null });
     const shown = JSON.stringify(await view.flush());
     assert.match(shown, flags.binary ? /Binary file/ : /omitted|size limit/);
     assert.equal(shown.includes('No textual changes'), false);

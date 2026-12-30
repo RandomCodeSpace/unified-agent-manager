@@ -108,9 +108,9 @@ describe('Settings → Archived', () => {
     expect(side.queryByRole('button', { name: /Pin GitHub Actions to Node 24/ })).toBeNull();
     const { box, dialog } = await openSearch(user);
     await user.type(box, 'Node 24');
-    expect(within(await dialog.findByRole('list', { name: 'Matching threads' })).getAllByRole('listitem')).toHaveLength(
-      1,
-    );
+    const found = await dialog.findByRole('list', { name: 'Matching threads' });
+    // One thread; the group that names the state holds it.
+    expect(found.querySelectorAll('[data-task-row]')).toHaveLength(1);
     await user.click(dialog.getByRole('button', { name: /Pin GitHub Actions to Node 24/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t12'));
   });

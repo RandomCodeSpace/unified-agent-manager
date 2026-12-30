@@ -41,8 +41,11 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   // Ready: the one row it depends on is done, so it waits on nothing and draws no rail.
   await expect(item('Write notes')).not.toContainText('waits on');
   // One rail per wait between open rows, each a plain link: no row here is blocked.
-  await expect(reader.locator('svg g[data-kind]')).toHaveCount(2);
-  await expect(reader.locator('svg g[data-kind="link"]')).toHaveCount(2);
+  // RowLinks combines the curves of one tone in one path. Each link starts with a move.
+  const rails = reader.locator('svg g[data-tone]');
+  await expect(rails).toHaveCount(1);
+  await expect(rails).toHaveAttribute('data-tone', 'neutral');
+  await expect(rails.locator('.nd-row-links-curve')).toHaveAttribute('d', /^M[^M]+M[^M]+$/);
   // A row that is not blocked keeps its description in its detail, not under its title.
   await expect(item('Write notes')).not.toContainText('Summarise what changed');
   await reader.getByRole('button', { name: /^Write notes/ }).click();
@@ -94,14 +97,15 @@ test("the todo reader counts the turns that changed the list, as the strip does,
   await expect(threadState(page, 'Finished')).toBeVisible();
   // Both turns changed the list, the last one a part of it; only the first added rows, so the reader draws one turn section.
   const todos = page.getByRole('region', { name: 'Todos' });
-  await expect(todos.getByRole('button', { name: /^Earlier turns/ })).toHaveText('Earlier turns2 lists');
+  await expect(todos.getByRole('button', { name: /^Earlier turns/ })).toHaveText('Earlier turns 2 lists');
   await todos
     .getByRole('button', { name: /Show its detail$/ })
     .first()
     .click();
   const reader = page.getByRole('dialog', { name: 'Todos' });
   await expect(reader.getByRole('region', { name: /^Turn 1/ })).toContainText('“plan two rows”');
-  await expect(reader.getByText(/^As the last turn left it, .* · 2 turns$/)).toBeVisible();
+  await expect(reader.getByText('1 done of 2', { exact: true })).toBeVisible();
+  await expect(reader.getByText(/^As the last turn left it, .+ · 2 turns$/)).toBeVisible();
 });
 
 test('/compact reads Compacting the conversation on the status line of a working Thread, then leaves a quiet note', async ({

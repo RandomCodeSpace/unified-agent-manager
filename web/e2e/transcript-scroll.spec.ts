@@ -11,7 +11,7 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   model.reply('stream and scroll', lines(200), perLine(60));
   await startThread(page, project, 'stream and scroll');
   const conv = conversation(page);
-  const jump = page.getByRole('button', { name: 'Jump to bottom' });
+  const jump = page.getByRole('button', { name: 'Go to the newest message' });
   await expect(conv.getByText(line(60), { exact: true })).toBeAttached();
   await expectPinned(page);
   // A log, but not a live region: each streamed delta would be read out again.
@@ -19,9 +19,17 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
 
   await conv.hover();
   await page.mouse.wheel(0, -800);
-  await expect(jump.first()).toBeVisible();
-  // Floats over the conversation: its float shadow wins over the secondary button's own highlight.
-  await expect(jump.first()).toHaveCSS('box-shadow', /0px 8px 24px -4px/);
+  await expect(jump).toBeVisible();
+  // The painted part floats over the conversation, inside the larger touch target.
+  const shadows = await jump.evaluate((el) => {
+    const probe = el.appendChild(document.createElement('span'));
+    probe.style.boxShadow = 'var(--nd-edge-float)';
+    const floating = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return { floating, drawn: getComputedStyle(el, '::before').boxShadow };
+  });
+  expect(shadows.floating).not.toBe('none');
+  expect(shadows.drawn).toContain(shadows.floating);
   const held = await settledScrollTop(page);
   // The first line fully inside the box, which must stay where the reader put it.
   const firstShown = () =>
@@ -40,7 +48,7 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   expect(await firstShown()).toBe(first);
   await expect(threadState(page, 'Working')).toBeVisible();
 
-  await jump.first().click();
+  await jump.click();
   await expectPinned(page);
   await expect(jump).toHaveCount(0);
   // Following again: still pinned while the rest streams in.
@@ -139,12 +147,12 @@ test('a prompt sent while scrolled up brings the latest into view, and switching
     await page.evaluate((hash) => (location.hash = hash), new URL(url).hash);
     await expect(conv.getByText(line(80), { exact: true })).toBeAttached();
     await expectPinned(page);
-    await expect(page.getByRole('button', { name: 'Jump to bottom' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Go to the newest message' })).toHaveCount(0);
   }
 
   await conv.hover();
   await page.mouse.wheel(0, -1500);
-  await expect(page.getByRole('button', { name: 'Jump to bottom' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Go to the newest message' })).toBeVisible();
   await send(page, 'follow up from above');
   await expect(conv.getByText('Follow-up answered.')).toBeInViewport();
   await expectPinned(page);

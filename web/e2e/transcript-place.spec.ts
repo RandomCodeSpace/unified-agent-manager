@@ -76,7 +76,7 @@ test('a Thread comes back where it was left, also in its older history, and at i
   model.reply('the other thread', reply(90));
   const other = await startThread(page, project, 'the other thread');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const jump = page.getByRole('button', { name: 'Jump to bottom' });
+  const jump = page.getByRole('button', { name: 'Go to the newest message' });
 
   // Never scrolled up: the end.
   await show(page, url, said(TURNS, 30));

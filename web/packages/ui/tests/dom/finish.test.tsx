@@ -6,7 +6,7 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId, type TurnEvidence } from '../../src/api';
 import { install } from '../../src/mock/install';
 import * as data from '../../src/mock/data';
-import { composer, log, openChanges, openFromMenu, openTask, sidebar, wide } from './render';
+import { composer, log, openChanges, openFromMenu, openTask, sidebar, tabClose, wide } from './render';
 
 /** The finished turn's checks in the work column (`wide`): they say the evidence has come. */
 const checks = () => screen.findByRole('button', { name: /Show the evidence$/ });
@@ -20,20 +20,21 @@ describe('since you left', () => {
     seen(69.5);
     // Only the conversation scrolls: scrollIntoView would also slide the app's clipped ancestors.
     const into = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
-    const scroll = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { value: scroll, configurable: true, writable: true });
     const { user } = await openTask('t20');
     const strip = await screen.findByText(/^Since you left/);
     expect(strip.closest('p')?.textContent).toBe(
       'Since you left (1 h): the agent finished, ran the tests plus 1 other command, and changed 2 files.',
     );
+    const scroll = vi.spyOn(Element.prototype, 'scrollTop', 'set');
     await user.click(screen.getByRole('button', { name: 'Jump to where you stopped' }));
-    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(scroll.mock.contexts.some((el) => (el as Element).querySelector('[role="log"]'))).toBe(true),
+    );
     // The sidebar may bring the opened Thread's row into view; nothing in the conversation uses scrollIntoView.
     expect(into.mock.contexts.filter((el) => !(el as Element).closest('[data-task-row]'))).toEqual([]);
     expect(screen.queryByText(/^Since you left/)).toBeNull();
     into.mockRestore();
-    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
+    scroll.mockRestore();
   });
 
   test('a prompt sent from the composer clears it: the new turn is not part of the last visit', async () => {
@@ -145,7 +146,7 @@ describe('since you left', () => {
     await api.cancel('t20');
     await act(() => new Promise((r) => setTimeout(r, 100)));
     expect(looked()).toBe(left);
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull());
     // Kept under Settings, the Thread was not opened again.
     await act(() => new Promise((r) => setTimeout(r, 300)));
@@ -160,7 +161,9 @@ describe('evidence inside Changes', () => {
     wide();
     await openTask('t20');
     const row = await checks();
-    expect(row.textContent).toMatch(/^Checks: result unknown \d{1,2}:\d\d( [AP]M)?\. Show the evidence$/);
+    expect(row.textContent.replaceAll(/\s+/g, ' ').trim()).toMatch(
+      /^Checks: result unknown \d{1,2}:\d\d( [AP]M)?\. Show the evidence$/,
+    );
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     expect(log().queryByText('Ran the tests')).toBeNull();
     await user.click(row);
@@ -223,9 +226,9 @@ describe('evidence inside Changes', () => {
     const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
     const rows = within(card.getAllByRole('list')[0])
       .getAllByRole('listitem')
-      .filter((li) => li.querySelector(':scope > svg'));
+      .filter((li) => li.querySelector(':scope > * > svg'));
     // The failing run first, then the rest in turn order; a differing outcome or kind keeps its own row.
-    expect(rows.map((li) => li.querySelector('p, summary')!.textContent)).toEqual([
+    expect(rows.map((li) => (li.querySelector('summary') ?? li.querySelector('.nd-list-title'))!.textContent)).toEqual([
       'Ran the tests',
       'Ran the tests ×4',
       'Ran the build',
@@ -350,7 +353,7 @@ describe('evidence inside Changes', () => {
     expect((await evidence()).querySelector('details')!.open).toBe(true);
     // Work and back leaves it open; once folded, the row opens it again.
     await user.click(screen.getByRole('tab', { name: 'Work' }));
-    await user.click(screen.getByRole('tab', { name: 'Changes' }));
+    await user.click(screen.getByRole('tab', { name: /^Changes/ }));
     const details = (await evidence()).querySelector('details')!;
     expect(details.open).toBe(true);
     details.open = false;
@@ -359,8 +362,8 @@ describe('evidence inside Changes', () => {
     expect((await evidence()).querySelector('details')!.open).toBe(true);
     // Closed and opened from the menu it is folded, also when another tab stayed open.
     await user.click((await screen.findAllByRole('button', { name: /^Open .+\..+/ }))[0]);
-    const file = await screen.findByRole('complementary', { name: /^Preview / });
-    await user.click(within(file).getByTitle('Close tab Changes'));
+    await screen.findByRole('complementary', { name: /^Preview / });
+    await user.click(tabClose('Changes')!);
     await openFromMenu(user, /^Changes/);
     expect((await evidence()).querySelector('details')!.open).toBe(false);
   });

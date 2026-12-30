@@ -53,7 +53,8 @@ test('a screenshot over the limit goes smaller, and the chip says what was done'
   const upload = vi.spyOn(api, 'upload');
   await user.upload(input(), picture('shot.png', 'image/png', 5 * MB));
   const name = await box().findByTitle('shot.webp, made smaller: 4032 × 3024 to 2000 × 1500');
-  expect(name.textContent).toBe('shot.webp, made smaller: 4032 × 3024 to 2000 × 1500');
+  // A screen reader hears it with the file.
+  expect(name.getAttribute('aria-description')).toBe('made smaller: 4032 × 3024 to 2000 × 1500');
   const sent = upload.mock.calls[0][1];
   expect([sent.name, sent.type, sent.size]).toEqual(['shot.webp', 'image/webp', 1 * MB]);
   // Its own format was tried first.

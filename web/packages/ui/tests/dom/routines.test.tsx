@@ -7,7 +7,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { renderApp, sidebar, checked } from './render';
+import { renderApp, sidebar, checked, pickOption } from './render';
 
 /** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
 function Routines({
@@ -563,10 +563,10 @@ describe('routines', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Triage new bugs');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Reproduce the issue.');
-    await user.click(dialog.getByRole('combobox', { name: 'When' }));
+    const when = dialog.getByRole('combobox', { name: 'When' });
     for (const name of ['When a pull request or merge request opens', 'When a pipeline fails on the default branch'])
-      expect(screen.getByRole('option', { name })).toBeTruthy();
-    await user.click(screen.getByRole('option', { name: 'When an issue gets a label' }));
+      expect(within(when).getByRole('option', { name })).toBeTruthy();
+    await pickOption(user, when, 'When an issue gets a label');
     expect(dialog.getByText("Checked every 5 minutes with gh or glab for this Project's repository.")).toBeTruthy();
     expect(dialog.queryByLabelText('At')).toBeNull();
     const create = dialog.getByRole('button', { name: 'Create routine' });
@@ -593,9 +593,9 @@ describe('routines', () => {
     await screen.findByRole('region', { name: 'notes-site' });
     await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    await user.click(dialog.getByRole('combobox', { name: 'When' }));
-    expect(screen.getByRole('option', { name: 'Every few hours' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: /When an issue gets a label/ })).toBeNull();
+    const when = within(dialog.getByRole('combobox', { name: 'When' }));
+    expect(when.getByRole('option', { name: 'Every few hours' })).toBeTruthy();
+    expect(when.queryByRole('option', { name: /When an issue gets a label/ })).toBeNull();
   });
 
   test('Once takes a date and a time, tomorrow at first, and says what happens when UAM is off then', async () => {
@@ -604,8 +604,7 @@ describe('routines', () => {
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     expect(dialog.queryByLabelText('Date')).toBeNull();
-    await user.click(dialog.getByRole('combobox', { name: 'When' }));
-    await user.click(screen.getByRole('option', { name: 'Once, on a date' }));
+    await pickOption(user, dialog.getByRole('combobox', { name: 'When' }), 'Once, on a date');
     expect(dialog.getByText(/If UAM is off then, it runs at the next start, up to 12 hours later\./)).toBeTruthy();
     const date = dialog.getByLabelText<HTMLInputElement>('Date');
     const tomorrow = new Date();

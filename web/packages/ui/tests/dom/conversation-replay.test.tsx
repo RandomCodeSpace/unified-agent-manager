@@ -4,6 +4,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction, Item } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { composer, log, openTask } from './render';
+import { ascending, choose, ready } from './table';
 
 function savedThread(id: string) {
   const state = data.seed();
@@ -116,9 +117,10 @@ test('a chart replay preserves the open data view, its focus and the original ex
   const menu = within(await screen.findByRole('dialog', { name: 'Chart tools' }));
   await user.click(menu.getByRole('button', { name: 'Table' }));
   await user.keyboard('{Escape}');
-  const table = within(await figure.findByRole('table'));
-  await user.click(table.getByRole('button', { name: /Sort or filter lines/i }));
-  await user.click(await screen.findByRole('button', { name: 'Sort ascending' }));
+  // The plain table gives way to the sortable one when its code is here.
+  await ready();
+  const table = within(figure.getByRole('table'));
+  await choose(user, 'lines', ascending, table);
   const labels = () => table.getAllByRole('rowheader').map((cell) => cell.textContent);
   await waitFor(() => expect(labels()[0]).toBe('yml'));
   tools.focus();

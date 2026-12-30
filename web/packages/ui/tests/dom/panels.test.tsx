@@ -10,7 +10,6 @@ import {
   openSubmenu,
   openTask,
   openWork,
-  pickInSubmenu,
   sidebar,
   wide,
   type User,
@@ -26,6 +25,12 @@ function withPages(id: string) {
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
 }
+
+/** Whether the rows of the work column can be seen and used. */
+const columnShown = () => {
+  const rows = document.querySelector('[data-work-column]');
+  return !!rows && !rows.closest('[hidden], [inert]');
+};
 
 describe('changes', () => {
   type Sheet = ReturnType<typeof within>;
@@ -48,6 +53,7 @@ describe('changes', () => {
     expect(await sheet.findByText(/^3 files/)).toBeTruthy();
     // Only this Thread's changes: no scopes to pick, no commit form; the one choice narrows them by commit state.
     expect(sheet.getAllByRole('radio').map(wordsOf)).toEqual(['All 3', 'Not committed 2', 'Committed 1']);
+    expect(sheet.getByRole('radiogroup', { name: 'Show files' }).hasAttribute('data-wide')).toBe(true);
     expect(sheet.queryByRole('region', { name: 'Commit' })).toBeNull();
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^Committed/ }));
@@ -62,6 +68,7 @@ describe('changes', () => {
     expect(await sheet.findByRole('region', { name: '.github/workflows/ci.yml' })).toBeTruthy();
     expect(sheet.queryByText(/func TestRedrawReplaysFocusEvents/)).toBeNull();
     const file = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
+    expect((await row('internal/vterm/redraw_test.go')).closest('.nd-row')?.getAttribute('data-chosen')).toBe('quiet');
     expect(await file.findByText(/func TestRedrawReplaysFocusEvents/)).toBeTruthy();
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(await sheet.findByRole('button', { name: 'Refresh' }));
@@ -193,8 +200,11 @@ describe('changes', () => {
     await user.click(sheet.getByRole('checkbox', { name: 'Viewed internal/vterm/redraw_test.go' }));
     expect(sheet.getByText(/^1 of \d+ viewed$/)).toBeTruthy();
     // Open, the path is whole (css.test.ts).
-    const card = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
-    expect(card.getByText('redraw_test.go').parentElement!.textContent).toBe('internal/vterm/redraw_test.go');
+    await openFile(user, sheet, 'internal/vterm/redraw_test.go');
+    const open = sheet.getByRole('region', { name: 'internal/vterm/redraw_test.go' });
+    // The head has the path in full, as one piece that no translation touches: a narrow one cuts only what the eye sees.
+    const path = within(open).getByText('internal/vterm/redraw_test.go').closest('[translate="no"]');
+    expect(path?.getAttribute('title')).toBe('internal/vterm/redraw_test.go');
   });
 
   test("the open file's menu copies its path and reverts the whole file only once confirmed; the list comes back once it is gone", async () => {
@@ -297,7 +307,7 @@ describe('changes', () => {
         within(await screen.findByRole('dialog', { name: 'Changes' })),
         'templates/post.html',
       );
-      expect(await card.findByText('Lines 1–3')).toBeTruthy();
+      expect(await card.findByText('Removed lines 1–3')).toBeTruthy();
     } finally {
       read.mockRestore();
     }
@@ -312,8 +322,8 @@ describe('changes', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t20');
-    // The files part of a turn's end line: "Changed 1 file", with "+52 −3" when its counts are known.
-    const latest = screen.getAllByRole('button', { name: /^Changed \d+ files?(?: \+\d+ −\d+)?$/ }).at(-1)!;
+    // The files part of a turn's end line: "1 file", with "52 added, 3 removed" when its counts are known.
+    const latest = screen.getAllByRole('button', { name: /^\d+ files?(?: \d+ added(?:, \d+ removed)?)?$/ }).at(-1)!;
     await user.click(latest);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     // That file is open under the list.
@@ -349,10 +359,11 @@ describe('changes', () => {
       await user.click((await file.findAllByRole('button', { name: /^Comment on line/ }))[0]);
       const draft = file.getByRole('textbox') as HTMLTextAreaElement;
       // Unsent text, also without the focus: an update does not load the page anew over it.
-      expect(document.querySelector('[data-draft]')).toBeNull();
+      // The mark an update waits for (lib/useMeta): the empty one.
+      expect(document.querySelector('[data-draft=""]')).toBeNull();
       await user.type(draft, 'Keep this draft');
-      expect(document.querySelector('[data-draft]')).toBe(draft);
-      const diff = draft.closest<HTMLElement>('.overflow-y-auto')!;
+      expect(document.querySelector('[data-draft=""]')?.contains(draft)).toBe(true);
+      const diff = draft.closest<HTMLElement>('.nd-diff-view')!;
       diff.scrollTop = 57;
       await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
       expect((await row(path)).getAttribute('aria-current')).toBe('true');
@@ -362,9 +373,11 @@ describe('changes', () => {
         'Show beside the thread Esc',
       );
       expect(sheet.getByRole('button', { name: 'Close changes' }).title).toBe('Close changes');
+      // The sidebar's list of threads, which the expanded panel covers too.
+      const threads = () => document.querySelector('nav[aria-label="Threads"]')!.closest('[inert]');
       if (width === 1440) {
         expect(conversation.closest('[inert]')).toBeTruthy();
-        expect(document.querySelector('aside.rail-edge[inert]')).toBeTruthy();
+        expect(threads()).toBeTruthy();
       }
       await user.keyboard('{Escape}');
       expect(await sheet.findByRole('button', { name: 'Expand changes' })).toBeTruthy();
@@ -375,8 +388,12 @@ describe('changes', () => {
       expect(draft.value).toBe('Keep this draft');
       expect(diff.scrollTop).toBe(57);
       expect(conversation.scrollTop).toBe(91);
-      expect(conversation.closest('[inert]')).toBeNull();
-      await user.click(file.getByRole('button', { name: 'Add comment' }));
+      // Beside the thread again; in the narrow window the panel stays over the page, which takes no input.
+      expect(conversation.closest('[inert]') !== null).toBe(width === 1024);
+      if (width === 1440) expect(threads()).toBeNull();
+      await user.click(
+        within(draft.closest<HTMLElement>('.nd-diff-comment')!).getByRole('button', { name: 'Add comment' }),
+      );
       await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
       await user.click(sheet.getByRole('button', { name: 'Previous file' }));
       expect((await row(path)).hasAttribute('aria-current')).toBe(false);
@@ -385,7 +402,9 @@ describe('changes', () => {
       await user.click(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }));
       expect(sheet.getByRole('button', { name: 'Send 1 comment to the thread' })).toBeTruthy();
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(panel.isConnected).toBe(false));
+      await waitFor(() =>
+        expect(screen.queryByRole(width === 1440 ? 'complementary' : 'dialog', { name: 'Changes' })).toBeNull(),
+      );
       await waitFor(() => expect(document.activeElement).toBe(opener));
     },
   );
@@ -452,11 +471,11 @@ describe('changes', () => {
     const conversation = screen.getByRole('region', { name: 'Conversation' });
     await user.click(conversation.querySelector('button[aria-expanded="false"]')!);
     expect(panel()).not.toBeNull();
-    // A click in the gutter that goes to a message (task/MessageRail.tsx) is for its mark.
+    // A press on the rail of the owner's messages (Nodaic's `MessageRail`, a slider in the conversation) is for it.
     const rail = document.createElement('div');
-    rail.dataset.messageRail = rail.dataset.pointed = '';
-    document.body.append(rail);
-    await user.click(conversation);
+    rail.setAttribute('role', 'slider');
+    conversation.append(rail);
+    await user.click(rail);
     expect(panel()).not.toBeNull();
     rail.remove();
     await user.click(conversation);
@@ -732,6 +751,8 @@ describe('changes', () => {
   test('inline, a panel replaced by another leaves at once; with the work column closed a plain close still slides it out first', async () => {
     wide();
     localStorage.setItem('uam.workColumn', 'false');
+    // With less motion (UAM's default) a panel goes at once.
+    localStorage.setItem('uam.motion', 'on');
     // One behind another is still there, not drawn.
     const aside = (label: string) =>
       document.querySelector(`aside[aria-label="${label}"]:not([style*="display: none"])`);
@@ -781,21 +802,15 @@ describe('changes', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('aside[aria-label="Published pages"]')).toBeNull());
     await waitFor(() =>
-      expect(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent).toMatch(
-        /^(Published pages 2|Thread actions)$/,
-      ),
+      expect(
+        document.activeElement?.getAttribute('aria-label') ??
+          document.activeElement?.textContent.replaceAll(/\s+/g, ' ').trim(),
+      ).toMatch(/^(Published pages 2|Thread actions)$/),
     );
   });
 
   test('inline, a side panel stands back from Esc while Settings covers the Thread; the next Esc closes it', async () => {
-    const original = window.matchMedia.bind(window);
-    const wide = vi
-      .spyOn(window, 'matchMedia')
-      .mockImplementation((query) =>
-        query === '(min-width: 1280px)'
-          ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
-          : original(query),
-      );
+    wide();
     const aside = (label: string) => document.querySelector(`aside[aria-label="${label}"]`);
     const overSettings = async (user: User, label: string) => {
       await user.click((await sidebar()).getByRole('button', { name: 'Settings' }));
@@ -809,23 +824,21 @@ describe('changes', () => {
       await user.keyboard('{Escape}');
       await waitFor(() => expect(aside(label)).toBeNull());
     };
-    try {
-      withPages('t-chart');
-      const { user } = await openTask('t-chart');
-      await user.click(await screen.findByRole('button', { name: 'Published pages 2' }));
-      await waitFor(() => expect(aside('Published pages')).toBeTruthy());
-      await overSettings(user, 'Published pages');
-      await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
-      await waitFor(() => expect(aside('Changes')).toBeTruthy());
-      await overSettings(user, 'Changes');
-    } finally {
-      wide.mockRestore();
-    }
+    withPages('t-chart');
+    const { user } = await openTask('t-chart');
+    await user.click(await screen.findByRole('button', { name: 'Published pages 2' }));
+    await waitFor(() => expect(aside('Published pages')).toBeTruthy());
+    await overSettings(user, 'Published pages');
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
+    await waitFor(() => expect(aside('Changes')).toBeTruthy());
+    await overSettings(user, 'Changes');
   });
 });
 
 describe('one working ring per place', () => {
-  const rings = (root: ParentNode) => [...root.querySelectorAll('[data-spinner]')];
+  const rings = (root: ParentNode) => [...root.querySelectorAll('.nd-spinner:not([data-kind="dots"])')];
+  /** The step dots: UAM's mark, and the dots of a Nodaic line. */
+  const DOTS = '[data-step-mark], .nd-spinner[data-kind="dots"]';
   // A subagent opens from the strip's sheet (the live rows left the transcript for the work column).
   const openSubagent = async (user: User, name: RegExp) => {
     const index = await openSubagentIndex(user);
@@ -868,11 +881,11 @@ describe('one working ring per place', () => {
     // First its bash call is the step: the step dots, never a ring (the strip's live line has the one ring).
     expect(rings(transcript)).toHaveLength(0);
     expect(rings(bar)).toHaveLength(0);
-    expect(transcript.querySelectorAll('[data-step-mark]').length).toBeLessThanOrEqual(1);
+    expect(transcript.querySelectorAll(DOTS).length).toBeLessThanOrEqual(1);
     // Its live line ("Working") is the one mark at its foot, through its calls and the thought the mock streams: no
     // "Thinking…" label, no second mark.
-    await waitFor(() => expect(transcript.querySelector('[data-live-line] [data-step-mark]')).not.toBeNull());
-    expect(transcript.querySelectorAll('[data-step-mark]')).toHaveLength(1);
+    await waitFor(() => expect(transcript.querySelector('[data-live-line] .nd-spinner')).not.toBeNull());
+    expect(transcript.querySelectorAll(DOTS)).toHaveLength(1);
     expect(within(transcript).queryByText('Thinking…')).toBeNull();
   });
   test("a subagent's foot is its live line, its step in the words of its row in Agents: no filler verb, no ring", async () => {
@@ -891,7 +904,7 @@ describe('one working ring per place', () => {
     const row = (
       await screen.findByRole('button', { name: /^Repeat the redraw tests .*background command, running/ })
     ).closest('li')!;
-    expect(row.querySelector('[data-tone]')).toBeNull();
+    expect(row.querySelector('[data-tone]:not(button)')).toBeNull();
     expect(rings(row)).toHaveLength(0);
     expect(within(row).getByRole('button', { name: 'Stop background command: Repeat the redraw tests' })).toBeTruthy();
   });
@@ -917,16 +930,18 @@ describe('the Task header', () => {
       origin: { host: 'gitlab.example.com', path: 'g/r' },
       merge_requests: [mr(5, 'merged'), mr(6, 'opened'), mr(4, 'opened')],
     });
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t20');
     await screen.findByRole('link', { name: 'Merge request !6 Open' });
-    await pickInSubmenu(user, 'Open on the web', 'Merge request !6');
-    expect(open).toHaveBeenCalledWith(
+    await openMenu(user, 'Thread actions');
+    const link = (await openSubmenu(user, 'Open on the web')).getByRole('menuitem', { name: 'Merge request !6' });
+    expect([link.tagName, link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]).toEqual([
+      'A',
       'https://gitlab.example.com/g/r/-/merge_requests/6',
       '_blank',
-      'noopener,noreferrer',
-    );
+      'noopener noreferrer',
+    ]);
+    await user.keyboard('{Escape}{Escape}');
     // Closed, the column is one press away in the header; so the menu does not repeat what it holds.
     await user.click(screen.getByRole('button', { name: 'Work column' }));
     const menu = await openMenu(user, 'Thread actions');
@@ -945,7 +960,7 @@ describe('the Task header', () => {
       .map((b) => b.getAttribute('aria-label'));
     expect(buttons.filter((b) => /changes|charts|pages|on the web/i.test(b ?? ''))).toEqual([]);
     expect(within(header).queryByRole('link')).toBeNull();
-    expect((await within(header).findByRole('button', { name: 'Work column' })).getAttribute('aria-pressed')).toBe(
+    expect((await within(header).findByRole('button', { name: 'Work column' })).getAttribute('aria-expanded')).toBe(
       'true',
     );
     const menu = await openMenu(user, 'Thread actions');
@@ -967,16 +982,16 @@ describe('the Task header', () => {
     wide();
     const { user } = await openTask('t1');
     const toggle = await screen.findByRole('button', { name: 'Work column' });
-    expect(document.querySelector('aside[data-work-column]:not([hidden])')).not.toBeNull();
+    expect(columnShown()).toBe(true);
     // Open, the column holds the counts: the count line does not repeat them.
     expect(screen.queryByRole('button', { name: /^Changes, .*Show them$/ })).toBeNull();
     await user.click(toggle);
-    expect(document.querySelector('aside[data-work-column]')).toBeNull();
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('[data-work-column]')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(localStorage.getItem('uam.workColumn')).toBe('false');
     // Closed, the count line opens it again at a section.
     await user.click(await screen.findByRole('button', { name: /^Changes, .*Show them$/ }));
-    await waitFor(() => expect(document.querySelector('aside[data-work-column]')).not.toBeNull());
+    await waitFor(() => expect(columnShown()).toBe(true));
     expect(localStorage.getItem('uam.workColumn')).toBe('true');
     expect(screen.queryByRole('button', { name: /^Changes, .*Show them$/ })).toBeNull();
   });
@@ -990,14 +1005,17 @@ describe('the Task header', () => {
       expect(el).not.toBeNull();
       return el!;
     });
-    expect(document.querySelector('aside[data-work-column]:not([hidden])')).toBeNull();
+    expect(columnShown()).toBe(false);
     // While the panel covers the column, the count line keeps the counts.
     expect(screen.getByRole('button', { name: /^Changes, .*Show them$/ })).toBeTruthy();
-    expect(panel.className).toContain('w-[var(--panel-w,var(--details-slot))]');
+    // Beside the conversation, at the width of the style sheet: 52% of the pane.
+    expect(panel.parentElement!.getAttribute('data-place')).toBe('beside');
+    expect(panel.parentElement!.style.getPropertyValue('--nd-size')).toBe('');
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
-    // The column comes back at once, the panel leaving without its slide, and the head that opened it has the focus.
-    expect(document.querySelector('aside[aria-label="Changes"]')).toBeNull();
-    expect(document.querySelector('aside[data-work-column]:not([hidden])')).not.toBeNull();
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Changes .*Show them$/));
+    // The column comes back at once, the panel takes no input as it leaves, and the head that opened it has the focus.
+    expect(panel.closest('[inert]')).not.toBeNull();
+    expect(columnShown()).toBe(true);
+    await waitFor(() => expect(panel.parentElement!.hidden).toBe(true));
+    await waitFor(() => expect(document.activeElement?.textContent.trim()).toMatch(/^Changes .*Show them$/));
   });
 });

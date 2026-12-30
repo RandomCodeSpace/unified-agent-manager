@@ -46,7 +46,7 @@ test('a screen reader hears of the line when it appears and when the disk or the
   expect(said()).toBe('Low space on the disk.');
   now(low({ of: 'settings and worktrees', state: 'broken', free_bytes: 0 }));
   expect(said()).toBe('Almost no space on the disk.');
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(said()).toBe('');
   expect(screen.getByRole('status')).toBe(live);
 });
@@ -56,12 +56,12 @@ test('says which disk and how much is left, and goes by itself when there is spa
   expect(container.textContent).toBe('');
   now(low());
   expect(screen.getByText(line)).toBeTruthy();
-  expect(bar().className).toContain('text-warning');
+  expect(bar().getAttribute('data-tone')).toBe('warning');
   fireEvent.click(screen.getByRole('button', { name: 'Remove old worktrees' }));
   expect(opened).toHaveBeenLastCalledWith('worktrees');
   now(low({ of: 'settings', state: 'broken', free_bytes: 90 * 1024 ** 2 }));
   expect(screen.getByText('The disk of the settings has 90 MB left.')).toBeTruthy();
-  expect(bar().className).toContain('text-error');
+  expect(bar().getAttribute('data-tone')).toBe('danger');
   fireEvent.click(screen.getByRole('button', { name: 'Open Health' }));
   expect(opened).toHaveBeenLastCalledWith('health');
   // One disk for both needs no name.
@@ -74,7 +74,7 @@ test('says which disk and how much is left, and goes by itself when there is spa
 
 test('closed, it comes back when the state gets worse or after there was space, also after a reload', () => {
   const first = show(low());
-  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   close();
   expect(first.container.textContent).toBe('');
   first.now(low({ free_bytes: 1.2 * GB }));
@@ -109,7 +109,7 @@ test('can be closed when the browser refuses storage', () => {
     set.mockRestore();
   });
   const { container } = show(low());
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(container.textContent).toBe('');
 });
 
@@ -121,7 +121,7 @@ test('a frame of the service shows it over the pane, and its link opens the work
   const page = async (name: string) =>
     expect((await screen.findByRole('button', { name, exact: true })).getAttribute('aria-current')).toBe('page');
   await page('Projects & worktrees');
-  await user.click(screen.getByRole('button', { name: 'Close settings' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
   await user.click(await screen.findByRole('button', { name: /^Settings/ }));
   await page('Features');
   mock.broadcast('disk_status', {});

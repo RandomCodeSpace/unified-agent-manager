@@ -60,9 +60,11 @@ test('a diagram scrolled to or shown again takes its height at once, and the tex
   await reader.goto(url);
   const conv = conversation(reader);
   await expect(conv.getByText(line(120), { exact: true })).toBeInViewport();
-  await expect.poll(() => reader.evaluate(() => localStorage.getItem('uam.diagramHeights'))).toMatch(/\d{3}/);
+  await expect.poll(() => reader.evaluate(() => localStorage.getItem('uam.graphHeights'))).toMatch(/\d{3}/);
   await conv.evaluate((el) => (el.scrollTop = 0));
-  await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('Store', { exact: true })).toBeVisible();
+  await expect(
+    conv.getByRole('application', { name: 'Flowchart, 4 steps' }).getByText('Store', { exact: true }),
+  ).toBeVisible();
   await settledScrollTop(reader);
   expect(await gaps(reader), 'gap while scrolled to').toHaveLength(1);
   const drawn = (await gaps(reader))[0];
@@ -85,10 +87,11 @@ for (const [what, source] of [
     const url = await startThread(page, project, 'draw it');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const reader = await freshReader(browser, url, uam.token);
-    const drawing = conversation(reader)
-      .getByRole('figure', { name: 'Diagram' })
-      .getByText('Store', { exact: true })
-      .or(conversation(reader).getByRole('img', { name: 'Diagram' }));
+    const conv = conversation(reader);
+    const drawing =
+      source === FLOW
+        ? conv.getByRole('application', { name: 'Flowchart, 4 steps' }).getByText('Store', { exact: true })
+        : conv.getByRole('img', { name: /^State diagram/ });
     await reader.goto(url);
     await expect(drawing).toBeVisible({ timeout: 30_000 });
     await reader.reload();

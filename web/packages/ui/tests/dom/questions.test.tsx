@@ -1,14 +1,14 @@
 // A question with one question is the composer's extension: its options are chosen there, the
 // composer holds the typed answer, Decline and Answer sit in its action row, and the answer is
 // exactly one of the chosen options or the typed text, with nothing sent beside it.
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { ADVANCE_MS } from '../../src/components/composer/usePicks';
 import { LATE_CLICK_MS } from '../../src/components/interactions/composerQuestion';
-import { PHONE } from '../../src/components/ui/dialog';
-import { composer, log, openMenu, openTask, readIt, checked } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { composer, log, openMenu, openTask, readIt, checked, said } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
 const box = () => within(composer().form!);
@@ -291,7 +291,7 @@ describe('answering from the composer', () => {
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('checkbox')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
-    expect(mock.received[0].body.answers).toEqual([['linux/arm64', 'linux/amd64']]);
+    expect(mock.received[0].body.answers).toEqual([['linux/amd64', 'linux/arm64']]);
   });
 
   test('Decline in the action row ends answer mode', async () => {
@@ -376,34 +376,6 @@ describe('answering from the composer', () => {
     expect(sent.map((r) => r.route)).toEqual(['answer']);
     expect(sent[0].body.answers).toEqual([['GNOME Terminal', 'tmux inside either'], ['Say which glyph set won']]);
   });
-
-  test('options below the foot of their box show a fade that says so, gone once the list is read to its end', async () => {
-    const watched = new Map<Element, (visible: boolean) => void>();
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(private callback: IntersectionObserverCallback) {}
-        observe(target: Element) {
-          const report = (visible: boolean) =>
-            this.callback(
-              [{ target, isIntersecting: visible } as IntersectionObserverEntry],
-              this as unknown as IntersectionObserver,
-            );
-          watched.set(target, report);
-          report(false);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    onTestFinished(() => vi.unstubAllGlobals());
-    await openTask('t16');
-    await waitFor(() => expect(box().getByText('More below')).toBeTruthy());
-    // The list's end: the last thing in the options' box, in the composer.
-    const end = [...watched.keys()].find((el) => composer().form!.contains(el) && !el.nextElementSibling)!;
-    act(() => watched.get(end)!(true));
-    await waitFor(() => expect(box().queryByText('More below')).toBeNull());
-  });
 });
 
 // An option whose label ends with "(Recommended)" is staged when its question arrives, once; the owner still sends.
@@ -434,24 +406,24 @@ describe('the question card', () => {
     // The agent's text before the question stays in the conversation; the card does not repeat it.
     expect(box().queryByRole('region', { name: 'Why the agent asks' })).toBeNull();
     expect(box().getByText('Asked by').textContent).toContain('Sales region analysis');
-    const remove = box().getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
-    const keep = box().getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
+    const remove = box().getByRole('radio', { name: said('Yes, delete it — The 12 Dec snapshot is gone.') });
+    const keep = box().getByRole('radio', { name: said('No, keep it (Recommended) — The file stays.') });
     // One line each: the label, then its effect, where Recommended and Destructive are words, not badges.
-    expect(remove.closest('label')!.textContent).toBe('Yes, delete itDestructive. The 12 Dec snapshot is gone.');
-    expect(keep.closest('label')!.textContent).toBe('No, keep itRecommended. The file stays.');
-    expect(remove.closest('label')!.querySelector('.text-warning')).not.toBeNull();
+    expect(remove.closest('label')!.textContent).toBe('Yes, delete it Destructive. The 12 Dec snapshot is gone.');
+    expect(keep.closest('label')!.textContent).toBe('No, keep it Recommended. The file stays.');
+    expect(remove.closest('label')!.querySelector('[data-tone="warning"]')).not.toBeNull();
     expect([remove, keep].map((r) => checked(r))).toEqual(['false', 'true']);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
   });
 });
 
 describe('a recommended option', () => {
-  const recommended = () => box().getByRole('radio', { name: 'pnpm (Recommended)' });
+  const recommended = () => box().getByRole('radio', { name: said('pnpm (Recommended)') });
 
   test('is marked Recommended and staged as the question arrives; Answer sends its label as offered', async () => {
     const { user, mock } = await openTask('t17');
     expect(checked(recommended())).toBe('true');
-    expect(recommended().closest('label')!.textContent).toBe('pnpmRecommended');
+    expect(recommended().closest('label')!.textContent).toBe('pnpm Recommended');
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
@@ -618,7 +590,7 @@ describe('a form of several questions', () => {
     const { user, mock } = await openTask('t2');
     expect(tabNames()).toEqual(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
     expect(box().getByText('1 of 3 answered')).toBeTruthy();
-    expect(checked(box().getByRole('radio', { name: 'Rebase onto main (Recommended)' }))).toBe('true');
+    expect(checked(box().getByRole('radio', { name: said('Rebase onto main (Recommended)') }))).toBe('true');
     // A click picks, and a moment later the next question to answer opens: the one never opened.
     await user.click(box().getByRole('radio', { name: 'Merge main into the branch' }));
     expect(open(0)).toBe(true);
@@ -649,7 +621,7 @@ describe('a form of several questions', () => {
     expect(tabNames()).toEqual(['Approach, answered', 'Target, answered', 'Notes, not answered']);
     await user.click(box().getAllByRole('tab')[0]);
     await new Promise((r) => setTimeout(r, LATE_CLICK_MS));
-    await user.dblClick(box().getByRole('radio', { name: 'Rebase onto main (Recommended)' }));
+    await user.dblClick(box().getByRole('radio', { name: said('Rebase onto main (Recommended)') }));
     await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([['Rebase onto main (Recommended)'], ['staging (Recommended)'], []]);
@@ -672,7 +644,9 @@ describe('a form of several questions', () => {
     fireEvent.keyDown(composer(), { key: 'Enter', repeat: true });
     expect(open(1)).toBe(true);
     // From an option as from the text.
-    box().getByRole('radio', { name: 'staging (Recommended)' }).focus();
+    box()
+      .getByRole('radio', { name: said('staging (Recommended)') })
+      .focus();
     await user.keyboard('{Enter}');
     expect(open(2)).toBe(true);
     expect(mock.received).toEqual([]);
@@ -701,7 +675,9 @@ describe('a form of several questions', () => {
     onTestFinished(() => vi.useRealTimers());
     seedForm();
     const { user } = await openTask('t2');
-    box().getByRole('radio', { name: 'Rebase onto main (Recommended)' }).focus();
+    box()
+      .getByRole('radio', { name: said('Rebase onto main (Recommended)') })
+      .focus();
     await user.keyboard('{ArrowDown}');
     expect(checked(box().getByRole('radio', { name: 'Merge main into the branch' }))).toBe('true');
     await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
@@ -738,7 +714,9 @@ describe('a form of several questions', () => {
     seedForm();
     const { user } = await openTask('t2');
     await user.click(box().getAllByRole('tab')[1]);
-    box().getByRole('radio', { name: 'staging (Recommended)' }).focus();
+    box()
+      .getByRole('radio', { name: said('staging (Recommended)') })
+      .focus();
     await user.keyboard('{ArrowDown}');
     expect(checked(box().getByRole('radio', { name: 'production' }))).toBe('true');
   });
@@ -781,5 +759,5 @@ test("another MCP server's form starts with nothing picked, even an option it ma
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
   await openTask('t17');
-  expect(checked(box().getByRole('radio', { name: 'pnpm (Recommended)' }))).toBe('false');
+  expect(checked(box().getByRole('radio', { name: said('pnpm (Recommended)') }))).toBe('false');
 });

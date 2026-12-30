@@ -79,7 +79,7 @@ describe('GitHub Copilot sign-in', () => {
       return { ...meta, providers: meta.providers.map((p) => ({ ...p, available: false, reason, models: [] })) };
     });
     const { user } = renderApp();
-    const banner = (await screen.findByText(reason)).closest('output')!;
+    const banner = (await screen.findByText(reason)).closest('[role="status"]')!;
     await user.click(within(banner).getByRole('button', { name: 'Open Settings' }));
     expect(await screen.findByRole('region', { name: 'GitHub Copilot' })).toBeTruthy();
     // One line, also in Settings.
@@ -288,7 +288,9 @@ describe('GitHub Copilot sign-in', () => {
 
   test('Open Settings in the signed-out banner lands on the Copilot account', async () => {
     const { user } = renderApp('?copilot=out&device=off');
-    const banner = (await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).closest('output')!;
+    const banner = (await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).closest(
+      '[role="status"]',
+    )!;
     await user.click(within(banner).getByRole('button', { name: 'Open Settings' }));
     const card = within(await screen.findByRole('region', { name: 'GitHub Copilot' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('account-copilot-title'));
@@ -508,7 +510,7 @@ describe('the app while Copilot is signed in to another account', () => {
     await user.click(card.getByRole('button', { name: 'Change account' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Change account' }));
     expect(await card.findByText(/^Signed out monalisa\./)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Copilot is signed in to another account' })).toBeNull(),
     );

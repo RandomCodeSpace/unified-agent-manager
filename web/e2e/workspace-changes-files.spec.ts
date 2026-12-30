@@ -86,26 +86,21 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   for (const name of ['new.txt', 'fA.txt', 'f[AB].txt'])
     await expect(row(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
   // Each row counts its file: a rename only its changed line, a binary file none, a deleted file its removed lines.
-  await expect(row('new.txt')).toHaveAccessibleName(/^new\.txt from old\.txt .*\+1 ?, renamed$/);
+  await expect(row('new.txt')).toHaveAccessibleName(/^new\.txt from old\.txt .*1 added ?, renamed$/);
   await expect(row('new.txt')).toContainText('from old.txt');
-  await expect(row('bin.dat')).toHaveAccessibleName(/^bin\.dat .*binary ?, /);
-  await expect(row('gone.txt')).toHaveAccessibleName(/^gone\.txt .*−2 ?, deleted$/);
+  await expect(row('bin.dat')).toHaveAccessibleName(/^bin\.dat (?!.*binary.*binary).*binary ?, /);
+  await expect(row('gone.txt')).toHaveAccessibleName(/^gone\.txt .*2 removed ?, deleted$/);
   await expect(row('package-lock.json')).toHaveAccessibleName(/^package-lock\.json Lockfile /);
   // The list draws no diff: the open file's is under it.
   await expect(panel.getByRole('navigation', { name: 'Changed files' }).getByRole('row')).toHaveCount(0);
 
   // A rename in the index names where it came from and shows only the changed line.
   const renamed = await card('new.txt');
-  await expect(renamed).toContainText('from old.txt');
-  await expect(renamed.getByRole('row', { name: /\+ extra$/ })).toBeVisible();
+  await expect(renamed).toContainText(/^Renamed\s*old\.txt\s*new\.txt/);
+  await expect(renamed.getByRole('row', { name: /\+ added extra$/ })).toBeVisible();
   await expect(renamed).toContainText('17 unchanged lines');
-  await expect(renamed.getByRole('row', { name: /\+ line \d+$/ })).toHaveCount(0);
+  await expect(renamed.getByRole('row', { name: /\+ added line \d+$/ })).toHaveCount(0);
   await expect(renamed.getByRole('button', { name: 'Open new.txt' })).toBeEnabled();
-
-  // An untracked binary file.
-  const binary = await card('bin.dat');
-  await expect(binary).toContainText('binary');
-  await expect(binary.getByText('Binary file: no textual diff is available.')).toBeVisible();
 
   // A diff over the size limit.
   const big = await card('big.txt');
@@ -115,15 +110,20 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   // A deleted file: its removed lines, named in its hunk bar, and nothing to open.
   const gone = await card('gone.txt');
   await expect(gone.getByRole('button', { name: 'Open gone.txt' })).toBeDisabled();
-  await expect(gone.getByText('Lines 1–2', { exact: true })).toBeVisible();
-  await expect(gone.getByRole('row', { name: /- bye 1$/ })).toBeVisible();
-  await expect(gone.getByRole('row', { name: /- bye 2$/ })).toBeVisible();
+  await expect(gone.getByText('Removed lines 1–2', { exact: true })).toBeVisible();
+  await expect(gone.getByRole('row', { name: /− removed bye 1$/ })).toBeVisible();
+  await expect(gone.getByRole('row', { name: /− removed bye 2$/ })).toBeVisible();
 
   // A tracked file named like a glob diffs itself alone.
   const glob = await card('f[AB].txt');
-  await expect(glob.getByRole('row', { name: /\+ more$/ })).toBeVisible();
+  await expect(glob.getByRole('row', { name: /\+ added more$/ })).toBeVisible();
   await expect(glob).not.toContainText('more-a');
-  await expect((await card('fA.txt')).getByRole('row', { name: /\+ more-a$/ })).toBeVisible();
+  await expect((await card('fA.txt')).getByRole('row', { name: /\+ added more-a$/ })).toBeVisible();
+
+  // An untracked binary file.
+  const binary = await card('bin.dat');
+  await expect(binary.getByText('Binary file: no textual diff is available.', { exact: true })).toBeVisible();
+  await expect(binary.getByText('binary', { exact: true })).toHaveCount(0);
 });
 
 test('an open file reverts one hunk, Viewed and comments last over a reload, a file reads its diff when it opens, and the panel rereads and resizes', async ({
@@ -165,7 +165,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await expect(reverts).toHaveCount(1);
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   expect([lines[1], lines[27]]).toEqual(['LINE 2', 'line 28']);
-  await expect(edited.getByRole('row', { name: /\+ LINE 28$/ })).toHaveCount(0);
+  await expect(edited.getByRole('row', { name: /\+ added LINE 28$/ })).toHaveCount(0);
 
   // Viewed is ticked on the open file; a line comment collects at the bottom, and its file's row counts it.
   await edited.getByRole('checkbox', { name: 'Viewed file.txt' }).click();
@@ -191,7 +191,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
 
   // The first file is open under the list; another file reads its diff when it opens.
   edited = panel.getByRole('region', { name: 'file.txt', exact: true });
-  await expect(edited.getByRole('row', { name: /\+ LINE 2$/ })).toBeVisible();
+  await expect(edited.getByRole('row', { name: /\+ added LINE 2$/ })).toBeVisible();
   const diffRead = page.waitForRequest(
     (r) => r.url().includes('/changes/file?') && new URL(r.url()).searchParams.get('path') === 'notes.txt',
   );
@@ -201,8 +201,8 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
 
   // Open on the visible Thread, the list is read again without Refresh, and the open file's diff with it.
   fs.appendFileSync(notes, 'note two\n');
-  await expect(noted.getByRole('row', { name: /\+ note two$/ })).toBeVisible();
-  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^notes\.txt .*1 comment \+2 ?, /);
+  await expect(noted.getByRole('row', { name: /\+ added note two$/ })).toBeVisible();
+  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^notes\.txt .*1 comment 2 added ?, /);
   // And at once when the tab becomes visible again.
   const reads = await page.evaluate(() => {
     const doc = document as Document & { visibilityState: DocumentVisibilityState };
@@ -223,7 +223,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   expect(reads.filter((u) => u.includes('/changes?scope=task'))).toHaveLength(1);
 
   // The inner edge resizes the panel by keyboard and by drag, double-click resets, and the width is kept.
-  const handle = () => panel.getByRole('separator', { name: 'Resize panel' });
+  const handle = () => panel.getByRole('separator', { name: 'Changes' });
   const start = Number(await handle().getAttribute('aria-valuenow'));
   const width = () => panel.evaluate((el) => Math.round(el.getBoundingClientRect().width));
   expect(await width()).toBe(start);
@@ -249,7 +249,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await expect.poll(width).toBe(start);
 });
 
-test("an edit call's recorded diff in the transcript shows 400 rows until Show all", async ({
+test("an edit call's recorded diff in the transcript shows 400 lines until Show all", async ({
   page,
   project,
   model,
@@ -272,16 +272,28 @@ test("an edit call's recorded diff in the transcript shows 400 rows until Show a
   await expect(conv.getByText('Long file created.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await toggleDetails(turnDetails(page));
-  await conv.getByRole('button', { name: /^Created long\.txt , \+500/ }).click();
-  await conv.getByRole('button', { name: 'long.txt +500 create diff' }).click();
+  const created = conv
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'Open long.txt', exact: true }) });
+  await created.getByRole('button', { name: /\bCreated Done \+500\b/ }).click();
+  await created.getByRole('button', { name: 'Edited Done 500 added +500', exact: true }).click();
   const diff = conv.getByRole('region', { name: `Diff for ${file} +500` });
-  // The hunk's head and 399 of its lines.
-  await expect(diff.getByRole('row')).toHaveCount(400);
-  await expect(diff.getByRole('row', { name: /\+row 399$/ })).toHaveCount(1);
-  await expect(diff.getByRole('row', { name: /\+row 400$/ })).toHaveCount(0);
-  await diff.getByRole('button', { name: 'Show all 501 lines' }).click();
-  await expect(diff.getByRole('row')).toHaveCount(501);
-  await expect(diff.getByRole('row', { name: /\+row 500$/ })).toHaveCount(1);
+  // The limit counts added lines, excluding the hunk bar. Offscreen slices hold their lines in one cell.
+  const table = diff.getByRole('table');
+  const checkLines = async (count: number) => {
+    await expect
+      .poll(() => table.evaluate((el) => el.textContent.match(/row \d+/g)))
+      .toEqual(Array.from({ length: count }, (_, i) => 'row ' + (i + 1)));
+    await table.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(table.getByRole('row', { name: new RegExp('\\+ added row ' + count + '$') })).toBeInViewport();
+  };
+  await checkLines(400);
+  await expect(table.getByRole('row', { name: /\+ added row 399$/ })).toHaveCount(1);
+  await expect(table.getByRole('row', { name: /\+ added row 401$/ })).toHaveCount(0);
+  await diff.getByRole('button', { name: 'Show all 500 lines', exact: true }).click();
+  await checkLines(500);
   await expect(diff.getByRole('button', { name: /^Show all/ })).toHaveCount(0);
 });
 
@@ -340,9 +352,13 @@ test('Changes opens beside the conversation, widens and narrows again, and closi
     const restore = panel.getByRole('button', { name: 'Restore details width' });
     await expect(restore).toBeFocused();
     await expect.poll(() => widthOf(panel)).toBeGreaterThan(own);
+    // Refresh only appears in the final header. The loading header can receive Enter first.
+    await expect(panel.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible();
+    await expect(restore).toBeFocused();
     expect(await widthOf(chat)).toBeGreaterThanOrEqual(380);
     await restore.press('Enter');
     await expect.poll(() => widthOf(panel)).toBe(own);
+    await expect(widen).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect.poll(() => widthOf(chat)).toBe(pane);

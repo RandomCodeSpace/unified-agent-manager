@@ -137,14 +137,14 @@ export const commit = (message: string, ...files: string[]) =>
 
 /**
  * Waits until uam has read the native captures of the `index`th turn with
- * changes: its Changed chip then opens the turn's reader. uam reads them once
+ * changes: its files button then opens the turn's reader. uam reads them once
  * the CLI is idle, retrying for a while; a prompt sent before that leaves them
  * unknown for good, and a rewind sent before then can find the CLI busy.
  */
 export async function capturedTurn(page: Page, index: number) {
   await expect(
     conversation(page)
-      .getByRole('button', { name: /^Changed \d+ files?/ })
+      .getByRole('button', { name: /^\d+ files?\b.*added/ })
       .nth(index),
   ).toHaveAttribute('aria-haspopup', 'dialog', { timeout: 45_000 });
 }

@@ -8,7 +8,7 @@ import { ComposerQuestion } from '../../src/components/interactions/composerQues
 import { permissionButtons } from '../../src/components/interactions/permission';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { weightOf } from './look';
-import { composer, openTask } from './render';
+import { composer, off, openTask, said } from './render';
 
 const session = {
   id: 't',
@@ -35,6 +35,8 @@ test('a write request shows its change as a diff: no git headers, and the path o
   const { container } = render(<InteractionCard session={session} interaction={write} onUpdate={() => {}} />);
   const table = await screen.findByRole('table');
   expect(table.textContent).toContain('hi');
+  // The parts of a path that is cut to its place are for the eye alone.
+  for (const cut of container.querySelectorAll('[aria-hidden="true"]')) cut.remove();
   const text = container.textContent ?? '';
   for (const header of ['diff --git', 'index 0000000', '--- a/', '+++ b/', 'create file mode'])
     expect(text).not.toContain(header);
@@ -79,11 +81,9 @@ test('a permission card spans the column and wraps a command only at its spaces,
   );
   const pre = document.querySelector('pre')!;
   expect(pre.textContent).toBe(command);
-  expect(pre.className).toContain('overflow-x-auto');
-  expect(pre.className).not.toContain('[overflow-wrap:anywhere]');
   // Each word is unbreakable, so the line can wrap only at its spaces.
-  const words = [...pre.querySelectorAll('span.whitespace-nowrap')].map((s) => s.textContent);
-  expect(words).toEqual(command.split(' '));
+  const words = [...pre.querySelectorAll('.nd-code-word')].map((s) => s.textContent);
+  expect(words).toEqual(command.split(' ').filter((word) => /\W/.test(word)));
   const card = screen.getByRole('group', { name: 'Run shell command' });
   expect(card.className).toContain('w-full');
   expect(card.className).not.toContain('w-fit');
@@ -167,10 +167,32 @@ test('owner approvals show literal consequences with collapsed Git details and n
   expect(container.querySelector('pre')!.textContent).toBe(asked.detail);
   unmount();
   render(<InteractionCard session={session} interaction={asked} onUpdate={() => {}} />);
-  expect(screen.getByRole('heading', { name: 'Owner approval' }).querySelector('.fill-direction')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Owner approval' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Owner approval' }).querySelector('[data-arrow]')).toBeTruthy();
   expect(screen.getByText('View command and affected work').closest('details')!.open).toBe(false);
   expect(screen.getByRole('button', { name: 'Answer' }).hasAttribute('disabled')).toBe(true);
   expect(screen.getAllByText('Decline')).toHaveLength(1);
+});
+
+test('the question has the weight of a title, and what it explains reads as text', () => {
+  const ask = (text: string) => {
+    const question = { text, choices: ['Yes', 'No'], custom: false };
+    const asked: Interaction = { id: 'q', kind: 'question', title: 'Question', state: 'pending', time: write.time };
+    const { container, unmount } = render(
+      <OneQuestion interaction={asked} question={question} chosen={[]} disabled={false} />,
+    );
+    const titles = [...container.querySelectorAll('[data-strong]')].map((el) => el.textContent);
+    // All of it names the choices.
+    expect(screen.getByRole('radiogroup').getAttribute('aria-labelledby')).toBe(
+      screen.getByText(/arm64/).closest('[id]')!.id,
+    );
+    unmount();
+    return titles;
+  };
+  expect(ask('Ship arm64 too?')).toEqual(['Ship arm64 too?']);
+  expect(ask('Which platforms?\n\nNotes:\n\n- arm64 has no tester')).toEqual(['Which platforms?']);
+  // Many lines in one paragraph would be a wall of heavy text.
+  expect(ask(`${'Each platform is a job of four minutes. '.repeat(8)}Ship arm64 too?`)).toEqual([]);
 });
 
 test('a choice row is named by its choice alone and never offers a second click to answer', () => {
@@ -201,13 +223,16 @@ test("a composer question's choices show inline code as code, and a short viewpo
   };
   const { container } = render(<OneQuestion interaction={asked} question={question} chosen={[]} disabled={false} />);
   // The radio keeps the choice's words as its name.
-  const row = screen.getByRole('radio', { name: 'Delete only `w1-probe.txt`' }).closest('label')!;
+  const row = screen.getByRole('radio', { name: said('Delete only `w1-probe.txt`') }).closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
   expect(row.textContent).not.toContain('`');
-  // The block takes a part of the pane (half on a phone), its answer row included; the options scroll inside.
-  expect(container.firstElementChild!.className).toContain('max-h-[max(40cqh-3.5rem,min(22rem,94cqh-10rem))]');
-  expect(container.firstElementChild!.className).toContain('max-sm:max-h-[calc(50cqh-3.5rem)]');
-  expect(container.querySelector('.overflow-y-auto')).not.toBeNull();
+  // Nodaic's Composer caps the block to a part of the window. The options scroll inside it: the question's box
+  // gives up height (min-h-0 all the way up) and takes the keyboard's focus to scroll.
+  expect(container.firstElementChild!.className).toContain('min-h-0');
+  const scroller = screen.getByRole('region', { name: 'Question' });
+  expect(scroller.contains(row)).toBe(true);
+  expect(scroller.tabIndex).toBe(0);
+  expect(scroller.className).toContain('min-h-0');
   // The header and the Thread row say Needs answer; the card does not repeat it.
   expect(screen.queryByText('Needs answer')).toBeNull();
 });
@@ -394,8 +419,7 @@ test('while an answer is on its way the choice rows say they are disabled, so th
     time: '2026-11-04T00:00:00Z',
     questions: [question],
   };
-  const rows = () =>
-    ['Red', 'Blue'].map((name) => screen.getByRole('radio', { name }).closest('label')!.hasAttribute('data-disabled'));
+  const rows = () => ['Red', 'Blue'].map((name) => off(screen.getByRole('radio', { name })));
   const { rerender } = render(
     <OneQuestion interaction={asked} question={question} chosen={['Red']} disabled={false} />,
   );

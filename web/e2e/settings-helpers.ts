@@ -144,6 +144,13 @@ export async function openSettings(page: Page, label: string) {
     .click();
 }
 
+/** The Usage button in the open sidebar, or on its rail while there is no Thread. */
+export const usageButton = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Threads' })
+    .or(page.getByRole('navigation', { name: 'Sidebar' }))
+    .getByRole('button', { name: /^Usage/ });
+
 /** A scripted reply whose usage the model reports as these token counts. */
 export const withUsage = (content: string, prompt_tokens: number, completion_tokens: number) => ({
   content,

@@ -4,17 +4,20 @@ import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { joinedWords } from './look';
 import { log, openSubagentIndex, openTask, openTool, wide, type User } from './render';
+import { openDetails } from './details';
 
 describe('subagents', () => {
-  // An open dimming layer: a dialog's backdrop, not a popover's anchored positioner.
-  const BACKDROP = '[role="presentation"][data-open]:not([data-side])';
+  /** The sheet is still up, also while a reader over it puts it out of a screen reader's reach. */
+  const sheetUp = () =>
+    [...document.querySelectorAll('[role="dialog"]')].some(
+      (d) => d.querySelector('h2')?.textContent === 'Agents and commands',
+    );
   // The strip's sheet: one box for the subagents.
   const sheet = async () => within(await screen.findByRole('dialog', { name: 'Agents and commands' }));
   // The turns' details hold their replies' chips (the live rows left the transcript for the work column).
   const chip = async (user: User, name: RegExp) =>
     waitFor(async () => {
-      for (const button of document.querySelectorAll<HTMLElement>('[role="log"] [data-turn-steps]'))
-        if (button.getAttribute('aria-expanded') !== 'true') await user.click(button);
+      openDetails(document.querySelector('[role="log"]') ?? document.body);
       return log().getByRole('button', { name });
     });
   // A subagent opens from the strip's sheet: its row's reader, then "Open as conversation".
@@ -27,7 +30,7 @@ describe('subagents', () => {
   };
   /** A row's name alone: its button also says what the subagent does, its counts and its state. */
   const nameOf = (row: HTMLElement) => row.querySelector('.truncate')!.firstChild!.textContent!;
-  const flashed = () => document.querySelector<HTMLElement>('.animate-flash');
+  const flashed = () => document.querySelector<HTMLElement>('[data-nd-flash]');
   // A subagent opens in the Conversation pane: its transcript, under the header's bar.
   const view = async (name: string) => screen.findByRole('region', { name: `Transcript of ${name}` });
   const bar = () => screen.getByRole('group', { name: /^State: / });
@@ -54,13 +57,15 @@ describe('subagents', () => {
       'Finished 1',
       'All 5',
     ]);
+    expect(index.getByRole('button', { name: 'Finished 1' }).getAttribute('data-tone')).toBe('neutral');
+    expect(index.getByRole('button', { name: 'All 5' }).getAttribute('data-tone')).toBe('neutral');
     await user.click(index.getByRole('button', { name: 'Failed 1' }));
     expect(index.queryByRole('button', { name: /^Check the heading order/ })).toBeNull();
     await user.click(index.getByRole('button', { name: /^Run the accessibility linter/ }));
-    // Its reader (in the list's place: no room beside the sheet here), the sheet still open, its error whole; the conversation stays.
-    const peek = within(await screen.findByRole('region', { name: 'Run the accessibility linter' }));
+    // Its reader opens over the sheet, which stays open, its error whole; the conversation stays.
+    const peek = within(await screen.findByRole('dialog', { name: 'Run the accessibility linter' }));
     expect(peek.getByText('axe-core is not installed in this project.')).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
+    expect(sheetUp()).toBe(true);
     expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull();
     await user.click(peek.getByRole('button', { name: 'Open as conversation' }));
     // The pane: its transcript in the Thread's place, the sheet gone, the bar red, the URL its own.
@@ -79,24 +84,14 @@ describe('subagents', () => {
     expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   });
-  // The sheet's box at a wide desktop: 900px of room left of it, so a row's reader opens beside it.
-  const roomBeside = () => {
-    const rect = HTMLElement.prototype.getBoundingClientRect;
-    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return this.matches('[data-popup]')
-        ? DOMRect.fromRect({ x: 900, y: 100, width: 560, height: 500 })
-        : rect.call(this);
-    });
-    onTestFinished(() => spy.mockRestore());
-  };
-  test("the sheet opens on its first row: the arrows move at once, a row's reader beside it adds no dim and closes back to that row, and the sheet back to its button", async () => {
-    roomBeside();
+  test("the sheet opens on its first row: the arrows move at once, a row's reader closes back to that row, and the sheet back to its button", async () => {
     wide();
     const { user } = await openTask('t8');
     const button = await screen.findByRole('button', { name: /Show the subagents$/ });
     const index = await openSubagentIndex(user);
+    expect(index.getByText('Esc')).toBeTruthy();
+    expect(index.getByText('↑') && index.getByText('↓')).toBeTruthy();
+    expect(index.getByText('↵')).toBeTruthy();
     const rows = index.getAllByRole('button', { name: /, (running|failed|finished|idle|stopped)/ });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     await user.keyboard('{ArrowDown}');
@@ -105,17 +100,16 @@ describe('subagents', () => {
     expect(document.activeElement).toBe(rows[0]);
     await user.keyboard('{ArrowUp}');
     expect(document.activeElement).toBe(index.getByRole('searchbox', { name: 'Search agents and commands' }));
-    // Enter on a row: its reader beside the sheet, the row marked open, one dim (the sheet's).
+    // Enter on a row: its reader opens over the sheet, the row marked open.
     rows[1].focus();
     await user.keyboard('{Enter}');
     const name = nameOf(rows[1]);
     const peek = await screen.findByRole('dialog', { name });
     expect(within(peek).getByRole('button', { name: 'Open as conversation' })).toBeTruthy();
     expect(rows[1].getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelectorAll(BACKDROP)).toHaveLength(1);
     // A press inside the reader is not a press away from the sheet.
     await user.click(within(peek).getByRole('heading', { name }));
-    expect(screen.getByRole('dialog', { name: 'Agents and commands', hidden: true })).toBeTruthy();
+    expect(sheetUp()).toBe(true);
     expect(screen.getByRole('dialog', { name })).toBeTruthy();
     // Esc closes the reader alone and focus goes back to the row; Esc again closes the sheet.
     await user.keyboard('{Escape}');
@@ -126,28 +120,29 @@ describe('subagents', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
-  test("with no room beside the sheet, a row's reader takes the list's place; Back and Esc return to the row", async () => {
+  test("with no room beside the sheet, a row's reader opens over the list; Close and Esc return to the row", async () => {
     const { user } = await openTask('t8');
     const index = await openSubagentIndex(user);
+    expect(index.getByText('Esc')).toBeTruthy();
+    expect(index.getByText('↑') && index.getByText('↓')).toBeTruthy();
+    expect(index.getByText('↵')).toBeTruthy();
     const rows = index.getAllByRole('button', { name: /, (running|failed|finished|idle|stopped)/ });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     await user.keyboard('{ArrowDown}{Enter}');
     const name = nameOf(rows[1]);
-    const peek = await index.findByRole('region', { name });
-    // In the sheet, focus on its heading; the list and its search are out of the way; no second dialog or dim.
-    await waitFor(() => expect(document.activeElement).toBe(within(peek).getByRole('heading', { name })));
-    expect(index.queryByRole('searchbox', { name: 'Search agents and commands' })).toBeNull();
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(document.querySelectorAll(BACKDROP)).toHaveLength(1);
-    await user.click(within(peek).getByRole('button', { name: 'Back to the list' }));
-    expect(index.queryByRole('region', { name })).toBeNull();
-    expect(document.activeElement).toBe(rows[1]);
-    // Esc inside it is Back too: the sheet stays.
+    const peek = await screen.findByRole('dialog', { name });
+    // Focus is in the reader, and the list and its search are out of reach.
+    await waitFor(() => expect(peek.contains(document.activeElement)).toBe(true));
+    expect(screen.queryByRole('searchbox', { name: 'Search agents and commands' })).toBeNull();
+    await user.click(within(peek).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(rows[1]));
+    // Esc closes the reader alone: the sheet stays.
     await user.keyboard('{Enter}');
-    await index.findByRole('region', { name });
+    await screen.findByRole('dialog', { name });
     await user.keyboard('{Escape}');
-    expect(index.queryByRole('region', { name })).toBeNull();
-    expect(document.activeElement).toBe(rows[1]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(rows[1]));
     expect(screen.getByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
   });
   test('a subagent waiting on the owner says what it needs', async () => {
@@ -216,7 +211,7 @@ describe('subagents', () => {
     expect(within(row).getByText('in the background').className).toBe('sr-only');
     expect(within(row).getByTitle('In the background')).toBeTruthy();
     await user.click(row);
-    const peek = within(await screen.findByRole('region', { name: 'Run the Accessibility linter' }));
+    const peek = within(await screen.findByRole('dialog', { name: 'Run the Accessibility linter' }));
     expect(peek.getByText(/Claude Haiku 4\.5/)).toBeTruthy();
     vi.restoreAllMocks();
   });
@@ -275,6 +270,8 @@ describe('subagents', () => {
     expect(within(fromChip).queryByRole('button', { name: /^From / })).toBeNull();
   });
   test("an earlier reply's chip opens the sheet on its list; a row opens the subagent, whose Thread crumb leads to where it was spawned", async () => {
+    // Only full motion lights what a jump lands on; the default one shows no animation.
+    localStorage.setItem('uam.motion', 'on');
     const { user } = await openTask('t22');
     const held = await chip(user, /^12 subagents · [\d.]+M tokens · 11 finished · 1 running/);
     expect(held.getAttribute('aria-expanded')).toBeNull();
@@ -285,7 +282,7 @@ describe('subagents', () => {
     await user.click(list.getByRole('button', { name: 'All 12' }));
     const rows = list.getAllByRole('button', { name: /^Audit package / });
     expect(rows).toHaveLength(12);
-    expect(rows[0].textContent).toMatch(/Audit package internal\/store .*, running$/);
+    expect(rows[0].textContent.trim()).toMatch(/Audit package internal\/store .*, running$/);
     await user.click(list.getByRole('button', { name: /^Audit package internal\/web .*, finished$/ }));
     await asConversation(user);
     const transcript = within(await view('Audit package internal/web'));
@@ -359,7 +356,7 @@ describe('subagents', () => {
     await asConversation(user);
     await view('Audit package internal/store');
     const tools = await openTool(user, 'Usage');
-    expect(tools.getByText(/^Read only · Audit package internal\/store/)).toBeTruthy();
+    expect(tools.getByText(/^Read only, Audit package internal\/store/)).toBeTruthy();
     expect(tools.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Usage', 'Agent']);
     expect(tools.getByText('Runs').nextElementSibling?.textContent).toBe('3');
     await user.click(tools.getByRole('tab', { name: 'Agent' }));
@@ -447,13 +444,15 @@ describe('subagents', () => {
     await waitFor(() => expect(document.activeElement).toBe(alert));
   });
   test('the sheet lists a reused subagent once, in its first turn, with its runs; each later turn points back to it', async () => {
+    // Only full motion lights what a jump lands on; the default one shows no animation.
+    localStorage.setItem('uam.motion', 'on');
     const { user } = await openTask('t22');
     const index = await openSubagentIndex(user);
     const first = within(index.getByRole('region', { name: /^“Audit every Go and TS package/ }));
     const original = first.getByRole('button', { name: /^Audit package internal\/store .*3 runs .*, running$/ });
     expect(original.textContent).toContain('3 runs');
     // A count is a neutral block (ui/blocks), not a filled pill.
-    expect(original.querySelector<HTMLElement>('[title="3 runs"]')!.dataset.tone).toBe('none');
+    expect(original.querySelector<HTMLElement>('[title="3 runs"]')!.dataset.tone).toBe('neutral');
     expect(index.getAllByRole('button', { name: /^Audit package internal\/store / })).toHaveLength(1);
     // Run 2 came during turn 2, run 3 runs in turn 3: a reference row in each, never the row itself.
     for (const turn of [/^“Yes, run the rest/, /^“Retry the failed ones/]) {

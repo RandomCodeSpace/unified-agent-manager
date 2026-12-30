@@ -1,6 +1,16 @@
 // A Thread's branch in the Project folder, and the git rules agents get (docs/guide/git-and-gitlab.md "Branches and worktrees", docs/guide/copilot.md "Copilot configuration").
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState, type Model } from './harness';
+import {
+  switchTarget,
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  type Model,
+} from './harness';
 import { openSettings } from './settings-helpers';
 import { git } from './workspace-helpers';
 
@@ -93,7 +103,7 @@ test('the commit and pull request instructions save and reset in Settings and re
         commit_prompt: 'Start every subject with WIDGET.',
         gitlab_mr_prompt: 'Title merge requests with GADGET.',
       });
-    await page.getByRole('switch', { name: 'Co-author' }).click();
+    await switchTarget(page.getByRole('switch', { name: 'Co-author' })).click();
     await page.getByRole('textbox', { name: 'Co-author name' }).fill('Ada <ada@example.com>');
     await formOf(page.getByRole('textbox', { name: 'Co-author name' }))
       .getByRole('button', { name: 'Save' })

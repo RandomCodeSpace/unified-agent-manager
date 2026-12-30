@@ -38,9 +38,9 @@ async function history(page: Page, project: Project, model: Model, turns = TURNS
   return url;
 }
 
-/** A second reader with no cached pages: a fresh browser context signed in. */
+/** A second reader with no cached pages: a fresh browser context signed in. Its window is lower than the newest page, so nothing older is read on opening. */
 async function freshReader(browser: Browser, url: string, token: string): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 600 } });
   const res = await context.request.post(new URL('/api/login', url).href, { data: { token } });
   expect(res.status()).toBe(204);
   return context.newPage();
@@ -164,7 +164,7 @@ test('scrolling up pages older history to the first message, holds still while a
   await expect(threadState(live, 'Working')).toBeVisible();
   await expect(liveConv.getByText(line(60), { exact: true })).toBeAttached();
   expect(Math.abs((await offsetOf(live, anchor.text))! - anchor.offset)).toBeLessThanOrEqual(4);
-  const jump = live.getByRole('button', { name: 'Jump to bottom' });
+  const jump = live.getByRole('button', { name: 'Go to the newest message' });
   await expect(jump.first()).toBeVisible();
 
   await jump.first().click();
@@ -199,7 +199,7 @@ test('Jump to bottom while an older page loads: the next scroll up reads that pa
       await expect(loading).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 20_000 });
   await readsPage(1);
-  await reader.getByRole('button', { name: 'Jump to bottom' }).first().click();
+  await reader.getByRole('button', { name: 'Go to the newest message' }).click();
   await expectPinned(reader);
   await expect(loading).toHaveCount(0);
 
@@ -241,7 +241,7 @@ test('a turn longer than the first page says its time at its end before its prom
   const conv = conversation(page);
   await expect(conv.getByText('Read every part.', { exact: true })).toBeVisible();
   await expect(conv.getByText('long turn', { exact: true })).toHaveCount(0);
-  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s\. (?:Show|Hide) this turn's details$/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s ?\. (?:Show|Hide) this turn's details$/);
   await expect(conv.getByRole('button', { name: 'Copy message' })).toBeAttached();
 });
 
@@ -280,26 +280,29 @@ test('the rail beside the conversation goes to a message whose page is not loade
   const conv = conversation(reader);
   await expect(conv.getByText(answer(TURNS), { exact: true })).toBeVisible();
   const rail = reader.getByRole('slider', { name: 'Your messages' });
-  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS} of ${TURNS}: ${ask(TURNS)}`);
+  /** "2 of 12, 16:42: history turn 02", and the start of the answer once its page is loaded. */
+  const at = (n: number) => new RegExp(`^${n} of ${TURNS}, .+: ${ask(n)}(\\. Answer: Reply ${n} of the history .+)?$`);
+  await expect(rail).toHaveAttribute('aria-valuetext', at(TURNS));
   await expect(conv.getByText(ask(2), { exact: true })).toHaveCount(0);
 
   // The second of twelve marks: the card says it before anything is loaded.
   const box = (await rail.boundingBox())!;
   const second = { x: box.x + 6, y: box.y + (box.height * 1.5) / TURNS };
   await reader.mouse.move(second.x, second.y);
-  await expect(reader.getByText(new RegExp(`^2 of ${TURNS} · `))).toBeVisible();
+  await expect(reader.getByText(ask(2), { exact: true })).toBeVisible();
+  await expect(rail).toHaveAttribute('aria-valuetext', at(2));
   await expect(conv.getByText(ask(2), { exact: true })).toHaveCount(0);
   await reader.mouse.click(second.x, second.y);
   const landed = async (n: number) => {
     await expect(conv.getByText(ask(n), { exact: true })).toBeInViewport();
-    const [top, at] = await Promise.all([
+    const [top, message] = await Promise.all([
       conv.evaluate((el) => el.getBoundingClientRect().top),
       conv
         .getByText(ask(n), { exact: true })
         .evaluate((el) => el.closest('[data-history-anchor]')!.getBoundingClientRect().top),
     ]);
-    expect(Math.abs(at - top - 16), 'the message stands at the top').toBeLessThanOrEqual(2);
-    await expect(rail).toHaveAttribute('aria-valuetext', `${n} of ${TURNS}: ${ask(n)}`);
+    expect(Math.abs(message - top - 16), 'the message stands at the top').toBeLessThanOrEqual(2);
+    await expect(rail).toHaveAttribute('aria-valuetext', at(n));
   };
   await landed(2);
 
@@ -307,13 +310,13 @@ test('the rail beside the conversation goes to a message whose page is not loade
   await reader.keyboard.press('End');
   await reader.keyboard.press('ArrowUp');
   await reader.keyboard.press('ArrowUp');
-  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS - 2} of ${TURNS}: ${ask(TURNS - 2)}`);
+  await expect(rail).toHaveAttribute('aria-valuetext', at(TURNS - 2));
   await reader.keyboard.press('Enter');
   await landed(TURNS - 2);
 
   // Back at the end by keyboard, the last message is the marked one.
-  await reader.getByRole('button', { name: 'Jump to bottom' }).press('Enter');
-  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS} of ${TURNS}: ${ask(TURNS)}`);
+  await reader.getByRole('button', { name: 'Go to the newest message' }).press('Enter');
+  await expect(rail).toHaveAttribute('aria-valuetext', at(TURNS));
   await reader.context().close();
 
   // A second click while the pages to the first one's message load: no further page is read for the first.
@@ -444,7 +447,7 @@ test('a hit of the conversation search opens its Thread at that turn, older page
   await expect(threadState(page, 'Finished')).toBeVisible();
   const { dialog, search } = await openSearch(page);
   await search.fill('zebra');
-  const hits = dialog.getByRole('region', { name: 'In conversations' });
+  const hits = dialog.getByRole('list', { name: 'In conversations', exact: true });
   await hits.getByRole('button').first().click();
   await expect(page).toHaveURL(long);
   const reply = conversation(page).getByText('A zebra crosses here.', { exact: true });

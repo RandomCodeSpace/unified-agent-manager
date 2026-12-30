@@ -26,10 +26,10 @@ test('a Thread the service suggests settling says "Can settle" where it said Fin
   // The row shows the time alone, as every rested Thread; Settle carries the suggestion's mark under the pointer.
   expect(label().classList.contains('sr-only')).toBe(true);
   const action = side.getByRole('button', { name: 'Settle Sign the release archives' });
-  expect(action.classList.contains('text-muted')).toBe(true);
+  expect(action.dataset.variant).toBe('quiet');
   expect(action.querySelector('.lucide-check-check')).not.toBeNull();
   expect(row().querySelectorAll('[data-rung]')).toHaveLength(1);
-  expect(row().querySelector('.animate-spin')).toBeNull();
+  expect(row().querySelector('.nd-spinner')).toBeNull();
   expect(row().getBoundingClientRect().height).toBe(height);
 
   // Tooltip: the row's own tip gives the reason.
@@ -71,7 +71,9 @@ test('"1 can settle" is a line above Settled, not a mark on New thread; its list
 
   mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
   const line = await side.findByRole('button', { name: '1 can settle' });
-  expect(line.nextElementSibling?.getAttribute('data-nav')).toBe('shelf:Settled');
+  // The line stands right above Settled's own.
+  const buttons = side.getAllByRole('button');
+  expect(buttons[buttons.indexOf(line) + 1].closest('#sidebar-shelf')).toBeTruthy();
   expect(side.getByRole('button', { name: 'New thread' }).parentElement!.contains(line)).toBe(false);
 
   await user.click(line);

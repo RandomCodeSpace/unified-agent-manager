@@ -55,7 +55,11 @@ test('a nearly full disk is one line over every page with the way to the worktre
   await expect(line).toHaveCount(0);
   say({ of: 'worktrees', state: 'look', free_bytes: 1.8 * GB });
   await expect(line).toHaveText(/^The disk of the worktrees has 1\.8\sGB left\./);
-  expect((await line.boundingBox())!.height).toBeLessThanOrEqual(40);
+  // One 28px control, 6px above and below, and the banner's 1px bottom edge.
+  const height = (await line.boundingBox())!.height;
+  expect(Number.isInteger(height)).toBe(true);
+  expect(height).toBeLessThanOrEqual(41);
+  expect((await line.getByText(/^The disk of/).boundingBox())!.height).toBeLessThan(28);
   const colour = () => line.evaluate((el) => getComputedStyle(el).color);
   const warning = await colour();
 
@@ -64,7 +68,7 @@ test('a nearly full disk is one line over every page with the way to the worktre
   await expect(page.getByRole('heading', { name: 'Folder for new worktrees' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await line.getByRole('button', { name: 'Dismiss' }).click();
+  await line.getByRole('button', { name: 'Close' }).click();
   await expect(line).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
@@ -93,9 +97,15 @@ test.describe('on a phone', () => {
     await expect(line).toHaveText(/^The disk has 90\sMB left\./);
     // One line of text beside the link and the close.
     expect((await line.boundingBox())!.height).toBeLessThanOrEqual(48);
+    const textLines = await line.getByText(/^The disk has/).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+    expect(textLines).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     const boxes = [];
-    for (const name of ['Remove old worktrees', 'Dismiss']) {
+    for (const name of ['Remove old worktrees', 'Close']) {
       const button = line.getByRole('button', { name });
       const box = (await button.boundingBox())!;
       const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

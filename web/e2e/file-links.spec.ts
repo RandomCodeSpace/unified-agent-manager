@@ -154,13 +154,13 @@ test("the links of a removed worktree open the same files in the project's folde
   const from = "From the project's folder. The thread's worktree was removed.";
   await file('site/style.css').click();
   await expect(panel).toContainText('color: rgb');
-  await expect(panel.getByText(from)).toBeVisible();
+  await expect(panel.getByText(from).filter({ visible: true })).toBeVisible();
   // A path into the worktree itself, and a name without its folder.
   await file('README.md at line 1').click();
   await expect(panel).toContainText('Fixture');
-  await expect(panel.getByText(from)).toBeVisible();
+  await expect(panel.getByText(from).filter({ visible: true })).toBeVisible();
   await file('site/index.html').click();
-  await expect(panel.getByText(from)).toBeVisible();
+  await expect(panel.getByText(from).filter({ visible: true })).toBeVisible();
   // The page asked for the style sheet beside it, and did not get it: its link opens that one file.
   const title = panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Site title' });
   await expect(title).toBeVisible();
@@ -198,6 +198,7 @@ test('a name that several files have offers them in a menu, and nothing opens be
   await menu.getByRole('menuitem', { name: 'beta/index.ts' }).click();
   await expect(panel).toContainText("export const place = 'beta'");
   // Closing gives the focus back to the name.
+  await expect(panel.getByRole('button', { name: 'Close preview' })).toBeFocused();
   await panel.getByRole('button', { name: 'Close preview' }).click();
   await expect(chip).toBeFocused();
 });
@@ -292,37 +293,41 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   await expect(chip).toHaveText('store.go:3');
   await expect(chip).toHaveAttribute('title', 'store/store.go:3');
 
-  // The name in the link colour on the quiet fill, 23px high, and no line is higher than one of words alone.
-  const box = (await chip.boundingBox())!;
-  expect(Math.round(box.height)).toBe(23);
+  // The name on the quiet fill, which changes under the pointer, and no line is higher than one of words alone.
+  const label = chip.locator(':scope > span');
+  const box = (await label.boundingBox())!;
+  expect(Math.round(box.height)).toBe(21);
   const plain = await height('Plain words');
   for (const text of ['The code', 'The file', 'The folder', 'Two entries'])
     expect(await height(text), text).toBe(plain);
-  await expect(chip).toHaveCSS('text-decoration-line', 'none');
-  await expect(chip).toHaveCSS('border-radius', '6px');
-  const fill = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await chip.hover();
-  await expect.poll(() => chip.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(fill);
-  await expect(chip).toHaveCSS('text-decoration-line', 'none');
-  // Inline code has the same box less the icon.
   const code = line('The code').locator('code');
-  const [codeHeight, codePadding] = await code.evaluate((el) => [
-    el.getBoundingClientRect().height,
-    getComputedStyle(el).paddingLeft,
-  ]);
-  expect(Math.abs(codeHeight - box.height)).toBeLessThan(1);
-  await expect(chip).toHaveCSS('padding-left', codePadding as string);
+  expect(Math.abs((await code.boundingBox())!.height - box.height)).toBeLessThan(1);
+  await expect(label).toHaveCSS('padding-left', await code.evaluate((el) => getComputedStyle(el).paddingLeft));
+  const corner = await code.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+  expect(parseFloat(corner)).toBeGreaterThan(4);
+  await expect(label).toHaveCSS('border-top-left-radius', corner);
+  await expect(chip).toHaveCSS('text-decoration-line', 'none');
+  const fill = () => chip.evaluate((el) => getComputedStyle(el.firstElementChild!).backgroundColor);
+  const rest = await fill();
+  await chip.hover();
+  await expect.poll(fill).not.toBe(rest);
+  await expect(chip).toHaveCSS('text-decoration-line', 'none');
 
-  await expect(line('The folder').getByRole('button')).toHaveText(['store/', 'uam-run.logtemporary']);
+  await expect(line('The folder').getByRole('button')).toHaveText(['store/', 'uam-run.log temporary']);
   await expect(line('The folder').getByRole('link', { name: 'the guide, open README.md' })).toHaveText('the guide');
   await expect(line('Two entries').getByRole('link')).toHaveText(['web/index.ts', 'store/index.ts']);
-  await expect(conv.getByRole('table').getByRole('link', { name: 'Open store/store.go' })).toHaveText('store.go');
+  const inTable = conv.getByRole('table').getByRole('link', { name: 'Open store/store.go' });
+  await expect(inTable).toHaveText('store.go');
 
   // The step that made the file names it with the same chip, in a row of the same height as its neighbours.
   await toggleDetails(turnDetails(page));
-  const step = conv.getByRole('button', { name: /^Created store\/store\.go/ });
-  expect((await step.boundingBox())!.height).toBe(24);
-  await step.locator('[data-row-file]').click();
+  // The file is a link of its own beside the step's button, on the same line.
+  const made = conv
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'Open store/store.go', exact: true }) });
+  const step = made.getByRole('button', { name: /\bCreated Done\b/ });
+  expect((await made.boundingBox())!.height).toBe(24);
+  await made.getByRole('link', { name: 'Open store/store.go' }).click();
   const panel = page.getByRole('complementary', { name: 'Preview store.go' });
   await expect(panel).toContainText('func A()');
   await expect(step).toHaveAttribute('aria-expanded', 'false');
@@ -330,11 +335,15 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   await step.click({ position: { x: 4, y: 12 } });
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 
-  // The work column names it with that chip as well, and its rows are as high as the one without a file under them.
+  // The work column names it too, and its rows are as high as the one without a file under them.
   const work = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Changes' });
   const changed = work.getByRole('button', { name: /^store\/store\.go/ });
   await expect(changed.locator('[data-row-file] > [aria-hidden]')).toHaveText('store.go');
-  expect(Math.round((await changed.locator('[data-row-file]').boundingBox())!.height)).toBe(23);
+  // The row is the link: its name has the letters of the chip, and no box in the row's own box.
+  await expect(changed.locator('[data-row-file] > [aria-hidden]')).toHaveCSS(
+    'font-family',
+    await label.evaluate((el) => getComputedStyle(el).fontFamily),
+  );
   const rows = await work
     .getByRole('listitem')
     .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));
@@ -346,14 +355,33 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
   const cut = line('The long one').getByRole('link');
   await expect(cut).toHaveText(long);
-  const [head, tail] = [cut.getByText(/^a-component/), cut.getByText(/\.tsx$/).last()];
-  expect(await head.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  expect(await tail.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+  // The end of the name stands whole, its start gives way, and the name stays on one line.
+  const parts = cut.locator('[data-end]');
+  await expect(parts).toHaveAttribute('data-start', /^\u2060?a-\u2060?component/);
+  await expect(parts).toHaveAttribute('data-end', /\.tsx$/);
+  const cutOff = await parts.evaluate((el) => {
+    const start = getComputedStyle(el, '::before');
+    const end = getComputedStyle(el, '::after');
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = getComputedStyle(el).font;
+    const tail = context.measureText(el.getAttribute('data-end')!).width;
+    return (
+      start.textOverflow === 'ellipsis' &&
+      end.flexShrink === '0' &&
+      tail <= el.clientWidth &&
+      context.measureText(el.getAttribute('data-start')!).width + tail > el.clientWidth
+    );
+  });
+  expect(cutOff).toBe(true);
+  expect(await parts.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+  expect((await parts.boundingBox())!.height).toBeLessThan(28);
   expect((await cut.boundingBox())!.width).toBeLessThanOrEqual((await line('The long one').boundingBox())!.width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.emulateMedia({ forcedColors: 'active' });
-  await expect(chip).toHaveCSS('outline-style', 'solid');
+  await expect
+    .poll(() => chip.evaluate((el) => getComputedStyle(el.firstElementChild!).textDecorationLine))
+    .toBe('underline');
 });
 
 test('a finger has 44px on a file link, and the line keeps its height', async ({

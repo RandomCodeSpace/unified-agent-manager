@@ -123,7 +123,8 @@ describe('a uam form', () => {
     // A browser joins a label's inline parts as they are, so the space must be in the text ("VersionRequired" without it).
     const version = card.getByRole('textbox', { name: /^Version/ });
     expect(document.querySelector(`label[for="${version.id}"]`)!.textContent).toBe('Version Required');
-    expect(card.getByRole('group', { name: /^Environment/ }).querySelector('legend')!.textContent).toBe(
+    const environment = card.getByRole('radiogroup', { name: /^Environment/ });
+    expect(document.getElementById(environment.getAttribute('aria-labelledby')!)!.textContent).toBe(
       'Environment Required',
     );
     expect(document.querySelector(`label[for="${card.getByRole('textbox', { name: 'Notes' }).id}"]`)!.textContent).toBe(

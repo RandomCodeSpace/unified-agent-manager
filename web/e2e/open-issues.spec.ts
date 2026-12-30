@@ -26,16 +26,20 @@ const issueURL = (n: number) => `https://git.example.test/team/app/-/issues/${n}
 
 /** The open Thread links issue `n` from its actions menu. */
 async function expectIssue(page: Page, n: number) {
-  await page.evaluate(() => {
-    window.open = (url) => {
-      document.body.dataset.opened = String(url);
-      return null;
-    };
-  });
   await page.getByRole('button', { name: 'Thread actions' }).click();
   await page.getByRole('menuitem', { name: 'Open on the web' }).click();
-  await page.getByRole('menuitem', { name: `Issue #${n}` }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-opened', issueURL(n));
+  const issue = page.getByRole('menuitem', { name: 'Issue #' + n, exact: true });
+  await expect(issue).toHaveAttribute('href', issueURL(n));
+  await expect(issue).toHaveAttribute('target', '_blank');
+  // A link opens a tab directly, without calling window.open.
+  await page
+    .context()
+    .route(issueURL(n), (route) => route.fulfill({ contentType: 'text/html', body: 'Issue' }), { times: 1 });
+  const opened = page.waitForEvent('popup');
+  await issue.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(issueURL(n));
+  await tab.close();
 }
 
 test('ticked issues each start a Thread with the title and link, one that fails is named and tried again', async ({

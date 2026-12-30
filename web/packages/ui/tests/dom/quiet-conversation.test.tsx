@@ -6,7 +6,7 @@ import { api, type Item, type Subagent, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import { openAtTurn } from '../../src/lib/turnTarget';
 import * as data from '../../src/mock/data';
-import { openDetails } from './details';
+import { openDetails, shownText, titleOf } from './details';
 import { openSearch, renderApp } from './render';
 
 beforeEach(() => void vi.spyOn(api, 'receipts').mockResolvedValue({}));
@@ -61,7 +61,11 @@ const show = (...given: Parameters<typeof page>) => {
 };
 /** The lines of the conversation: one for each message of the owner. */
 const lines = () =>
-  [...document.querySelectorAll<HTMLElement>('[data-turn-end]')].map((line) => line.firstElementChild!.textContent);
+  [...document.querySelectorAll<HTMLElement>('[data-turn-end]')].map((line) => {
+    // Its words, then, after a point, the button that opens the files.
+    const [words, , files] = line.firstElementChild!.firstElementChild!.children;
+    return shownText(words) + (files ? ` | ${shownText(files)}` : '');
+  });
 /** What the agent says in the conversation. */
 const texts = () =>
   [...document.querySelectorAll<HTMLElement>('[data-turn-part] [data-reply-text]')].map((el) => el.textContent);
@@ -88,7 +92,7 @@ test('a message of the owner has one line for all that followed it, and only the
     'The installer check gave no answer, so I run it here.',
     'A subagent writes the summary.',
   ]);
-  expect(lines()).toEqual(['11m·6 subagents, 1 failed·4 threads']);
+  expect(lines()).toEqual(['11m · 6 subagents, 1 failed · 4 threads']);
   // The turn that runs has its live line in place of its line.
   expect(document.querySelectorAll('[data-live-line]')).toHaveLength(1);
   expect(screen.queryByRole('region', { name: /^Started thread/ })).toBeNull();
@@ -101,10 +105,11 @@ test('a message of the owner has one line for all that followed it, and only the
     'u4',
     'u5',
   ]);
-  expect(details('u1').textContent).toMatch(/^Your message·10m/);
+  expect(shownText(details('u1'))).toMatch(/^Your message · 10m/);
   // The step that says why a turn began is its head: nothing says it a second time.
   const head = within(details('u4')).getAllByRole('listitem')[0];
-  expect(head.textContent).toMatch(/Write the release notesfinished: The notes are in .*18s$/);
+  expect(titleOf(head)).toMatch(/^Write the release notes finished: The notes are in /);
+  expect(head.querySelector('.nd-work-time')!.textContent).toBe('18s');
   expect(within(details('u4')).getAllByText(/Write the release notes/)).toHaveLength(1);
   // The exchange with another thread is there whole, and the card of a started thread under its call.
   expect(details('u2').textContent).toContain('Port 8080, as before. Only the preview moved.');
@@ -128,8 +133,8 @@ test('the line sums the time that the turns worked and their files, not the time
     { onOpenChanges },
   );
   // One other thread has its name and what happened.
-  expect(lines()).toEqual(['30s·2 files·Notes finished']);
-  fireEvent.click(screen.getByRole('button', { name: 'Changed 2 files' }));
+  expect(lines()).toEqual(['30s · Notes finished | 2 files']);
+  fireEvent.click(screen.getByRole('button', { name: '2 files' }));
   expect(onOpenChanges).toHaveBeenLastCalledWith({ files: ['/w/a.go', '/w/b.go'], latest: true });
   openDetails();
   const sums = screen.getAllByLabelText("This turn's waybill");
@@ -155,9 +160,9 @@ test('each turn keeps its changes, its copy and its menu in the details', async 
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     await waitFor(() => expect(onBranch.mock.lastCall?.[0]).toBe(id));
   }
-  fireEvent.click(within(details('u')).getByRole('button', { name: 'Changed 1 file' }));
+  fireEvent.click(within(details('u')).getByRole('button', { name: '1 file' }));
   expect(onOpenChanges).toHaveBeenLastCalledWith({ files: ['/w/a.go'], latest: false });
-  expect(within(details('w')).queryByRole('button', { name: /^Changed/ })).toBeNull();
+  expect(within(details('w')).queryByRole('button', { name: /^\d+ files?\b/ })).toBeNull();
 });
 
 test('while a later turn runs the live line stands where the line was, and the text above stays the same', () => {
@@ -172,7 +177,7 @@ test('while a later turn runs the live line stands where the line was, and the t
   expect(screen.getByText('Text a2.').compareDocumentPosition(live)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   redraw(next, [turn('u', 0, 10), turn('w', 600, 620, finished('t1', 'Notes'))]);
   expect(document.querySelector('[data-live-line]')).toBeNull();
-  expect(lines()).toEqual(['30s·Notes finished']);
+  expect(lines()).toEqual(['30s · Notes finished']);
   expect(screen.getByText('Text a1.')).toBe(text);
 });
 
@@ -192,7 +197,7 @@ test('a turn that ended early keeps its word at its place, and one that UAM trie
   expect(stopped.closest('[data-turn-part]')?.getAttribute('data-turn-part')).toBe('u');
   // The next try is no message of the owner's, and it went well: the failure is only in the details.
   expect(screen.queryByText(/Failed|the model is busy|Continue where you stopped/)).toBeNull();
-  expect(lines()).toEqual(['40s·Notes finished']);
+  expect(lines()).toEqual(['40s · Notes finished']);
   openDetails();
   expect(within(details('w')).getByText('Failed')).toBeTruthy();
   expect(within(details('w')).getByText(/the model is busy/)).toBeTruthy();
@@ -205,7 +210,7 @@ test('a turn that ended early keeps its word at its place, and one that UAM trie
       [turn('u', 0, 10), failed, turn('r', 650, state === 'working' ? undefined : 660, { state })],
       state === 'working' ? { live: true, working: true } : {},
     );
-    expect(reason()).toMatch(/the model is busy.*Failed$/);
+    expect(reason().trim()).toMatch(/the model is busy\s*Failed$/);
   }
   // The last of several tries counts for all of them.
   const third = [
@@ -223,7 +228,7 @@ test('a turn that ended early keeps its word at its place, and one that UAM trie
   );
   const part = document.querySelector<HTMLElement>('[data-turn-part="w"]')!;
   expect(part.textContent).toContain('the model is busy');
-  expect(part.textContent).toMatch(/Failed$/);
+  expect(part.textContent.trim()).toMatch(/Failed$/);
 });
 
 test('a block that begins on an earlier page counts all of it, and keeps its rows when that page comes', () => {
@@ -235,12 +240,12 @@ test('a block that begins on an earlier page counts all of it, and keeps its row
     turn('next', 900, 910),
   ];
   const { redraw } = show(whole.slice(2), timings);
-  expect(lines()).toEqual(['30s·Notes finished']);
+  expect(lines()).toEqual(['30s · Notes finished']);
   openDetails();
   expect(screen.getByText('1 more turn not loaded yet.')).toBeTruthy();
   const text = screen.getByText('Text a2.');
   redraw(whole, timings);
-  expect(lines()).toEqual(['30s·Notes finished']);
+  expect(lines()).toEqual(['30s · Notes finished']);
   expect(screen.queryByText(/not loaded yet/)).toBeNull();
   expect(screen.getByText('Text a2.')).toBe(text);
   // Its details stay open.
@@ -355,18 +360,22 @@ test('a question of another thread and its answer are only in the details, and c
   const timing = turn('q', 100, 118, peer('t-docs', 'Write the preview docs'));
   const { redraw } = show(asked, [timing]);
   expect(texts()).toEqual([]);
-  expect(lines()).toEqual(['Answered Write the preview docs·18s']);
+  expect(lines()).toEqual(['Answered Write the preview docs · 18s']);
   // What was said is in the button's name, once.
-  const line = screen.getByRole('button', { name: "Answered Write the preview docs, 18s. Show this turn's details" });
-  for (const part of line.parentElement!.querySelectorAll('span:not(.contents)'))
-    expect(part.closest('[aria-hidden="true"]')).toBeTruthy();
+  const line = screen.getByRole('button', {
+    name: /^Answered Write the preview docs · 18s\s*\. Show this turn's details$/,
+  });
+  // Nothing of the line says it beside the button.
+  const beside = line.closest('[data-turn-end]')!.firstElementChild!.cloneNode(true) as Element;
+  for (const part of beside.querySelectorAll('button, [aria-hidden="true"]')) part.remove();
+  expect(beside.textContent).toBe('');
   // Beside an answer for the owner it is one of the threads.
   redraw(
     [user('u', 0), said('a', 5), ...asked, user('w', 200), said('b', 205)],
     [turn('u', 0, 10), timing, turn('w', 200, 210, finished('t-notes', 'Notes'))],
   );
   expect(texts()).toEqual(['Text a.', 'Text b.']);
-  expect(lines()).toEqual(['38s·2 threads']);
+  expect(lines()).toEqual(['38s · 2 threads']);
   openDetails();
   expect(details('q').textContent).toContain('Port 8080.');
 });
@@ -403,7 +412,7 @@ test('a turn counts in one block only when the record of a message between two b
     turn('w', 100, 110, { ...finished('t1', 'Notes'), ...use }),
     turn('x', 300, 320, { ...finished('t2', 'Docs'), ...use }),
   ]);
-  expect(lines()).toEqual(['20s·Notes finished', '20s·Docs finished']);
+  expect(lines()).toEqual(['20s · Notes finished', '20s · Docs finished']);
   openDetails();
   expect(screen.getAllByLabelText("This turn's waybill").map((el) => /· (\d+) out/.exec(el.textContent)?.[1])).toEqual([
     '200',
@@ -435,10 +444,10 @@ test("the files of a turn on another page, and of a turn without an answer, are 
     turn('x', 200, 210, { ...finished('t1', 'Notes'), ...changes(1, 1) }),
   ];
   const { redraw } = show(items, timings);
-  expect(lines()).toEqual(['30s·Changed 4 files +13·Notes finished']);
+  expect(lines()).toEqual(['30s · 4 files +13 · Notes finished']);
   // Of the turns on another page only the record is here.
   redraw(items.slice(5), timings);
-  expect(lines()).toEqual(['30s·Changed 4 files +13·Notes finished']);
+  expect(lines()).toEqual(['30s · 4 files +13 · Notes finished']);
 });
 
 test('a prompt of UAM is no message of the owner while its note is still to come', () => {
@@ -454,7 +463,7 @@ test('a prompt of UAM is no message of the owner while its note is still to come
   );
   expect(screen.queryByText(/A thread you started/)).toBeNull();
   openDetails();
-  expect(details('w').textContent).toMatch(/^Notes finished/);
+  expect(shownText(details('w'))).toMatch(/^Notes finished/);
   expect(screen.queryByText(/A thread you started/)).toBeNull();
 });
 
@@ -462,7 +471,7 @@ test('the answer to a question of this thread is for the owner, as is an answer 
   const items = [user('q', 100, '[uam] A message.\n\n> 8080'), said('answer', 108, 'I use port 8080.')];
   const { redraw } = show(items, [turn('q', 100, 118, peer('t-port', 'Move the API', true))]);
   expect(texts()).toEqual(['I use port 8080.']);
-  expect(lines()).toEqual(['18s·Move the API answered']);
+  expect(lines()).toEqual(['18s · Move the API answered']);
   const steer: Item = { ...user('s', 104, 'Tell me too.'), delivery: 'steer' };
   redraw([items[0], steer, items[1]], [turn('q', 100, 118, peer('t-port', 'Move the API'))]);
   expect(texts()).toEqual(['I use port 8080.']);
@@ -559,7 +568,7 @@ test('the end of a subagent is in the details, and the line counts those that en
   );
   expect(document.querySelector('[data-arrival]')).toBeNull();
   expect(texts()).toEqual(['Text b.']);
-  expect(lines()).toEqual(['26s·2 subagents, 1 failed']);
+  expect(lines()).toEqual(['26s · 2 subagents, 1 failed']);
 });
 
 test.each([
@@ -577,8 +586,8 @@ test.each([
       { text: words, match: true },
     ]),
   );
-  await waitFor(() => expect(document.querySelector('.animate-flash')?.textContent).toContain(words));
-  expect(document.querySelector('.animate-flash')!.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe(
+  await waitFor(() => expect(document.querySelector('[data-nd-flash]')?.textContent).toContain(words));
+  expect(document.querySelector('[data-nd-flash]')!.closest('[data-turn-inner]')?.getAttribute('data-turn-inner')).toBe(
     message,
   );
 });
@@ -589,8 +598,8 @@ async function find(id: string, words: string) {
   const message = items.find((i) => i.id === id)!.text;
   const { ended_at } = turn_timings!.find((t) => t.user_item_id === id)!;
   act(() => openAtTurn('t-talk', { message, ended_at } as never, [{ text: words, match: true }]));
-  await waitFor(() => expect(document.querySelector('.animate-flash')?.textContent).toContain(words));
-  return document.querySelector<HTMLElement>('.animate-flash')!;
+  await waitFor(() => expect(document.querySelector('[data-nd-flash]')?.textContent).toContain(words));
+  return document.querySelector<HTMLElement>('[data-nd-flash]')!;
 }
 
 test('a search hit shows the words themselves, also those under the first line, and also a second time', async () => {
@@ -651,10 +660,10 @@ async function pick(words: string) {
   const { user } = renderApp('?talk#task=t1');
   const { box, dialog } = await openSearch(user);
   await user.type(box, words);
-  const hits = within(await dialog.findByRole('region', { name: 'In conversations' }));
+  const hits = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
   await user.click(await hits.findByRole('button', { name: /Move the preview to its own port/ }));
   return waitFor(() => {
-    const row = document.querySelector<HTMLElement>('.animate-flash');
+    const row = document.querySelector<HTMLElement>('[data-nd-flash]');
     expect(row).toBeTruthy();
     return row!;
   });
@@ -683,48 +692,56 @@ function heard(line: HTMLElement): string {
 
 test.each(['t4', 't5', 't14', 't20'])('each word of the line is heard once: %s', async (id) => {
   renderApp(`#task=${id}`);
-  const line = await waitFor(() => {
-    const last = [...document.querySelectorAll<HTMLElement>('[data-turn-end]')].at(-1)!;
-    expect(last.textContent).toMatch(/\S/);
-    return last;
+  // How the last turn ended: the notice of an early end with a cause, then the line.
+  const end = await waitFor(() => {
+    const block = [...document.querySelectorAll<HTMLElement>('[data-reply]')].at(-1);
+    const parts = block
+      ? [...block.querySelectorAll<HTMLElement>('.nd-notice, [data-turn-end]')]
+      : [...document.querySelectorAll<HTMLElement>('[role="log"] .nd-notice')].slice(-1);
+    expect(parts.map((part) => part.textContent).join('')).toMatch(/\S/);
+    const all = document.createElement('div');
+    all.append(...parts.map((part) => part.cloneNode(true)));
+    return all;
   });
-  const words = heard(line);
-  expect(words).toContain(`this turn's details`);
-  for (const said of ['Failed', 'Interrupted', 'No reply', 'Changed', ' files', 'send your message'])
+  const words = heard(end);
+  for (const said of ['Failed', 'Interrupted', 'No reply', 'Changed', ' files', 'send your message', 'Steps'])
     expect(words.split(said).length - 1, `"${said}" in "${words}"`).toBeLessThanOrEqual(1);
-  expect(words).not.toMatch(/\.\.|Steps/);
-  // How it ended says enough.
-  if (id === 't5') expect(line.textContent).not.toContain('No reply');
+  expect(words).not.toMatch(/\.\./);
+  // How it ended says enough: it has no line, and no details, beside its whole cause.
+  if (id === 't5') {
+    expect(words).toBe('Interrupted: UAM stopped while this turn was running; it was not resumed or resent. ');
+  } else expect(words).toContain(`this turn's details`);
 });
 
 test('the name of the line says what a press does', () => {
   const items = [user('u', 0), call('c', 1), said('a', 9)];
   const { redraw } = show(items, [turn('u', 0)], { live: true, working: true });
-  const line = () => document.querySelector<HTMLElement>('[data-turn-steps]')!;
-  expect(line().getAttribute('aria-label')).toBe('Thinking. Show the steps so far');
+  const line = () => document.querySelector<HTMLElement>('[data-turn-steps] > :first-child .nd-turn-line')!;
+  const named = (name: RegExp) => expect(screen.getByRole('button', { name })).toBe(line());
+  named(/^Thinking\s*\. Show the steps so far$/);
   fireEvent.click(line());
-  expect(line().getAttribute('aria-label')).toBe('Thinking. Hide the steps so far');
+  named(/^Thinking\s*\. Hide the steps so far$/);
   redraw(items, [turn('u', 0, 10)]);
-  expect(line().getAttribute('aria-label')).toBe("10s. Hide this turn's details");
+  named(/^10s\s*\. Hide this turn's details$/);
   fireEvent.click(line());
-  expect(line().getAttribute('aria-label')).toBe("10s. Show this turn's details");
+  named(/^10s\s*\. Show this turn's details$/);
 });
 
 test('a turn in the details shows its copy with its own row, beside the words and not over them', async () => {
   await talk();
   openDetails();
   const actions = (id: string) =>
-    within(details(id)).getAllByRole('button', { name: 'Copy message' })[0].closest<HTMLElement>('.opacity-0')!;
+    within(details(id))
+      .getAllByRole('button', { name: 'Copy message' })[0]
+      .closest<HTMLElement>('.nd-work-actions, .nd-turn-actions')!;
   for (const id of ['u1', 'u2', 'u3', 'u4', 'u5']) {
-    expect(actions(id).className).toContain('group-hover/step:opacity-100');
-    expect(actions(id).className).toContain('group-focus-within/step:opacity-100');
-    expect(actions(id).className).not.toMatch(/group-hover\/turn|absolute/);
-    // Its row, not one that holds other turns.
-    expect(actions(id).closest('.group\\/step')!.closest('[data-turn-inner]')).toBe(details(id));
+    // At the end of its row, not of one that holds other turns: Nodaic shows them when the pointer or the focus is there.
+    expect(actions(id).parentElement!.matches('li[data-actions], .nd-turn-row')).toBe(true);
+    expect(actions(id).closest('[data-turn-inner]')).toBe(details(id));
   }
   // On a phone the row of another thread has its words and its time alone.
-  expect(within(actions('u2')).getByRole('button').className).toContain('max-sm:hidden');
-  expect(within(actions('u1')).getByRole('button').className).not.toContain('max-sm:hidden');
+  expect(within(actions('u2')).getByRole('button', { name: 'Copy message' }).closest('.max-sm\\:hidden')).toBeTruthy();
+  expect(within(actions('u1')).getByRole('button').closest('.max-sm\\:hidden')).toBeNull();
 });
 
 test('the end of a budget is no message of the owner, also in a record without its mark', async () => {

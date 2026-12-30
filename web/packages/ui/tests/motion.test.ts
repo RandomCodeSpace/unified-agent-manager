@@ -64,40 +64,40 @@ test('minimal pauses after long tasks, resumes after quiet, ignores its own rest
   const task = (after = -200) => onTask({ getEntries: () => [{ startTime: performance.now() + after }] });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   applyMotion('minimal');
-  assert.deepEqual(dataset, { motion: 'minimal' });
+  assert.deepEqual(dataset, { ndMotion: 'steps' });
   task();
   t.mock.timers.tick(800);
   task();
   t.mock.timers.tick(800);
-  assert.equal(dataset.motionBusy, '');
+  assert.equal(dataset.ndMotion, 'none');
   t.mock.timers.tick(200);
-  assert.equal(dataset.motionBusy, undefined);
+  assert.equal(dataset.ndMotion, 'steps');
   // The restyle that clearing the flag causes does not set it again; later work does.
   task(10);
-  assert.equal(dataset.motionBusy, undefined);
+  assert.equal(dataset.ndMotion, 'steps');
   task(100);
-  assert.equal(dataset.motionBusy, '');
+  assert.equal(dataset.ndMotion, 'none');
   applyMotion('off');
   assert.equal(disconnected, true);
-  assert.deepEqual(dataset, { motion: 'off' });
+  assert.deepEqual(dataset, { ndMotion: 'none' });
 });
 
-test('menus and dialogs skip their animation checks under minimal and off motion, not under on or system', async (t) => {
+test('each choice has its value of Nodaic, and Match system has none', async (t) => {
   const { applyMotion } = await import('../src/lib/motion.ts');
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   t.after(() => {
     if (descriptor) Object.defineProperty(globalThis, 'document', descriptor);
     else delete globalThis.document;
-    delete globalThis.BASE_UI_ANIMATIONS_DISABLED;
   });
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { dataset: {} } } });
-  for (const [motion, disabled] of [
-    ['minimal', true],
-    ['on', false],
-    ['off', true],
-    ['system', false],
+  const dataset = {};
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { dataset } } });
+  for (const [motion, value] of [
+    ['minimal', 'steps'],
+    ['on', 'full'],
+    ['off', 'none'],
+    ['system', undefined],
   ]) {
     applyMotion(motion);
-    assert.equal(globalThis.BASE_UI_ANIMATIONS_DISABLED, disabled, motion);
+    assert.equal(dataset.ndMotion, value, motion);
   }
 });

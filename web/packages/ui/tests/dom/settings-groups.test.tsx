@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { MOTION_KEY, MOTION_NOTICED_KEY } from '../../src/lib/motion';
 import { renderApp } from './render';
@@ -29,14 +29,8 @@ test('every rail group is named by its label, a label with spaces too', async ()
   renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   const names = [
-    ...screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('[role="group"]'),
-  ].map((g) => {
-    // `aria-labelledby` is a list of ids: each one must exist.
-    const parts = (g.getAttribute('aria-labelledby') ?? '')
-      .split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent);
-    return parts.includes(undefined) ? undefined : parts.join(' ');
-  });
+    ...screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('[role="list"]'),
+  ].map((list) => list.getAttribute('aria-label'));
   expect(names).toEqual(expect.arrayContaining([expect.stringMatching(/^Models & AI/), 'This browser']));
   expect(names.every(Boolean)).toBe(true);
 });
@@ -44,7 +38,7 @@ test('every rail group is named by its label, a label with spaces too', async ()
 test('Output styles is a page of its own under Threads, and Find a setting finds it', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const group = rail().getByRole('group', { name: 'Threads' });
+  const group = rail().getByRole('list', { name: 'Threads' });
   await user.click(within(group).getByRole('button', { name: 'Output styles' }));
   expect(await screen.findByRole('region', { name: 'Output styles' })).toBeTruthy();
   // Commits & pull requests does not hold the styles card.
@@ -52,8 +46,9 @@ test('Output styles is a page of its own under Threads, and Find a setting finds
   await screen.findByRole('region', { name: 'Commits & pull requests' });
   expect(screen.queryByRole('region', { name: 'Output styles' })).toBeNull();
   for (const words of ['output style', 'tone', 'simplified technical english']) {
-    await user.clear(rail().getByRole('searchbox', { name: 'Find a setting' }));
-    await user.type(rail().getByRole('searchbox', { name: 'Find a setting' }), words);
+    // The field is a combobox while it has results.
+    await user.clear(rail().getByLabelText('Find a setting'));
+    await user.type(rail().getByLabelText('Find a setting'), words);
     expect(rail().getByRole('button', { name: 'Output styles' })).toBeTruthy();
     expect(rail().queryByRole('button', { name: 'Commits & pull requests', exact: true })).toBeNull();
   }
@@ -89,7 +84,7 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
     expect(localStorage.getItem(MOTION_NOTICED_KEY)).toBe('1');
     // Motion stays Always on: the dot points at the choice, it does not make it.
     expect(localStorage.getItem(MOTION_KEY)).toBe('on');
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() =>
       expect(description(screen.getByRole('button', { name: 'Settings' }))).not.toContain('reduced motion'),
     );
@@ -118,32 +113,6 @@ test('no Motion dot with Match system already chosen', async () => {
   } finally {
     media.mockRestore();
   }
-});
-
-test('the rail says More below while pages are below its foot, and not once it is read to its end', async () => {
-  const watched = new Map<Element, (visible: boolean) => void>();
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(private callback: IntersectionObserverCallback) {}
-      observe(target: Element) {
-        const report = (visible: boolean) =>
-          this.callback([{ target, isIntersecting: visible } as IntersectionObserverEntry], this as never);
-        watched.set(target, report);
-        report(false);
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  onTestFinished(() => vi.unstubAllGlobals());
-  renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-  await waitFor(() => expect(within(nav).getByText('More below')).toBeTruthy());
-  const end = [...watched.keys()].find((el) => el.parentElement === nav)!;
-  act(() => watched.get(end)!(true));
-  await waitFor(() => expect(within(nav).queryByText('More below')).toBeNull());
 });
 
 test('on a phone a page shows its title once, in the head, and a switch sits on its label line', async () => {

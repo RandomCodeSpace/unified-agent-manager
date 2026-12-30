@@ -1,6 +1,6 @@
 // Ship: one click takes a Thread's work to a merged request. It is asked about once, from the header's menu or the
 // Changes head; the request's row in the work column says how far it is, and Stop shipping ends it.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type GitLabPipelineState, type Ship } from '../../src/api';
@@ -46,7 +46,7 @@ test('Changes offers Ship in its head, and the second choice opens the request o
   const { user } = await openTask(TASK);
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
   const panel = await screen.findByRole('complementary', { name: 'Changes' });
-  await user.click(within(panel).getByRole('button', { name: 'Ship…' }));
+  await user.click(await within(panel).findByRole('button', { name: 'Ship…' }));
   await user.click(within(await confirmation()).getByRole('button', { name: 'Open it, do not merge' }));
   await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, false, undefined));
   await within(panel).findByRole('button', stopItem);
@@ -196,14 +196,14 @@ test('the merge request row says the state of its Ship, and why it needs you', (
   expect(screen.getByRole('link', { name: 'Merge request !5 Needs you' }).getAttribute('href')).toBe(url);
   expect(screen.getByRole('link', { name: 'Merge request !4 Merged' })).toBeTruthy();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
-  expect(box.textContent).toContain('Needs youthe conflict with main is still there');
+  expect(box.textContent).toMatch(/Needs you\s*the conflict with main is still there/);
 });
 
 test('a pull request, and one not open yet, get a row of their own', () => {
   links({ ref: 'pull request #12', url: 'https://github.com/o/r/pull/12', state: 'waiting', reason: 'approval' });
   expect(screen.getByRole('link', { name: 'Pull request #12 Waiting for approval' })).toBeTruthy();
   const box = links({ state: 'opening' });
-  expect(within(box).getByRole('listitem').textContent).toBe('Ship Opening');
+  expect(within(box).getByRole('listitem').textContent!.replace(/\s+/g, ' ').trim()).toBe('Ship Opening');
 });
 
 test('the row says that a second model reviews, and that the agent checks what it found', () => {
@@ -214,8 +214,8 @@ test('the row says that a second model reviews, and that the agent checks what i
   expect(within(box).getByRole('link', { name: 'Merge request !5 Checking findings (round 1 of 2)' })).toBeTruthy();
 });
 
-test("a Ship's round says what keeps the request from merging", () => {
-  render(
+test("a Ship's round says what keeps the request from merging", async () => {
+  const { container } = render(
     <CICaption
       text="[uam] Pull request #12 cannot merge yet."
       ci={
@@ -230,8 +230,11 @@ test("a Ship's round says what keeps the request from merging", () => {
       }
     />,
   );
-  const note = screen.getByRole('note');
-  expect(note.textContent).toContain('pull request #12 conflicts with main');
-  expect(within(note).getByText(withUam(/asked the agent to solve it \(1 of 2\)/))).toBeTruthy();
-  expect(within(note).getByRole('button', { name: 'Show message' })).toBeTruthy();
+  expect(container.textContent).toContain('pull request #12 conflicts with main');
+  expect(screen.getByText(withUam(/asked the agent to solve it \(1 of 2\)/))).toBeTruthy();
+  // The message the agent got is behind the step.
+  const step = screen.getByRole('button', { expanded: false });
+  expect(screen.queryByText(/cannot merge yet/)).toBeNull();
+  fireEvent.click(step);
+  expect(await screen.findByText(/cannot merge yet/)).toBeTruthy();
 });

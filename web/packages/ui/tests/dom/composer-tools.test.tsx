@@ -74,6 +74,8 @@ test('the Tools panel opens on a tab per tool, switched with the arrow keys', as
   await userEvent.click(button);
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Context', 'Usage', 'Agent']);
+  expect(panel.getByText('switch tab')).toBeTruthy();
+  expect(panel.getByText('Esc')).toBeTruthy();
   const context = panel.getByRole('tab', { name: 'Context' });
   expect(context.getAttribute('aria-selected')).toBe('true');
   await waitFor(() => expect(document.activeElement).toBe(context));
@@ -81,15 +83,13 @@ test('the Tools panel opens on a tab per tool, switched with the arrow keys', as
   expect(await panel.findByText('75 of 200 tokens')).toBeTruthy();
   expect(panel.queryByText(/not reported yet/)).toBeNull();
   expect(panel.queryByText(/AI credits/)).toBeNull();
-  expect(panel.getByText('switch tab')).toBeTruthy();
-  // One fixed height for every tab (css.test.ts): the body never takes its content's height.
-  const body = panel.getByRole('tabpanel');
   // Usage: the Thread's figures (the recorded AI credits first) and the native metrics.
   await userEvent.keyboard('{ArrowRight}');
   expect(panel.getByRole('tab', { name: 'Usage' }).getAttribute('aria-selected')).toBe('true');
   expect(await panel.findByText('Current model: auto → native-current')).toBeTruthy();
-  expect(panel.getByText('AI credits', { selector: 'p' }).parentElement!.textContent).toBe('AI credits9.01 request');
-  expect(panel.getByRole('tabpanel')).toBe(body);
+  expect(panel.getByText('AI credits', { selector: 'dt' }).closest('dl')!.textContent).toBe('AI credits9.01 request');
+  // One place for every tab, with one fixed height (css.test.ts): only the content of the chosen tab shows.
+  expect(panel.getAllByRole('tabpanel')).toHaveLength(1);
   // Agent: the Project's agents as radios; picking one changes the Task's agent.
   await userEvent.keyboard('{ArrowRight}');
   expect(panel.getByRole('tab', { name: 'Agent' }).getAttribute('aria-selected')).toBe('true');
@@ -136,8 +136,9 @@ test('a tool the Task cannot show has no tab, and a Task with no tools has no ro
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Usage']);
   expect(panel.queryByRole('radio')).toBeNull();
-  // The foot names no arrow keys for a single tab.
+  // The foot names no arrow keys for a single tab, only Esc to close.
   expect(panel.queryByText('switch tab')).toBeNull();
+  expect(panel.getByText('Esc')).toBeTruthy();
   view.unmount();
   draw({ ...session, open: false, context: undefined, capabilities: {} as SessionDetail['capabilities'] });
   expect(screen.queryByRole('button', { name: /^Tools/ })).toBeNull();
@@ -230,7 +231,7 @@ test('the agent cannot change while a reason holds', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Tools' }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getByText('The agent changes between turns.')).toBeTruthy();
-  expect(panel.getByRole('radio', { name: 'Default' }).getAttribute('aria-disabled')).toBe('true');
+  expect(off(panel.getByRole('radio', { name: 'Default' }))).toBe(true);
 });
 
 test('a Project without custom agents has no Agent tab, unless the Task names an agent', async () => {

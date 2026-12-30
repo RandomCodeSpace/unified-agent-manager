@@ -4,9 +4,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { renderApp } from './render';
 
-const RAIL_COLUMN = 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
-const SIDEBAR_COLUMN = 'grid-cols-[var(--sidebar-w,var(--spacing-rail))_minmax(0,1fr)]';
-
 function atWidth(width: number) {
   const before = window.innerWidth;
   onTestFinished(() => {
@@ -33,39 +30,49 @@ async function start(width: number) {
   return view;
 }
 
-const aside = () => document.querySelector('aside');
-const shell = () => aside()!.parentElement!;
-/** The sidebar's Thread list, once it is open and in reach. */
-const list = () => document.querySelector('aside nav[aria-label="Threads"]')!.closest('[aria-hidden]');
+/** The place of the sidebar in the frame: beside the content (`wide`, `narrow`), over it, or the phone's drawer. */
+const side = () => document.querySelector('.nd-workspace-side')!;
+const place = () => side().getAttribute('data-place');
+const opened = () => side().hasAttribute('data-open');
+/** The sidebar itself, open or not. */
+const bar = () => screen.getByRole('region', { name: 'Threads' });
+const rail = () => screen.queryByRole('navigation', { name: 'Sidebar' });
 const showButton = () => screen.getByRole('button', { name: /^Show sidebar/ });
+/** The list of threads can be used: it is there and nothing around it is inert. */
+const listInReach = () => !bar().querySelector('nav[aria-label="Threads"]')!.closest('[inert]');
 
 describe('sidebar from 760 to 959px', () => {
   test('starts collapsed to the rail without touching the saved state, and opens into a column like on desktop', async () => {
     localStorage.setItem('uam.sidebar', 'true');
     const { user } = await start(945);
-    expect(aside()).not.toBeNull();
-    expect(shell().className).toContain(RAIL_COLUMN);
-    expect(list()?.getAttribute('aria-hidden')).toBe('true');
+    expect(place()).toBe('narrow');
+    expect(opened()).toBe(false);
+    expect(rail()).not.toBeNull();
+    expect(listInReach()).toBe(false);
     expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull();
 
     await user.click(showButton());
-    await waitFor(() => expect(shell().className).toContain(SIDEBAR_COLUMN));
-    expect(aside()!.hasAttribute('data-over')).toBe(false);
-    expect(screen.getByRole('separator', { name: 'Resize sidebar' })).toBeTruthy();
+    await waitFor(() => expect(opened()).toBe(true));
+    expect(place()).toBe('narrow');
+    expect(listInReach()).toBe(true);
+    expect(rail()).toBeNull();
+    expect(screen.getByRole('separator', { name: 'Threads' })).toBeTruthy();
     // A press on the content leaves a pushed sidebar open.
-    fireEvent.pointerDown(document.querySelector('main')!);
-    expect(shell().className).toContain(SIDEBAR_COLUMN);
+    fireEvent.click(screen.getByRole('main'));
+    expect(opened()).toBe(true);
 
-    await user.click(within(aside()!).getByRole('button', { name: /^Hide sidebar/ }));
-    await waitFor(() => expect(shell().className).toContain(RAIL_COLUMN));
+    await user.click(within(bar()).getByRole('button', { name: /^Hide sidebar/ }));
+    await waitFor(() => expect(opened()).toBe(false));
+    expect(rail()).not.toBeNull();
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
 
     // At 960px the saved desktop state comes back.
     await resizeTo(1200);
-    await waitFor(() => expect(shell().className).toContain(SIDEBAR_COLUMN));
+    await waitFor(() => expect(opened()).toBe(true));
+    expect(place()).toBe('wide');
     // Entering the band again starts collapsed.
     await resizeTo(945);
-    await waitFor(() => expect(shell().className).toContain(RAIL_COLUMN));
+    await waitFor(() => expect(opened()).toBe(false));
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
   });
 
@@ -73,9 +80,9 @@ describe('sidebar from 760 to 959px', () => {
     localStorage.setItem('uam.sidebar', 'false');
     const { user } = await start(945);
     await user.click(showButton());
-    await waitFor(() => expect(shell().className).toContain(SIDEBAR_COLUMN));
+    await waitFor(() => expect(opened()).toBe(true));
     await resizeTo(1200);
-    await waitFor(() => expect(shell().className).toContain(RAIL_COLUMN));
+    await waitFor(() => expect(opened()).toBe(false));
     expect(localStorage.getItem('uam.sidebar')).toBe('false');
   });
 });
@@ -83,51 +90,50 @@ describe('sidebar from 760 to 959px', () => {
 describe('sidebar from the phone width to 759px', () => {
   test('lays over the rail and the content, and closes on Esc, a press outside and picking a Thread', async () => {
     const { user } = await start(700);
-    expect(shell().className).toContain(RAIL_COLUMN);
+    expect(opened()).toBe(false);
 
     await user.click(showButton());
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(true));
-    // The column keeps the rail's width: the content does not resize, and there is no scrim or resize handle.
-    expect(shell().className).toContain(RAIL_COLUMN);
-    expect(list()?.getAttribute('aria-hidden')).not.toBe('true');
-    expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull();
+    await waitFor(() => expect(opened()).toBe(true));
+    // It lies over the content, which does not resize, and there is no scrim or resize handle.
+    expect(place()).toBe('over');
+    expect(listInReach()).toBe(true);
+    expect(screen.queryByRole('separator', { name: 'Threads' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull();
 
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
+    await waitFor(() => expect(opened()).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(showButton()));
 
     await user.click(showButton());
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(true));
+    await waitFor(() => expect(opened()).toBe(true));
     // A press inside the sidebar keeps it open; one on the content closes it.
-    fireEvent.pointerDown(document.querySelector('aside nav[aria-label="Threads"]')!);
-    expect(aside()!.hasAttribute('data-over')).toBe(true);
-    fireEvent.pointerDown(document.querySelector('main')!);
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
+    fireEvent.click(bar().querySelector('nav[aria-label="Threads"]')!);
+    expect(opened()).toBe(true);
+    fireEvent.click(screen.getByRole('main'));
+    await waitFor(() => expect(opened()).toBe(false));
 
     await user.click(showButton());
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(true));
-    const nav = within(document.querySelector<HTMLElement>('aside nav[aria-label="Threads"]')!);
-    await user.click(await nav.findByRole('button', { name: /Fix re-attach redraw regression/ }));
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
-    expect(shell().className).toContain(RAIL_COLUMN);
+    await waitFor(() => expect(opened()).toBe(true));
+    await user.click(await within(bar()).findByRole('button', { name: /Fix re-attach redraw regression/ }));
+    await waitFor(() => expect(opened()).toBe(false));
   });
 
   test('one Esc closes it with a tip open inside: the tip does not keep the key', async () => {
     const { user } = await start(700);
     await user.click(showButton());
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(true));
-    await user.hover(within(aside()!).getByRole('button', { name: 'New thread' }));
+    await waitFor(() => expect(opened()).toBe(true));
+    await user.hover(within(bar()).getByRole('button', { name: 'New thread' }));
     await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(aside()!.hasAttribute('data-over')).toBe(false));
+    await waitFor(() => expect(opened()).toBe(false));
   });
 });
 
 describe('sidebar on a phone', () => {
   test('keeps the drawer: no rail, and the header toggle opens the Threads drawer', async () => {
     const { user } = await start(390);
-    expect(aside()).toBeNull();
+    expect(place()).toBe('modal');
+    expect(rail()).toBeNull();
     await user.click(showButton());
     expect(await screen.findByRole('dialog', { name: 'Threads' })).toBeTruthy();
   });
@@ -135,7 +141,7 @@ describe('sidebar on a phone', () => {
   test('Ctrl+B opens the Threads drawer and closes it again, but not while a menu is open in it', async () => {
     const { user } = await start(390);
     // A menu hides the rest of the page from assistive technology; the drawer's open state is its own.
-    const shown = () => document.querySelector('[role="dialog"][aria-label="Threads"][data-open]');
+    const shown = () => document.querySelector('[role="dialog"][aria-label="Threads"]');
     await user.keyboard('{Control>}b{/Control}');
     const drawer = await screen.findByRole('dialog', { name: 'Threads' });
     const row = await within(drawer).findByRole('button', { name: /Fix re-attach redraw regression/ });
@@ -156,8 +162,6 @@ describe('sidebar on a phone', () => {
     await user.hover(within(drawer).getByRole('button', { name: 'New thread' }));
     await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     await user.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
-    );
+    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Threads"]')).toBeNull());
   });
 });

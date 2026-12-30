@@ -3,11 +3,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { isRed } from './look';
+import { isFilled, isRed } from './look';
 import { openMenu, openTask, renderApp } from './render';
-
-/** A button with a fill of its own at rest. */
-const isFilled = (el: Element) => el.className.split(/\s+/).some((c) => c.startsWith('bg-'));
 
 const openPage = (user: ReturnType<typeof renderApp>['user'], label: string) =>
   user.click(screen.getByRole('button', { name: label, exact: true }));

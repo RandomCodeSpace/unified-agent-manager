@@ -27,15 +27,14 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   expect(fs.readFileSync(path.join(workdir, 'ran.txt'), 'utf8')).toBe('ran');
   expect(toolResult(model, 'call_allow')).toContain('wrote-marker');
 
-  // The changes button sits on the same line: press the details at its left edge.
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
-    .click({ position: { x: 4, y: 8 } });
+    .click();
   // The step opens onto the output. Its own label names the command, and so does the answered card while it closes.
   const step = conversation(page)
     .getByRole('listitem')
-    .filter({ has: page.getByRole('button', { name: /^Ran printf ran/ }) });
-  await step.getByRole('button', { name: /^Ran printf ran/ }).click();
+    .filter({ has: page.getByRole('button', { name: /\bRan printf ran/ }) });
+  await step.getByRole('button', { name: /\bRan printf ran/ }).click();
   await expect(step.getByText(/^wrote-marker\b/)).toBeVisible();
 });
 
@@ -75,9 +74,9 @@ test('a question is answered from the composer and the turn continues', async ({
     'Green it is.',
   );
   await startThread(page, project, 'ask me a colour');
-  const choices = page.getByRole('group', { name: 'Which colour?' });
+  const choices = page.getByRole('radiogroup', { name: 'Which colour?' });
   // The recommended option arrives staged; typed text replaces it.
-  await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).toBeChecked();
+  await expect(choices.getByRole('radio', { name: 'Blue Recommended' })).toBeChecked();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Green');
@@ -118,7 +117,7 @@ test('the live line under an answered question keeps its words and its gap', asy
   const counts = conversation(page).locator('[data-live-line]');
   await expect(counts).toHaveCount(0);
 
-  await page.getByRole('radio', { name: 'Spaces (Recommended)' }).click();
+  await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   const question = conversation(page).getByRole('region', { name: 'Question' });
   // The settled question is one quiet line: the question, then the answer.
@@ -166,18 +165,19 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
   await startThread(page, project, 'slow under settings');
   await expect(threadState(page, 'Working')).toBeVisible();
   // The live line's step dots: Settings hides the Thread pane from readers, and the dots under it stop.
-  const dot = page.locator('[data-live-line] [data-step-dot]').first();
-  const play = () => dot.evaluate((el) => getComputedStyle(el).animationPlayState);
-  await expect.poll(play).toBe('running');
+  const dots = page.locator('[data-live-line] [data-kind="dots"] > span');
+  await expect(dots).toHaveCount(3);
+  const play = () => dots.evaluateAll((els) => els.map((el) => getComputedStyle(el).animationPlayState));
+  await expect.poll(play).toEqual(['running', 'running', 'running']);
   await page
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
-  await expect.poll(play).toBe('paused');
+  await expect.poll(play).toEqual(['paused', 'paused', 'paused']);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
-  await expect.poll(play).toBe('running');
+  await expect.poll(play).toEqual(['running', 'running', 'running']);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 });
@@ -193,7 +193,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   await startThread(page, project, 'break please');
   // UAM goes on by itself, so nothing reads as an error: not the head, the row, the turn's line or the composer.
   await expect(threadState(page, 'Retrying')).toBeVisible({ timeout: 45_000 });
-  const cause = conversation(page).locator('[data-turn-end] [title^="Rate limit reached"]');
+  const cause = conversation(page).getByText('Rate limit reached.', { exact: true }).locator('..');
   await expect(cause).toHaveText(/^Rate limit reached\. Retrying in \d+s \(1 of 3\)\.$/);
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Resend last prompt' })).toHaveCount(0);
@@ -221,7 +221,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
     .last()
-    .click({ position: { x: 4, y: 8 } });
+    .click();
   await expect(
     conversation(page)
       .getByText(/429 mock rate limit/)

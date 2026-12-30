@@ -1,6 +1,6 @@
 // Component test environment: happy-dom plus the few browser APIs it lacks or leaves inert.
 // Every test starts with fresh storage, an empty URL fragment and no rendered tree.
-import { cleanup, configure } from '@testing-library/react';
+import { act, cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 
 // Under Vitest the in-browser mock drops its demo latencies, but tests that ask for `?slow=` still wait,
@@ -58,14 +58,64 @@ HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind
   );
 } as typeof HTMLCanvasElement.prototype.getContext;
 
+// A large live graph keeps its lines as paths of that canvas, which happy-dom lacks too.
+globalThis.Path2D ??= class {} as unknown as typeof Path2D;
+
 // The terminal waits for its font through the CSS Font Loading API, which happy-dom lacks.
 Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
+
+// happy-dom has an empty ResizeObserver. A browser tells the size of each observed element one time in its first frame,
+// also if nothing changes later, and Nodaic waits for this to know that a panel shows.
+window.ResizeObserver = globalThis.ResizeObserver = class implements ResizeObserver {
+  private readonly targets = new Set<Element>();
+  constructor(private readonly tell: ResizeObserverCallback) {}
+  observe(target: Element) {
+    this.targets.add(target);
+    queueMicrotask(() => {
+      if (!this.targets.has(target) || !target.isConnected) return;
+      const contentRect = target.getBoundingClientRect();
+      act(() => this.tell([{ target, contentRect } as unknown as ResizeObserverEntry], this));
+    });
+  }
+  unobserve(target: Element) {
+    this.targets.delete(target);
+  }
+  disconnect() {
+    this.targets.clear();
+  }
+};
 
 // happy-dom has no async clipboard (nor execCommand for the app's fallback): Copy gets a granted write.
 Object.defineProperty(navigator, 'clipboard', {
   configurable: true,
   value: { writeText: async () => {}, readText: async () => '' },
 });
+
+// happy-dom loads no picture, but says that each one is done with no width: Nodaic would take it for a broken one.
+Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, get: () => false });
+
+// happy-dom lays nothing out, so no element has a box. The parts of the page ask for one to know that they are in view:
+// what nothing hides has one.
+const inView = (el: Element) =>
+  el.isConnected && !el.closest('[hidden], [style*="display: none"], [data-hide] > .nd-composer-field');
+// The styles of Nodaic are not loaded here. What one of them hides from everybody is hidden for a test too.
+document.head.insertAdjacentHTML('beforeend', '<style>[data-hide] > .nd-composer-field { display: none; }</style>');
+Element.prototype.checkVisibility = function (this: Element) {
+  return inView(this);
+};
+// It also leaves out the value that each element has when no rule names one.
+Object.defineProperty(CSSStyleDeclaration.prototype, 'visibility', {
+  configurable: true,
+  get(this: CSSStyleDeclaration) {
+    return this.getPropertyValue('visibility') || 'visible';
+  },
+  set(this: CSSStyleDeclaration, value: string) {
+    this.setProperty('visibility', value);
+  },
+});
+Element.prototype.getClientRects = function (this: Element) {
+  return (inView(this) ? [this.getBoundingClientRect()] : []) as unknown as DOMRectList;
+};
 
 const saved = {
   fetch: window.fetch,
@@ -92,3 +142,20 @@ afterEach(() => {
   Object.assign(window, saved);
   window.open = noopOpen;
 });
+
+// happy-dom has no `rows` on a table's sections; Nodaic's table reads them to mark its cells.
+if (!('rows' in HTMLTableSectionElement.prototype))
+  Object.defineProperty(HTMLTableSectionElement.prototype, 'rows', {
+    configurable: true,
+    get(this: HTMLTableSectionElement) {
+      return this.querySelectorAll(':scope > tr');
+    },
+  });
+
+// happy-dom rejects `finished` of a canceled animation also when nothing asked for it, which a browser takes as handled.
+const cancelAnimation = window.Animation?.prototype.cancel;
+if (cancelAnimation)
+  window.Animation.prototype.cancel = function (this: Animation) {
+    this.finished.catch(() => {});
+    cancelAnimation.call(this);
+  };

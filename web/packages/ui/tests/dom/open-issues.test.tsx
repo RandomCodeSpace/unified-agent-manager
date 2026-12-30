@@ -41,7 +41,8 @@ describe('the list', () => {
     expect(issues.getByRole('link', { name: '#412' }).getAttribute('href')).toBe(
       'https://github.com/RandomCodeSpace/unified-agent-manager/issues/412',
     );
-    const pane = issues.getByRole('heading', { name: 'Open issues' }).closest('.animate-rise')!.parentElement!;
+    let pane: HTMLElement = issues.getByRole('heading', { name: 'Open issues' });
+    while (!pane.querySelector('h1')) pane = pane.parentElement!;
     const main = document.querySelector('main') ?? pane;
     expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('New thread in unified-agent-manager');
     expect(within(main).getAllByText(/New thread/)).toHaveLength(1);
@@ -118,9 +119,19 @@ describe('starting Threads', () => {
     await waitFor(() => expect(prompts(mock)).toHaveLength(1));
     const text = String(prompts(mock)[0].body.text);
     expect(text).toMatch(/^Fix this\. Open a pull request\.\n\n## GitHub issue #412\n/);
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await pickInSubmenu(user, 'Open on the web', 'Issue #412');
-    expect(opened.mock.calls[0][0]).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/issues/412');
+    expect(await pickInSubmenu(user, 'Open on the web', 'Issue #412')).toEqual({
+      href: 'https://github.com/RandomCodeSpace/unified-agent-manager/issues/412',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+  });
+
+  test('a press on the title ticks the issue, and its row is no label in a label', async () => {
+    const { user } = await openPage();
+    const tick = await box(/^#412 /);
+    await user.click(screen.getByText(/^Login fails after the session cookie expires/));
+    expect(tick).toHaveProperty('checked', true);
+    expect(document.querySelector('label label, label a')).toBeNull();
   });
 
   test('several start one after the other in worktrees with the composer settings, and the page stays', async () => {

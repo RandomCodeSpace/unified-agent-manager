@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { Note } from '../../src/components/common';
 import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
-import { Dialog } from '../../src/components/ui/dialog';
+import { Dialog } from '@nodaic/ui';
 import { renderApp, sidebar } from './render';
 
 const marks = (root: ParentNode = document) => root.querySelectorAll('[data-uam-name]').length;

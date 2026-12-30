@@ -31,5 +31,5 @@ test('the popover code loads once the page is idle, so the first opening shows w
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: /^Usage/ }));
   });
-  expect(screen.getByRole('group', { name: 'Usage period' })).toBeTruthy();
+  expect(screen.getByRole('radiogroup', { name: 'Usage period' })).toBeTruthy();
 });

@@ -2,7 +2,18 @@ import { writeRoutines } from './state';
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines).
 import type { Locator, Page } from '@playwright/test';
 import path from 'node:path';
-import { MOCK_MODEL, conversation, expect, newThread, openHome, openRoutines, send, test, toPhone } from './harness';
+import {
+  switchTarget,
+  MOCK_MODEL,
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  openRoutines,
+  send,
+  test,
+  toPhone,
+} from './harness';
 import { script } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -48,26 +59,25 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   // Other cases of this worker leave Projects behind: with several the form asks which one.
   const pick = dialog.getByRole('combobox', { name: 'Project' });
   if (await pick.count()) {
-    await pick.click();
-    await page.getByRole('option', { name: project.name, exact: true }).click();
-    await expect(pick).toHaveText(project.name);
+    await pick.selectOption({ label: project.name });
+    await expect(pick.locator('option:checked')).toHaveText(project.name);
   }
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
   await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('check deps');
   await dialog.getByRole('spinbutton', { name: 'Daily run limit' }).fill('1');
   // Autopilot is the routine's own choice, off until chosen.
-  await dialog.getByRole('switch', { name: 'Autopilot' }).click();
+  await switchTarget(dialog.getByRole('switch', { name: 'Autopilot' })).click();
   // So are subagents.
   const subagents = dialog.getByRole('switch', { name: 'Subagents' });
   await expect(subagents).not.toBeChecked();
-  await subagents.click();
+  await switchTarget(subagents).click();
   await expect(dialog.getByText('when the message asks for them')).toBeVisible();
-  await subagents.click();
+  await switchTarget(subagents).click();
   // And the owner's own computer and browser.
   const computer = dialog.getByRole('switch', { name: 'My computer' });
   await expect(computer).not.toBeChecked();
   await expect(dialog.getByRole('switch', { name: 'My browser' })).not.toBeChecked();
-  await computer.click();
+  await switchTarget(computer).click();
   await expect(dialog.getByText('nobody watches')).toBeVisible();
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
@@ -124,9 +134,8 @@ test("a routine's budget for each run is on its card and in its form, and the Th
   let dialog = page.getByRole('dialog');
   const pick = dialog.getByRole('combobox', { name: 'Project' });
   if (await pick.count()) {
-    await pick.click();
-    await page.getByRole('option', { name: project.name, exact: true }).click();
-    await expect(pick).toHaveText(project.name);
+    await pick.selectOption({ label: project.name });
+    await expect(pick.locator('option:checked')).toHaveText(project.name);
   }
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
   await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('sweep capped');
@@ -134,7 +143,7 @@ test("a routine's budget for each run is on its card and in its form, and the Th
   await expect(budget).toHaveValue('');
   await budget.fill('7.5');
   // The scripted run ends with task_complete, which is autopilot's.
-  await dialog.getByRole('switch', { name: 'Autopilot' }).click();
+  await switchTarget(dialog.getByRole('switch', { name: 'Autopilot' })).click();
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
   try {
@@ -197,10 +206,9 @@ test('with Event triggers for routines on, When offers the repository events: an
     await openRoutines(page);
     await page.getByRole('button', { name: 'New routine', exact: true }).click();
     let dialog = page.getByRole('dialog');
-    await dialog.getByRole('combobox', { name: 'When' }).click();
-    await expect(page.getByRole('option', { name: 'Every few hours' })).toBeVisible();
-    await expect(page.getByRole('option', { name: 'When an issue gets a label' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    const when = dialog.getByRole('combobox', { name: 'When' });
+    await expect(when.getByRole('option', { name: 'Every few hours', exact: true })).toBeEnabled();
+    await expect(when.getByRole('option', { name: 'When an issue gets a label' })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
 
@@ -210,13 +218,11 @@ test('with Event triggers for routines on, When offers the repository events: an
     dialog = page.getByRole('dialog');
     const pick = dialog.getByRole('combobox', { name: 'Project' });
     if (await pick.count()) {
-      await pick.click();
-      await page.getByRole('option', { name: project.name, exact: true }).click();
+      await pick.selectOption({ label: project.name });
     }
     await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
     await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('Reproduce the issue.');
-    await dialog.getByRole('combobox', { name: 'When' }).click();
-    await page.getByRole('option', { name: 'When an issue gets a label' }).click();
+    await dialog.getByRole('combobox', { name: 'When' }).selectOption({ label: 'When an issue gets a label' });
     await expect(
       dialog.getByText("Checked every 5 minutes with gh or glab for this Project's repository."),
     ).toBeVisible();
@@ -333,7 +339,7 @@ test("an agent in Allow all makes a routine of its Project without a card; in Sa
 
     await newThread(page, project);
     await send(page, 'and check it safely');
-    const card = page.getByRole('group', { name: /^Create the routine "Asked / });
+    const card = page.getByRole('radiogroup', { name: /^Create the routine "Asked / });
     await expect(card).toHaveAccessibleName(
       `Create the routine "Asked ${suffix}" in this Project? It runs every day at 02:00, in Safe mode, on Mock, at most 24 times a day. Its first message: check deps`,
     );
@@ -358,13 +364,11 @@ test('a one-time routine takes a date and a time and refuses one that has passed
   const dialog = page.getByRole('dialog');
   const pick = dialog.getByRole('combobox', { name: 'Project' });
   if (await pick.count()) {
-    await pick.click();
-    await page.getByRole('option', { name: project.name, exact: true }).click();
+    await pick.selectOption({ label: project.name });
   }
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
   await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('Run the long tests.');
-  await dialog.getByRole('combobox', { name: 'When' }).click();
-  await page.getByRole('option', { name: 'Once, on a date' }).click();
+  await dialog.getByRole('combobox', { name: 'When' }).selectOption({ label: 'Once, on a date' });
   await dialog.getByLabel('At', { exact: true }).fill('02:00');
   await dialog.getByLabel('Date', { exact: true }).fill('2020-12-24');
   await dialog.getByRole('button', { name: 'Create routine' }).click();
@@ -477,16 +481,59 @@ test('in a low window the routine form shows that more fields follow, until its 
   await openRoutines(page);
   await page.getByRole('button', { name: 'New routine', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New routine' });
-  const foot = dialog.locator('.panel-foot');
-  await expect(foot).toHaveAttribute('data-more', 'true');
   expect(project.name).not.toBe('');
-  // The next field shows in part above the foot.
+  const edge = dialog.locator('[data-below]');
+  await expect(edge).toHaveCount(1);
   const at = dialog.getByLabel('At', { exact: true });
-  const under = async (box: Locator) => (await foot.boundingBox())!.y - (await box.boundingBox())!.y;
-  expect(await under(at)).toBeGreaterThan(0);
-  expect(await under(at)).toBeLessThan((await at.boundingBox())!.height);
-  await dialog.getByRole('spinbutton', { name: /^Budget for each run/ }).scrollIntoViewIfNeeded();
-  await dialog.getByRole('spinbutton', { name: /^Budget for each run/ }).press('End');
-  await dialog.locator('form').evaluate((el) => el.parentElement!.scrollTo({ top: el.parentElement!.scrollHeight }));
-  await expect(foot).not.toHaveAttribute('data-more');
+  await expect(at).toBeVisible();
+  const left = () =>
+    at.evaluate((el) => {
+      let part = el.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+      return part.scrollHeight - part.clientHeight - part.scrollTop;
+    });
+  const more = dialog.getByText('More below', { exact: true });
+  await expect(more).toBeInViewport({ ratio: 1 });
+  expect(await left()).toBeGreaterThan(0);
+  const budget = dialog.getByRole('spinbutton', { name: /^Budget for each run/ });
+  await budget.scrollIntoViewIfNeeded();
+  await budget.press('End');
+  await at.evaluate((el) => {
+    let part = el.parentElement!;
+    while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+    part.scrollTo({ top: part.scrollHeight });
+  });
+  await expect(edge).toHaveCount(0);
+  expect(await left()).toBeLessThanOrEqual(1);
+  await expect(more).toBeHidden();
+  await expect(budget).toBeInViewport({ ratio: 1 });
+});
+
+test('in the routine form Escape closes only an open choice list, and the keyboard stays at its field when the list closes', async ({
+  page,
+  project,
+}) => {
+  await openHome(page);
+  await openRoutines(page);
+  await page.getByRole('button', { name: 'New routine', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New routine' });
+  expect(project.name).not.toBe('');
+  const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('Weekly check');
+  const when = dialog.getByRole('combobox', { name: 'When', exact: true });
+  const before = await when.inputValue();
+  const open = async () => {
+    await when.press('Alt+ArrowDown');
+    await expect(when.locator('option:focus')).toHaveCount(1);
+  };
+  await open();
+  await page.keyboard.press('Escape');
+  await expect(when.locator('option:focus')).toHaveCount(0);
+  await expect(name).toHaveValue('Weekly check');
+  await expect(when).toBeFocused();
+  await open();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(when).not.toHaveValue(before);
+  await expect(when).toBeFocused();
 });

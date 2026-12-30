@@ -121,19 +121,17 @@ for (const [over, draft] of [
     await page.getByRole('textbox', { name: 'Message' }).fill(draft);
     // The owner's Enter lands the moment the question takes the composer: pressed in the page itself, as soon as the box is the answer's.
     await page.evaluate(() => {
-      const label = document.querySelector('label[for="composer-text"]')!;
+      const box = document.getElementById('composer-text')!;
       const seen = new MutationObserver(() => {
-        if (label.textContent !== 'Your answer') return;
+        if (box.getAttribute('aria-label') !== 'Your answer') return;
         seen.disconnect();
-        document
-          .getElementById('composer-text')!
-          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         document.body.dataset.strayEnter = 'pressed';
       });
-      seen.observe(label, { childList: true, characterData: true, subtree: true });
+      seen.observe(box, { attributes: true, attributeFilter: ['aria-label'] });
     });
-    const question = page.getByRole('group', { name: 'Which port?' });
-    await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).toBeChecked();
+    const question = page.getByRole('radiogroup', { name: 'Which port?' });
+    await expect(question.getByRole('radio', { name: '8080 Recommended' })).toBeChecked();
     await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');
 
     // The stray Enter sent nothing: the question still waits, and the owner's own choice is the answer.

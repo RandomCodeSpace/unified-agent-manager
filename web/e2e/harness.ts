@@ -491,6 +491,8 @@ export async function openSearch(page: Page) {
 /** Opens Edit project for `name` from Search. */
 export async function editProject(page: Page, name: string) {
   const { dialog } = await openSearch(page);
+  // The row's small buttons show under the pointer or with the keyboard's focus.
+  await dialog.getByRole('button', { name: new RegExp(`^${name}($| /)`) }).hover();
   await dialog.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
   return page.getByRole('dialog', { name: /Edit project/ });
 }
@@ -571,11 +573,15 @@ export function askArgs(question: string, choices: string[] = []) {
 }
 
 /**
- * A Thread row's accessible name: "<title>, <project>, <state>, <time>", with its child Threads and models before the
- * state. What is left out matches anything.
+ * A Thread row's accessible name: "<title>, <time>, <project>, <state>" on two lines, "<title>, <project>, <state>,
+ * <time>" on one, with its child Threads and models before the state. What is left out matches anything.
  */
-export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+' } = {}) =>
-  new RegExp(`^(Started by a routine: )?${title} ?, ${project} ?, (.+ ?, )?${state} ?, \\S+$`);
+export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+' } = {}) => {
+  const time = '(?:now|\\d+[mhd])';
+  const children = '(?: ?, child threads: [^,]+(?: ?, [^,]+)*)?';
+  const parts = `${project} ?, (.+ ?, )?${state}${children}`;
+  return new RegExp(`^(Started by a routine: )?${title} ?, (?:${time} ?, ${parts}|${parts} ?, ${time})$`);
+};
 
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
@@ -601,7 +607,7 @@ export async function opened(popup: Locator) {
     Promise.allSettled(
       el
         .getAnimations({ subtree: true })
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity)
         .map((a) => a.finished),
     ),
   );
@@ -631,8 +637,11 @@ export const turnDetails = (page: Page) =>
     .getByRole('button', { name: /this turn's details$/ })
     .last();
 
-/** Presses the end line at its start: its changed files, in the middle of a short line, are a button of their own. */
-export const toggleDetails = (line: Locator) => line.click({ position: { x: 4, y: 8 } });
+/** The details and the changed files are separate buttons. */
+export const toggleDetails = (line: Locator) => line.click();
+
+/** The switch's label extends the hit area across the input. Use the input for its name, focus and checked state. */
+export const switchTarget = (toggle: Locator) => toggle.locator('xpath=parent::label');
 
 /** With UAM_E2E_OTHERS set, the service starts with what other cases can leave on it: Threads that wait, work, ended and are settled. */
 async function others(svc: Service) {

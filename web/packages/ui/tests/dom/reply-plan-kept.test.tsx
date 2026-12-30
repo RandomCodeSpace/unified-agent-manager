@@ -22,10 +22,14 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 // The native Todo's saved progress is the work column's now: the transcript draws no todo card.
 test('a reply that repeats the todo titles shows no saved progress of its own, and no todo card stands in the turn', async () => {
   await openTask('t3');
-  await waitFor(() => expect(document.querySelectorAll('.md .task-list-item')).toHaveLength(3));
+  await waitFor(() => expect(document.querySelectorAll('[data-rich="tasks"] > li')).toHaveLength(3));
   expect(screen.queryByRole('region', { name: 'Todo at the end of this turn' })).toBeNull();
-  const checklist = document.querySelectorAll<HTMLElement>('.md .task-list-item');
+  const checklist = document.querySelectorAll<HTMLElement>('[data-rich="tasks"] > li');
   expect([...checklist].map((li) => li.dataset.state)).toEqual(['pending', 'pending', 'pending']);
-  expect(document.querySelectorAll('.md-steps > li')).toHaveLength(2);
-  expect(document.querySelector('.md-steps > li[data-state], .md progress, .md [data-live]')).toBeNull();
+  expect(document.querySelectorAll('[data-markdown] ol > li')).toHaveLength(2);
+  expect(
+    document.querySelector(
+      '[data-markdown] ol > li[data-state], [data-markdown] progress, [data-markdown] [data-live]',
+    ),
+  ).toBeNull();
 });

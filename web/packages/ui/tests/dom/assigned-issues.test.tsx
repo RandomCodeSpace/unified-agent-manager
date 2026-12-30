@@ -107,9 +107,11 @@ describe('an issue of another project', () => {
       project: 'shop/checkout',
     });
     await waitFor(() => expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(1));
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await pickInSubmenu(user, 'Open on the web', 'Issue shop/checkout#12');
-    expect(opened.mock.calls[0][0]).toBe('https://gitlab.example.com/shop/checkout/-/issues/12');
+    expect(await pickInSubmenu(user, 'Open on the web', 'Issue shop/checkout#12')).toEqual({
+      href: 'https://gitlab.example.com/shop/checkout/-/issues/12',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
 
     // The list marks that one alone.
     window.location.hash = '#new=p3';

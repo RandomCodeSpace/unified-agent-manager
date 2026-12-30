@@ -22,29 +22,31 @@ test('a command runs as the live line, which opens its output, then shows as a f
 
   const conv = conversation(page);
   // The turn's one live line names the command; it opens the steps so far, the running one with its newest lines.
-  const live = conv.locator('[data-live-line]');
+  const live = conv.getByRole('button', { name: /the steps so far$/ });
   await expect(live).toHaveAccessibleName(/^Running .*the steps so far$/);
   await expect(live).toContainText(COUNT);
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
   // The newest output arrives while the command still runs.
-  await expect(conv.getByRole('group', { name: 'Live output, last lines' })).toContainText('line2');
+  await expect(conv.getByRole('figure', { name: 'Live output, last lines' })).toContainText('line2');
   await expect(live).toBeVisible();
-  await expect(conv.getByRole('button', { name: `bash ${COUNT} , running` })).toHaveCount(0);
+  await expect(conv.getByRole('list', { name: 'Steps' }).getByRole('button', { name: `Running ${COUNT}` })).toHaveCount(
+    0,
+  );
 
   await expect(conv.getByText('Counted and failed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByRole('button', { name: /, running$/ })).toHaveCount(0);
+  await expect(conv.getByRole('button', { name: /\bRunning\b/ })).toHaveCount(0);
   // The command that exited 3 counts as failed, as its step reads. The details the live line opened stay open.
   const details = conv.getByRole('button', { name: /this turn's details$/ });
-  if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click({ position: { x: 4, y: 8 } });
+  if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
   const steps = conv.getByRole('list', { name: 'Steps' });
-  await expect(steps.getByRole('button', { name: `Ran ${COUNT} , ok` })).toBeVisible();
-  const failed = steps.getByRole('button', { name: /^Ran echo boom >&2; exit 3 , / });
-  await expect(failed).not.toHaveAccessibleName(/ , ok$/);
+  await expect(steps.getByRole('button', { name: `Ran ${COUNT} Done ok` })).toBeVisible();
+  const failed = steps.getByRole('button', { name: /\bRan echo boom >&2; exit 3 Failed exit 3/ });
+  await expect(failed).not.toHaveAccessibleName(/\bDone ok\b/);
   await failed.click();
   await expect(steps).toContainText('boom');
-  await steps.getByRole('button', { name: `Ran ${COUNT} , ok` }).click();
+  await steps.getByRole('button', { name: `Ran ${COUNT} Done ok` }).click();
   await expect(steps).toContainText('line6');
 });
 

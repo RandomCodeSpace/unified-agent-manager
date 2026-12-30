@@ -52,8 +52,8 @@ test('the mark stands beside a state that waits for the owner, also from another
   const draft = (text: string) => localStorage.setItem(draftKey(waiting), JSON.stringify({ text }));
   draft('later');
   await openTask('t8');
-  const mark = (await screen.findByText(', Draft')).closest<HTMLElement>('[data-nav]')!;
-  expect(mark.dataset.nav).toBe(waiting);
+  const mark = (await screen.findByText(', Draft')).closest<HTMLElement>('[data-task-row]')!;
+  expect(mark.dataset.taskRow).toBe(waiting);
   expect(within(mark).getByText('Needs permission')).toBeTruthy();
   localStorage.removeItem(draftKey(waiting));
   window.dispatchEvent(new StorageEvent('storage', { key: draftKey(waiting) }));

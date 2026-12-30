@@ -1,7 +1,8 @@
 import { act, render, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { CodeView } from '../../src/components/CodeView';
-import { Highlighted, MdContext } from '../../src/components/common/codeBlock';
+import { CodeBlock, MdContext } from '../../src/components/common/codeBlock';
 import * as highlighter from '../../src/lib/highlight';
 
 vi.mock('../../src/lib/highlight', async (load) => {
@@ -14,31 +15,48 @@ test('a long file previews whole and plain at once, then highlights a slice per 
   const text =
     Array.from({ length: lines }, (_, i) => `export const value${i + 1} = compute("line ${i + 1}");`).join('\n') + '\n';
   const { container } = render(<CodeView path="src/big.ts" text={text} />);
-  const pre = container.querySelector('pre')!;
-  // Every line is on screen from the first render, highlighted or not.
-  expect(pre.textContent).toContain('line 1');
-  expect(pre.textContent).toContain(`line ${lines}`);
-  expect(container.querySelectorAll('ol li').length).toBe(lines);
-  // The highlighter loads, then the slices light up in turn until the last line has its tokens.
+  const shown = () => [...container.querySelectorAll('.nd-code-tokens [data-nd-line], [data-nd-line]')];
+  // Every line is in the page from the first render, highlighted or not.
+  expect(shown()).toHaveLength(lines);
+  expect(shown().at(-1)!.textContent).toContain(`line ${lines}`);
+  // The highlighter loads, then the slices light up in turn until the last line has its colours.
   await waitFor(() =>
-    expect([...pre.querySelectorAll('.hljs-string')].some((s) => s.textContent?.includes(`line ${lines}`))).toBe(true),
+    expect(shown().at(-1)!.querySelector('[data-kind="string"]')?.textContent).toBe(`"line ${lines}"`),
   );
-  expect(pre.textContent).toBe(text.slice(0, -1));
+});
+
+test('opening the removed lines of a change makes it the change in view, and closing them does not', async () => {
+  const user = userEvent.setup();
+  const onFocus = vi.fn();
+  const change = (line: number, removed: string[]) => ({ line, added: 1, removed });
+  const view = render(
+    <CodeView
+      path="a.txt"
+      text={'one\ntwo\nthree\nfour\n'}
+      changes={[change(1, []), change(3, ['old three'])]}
+      focus={0}
+      onFocus={onFocus}
+    />,
+  );
+  const old = view.getByRole('button', { name: /^1 line removed/ });
+  await user.click(old);
+  expect(onFocus.mock.calls).toEqual([[1]]);
+  expect(view.container.textContent).toContain('old three');
+  await user.click(old);
+  expect(onFocus).toHaveBeenCalledTimes(1);
 });
 
 test('a streaming fence highlights its finished lines at most every 250ms, the open line plain, then all of it once', async () => {
   const highlight = vi.mocked(highlighter.highlight);
   const block = (code: string, streaming = true) => (
     <MdContext.Provider value={{ text: code, streaming }}>
-      <pre>
-        <Highlighted language="js" code={code} />
-      </pre>
+      <CodeBlock language="js" code={code} />
     </MdContext.Provider>
   );
   const first = 'const a = "one";\n';
   const view = render(block(`${first}const b`));
   const pre = view.container.querySelector('pre')!;
-  await waitFor(() => expect(pre.querySelector('.hljs-string')).toBeTruthy());
+  await waitFor(() => expect(pre.querySelector('[data-kind="string"]')).toBeTruthy());
   expect(highlight.mock.calls.at(-1)).toEqual(['js', first]);
   expect(pre.textContent).toBe(`${first}const b`);
   vi.useFakeTimers();
@@ -76,15 +94,13 @@ test('a streaming fence builds its highlighted nodes once per highlight, not onc
   try {
     const block = (code: string) => (
       <MdContext.Provider value={{ text: code, streaming: true }}>
-        <pre>
-          <Highlighted language="js" code={code} />
-        </pre>
+        <CodeBlock language="js" code={code} />
       </MdContext.Provider>
     );
     const first = 'const a = "one";\n';
     const view = render(block(`${first}const b`));
     const pre = view.container.querySelector('pre')!;
-    await waitFor(() => expect(pre.querySelector('.hljs-string')).toBeTruthy());
+    await waitFor(() => expect(pre.querySelector('[data-kind="string"]')).toBeTruthy());
     const built = reads;
     // Deltas inside the open line re-render the block but leave its finished lines as they are.
     view.rerender(block(`${first}const b =`));

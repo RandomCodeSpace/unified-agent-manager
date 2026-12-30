@@ -72,7 +72,7 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
     .title('ask the colour', 'Asking thread');
   await startThread(page, project, 'ask the colour');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Which colour?' })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Which colour?' })).toBeVisible();
   await expect(row(page, project, 'Asking thread').getByText('Needs answer')).toBeVisible();
   // The header keeps its pill: the question can scroll out of view with the conversation. The composer's card has no chip.
   await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toHaveCount(1);

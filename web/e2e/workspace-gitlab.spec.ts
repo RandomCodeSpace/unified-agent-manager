@@ -180,8 +180,7 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
     await openSettings(page, 'GitLab');
     await page.getByRole('button', { name: 'Add host' }).click();
     await page.getByRole('textbox', { name: 'Host' }).fill(own.gitlab.host);
-    await page.getByRole('combobox', { name: 'Sign in with' }).click();
-    await page.getByRole('option', { name: 'Personal access token' }).click();
+    await page.getByRole('combobox', { name: 'Sign in with' }).selectOption({ label: 'Personal access token' });
     const field = page.getByLabel('Personal access token');
     await expect(field).toHaveAttribute('type', 'password');
     await field.fill(TOKEN);
@@ -346,7 +345,7 @@ test("a runner's stamped job log counts the failed tests and shows the failing l
     await panel.getByRole('button', { name: 'unit log' }).click();
     const log = panel.getByRole('region', { name: 'unit log' });
     for (const name of ['TestGreet', 'TestFarewell'])
-      await expect(log.getByText(`--- FAIL: ${name} (0.00s)`, { exact: true })).toHaveClass(/\btext-error\b/);
+      await expect(log.getByText(`--- FAIL: ${name} (0.00s)`, { exact: true })).toHaveAttribute('data-tone', 'danger');
     await expect(log).not.toContainText('2026-12-15T');
   } finally {
     await own.stop();

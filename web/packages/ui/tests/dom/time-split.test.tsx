@@ -52,7 +52,7 @@ const split: TimeSplit = {
 };
 
 /** A tile's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'p' }).parentElement!.textContent;
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).closest('dl')!.textContent;
 
 test('the Usage tab shows the split as the model and local tiles, the waiting in the section line, and each tool folded', async () => {
   const read = vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
@@ -73,15 +73,16 @@ test('the Usage tab shows the split as the model and local tiles, the waiting in
   expect(read).toHaveBeenCalledWith('task-1', expect.any(AbortSignal));
   expect(tile('Local time')).toBe('Local time6m 51s112 runs · 62%');
   expect(time.textContent).toContain('2m 58s waiting on you (3 requests), not counted');
-  const tools = screen.getByText('Local time by tool').closest('details')!;
-  expect(tools.open).toBe(false);
-  expect(tools.querySelector('summary')!.textContent).toBe('Local time by tool6 tools');
+  const tools = screen.getByText('Local time by tool').closest<HTMLElement>('[data-panel-fold]')!;
+  const head = tools.querySelector('button')!;
+  expect(head.getAttribute('aria-expanded')).toBe('false');
+  expect(head.textContent!.replace(/\s+/g, ' ').trim()).toBe('Local time by tool 6 tools');
   expect(within(tools).getByText('bash')).toBeTruthy();
   expect(within(tools).getByText('5m 40s')).toBeTruthy();
   expect(within(tools).getByText('38 runs')).toBeTruthy();
   expect(within(tools).getByText('1 more tool')).toBeTruthy();
-  expect(within(tools).getByText('web_fetch').closest('details')).not.toBe(tools);
-  expect(within(tools).getByText('glob').closest('details')).toBe(tools);
+  expect(within(tools).getByText('web_fetch').closest('[data-panel-fold]')).not.toBe(tools);
+  expect(within(tools).getByText('glob').closest('[data-panel-fold]')).toBe(tools);
 });
 
 test('a journal without model call records still shows local time and says model time is not recorded', async () => {

@@ -210,12 +210,12 @@ test('a message whose reply is lost goes again under its own request, and the co
   project,
   model,
 }) => {
-  model.reply('other words', 'Other opened.').title('other words', 'Other thread');
+  model.reply('other words', 'Other opened.').title('other words', 'Thread beside it');
   model.reply('opening words', 'Opened.').title('opening words', 'Lost replies');
   const ways = ['a switch', 'a reload during the send', 'a reload after the failure'];
   for (const way of ways) model.reply(`lost before ${way}`, `Answer before ${way}.`);
   await startThread(page, project, 'other words');
-  await expect(sidebarRow(page, 'Other thread')).toBeVisible();
+  await expect(sidebarRow(page, 'Thread beside it')).toBeVisible();
   const url = await startThread(page, project, 'opening words');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(sidebarRow(page, 'Lost replies')).toBeVisible();
@@ -249,7 +249,7 @@ test('a message whose reply is lost goes again under its own request, and the co
         page.getByText(/^Could not reach the server\. Nothing will be retried automatically\./),
       ).toBeVisible();
     if (way === 'a switch') {
-      await sidebarRow(page, 'Other thread').click();
+      await sidebarRow(page, 'Thread beside it').click();
       await expect(conv.getByText('Other opened.')).toBeVisible();
       await sidebarRow(page, 'Lost replies').click();
     } else await page.reload();
@@ -451,7 +451,7 @@ test('Branch from here copies the conversation through that reply into a new Thr
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
   const picker = page.getByRole('dialog', { name: 'Branch from here' });
   await expect(picker).toContainText('Copies the conversation through this reply into a new thread.');
-  await expect(picker.getByRole('combobox', { name: 'Branch model' })).toHaveText('Mock');
+  await expect(picker.getByRole('combobox', { name: 'Branch model' }).locator('option:checked')).toHaveText('Mock');
   await picker.getByRole('button', { name: 'Branch thread' }).click();
 
   await expect(page).not.toHaveURL(source);

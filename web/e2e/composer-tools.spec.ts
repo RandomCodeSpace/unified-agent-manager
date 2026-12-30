@@ -163,20 +163,21 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     const context = panel(page).getByRole('tabpanel', { name: 'Context' });
     const count = (text: string) => Number(/([\d,]+) tokens/.exec(text)![1].replace(/,/g, ''));
     const cost = context.getByRole('region', { name: 'MCP tool cost' });
-    const server = cost.getByRole('group').filter({ hasText: 'pintools' });
-    await expect(server.locator('summary')).toHaveText(/^pintools\(2\)[\d,]+ tokens$/);
-    const total = count(await server.locator('summary').innerText());
+    const server = cost.locator('[data-panel-fold]').filter({ hasText: 'pintools' });
+    const serverRow = server.getByRole('button');
+    await expect(serverRow).toHaveText(/^pintools\s*\(2\)\s*[\d,]+ tokens\s*$/);
+    const total = count(await serverRow.innerText());
     const tools = server.getByRole('list', { name: 'pintools tools' });
     await expect(tools).toBeHidden();
-    await server.locator('summary').click();
+    await serverRow.click();
     // Most expensive first, and the tools add up to their server.
     await expect(tools.getByRole('listitem')).toHaveText([/^pin_long[\d,]+ tokens$/, /^pin_short[\d,]+ tokens$/]);
     const each = (await tools.getByRole('listitem').allInnerTexts()).map(count);
     expect(each[0]).toBeGreaterThan(each[1]);
     expect(each[0] + each[1]).toBe(total);
     // A server left to the default costs nothing up front.
-    const routed = cost.getByRole('group').filter({ hasText: 'packtools' });
-    await routed.locator('summary').click();
+    const routed = cost.locator('[data-panel-fold]').filter({ hasText: 'packtools' });
+    await routed.getByRole('button').click();
     await expect(routed.getByRole('list', { name: 'packtools tools' }).getByRole('listitem')).toHaveText([
       'pack_echoOn demand',
       'pack_manualOn demand',
@@ -440,6 +441,7 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   });
 
   // A budget change while a sent message is being edited leaves the edit open and its turn in place.
+  await conversation(page).getByRole('article', { name: 'Your message' }).filter({ hasText: 'keep this turn' }).hover();
   await conversation(page).getByRole('button', { name: 'Edit message', exact: true }).click();
   const strip = page.getByRole('group', { name: 'Editing a past prompt' });
   // The preview is read: from here a submit of the composer would rewind and resend.
@@ -500,7 +502,7 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   const agents = panel(page).getByRole('radiogroup', { name: 'Agent' });
   const reviewer = agents.getByRole('radio', { name: /^reviewer/ });
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeChecked();
-  await expect(reviewer).toContainText('Reviews the fixture.');
+  await expect(reviewer).toHaveAccessibleName(/Reviews the fixture\./);
   await expect(panel(page).getByRole('list', { name: 'Skills loaded' })).toHaveCount(0);
   await reviewer.click();
   await expect.poll(agentOf).toBe('reviewer');
@@ -562,7 +564,7 @@ test("an output style added in Settings is offered in a new Thread's Style tab, 
     await openTools(page, 'Style');
     const styles = panel(page).getByRole('radiogroup', { name: 'Output style' });
     const captain = styles.getByRole('radio', { name: /^Captain/ });
-    await expect(captain).toContainText(text);
+    await expect(captain).toHaveAccessibleName(`Captain ${text}`);
     await expect(captain).not.toBeChecked();
     await captain.click();
     await expect(captain).toBeChecked();

@@ -49,8 +49,9 @@ test('a published site opens from its card, republishing adds a version, and the
   await activity.click();
   await expect(receipt).toBeVisible();
   // The call is in Activity. Its published page stays in the conversation.
-  const step = conv.locator('[data-uam-tool="uam_publish"]').first();
-  await expect(step.locator('svg .fill-direction')).toHaveCount(1);
+  const step = conv.locator('[data-uam-tool="uam_publish"]');
+  await expect(step).toHaveCount(1);
+  await expect(step.locator('svg [data-arrow]')).toHaveCount(1);
   await expect(step).toHaveText('UAM Publish');
   await expect(step).toHaveAttribute('title', 'uam_publish');
   await activity.click();
@@ -232,8 +233,13 @@ test('the card has its height from the first draw, the wheel over the page scrol
   const height = async (title: string) => (await card(title).boundingBox())!.height;
 
   // The place of the card's code gives way to that of its list, so it is read again until it stands.
-  const reserved = 44 + 350;
-  const waiting = conv.locator('.ring-hairline').filter({ hasText: 'Loading the page…' });
+  // The card has a 44px header and a 1px edge at the top and bottom.
+  const frame = 44 + 2;
+  const reserved = frame + 350;
+  // The card and its loading indicator are both busy. Measure the card.
+  const waiting = conv.locator('[aria-busy="true"]').filter({
+    has: page.locator('[aria-busy="true"]').filter({ hasText: 'Loading the page…' }),
+  });
   await expect(waiting).toHaveCount(3);
   await expect.poll(async () => (await waiting.last().boundingBox())?.height).toBe(reserved);
   list.open();
@@ -289,7 +295,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
   await page.reload();
   await expect(waiting).toHaveCount(3);
   const places = () => waiting.evaluateAll((all) => all.map((el) => el.parentElement!.getBoundingClientRect().height));
-  await expect.poll(async () => (await places()).filter((_, i) => i !== 1)).toEqual([44, reserved]);
+  await expect.poll(async () => (await places()).filter((_, i) => i !== 1)).toEqual([frame, reserved]);
   const short = (await places())[1];
   list.open();
   await expect(card('Short page')).toBeAttached();
@@ -304,12 +310,13 @@ test('the card has its height from the first draw, the wheel over the page scrol
   // On a phone the card is lower and as wide as the text.
   await page.setViewportSize({ width: 390, height: 844 });
   await card('Long page').scrollIntoViewIfNeeded();
-  expect(await height('Long page')).toBe(44 + 280);
+  expect(await height('Long page')).toBe(frame + 280);
   expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   // In forced colours the card has an edge, and the fade does not hide text.
   await page.emulateMedia({ forcedColors: 'active' });
-  await expect(card('Long page')).toHaveCSS('border-bottom-style', 'solid');
-  await expect(card('Long page')).toHaveCSS('border-bottom-width', '1px');
+  const surface = card('Long page').locator(':scope > div');
+  await expect(surface).toHaveCSS('border-bottom-style', 'solid');
+  await expect(surface).toHaveCSS('border-bottom-width', '1px');
   await expect(fade('Long page')).toBeHidden();
 
   // A page that does not load has room for its message also where a page of one line was.

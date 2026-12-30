@@ -8,7 +8,7 @@ import { SettingsView } from '../../src/components/Settings';
 import { TaskList } from '../../src/components/taskActions';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { fill, renderApp, checked, off, wordsOf } from './render';
+import { fill, renderApp, checked, off, wordsOf, shown, pickOption } from './render';
 
 const looks = vi.hoisted(() => ({ fails: false }));
 vi.mock('../../src/looks/transit', () => {
@@ -40,7 +40,7 @@ function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
   return (
     <AppProvider value={context}>
       <TaskList.Provider value={{ sessions: [], projects: fixture.projects, openTask: () => {} }}>
-        {open && <SettingsView onClose={() => setOpen(false)} />}
+        {open && <SettingsView close={<button aria-label="Close" onClick={() => setOpen(false)} />} />}
       </TaskList.Provider>
     </AppProvider>
   );
@@ -120,6 +120,9 @@ describe('settings', () => {
     const mode = card.getByRole('combobox', { name: 'Mode' });
     const save = vi.spyOn(api, 'updateWebSettings');
     const scroll = vi.spyOn(mode, 'scrollIntoView');
+    // Nothing opens the browser's list: only a script could, with `showPicker`.
+    const picker = vi.fn();
+    (mode as HTMLSelectElement).showPicker = picker;
     try {
       await fill(user, find, 'approval');
       expect(settingsRail().getByRole('option', { name: /Default approval mode/ })).toBeTruthy();
@@ -133,13 +136,28 @@ describe('settings', () => {
       expect(document.activeElement).toBe(mode);
       expect(scroll).toHaveBeenCalledWith({ block: 'center' });
       expect(mode.hasAttribute('data-setting-match')).toBe(true);
-      expect(mode.textContent).toContain('Safe');
-      expect(mode.getAttribute('aria-expanded')).toBe('false');
+      expect(shown(mode)).toContain('Safe');
+      expect(picker).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
     } finally {
       save.mockRestore();
       scroll.mockRestore();
     }
+  });
+
+  test('Find a setting jumps to the chosen segment of a setting and does not change it', async () => {
+    const { user } = await openSettings();
+    const find = settingsRail().getByRole('searchbox', { name: 'Find a setting' });
+    await fill(user, find, 'resume interrupted');
+    await user.keyboard('{Enter}');
+    const segment = await waitFor(() => {
+      const now = document.activeElement as HTMLInputElement;
+      expect(now.type).toBe('radio');
+      return now;
+    });
+    expect(segment.closest('[data-setting]')?.textContent).toContain('Resume interrupted turns');
+    expect(checked(segment)).toBe('true');
+    expect(segment.hasAttribute('data-setting-match')).toBe(true);
   });
 
   test('Find a setting navigates matches and jumps to Merge when green without toggling it', async () => {
@@ -169,15 +187,15 @@ describe('settings', () => {
   test('the rail has no Agent toolkit pages, and Commits & pull requests opens under Threads', async () => {
     const { user } = await openSettings();
     const rail = settingsRail();
-    expect(rail.queryByRole('group', { name: 'Agent toolkit' })).toBeNull();
+    expect(rail.queryByRole('list', { name: 'Agent toolkit' })).toBeNull();
     for (const name of ['Agents', 'Skills', 'Hooks', 'Instructions', 'MCP servers'])
       expect(rail.queryByRole('button', { name, exact: true })).toBeNull();
-    const threads = within(rail.getByRole('group', { name: 'Threads' }));
+    const threads = within(rail.getByRole('list', { name: 'Threads' }));
     expect(
       threads
         .getAllByRole('button')
         .slice(-2)
-        .map((b) => b.textContent),
+        .map((b) => b.textContent!.trim()),
     ).toEqual(['Commits & pull requests', 'Pipelines & reviews']);
     await user.click(threads.getByRole('button', { name: 'Commits & pull requests' }));
     expect(await section('Commits & pull requests')).toBeTruthy();
@@ -188,7 +206,7 @@ describe('settings', () => {
   test('the rail is one tab stop on the open page; arrow keys, Home and End move between its pages', async () => {
     const { user } = await openSettings('Conversation', 'Conversation');
     const pages = settingsRail().getAllByRole('button');
-    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['Conversation']);
+    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent!.trim())).toEqual(['Conversation']);
     page_('Conversation').focus();
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(page_('Output styles'));
@@ -200,7 +218,7 @@ describe('settings', () => {
     expect(document.activeElement).toBe(page_('Features'));
     // Moving does not open a page; the page last focused keeps the tab stop.
     expect(page_('Conversation').getAttribute('aria-current')).toBe('page');
-    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['Features']);
+    expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent!.trim())).toEqual(['Features']);
   });
 
   test('Find a setting finds a setting that moved by its new words, its old ones and the page it was on', async () => {
@@ -546,7 +564,7 @@ describe('settings', () => {
     context.meta!.providers.find((p) => p.name === 'copilot')!.utility_note = note;
     render(
       <AppProvider value={context}>
-        <SettingsView onClose={() => {}} />
+        <SettingsView />
       </AppProvider>,
     );
     await userEvent.setup().click(page_('Background AI'));
@@ -568,7 +586,7 @@ describe('settings', () => {
     };
     render(
       <AppProvider value={context}>
-        <SettingsView onClose={() => {}} />
+        <SettingsView />
       </AppProvider>,
     );
     const user = userEvent.setup();
@@ -576,11 +594,13 @@ describe('settings', () => {
     const utility = await section('Background AI');
     const save = vi.spyOn(api, 'updateWebSettings').mockResolvedValue(context.settings);
     try {
-      await user.click(utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }));
-      await user.click(await screen.findByRole('option', { name: /^GPT-5 mini/ }));
+      await pickOption(user, utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }), /^GPT-5 mini/);
       await waitFor(() => expect(context.refreshMeta).toHaveBeenCalledTimes(1));
-      await user.click(utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }));
-      await user.click(await screen.findByRole('option', { name: 'None (no utility AI)' }));
+      await pickOption(
+        user,
+        utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }),
+        'None (no utility AI)',
+      );
       await waitFor(() => expect(context.refreshMeta).toHaveBeenCalledTimes(2));
       expect(save).toHaveBeenLastCalledWith({ title_model: { copilot: 'none' } });
     } finally {
@@ -604,7 +624,7 @@ describe('settings', () => {
       };
       return render(
         <AppProvider value={context}>
-          <SettingsView onClose={() => {}} focusAccount={focusAccount} />
+          <SettingsView focusAccount={focusAccount} />
         </AppProvider>,
       );
     };
@@ -657,7 +677,7 @@ describe('settings', () => {
     change?.(context);
     render(
       <AppProvider value={context}>
-        <SettingsView onClose={() => {}} />
+        <SettingsView />
       </AppProvider>,
     );
     const user = userEvent.setup();
@@ -852,23 +872,21 @@ describe('settings', () => {
   test('new tasks start on the defaults shown, and a change is saved', async () => {
     const { user, card: tasks } = await openSettings();
     const model = await tasks.findByRole('combobox', { name: 'Model' });
-    expect(model.textContent).toContain('Claude Haiku 4.5');
+    expect(shown(model)).toContain('Claude Haiku 4.5');
     expect(tasks.getByText('Long context may cost more.')).toBeTruthy();
-    await user.click(model);
-    await user.click(await screen.findByRole('option', { name: /GPT-5\.6 Luna/ }));
-    await waitFor(() => expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('GPT-5.6 Luna'));
+    await pickOption(user, model, /GPT-5\.6 Luna/);
+    await waitFor(() => expect(shown(tasks.getByRole('combobox', { name: 'Model' }))).toContain('GPT-5.6 Luna'));
   });
 
   test('a new default model without the saved effort saves Default effort, not the level shown when the page opened', async () => {
     const { user, card: tasks } = await openSettings();
     const pick = async (field: string, option: RegExp | string) => {
-      await user.click(tasks.getByRole('combobox', { name: field }));
-      await user.click(await screen.findByRole('option', { name: option }));
+      await pickOption(user, tasks.getByRole('combobox', { name: field }), option);
     };
     // The page opened on Claude Haiku 4.5 at High; Extra high is GPT-5.6 Luna's only.
     await pick('Model', /GPT-5\.6 Luna/);
     await pick('Effort', 'Extra high');
-    await waitFor(() => expect(tasks.getByRole('combobox', { name: 'Effort' }).textContent).toContain('Extra high'));
+    await waitFor(() => expect(shown(tasks.getByRole('combobox', { name: 'Effort' }))).toContain('Extra high'));
     const save = vi.spyOn(api, 'updateWebSettings');
     try {
       await pick('Model', /Claude Haiku 4\.5/);
@@ -877,20 +895,14 @@ describe('settings', () => {
       expect(save.mock.calls).toEqual([
         [{ task_defaults: expect.objectContaining({ model: 'claude-haiku-4.5', effort: '' }) }],
       ]);
-      expect(tasks.getByRole('combobox', { name: 'Effort' }).textContent).toContain('Default');
+      expect(shown(tasks.getByRole('combobox', { name: 'Effort' }))).toContain('Default');
     } finally {
       save.mockRestore();
     }
   });
 
   test('hiding the default model saves no other model, and a change on New threads keeps the saved one', async () => {
-    const { user, card: opened } = await openSettings();
-    // Lists opened once keep their items mounted, so Base UI sees them change.
-    for (const field of ['Model', 'Effort', 'Context size']) {
-      await user.click(opened.getByRole('combobox', { name: field }));
-      await screen.findAllByRole('option');
-      await user.keyboard('{Escape}');
-    }
+    const { user } = await openSettings();
     // The mock service knows no hidden_models setting, so this stands in for the service.
     let stored = seed().settings;
     const save = vi.spyOn(api, 'updateWebSettings').mockImplementation(async (patch) => {
@@ -907,7 +919,7 @@ describe('settings', () => {
       await user.click(page_('New threads'));
       const tasks = await section('New threads');
       // The page shows the fallback for a hidden default, says why, and holds Effort and Context size.
-      expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Fusion');
+      expect(shown(tasks.getByRole('combobox', { name: 'Model' }))).toContain('Fusion');
       expect(
         tasks.getByText(
           'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
@@ -917,15 +929,17 @@ describe('settings', () => {
         expect(off(tasks.getByRole('combobox', { name: field }))).toBe(true);
       }
       expect(tasks.getAllByText('Pick a default model first.')).toHaveLength(2);
-      await user.click(tasks.getByRole('combobox', { name: 'Mode' }));
-      await user.click(await screen.findByRole('option', { name: 'Allow all' }));
+      await pickOption(user, tasks.getByRole('combobox', { name: 'Mode' }), 'Allow all');
       // Only Mode changes: the saved model, effort and context size stay.
       await waitFor(() =>
         expect(save).toHaveBeenLastCalledWith({ task_defaults: { ...seed().settings.task_defaults, mode: 'yolo' } }),
       );
       // Pick another opens the model list; picking the model shown is the owner's choice, and it is saved.
+      // A browser shows its list of models for the press; the test DOM has no list to show, so the focus is there.
       await user.click(tasks.getByRole('button', { name: 'Pick another' }));
-      await user.click(await screen.findByRole('option', { name: 'Fusion' }));
+      const list = tasks.getByRole('combobox', { name: 'Model' });
+      expect(document.activeElement).toBe(list);
+      await pickOption(user, list, 'Fusion');
       await waitFor(() =>
         expect(save).toHaveBeenLastCalledWith({ task_defaults: expect.objectContaining({ model: 'auto' }) }),
       );
@@ -965,7 +979,7 @@ describe('settings', () => {
           ),
         ).toBeNull(),
       );
-      expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Claude Haiku 4.5');
+      expect(shown(tasks.getByRole('combobox', { name: 'Model' }))).toContain('Claude Haiku 4.5');
       expect(save.mock.calls.filter(([patch]) => patch.task_defaults)).toEqual([]);
     } finally {
       save.mockRestore();
@@ -976,15 +990,17 @@ describe('settings', () => {
     const { user, card: tasks } = await openSettings();
     const stored = async () => (await (await fetch('/api/settings')).json()).compact_threshold;
     const threshold = tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' });
-    expect(threshold.textContent).toContain('80% (default)');
-    await user.click(threshold);
-    await user.click(await screen.findByRole('option', { name: '60%' }));
+    expect(shown(threshold)).toContain('80% (default)');
+    await pickOption(user, threshold, '60%');
     await waitFor(async () => expect(await stored()).toBe(60));
-    expect(
-      tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }).textContent,
-    ).toContain('60%');
-    await user.click(tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }));
-    await user.click(await screen.findByRole('option', { name: '80% (default)' }));
+    expect(shown(tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }))).toContain(
+      '60%',
+    );
+    await pickOption(
+      user,
+      tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }),
+      '80% (default)',
+    );
     await waitFor(async () => expect(await stored()).toBeUndefined());
   });
 
@@ -1002,7 +1018,7 @@ describe('settings', () => {
     };
     render(
       <AppProvider value={context}>
-        <SettingsView onClose={() => {}} />
+        <SettingsView />
       </AppProvider>,
     );
     await userEvent.setup().click(page_('New threads'));
@@ -1011,9 +1027,9 @@ describe('settings', () => {
     await userEvent.setup().click(tasks.getByRole('button', { name: 'Retry' }));
     expect(context.refreshMeta).toHaveBeenCalledTimes(1);
     expect(tasks.queryByRole('combobox', { name: 'Model' })).toBeNull();
-    expect(
-      tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }).textContent,
-    ).toContain('80% (default)');
+    expect(shown(tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }))).toContain(
+      '80% (default)',
+    );
   });
 
   test('a setting the service refuses goes back to its old value and says why', async () => {
@@ -1030,11 +1046,9 @@ describe('settings', () => {
   test('the decision model selector saves an account model and restores the default', async () => {
     const { user, card } = await openSettings('Background AI');
     const picker = card.getByRole('combobox', { name: 'Decision model' });
-    await user.click(picker);
-    await user.click(await screen.findByRole('option', { name: 'GitHub Copilot · Large' }));
+    await pickOption(user, picker, 'GitHub Copilot · Large');
     await waitFor(async () => expect((await api.webSettings()).decision_model).toBe('copilot/large'));
-    await user.click(picker);
-    await user.click(await screen.findByRole('option', { name: /Account default/ }));
+    await pickOption(user, picker, /Account default/);
     await waitFor(async () => expect((await api.webSettings()).decision_model).toBeFalsy());
   });
 
@@ -1047,20 +1061,17 @@ describe('settings', () => {
     await fill(user, form.getByLabelText('API key', { selector: '[type="password"]' }), 'fixture-key');
     await user.click(form.getByRole('button', { name: 'Load models' }));
     await user.click(await form.findByRole('checkbox', { name: 'gemma3:27b' }));
-    await user.click(form.getByRole('combobox', { name: 'Role for gemma3:27b' }));
-    await user.click(await screen.findByRole('option', { name: 'Decision only' }));
+    await pickOption(user, form.getByRole('combobox', { name: 'Role for gemma3:27b' }), 'Decision only');
     expect(form.queryByText('Reasoning effort')).toBeNull();
     const probe = vi.spyOn(api, 'testDecisionModel').mockRejectedValueOnce(new Error('Wrong decision'));
     const button = form.getByRole('button', { name: 'Test decision for gemma3:27b' });
     const decisionAPI = form.getByRole('combobox', { name: 'Decision API for gemma3:27b' });
-    expect(decisionAPI.textContent).toContain('/systemone');
-    await user.click(decisionAPI);
-    await user.click(await screen.findByRole('option', { name: /Chat Completions/ }));
+    expect(shown(decisionAPI)).toContain('/systemone');
+    await pickOption(user, decisionAPI, /Chat Completions/);
     await user.click(button);
     expect((await form.findByRole('alert')).textContent).toContain('Wrong decision');
     expect(probe).toHaveBeenLastCalledWith(expect.objectContaining({ system_one: false }));
-    await user.click(decisionAPI);
-    await user.click(await screen.findByRole('option', { name: /System One/ }));
+    await pickOption(user, decisionAPI, /System One/);
     expect(form.queryByRole('alert')).toBeNull();
     await user.click(button);
     expect(await form.findByText('Decision test passed.')).toBeTruthy();
@@ -1071,14 +1082,13 @@ describe('settings', () => {
     await user.click(form.getByRole('button', { name: 'Save provider' }));
     const saved = within(await card.findByRole('region', { name: 'local models' }));
     await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
-    expect(card.getByRole('combobox', { name: 'Decision API for gemma3:27b' }).textContent).toContain('/systemone');
+    expect(shown(card.getByRole('combobox', { name: 'Decision API for gemma3:27b' }))).toContain('/systemone');
     await user.click(card.getByRole('button', { name: 'Cancel' }));
     expect((await api.webSettings()).custom_models?.find((m) => m.name === 'local')?.system_one).toBe(true);
     expect((await api.meta()).providers[0].models.some((m) => m.id === 'local/gemma3:27b')).toBe(false);
     await user.click(page_('Background AI'));
     const background = await section('Background AI');
-    await user.click(background.getByRole('combobox', { name: 'Decision model' }));
-    await user.click(await screen.findByRole('option', { name: 'local · gemma3:27b' }));
+    await pickOption(user, background.getByRole('combobox', { name: 'Decision model' }), 'local · gemma3:27b');
     await waitFor(async () => expect((await api.webSettings()).decision_model).toBe('custom:local/gemma3:27b'));
   });
 
@@ -1089,8 +1099,7 @@ describe('settings', () => {
     await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
     await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://test.example/v1');
     await fill(user, form.getByLabelText('API key', { selector: '[type="password"]' }), 'fixture-key');
-    await user.click(form.getByRole('combobox', { name: 'Chat API' }));
-    await user.click(await screen.findByRole('option', { name: 'Responses' }));
+    await pickOption(user, form.getByRole('combobox', { name: 'Chat API' }), 'Responses');
     await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'think');
     await user.click(form.getByRole('button', { name: 'Add ID' }));
     await user.click(form.getByText('Reasoning effort'));
@@ -1103,7 +1112,7 @@ describe('settings', () => {
     expect((await model())?.efforts).toEqual(['low', 'xhigh']);
     await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
     const edit = within(card.getByRole('form', { name: 'Edit provider direct' }));
-    expect(edit.getByRole('combobox', { name: 'Chat API' }).textContent).toContain('Responses');
+    expect(shown(edit.getByRole('combobox', { name: 'Chat API' }))).toContain('Responses');
     await user.click(edit.getByText('Reasoning effort'));
     for (const name of ['Low', 'Extra high']) {
       const checkbox = edit.getByRole('checkbox', { name });
@@ -1342,7 +1351,7 @@ describe('settings', () => {
     expect(localStorage.getItem('uam.motion')).toBe('system');
     expect(browser.queryByRole('radiogroup', { name: 'Activity' })).toBeNull();
     expect(browser.queryByRole('radio', { name: 'Detailed' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull());
   });
 });

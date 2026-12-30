@@ -3,15 +3,31 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { useUnsavedGuard, type UnsavedTarget } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar, type User } from './render';
+import { renderApp, sidebar, threadRow, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The confirmation hangs beside the row that asked (an anchored popover), never centred over the page. */
+/**
+ * happy-dom lays nothing out. The window gets a size, `control` a place of its own in it, and each other element the
+ * whole window, so that no list around the control cuts it away.
+ */
+function place(control: Element, box: DOMRect) {
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1024);
+  vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(768);
+  return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this === control ? box : new DOMRect(0, 0, 1024, 768);
+  });
+}
+
+/** The confirmation hangs below the row that asked, never in the middle of the window. */
 function expectAnchoredTo(dialog: HTMLElement, id: string) {
-  const row = document.querySelector(`nav [data-task-row="${id}"]`)!;
-  expect(dialog.hasAttribute('data-side')).toBe(true);
-  expect(row.isConnected).toBe(true);
+  const row = document.querySelector(`nav [data-task-row="${id}"]`)!.parentElement!;
+  // Only the row has this place, so only a question that hangs from it can stand below it.
+  const measured = place(row, new DOMRect(0, 100, 200, 40));
+  fireEvent(window, new Event('resize'));
+  expect(dialog.getAttribute('data-beside')).toBe('question');
+  expect(dialog.style.getPropertyValue('--nd-top')).toBe('146px');
+  measured.mockRestore();
 }
 
 // In the mock, unified-agent-manager (p1) has 4 files not committed and 1 commit not pushed, and its Thread t15 runs in
@@ -23,9 +39,11 @@ describe('settling or archiving with unsaved git work', () => {
     const { user } = renderApp();
     const side = await sidebar();
     const stage = vi.spyOn(api, 'stage');
-    const settle = side.getByRole('button', { name: 'Settle Remove unused exports across packages' });
-    await user.hover(settle);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Settle…');
+    // Its name ends with the points: a press asks first.
+    const settle = side.getByRole('button', { name: 'Settle Remove unused exports across packages…' });
+    expect(settle.getAttribute('title') ?? settle.getAttribute('aria-label')).toBe(
+      'Settle Remove unused exports across packages…',
+    );
     await user.click(settle);
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     // The worktree's work is all the Thread's own: it asks without a request the service would refuse, beside the row.
@@ -43,7 +61,7 @@ describe('settling or archiving with unsaved git work', () => {
     expect(guard.getByText('2 files not committed', { selector: '.sr-only' })).toBeTruthy();
     await user.click(guard.getByRole('button', { name: 'Settle anyway' }));
     await waitFor(() =>
-      expect(side.queryByRole('button', { name: 'Settle Remove unused exports across packages' })).toBeNull(),
+      expect(side.queryByRole('button', { name: /^Settle Remove unused exports across packages/ })).toBeNull(),
     );
     expect(stage.mock.calls).toEqual([['t15', 'settle', { force: true }]]);
   });
@@ -54,8 +72,7 @@ describe('settling or archiving with unsaved git work', () => {
     const stage = vi.spyOn(api, 'stage');
     const settle = side.getByRole('button', { name: 'Settle Doctor: add terminal line' });
     // The row still shows the folder's counts, but they are not this Thread's changes.
-    await user.hover(settle);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Settle');
+    expect(settle.getAttribute('aria-label')).toBe('Settle Doctor: add terminal line');
     await user.click(settle);
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     expect(stage.mock.calls).toEqual([['t3', 'settle']]);
@@ -68,9 +85,8 @@ describe('settling or archiving with unsaved git work', () => {
         .map((li) => li.textContent),
     ).toEqual([...files.slice(0, 3), `and ${files.length - 3} more`]);
     // Nothing moved yet.
-    expect(
-      document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t3"] [data-settle]'),
-    ).not.toBeNull();
+    const unsettled = document.querySelector<HTMLElement>('ul[aria-label="Unsettled threads"]')!;
+    expect(within(threadRow('t3', unsettled)).getByRole('button', { name: /^Settle /, hidden: true })).toBeTruthy();
     await user.click(guard.getByRole('button', { name: 'Settle anyway' }));
     await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Doctor: add terminal line' })).toBeNull());
     expect(stage.mock.calls).toEqual([
@@ -206,16 +222,16 @@ describe('settling or archiving with unsaved git work', () => {
     const trigger = await screen.findByRole('button', { name: 'Thread actions' });
     await user.click(trigger);
     const archive = within(await screen.findByRole('menu')).getByRole('menuitem', { name: /^Archive\b/ });
-    // Floating UI measures the element a popover hangs from.
-    const measured = vi.spyOn(trigger, 'getBoundingClientRect');
+    // The question measures the button it hangs from.
+    const measured = place(trigger, new DOMRect(0, 100, 40, 30));
     await user.click(archive);
     const dialog = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
-    expect(dialog.hasAttribute('data-side')).toBe(true);
+    await waitFor(() => expect(dialog.style.getPropertyValue('--nd-top')).toBe('136px'));
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
     expect(within(dialog).getByText('2 not pushed')).toBeTruthy();
     expect(within(dialog).getByText(/Unarchive brings it back/)).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Open Changes' })).toBeNull();
-    expect(measured).toHaveBeenCalled();
+    measured.mockRestore();
     await user.click(within(dialog).getByRole('button', { name: 'Archive anyway' }));
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());

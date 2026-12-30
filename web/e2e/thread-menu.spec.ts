@@ -11,9 +11,18 @@ const actions = (page: Page) => page.getByRole('main').getByRole('button', { nam
 const menus = (page: Page) => page.getByRole('menu');
 /** Each row in words, with what stands muted at its end after a bar. */
 const rows = (menu: Locator) =>
-  menu
-    .getByRole('menuitem')
-    .evaluateAll((all) => all.map((row) => [...row.querySelectorAll('span')].map((s) => s.textContent).join(' | ')));
+  menu.getByRole('menuitem').evaluateAll((all) =>
+    all.map((row) => {
+      // Read each piece of text once, even when the label has a wrapper for its icon.
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const words: string[] = [];
+      while (walker.nextNode()) {
+        const text = walker.currentNode.textContent?.trim();
+        if (text) words.push(text);
+      }
+      return words.join(' | ');
+    }),
+  );
 
 /** A Project whose origin is a web host: its Threads have pages on the web. */
 async function linkedProject(uam: { api: (m: string, r: string, b?: unknown) => Promise<unknown> }, dir: string) {

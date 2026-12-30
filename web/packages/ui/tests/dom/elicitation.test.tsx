@@ -124,7 +124,7 @@ describe('an elicitation form', () => {
     );
     const settled = within(screen.getByRole('region', { name: 'Question' }));
     // The quiet line shows the answer; "You answered" is in its name.
-    expect(settled.getByRole('button', { name: /You answered: Name: v1 · Notes: —$/ })).toBeTruthy();
+    expect(settled.getByRole('button', { name: /You answered ?Name: v1 · Notes: —$/ })).toBeTruthy();
     expect(settled.getByText('Name: v1 · Notes: —')).toBeTruthy();
   });
 
@@ -148,7 +148,7 @@ describe('an elicitation form', () => {
     await user.click(within(composer().form!).getByRole('button', { name: /^Answer/ }));
     await waitFor(() => expect(sent).toEqual([{ answers: [['3']] }]));
     const settled = within(await screen.findByRole('region', { name: 'Question' }));
-    await waitFor(() => expect(settled.queryByRole('button', { name: /You wrote: 3$/ })).toBeTruthy());
+    await waitFor(() => expect(settled.queryByRole('button', { name: /You wrote ?3$/ })).toBeTruthy());
     expect(settled.getByText('3')).toBeTruthy();
   });
 });

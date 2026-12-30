@@ -151,7 +151,7 @@ test('a routine of a newer version is told once and stays saved unchanged', asyn
     await page.goto('/');
     const notice = page.getByRole('status').filter({ hasText: 'cannot use 1 routine' });
     await expect(notice).toBeVisible();
-    await notice.getByRole('button', { name: 'Dismiss' }).click();
+    await notice.getByRole('button', { name: 'Close' }).click();
     await expect(notice).toHaveCount(0);
     await page.reload();
     // Once the first data says there are no Threads, the sidebar is closed to its rail.

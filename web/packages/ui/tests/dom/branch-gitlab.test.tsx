@@ -89,6 +89,9 @@ test('no merge request and no pipeline: no row', () => {
   expect(screen.queryByRole('button', { name: /^Pipeline/ })).toBeNull();
 });
 
+/** A row's words: the parts of a row have their own spaces between them. */
+const words = (row: Element) => row.textContent.replaceAll(/\s+/g, ' ').trim();
+
 test('a merge request is a direct link to GitLab in a new tab, with its state', () => {
   show(base({ merge_requests: [mr(128)] }));
   const [link] = mrLinks();
@@ -96,16 +99,12 @@ test('a merge request is a direct link to GitLab in a new tab, with its state', 
   expect(link.getAttribute('href')).toBe(`${P}/merge_requests/128`);
   expect(link.getAttribute('target')).toBe('_blank');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(link.textContent).toBe('Merge request !128 Open');
+  expect(words(link)).toBe('Merge request !128 Open');
 });
 
 test('several merge requests: one row each, the open ones first, newest first, at most three', () => {
   show(base({ merge_requests: [mr(5), mr(6), mr(7, 'merged'), mr(4, 'closed')] }));
-  expect(mrLinks().map((l) => l.textContent)).toEqual([
-    'Merge request !6 Open',
-    'Merge request !5 Open',
-    'Merge request !7 Merged',
-  ]);
+  expect(mrLinks().map(words)).toEqual(['Merge request !6 Open', 'Merge request !5 Open', 'Merge request !7 Merged']);
 });
 
 test('the pipeline opens its jobs: each links to GitLab, a failed one shows its failure and opens its log', async () => {
@@ -126,8 +125,8 @@ test('the pipeline opens its jobs: each links to GitLab, a failed one shows its 
   expect(panel.queryByRole('button', { name: 'lint log' })).toBeNull();
   await user.click(panel.getByRole('button', { name: 'unit log' }));
   // Go's "--- FAIL:" reads as the error it is; a passing line does not.
-  expect((await panel.findByText('--- FAIL: TestWidget')).className).toContain('text-error');
-  expect(panel.getByText('ok line').className).not.toContain('text-error');
+  expect((await panel.findByText('--- FAIL: TestWidget')).getAttribute('data-tone')).toBe('danger');
+  expect(panel.getByText('ok line').getAttribute('data-tone')).toBeNull();
   expect(within(panel.getByRole('region', { name: 'unit log' })).getByText('last 3 lines')).toBeTruthy();
   expect(trace).toHaveBeenCalledWith('thread', 7, SHA, 91, expect.any(AbortSignal));
 });
@@ -144,9 +143,9 @@ test("a runner's timestamp and stream mark leave the log, so its failures read a
   show(failedPipeline());
   const { user, panel } = await openPipeline();
   await user.click(panel.getByRole('button', { name: 'unit log' }));
-  expect((await panel.findByText('--- FAIL: TestGreet (0.00s)')).className).toContain('text-error');
-  expect(panel.getByText('FAIL').className).toContain('text-error');
-  expect(panel.getByText('ok line').className).not.toContain('text-error');
+  expect((await panel.findByText('--- FAIL: TestGreet (0.00s)')).getAttribute('data-tone')).toBe('danger');
+  expect(panel.getByText('FAIL').getAttribute('data-tone')).toBe('danger');
+  expect(panel.getByText('ok line').getAttribute('data-tone')).toBeNull();
   expect(panel.getByText('2026-12-15 is a date, not a stamp')).toBeTruthy();
   expect(panel.getByRole('region', { name: 'unit log' }).textContent).not.toContain('05:13:32');
 });
@@ -214,16 +213,16 @@ test('with no tracked commit the pipeline says its logs and Investigate are unav
 });
 
 test.each([
-  ['running', 'text-activity'],
-  ['pending', 'text-warning'],
-  ['manual', 'text-attention'],
-  ['success', 'text-success'],
-  ['failed', 'text-error'],
-])('a %s pipeline uses %s in its header and detail', async (status, tone) => {
+  ['running', 'text-activity', 'info'],
+  ['pending', 'text-warning', 'warning'],
+  ['manual', 'text-attention', 'attention'],
+  ['success', 'text-success', 'success'],
+  ['failed', 'text-error', 'danger'],
+])('a %s pipeline uses %s in its header and detail', async (status, tone, detail) => {
   show(base({ pipeline: { id: 91, status, sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` } }));
   expect(document.querySelector('#branch-pipeline svg')?.classList.contains(tone)).toBe(true);
   const { panel } = await openPipeline();
-  expect(panel.getByText(new RegExp('^' + status + '$', 'i')).classList.contains(tone)).toBe(true);
+  expect(panel.getByText(new RegExp('^' + status + '$', 'i')).getAttribute('data-tone')).toBe(detail);
 });
 
 test('Refresh reads the pipeline again and hands the new state up', async () => {
@@ -314,7 +313,7 @@ test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is
     // A Thread with no todos, agents, changes or checks: the note alone opens the column.
     const { user } = await openTask('t17');
     const note = await screen.findByRole('button', { name: 'No pipeline' });
-    const column = document.querySelector<HTMLElement>('aside[data-work-column]')!;
+    const column = document.querySelector<HTMLElement>('[data-work-column]')!;
     expect(column.contains(note)).toBe(true);
     expect(within(column).queryByRole('link', { name: /^Merge request/ })).toBeNull();
     await user.click(note);

@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type SessionSummary } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, openTask } from './render';
+import { composer, fill, openTask, off } from './render';
 
 const stopButton = () => within(composer().form!).queryByRole('button', { name: 'Stop turn' }) as HTMLButtonElement;
 
@@ -39,7 +39,7 @@ test('the page that sent a message can stop it while the agent starts, and keeps
   expect(cancel).toHaveBeenCalledExactlyOnceWith('t3');
   expect(screen.getByText('Stopping…')).toBeTruthy();
   // One press is enough.
-  expect(stopButton().disabled).toBe(true);
+  expect(off(stopButton())).toBe(true);
 
   becomes({ state: 'cancelled', sending: false, stop_reason: 'owner' });
   await act(async () =>

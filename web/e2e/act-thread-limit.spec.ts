@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { script } from './activity-helpers';
 import {
+  switchTarget,
   conversation,
   expect,
   newThread,
@@ -70,12 +71,11 @@ test('one Thread works at a time: the next waits and says why, starts by itself,
     await page.goto('/#settings');
     await page.getByRole('searchbox', { name: 'Find a setting' }).fill('same time');
     await page.keyboard.press('Enter');
-    await page.getByRole('switch', { name: 'Limit the threads that work at the same time' }).click();
+    await switchTarget(page.getByRole('switch', { name: 'Limit the threads that work at the same time' })).click();
     const limit = page.getByRole('combobox', { name: 'Threads that work at the same time' });
-    await expect(limit).toHaveText('4');
-    await limit.click();
-    await page.getByRole('option', { name: '1', exact: true }).click();
-    await expect(limit).toHaveText('1');
+    await expect(limit.locator('option:checked')).toHaveText('4');
+    await limit.selectOption({ label: '1' });
+    await expect(limit.locator('option:checked')).toHaveText('1');
 
     // The second Thread waits, says why, and starts once the first ends.
     await openHome(page);
@@ -113,7 +113,11 @@ test('one Thread works at a time: the next waits and says why, starts by itself,
     await row(page, 'charlie works', 'Finished').click();
     await expect(conversation(page).getByText('charlie is done.')).toBeVisible();
     await toggleDetails(turnDetails(page));
-    await expect(conversation(page).getByRole('button', { name: /^UAM restarted · asked the agent/ })).toBeVisible();
+    await expect(
+      conversation(page).getByRole('button', {
+        name: /\bUAM restarted · asked the agent to continue the unfinished work Done\b/,
+      }),
+    ).toBeVisible();
   } finally {
     await own.stop();
   }

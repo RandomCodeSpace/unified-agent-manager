@@ -41,8 +41,8 @@ test("the agent's reason stays in the conversation, the question card shows each
   // The agent's text before the question shows in the conversation, and the card does not repeat it.
   await expect(conversation(page).getByText('Nothing reads it any more.')).toBeVisible();
   await expect(form.getByText('Nothing reads it any more.')).toHaveCount(0);
-  const remove = form.getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
-  const keep = form.getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
+  const remove = form.getByRole('radio', { name: 'Yes, delete it Destructive. The 12 Dec snapshot is gone.' });
+  const keep = form.getByRole('radio', { name: 'No, keep it Recommended. The file stays.' });
   // The recommended option arrives staged (owner, 2026-12-17).
   await expect(remove).not.toBeChecked();
   await expect(keep).toBeChecked();
@@ -79,11 +79,11 @@ test('a question that does not say why it asks goes back to the agent once, and 
   // Results first: the first fixture that matches answers, and the user message matches every later request too.
   model.on({ userMessage: 'set up payouts' }, { toolCalls: [ask('call_bare', 'Which export format?', formats)] });
   await startThread(page, project, 'set up payouts');
-  const question = page.getByRole('group', { name: 'Which export format should payouts use?' });
+  const question = page.getByRole('radiogroup', { name: 'Which export format should payouts use?' });
   await expect(question).toBeVisible();
   // uam answered the bare question itself with what to add; it never reached the owner.
   expect(toolResult(model, 'call_bare')).toContain('does not say why you ask');
-  await expect(page.getByRole('group', { name: 'Which export format?', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Which export format?', exact: true })).toHaveCount(0);
   // Nor does the conversation show it as a question the owner answered.
   await expect(conversation(page).getByText('You wrote')).toHaveCount(0);
   await expect(conversation(page).getByText(/question answered/)).toHaveCount(0);
@@ -149,9 +149,9 @@ test('Allow all names the request it also allows; session grants are listed in t
   const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
   await expect(allowAll).toContainText('Also allows 1 waiting request');
   await expect(allowAll).toContainText('printf held > held.txt');
-  const grants = page.getByRole('group', { name: 'Allowed for this session' });
-  await expect(grants.getByRole('menuitem', { name: /^Every file write .*Revoke/ })).toBeVisible();
-  await grants.getByRole('menuitem', { name: 'Clear all' }).click();
+  const grants = page.getByRole('menuitem', { name: /^Allowed for this session/ });
+  await expect(grants.getByRole('listitem')).toHaveText([/^Every file write/]);
+  await grants.getByRole('button', { name: 'Revoke', exact: true }).click();
   await expect(grants).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeVisible();
@@ -171,11 +171,10 @@ test('Allow all names the request it also allows; session grants are listed in t
   await page.getByRole('button', { name: /^Permissions:/ }).click();
   await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
   await expect(conv.getByText('All done.')).toBeVisible();
-  // The changes button sits on the same line: press the details at its left edge.
   await conv
     .getByRole('button', { name: /this turn's details$/ })
     .last()
-    .click({ position: { x: 4, y: 8 } });
+    .click();
   // The turn's details keep the wait apart from its time.
   await expect(conv.getByText(/waiting on you \d+s/).last()).toBeVisible();
   await expect(conv.getByText('allowed when you switched to Allow all')).toBeVisible();
@@ -227,7 +226,7 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   await conv
     .getByRole('button', { name: /this turn's details$/ })
     .last()
-    .click({ position: { x: 4, y: 8 } });
+    .click();
   await expect(conv).toContainText('1 request decided');
   await expect(conv).not.toContainText(/\b1 failed\b/);
   await conv.getByRole('button', { name: 'Tell the agent why' }).click();

@@ -43,8 +43,6 @@ function draw(
     counts = {} as WorkCounts,
     showCounts = true,
     hidden = false,
-    jump = false,
-    onJump = () => {},
     onOpen = () => {},
   } = {},
 ) {
@@ -56,8 +54,6 @@ function draw(
         counts={counts}
         showCounts={showCounts}
         hidden={hidden}
-        jump={jump}
-        onJump={onJump}
         onOpen={onOpen}
       />
     </ApiContext.Provider>
@@ -89,7 +85,8 @@ test('the counts are plain text buttons, each only for what the column holds, an
     'Links. Show the checks and links',
   ]);
   expect(screen.getByRole('button', { name: /^Todos/ }).textContent).toBe('Todos 3 of 6');
-  expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toBe('Changes +96 −12');
+  // The two numbers on screen; a screen reader gets them in words.
+  expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toMatch(/^Changes .*\+96−12$/);
   for (const [name, section] of [
     ['Agents 3', 'agents'],
     ['Threads 2', 'threads'],
@@ -110,7 +107,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
     }),
   );
   expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 2');
-  expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toBe('Changes +34');
+  expect(screen.getByRole('button', { name: /^Changes/ }).textContent).toMatch(/^Changes .*\+34$/);
   // Commands alone are no agents.
   view.rerender(draw(task(), { counts: { commands: { running: true, n: 1 } } }));
   expect(names()).toEqual(['Commands, 1 running. Show them']);
@@ -118,7 +115,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
   view.rerender(draw(task(), { counts, showCounts: false }));
   expect(names()).toEqual([]);
   // Nothing in the line moves: no ring and no breathing dot.
-  expect(document.querySelector('[data-spinner], [data-breathing-dot]')).toBeNull();
+  expect(document.querySelector('.nd-spinner, [data-breathing-dot]')).toBeNull();
 });
 
 test('a working turn draws no live words or clock: the live step is in the transcript; a retry and background compaction are said', () => {
@@ -143,18 +140,12 @@ test('a working turn draws no live words or clock: the live step is in the trans
   expect(said()).toBe('Retrying, attempt 2: HTTP 429, rate limited. Compacting in background');
 });
 
-test("Jump to bottom is an arrow at the line's end on an opaque surface; hidden, the arrow stands alone", () => {
-  const onJump = vi.fn();
+test('hidden, as while a message is edited, the line shows no count', () => {
   const counts: WorkCounts = { todos: { done: 1, total: 2 } };
-  const view = render(draw(task(), { counts, jump: true, onJump }));
-  expect(names()).toEqual(['Todos, 1 of 2 done. Show them', 'Jump to bottom']);
-  const jump = screen.getByRole('button', { name: 'Jump to bottom' });
-  expect(jump.className).toMatch(/(^| )bg-raised( |$)/);
-  fireEvent.click(jump);
-  expect(onJump).toHaveBeenCalledTimes(1);
-  // Hidden (editing a message), the counts go with the rest; the arrow stays.
-  view.rerender(draw(task(), { counts, jump: true, hidden: true }));
-  expect(names()).toEqual(['Jump to bottom']);
+  const view = render(draw(task(), { counts }));
+  expect(names()).toEqual(['Todos, 1 of 2 done. Show them']);
+  view.rerender(draw(task(), { counts, hidden: true }));
+  expect(names()).toEqual([]);
 });
 
 test('after a stop that was not yours the line says why until the next turn; your own stop is on the turn alone, so no line', () => {

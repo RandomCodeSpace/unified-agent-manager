@@ -149,7 +149,16 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
     const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
     const press = async () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
-      await pin.click({ trial: true }); // the menu grows in: it is complete once it stands still
+      // A trial click still sends mouse events while the finger is down. Wait for the menu
+      // to finish moving without introducing a second pointer.
+      await expect(pin).toBeVisible();
+      await pin.evaluate(async (el) => {
+        const moving = [];
+        for (let parent: Element | null = el; parent; parent = parent.parentElement) {
+          moving.push(...parent.getAnimations().map((animation) => animation.finished));
+        }
+        await Promise.allSettled(moving);
+      });
       return (await pin.boundingBox())!;
     };
     const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -182,9 +191,12 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
     await lift();
 
     // The menu stays open; a new tap on Pin pins the Thread once.
+    await expect(pin).toBeVisible();
+    await expect(row).toBeVisible();
+    await expect(page).not.toHaveURL(/#task=/);
     await pin.tap();
     await expect(menu).toBeHidden();
-    const pinned = drawer.getByRole('list', { name: 'Pinned threads' });
+    const pinned = drawer.getByRole('list', { name: 'Pinned', exact: true });
     await expect(pinned.getByRole('button', { name: rowName({ title: 'Long press' }) })).toBeVisible();
     // The worker's next cases share this service and its Pinned section.
     await uam.api('POST', `/api/sessions/${thread}/unpin`, {});

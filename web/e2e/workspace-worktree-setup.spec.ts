@@ -78,7 +78,7 @@ test('a failed setup does not hold the message: the agent and the owner get the 
   await expect(chat.getByText('Went on without it.')).toBeVisible();
   await expect(chat.getByText('exit 3', { exact: true })).toHaveCount(1);
   await expect(chat.getByText('the worktree setup failed, and the agent was told')).toBeVisible();
-  await chat.getByRole('button', { name: 'Show output' }).click();
+  await chat.getByRole('button', { name: /the worktree setup failed, and the agent was told/ }).click();
   await expect(chat.locator('pre').filter({ hasText: 'no lockfile here' })).toBeVisible();
   const served = model.served().find((s) => s.fixture === 'reply Go on')!.request;
   const told = JSON.stringify(served.messages);

@@ -1,18 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  drawnTurns,
-  markOf,
-  messageAt,
-  messageStart,
-  othersMessages,
-  ownMessages,
-  railMarks,
-} from '../src/lib/ownMessages.ts';
+import { messageStart, othersMessages, ownMessages } from '../src/lib/ownMessages.ts';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString();
 const said = (id: string, minute: number, extra = {}) => ({ id, kind: 'user', time: at(minute), text: id, ...extra });
-const ids = (messages) => messages.list.map((m) => m.id);
+const ids = (messages) => messages.map((m) => m.id);
 
 test('the messages of the user, oldest first, with those the service lists before their page is loaded', () => {
   const outline = [said('a', 1), said('b', 2), { id: 'task', kind: 'tool', time: at(2) }];
@@ -23,7 +15,7 @@ test('the messages of the user, oldest first, with those the service lists befor
   assert.deepEqual(ids(ownMessages(undefined, loaded)), ['b', 'c']);
 });
 
-test('what UAM or another thread sent is no message of the user, and each turn counts to the last one before it', () => {
+test('what UAM or another thread sent is no message of the user', () => {
   const messages = ownMessages(
     undefined,
     [
@@ -48,26 +40,36 @@ test('what UAM or another thread sent is no message of the user, and each turn c
     ]),
   );
   assert.deepEqual(ids(messages), ['own', 'last']);
+});
+
+test('the start of a message is one line of plain words, without what the service added for Spec Kit', () => {
+  const list = [
+    said('a', 1, { text: '# Fix **this**\n\n- and `that`' }),
+    said('b', 2, {
+      text: 'Export as CSV.\n\nBuild this with the Spec Kit skills of this project: specify and plan.',
+    }),
+    said('c', 3, { text: '' }),
+  ];
+  // The index has no text: the loaded messages say it.
+  const index = list.map((item) => ({ ...item, text: undefined }));
   assert.deepEqual(
-    [...messages.place],
-    [
-      ['peer', -1],
-      ['own', 0],
-      ['wake', 0],
-      ['pipeline', 0],
-      ['resume', 0],
-      ['step', 0],
-      ['last', 1],
-    ],
+    ownMessages(undefined, index, [], list).map((m) => m.text),
+    ['Fix this and that', 'Export as CSV.', ''],
   );
 });
 
-test('the drawn turns change when a message or the first step under one comes, not with each step', () => {
-  const step = (id: string) => ({ id, kind: 'tool', time: at(3) });
-  const turns = drawnTurns([step('t0'), step('t1'), said('a', 1), step('t2'), said('b', 2)]);
-  assert.deepEqual(turns, ['reply', 'a', 'reply', 'b']);
-  assert.deepEqual(drawnTurns([step('t1'), said('a', 1), step('t2'), step('t3'), said('b', 2)]), turns);
-  assert.deepEqual(drawnTurns([said('b', 2), { id: 'n', kind: 'notice', time: at(3) }]), ['b']);
+test('what UAM sent on its own is no message of the user, also when its turn is not marked', () => {
+  const list = [
+    'Build it',
+    'Continue where you stopped; the last turn hit a rate limit.',
+    '[uam] check gate: uam ran `make test`, and it failed.',
+    'UAM restarted during your last turn. Go on.',
+    'Continue where you stopped; the last turn hit me by surprise.',
+  ].map((text, i) => ({ id: `u${i}`, kind: 'user' as const, time: `2026-12-25T09:00:0${i}Z`, text }));
+  assert.deepEqual(
+    ownMessages(undefined, list).map((m) => m.id),
+    ['u0', 'u4'],
+  );
 });
 
 test('the start of a message and of the reply that ends its turn, only from what is loaded', () => {
@@ -87,40 +89,4 @@ test('the start of a message and of the reply that ends its turn, only from what
     text: 'Export as CSV.\n\nBuild this with the Spec Kit skills of this project: specify and plan.',
   });
   assert.deepEqual(messageStart([spec], 'c'), { text: 'Export as CSV.', reply: undefined });
-});
-
-test('neighbours share a mark when the height has no room for one each, and every message keeps its own part of it', () => {
-  assert.deepEqual(railMarks(8, 700), { marks: 8, pitch: 10 });
-  assert.deepEqual(railMarks(100, 700), { marks: 100, pitch: 7 });
-  assert.deepEqual(railMarks(367, 700), { marks: 175, pitch: 4 });
-  assert.deepEqual(railMarks(9, 0), { marks: 0, pitch: 4 });
-  for (const count of [8, 100, 367, 2000]) {
-    const { marks, pitch } = railMarks(count, 700);
-    const shared = Array.from({ length: count }, (_, i) => markOf(i, count, marks));
-    // In order, none left out, and none past the last.
-    assert.deepEqual(new Set(shared), new Set(Array.from({ length: marks }, (_, i) => i)));
-    assert.deepEqual(
-      shared,
-      [...shared].sort((a, b) => a - b),
-    );
-    // The middle of a message's part of the rail is that message.
-    const length = marks * pitch;
-    for (let i = 0; i < count; i++) assert.equal(messageAt(((i + 0.5) / count) * length, count, length), i);
-    assert.equal(messageAt(-5, count, length), 0);
-    assert.equal(messageAt(length + 5, count, length), count - 1);
-  }
-});
-
-test('what UAM sent on its own is no message of the user, also when its turn is not marked', () => {
-  const list = [
-    'Build it',
-    'Continue where you stopped; the last turn hit a rate limit.',
-    '[uam] check gate: uam ran `make test`, and it failed.',
-    'UAM restarted during your last turn. Go on.',
-    'Continue where you stopped; the last turn hit me by surprise.',
-  ].map((text, i) => ({ id: `u${i}`, kind: 'user' as const, time: `2026-12-25T09:00:0${i}Z`, text }));
-  assert.deepEqual(
-    ownMessages(undefined, list).list.map((m) => m.id),
-    ['u0', 'u4'],
-  );
 });

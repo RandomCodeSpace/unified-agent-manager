@@ -18,8 +18,8 @@ test("a UAM tool's row shows the Direction mark and its action, with its own nam
   expect(label.getAttribute('data-uam-tool')).toBe('uam_publish');
   expect(label.getAttribute('title')).toBe('uam_publish');
   expect(label.classList.contains('text-accent')).toBe(true);
-  expect(label.querySelector('svg path.fill-direction')).toBeTruthy();
-  expect(label.querySelector('.animate-breathe')).toBeNull();
+  expect(label.querySelector('svg path[data-arrow]')).toBeTruthy();
+  expect(label.querySelector('[data-running]')).toBeNull();
   expect(label.textContent).toBe('UAM Publish');
   const row = view.container.querySelector('button')!;
   expect(row.textContent).toContain('report.html');
@@ -32,13 +32,13 @@ test('a load of the uam skill reads UAM guide without repeating its argument; an
   const guide = render(<ToolRow item={call('c2', 'skill', '{"skill":"uam"}')} live={false} />);
   const label = guide.container.querySelector('[data-uam-tool]')!;
   expect(label.getAttribute('title')).toBe('skill');
-  expect(label.querySelector('.fill-direction')).toBeNull();
+  expect(label.querySelector('[data-arrow]')).toBeNull();
   expect(label.textContent).toBe('UAM guide');
   expect(guide.container.querySelector('button')!.textContent).not.toMatch(/guide.*uam/);
   guide.unmount();
   for (const [name, input, text] of [
-    ['bash', '{"command":"ls"}', 'bashls'],
-    ['skill', '{"skill":"docs"}', 'skilldocs'],
+    ['bash', '{"command":"ls"}', 'Ran ls'],
+    ['skill', '{"skill":"docs"}', 'Loaded skill docs'],
   ]) {
     const view = render(<ToolRow item={call(name, name, input)} live={false} />);
     expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
@@ -126,7 +126,7 @@ test('parallel UAM calls of a subagent move independently into Activity, with a 
   const tools = () =>
     Array.from(view.container.querySelectorAll('[data-uam-tool]'), (node) => node.getAttribute('data-uam-tool'));
   expect(tools()).toEqual(['uam_add_project', 'uam_repo']);
-  expect(view.container.querySelectorAll('[data-uam-tool] .animate-breathe')).toHaveLength(2);
+  expect(view.container.querySelectorAll('[data-uam-tool] [data-running]')).toHaveLength(2);
 
   view.rerender(
     show([running(project), running(repo)], true, [
@@ -152,5 +152,5 @@ test('parallel UAM calls of a subagent move independently into Activity, with a 
   expect(tools().sort()).toEqual(['uam_add_project', 'uam_repo']);
   view.rerender(show([project, repo], false));
   expect(tools()).toEqual(['uam_add_project', 'uam_repo']);
-  expect(view.container.querySelector('[data-uam-tool] .animate-breathe')).toBeNull();
+  expect(view.container.querySelector('[data-uam-tool] [data-running]')).toBeNull();
 });

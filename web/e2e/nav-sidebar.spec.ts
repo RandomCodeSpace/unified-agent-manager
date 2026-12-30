@@ -124,7 +124,8 @@ test('Threads across Projects share one list in latest activity order; the Proje
 async function filterTo(page: Page, project: Project | null) {
   const { dialog, search } = await openSearch(page);
   if (project) await search.fill(project.name);
-  await dialog.getByRole('button', { name: project?.name ?? 'All projects', exact: true }).click();
+  // A Project's row is named by its name and its folder.
+  await dialog.getByRole('button', { name: new RegExp(`^${project?.name ?? 'All projects'}($| /)`) }).click();
   await expect(search).toBeFocused();
   await search.press('Escape');
   await expect(dialog).toBeHidden();
@@ -239,9 +240,12 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   // Every row has one height and the next starts where it ends.
   const boxes = await page.evaluate(() => {
     const list = document.querySelector('ul[aria-label="Unsettled threads"]')!;
-    const view = list.closest('.overflow-y-auto')!.getBoundingClientRect();
+    let part = list;
+    while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+    const view = part.getBoundingClientRect();
     const rows = [...list.querySelectorAll(':scope > li:not([data-branch]) [data-task-row]')].map((r) =>
-      r.getBoundingClientRect(),
+      // The row's box: the button and, beside it, its small ones.
+      r.parentElement!.getBoundingClientRect(),
     );
     return {
       heights: [...new Set(rows.map((r) => r.height))],
@@ -257,12 +261,7 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   const parts = (row: Locator) =>
     row.evaluate((el) => {
       const x = (s: string) => el.querySelector(s)!.getBoundingClientRect();
-      const [title, line, time, slot] = [
-        x('[data-title] > :first-child'),
-        x('[data-line]'),
-        x('time'),
-        x('[data-slot]'),
-      ];
+      const [title, line, time, slot] = [x('.nd-row-title'), x('[data-line]'), x('time'), x('[data-line] [data-rung]')];
       return {
         title: { left: title.left, top: title.top, width: title.width },
         name: el.querySelector('[data-project-name]')!.textContent,
@@ -295,7 +294,7 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   );
   await expect(threadState(page, 'Finished')).toBeVisible();
   // By its ID: a Thread of another case can have the same title.
-  const done = await parts(page.locator(`button[data-nav="${id}"]`));
+  const done = await parts(page.locator(`button[data-task-row="${id}"]`));
   expect(done.title.left).toBe(waiting.title.left);
   expect(done.title.top).toBe(waiting.title.top);
   expect(await tipOf(page, 'Row 11')).toContain(project.name);
@@ -314,10 +313,10 @@ test('pinned threads lie in a tray of their own, one line each, and name their P
   await uam.api('POST', `/api/sessions/${kept}/pin`);
   await idleThread(uam.api, project, 'Below the tray');
   await page.goto('/');
-  const pinned = page.getByRole('list', { name: 'Pinned threads' });
+  const pinned = page.getByRole('list', { name: 'Pinned', exact: true });
   const row = pinned.getByRole('button', { name: rowName({ title: 'Kept on top', project: project.name }) });
   await expect(row).toBeVisible();
-  expect((await row.boundingBox())!.height).toBe(34);
+  expect((await row.boundingBox())!.height).toBe(32);
   await expect(row.locator('[data-project-name]')).toHaveCount(0);
   // The tray has its own tone, and the other Threads start under it.
   const tray = pinned.locator('..');
@@ -479,9 +478,14 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
     threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
   await expect(header).toHaveAccessibleName('Settled 10');
   await expect(header.locator('.fade-rule')).toHaveCount(0);
-  const [label, count, arrow] = await header
-    .locator(':scope > *')
-    .evaluateAll((elements) => elements.map((el) => el.getBoundingClientRect().toJSON()));
+  const [label, count, arrow] = await header.evaluate((el) => {
+    // The word as it is drawn: the box of the title takes all the room that is left.
+    const word = document.createRange();
+    word.selectNodeContents(el.querySelector('.nd-row-title')!);
+    return [word, el.querySelector('.nd-row-end')!, el.querySelector('.nd-row-fold')!].map((part) =>
+      part.getBoundingClientRect().toJSON(),
+    );
+  });
   expect(count.left - label.right).toBeGreaterThan(arrow.left - count.right);
   expect(arrow.left - count.right).toBeLessThan(16);
   await expect(header).toHaveAttribute('aria-expanded', 'false');
@@ -491,7 +495,9 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await rowOf(page, names[10]).hover();
   await page.getByRole('button', { name: `Settle ${names[10]}` }).click();
   await expect(header).toHaveAccessibleName('Settled 11');
-  await expect.poll(() => header.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBeGreaterThan(0);
+  await expect
+    .poll(() => header.locator('..').evaluate((el) => el.getAnimations({ subtree: true }).length))
+    .toBeGreaterThan(0);
 
   await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'true');
@@ -541,7 +547,7 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await openHome(page);
 
   const { dialog, search } = await openSearch(page);
-  const found = dialog.getByRole('region', { name: 'In conversations' });
+  const found = dialog.getByRole('list', { name: 'In conversations', exact: true });
   await search.fill('Fr');
   await expect(dialog.getByRole('button', { name: rowName({ title: 'Fruit chat' }) })).toBeVisible();
   await expect(found).toHaveCount(0);
@@ -606,7 +612,7 @@ test('search names a Thread once, and its passages read as text without Markdown
   await openHome(page);
   const { dialog, search } = await openSearch(page);
   await search.fill('plumquat');
-  const found = dialog.getByRole('region', { name: 'In conversations' });
+  const found = dialog.getByRole('list', { name: 'In conversations', exact: true });
   const hit = found.getByRole('button', { name: /^Jam list/ });
   await expect(hit).toContainText('Jams Plumquat jam with sugar Rose jam');
   await expect(hit.locator('mark')).toHaveText('Plumquat');
@@ -696,21 +702,21 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await search.hover();
   await expect(page.getByRole('tooltip')).toContainText(project.name);
   await filterTo(page, null);
-  // One Project row in both lists: 44px, the name over its folder, and the same key hints under each.
+  // One Project row in both lists, the name over its folder, and the same key hints under each.
   const { dialog: found } = await openSearch(page);
-  const scope = found.getByRole('button', { name: project.name, exact: true });
+  const scope = found.getByRole('button', { name: new RegExp(`^${project.name}($| /)`) });
   await expect(scope).toContainText(project.dir);
   // The laid-out height: the dialog scales in, which the box on screen follows.
-  await expect(scope).toHaveCSS('height', '44px');
-  const hints = await found.locator('footer').innerText();
-  expect(hints).toContain('Navigate');
+  await expect(scope).toHaveCSS('height', '52px');
+  const hints = /↑\s*↓\s*Navigate\s*Enter\s*Select\s*Esc\s*Close/;
+  await expect(found).toContainText(hints);
   await page.keyboard.press('Escape');
   await expect(found).toBeHidden();
   const palette = await openNewThread(page);
   const option = palette.getByRole('option', { name: new RegExp(`^${project.name} `) });
   await expect(option).toContainText(project.dir);
-  await expect(option).toHaveCSS('height', '44px');
-  expect(await palette.locator('footer').innerText()).toBe(hints);
+  await expect(option).toHaveCSS('height', '52px');
+  await expect(palette).toContainText(hints);
   await expect(palette.getByRole('button', { name: 'Add project', exact: true })).toBeVisible();
   await expect(palette.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();
   await palette.getByRole('button', { name: 'All routines', exact: true }).click();
@@ -730,7 +736,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   await idleThread(uam.api, project, 'Band thread');
   const saved = () => page.evaluate(() => localStorage.getItem('uam.sidebar'));
   const width = async () => (await page.locator('main').boundingBox())!.width;
-  const show = page.locator('aside').getByRole('button', { name: /^Show sidebar/ });
+  const show = page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Show sidebar/ });
 
   // 945px: the sidebar starts collapsed to the 48px rail and opens into a column, as on desktop.
   await page.setViewportSize({ width: 945, height: 1040 });
@@ -740,7 +746,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   await expect.poll(width).toBe(945 - 48);
   await show.click();
   await expect.poll(width).toBe(945 - 320);
-  await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toBeVisible();
+  await expect(page.getByRole('separator', { name: 'Threads' })).toBeVisible();
   await page.locator('main').click({ position: { x: 300, y: 400 } });
   await expect.poll(width).toBe(945 - 320);
   await threads(page)
@@ -759,7 +765,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   expect(panel.x).toBe(0);
   expect(panel.width).toBeGreaterThanOrEqual(319);
   await expect.poll(width).toBe(700 - 48);
-  await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
+  await expect(page.getByRole('separator', { name: 'Threads' })).toHaveCount(0);
   // Esc, a press outside and picking a Thread each close it.
   await page.keyboard.press('Escape');
   await expect(show).toBeVisible();

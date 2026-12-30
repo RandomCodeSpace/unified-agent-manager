@@ -170,7 +170,11 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
     await expect(conversation(page).getByText('Opened !1 into main.')).toBeVisible();
     // The message is UAM's caption in the details, not the owner's words.
     await toggleDetails(turnDetails(page));
-    await expect(conversation(page).getByRole('note').filter({ hasText: 'ships this thread' })).toBeVisible();
+    await expect(
+      conversation(page).getByRole('button', {
+        name: /\bUAM ships this thread · asked the agent to commit, push and open the request Done\b/,
+      }),
+    ).toBeVisible();
     await expect(conversation(page).getByText('Ship this work.')).toBeHidden();
 
     // The end of the turn has the request read at once; the owner's Refresh does it again.

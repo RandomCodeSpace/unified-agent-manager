@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Artifact } from '../../src/api';
 import { ArtifactCard, ArtifactsPanel } from '../../src/components/Artifacts';
 import { PublishedHead } from '../../src/components/PublishedHead';
-import { PanelWidth } from '../../src/components/ui/side-panel';
+import { PanelWidth } from './panelWidth';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { ArtifactsRevisionContext, PreviewContext, type PreviewTarget } from '../../src/lib/previewContext';
 import { checked } from './render';
@@ -134,8 +134,8 @@ test('the card keeps the height of its first draw; the measured height of a shor
   expect(slot().style.maxHeight).toBe('');
   first.unmount();
   const next = render(<ArtifactCard sessionId="task" callId="call-2" />);
-  // Its placeholder, with the head of 44px, is as high.
-  expect((next.container.firstChild as HTMLElement).style.maxHeight).toBe('164px');
+  // Its placeholder, with the head of 44px and the edge of 1px on each side, is as high.
+  expect((next.container.firstChild as HTMLElement).style.maxHeight).toBe('166px');
   await screen.findByRole('region', { name: PUBLISHED });
   expect(slot().style.maxHeight).toBe('120px');
 });
@@ -148,7 +148,7 @@ test('an older version and a file that is no page are one row', async () => {
   old.unmount();
   // The next time its placeholder is one row as well.
   const again = render(<ArtifactCard sessionId="task" callId="call-1" />);
-  expect((again.container.firstChild as HTMLElement).style.maxHeight).toBe('44px');
+  expect((again.container.firstChild as HTMLElement).style.maxHeight).toBe('46px');
   await screen.findByRole('region', { name: PUBLISHED });
   again.unmount();
   artifacts[0].versions[1].entry = 'report.pdf';
@@ -327,7 +327,9 @@ test('the published pages panel lists versions newest first, opens one and delet
       .getAllByRole('listitem')
       .map((li) => li.textContent?.slice(0, 9)),
   ).toEqual(['Version 2', 'Version 1']);
-  fireEvent.click(screen.getByRole('button', { name: /^Version 1 .*\. Open Demo site$/ }));
+  const version1 = screen.getByRole('button', { name: /^Version 1 .*\. Open Demo site$/ });
+  expect(version1.hasAttribute('data-flush')).toBe(true);
+  fireEvent.click(version1);
   expect(opened[0].url).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/1/');
   expect(screen.getByRole('link', { name: 'Open version 2 of Demo site in a new tab' }).getAttribute('href')).toBe(
     '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
@@ -408,7 +410,7 @@ test('the work column names the newest five pages with their versions, and a pre
     </PreviewContext.Provider>,
   );
   const row = await screen.findByRole('button', { name: /^Demo site v2 ?\. Open the page$/ });
-  expect(row.textContent).toBe('Demo site v2. Open the page');
+  expect(row.textContent!.replace(/\s+/g, ' ').trim()).toBe('Demo site v2. Open the page');
   expect(screen.getAllByRole('button', { name: /\. Open the page$/ })).toHaveLength(5);
   fireEvent.click(row);
   expect(opened.map((t) => t.published)).toEqual([{ artifact: '0123456789abcdef', version: 2 }]);

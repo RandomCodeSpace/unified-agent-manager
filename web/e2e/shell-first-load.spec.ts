@@ -69,7 +69,7 @@ test('a Thread opened before its code is there shows a skeleton, then its reply 
   await expect(threadState(page, 'Finished')).toBeVisible();
   const { answer } = await hold(page);
   await openHome(page);
-  await page.locator(`button[data-nav="${url.split('#task=')[1]}"]`).click();
+  await page.locator(`button[data-task-row="${url.split('#task=')[1]}"]`).click();
   await expect(page.getByLabel('Loading conversation')).toBeVisible();
   await expect(conversation(page)).toHaveCount(0);
   answer();
@@ -150,7 +150,7 @@ test('another Thread is asked for by itself after one whose code did not load', 
   await expect(unloaded(page)).toBeVisible();
   await mark();
   await page.unroute(THREAD_CODE);
-  await page.locator(`button[data-nav="${one}"]`).click();
+  await page.locator(`button[data-task-row="${one}"]`).click();
   await expect(conversation(page).getByText('One is said.')).toBeVisible();
   expect(await same()).toBe(true);
 });
@@ -215,11 +215,11 @@ test('Settings whose code did not come once opens at the next press', async ({ p
     lost++ ? route.continue() : route.abort('connectionfailed'),
   );
   await openHome(page);
-  const settings = page.getByRole('button', { name: /^Settings/ });
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
   const failure = page.getByText('Settings could not be shown.');
   await settings.click();
   await expect(failure).toBeVisible();
-  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(failure).toHaveCount(0);
   await settings.click();
   await expect(page.getByRole('searchbox', { name: 'Find a setting' })).toBeVisible();

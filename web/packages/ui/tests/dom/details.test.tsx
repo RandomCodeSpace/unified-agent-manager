@@ -1,3 +1,4 @@
+import { stepName } from './details';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { ApiClient, Item, SessionDetail } from '../../src/api';
@@ -123,8 +124,8 @@ test('a registered running body stays loaded across a provider re-render after a
   }
 });
 
-// A closing row fades its body in place (Collapse): the body must not turn into a loading notice before the box steps away.
-test('a closing compact tool row keeps its body through the fade, then lets it go', async () => {
+// A closed step has its body out of the page at once: it must not turn into a loading notice on the way.
+test('a closing compact tool row lets its body go without a loading notice', async () => {
   const saved = window.EventSource;
   window.EventSource = FakeEventSource as unknown as typeof EventSource;
   FakeEventSource.opened = [];
@@ -154,7 +155,7 @@ test('a closing compact tool row keeps its body through the fade, then lets it g
     });
     expect(container.textContent).toContain('kept-output');
     act(() => toggle.click());
-    expect(container.textContent).toContain('kept-output');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).not.toContain('Details load as you scroll here…');
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -189,7 +190,7 @@ test('a closed compact thought shows no loading notice and opens no detail strea
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    expect(screen.getByRole('button', { name: 'Thought for 2s' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /^Thought for 2s Done$/ }).getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).not.toContain('Details load as you scroll here…');
     expect(FakeEventSource.opened).toHaveLength(0);
   } finally {
@@ -269,7 +270,7 @@ function appWithStep() {
   const view = renderApp('#task=t3');
   const openStep = () => {
     act(() => lastDetails().click());
-    act(() => screen.getByRole('button', { name: /^Ran Check the unloaded step/ }).click());
+    act(() => screen.getByRole('button', { name: stepName(/^Ran Check the unloaded step/) }).click());
   };
   return { ...view, openStep };
 }

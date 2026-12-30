@@ -15,7 +15,7 @@ function colour(value: string): string {
 }
 
 /** The tokens of one look file for one scheme. The first block of a name counts: a later one is for a part of a page. */
-function tokensOf(look: string, dark: boolean): Palette {
+export function tokensOf(look: string, dark: boolean): Palette {
   const tokens: Palette = {};
   const rule = /--(nd-[a-z0-9-]+):([^;{}]+?)(?:!important)?(?=[;}])/g;
   for (const [, name, raw] of readFileSync(new URL(`${look}.css`, looks), 'utf8').matchAll(rule)) {
@@ -46,7 +46,7 @@ function resolve(value: string, tokens: Palette): string {
 }
 
 /** Every `--color-*` name of index.css with its own value. */
-export const names: Palette = Object.fromEntries(
+const names: Palette = Object.fromEntries(
   [...css.matchAll(/--color-([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
 );
 

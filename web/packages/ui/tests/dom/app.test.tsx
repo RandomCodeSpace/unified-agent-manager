@@ -1,6 +1,9 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar } from './render';
+import { useHashRoute } from '../../src/lib/useHashRoute';
+import { applyMotion } from '../../src/lib/motion';
+import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar, taskRow } from './render';
 const visibleH1s = () =>
   Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
 const header = () => visibleH1s()[0] ?? screen.getByRole('heading', { level: 1 });
@@ -23,44 +26,13 @@ function seen(match: (el: Element) => boolean) {
   };
 }
 
-describe('app shell', () => {
-  test('the short scrollbar mark follows each pane once per frame and hides after scrolling stops', () => {
-    vi.useFakeTimers();
-    const supports = vi.spyOn(CSS, 'supports').mockReturnValue(true);
-    onTestFinished(() => {
-      supports.mockRestore();
-      vi.useRealTimers();
-    });
-    const { container } = renderApp();
-    const pane = container.appendChild(document.createElement('div'));
-    Object.defineProperties(pane, {
-      clientHeight: { get: () => 400, configurable: true },
-      scrollHeight: { value: 800, configurable: true },
-    });
-    const move = () => {
-      pane.scrollTop = 200;
-      pane.dispatchEvent(new Event('scroll'));
-      return pane.style.getPropertyValue('--scroll-thumb-y');
-    };
-    // The scroll event reads no layout; the next frame does, once for every event before it.
-    const height = vi.spyOn(pane, 'clientHeight', 'get');
-    expect(move()).toBe('');
-    move();
-    expect(height).not.toHaveBeenCalled();
-    vi.advanceTimersToNextFrame();
-    expect(height).toHaveBeenCalledTimes(1);
-    expect(pane.style.getPropertyValue('--scroll-thumb-y')).toBe('50%');
-    vi.advanceTimersByTime(400);
-    Object.defineProperty(pane, 'scrollHeight', { value: 1200 });
-    move();
-    vi.advanceTimersToNextFrame();
-    expect(Math.abs(Number.parseFloat(pane.style.getPropertyValue('--scroll-thumb-y')) - 25)).toBeLessThan(1);
-    vi.advanceTimersByTime(400);
-    expect(pane.hasAttribute('data-scroll-active')).toBe(true);
-    vi.advanceTimersByTime(200);
-    expect(pane.hasAttribute('data-scroll-active')).toBe(false);
-  });
+/** The list of threads where it can be used: a closed sidebar keeps it, inert. */
+const shownThreads = () => {
+  const list = screen.queryByRole('navigation', { name: 'Threads' });
+  return list?.closest('[inert]') ? null : list;
+};
 
+describe('app shell', () => {
   test("a working row's ring pauses while the row is scrolled out of the sidebar", async () => {
     const watched = new Map<Element, (visible: boolean) => void>();
     vi.stubGlobal(
@@ -82,13 +54,17 @@ describe('app shell', () => {
     onTestFinished(() => vi.unstubAllGlobals());
     renderApp();
     await sidebar();
-    const ring = [...document.querySelectorAll('[data-spinner]')].find((el) => watched.has(el.parentElement!));
+    // With the motion "Minimal" the ring stands still in view too (still-marks.test.tsx).
+    act(() => applyMotion('on'));
+    onTestFinished(() => act(() => applyMotion('system')));
+    const ring = [...document.querySelectorAll('.nd-spinner')].find((el) => watched.has(el.parentElement!));
     const row = ring!.parentElement!;
-    expect(row.className).not.toContain('paused');
+    const marks = () => row.getAttribute('data-nd-marks');
+    expect(marks()).toBeNull();
     act(() => watched.get(row)!(false));
-    expect(row.className).toContain('[&_*]:[animation-play-state:paused]');
+    expect(marks()).toBe('still');
     act(() => watched.get(row)!(true));
-    expect(row.className).not.toContain('paused');
+    expect(marks()).toBeNull();
   });
 
   test('lists the projects and tasks, with the Home launcher in the main pane', async () => {
@@ -221,14 +197,13 @@ describe('app shell', () => {
   test('Ctrl+B collapses the sidebar to its rail and brings it back, remembered per browser', async () => {
     const { user } = renderApp();
     await sidebar();
-    const list = document.querySelector('aside > [aria-hidden]')!;
     await user.keyboard('{Control>}b{/Control}');
-    await waitFor(() => expect(list.getAttribute('aria-hidden')).toBe('true'));
+    await waitFor(() => expect(shownThreads()).toBeNull());
     expect(localStorage.getItem('uam.sidebar')).toBe('false');
     await user.click(
       within(screen.getByRole('navigation', { name: 'Sidebar' })).getByRole('button', { name: /^Show sidebar/ }),
     );
-    await waitFor(() => expect(list.getAttribute('aria-hidden')).toBe('false'));
+    await waitFor(() => expect(shownThreads()).not.toBeNull());
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
     expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
   });
@@ -239,7 +214,7 @@ describe('app shell', () => {
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Settings'));
     expect(window.location.hash).toBe('#settings');
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     expect(window.location.hash).toBe('');
   });
@@ -319,7 +294,13 @@ describe('app shell', () => {
     // The modal keeps the selected row in place while taking the background out of keyboard navigation.
     const behind = document.querySelector('nav[aria-label="Threads"] [aria-current="true"]');
     expect(behind?.textContent).toContain('Doctor: add terminal line');
-    expect(behind?.closest('[inert]')).toBeTruthy();
+    expect(behind?.closest('[inert], [aria-hidden="true"]')).toBeTruthy();
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    screen.getByRole('searchbox', { name: 'Find a setting' }).focus();
+    for (let i = 0; i < 4; i++) {
+      await user.tab({ shift: true });
+      await waitFor(() => expect(settings.contains(document.activeElement)).toBe(true));
+    }
     await user.keyboard('{Alt>}p{/Alt}');
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(document.querySelector('[role="dialog"][aria-label="Go to file"]')).toBeNull();
@@ -335,14 +316,21 @@ describe('app shell', () => {
 });
 
 describe('sidebar list keyboard', () => {
-  const navRows = () => Array.from(document.querySelectorAll<HTMLElement>('nav[aria-label="Threads"] [data-nav]'));
+  // Every control of the list, the rows and their small buttons alike.
+  const controls = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        'nav[aria-label="Threads"] ul button, nav[aria-label="Threads"] #sidebar-shelf',
+      ),
+    );
+  const row = (id: string) => taskRow(id, document.querySelector('nav[aria-label="Threads"]')!)!;
 
   test('the list is one tab stop; End reaches the Settled shelf and arrows move from it', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    const stops = () => navRows().filter((el) => el.tabIndex === 0);
+    const stops = () => [...new Set(controls())].filter((el) => el.tabIndex === 0);
     expect(stops()).toHaveLength(1);
-    const settles = document.querySelectorAll<HTMLElement>('nav[aria-label="Threads"] [data-settle]');
+    const settles = side.getAllByRole('button', { name: /^Settle / });
     expect(settles.length).toBeGreaterThan(0);
     for (const settle of settles) expect(settle.tabIndex).toBe(-1);
     stops()[0].focus();
@@ -359,49 +347,49 @@ describe('sidebar list keyboard', () => {
 
   test("a row's Settle is reached with Right and left with Left", async () => {
     const { user } = renderApp();
-    await sidebar();
-    const settle = document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-settle]')!;
-    const row = settle.closest('[data-task-row]')!.querySelector<HTMLElement>('[data-nav]')!;
-    row.focus();
+    const side = await sidebar();
+    const [settle] = side.getAllByRole('button', { name: /^Settle / });
+    const own = settle.closest(':has(> [data-task-row])')!.querySelector<HTMLElement>('[data-task-row]')!;
+    own.focus();
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(settle);
     await user.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(row);
+    expect(document.activeElement).toBe(own);
   });
 
   test('settling from the keyboard hands focus to the row now in its place and flashes the closed Settled header', async () => {
+    // Only full motion lights what a jump lands on; the default one shows no animation.
+    localStorage.setItem('uam.motion', 'on');
     const { user } = renderApp();
     const side = await sidebar();
-    const row = document.querySelector<HTMLElement>('[data-task-row="t9"] [data-nav]')!;
-    const next = row.closest('li')!.nextElementSibling!.querySelector<HTMLElement>('[data-nav]')!;
-    row.focus();
+    const next = row('t9').closest('li')!.nextElementSibling!.querySelector<HTMLElement>('[data-task-row]')!;
+    row('t9').focus();
     await user.keyboard('{ArrowRight}{Enter}');
     await waitFor(() =>
       expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t9"]')).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(next));
-    expect(side.getByRole('button', { name: /^Settled/ }).classList.contains('animate-flash')).toBe(true);
+    expect(side.getByRole('button', { name: /^Settled/ }).parentElement!.hasAttribute('data-nd-flash')).toBe(true);
   });
 
   test('F2 renames a row in place, and Enter or Esc hands focus back to the row', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    const row = () => document.querySelector<HTMLElement>('[data-task-row="t3"] [data-nav]')!;
-    row().focus();
+    row('t3').focus();
     await user.keyboard('{F2}');
     expect(document.activeElement).toBe(await side.findByRole('textbox', { name: 'Thread name' }));
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(document.activeElement).toBe(row()));
+    await waitFor(() => expect(document.activeElement).toBe(row('t3')));
     await user.keyboard('{F2}');
     await side.findByRole('textbox', { name: 'Thread name' });
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.activeElement).toBe(row()));
+    await waitFor(() => expect(document.activeElement).toBe(row('t3')));
   });
 
   test('a double-click on a row that is not open keeps its rename once the Thread opens', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.dblClick(document.querySelector<HTMLElement>('[data-task-row="t9"] [data-nav]')!);
+    await user.dblClick(row('t9'));
     await waitFor(() => expect(header().textContent).toBe('Draft release notes'));
     await screen.findByRole('textbox', { name: 'Message' });
     expect(document.activeElement).toBe(side.getByRole('textbox', { name: 'Thread name' }));
@@ -415,9 +403,9 @@ describe('sidebar list keyboard', () => {
     expect(dialog.getByText('No thread names match')).toBeTruthy();
     await user.clear(box);
     await fill(user, box, 'Doctor: add terminal');
-    expect(within(await dialog.findByRole('list', { name: 'Matching threads' })).getAllByRole('listitem')).toHaveLength(
-      1,
-    );
+    const found = await dialog.findByRole('list', { name: 'Matching threads' });
+    // One thread; the group that names the state holds it.
+    expect(found.querySelectorAll('[data-task-row]')).toHaveLength(1);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Search threads"]')).toBeNull());
@@ -437,7 +425,7 @@ describe('collapsed sidebar rail', () => {
 
   test('its mark shows the sidebar, Needs you is a separate Home button, and focus follows the toggle', async () => {
     const { user, nav } = await rail();
-    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+    expect(shownThreads()).toBeNull();
     const needsYou = nav.getByRole('button', { name: 'Needs you, 7' });
     expect(needsYou.getAttribute('aria-current')).toBe('page');
     await user.click(nav.getByRole('button', { name: 'Show sidebar' }));
@@ -456,7 +444,7 @@ describe('collapsed sidebar rail', () => {
     await user.click(nav.getByRole('button', { name: 'Needs you, 7' }));
     await waitFor(() => expect(header().textContent).toBe('Needs you 7'));
     expect(window.location.hash).toBe('');
-    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+    expect(shownThreads()).toBeNull();
     expect(nav.getByRole('button', { name: 'Needs you, 7' }).getAttribute('aria-current')).toBe('page');
   });
 
@@ -473,7 +461,7 @@ describe('collapsed sidebar rail', () => {
     await user.click(list.getByRole('button', { name: /Fix re-attach redraw regression/ }));
     await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Working now' })).toBeNull());
-    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+    expect(shownThreads()).toBeNull();
   });
 
   test('All threads opens a thread without expanding the sidebar', async () => {
@@ -481,12 +469,16 @@ describe('collapsed sidebar rail', () => {
     const threads = nav.getByRole('button', { name: 'All threads' });
     expect(threads.textContent).toBe('');
     await user.hover(threads);
+    // The code of the popover came with the pointer; a browser tells the button again that the pointer is on it.
+    await waitFor(() => expect(threads.isConnected).toBe(false));
+    await user.hover(nav.getByRole('button', { name: 'All threads' }));
     const filter = await screen.findByRole('searchbox', { name: 'Filter threads' });
     await user.type(filter, 'Doctor');
-    await user.click(await screen.findByRole('button', { name: /Doctor: add terminal line/ }));
+    const popup = within(screen.getByRole('dialog', { name: 'All threads' }));
+    await user.click(await popup.findByRole('button', { name: /Doctor: add terminal line/ }));
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
-    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
-    expect(threads.textContent).toBe('');
+    expect(shownThreads()).toBeNull();
+    expect(nav.getByRole('button', { name: 'All threads' }).textContent).toBe('');
   });
 
   test("New task opens the palette and the chosen project's draft", async () => {
@@ -504,7 +496,7 @@ describe('collapsed sidebar rail', () => {
     await user.click(button);
     await fill(user, await screen.findByRole('searchbox', { name: 'Search threads' }), 'notes');
     await user.keyboard('{Enter}');
-    expect(await screen.findByRole('button', { name: 'Clear project filter: notes-site' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Remove .*notes-site$/ })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(button.getAttribute('aria-description')).toBe('Search in notes-site'));
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
@@ -550,4 +542,35 @@ describe('collapsed sidebar rail', () => {
     expect(gear.getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
   });
+});
+
+test('a link opened while the page still starts shows its Thread, and the first view is not written over it', () => {
+  const none = vi.fn();
+  const select = vi.fn();
+  const pushView = { current: false };
+  function View() {
+    useHashRoute({
+      pushView,
+      selectedId: null,
+      shownAgent: null,
+      settingsOpen: false,
+      routinesFor: null,
+      newTaskFor: null,
+      select,
+      showSettings: none,
+      showRoutines: none,
+      startTask: none,
+      setAgentView: none,
+    });
+    // After the first render has read the address, before the page listens to it.
+    useLayoutEffect(() => {
+      window.location.hash = '#task=late';
+    }, []);
+    return null;
+  }
+  const replaced = vi.spyOn(history, 'replaceState');
+  onTestFinished(() => replaced.mockRestore());
+  render(<View />);
+  expect(replaced).not.toHaveBeenCalled();
+  expect(select).toHaveBeenCalledWith('late');
 });

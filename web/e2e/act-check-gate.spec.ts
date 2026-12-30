@@ -51,11 +51,21 @@ test('a failing check is sent back to the agent once, and its fix passes', async
     const sent = model.served().find((s) => s.fixture === 'tools for check gate:')!.request;
     expect(JSON.stringify(sent.messages)).toContain('--- FAIL: TestDrainRetry');
     // The failure's output is one click away.
-    await chat.getByRole('button', { name: 'Show output' }).click();
+    await chat.getByRole('button', { name: /sent the failures back \(1 of 2\)/ }).click();
     const output = chat.locator('pre').filter({ hasText: /--- FAIL: TestDrainRetry/ });
     await expect(output).toBeVisible();
-    const paneWidth = await chat.evaluate((pane) => pane.clientWidth);
-    expect(await output.evaluate((el) => el.clientWidth)).toBeLessThan(paneWidth / 2);
+    const column = chat.getByRole('figure', { name: /^output\b/ }).filter({ hasText: '--- FAIL: TestDrainRetry' });
+    const title = column.locator('figcaption');
+    const pane = (await chat.boundingBox())!;
+    const code = (await output.boundingBox())!;
+    const text = (await title.boundingBox())!;
+    expect(code.x).toBeGreaterThanOrEqual(pane.x);
+    expect(code.x + code.width).toBeLessThanOrEqual(pane.x + pane.width);
+    expect(code.x).toBe(text.x);
+    expect(code.x + code.width).toBe(text.x + text.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
   } finally {
     await restore();
   }

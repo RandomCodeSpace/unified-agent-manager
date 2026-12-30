@@ -34,9 +34,11 @@ describe('a new thread', () => {
     await user.click(screen.getByRole('button', { name: /^Send/ }));
     await waitFor(() => expect(prompts(mock)).toHaveLength(1));
     expect(prompts(mock)[0].body).toMatchObject({ text: 'Export the report as CSV.', spec_kit: 'plan' });
-    const note = await screen.findByText('Spec Kit: stop after the tasks');
-    expect(note.closest('details')!.open).toBe(false);
-    expect(note.closest('details')!.textContent).toContain('Then stop and tell me in short what you plan.');
+    const note = await screen.findByRole('button', { name: 'Spec Kit: stop after the tasks' });
+    expect(note.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/Then stop and tell me in short what you plan\./)).toBeNull();
+    await user.click(note);
+    expect(screen.getByText(/Then stop and tell me in short what you plan\./)).toBeTruthy();
     expect(screen.getByText('Export the report as CSV.', { selector: 'p' })).toBeTruthy();
     // The row is for the first message only.
     expect(screen.queryByRole('button', { name: 'Use' })).toBeNull();
@@ -181,8 +183,8 @@ describe('a thread that wrote its tasks', () => {
     const { user } = await open('#task=t-spec');
     await screen.findByRole('region', { name: 'Spec' });
     const block = within(workColumn().getByRole('region', { name: 'Spec' }));
-    expect(block.getByRole('heading', { name: /^Spec/ }).textContent).toBe('Spec 0 of 9 tasks');
-    expect(block.getAllByRole('button').map((b) => b.textContent)).toEqual([
+    expect(block.getByRole('heading', { name: 'Spec 0 of 9 tasks' })).toBeTruthy();
+    expect(block.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
       'spec.md',
       'plan.md',
       'tasks.md',

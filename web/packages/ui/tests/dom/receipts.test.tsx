@@ -104,7 +104,7 @@ describe('receipts', () => {
     expect(line.getAttribute('aria-expanded')).toBe('true');
     const rows = within(screen.getByRole('list', { name: 'Claims with no record in this turn' }))
       .getAllByRole('listitem')
-      .map((li) => li.textContent);
+      .map((li) => li.textContent!.trim());
     expect(rows).toEqual(['npm test· not run this turn', 'inventory.py· not changed this turn']);
   });
 
@@ -148,10 +148,10 @@ describe('receipts', () => {
       />,
     );
     const line = await screen.findByRole('button', {
-      name: /1 claim contradicted\. (?:Show|Hide) this turn's details$/,
+      name: /1 claim contradicted ?\. (?:Show|Hide) this turn's details$/,
     });
     // The count is on the line in the error tone; the stamps wait in the details.
-    expect(screen.getByText('1 claim contradicted').className).toContain('text-error');
+    expect(screen.getByText('1 claim contradicted').getAttribute('data-tone')).toBe('danger');
     expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull();
     await userEvent.click(line);
     expect(await screen.findByRole('list', { name: 'Receipts' })).toBeTruthy();

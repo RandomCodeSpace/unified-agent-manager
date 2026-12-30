@@ -1,20 +1,20 @@
-// Settle and Archive with nothing to lose act at once, and a line gives the way back (components/UndoLine.tsx).
+// Settle and Archive with nothing to lose act at once, and a toast gives the way back (components/Toasts.tsx).
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type ApiClient, type SessionSummary } from '../../src/api';
-import { useUndoLine } from '../../src/components/UndoLine';
+import { useLastPutAway } from '../../src/lib/undo';
 import * as data from '../../src/mock/data';
 import { pass, stopClock } from './clock';
-import { renderApp, sidebar, wide, type User } from './render';
+import { renderApp, sidebar, type User } from './render';
 
-// The line stands for 5 seconds.
+// The toast stands for 10 seconds.
 beforeEach(stopClock);
 afterEach(() => vi.restoreAllMocks());
 
-/** The line on screen, once it is there. */
-const line = () => screen.findByRole('group', { name: 'Undo' });
-const noLine = () => waitFor(() => expect(screen.queryByRole('group', { name: 'Undo' })).toBeNull());
-const said = () => document.querySelector('[data-undo-said]')!.textContent;
+const PUT_AWAY = /^(Settled|Archived)$/;
+/** The toast on screen, once it is there. */
+const line = () => screen.findByRole('dialog', { name: PUT_AWAY });
+const noLine = () => waitFor(() => expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull());
 const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-task-row="${id}"]`);
 const active = (id: string) => document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${id}"]`);
 
@@ -52,7 +52,7 @@ describe('nothing to lose', () => {
     const undo = within(await line());
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(undo.getByText('Archived')).toBeTruthy();
-    expect(said()).toBe('Archived: Bump dependencies. Undo is at the top of the page.');
+    expect(undo.getByText('Bump dependencies')).toBeTruthy();
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     await user.click(undo.getByRole('button', { name: 'Undo' }));
     await noLine();
@@ -75,7 +75,7 @@ describe('nothing to lose', () => {
     const stage = vi.spyOn(api, 'stage');
     await archive(user);
     // The line of the Settle gives way to this one.
-    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Undo' })).getByText('Archived')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('dialog', { name: PUT_AWAY }).textContent).toContain('Archived'));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() =>
       expect(stage.mock.calls).toEqual([
@@ -94,10 +94,9 @@ describe('nothing to lose', () => {
     await user.click(within(await line()).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(active('t10')).not.toBeNull());
     await noLine();
-    expect(said()).toBe('');
   });
 
-  test('the line goes after 5 seconds, not while the pointer or the focus is on it, and with a thread that moved on', async () => {
+  test('the toast goes by itself, and with a thread that moved on', async () => {
     renderApp();
     const side = await sidebar();
     /** As from another tab. */
@@ -110,45 +109,20 @@ describe('nothing to lose', () => {
       fireEvent.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
       return line();
     };
-    let shown = await settle();
-    fireEvent.pointerEnter(shown);
-    await pass(20_000);
-    expect(shown.isConnected).toBe(true);
-    fireEvent.pointerLeave(shown);
-    act(() => within(shown).getByRole('button', { name: 'Undo' }).focus());
-    await pass(20_000);
-    expect(shown.isConnected).toBe(true);
-    act(() => within(shown).getByRole('button', { name: 'Undo' }).blur());
+    const shown = await settle();
     await pass(4000);
     expect(shown.isConnected).toBe(true);
     await pass(1500);
-    expect(shown.isConnected).toBe(false);
+    await noLine();
 
     await reopened();
-    shown = await settle();
+    await settle();
     // Reopened in another tab: there is nothing left to undo.
     await reopened();
     await noLine();
   });
 
-  test('below 760px it waits while the opened sidebar lies over the page', async () => {
-    wide(700);
-    const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: /^Show sidebar/ }));
-    const side = await sidebar();
-    fireEvent.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
-    const shown = await line();
-    // The line's own 5 seconds start with the first step.
-    await pass(100);
-    await pass(20_000);
-    expect(shown.isConnected).toBe(true);
-    fireEvent.pointerDown(document.querySelector('main')!);
-    await pass(100);
-    await pass(5500);
-    expect(shown.isConnected).toBe(false);
-  });
-
-  test('two threads archived at the same time are both archived; the line is about the last one', async () => {
+  test('two threads archived at the same time are both archived; the toast is about the last one', async () => {
     renderApp();
     await sidebar();
     const stage = vi.spyOn(api, 'stage');
@@ -182,7 +156,7 @@ describe('something to lose keeps its question', () => {
     const guard = within(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' }));
     await user.click(guard.getByRole('button', { name: 'Archive anyway' }));
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull();
   });
 
   const shipping = { ship: { state: 'checks', base: 'main' } } as Partial<SessionSummary>;
@@ -204,14 +178,14 @@ describe('something to lose keeps its question', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(stage.mock.calls).toEqual([['t10', action]]);
     expect(active('t10')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull();
   });
 
   test('a thread that ships and has unsaved work asks once, and says both', async () => {
     seeded('t15', shipping);
     const { user } = renderApp('#task=t15');
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Remove unused exports across packages' }));
+    await user.click(side.getByRole('button', { name: 'Settle Remove unused exports across packages…' }));
     const guard = within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' }));
     expect(
       guard.getByText(/not saved anywhere else\. This ends its Ship\. Reopen does not start it again\.$/),
@@ -226,16 +200,15 @@ describe('something to lose keeps its question', () => {
     expect(await screen.findByRole('alertdialog', { name: 'Archive this thread?' })).toBeTruthy();
   });
 
-  test('an Undo that fails says so and leaves the thread and the line where they are, to try again', async () => {
+  test('an Undo that fails says so and leaves the thread where it is, and offers Undo again', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
     let fail!: (e: unknown) => void;
     vi.spyOn(api, 'stage').mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
-    const undo = within(await line()).getByRole<HTMLButtonElement>('button', { name: 'Undo' });
-    await user.click(undo);
+    await user.click(within(await line()).getByRole('button', { name: 'Undo' }));
     // One request at a time.
-    await waitFor(() => expect(undo.disabled).toBe(true));
+    await noLine();
     await act(async () => fail(new ApiError(503, 'UAM is stopping')));
     expect(await screen.findByText(/Could not bring the thread back: UAM is stopping/)).toBeTruthy();
     expect(active('t10')).toBeNull();
@@ -266,7 +239,7 @@ describe('something to lose keeps its question', () => {
     await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
     await line();
     await archive(user);
-    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Undo' })).getByText('Archived')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('dialog', { name: PUT_AWAY }).textContent).toContain('Archived'));
     answering('settle', async () => Promise.reject(new ApiError(503, 'UAM is stopping')));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -276,11 +249,11 @@ describe('something to lose keeps its question', () => {
   });
 });
 
-test('another instance ends the line, and an answer of the old one brings none', () => {
+test('another instance ends the offer, and an answer of the old one brings none', () => {
   const [here, there] = [{}, {}] as ApiClient[];
   const was = { id: 'a', stage: 'active' } as SessionSummary;
   const sessions = [{ ...was, stage: 'settled' }] as SessionSummary[];
-  const { result, rerender } = renderHook((api: ApiClient) => useUndoLine(api, sessions), { initialProps: here });
+  const { result, rerender } = renderHook((api: ApiClient) => useLastPutAway(api, sessions), { initialProps: here });
   const late = result.current.show;
   act(() => late('settle', was));
   expect(result.current.last?.was).toBe(was);

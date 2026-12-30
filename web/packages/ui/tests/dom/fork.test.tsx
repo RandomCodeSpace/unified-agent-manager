@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask } from './render';
+import { composer, openTask, pickOption } from './render';
 
 function fixture() {
   const state = data.seed();
@@ -112,8 +112,7 @@ describe('native task branching', () => {
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     let picker = within(await screen.findByRole('dialog', { name: 'Branch from here' }));
-    await user.click(picker.getByRole('combobox', { name: 'Branch model' }));
-    await user.click(await screen.findByRole('option', { name: 'Default', exact: true }));
+    await pickOption(user, picker.getByRole('combobox', { name: 'Branch model' }), 'Default');
     await user.click(picker.getByRole('button', { name: 'Branch thread' }));
     await picker.findByRole('alert');
     picker = within(screen.getByRole('dialog', { name: 'Branch from here' }));

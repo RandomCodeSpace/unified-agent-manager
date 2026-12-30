@@ -49,11 +49,17 @@ test('the work column comes with the first change; its header button closes it f
   await expect(conv.getByText('Wrote both notes.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const changes = column.getByRole('region', { name: 'Changes' });
-  await expect(changes.getByRole('listitem')).toHaveText([/a\.txt \+1$/, /b\.txt \+2$/]);
+  const files = changes.getByRole('listitem');
+  await expect(files).toHaveCount(2);
+  for (const [index, name] of ['a.txt', 'b.txt'].entries()) {
+    const row = files.nth(index).getByRole('button');
+    await expect(row).toHaveAccessibleName(`${name} ${index + 1} added`);
+    await expect(row.getByText(`+${index + 1}`, { exact: true })).toBeVisible();
+  }
   await expect(count).toHaveCount(0);
   await expect.poll(widthOf).toBeLessThan(whole);
 
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await toggle.click();
   await expect(column).toBeHidden();
   await expect(count).toBeVisible();
@@ -66,7 +72,7 @@ test('the work column comes with the first change; its header button closes it f
   await count.click();
   await expect(changes).toBeVisible();
   await expect(count).toHaveCount(0);
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
   // A file opens its change in the column's place; closing it brings the column back.
   await changes.getByRole('button', { name: /^b\.txt/ }).click();

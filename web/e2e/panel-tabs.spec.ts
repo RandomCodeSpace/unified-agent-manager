@@ -10,6 +10,9 @@ const lines = (word: string) => Array.from({ length: 200 }, (_, i) => `${word} $
 const place = (part: Locator) =>
   part.evaluate((el) => Math.max(...[el, ...el.querySelectorAll('*')].map((e) => Math.round(e.scrollTop))));
 
+/** The × of a tab, which a screen reader does not see: there Delete closes it. */
+const closeOf = (tab: Locator) => tab.locator('.nd-document-tab-close');
+
 /** Turns the wheel over it, and returns where that brought it. */
 async function scroll(part: Locator) {
   const before = await place(part);
@@ -62,10 +65,10 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   const file = page.getByRole('complementary', { name: 'Preview notes.txt' });
   await expect(file).toContainText('note 200');
   await expect(changes).toBeHidden();
-  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes\s?\+401$/, 'notes.txt']);
+  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes\s*(?:401 added\s*)?\+401$/, 'notes.txt']);
   // The edge follows the pointer, and a double click puts it back.
   const width = async () => (await file.boundingBox())!.width;
-  const edge = file.getByRole('separator', { name: 'Resize panel' });
+  const edge = file.getByRole('separator', { name: 'Preview notes.txt' });
   const [wide, grip] = [await width(), (await edge.boundingBox())!];
   await page.mouse.move(grip.x + grip.width / 2, 400);
   await page.mouse.down();
@@ -97,7 +100,7 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   await expect(file).toBeVisible();
 
   // One tab less leaves the file beside Work; Esc closes the panel.
-  await page.getByTitle('Close tab Changes').click();
+  await closeOf(page.getByRole('tab', { name: 'Changes' })).click();
   await expect(page.getByRole('tab')).toHaveText(['Work', 'notes.txt']);
   await expect(file).toBeVisible();
   await page.keyboard.press('Escape');
@@ -142,7 +145,10 @@ test("two things opened from the work column stand beside its tab, and the colum
   await openIn(/^Count to 400 .*background command, running/);
   const output = page.getByRole('region', { name: 'Output of seq 1 400; sleep 60' });
   await expect(output).toContainText('400');
-  await expect(tab).toHaveText(['Work', /^Changes/, 'seq 1 400; sleep 60']);
+  await expect(tab).toHaveCount(3);
+  await expect(tab.nth(0)).toHaveText('Work');
+  await expect(tab.nth(1)).toHaveText(/^Changes/);
+  await expect(tab.nth(2)).toHaveAccessibleName('seq 1 400; sleep 60');
   // Not with the wheel: for a moment after it no tip opens.
   const left = await output.evaluate((el) => {
     el.scrollTop = 600;
@@ -159,7 +165,7 @@ test("two things opened from the work column stand beside its tab, and the colum
   await expect(tip).toBeVisible();
   await button.click();
   await expect(column).toBeHidden();
-  await expect(page.getByRole('tab', { selected: true })).toHaveText('seq 1 400; sleep 60');
+  await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName('seq 1 400; sleep 60');
   expect(await output.evaluate((el) => el.scrollTop)).toBe(left);
 
   // Esc in the message box is not for the panels.
@@ -336,7 +342,7 @@ test.describe('on a touch screen', () => {
     await link(names[1]).tap();
     const tab = page.getByRole('tab');
     await expect(tab).toHaveCount(3);
-    for (const part of [...(await tab.all()), ...(await page.getByTitle(/^Close tab /).all())]) {
+    for (const part of [...(await tab.all()), ...(await closeOf(tab).all())]) {
       const box = (await part.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
@@ -344,8 +350,9 @@ test.describe('on a touch screen', () => {
     await link(`${names[0]} at line 150`).tap();
     await expect(tab).toHaveCount(3);
     await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(names[0]);
-    const cited = page.locator('[data-marked]').filter({ visible: true });
-    await expect(cited).toHaveText('150');
+    const cited = page.getByRole('row').and(page.locator('[aria-current="location"]')).filter({ visible: true });
+    await expect(cited).toHaveAttribute('aria-rowindex', '150');
+    await expect(cited).toHaveAccessibleName(`150 + added ${names[0]} 150`);
     await expect(cited).toBeInViewport();
     expect(await over()).toBeLessThanOrEqual(0);
     await page.getByRole('button', { name: 'Close all tabs' }).tap();
@@ -369,7 +376,8 @@ test.describe('on a touch screen', () => {
     }
     // Changes on a chosen file (two entries in the history) gives way to that file whole: one Back closes it, no other
     // panel comes in its place, and no entry is left.
-    const entries = () => page.evaluate(() => (history.state as { sheets?: number } | null)?.sheets ?? 0);
+    const entries = () =>
+      page.evaluate(() => (history.state as { ndPopups?: { depth: number } } | null)?.ndPopups?.depth ?? 0);
     const thread = page.url();
     await openChanges(page);
     const changes = page.getByRole('dialog', { name: 'Changes' });

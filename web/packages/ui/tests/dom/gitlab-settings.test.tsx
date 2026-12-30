@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { api, type GitLabHostSetting, type GitLabStatus } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { forgetGitLabStatus, GitLabSettings } from '../../src/components/settings/gitlab';
-import { renderApp } from './render';
+import { renderApp, pickOption } from './render';
 
 // Each test starts as a fresh page, with no earlier GitLab check to show.
 beforeEach(() => forgetGitLabStatus());
@@ -179,10 +179,10 @@ test('a new host takes a sign-in source and a masked token; Save sends the token
   try {
     await user.click(screen.getByRole('button', { name: 'Add host' }));
     await user.type(screen.getByRole('textbox', { name: 'Host' }), 'gitlab.example.test');
-    await user.click(screen.getByRole('combobox', { name: 'Sign in with' }));
+    const source = screen.getByRole('combobox', { name: 'Sign in with' });
     for (const name of ['Auto', 'Environment variable (GITLAB_TOKEN, GL_TOKEN)', 'Git Credential Manager', 'glab CLI'])
-      expect(await screen.findByRole('option', { name })).toBeTruthy();
-    await user.click(screen.getByRole('option', { name: 'Personal access token' }));
+      expect(within(source).getByRole('option', { name })).toBeTruthy();
+    await pickOption(user, source, 'Personal access token');
     const token = screen.getByLabelText('Personal access token');
     expect(token.getAttribute('type')).toBe('password');
     await user.type(token, 'glpat-secret');

@@ -34,12 +34,14 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   const conv = conversation(page);
   const allow = conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
-  const edit = conv.getByRole('button', { name: /^Edit message/ }).first();
+  const original = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'hold this turn open' });
+  const edit = original.getByRole('button', { name: 'Edit message' });
   const strip = page.getByRole('group', { name: 'Editing a past prompt' });
 
   // A request waits: Edit is there, dimmed, and its tooltip says why. Pressing it starts nothing.
-  await expect(edit).toHaveAccessibleName('Edit message. Answer the waiting request first.');
+  await expect(edit).toHaveAccessibleDescription('Answer the waiting request first.');
   await expect(edit).toHaveAttribute('aria-disabled', 'true');
+  await original.hover();
   await edit.hover();
   await expect(page.getByRole('tooltip')).toHaveText('Answer the waiting request first.');
   await edit.click({ force: true });
@@ -60,7 +62,7 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   // Stopped with a message still waiting: Edit names the queue.
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
-  await expect(edit).toHaveAccessibleName('Edit message. Edit when the waiting messages are sent, or clear them.');
+  await expect(edit).toHaveAccessibleDescription('Edit when the waiting messages are sent, or clear them.');
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(conv.getByText('Reworded note answered.')).toBeVisible();
   await expect(conv.getByText('queued note, reworded', { exact: true })).toBeVisible();
@@ -70,12 +72,13 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   // A turn runs: Edit names the turn.
   await send(page, 'stream slowly');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await expect(edit).toHaveAccessibleName('Edit message. Edit when this turn ends, or stop it.');
+  await expect(edit).toHaveAccessibleDescription('Edit when this turn ends, or stop it.');
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
   // Idle: Edit works on every message of the owner's, and opens the editing strip.
   await expect(conv.getByRole('button', { name: 'Edit message', exact: true })).toHaveCount(3);
+  await original.hover();
   await edit.click();
   await expect(strip).toContainText('Editing your prompt from');
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('hold this turn open');
@@ -108,6 +111,7 @@ test('an edited message rewinds the conversation only, names the files that choo
   await expect(threadState(page, 'Finished')).toBeVisible();
   await capturedTurn(page, 0);
 
+  await conv.getByRole('article', { name: 'Your message' }).hover();
   await conv.getByRole('button', { name: 'Edit message', exact: true }).click();
   const strip = page.getByRole('group', { name: 'Editing a past prompt' });
   await expect(strip.getByRole('radio', { name: 'Conversation only' })).toBeChecked();

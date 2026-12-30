@@ -40,15 +40,15 @@ async function openLargeDiff(page: Page, project: Project, model: Model, dir: st
 
 /** Every DOM node of the diff: elements and texts. */
 const nodes = (region: Locator) =>
-  region.locator('.diff').evaluate((el) => {
+  region.getByRole('table').evaluate((el) => {
     const walk = document.createTreeWalker(el);
     let n = 0;
     while (walk.nextNode()) n++;
     return n;
   });
 
-/** The box that scrolls the diff. */
-const scroller = (region: Locator) => region.locator('.overflow-y-auto', { has: region.page().locator('.diff') });
+/** The box that scrolls the diff: the table of its lines. */
+const scroller = (region: Locator) => region.getByRole('table');
 
 /** Scrolls the diff to its start or its end, which moves on while the rows near it are laid out. */
 const scrollTo = (region: Locator, end: 'start' | 'end') =>
@@ -84,7 +84,7 @@ test('a diff of 3,000 lines holds few nodes, however far it was scrolled', async
   await expect(line(region, 4992)).toBeInViewport();
   expect(await nodes(region)).toBeLessThan(6000);
   await expect(region.getByRole('row', { name: /value4992 = computeAll\(/ })).toBeVisible();
-  await expect(region.locator('mark').last()).toHaveText('computeAll');
+  await expect(region.locator('.nd-diff-word').last()).toHaveText('computeAll');
   await expect(line(region, 10)).toHaveCount(0);
   await scrollTo(region, 'start');
   await expect(line(region, 10)).toBeInViewport();
@@ -111,16 +111,12 @@ test('one jump to the end of a long diff whose lines wrap stays at its last line
   await expect(region.getByRole('textbox', { name: 'Comment on line 4991' })).toBeInViewport();
 });
 
-test('find, selection and copy reach the lines of a long diff that are not drawn', async ({
-  page,
-  context,
-  project,
-  model,
-  workdir,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+// A slice out of view has one searchable fallback row inside data-nd-far.
+const drawnRows = (region: Locator) => region.locator('[role="rowgroup"]:not([data-nd-far])');
+
+test('find keeps a match on lines of a long diff that are not drawn', async ({ page, project, model, workdir }) => {
   const { region } = await openLargeDiff(page, project, model, workdir);
-  const row = (name: RegExp) => region.getByRole('row', { name });
+  const row = (name: RegExp) => drawnRows(region).getByRole('row', { name });
   await expect(row(/value7 = compute\(/)).toBeVisible();
   await expect(row(/value4730 = compute/)).toHaveCount(0);
 
@@ -148,6 +144,7 @@ test('find, selection and copy reach the lines of a long diff that are not drawn
   // The search bar has the focus while it jumps: the text it marks stays until the page has the focus again.
   await page.evaluate(() => {
     document.hasFocus = () => false;
+    window.dispatchEvent(new Event('blur'));
   });
   await find('value4730');
   await expect(region.locator('pre', { hasText: 'value4730 = compute(' })).toBeInViewport();
@@ -161,12 +158,21 @@ test('find, selection and copy reach the lines of a long diff that are not drawn
   expect((await match()).text).toBe('value4730');
   // The rows take the place of the texts one screen at a time; the line ends where it was.
   await expect.poll(async () => Math.abs((await match()).top - top)).toBeLessThan(4);
+});
 
+test('selection and copy reach the lines of a long diff that are not drawn', async ({
+  page,
+  context,
+  project,
+  model,
+  workdir,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { region } = await openLargeDiff(page, project, model, workdir);
+  const row = (name: RegExp) => drawnRows(region).getByRole('row', { name });
   // From one line to another 3,000 rows on: a drag over the first lines, then Shift and a press in the last.
   await scrollTo(region, 'start');
-  const first = row(/value7 = compute\(/)
-    .locator('td')
-    .last();
+  const first = row(/value7 = compute\(/).locator('[data-nd-text]');
   // hover waits until the line stands still.
   await first.hover({ position: { x: 60, y: 10 } });
   const from = (await first.boundingBox())!;
@@ -175,20 +181,23 @@ test('find, selection and copy reach the lines of a long diff that are not drawn
   await page.mouse.up();
   await scrollTo(region, 'end');
   await row(/value4995 = compute\(/)
-    .locator('td')
-    .last()
+    .locator('[data-nd-text]')
     .click({ modifiers: ['Shift'], position: { x: 60, y: 10 } });
   await page.keyboard.press('ControlOrMeta+c');
   const between: string[] = [];
   for (let i = 8; i < 4995; i++) {
     const at = i % 20;
-    if (at === 7) between.push('11 unchanged lines');
-    if ((at >= 7 && at < 10) || (at >= 13 && at < 16)) between.push(` ${before(i)}`);
-    if (at === 10)
-      between.push(...[i, i + 1, i + 2].map((n) => `-${before(n)}`), ...[i, i + 1, i + 2].map((n) => `+${after(n)}`));
+    if ((at >= 7 && at < 10) || (at >= 13 && at < 16)) between.push(before(i));
+    if (at === 10) between.push(...[i, i + 1, i + 2].map(before), ...[i, i + 1, i + 2].map(after));
   }
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied.split('\n').slice(1, -1)).toEqual(between);
+  // Both clicks are just after "  const". Only the part inside the selection is copied.
+  const lines = copied.split('\n');
+  expect(lines).toHaveLength(3000);
+  expect(lines[0]).toBe(before(7).slice('  const'.length));
+  expect(lines.at(-1)).toBe('  const');
+  expect(copied).not.toMatch(/^(?:[+-]|@@)/m);
+  expect(lines.slice(1, -1)).toEqual(between);
 });
 
 test('a page without focus draws the rows that a wheel brings into view, and heights do not outlast a new width', async ({
@@ -201,34 +210,43 @@ test('a page without focus draws the rows that a wheel brings into view, and hei
   await expect(line(region, 10)).toBeVisible();
   await page.evaluate(() => {
     document.hasFocus = () => false;
+    window.dispatchEvent(new Event('blur'));
   });
   // Turns of the wheel larger than the view, so the lines come into it at once.
   const at = (await scroller(region).boundingBox())!;
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   const middle = () =>
     page.evaluate(
-      ([x, y]) => document.elementFromPoint(x, y)?.closest('tr, pre')?.tagName,
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('[role="row"], pre')?.getAttribute('role'),
       [at.x + at.width / 2, at.y + at.height / 2],
     );
+  // Only compare slices we saw drawn. Far slices that have never been drawn have an estimated height.
+  const drawn = new Set<number>();
+  const slices = region.getByRole('rowgroup');
   for (let i = 0; i < 3; i++) {
+    for (const index of await slices.evaluateAll((all) =>
+      all.flatMap((s, index) => (s.querySelector('[data-nd-kind]') ? [index] : [])),
+    ))
+      drawn.add(index);
     const top = await scroller(region).evaluate((el) => el.scrollTop);
     await page.mouse.wheel(0, 9000);
     await expect.poll(() => scroller(region).evaluate((el) => el.scrollTop)).toBeGreaterThan(top + 1000);
-    await expect.poll(middle).toBe('TR');
+    await expect.poll(middle).toBe('row');
   }
 
   /** The heights that slices out of view keep: those of the rows they had. */
   const kept = () =>
-    region
-      .locator('.slice')
-      .evaluateAll((all) => all.map((s) => parseFloat((s as HTMLElement).style.minHeight)).filter(Boolean));
+    slices.evaluateAll(
+      (all, seen) => seen.map((i) => parseFloat((all[i] as HTMLElement).style.minBlockSize)).filter(Boolean),
+      [...drawn],
+    );
   await expect.poll(async () => (await kept()).length).toBeGreaterThan(0);
   const narrow = Math.min(...(await kept()));
   await panel.getByRole('button', { name: 'Expand changes' }).click();
   // The lines wrap no more, so the rows are half as high. The wheel can still be turning: a slice that leaves the view
   // at the new width keeps its height of that width.
   await expect.poll(async () => Math.max(0, ...(await kept()))).toBeLessThan(narrow);
-  await expect.poll(middle).toBe('TR');
+  await expect.poll(middle).toBe('row');
 });
 
 test('a comment and a revert far down a long diff work, and a comment being written waits through a scroll', async ({
@@ -249,21 +267,25 @@ test('a comment and a revert far down a long diff work, and a comment being writ
   await expect(box).toBeInViewport();
   await expect(box).toHaveValue('Half a thought');
   await region.getByRole('button', { name: 'Add comment' }).click();
-  await expect(region.getByRole('row', { name: /Half a thought/ })).toBeVisible();
+  await expect(drawnRows(region).getByRole('row', { name: /Half a thought/ })).toBeVisible();
   // Posted, it is found from afar like the lines around it. (A caret in its slice would keep the rows drawn.)
+  await panel.getByRole('button', { name: 'Refresh' }).focus();
   await page.evaluate(() => document.getSelection()!.removeAllRanges());
   await scrollTo(region, 'start');
   await expect(line(region, 10)).toBeInViewport();
-  await expect(region.getByRole('row', { name: /Half a thought/ })).toHaveCount(0);
+  await expect(drawnRows(region).getByRole('row', { name: /Half a thought/ })).toHaveCount(0);
   expect(
     await page.evaluate(() => {
       const view = window as unknown as { find: (t: string) => boolean };
-      return view.find('Half a thought') && !!document.getSelection()!.anchorNode!.parentElement!.closest('.diff');
+      return (
+        view.find('Half a thought') && !!document.getSelection()!.anchorNode!.parentElement!.closest('[role="table"]')
+      );
     }),
   ).toBe(true);
+  await panel.getByRole('button', { name: 'Refresh' }).focus();
   await page.evaluate(() => document.getSelection()!.removeAllRanges());
   await scrollTo(region, 'end');
-  await expect(region.getByRole('row', { name: /Half a thought/ })).toBeInViewport();
+  await expect(drawnRows(region).getByRole('row', { name: /Half a thought/ })).toBeInViewport();
 
   // git removes the file and writes it again, so it is read once the revert is answered.
   const reverted = page.waitForResponse('**/changes/revert');

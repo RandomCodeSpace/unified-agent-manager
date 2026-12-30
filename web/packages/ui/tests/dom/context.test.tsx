@@ -300,11 +300,12 @@ test('the prompt prefix lists MCP tool cost by server and the loaded instruction
     'Instruction files',
     'Largest messages',
   ]);
-  expect([...cost.querySelectorAll('summary')].map((s) => s.textContent)).toEqual([
-    'docs(2)1,200 tokens',
-    'tiny(1)30 tokens',
+  const servers = [...cost.querySelectorAll('[data-panel-fold] button')];
+  expect(servers.map((s) => s.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+    'docs (2) 1,200 tokens',
+    'tiny (1) 30 tokens',
   ]);
-  expect(cost.querySelector('details')!.open).toBe(false);
+  expect(servers[0].getAttribute('aria-expanded')).toBe('false');
   await userEvent.click(screen.getByText('docs'));
   expect(
     [...screen.getByRole('list', { name: 'docs tools' }).querySelectorAll('li')].map((li) => li.textContent),

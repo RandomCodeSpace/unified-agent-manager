@@ -12,7 +12,8 @@ test('a thought renders closed when session storage refuses reads', () => {
   });
   const thought: Item = { id: 'think', kind: 'reasoning', time: '2026-10-08T12:00:00Z', text: 'Weighing it.' };
   render(<Thinking item={thought} streaming={false} endedAt="2026-10-08T12:00:02Z" />);
-  expect(screen.getByRole('button', { name: 'Thought for 2s' }).getAttribute('aria-expanded')).toBe('false');
+  // Its state is a hidden word in the name.
+  expect(screen.getByRole('button', { name: 'Thought for 2s Done' }).getAttribute('aria-expanded')).toBe('false');
   expect(refused).toHaveBeenCalled();
   refused.mockRestore();
 });
@@ -23,7 +24,7 @@ test('a thought still opens when session storage refuses writes', async () => {
   });
   const thought: Item = { id: 'think-w', kind: 'reasoning', time: '2026-10-08T12:00:00Z', text: 'Weighing it.' };
   render(<Thinking item={thought} streaming={false} endedAt="2026-10-08T12:00:02Z" />);
-  const toggle = screen.getByRole('button', { name: 'Thought for 2s' });
+  const toggle = screen.getByRole('button', { name: 'Thought for 2s Done' });
   const errors: unknown[] = [];
   const caught = (e: ErrorEvent) => errors.push(e.error);
   globalThis.addEventListener('error', caught);

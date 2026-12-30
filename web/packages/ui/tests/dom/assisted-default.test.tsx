@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type Capabilities } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { renderApp, shown, offered, pickOption } from './render';
 
 /** The mock's state with New threads defaulting to `mode` and Copilot's capabilities changed by `caps`. */
 function fixture(mode: 'safe' | 'assisted', caps: Partial<Capabilities> = {}) {
@@ -49,9 +49,8 @@ describe('Assisted as the New threads default', () => {
     fixture('safe');
     const save = vi.spyOn(api, 'updateWebSettings');
     const { user, region } = await openSettings('New threads');
-    await user.click(region.getByRole('combobox', { name: 'Mode' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Safe', 'Assisted', 'Allow all']);
-    await user.click(screen.getByRole('option', { name: 'Assisted', exact: true }));
+    expect(offered(region.getByRole('combobox', { name: 'Mode' }))).toEqual(['Safe', 'Assisted', 'Allow all']);
+    await pickOption(user, region.getByRole('combobox', { name: 'Mode' }), 'Assisted');
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({ task_defaults: expect.objectContaining({ mode: 'assisted' }) }),
     );
@@ -60,16 +59,14 @@ describe('Assisted as the New threads default', () => {
 
   test('a provider without assisted permissions offers no Assisted default', async () => {
     fixture('safe', { assisted_permissions: false });
-    const { user, region } = await openSettings('New threads');
-    await user.click(region.getByRole('combobox', { name: 'Mode' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Safe', 'Allow all']);
+    const { region } = await openSettings('New threads');
+    expect(offered(region.getByRole('combobox', { name: 'Mode' }))).toEqual(['Safe', 'Allow all']);
   });
 
   test('a provider that cannot run Assisted does not offer it as a new default', async () => {
     fixture('safe', { assisted_unavailable: 'this account does not offer the gpt-6-luna reviewer model' });
-    const { user, region } = await openSettings('New threads');
-    await user.click(region.getByRole('combobox', { name: 'Mode' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Safe', 'Allow all']);
+    const { region } = await openSettings('New threads');
+    expect(offered(region.getByRole('combobox', { name: 'Mode' }))).toEqual(['Safe', 'Allow all']);
   });
 
   test('an Assisted default the provider withdrew says new threads start in Safe', async () => {
@@ -134,7 +131,7 @@ describe('the decision model in Background AI', () => {
   test('names the account default when it is available', async () => {
     fixture('safe', { decision_model: 'GPT-6 Luna Decisions' });
     const { region } = await openSettings('Background AI');
-    expect(region.getByRole('combobox', { name: 'Decision model' }).textContent).toContain(
+    expect(shown(region.getByRole('combobox', { name: 'Decision model' }))).toContain(
       'Account default · GPT-6 Luna Decisions',
     );
   });
@@ -157,6 +154,6 @@ describe('the decision model in Background AI', () => {
     fixture('safe', { decision_model: undefined, decision_models: undefined });
     const { region } = await openSettings('Background AI');
     expect(region.queryByText(/Decision API/)).toBeNull();
-    expect(region.getByRole('combobox', { name: 'Decision model' }).textContent).toBe('Account default');
+    expect(shown(region.getByRole('combobox', { name: 'Decision model' }))).toBe('Account default');
   });
 });

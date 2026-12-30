@@ -315,9 +315,12 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
   model.title('put me away', 'Away thread').reply('put me away', 'Ready to go.');
   await startThread(page, project, 'put me away');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const line = page.getByRole('group', { name: 'Undo' });
+  // The line that offers Undo is a short message at the top of the page: its title says what happened.
+  const line = page.getByRole('dialog', { name: /^(Settled|Archived)$/ });
   await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-  await expect(line).toHaveText(/^Archived\s*·\s*Undo$/);
+  await expect(line).toHaveAccessibleName('Archived');
+  await expect(line.getByText('Archived', { exact: true })).toBeVisible();
+  await expect(line.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
   await line.getByRole('button', { name: 'Undo' }).click();
@@ -354,10 +357,13 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
     .hover();
   await page.getByRole('button', { name: 'Settle Away thread' }).click();
   await expect(line).toBeVisible();
+  // The pointer is away from the line, so only what covers it can hold it.
+  await page.mouse.move(690, 830);
   await page.clock.fastForward('00:20');
   await expect(line).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
+  // Seen, it goes by itself.
   await page.clock.fastForward('00:06');
   await expect(line).toHaveCount(0);
 });
@@ -371,9 +377,9 @@ test('an Undo that fails keeps its line for another try; one that cannot pin aga
   await startThread(page, project, 'put me back');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await (await menu(page)).getByRole('menuitem', { name: 'Pin', exact: true }).click();
-  await expect(page.getByRole('list', { name: 'Pinned threads' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Pinned', exact: true })).toBeVisible();
   await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-  const line = page.getByRole('group', { name: 'Undo' });
+  const line = page.getByRole('dialog', { name: 'Archived' });
   const refuse = (action: string) =>
     page.route(
       `**/api/sessions/*/${action}`,

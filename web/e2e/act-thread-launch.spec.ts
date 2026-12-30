@@ -16,7 +16,7 @@ test('starting a Thread waits on the launch card, naming the Project and its fol
   model.reply('helper thread task', 'Helper reply.');
   await startThread(page, project, 'start a helper thread');
   const conv = conversation(page);
-  const card = page.getByRole('group', { name: /^Start a new thread in project / });
+  const card = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
   await expect(card).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   await expect(card).toHaveAccessibleName(
@@ -46,7 +46,7 @@ test('Use subagents instead, picked on the launch card, starts nothing and sends
   ]);
   await startThread(page, project, 'start another helper');
   const conv = conversation(page);
-  const card = page.getByRole('group', { name: /^Start a new thread in project / });
+  const card = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
   await card.getByRole('radio', { name: 'Use subagents instead' }).check();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conv.getByText('Working here instead.')).toBeVisible();
@@ -95,7 +95,7 @@ test('a subagent calling uam_create_task is refused before it runs, with no laun
   expect(toolResult(model, 'call_sub_spawn')).toContain(
     'uam: a subagent cannot add projects, start or message threads',
   );
-  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: /^Start a new thread in project / })).toHaveCount(0);
   await expect(row(page, project.name, 'Subagent helper')).toHaveCount(0);
 });
 
@@ -114,7 +114,7 @@ test("a Thread with a budget starts a Thread only as the owner's exception: the 
     'Staying in this thread.',
   ]);
   await send(page, 'start a capped helper');
-  const card = page.getByRole('group', { name: /^Start a new thread in project / });
+  const card = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
   await expect(card).toHaveAccessibleName(
     /, on Mock\? This thread has a budget; the new thread starts without a limit, outside it\. It runs on this thread's model and effort\. Its first message: capped helper task$/,
   );
@@ -197,7 +197,7 @@ test('in Allow all one request starts several Threads, and none waits on a card'
     expect(toolResult(model, `call_part_${i}`)).toMatch(/^Started thread /);
     await expect(row(page, project.name, name)).toBeVisible();
   }
-  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: /^Start a new thread in project / })).toHaveCount(0);
 });
 
 test('setting a Thread to Safe takes the Thread it started in Allow all along; one the owner set keeps its mode', async ({
@@ -231,7 +231,7 @@ test('setting a Thread to Safe takes the Thread it started in Allow all along; o
     await expect(row(page, project.name, helper)).toBeVisible();
   }
   await expect(conversation(page).getByText('Both started.')).toBeVisible();
-  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: /^Start a new thread in project / })).toHaveCount(0);
   expect(await modeOf('Following helper')).toBe('yolo');
   // The owner sets one helper's mode themselves: Safe, then Allow all again.
   const owned = ((await uam.api('GET', '/api/sessions')) as { id: string; name: string; project_id: string }[]).find(

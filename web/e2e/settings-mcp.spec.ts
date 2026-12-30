@@ -3,7 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
 import { openTool } from './composer-helpers';
-import { conversation, expect, newThread, openHome, searchableTools, send, test, threadState } from './harness';
+import {
+  switchTarget,
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  searchableTools,
+  send,
+  test,
+  threadState,
+} from './harness';
 import { mockMcpServer } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
@@ -19,7 +29,8 @@ async function openMcp(page: Page) {
       .getByRole('list', { name: "This thread's MCP servers" })
       .getByRole('listitem')
       .filter({ has: page.getByRole('switch', { name: `Use ${name} in this thread` }) });
-  return { dialog, row };
+  const toggle = (name: string) => switchTarget(row(name).getByRole('switch')).click();
+  return { dialog, row, toggle };
 }
 
 test("a Thread's MCP servers: a connected one lists its tools, a failed one says why, and its switch takes a server's tools from the next turn; the built-in GitHub server starts off and its switch turns it on for the Thread", async ({
@@ -58,7 +69,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     await turn('one');
     expect(tools('one')).toContain(TOOL);
 
-    const { dialog, row } = await openMcp(page);
+    const { dialog, row, toggle } = await openMcp(page);
     await expect(row('packtools')).toContainText('Connected');
     await row('packtools').getByRole('button', { name: 'Show tools' }).click();
     const listed = row('packtools').getByRole('list', { name: 'packtools tools' });
@@ -79,7 +90,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     await expect(row('github-mcp-server').getByRole('switch')).not.toBeChecked();
 
     // Off for this thread: the next turn has no tool of the server, and the row folds its tools away.
-    await row('packtools').getByRole('switch').click();
+    await toggle('packtools');
     await expect(row('packtools')).toContainText('Off for this thread');
     await expect(listed).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -88,7 +99,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     expect(tools('two')).not.toContain(TOOL);
 
     await openMcp(page);
-    await row('packtools').getByRole('switch').click();
+    await toggle('packtools');
     await expect(row('packtools')).toContainText('Connected');
     await dialog.getByRole('button', { name: 'Refresh' }).click();
     await expect(row('packtools')).toContainText('Connected');
@@ -98,7 +109,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
 
     // Signed out, Copilot cannot start the GitHub server, and lists none in its place.
     await openMcp(page);
-    await row('github-mcp-server').getByRole('switch').click();
+    await toggle('github-mcp-server');
     await expect(row('github-mcp-server').filter({ hasText: 'Off for this thread' })).toHaveCount(0);
   } finally {
     await own.stop();

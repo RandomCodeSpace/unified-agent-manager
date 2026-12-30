@@ -1,7 +1,18 @@
 import { refuseThreadWrites, savedThreads } from './state';
 import path from 'node:path';
 import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
-import { conversation, expect, openHome, send, startThread, test, threadState, type Project, rowName } from './harness';
+import {
+  switchTarget,
+  conversation,
+  expect,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Project,
+  rowName,
+} from './harness';
 import { ownService } from './shell-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -240,7 +251,7 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     const toggle = a.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await expect(toggle).not.toBeChecked();
     expect(await asked(a)).toBe(0);
-    await toggle.click();
+    await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     expect(await asked(a)).toBe(1);
     await expect(a.getByText(/only while UAM is open in a tab/)).toBeVisible();
@@ -330,8 +341,14 @@ test('a Thread that finishes while the page is hidden offers notifications once:
 
       await turn('offer hidden', true);
       await expect(notifyOffer(page)).toContainText('Get a notification when a thread needs you or finishes?');
-      // One line: no taller than its buttons and their padding.
-      expect((await notifyOffer(page).boundingBox())!.height).toBeLessThan(40);
+      // The offer leaves the newest reply and the field clear.
+      const [offer, field, reply] = await Promise.all([
+        notifyOffer(page).boundingBox(),
+        page.getByRole('textbox', { name: 'Message' }).boundingBox(),
+        conversation(page).getByText('Reply to offer hidden.', { exact: true }).boundingBox(),
+      ]);
+      expect(offer!.y + offer!.height).toBeLessThanOrEqual(reply!.y);
+      expect(offer!.y + offer!.height).toBeLessThan(field!.y);
       expect(await asked(page)).toBe(0);
       await notifyOffer(page).getByRole('button', { name: choice }).click();
       await expect(notifyOffer(page)).toHaveCount(0);
@@ -415,7 +432,7 @@ test('the app manifest is served and the service worker registers when notificat
       .getByRole('button', { name: 'Appearance & notifications', exact: true })
       .click();
     const toggle = page.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
-    await toggle.click();
+    await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     await expect
       .poll(() =>

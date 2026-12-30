@@ -4,7 +4,7 @@ import { fireEvent, render, within } from '@testing-library/react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ChildThread, type Item, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
-import { openDetails } from './details';
+import { openDetails, titleOf } from './details';
 
 // These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
 beforeEach(() => {
@@ -39,6 +39,10 @@ const resume = (n: number, s: number): [Item, TurnTiming] => [
   { id: `tr${n}`, user_item_id: `r${n}`, started_at: at(s), state: 'unknown', uam_prompt: 'resume_answer' },
 ];
 
+/** The steps that tell what UAM did on its own. */
+const uamNotes = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLElement>('.nd-work')].filter((step) => titleOf(step).startsWith('UAM '));
+
 /** The transcript with its details open. What stands only there is not in the conversation before that. */
 const show = (items: Item[], turnTimings: TurnTiming[], childThreads: ChildThread[] = []) => {
   const view = render(
@@ -56,7 +60,7 @@ const show = (items: Item[], turnTimings: TurnTiming[], childThreads: ChildThrea
       onEdit={() => {}}
     />,
   );
-  expect(view.queryByRole('note')).toBeNull();
+  expect(uamNotes(view.container)).toEqual([]);
   expect(view.queryByRole('region', { name: /^Started thread/ })).toBeNull();
   openDetails(view.container);
   return view;
@@ -70,8 +74,9 @@ describe("UAM's own prompts", () => {
   test("a restart's note is one muted caption with no Edit, and its chevron opens the exact text", () => {
     const [r1, t1] = resume(1, 60);
     const view = show([owner, found, ask('q0', 3), warning('w0', 59), r1, ask('q1', 61, 'pending')], [first, t1]);
-    const note = view.getByRole('note');
-    expect(note.textContent).toBe('UAM restarted · asked the agent to repeat its question');
+    const [note, ...more] = uamNotes(view.container);
+    expect(more).toEqual([]);
+    expect(titleOf(note)).toBe('UAM restarted · asked the agent to repeat its question');
     // Only the owner's own message has Edit; the note is no bubble.
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.queryByText(resumeText)).toBeNull();
@@ -105,9 +110,9 @@ describe("UAM's own prompts", () => {
       ],
       [first, t1, t2, t3],
     );
-    const notes = view.getAllByRole('note');
+    const notes = uamNotes(view.container);
     expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toMatch(
+    expect(titleOf(notes[0])).toMatch(
       /^UAM restarted 3 times while this question waited · asked again each time · last \d{1,2}:44/,
     );
     expect(view.queryByText(/had no result at resume/)).toBeNull();
@@ -115,9 +120,8 @@ describe("UAM's own prompts", () => {
     expect(view.getByText('I found three targets.')).toBeTruthy();
     fireEvent.click(within(notes[0]).getByRole('button', { expanded: false }));
     const rows = within(within(notes[0]).getByRole('list', { name: 'Restarts' })).getAllByRole('listitem');
-    expect(rows.map((r) => r.textContent?.replace(/^\S+ (AM|PM)/, ''))).toEqual(
-      Array(3).fill('Restarted. The question was asked again.'),
-    );
+    expect(rows.map(titleOf)).toEqual(Array(3).fill('Restarted. The question was asked again.'));
+    for (const row of rows) expect(row.querySelector('.nd-work-clock')!.textContent).toMatch(/\d:\d{2}/);
   });
 
   test("restart notes stored before their turns were marked as UAM's still fold into one caption, in any wording they had", () => {
@@ -137,9 +141,9 @@ describe("UAM's own prompts", () => {
         { id: 'tp2', user_item_id: 'p2', started_at: at(120), state: 'unknown' },
       ],
     );
-    const notes = view.getAllByRole('note');
+    const notes = uamNotes(view.container);
     expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toMatch(/^UAM restarted 2 times while this permission waited/);
+    expect(titleOf(notes[0])).toMatch(/^UAM restarted 2 times while this permission waited/);
     // No owner bubbles for them: only the owner's own message has Edit, and the CLI's restart noise goes.
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.queryByText(/request fresh permission/)).toBeNull();
@@ -155,9 +159,9 @@ describe("UAM's own prompts", () => {
         { id: 'tw', user_item_id: 'w', started_at: at(30), ended_at: at(35), state: 'completed', uam_prompt: 'wrap' },
       ],
     );
-    expect(view.getByRole('note').textContent).toBe(
+    expect(uamNotes(view.container).map(titleOf)).toEqual([
       'UAM stopped the work at the budget · asked the agent for a handoff',
-    );
+    ]);
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
 
@@ -168,9 +172,9 @@ describe("UAM's own prompts", () => {
       [owner, found, { id: 's', kind: 'user', time: at(30), text }, r1],
       [first, { id: 'ts', user_item_id: 's', started_at: at(30), state: 'cancelled', uam_prompt: 'ship' }, t1],
     );
-    const [note, restarted] = view.getAllByRole('note');
-    expect(note.textContent).toBe('UAM ships this thread · asked the agent to commit, push and open the request');
-    expect(restarted.textContent).toMatch(/^UAM restarted · /);
+    const [note, restarted] = uamNotes(view.container);
+    expect(titleOf(note)).toBe('UAM ships this thread · asked the agent to commit, push and open the request');
+    expect(titleOf(restarted)).toMatch(/^UAM restarted · /);
     expect(view.queryByText(text)).toBeNull();
     fireEvent.click(within(note).getByRole('button', { expanded: false }));
     expect(note.querySelector('pre')?.textContent).toBe(text);
@@ -220,7 +224,7 @@ describe('hand-off report', () => {
     const card = view.getByRole('region', { name: 'Started thread Document the Inventory class' });
     expect(within(card).getByText('Completed')).toBeTruthy();
     const failed = within(card).getByText(/1 check failed/);
-    expect(failed.className).toContain('text-error');
+    expect(failed.getAttribute('data-tone')).toBe('danger');
     expect(card.textContent).toContain('1 commit ahead of main');
     expect(card.textContent).toContain('merges clean');
     // Passes are never counted: the report lists failed and unverified checks only.
@@ -269,7 +273,7 @@ describe('a turn with follow-ups', () => {
     ]);
     // The end line counts the contradicted claim; its stamp is in the details the line opens.
     await view.findByRole('button', {
-      name: /1 claim contradicted\. (?:Show|Hide) this turn's details$/,
+      name: /1 claim contradicted ?\. (?:Show|Hide) this turn's details$/,
       expanded: true,
     });
     expect(within(await view.findByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();

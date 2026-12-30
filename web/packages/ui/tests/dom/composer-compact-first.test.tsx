@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as mockData from '../../src/mock/data';
-import { PHONE } from '../../src/components/ui/dialog';
-import { composer, fill, openMenu, openTask } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { weightOf } from './look';
+import { composer, fill, openMenu, openTask, menuWords } from './render';
 
 /** Opens t3, a finished Thread; `ms` is when its prompt cache expires, from now, as the service reports it. */
 async function openWithCache(ms?: number) {
@@ -25,8 +26,9 @@ test('not offered, Send is the plain round Send with no menu and sends no compac
   const { user, mock } = await openWithCache();
   expect(compactSend()).toBeNull();
   expect(moreOptions()).toBeNull();
-  // The plain Send is an icon alone, and stays a circle.
-  expect(sendButton().classList.contains('rounded-full')).toBe(true);
+  // The plain Send is an icon alone.
+  expect(sendButton().textContent).toBe('');
+  expect(weightOf(sendButton())).toBe('primary');
   await fill(user, composer(), 'a plain message');
   await user.click(sendButton());
   await waitFor(() => expect(promptBodies(mock)).toHaveLength(1));
@@ -46,9 +48,9 @@ test('Send turns into Compact and send when the cache expires while the composer
   expect(compactSend()).toBeNull();
   const main = await within(composer().form!).findByRole('button', { name: /^Compact and send/ });
   expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(task.compact_first_at));
-  // One round Send, named for what it does; its menu comes with text to send.
+  // One Send, named for what it does; its menu comes with text to send.
   expect(main.textContent).toBe('');
-  expect(main.classList.contains('rounded-full')).toBe(true);
+  expect(weightOf(main)).toBe('primary');
   expect(moreOptions()).toBeNull();
   expect(within(composer().form!).queryByRole('button', { name: /^Send/ })).toBeNull();
   expect(toggle()).toBeNull();
@@ -84,7 +86,7 @@ test('the menu names Compact first and Send without compacting; the second skips
   await fill(user, composer(), 'the whole conversation');
   const menu = await openMenu(user, 'More send options');
   const items = menu.getAllByRole('menuitem');
-  expect(items.map((it) => it.textContent)).toEqual([
+  expect(items.map(menuWords)).toEqual([
     'Compact first ↵',
     'Send without compacting Sends the whole conversation again',
   ]);
@@ -105,12 +107,12 @@ test('the menu names Compact first and Send without compacting; the second skips
 test('Compact and send is the primary Send; with text, a chevron joined to it opens the menu', async () => {
   const { user } = await openWithCache(-60_000);
   const main = (await waitFor(() => compactSend()))!;
-  expect(main.classList.contains('bg-accent-fill')).toBe(true);
+  expect(weightOf(main)).toBe('primary');
   await fill(user, composer(), 'a message');
   const more = moreOptions()!;
-  expect(more.classList.contains('bg-accent-fill')).toBe(true);
-  expect(compactSend()!.classList.contains('rounded-r-none')).toBe(true);
-  expect(more.classList.contains('rounded-l-none')).toBe(true);
+  expect(weightOf(more)).toBe('primary');
+  const joined = within(screen.getByRole('group', { name: 'Send' })).getAllByRole('button');
+  expect(joined).toEqual([compactSend(), more]);
 });
 
 test('on a phone the Send is the arrow alone, named Compact and send', async () => {

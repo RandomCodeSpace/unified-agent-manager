@@ -138,7 +138,7 @@ describe('Task list quiet regrouping', () => {
     const { send, completed } = await home();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
-      row(completed.id)!.querySelector<HTMLButtonElement>('[data-nav]')!.focus();
+      (row(completed.id) as HTMLButtonElement).focus();
       send('session', {
         session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
       });

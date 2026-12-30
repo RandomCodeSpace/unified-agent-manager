@@ -30,8 +30,8 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   // Regression: the CLI's patch starts with a blank line, and the card showed it raw, headers and all.
   const card = conversation(page).getByRole('group', { name: 'Write file' });
   const change = card.getByRole('region', { name: 'Proposed change' });
-  await expect(change.getByRole('cell', { name: '+first proposed line' })).toBeVisible();
-  await expect(change.getByRole('cell', { name: '+second proposed line' })).toBeVisible();
+  await expect(change.getByRole('row', { name: /added first proposed line$/ })).toBeVisible();
+  await expect(change.getByRole('row', { name: /added second proposed line$/ })).toBeVisible();
   // The path stands once, as the diff's caption, relative to the Thread's folder, with none of the patch's own headers.
   await expect(card.getByText('proposed.txt', { exact: true })).toHaveCount(1);
   await expect(card).not.toContainText(workdir);
@@ -145,7 +145,8 @@ test('a destructive shell request says why and has no main button; a harmless on
   await expect(risky.getByText('Outside the project · Deletes files · Changes file permissions')).toBeVisible();
   // The command wraps only at spaces, so no line break splits "rm -f"; the card spans the column, Deny at its left and Allow once at its right.
   const flag = risky.locator('pre span', { hasText: /^-f$/ });
-  expect(await flag.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+  // `pre` is the word that the code block keeps whole: it breaks no line inside it.
+  expect(await flag.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('pre');
   const box = (await risky.boundingBox())!;
   const column = (await risky.evaluate((el) => el.parentElement!.getBoundingClientRect().width))!;
   expect(Math.abs(box.width - column)).toBeLessThan(2);
@@ -213,13 +214,12 @@ test('switching to yolo allows the waiting request; later requests run with no c
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'two.txt'), 'utf8')).toBe('two');
   expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
-  // The changes button sits on the same line: press the details at its left edge.
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
     .last()
-    .click({ position: { x: 4, y: 8 } });
+    .click();
   await expect(
-    conversation(page).getByRole('button', { name: 'Ran printf two > two.txt , ok , auto-approved' }),
+    conversation(page).getByRole('button', { name: /Ran printf two > two\.txt Done ok · auto-approved/ }),
   ).toBeVisible();
 });
 

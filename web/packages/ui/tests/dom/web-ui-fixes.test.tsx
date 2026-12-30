@@ -1,20 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { Lightbox } from '../../src/components/Attachments';
+import { ImageThumbs, Lightbox } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
 import { composer, log, openTask, renderApp, sidebar } from './render';
-
-// The sandboxed diagram frame does not run here: every block draws as Mermaid draws A --> B, 110 by 160.
-vi.mock('../../src/lib/diagram', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/diagram')>()),
-  renderDiagram: async () => ({
-    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="160"></svg>',
-    width: 110,
-    height: 160,
-  }),
-}));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -28,7 +20,7 @@ describe('sidebar shelves', () => {
     const tasks = document.querySelector('ul[aria-label="Unsettled threads"]')!.parentElement!;
     expect(tasks.contains(side.getByRole('button', { name: /^Settled/ }))).toBe(false);
     expect(side.queryByRole('button', { name: /^Done/ })).toBeNull();
-    expect(document.querySelector('nav[aria-label="Threads"] [data-task-row="t11"] button')).not.toBeNull();
+    expect(document.querySelector('nav[aria-label="Threads"] button[data-task-row="t11"]')).not.toBeNull();
   });
 });
 
@@ -54,7 +46,10 @@ describe('tooltips', () => {
     await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     const tip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
     expect(tip.textContent).toContain('Permissions: Safe');
-    expect(tip.closest('.pointer-events-none')).not.toBeNull();
+    expect(tip.closest('[data-by]')!.getAttribute('data-by')).toBe('pointer');
+    // The design system's style sheet lets a press through a tip that the pointer opened.
+    const css = readFileSync(createRequire(import.meta.url).resolve('@nodaic/ui/css/tooltip.css'), 'utf8');
+    expect(css).toMatch(/\.nd-tooltip-place:not\(\[data-by=['"]?press['"]?\]\)\s*\{\s*pointer-events:\s*none/);
   });
 });
 
@@ -172,7 +167,7 @@ describe('composer attachments', () => {
 });
 
 describe('diagrams', () => {
-  test('Open diagram in a Task shows the drawing scaled up to fill the lightbox', async () => {
+  test('the large view of a diagram in a Task shows the drawing scaled up to fill the lightbox', async () => {
     const state = data.seed();
     const t3 = state.tasks.find((t) => t.id === 't3')!;
     t3.items = [
@@ -185,13 +180,39 @@ describe('diagrams', () => {
       },
     ];
     vi.spyOn(data, 'seed').mockReturnValue(state);
+    // Nodaic draws a diagram that is near the view, and happy-dom reports no place: all of the page is near.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly tell: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+        observe(target: Element) {
+          this.tell([{ target, isIntersecting: true }]);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     const { user } = await openTask('t3');
-    // A flowchart opens in React Flow; the lightbox belongs to the Mermaid view.
-    await user.click(await log().findByRole('button', { name: 'Static' }));
-    await user.click(await log().findByRole('button', { name: 'Open diagram' }));
-    const image = within(await screen.findByRole('dialog')).getByRole('img', { name: 'Diagram' });
-    expect(image.style.getPropertyValue('--fit')).toBe('53.625dvh');
+    const large = await log().findByRole('button', { name: 'Large view' });
+    await waitFor(() =>
+      expect(large.hasAttribute('disabled') || large.getAttribute('aria-disabled') === 'true').toBe(false),
+    );
+    await user.click(large);
+    // The window is as large as the screen, and the picture fits itself in it, with zoom (Nodaic).
+    const viewer = await screen.findByRole('dialog', { name: 'Flowchart' });
+    await waitFor(() => expect(viewer.querySelector('.nd-graph-picture svg')).not.toBeNull());
+    expect(viewer.closest('[data-size]')?.getAttribute('data-size')).toBe('full');
   });
+});
+
+test('one picture alone shows larger than some in a row', () => {
+  const images = ['a', 'b'].map((id) => ({ id, mime: 'image/png', name: `${id}.png` }));
+  const sizes = () => screen.getAllByRole('button').map((picture) => picture.getAttribute('data-size'));
+  const { rerender } = render(<ImageThumbs sessionId="s" images={images} />);
+  expect(sizes()).toEqual(['small', 'small']);
+  rerender(<ImageThumbs sessionId="s" images={images.slice(1)} />);
+  expect(sizes()).toEqual([null]);
+  expect(screen.getByRole('button', { name: 'Open b.png' })).toBeTruthy();
 });
 
 describe('lightbox', () => {
@@ -209,16 +230,17 @@ describe('lightbox', () => {
         size={{ width: 110, height: 160 }}
       />,
     );
-    // As wide as the room allows, and no wider than 78dvh tall at its aspect ratio.
+    // It takes the whole room of the viewer, larger than its own size, and keeps its shape in it.
     const image = screen.getByRole('img', { name: 'Diagram' });
-    // The box's width follows --fit, and a short window squeezes its height first, keeping the shape (css.test.ts).
-    expect(image.style.getPropertyValue('--fit')).toBe('53.625dvh');
+    expect(image.classList).toContain('size-full');
+    expect(image.classList).toContain('object-contain');
   });
 
-  test('a picture without a size shows at most at its own size, so it never blurs', () => {
+  test('a picture without a size shows at most at its own size, so it never blurs, in a window as large as it', () => {
     render(<Lightbox open onOpenChange={() => {}} title="shot.png" src="/shot.png" alt="shot.png" />);
     const image = screen.getByRole('img', { name: 'shot.png' });
-    // No --fit: its own width (css.test.ts).
-    expect(image.style.getPropertyValue('--fit')).toBe('');
+    expect(image.classList).not.toContain('size-full');
+    // The window takes its size from the picture, and holds it within the screen (Nodaic).
+    expect(screen.getByRole('dialog').closest('[data-size]')?.getAttribute('data-size')).toBe('content');
   });
 });

@@ -94,6 +94,8 @@ test('the Project filter opens a Project on the web in a new tab; a Project with
   const link = list.getByRole('link', { name: `Open ${linked.name} on the web`, exact: true });
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   const opened = context.waitForEvent('page');
+  // A row's actions come with the pointer over it.
+  await list.getByRole('button', { name: new RegExp(`^${linked.name}($| /)`) }).hover();
   await link.click();
   await expect(await opened).toHaveURL('https://github.com/example/site');
 });

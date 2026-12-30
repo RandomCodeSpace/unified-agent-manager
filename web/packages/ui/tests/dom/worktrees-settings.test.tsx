@@ -59,6 +59,11 @@ describe('Settings → Worktrees', () => {
 
     await user.click(unsaved);
     const confirm = within(await screen.findByRole('alertdialog', { name: 'Remove this worktree?' }));
+    // The row that the question is about is marked while it is open.
+    const marked = [...document.querySelectorAll('ul[aria-label="Worktrees and branches"] > li.nd-row-ground')].filter(
+      (row) => row.querySelector('[aria-haspopup][aria-expanded="true"]'),
+    );
+    expect(marked.map((row) => row.textContent)).toEqual([expect.stringContaining('Fix re-attach redraw regression')]);
     expect(confirm.getByText('2 files are not committed and will be lost.')).toBeTruthy();
     expect(confirm.getByText(/stays, with 3 commits not pushed/)).toBeTruthy();
     await user.click(confirm.getByRole('button', { name: 'Remove worktree' }));
@@ -75,6 +80,15 @@ describe('Settings → Worktrees', () => {
     // An active thread's worktree has no reason, and files not committed are said once.
     expect(rowOf(list, /Doctor/).queryByText(/merged/i)).toBeNull();
     expect(rowOf(list, /Pin GitHub Actions/).getAllByText(/not committed/)).toHaveLength(1);
+  });
+
+  test('a press on a row opens its thread; a branch without a thread has nothing to open', async () => {
+    const { user, list } = await openWorktrees();
+    const orphan = rowOf(list, /uam\/post-reading-time/).getAllByRole('button');
+    expect(orphan.map((b) => b.getAttribute('aria-label'))).toEqual(['Delete branch uam/post-reading-time']);
+    await user.click(rowOf(list, /Doctor/).getByRole('button', { name: /^Doctor: add terminal line/ }));
+    await waitFor(() => expect(location.hash).toMatch(/^#task=/));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' })).toBeTruthy();
   });
 
   test('Clean up merged takes what is merged and says what stays', async () => {
@@ -204,15 +218,16 @@ describe('Settings → Worktrees', () => {
     const rows = list.getAllByRole('listitem');
     expect(rows[0].textContent).toContain('4 KB');
     expect(rows[0].textContent).not.toContain('0 MB');
-    const tinyBar = rows[0].querySelector<HTMLElement>('.bg-accent')!;
-    const tinyScale = Number(/scaleX\(([^)]+)\)/.exec(tinyBar.style.transform)?.[1] ?? 1);
+    // The bar is decoration beside the size in words, so it has no name to find it by.
+    const tinyBar = rows[0].querySelector('[role="meter"]')!;
+    const tinyScale = Number(tinyBar.getAttribute('aria-valuenow')) / Number(tinyBar.getAttribute('aria-valuemax'));
     expect(tinyScale).toBeGreaterThan(0);
     expect(tinyScale).toBeLessThan(0.05);
 
     expect(rows[1].textContent).toContain('0 B');
     expect(rows[1].textContent).not.toContain('0 MB');
-    const emptyBar = rows[1].querySelector<HTMLElement>('.bg-accent')!;
-    expect(emptyBar.style.transform).toBe('scaleX(0)');
+    const emptyBar = rows[1].querySelector('[role="meter"]')!;
+    expect(emptyBar.getAttribute('aria-valuenow')).toBe('0');
   });
 
   test('measuring worktree sizes keeps polling after a transient read failure until sizes arrive', async () => {

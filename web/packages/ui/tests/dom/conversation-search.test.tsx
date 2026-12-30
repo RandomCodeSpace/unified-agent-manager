@@ -9,7 +9,7 @@ test('a word only a conversation holds lists its Thread under In conversations, 
   await user.type(box, 'contrast');
   // No Thread is named for it; its conversation is.
   expect(await dialog.findByText('No thread names match')).toBeTruthy();
-  const found = within(await dialog.findByRole('region', { name: 'In conversations' }));
+  const found = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
   const hit = await found.findByRole('button', { name: /Accessibility pass on the post template/ });
   expect(within(hit).getByText('contrast', { selector: 'mark' })).toBeTruthy();
   await user.click(hit);
@@ -27,7 +27,7 @@ test('a Thread the names above already list is not listed again; when all are, t
   // Its name matches, and its conversation holds the word too.
   const above = within(await dialog.findByRole('list', { name: 'Matching threads' }));
   expect(await above.findByRole('button', { name: /Accessibility pass on the post template/ })).toBeTruthy();
-  const hits = () => dialog.queryByRole('region', { name: 'In conversations' });
+  const hits = () => dialog.queryAllByRole('list', { name: 'In conversations' })[0] ?? null;
   await waitFor(() => expect(hits()?.textContent ?? '').not.toContain('Searching'));
   expect(
     hits() && within(hits()!).queryByRole('button', { name: /^Accessibility pass on the post template/ }),
@@ -41,7 +41,7 @@ test('the example data shows a passage as text, as the service does', async () =
   const { user } = renderApp();
   const { box, dialog } = await openSearch(user);
   await user.type(box, 'independent');
-  const found = within(await dialog.findByRole('region', { name: 'In conversations' }));
+  const found = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
   const hit = await found.findByRole('button', { name: /Accessibility pass on the post template/ });
   expect(hit.textContent).toContain('Split the audit');
   expect(hit.textContent).not.toMatch(/[*`#]/);
@@ -51,5 +51,5 @@ test('short words search names only', async () => {
   const { user } = renderApp();
   const { box, dialog } = await openSearch(user);
   await user.type(box, 'co');
-  expect(dialog.queryByRole('region', { name: 'In conversations' })).toBeNull();
+  expect(dialog.queryAllByRole('list', { name: 'In conversations' })[0] ?? null).toBeNull();
 });

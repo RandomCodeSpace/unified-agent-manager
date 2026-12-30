@@ -3,8 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { agentNow } from '../../src/components/transcript/liveLine';
-import { PHONE } from '../../src/components/ui/dialog';
-import { openMenu, openTool, renderApp, sidebar, wide } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { openTool, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -27,10 +27,13 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
       .getAttribute('aria-disabled'),
   ).toBe('true');
   // The Thread's permissions are values in their menu, with why they cannot change.
-  const menu = await openMenu(user, 'Permissions: Safe');
-  expect(menu.queryByRole('menuitemradio')).toBeNull();
-  expect(menu.getByText(/Permissions come from the thread\./)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Permissions: Safe' }));
+  const values = within(await screen.findByRole('dialog', { name: 'Permissions' }));
+  expect(screen.queryByRole('menuitemradio')).toBeNull();
+  expect(values.queryByRole('radio')).toBeNull();
+  expect(values.getByText(/Permissions come from the thread\./)).toBeTruthy();
   await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(
     'true',
   );
@@ -140,15 +143,18 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
     'Open the subagent Verify store callers',
   ]);
   // A name inside a link stays text: no button inside a link.
-  expect(within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button')).toBeNull();
+  expect(
+    within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button, [role="button"]'),
+  ).toBeNull();
   // Its number, for the eye alone: the same one marks it in the agents sheet.
   expect(links.map((b) => b.querySelector('[aria-hidden]')?.textContent)).toEqual(['3', '4', '5']);
   // The reply's own emphasis stays inside: bold as bold, code as code.
   expect(links[0].querySelector('strong')?.textContent).toBe('Run the accessibility linter');
   expect(links[1].querySelector('code')?.textContent).toBe('a4');
-  // In prose the tag is an inline span acting as a button (a <button> is one box that cannot wrap).
+  // In prose the tag is inline text acting as a button (Nodaic's `Link`; a <button> is one box that cannot wrap).
   for (const link of links) {
-    expect(link.tagName).toBe('SPAN');
+    expect(link.tagName).toBe('A');
+    expect(link.hasAttribute('href')).toBe(false);
     expect(link.className).not.toMatch(/\binline-flex\b/);
     expect(link.tabIndex).toBe(0);
   }
@@ -233,12 +239,14 @@ test('Esc in the sidebar laid over the content closes the sidebar and keeps the 
   window.innerWidth = 700;
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  const aside = document.querySelector('aside')!;
   await user.click(screen.getByRole('button', { name: /^Show sidebar/ }));
-  await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(true));
-  within(aside).getByRole('button', { name: 'New thread' }).focus();
+  // At this width Nodaic's Workspace lays the sidebar over the content.
+  const side = document.querySelector<HTMLElement>('.nd-workspace-side')!;
+  await waitFor(() => expect(side.hasAttribute('data-open')).toBe(true));
+  expect(side.getAttribute('data-place')).toBe('over');
+  within(side.querySelector<HTMLElement>('.nd-workspace-sidebar')!).getByRole('button', { name: 'New thread' }).focus();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(false));
+  await waitFor(() => expect(side.hasAttribute('data-open')).toBe(false));
   expect(
     screen.getByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }),
   ).toBeTruthy();

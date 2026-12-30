@@ -89,8 +89,8 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   // The reply itself: while it streams, the live line says its words too.
   await expect(transcript.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toBeVisible();
   // Its own turn's details hold its command.
-  await transcript.getByRole('button', { name: /this turn's details$/ }).click({ position: { x: 4, y: 8 } });
-  await expect(transcript.getByRole('button', { name: /^Ran sleep 4; echo 3/ })).toBeVisible();
+  await transcript.getByRole('button', { name: /this turn's details$/ }).click();
+  await expect(transcript.getByRole('button', { name: /\bRan sleep 4; echo 3 Done ok/ })).toBeVisible();
   const subUrl = page.url();
 
   await page.goBack();
@@ -102,21 +102,22 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   // it shows.
   const line = conv.locator('[data-arrival]');
   await expect(line).toHaveCount(0);
-  await expect(turnDetails(page)).toHaveAccessibleName(/, 1 subagent\b/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/· 1 subagent\b/);
   await toggleDetails(turnDetails(page));
-  await expect(line).toHaveText(/^Count files\s*finished: There are 3 files\.\s*\d/);
+  await expect(line).toHaveText(/\bCount files\s*finished: There are 3 files\.\s*Done\s*\d/);
   await expect(conv.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toHaveCount(0);
-  await line.getByRole('button', { name: /^Count files finished: / }).click();
+  await line.getByRole('button', { name: /\bCount files finished: / }).click();
   await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
-  await line.getByRole('button', { name: /^Count files finished: / }).click();
+  await line.getByRole('button', { name: /\bCount files finished: / }).click();
   await expect(conv.getByRole('button', { name: /sleep 4; echo 3/ })).toHaveCount(0);
   await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
   // A background subagent that finished its work waits idle.
   await expect(agentRow(page, 'Count files', /^(finished|idle)$/)).toBeVisible();
 
-  // The name on the line opens the subagent's view.
-  await line.getByRole('button', { name: 'Count files', exact: true }).click();
+  // The action beside the name opens the subagent's view.
+  await line.hover();
+  await line.getByRole('button', { name: 'Open Count files', exact: true }).click();
   await expect(page).toHaveURL(subUrl);
   await page.goto(subUrl);
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();
@@ -488,7 +489,10 @@ test("autopilot's nudge reads as a note, and a completion summary shows whole un
     await expect(log.getByText('Autopilot stopped: the agent said it is done', { exact: true })).toBeVisible();
     const heading = log.getByRole('heading', { name: 'What changed' });
     await expect(heading).toBeHidden();
-    await log.getByText('Summary', { exact: true }).click();
+    const summaryButton = log.getByRole('button', { name: /Autopilot stopped: the agent said it is done/ });
+    await expect(summaryButton).toHaveAttribute('aria-expanded', 'false');
+    await summaryButton.click();
+    await expect(summaryButton).toHaveAttribute('aria-expanded', 'true');
     await expect(heading).toBeVisible();
     await expect(log.getByText('step 30 of the work is finished')).toBeVisible();
     await expect(log.getByText('The last words of the summary.')).toBeVisible();

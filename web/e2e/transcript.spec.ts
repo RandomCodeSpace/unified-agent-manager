@@ -61,7 +61,7 @@ test('a streaming reply stays pinned to the bottom, and a reload shows the conve
   await expect.poll(() => gap(150)).toBeLessThan(32);
   await expect(conv.getByText(line(150), { exact: true })).toBeInViewport();
   await expect(conv.getByText(line(1), { exact: true })).not.toBeInViewport();
-  await expect(page.getByRole('button', { name: /Jump to bottom/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /newest message/ })).toHaveCount(0);
 
   await page.reload();
   await expect(threadState(page, 'Finished')).toBeVisible();

@@ -6,11 +6,12 @@ import { FileReferencesProvider } from '../../src/components/FileReferences';
 import { Markdown, PlainText, SessionContext, WorkdirContext } from '../../src/components/common';
 import { FilePreview } from '../../src/components/FilePreview';
 import { Transcript } from '../../src/components/Transcript';
-import { ToolRow } from '../../src/components/transcript/tools';
-import { PanelWidth } from '../../src/components/ui/side-panel';
+import { ToolRow } from '../../src/components/transcript/toolStep';
+import { PanelWidth, PreviewBeside } from './panelWidth';
 import { PlaceContext, type PanelPlace } from '../../src/lib/panelTabs';
 import { PreviewContext, TempRootContext, type PreviewTarget } from '../../src/lib/previewContext';
-import { checked } from './render';
+import { stepName } from './details';
+import { checked, wide } from './render';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
 const items: Item[] = [
@@ -45,37 +46,44 @@ function Conversation({
   return (
     <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={entries}>
       <PreviewContext.Provider value={setTarget}>
-        <Transcript
-          sessionId="task"
-          workdir="/repo"
-          items={entries}
-          interactions={[]}
-          subagents={[]}
-          live={working}
-          working={working}
-        />
-        {target && (
-          <PanelWidth>
-            <Activity mode={behind ? 'hidden' : 'visible'}>
-              <FilePreview
-                target={target}
-                open
-                sessionId="task"
-                workdir="/repo"
-                inline
-                onClose={() => setTarget(null)}
-                onClosed={() => {}}
-                changes={changes}
-              />
-            </Activity>
-          </PanelWidth>
-        )}
+        <PreviewBeside
+          name={target && target.name}
+          onClose={() => setTarget(null)}
+          file={
+            target && (
+              <Activity mode={behind ? 'hidden' : 'visible'}>
+                <FilePreview
+                  target={target}
+                  open
+                  sessionId="task"
+                  workdir="/repo"
+                  inline
+                  onClose={() => setTarget(null)}
+                  onClosed={() => {}}
+                  changes={changes}
+                />
+              </Activity>
+            )
+          }
+        >
+          <Transcript
+            sessionId="task"
+            workdir="/repo"
+            items={entries}
+            interactions={[]}
+            subagents={[]}
+            live={working}
+            working={working}
+          />
+        </PreviewBeside>
       </PreviewContext.Provider>
     </FileReferencesProvider>
   );
 }
 
 beforeEach(() => {
+  // The panel stands beside the conversation.
+  wide();
   vi.stubGlobal(
     'IntersectionObserver',
     class {
@@ -167,7 +175,7 @@ test('a path with a cited line links to the file and marks the line in the previ
   expect(link.textContent).toBe('a.go:3');
   fireEvent.click(link);
   await screen.findByRole('button', { name: 'Close preview' });
-  await waitFor(() => expect(document.querySelector('li[data-marked]')?.textContent).toBe('3'));
+  await waitFor(() => expect(document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line')).toBe('3'));
 });
 
 test('a bare name opens the one file the server says it means', async () => {
@@ -215,6 +223,8 @@ test('a name that several files have offers them, and the chosen one opens at th
     '2 files have this name',
   ]);
   expect(screen.getByRole('button', { name: 'Open many.ts, one of more than 2 files' })).toBeTruthy();
+  // The menu listens as soon as its effect ran.
+  await act(async () => {});
   fireEvent.click(chip);
   const menu = await screen.findByRole('menu');
   expect(
@@ -225,10 +235,7 @@ test('a name that several files have offers them, and the chosen one opens at th
   fireEvent.click(within(menu).getByRole('menuitem', { name: 'b/dup.txt' }));
   const panel = await screen.findByRole('complementary', { name: 'Preview dup.txt' });
   expect(within(panel).getByText('b/dup.txt', { exact: false })).toBeTruthy();
-  await waitFor(() => expect(panel.querySelector('li[data-marked]')?.textContent).toBe('2'));
-  await waitFor(() =>
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Close preview' })),
-  );
+  await waitFor(() => expect(panel.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line')).toBe('2'));
 });
 
 test("a mention has its link's box while its answer is to come; then it is the link, or code that stays code", async () => {
@@ -249,10 +256,9 @@ test("a mention has its link's box while its answer is to come; then it is the l
   await waitFor(() => expect(resolves).toHaveBeenCalledTimes(1));
   const waiting = screen.getByTitle('src/wait.go:3');
   expect(waiting.tagName).toBe('SPAN');
-  const before = [waiting.textContent, waiting.children.length];
-  expect(before).toEqual(['wait.go:3', 3]);
-  // The place of the icon, without one.
-  expect(waiting.querySelector('svg')).toBeNull();
+  const before = [waiting.textContent, waiting.querySelectorAll('svg').length];
+  // The name and its icon, in the size of the link.
+  expect(before).toEqual(['wait.go:3', 1]);
   expect(screen.getByTitle('docs/late.md').textContent).toBe('late.md');
   // What may well be no file reads as the code it is.
   expect(screen.getByText('origin/main').tagName).toBe('CODE');
@@ -455,12 +461,16 @@ test('a long name is cut between its letters, and one from right to left is not 
   const parts = async (name: string) => {
     const link = await screen.findByRole('link', { name: `Open ${name}` });
     expect(link.textContent).toBe(name);
-    const box = link.querySelector('bdi')!;
-    return box.children.length ? [...box.children].map((part) => part.textContent) : [box.textContent];
+    // Nodaic's `FileLink` draws a long name in two parts, which only CSS shows; the text of the link stays whole.
+    const drawn = link.querySelector<HTMLElement>('[data-start]');
+    // The drawn parts have word joiners, so that a line never breaks at a hyphen.
+    return drawn
+      ? [drawn.dataset.start, drawn.dataset.end].filter(Boolean).map((part) => part!.replaceAll('\u2060', ''))
+      : [link.textContent];
   };
   expect(await parts(names[0])).toEqual(['a-very-long-file-name-', `${family}.md`]);
   expect(await parts(names[1])).toEqual([names[1]]);
-  expect(await parts(names[2])).toEqual([names[2].slice(0, -7), names[2].slice(-7)]);
+  expect(await parts(names[2])).toEqual([names[2].slice(0, -12), names[2].slice(-12)]);
 });
 
 test('two files of one other project are told apart by its folders, and its name stands before each', async () => {
@@ -480,7 +490,7 @@ test('two files of one other project are told apart by its folders, and its name
   await screen.findByRole('link', { name: 'Open b/twin.md of the project Shop' });
   await screen.findByRole('link', { name: 'Open GUIDE.md' });
   const shown = screen.getAllByRole('link').map((link) => link.textContent);
-  expect(shown).toEqual(['Shop a/twin.md', 'Shop b/twin.md', 'Shop GUIDE.md', 'GUIDE.md']);
+  expect(shown).toEqual(['Shop/a/twin.md', 'Shop/b/twin.md', 'Shop/GUIDE.md', 'GUIDE.md']);
 });
 
 for (const [gone, role, name] of [
@@ -521,14 +531,13 @@ test('in a table a file is the same chip, never cut; one that is gone is code wi
   const table =
     '| File | Change |\n| --- | --- |\n| `fixtures/README.md` | edited |\n| `README.md` | edited |\n| `docs/gone.md` | deleted |\n| `fixtures/README.md` | again |';
   render(<Conversation entries={[{ ...items[1], text: `${table}\n\nSee \`README.md\`.` }]} />);
-  const cells = within(await screen.findByRole('table'));
+  // The complete table takes the place of the plain one when its code is there.
+  await screen.findByRole('button', { name: 'Sort and filter: File' });
+  const cells = within(screen.getByRole('table'));
   const nested = (await cells.findAllByRole('link', { name: 'Open fixtures/README.md' }))[0];
   const root = cells.getByRole('link', { name: 'Open README.md' });
   expect([nested.textContent, root.textContent]).toEqual(['fixtures/README.md', 'README.md']);
-  for (const link of [nested, root]) {
-    expect(link.querySelector('svg')).toBeTruthy();
-    expect(link.className).toContain('min-w-max');
-  }
+  for (const link of [nested, root]) expect(link.querySelector('svg')).toBeTruthy();
   await waitFor(() => expect(cells.getByText('docs/').closest('code')?.textContent).toBe('docs/gone.md'));
   const gone = cells.getByText('docs/').closest('code')!;
   expect(gone.closest('a')).toBeNull();
@@ -538,7 +547,6 @@ test('in a table a file is the same chip, never cut; one that is gone is code wi
   expect(within(gone).getByText('gone.md').className).toBe('whitespace-nowrap');
   const prose = screen.getAllByRole('link', { name: 'Open README.md' }).find((link) => !link.closest('table'))!;
   expect(prose.textContent).toBe('README.md');
-  expect(prose.className).not.toContain('min-w-max');
 });
 
 test('a path in the plain text of a table that does not link keeps the break points of the other cells', async () => {
@@ -559,14 +567,15 @@ test('a path in the plain text of a table that does not link keeps the break poi
     />,
   );
   await waitFor(() => expect(fetch).toHaveBeenCalled());
-  const cell = within(await screen.findByRole('table')).getAllByRole('cell')[0];
+  // The first cell of a sortable table names its row.
+  const cell = (await screen.findByRole('rowheader')) as HTMLElement;
   expect(cell.textContent).toBe('gone/docs/report.md');
   expect(cell.querySelectorAll('.path-break > wbr')).toHaveLength(2);
   // In prose the words stay whole text.
   expect(document.querySelectorAll('.path-break')).toHaveLength(2);
 });
 
-test('two files under one name in a reply show the shortest tail that tells them apart, on a chip whose fill shows', async () => {
+test('two files under one name in a reply show the shortest tail that tells them apart', async () => {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
     if (url.endsWith('/files/resolve'))
@@ -584,13 +593,11 @@ test('two files under one name in a reply show the shortest tail that tells them
   render(<Conversation entries={[{ ...items[1], text: reply }]} />);
   const nested = await screen.findByRole('link', { name: 'Open review-1201/README.md' });
   const root = await screen.findByRole('link', { name: 'Open README.md' });
-  // The folder reads muted beside the name; the root file keeps the bare name.
+  // The folder stands before the name; the root file keeps the bare name.
   expect([nested.textContent, root.textContent]).toEqual(['review-1201/README.md', 'README.md']);
-  expect(within(nested).getByText('review-1201/').className).toContain('text-muted');
-  // A file named once keeps its short chip on the quiet fill.
+  // A file named once keeps its short chip.
   const single = await screen.findByRole('link', { name: 'Open inventory.py' });
   expect(single.textContent).toBe('inventory.py');
-  expect(single.className.split(' ')).toContain('bg-fill');
 });
 
 test("the owner's own message renders as written: no outline, no formula, no file chip", async () => {
@@ -606,9 +613,8 @@ test("the owner's own message renders as written: no outline, no formula, no fil
   const code = await screen.findByText('inventory.py');
   expect(code.tagName).toBe('CODE');
   expect(code.closest('a')).toBeNull();
-  expect(document.querySelector('.md-outline, .katex, .md-math-block')).toBeNull();
+  expect(document.querySelector('[data-outline], .katex, [data-math="block"]')).toBeNull();
   expect(screen.getByText(/\$\$a\^2\$\$ and \$x\$/)).toBeTruthy();
-  expect(document.querySelector('.md')!.className).toContain('md-own');
 });
 
 test('a bare dotfile name in prose is code, not a file chip, until a tool of the Thread names it', async () => {
@@ -812,7 +818,7 @@ test('while the server cannot be reached a file keeps its text, unless the reade
 });
 
 test('a link to another line of the open file goes there and reads nothing, also to the same line again', async () => {
-  const sought = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
   const reads = serveFile({ body: Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n') });
   const at = (line: number): PreviewTarget => ({ url: `/f/a.txt#L${line}`, name: 'a.txt', path: 'a.txt' });
   const drawn = (line: number, place: PanelPlace) => (
@@ -820,26 +826,26 @@ test('a link to another line of the open file goes there and reads nothing, also
       <OpenFile target={at(line)} />
     </PlaceContext>
   );
-  const marked = () => document.querySelector('[data-marked]')?.textContent;
+  const marked = () => document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line');
+  const box = () => screen.getByRole('table', { name: 'Lines' });
   const view = render(drawn(9, { top: 0 }));
   await waitFor(() => expect(marked()).toBe('9'));
-  await waitFor(() => expect(sought).toHaveBeenCalledTimes(1));
+  const at9 = box().scrollTop;
+  expect(at9).toBeGreaterThan(0);
   const before = reads();
-  sought.mockClear();
   view.rerender(drawn(30, { top: 40 }));
   expect(marked()).toBe('30');
-  expect(sought).toHaveBeenCalledTimes(1);
+  const at30 = box().scrollTop;
+  expect(at30).toBeGreaterThan(at9);
+  box().scrollTop = 80;
   view.rerender(drawn(30, { top: 80 }));
-  expect(sought).toHaveBeenCalledTimes(2);
+  expect(box().scrollTop).toBe(at30);
   await act(async () => {});
   expect(reads()).toBe(before);
 });
 
 test('a cited line shows before the changes of its file, and no new version takes the reader from their place', async () => {
-  const sought: (string | null)[] = [];
-  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
-    sought.push(this.textContent);
-  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
   const text = (first: string) => [first, ...Array.from({ length: 49 }, (_, i) => `line ${i + 2}`)].join('\n');
   const now = { body: text('one'), lines: [5, 30] };
   vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -860,24 +866,30 @@ test('a cited line shows before the changes of its file, and no new version take
       />
     </PlaceContext>
   );
-  const marked = () => document.querySelector('[data-marked]')?.textContent;
+  const marked = () => document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line');
+  const box = () => screen.getByRole('table', { name: 'Lines' });
   const view = render(drawn('1'));
   // The bar has the change next to that line.
   expect(await screen.findByText('Change 2 of 2')).toBeTruthy();
-  expect([marked(), ...sought]).toEqual(['20', '20']);
+  expect(marked()).toBe('20');
+  const at20 = box().scrollTop;
+  expect(at20).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: 'Previous change' }));
   expect(screen.getByText('Change 1 of 2')).toBeTruthy();
-  expect([marked(), ...sought]).toEqual([undefined, '20', '5']);
+  expect(marked()).toBe('5');
+  expect(box().scrollTop).toBeLessThan(at20);
   // The reader is elsewhere as the agent moves that change.
+  box().scrollTop = 400;
   place.top = 400;
   Object.assign(now, { body: text('new'), lines: [8, 33, 40] });
   view.rerender(drawn('2'));
   expect(await screen.findByText('Change 1 of 3')).toBeTruthy();
   await act(async () => {});
-  expect(sought).toEqual(['20', '5']);
+  expect(box().scrollTop).toBe(400);
   // The link again.
   view.rerender(drawn('2', { top: 400 }));
-  expect([marked(), ...sought]).toEqual(['20', '20', '5', '20']);
+  expect(marked()).toBe('20');
+  expect(box().scrollTop).toBe(at20);
 });
 
 test('back in front, a changed file has its marks at once and asks for its diff again only for another version', async () => {
@@ -907,8 +919,7 @@ test('back in front, a changed file has its marks at once and asks for its diff 
 });
 
 test('a line is one of the source: a link to it shows that of Markdown and of a page', async () => {
-  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
-  const marked = () => document.querySelector('[data-marked]')?.textContent;
+  const marked = () => document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line');
   const drawn = (url: string) => (
     <PlaceContext value={{ top: 0 }}>
       <OpenFile target={{ url, name: url.slice(3, 9), path: url.slice(3, 7), frameable: true }} />
@@ -948,7 +959,7 @@ test('the place kept of a file is that of the box that scrolls: the code, or the
   scroll(outer, 30);
   expect(place.top).toBe(30);
   fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
-  const code = document.querySelector('pre code')!.closest<HTMLElement>('.overflow-x-auto')!;
+  const code = screen.getByRole('table', { name: 'Lines' });
   expect(place.top).toBe(0);
   scroll(code, 70);
   scroll(outer, 5);
@@ -1011,10 +1022,11 @@ test('a whole message too large for Markdown still links its files', async () =>
     </FileReferencesProvider>,
   );
   expect(await screen.findByRole('link', { name: `Open ${path}` })).toBeTruthy();
-  expect(screen.getByRole('link', { name: `it again, open ${path}` })).toBeTruthy();
+  const worded = screen.getByRole('link', { name: `it again, open ${path}` });
+  expect(worded).toBeTruthy();
   expect(screen.getByText(/Long text naming/)).toBeTruthy();
   // A link's own words stay on it, as in Markdown.
-  expect(screen.getByText('it again')).toBeTruthy();
+  expect(worded.textContent).toBe('it again');
 });
 
 test('a finished step names its file with the same chip: a click on it opens the file, one beside it the details', async () => {
@@ -1035,11 +1047,12 @@ test('a finished step names its file with the same chip: a click on it opens the
   const steps = [step('made', 'create', 'src/step.go'), step('none', 'view', 'src/none.go', 'failed')];
   render(<Conversation entries={[user, ...steps, { ...items[1], text: 'Done.' }]} />);
   fireEvent.click(screen.getByRole('button', { name: /this turn's details$/ }));
-  const row = await screen.findByRole('button', { name: /^Created ?src\/step\.go/ });
-  const chip = row.querySelector<HTMLElement>('[data-row-file]')!;
+  const row = await screen.findByRole('button', { name: stepName(/^Created/) });
+  // The file stands beside the step's button, as a button of its own.
+  const chip = within(row.closest('li')!).getByRole('link', { name: 'Open src/step.go' });
   expect([chip.title, within(chip).getByText('step.go').textContent]).toEqual(['src/step.go', 'step.go']);
   // A call that failed names no file that is known to be there.
-  expect(document.querySelectorAll('[data-row-file]')).toHaveLength(1);
+  expect(screen.getAllByRole('link', { name: /^Open .*\.go$/ })).toHaveLength(1);
   fireEvent.click(chip);
   expect(await screen.findByRole('complementary', { name: 'Preview step.go' })).toBeTruthy();
   expect(row.getAttribute('aria-expanded')).toBe('false');
@@ -1133,7 +1146,7 @@ test('a temporary file is asked for by a click alone, in plain text and with a l
   // Where nothing opens one, its path is what it is.
   rerender(<Reply text={text} opened={null} />);
   expect(screen.queryAllByRole('button')).toEqual([]);
-  expect(document.querySelector('.md')?.textContent).toBe(
+  expect(document.querySelector('[data-markdown]')?.textContent).toBe(
     `Log in /tmp/run.log, /tmp/x.log:12 and there, not ${path.split('/').pop()}.`,
   );
   expect(asked()).toEqual([path]);
@@ -1166,7 +1179,7 @@ test('the row of a command says the command, whatever it changed, and that of Sh
       </PreviewContext.Provider>,
     );
     const button = container.querySelector<HTMLElement>('button[aria-expanded]')!;
-    const said = [button.textContent, button.querySelector('[data-row-file]')?.getAttribute('title')];
+    const said = [button.textContent, container.querySelector('a[aria-label^="Open "]')?.getAttribute('title')];
     unmount();
     return said;
   };
@@ -1193,20 +1206,22 @@ test('the row of a command says the command, whatever it changed, and that of Sh
   const ask = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
   render(<Conversation entries={[ask, show, { ...items[1], text: 'Done.' }]} />);
   fireEvent.click(screen.getByRole('button', { name: /this turn's details$/ }));
-  const seen = screen.getByRole('button', { name: /Show file/ }).cloneNode(true) as HTMLElement;
-  for (const hidden of seen.querySelectorAll('.sr-only')) hidden.remove();
+  // The step's line: its words, and the file beside them.
+  const seen = screen
+    .getByRole('button', { name: /Show file/ })
+    .closest('.nd-work-line')!
+    .cloneNode(true) as HTMLElement;
+  for (const hidden of seen.querySelectorAll('.sr-only, .nd-hidden, .nd-turn-press')) hidden.remove();
   expect(seen.textContent?.match(/report\.md/g)).toHaveLength(1);
 });
 
-test('a name keeps its place in a narrow line: what stands before it is cut first', async () => {
+test('two files under one name in other folders show the folders that tell them apart', async () => {
   const [one, two] = ['folder/of/one/kind/run.go', 'folder/of/two/kind/run.go'];
   everyFile();
   render(<Reply text={`\`${one}\` and \`${two}\``} opened={vi.fn()} />);
   const link = await screen.findByRole('link', { name: `Open ${one}` });
-  const [folder, name, ...rest] = link.querySelector('bdi')!.children;
-  expect([folder.textContent, name.textContent, rest.length]).toEqual(['one/kind/', 'run.go', 0]);
-  expect(folder.className).toContain('shrink-[1000]');
-  expect(folder.className).toContain('truncate');
+  // What tells the two apart; Nodaic's `FileLink` cuts the folder first.
+  expect(link.textContent).toBe('one/kind/run.go');
 });
 
 test('an image that links to a file stands beside its link, and a web link holds no button', async () => {
@@ -1215,13 +1230,13 @@ test('an image that links to a file stands beside its link, and a web link holds
   render(<Reply text={text} opened={opened} />);
   await waitFor(() => expect(document.querySelector(`a[href$="${path}"]`)).toBeTruthy());
   const image = screen.getByRole('button', { name: 'shot, open temporary file /tmp/owned.png' });
-  expect(image.textContent).toBe('shottemporary');
+  expect(image.textContent).toBe('shot temporary');
   expect(image.closest('a')).toBeNull();
   fireEvent.click(image);
   const temp = (tempPath: string) => ({ tempPath, hash: '', name: tempPath.split('/').pop(), description: tempPath });
   expect(opened.mock.calls).toEqual([[temp('/tmp/owned.png'), image]]);
   const log = screen.getByRole('button', { name: 'Open temporary file /tmp/run.log' });
-  expect(log.textContent).toBe('run.logtemporary');
+  expect(log.textContent).toBe('run.log temporary');
   fireEvent.click(log);
   expect(opened).toHaveBeenLastCalledWith(temp('/tmp/run.log'), log);
   const web = document.querySelector('a[href="https://a.example/"]')!;
@@ -1296,18 +1311,16 @@ test('a cited line range links the file and marks its first line', async () => {
   expect(links[0].getAttribute('title')).toBe(`${code}:2-3`);
   fireEvent.click(links[1]);
   await screen.findByRole('button', { name: 'Close preview' });
-  await waitFor(() => expect(document.querySelector('li[data-marked]')?.textContent).toBe('2'));
+  await waitFor(() => expect(document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line')).toBe('2'));
 });
 
-test("a file row draws one file icon, its chip's, with the note and side padding as set against it", async () => {
+test("a file row draws one file icon, its chip's, with the note against it", async () => {
   render(<Conversation entries={[{ ...items[1], text: `- \`${path}\` — 12 lines\n- \`src/other.go\`` }]} />);
   const link = await screen.findByRole('link', { name: `Open ${path}` });
   const row = link.closest('li')!;
   expect(link.parentElement?.dataset.fileReference).toBe(path);
   expect(row.querySelectorAll('svg')).toHaveLength(1);
-  expect(row.querySelector('.md-file-note')?.textContent).toBe('12 lines');
-  // The chip's side padding is inline code's 4px, so punctuation after it does not float away.
-  expect(link.className.split(' ')).toContain('px-1');
+  expect(row.querySelector('[data-note]')?.textContent).toBe('12 lines');
 });
 
 test('a message the owner wrote shows as typed: no rich blocks, no reordering', () => {
@@ -1318,7 +1331,7 @@ test('a message the owner wrote shows as typed: no rich blocks, no reordering', 
     text: '- ❌ deploy failed\n- ✅ cloned the repo',
   } as Item;
   const { container } = render(<Conversation entries={[user]} />);
-  expect(container.querySelector('.md-status')).toBeNull();
+  expect(container.querySelector('[data-rich="status"]')).toBeNull();
   expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
     '❌ deploy failed',
     '✅ cloned the repo',
@@ -1360,7 +1373,7 @@ test('a page reloads when a file in its folder changes, and shows its source or 
   fireEvent.click(screen.getByRole('radio', { name: 'Phone' }));
   expect(screen.getByTitle('Preview index.html').className).toContain('w-phone');
   fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
-  expect(await screen.findByText('Site', { exact: false, selector: 'code *, code' })).toBeTruthy();
+  expect(await screen.findByText('Site', { exact: false, selector: '[data-nd-text]' })).toBeTruthy();
   expect(screen.queryByTitle('Preview index.html')).toBeNull();
   expect(screen.queryByRole('radio', { name: 'Phone' })).toBeNull();
 });

@@ -48,7 +48,7 @@ async function dismiss(user: User, name = TASK) {
  */
 function chips() {
   for (const line of document.querySelectorAll<HTMLButtonElement>(
-    '[data-turn-end] [data-turn-steps][aria-expanded="false"]',
+    '[data-turn-end][data-turn-steps] > :first-child .nd-turn-line[aria-expanded="false"]',
   ))
     act(() => line.click());
   // A message's foot names its message; a turn's chip (in its details once the turn has ended), the turn's last reply:
@@ -96,10 +96,16 @@ describe('/btw', () => {
     expect(shown.getByText('did the tests pass?')).toBeTruthy();
     expect(shown.getByText('Waiting for the answer…')).toBeTruthy();
     // The wait is words here; the ring is the chip's alone.
-    expect(dialog.querySelector('[data-spinner]')).toBeNull();
+    expect(dialog.querySelector('.nd-spinner')).toBeNull();
     answer();
     expect(await shown.findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
-    expect(shown.getByRole('button', { name: 'About Asides', description: 'Never sent to the agent.' })).toBeTruthy();
+    // Said with the reader's name; key hints stand in the foot.
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)!.textContent).toContain(
+      'Never sent to the agent.',
+    );
+    expect(shown.getByText('Esc')).toBeTruthy();
+    expect(shown.getByText('/btw')).toBeTruthy();
+    expect(shown.getByText('ask another')).toBeTruthy();
     expect(questions(dialog)).toEqual([...KEPT, 'did the tests pass?']);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0][0]).toBe('t3');
@@ -216,15 +222,19 @@ describe('/btw', () => {
   });
 
   test('a bare /btw opens the asides at the newest one, also once they are read', async () => {
-    // Happy DOM lays nothing out: every list is as tall as this.
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    // Happy DOM lays nothing out, so nothing scrolls: what the reader asks to see is read from the call.
+    const seen = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
     const { user } = await openTask('t3');
     for (let round = 0; round < 2; round++) {
       await btw(user);
       const dialog = await screen.findByRole('dialog', { name: TASK });
       await waitFor(() => expect(questions(dialog)).toEqual(KEPT));
-      const list = within(dialog).getAllByRole('article')[0].parentElement!;
-      await waitFor(() => expect(list.scrollTop).toBe(2000));
+      // The end of the list, right after the newest aside.
+      const newest = within(dialog).getAllByRole('article').at(-1)!;
+      await waitFor(() =>
+        expect(seen.mock.contexts.some((el) => (el as Element).previousElementSibling === newest)).toBe(true),
+      );
+      seen.mockClear();
       await dismiss(user);
     }
   });
@@ -283,7 +293,7 @@ describe('/btw', () => {
     const chip = chips().find((c) => c.item === 'i6')!.chip;
     expect(chip.textContent).toBe('btw 2 asides in this turn, one waiting for its answer');
     // The turn's ring is enough: the waiting aside is a still hourglass.
-    expect(chip.querySelector('[data-spinner]')).toBeNull();
+    expect(chip.querySelector('.nd-spinner')).toBeNull();
     expect(chip.querySelector('.lucide-hourglass')).not.toBeNull();
     // One question waits at a time; the history still opens.
     await user.type(composer(), '/btw another{Enter}');

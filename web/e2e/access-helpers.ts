@@ -25,11 +25,15 @@ export const reactions = (root: Locator): Promise<Reaction[]> =>
     const found: Reaction[] = [];
     for (const c of el.querySelectorAll<HTMLElement>(selector)) {
       if (!c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      // The keyboard skip link is clipped to one pixel until it receives focus.
       if (
-        c.closest('[inert], [aria-hidden="true"], .sr-only') ||
+        c.closest('[inert], [aria-hidden="true"], .sr-only, .nd-skip-link:not(:focus)') ||
         c.matches(':disabled, [data-disabled], [aria-disabled="true"]')
       )
         continue;
+      // The buttons of a message wait for a long press. Until then nothing of them shows, and only the Tab key reaches them.
+      const bar = c.closest('.nd-late');
+      if (bar && getComputedStyle(bar).visibility === 'hidden') continue;
       c.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
       const r = c.getBoundingClientRect();
       if (!r.width || !r.height) continue;
@@ -89,7 +93,9 @@ export async function forcedEdges(page: Page, root: Locator): Promise<{ name: st
     };
     return [...el.querySelectorAll<HTMLElement>(`${selector}, [role="radiogroup"], [data-badge]`)].filter(
       (c) =>
-        c.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !c.closest('.sr-only') && drawn(c),
+        c.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        !c.closest('.sr-only, .nd-skip-link:not(:focus)') &&
+        drawn(c),
     );
   }, CONTROLS);
   await page.emulateMedia({ forcedColors: 'active' });
@@ -140,7 +146,12 @@ export async function axeFaults(page: Page): Promise<string[]> {
       .filter((v) => v.impact === 'serious' || v.impact === 'critical' || v.id === 'region')
       .flatMap((v) =>
         v.nodes
-          .filter((n) => v.id !== 'region' || !n.element.closest('[role="menu"], [role="listbox"]'))
+          .filter((n) => {
+            // A popup's placing box holds the menu or list alone, and axe-core names that box.
+            const popup = '[role="menu"], [role="listbox"]';
+            const holds = n.element.childNodes.length === 1 && n.element.firstElementChild?.matches(popup);
+            return v.id !== 'region' || !(holds || n.element.closest(popup));
+          })
           .map((n) => `${v.id}: ${n.html.slice(0, 200)} (${n.failureSummary ?? ''})`),
       );
   });

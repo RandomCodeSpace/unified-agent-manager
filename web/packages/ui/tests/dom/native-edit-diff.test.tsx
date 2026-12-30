@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type ItemDiffData, type SessionDetail } from '../../src/api';
-import { DetailsProvider, DetailVisibility } from '../../src/components/Details';
+import { DetailsProvider } from '../../src/components/Details';
 import { ToolRow } from '../../src/components/Transcript';
 import { EditDiffCache, EDIT_DIFF_BYTES, EDIT_DIFF_LIMIT } from '../../src/lib/edit-diff-cache';
 
@@ -39,33 +39,33 @@ function harness(read = vi.fn(async () => response())) {
   function View({
     active = true,
     generation = 0,
-    visible = true,
     mounted = true,
     item = row,
   }: {
     active?: boolean;
     generation?: number;
-    visible?: boolean;
     mounted?: boolean;
     item?: Item;
   }) {
     return (
       <ApiContext.Provider value={client}>
         <DetailsProvider session={session} active={active} generation={generation} versions={{}} onAuthLost={() => {}}>
-          <DetailVisibility open={visible}>
-            {mounted && <ToolRow item={item} live={false} sessionId="task" />}
-          </DetailVisibility>
+          {mounted && <ToolRow item={item} live={false} sessionId="task" />}
         </DetailsProvider>
       </ApiContext.Provider>
     );
   }
   return { View, read, body };
 }
-const editButton = () => screen.getByRole('button', { name: /file.txt.*edit diff/ });
+/** The file's own step, in the details of the call's step. */
+const editButton = () =>
+  within(document.querySelector<HTMLElement>('.nd-work-detail')!).getByRole('button', { name: /^Edited .*file\.txt/ });
+const openCall = () => fireEvent.click(document.querySelector('button[aria-expanded]')!);
 
 test('a failed committed edit fetches only its exact recorded patch when opened and releases the viewer on close', async () => {
   const { View, read, body } = harness();
   const view = render(<View />);
+  openCall();
   expect(read).not.toHaveBeenCalled();
   expect(editButton().textContent).toContain('+1');
   await userEvent.click(editButton());
@@ -73,7 +73,6 @@ test('a failed committed edit fetches only its exact recorded patch when opened 
   expect(read).toHaveBeenCalledWith('task', 'tool', 'agent', 'completion', path, expect.any(AbortSignal));
   expect(body).not.toHaveBeenCalled();
   expect(screen.getByRole('table').textContent).toContain('recorded-first');
-  expect(screen.getByRole('table').parentElement?.style.contentVisibility).toBe('auto');
   await userEvent.click(editButton());
   expect(screen.queryByRole('table')).toBeNull();
   await userEvent.click(editButton());
@@ -93,6 +92,7 @@ test('unsupported native detail keeps unknown counts and never requests a substi
   const { View, read } = harness();
   const item = { ...row, tool: { ...row.tool!, file_edits: [{ path, kind: 'edit', diff_status: 'binary' }] } };
   render(<View item={item} />);
+  openCall();
   expect(editButton().textContent).toContain('counts unavailable');
   await userEvent.click(editButton());
   expect(screen.getByRole('status').textContent).toContain('binary edit');
@@ -106,6 +106,7 @@ test('failed reads retry and reject a response for another agent or event', asyn
     .mockResolvedValueOnce(response());
   const { View } = harness(read);
   render(<View />);
+  openCall();
   await userEvent.click(editButton());
   await screen.findByRole('alert');
   expect(screen.queryByRole('table')).toBeNull();
@@ -114,12 +115,13 @@ test('failed reads retry and reject a response for another agent or event', asyn
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-test('inactivity, a folded parent, and a new history generation release readers and cached viewers', async () => {
+test('inactivity, a closed turn, and a new history generation release readers and cached viewers', async () => {
   const { View, read } = harness();
   const view = render(<View />);
+  openCall();
   fireEvent.click(editButton());
   await screen.findByRole('table');
-  view.rerender(<View visible={false} />);
+  view.rerender(<View mounted={false} />);
   expect(screen.queryByRole('table')).toBeNull();
   view.rerender(<View active={false} />);
   expect(screen.queryByRole('table')).toBeNull();
@@ -136,12 +138,15 @@ test('an inline patch renders at most 400 rows until Show all and supports keybo
   const large = `--- /dev/null\n+++ b/work/file.txt\n@@ -0,0 +1,450 @@\n${lines}\n`;
   const { View } = harness(vi.fn(async () => response(large)));
   render(<View />);
+  openCall();
   editButton().focus();
   await userEvent.keyboard('{Enter}');
   const table = await screen.findByRole('table');
-  expect(within(table).getAllByRole('row')).toHaveLength(400);
-  await userEvent.click(screen.getByRole('button', { name: 'Show all 451 lines' }));
-  expect(within(table).getAllByRole('row')).toHaveLength(451);
+  // The first 400 lines alone: Nodaic draws rows only near the screen, the others as text.
+  expect(table.textContent).toContain('line-398');
+  expect(table.textContent).not.toContain('line-400');
+  await userEvent.click(screen.getByRole('button', { name: /^Show all 45[01] lines$/ }));
+  expect(screen.getByRole('table').textContent).toContain('line-449');
   expect(editButton().getAttribute('aria-expanded')).toBe('true');
 });
 

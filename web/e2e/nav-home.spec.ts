@@ -244,7 +244,8 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
     for (const page of [desktop, mobile]) {
       await expect(ready(page).getByRole('heading', { level: 2, name: 'Ready for you 1' })).toBeVisible();
       await expect(row(page, 'Night job')).toContainText(own.project.name);
-      await expect(row(page, 'Night job')).toContainText('1 file +2');
+      // A screen reader hears "1 file 2 added"; the screen shows "1 file +2".
+      await expect(row(page, 'Night job')).toContainText(/1 file 2 added\+2/);
     }
 
     // Open in a background tab, it is still unread everywhere.

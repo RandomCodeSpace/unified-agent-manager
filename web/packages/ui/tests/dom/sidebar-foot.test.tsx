@@ -107,7 +107,7 @@ describe('the Threads at work', () => {
   const rows = async () =>
     within(await screen.findByRole('dialog', { name: 'Working now' }))
       .getAllByRole('listitem')
-      .map((row) => row.textContent!.replace(/\s+/g, ' '));
+      .map((row) => row.textContent!.replace(/\s+/g, ' ').trim());
 
   test('nothing is there while no thread works', () => {
     expect(setup({ ...CALLS, background: 2 }, SESSIONS.slice(5)).view.container.textContent).toBe('');
@@ -116,6 +116,8 @@ describe('the Threads at work', () => {
   test('the list says what each thread does now, and a press opens the thread', async () => {
     const { user, openTask } = setup({ ...CALLS, background: 2 });
     await user.click(screen.getByRole('button', { name: '5 working' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Working now' });
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe('5 threads');
     expect(await rows()).toEqual([
       expect.stringMatching(/^Fix the login page .*Shop Thinking · subagents$/),
       expect.stringMatching(/^Survey the docs .*Shop Thinking$/),
@@ -145,7 +147,7 @@ test('the foot has Usage, the count and the version; the rail has Usage and the 
   await user.click(foot.getByRole('button', { name: '4 working' }));
   const list = within(await screen.findByRole('dialog', { name: 'Working now' }));
   expect(list.getByRole('button', { name: /^Audit every package for dead exports/ }).textContent).toMatch(
-    /Subagents at work$/,
+    /Subagents at work\s*$/,
   );
   await user.click(list.getByRole('button', { name: /^Fix re-attach redraw regression/ }));
   await waitFor(() => expect(location.hash).toBe('#task=t1'));

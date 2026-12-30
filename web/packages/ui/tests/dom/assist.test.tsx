@@ -1,11 +1,26 @@
-import { screen, waitFor } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { composer, openTask, pickInSubmenu, renderApp } from './render';
 
 /** The suggestion's accessible description, present while the ghost shows. */
-const ghost = () => document.getElementById('composer-suggestion');
+const ghost = () => document.querySelector<HTMLElement>('span[id$="ghost"][hidden]');
 
 describe('assist', () => {
+  // happy-dom has no execCommand, which takes a suggestion into the field; this one writes as a browser does: past the
+  // value that React follows, so that React sees the change.
+  const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!;
+  beforeAll(() => {
+    Object.assign(document, {
+      execCommand: (_command: string, _ui?: boolean, words = '') => {
+        const el = composer();
+        value.set!.call(el, words);
+        el.setSelectionRange(words.length, words.length);
+        fireEvent.input(el);
+        return true;
+      },
+    });
+  });
+  afterAll(() => void Reflect.deleteProperty(document, 'execCommand'));
   // First in the file: the suggestions are kept per Task for the page's life.
   test('a suggestion withheld while Background AI is paused is asked for again on the next look', async () => {
     renderApp('#task=t3');
@@ -43,12 +58,11 @@ describe('assist', () => {
     expect(box.value).toBe('');
     // It stands in for the placeholder: the native one steps aside, and the ghost is read as the box's description.
     expect(box.placeholder).toBe('');
-    expect(box.getAttribute('aria-describedby')).toBe('composer-suggestion');
-    expect(ghost()!.textContent).toBe('Suggestion: Run the whole test suite, press Right Arrow to use it');
+    expect(box.getAttribute('aria-describedby')).toBe(ghost()!.id);
+    expect(ghost()!.textContent).toBe('Suggestion: Run the whole test suite Press the right arrow key to take it.');
     // The visible copy is hidden from screen readers and sits beside the textarea (css.test.ts: over it, out of its flow).
-    const shown = screen.getByText('Run the whole test suite');
-    expect(shown.getAttribute('aria-hidden')).toBe('true');
-    expect(shown.parentElement!.parentElement).toBe(box.parentElement);
+    const shown = screen.getByText('Run the whole test suite').closest('[aria-hidden="true"]')!;
+    expect(shown.parentElement).toBe(box.parentElement);
     // Only the first of the replies shows.
     expect(screen.queryByText('Show me the diff')).toBeNull();
   });
@@ -66,12 +80,13 @@ describe('assist', () => {
     expect(composer().value).toBe('Run the whole test suite');
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
 
-    await user.clear(composer());
+    // Not `user.clear`: it does not know the words that the stub wrote.
+    fireEvent.change(composer(), { target: { value: '' } });
     await waitFor(() => expect(ghost()).not.toBeNull());
     await user.keyboard('{End}');
     expect(composer().value).toBe('Run the whole test suite');
 
-    await user.clear(composer());
+    fireEvent.change(composer(), { target: { value: '' } });
     await waitFor(() => expect(ghost()).not.toBeNull());
     await user.keyboard('Wait');
     expect(composer().value).toBe('Wait');
@@ -82,7 +97,7 @@ describe('assist', () => {
 
   test('the visible Use button at the end of the ghost text uses the suggestion', async () => {
     const { user, mock } = await openTask('t3');
-    const use = await screen.findByRole('button', { name: 'Use suggestion' });
+    const use = await screen.findByRole('button', { name: 'Take the suggestion' });
     // Shown on every pointer (css.test.ts), so the ghost is never only a keyboard affordance; an arrow alone, named for assistive tech.
     expect(use.textContent).toBe('');
     expect(use.querySelector('svg')).toBeTruthy();
@@ -107,7 +122,7 @@ describe('assist', () => {
       await waitFor(() => expect(window.location.hash).toBe(`#task=${id}`));
       await new Promise((r) => setTimeout(r, 150));
       expect(ghost()).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Use suggestion' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Take the suggestion' })).toBeNull();
     }
   });
 

@@ -2,7 +2,7 @@
 import { waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
-import { PHONE } from '../../src/components/ui/dialog';
+import { PHONE } from '../../src/lib/phone';
 import * as data from '../../src/mock/data';
 import { openMenu, openSubmenu, renderApp, wide } from './render';
 

@@ -67,7 +67,7 @@ async function uploading() {
     document.querySelector<HTMLInputElement>('form input[type="file"]')!,
     new File(['hello\n'], 'build.log', { type: 'text/plain' }),
   );
-  await screen.findByText('Uploading… 0%');
+  await screen.findByText('Uploading…');
   return { ...view, up: ups[0], abort };
 }
 
@@ -81,7 +81,7 @@ test('a long paste in a new thread is there again after another thread, and goes
   await away();
   expect(filesWait()).toBe(true);
   await toNew();
-  expect(screen.getByRole('button', { name: 'Keep pasted-text.txt as text' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Keep pasted-text\.txt as text/ })).toBeTruthy();
   const { ups } = slowUploads();
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(ups).toHaveLength(1));
@@ -136,7 +136,7 @@ test('an upload goes on while another thread shows, and its file is in the draft
   expect(abort).not.toHaveBeenCalled();
   act(() => up.progress(0.4));
   await toT3();
-  expect(await screen.findByText('Uploading… 40%')).toBeTruthy();
+  expect(await screen.findByText('40%')).toBeTruthy();
   await away();
   await act(async () => up.end({ id: 'up-1', size: 6 }));
   expect(JSON.parse(localStorage.getItem(T3)!)).toEqual({

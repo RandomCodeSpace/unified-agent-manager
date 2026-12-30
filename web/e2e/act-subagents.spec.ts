@@ -164,16 +164,16 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await reader.getByRole('button', { name: 'Close' }).click();
   await expect(reader).toBeHidden();
 
-  // At 1280px and on a phone the reader takes the list's place, behind Back.
+  // On smaller screens Close returns from the reader to the same list and filter.
   for (const width of [1280, 600]) {
     await page.setViewportSize({ width, height: 900 });
     await group.getByRole('button', { name: /^Run quick quick in the background / }).click();
-    const inPlace = sheet.getByRole('region', { name: 'quick' });
-    await expect(inPlace).toContainText('Quick result here.');
+    await expect(reader).toContainText('Quick result here.');
+    await expect(reader.getByRole('button', { name: 'Open as conversation' })).toBeVisible();
     await expect(group).toHaveCount(0);
-    await sheet.getByRole('button', { name: 'Back to the list' }).click();
+    await reader.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(group.getByRole('button', { name: /^Run quick quick in the background / })).toBeVisible();
-    await expect(inPlace).toHaveCount(0);
+    await expect(reader).toHaveCount(0);
   }
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -212,10 +212,10 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   // Its live line opens the steps so far, the running call among them; closed again, the end line opens the same list.
   // The live line names the running call too, a moment later, so the step is the button that is not the line.
-  const live = transcript.locator('[data-live-line]');
+  const live = transcript.getByRole('button', { name: /the steps so far$/ });
   await live.click();
   await expect(
-    transcript.getByRole('button', { name: /^Running sleep 90\b/ }).and(page.locator(':not([data-live-line])')),
+    transcript.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /Running sleep 90\b/ }),
   ).toBeVisible();
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'false');
@@ -228,8 +228,10 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(transcript.getByRole('region', { name: 'Result' })).toContainText('Stopped by you.');
   await transcript.getByRole('button', { name: /this turn's details$/ }).click();
-  await expect(transcript.getByRole('button', { name: /sleep 90 , no result(?: , auto-approved)?$/ })).toBeVisible();
-  await expect(transcript.getByRole('button', { name: /, running$/ })).toHaveCount(0);
+  await expect(transcript.getByRole('button', { name: /sleep 90 .*no result(?: · auto-approved)?/ })).toBeVisible();
+  await expect(
+    transcript.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /\bRunning\b/ }),
+  ).toHaveCount(0);
 
   // The turn that started it had ended, and Copilot starts none for a subagent the owner stopped.
   await page.goBack();

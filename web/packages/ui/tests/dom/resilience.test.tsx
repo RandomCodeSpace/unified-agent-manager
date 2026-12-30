@@ -41,7 +41,7 @@ describe('saved entries this version cannot use', () => {
     expect(view.container.textContent).toBe('');
     view.rerender(<UnreadableNotice entries="1 routine" />);
     expect(view.getByText(text('1 routine'))).toBeTruthy();
-    fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(view.getByRole('button', { name: 'Close' }));
     expect(view.container.textContent).toBe('');
     view.unmount();
 
@@ -58,7 +58,7 @@ describe('saved entries this version cannot use', () => {
     const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse);
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse);
     const view = render(<UnreadableNotice entries="1 project" />);
-    fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(view.getByRole('button', { name: 'Close' }));
     expect(view.container.textContent).toBe('');
     get.mockRestore();
     set.mockRestore();

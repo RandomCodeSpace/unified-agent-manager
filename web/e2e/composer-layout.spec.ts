@@ -55,14 +55,11 @@ test('the row keeps its controls in their places as the window narrows, never ov
   await expect(menu).toBeHidden();
 
   await modelButton.click();
-  const sheet = page.getByRole('dialog', { name: 'Model' });
-  await expect(sheet.getByRole('radio', { name: 'Mock' })).toBeChecked();
-  const box = await sheet.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.y + box!.height).toBeGreaterThanOrEqual(844 - 1);
-  expect(box!.width).toBeGreaterThanOrEqual(390 - 16);
-  await sheet.getByRole('button', { name: 'Close' }).click();
-  await expect(sheet).toBeHidden();
+  const models = page.getByRole('menu', { name: /^Model:/ });
+  await expect(models.getByRole('menuitemradio', { name: 'Mock' })).toBeChecked();
+  await expect(models).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(models).toBeHidden();
 
   // A narrower phone still fits, Send on the same row as Attach.
   await page.setViewportSize({ width: 340, height: 844 });

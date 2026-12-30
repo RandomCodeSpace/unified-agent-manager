@@ -1,7 +1,7 @@
 import { savedThreads, writeThreads } from './state';
 import type { Locator } from '@playwright/test';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
+import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
@@ -11,9 +11,9 @@ const REASON = 'The work you asked for looks finished, and nothing waits on you.
 async function expectRowSettle(action: Locator, icon: 'check' | 'check-check') {
   await action.hover();
   await expect(action).toHaveText('');
-  await expect(action).toContainClass('text-muted');
+  await expect(action).toHaveAttribute('data-variant', 'quiet');
   await expect(action.locator(`svg.lucide-${icon}`)).toBeVisible();
-  await expect(action.page().getByRole('tooltip', { name: 'Settle', exact: true })).toBeVisible();
+  await expect(action).toHaveAttribute('title', /^Settle /);
 }
 
 // The pack runs signed out, so no decision model judges a turn: the verdict it would leave is written into the
@@ -154,10 +154,10 @@ test("the logo's menu and the state in the header start the settle check, which 
     await expect(page.getByText(/^Could not check the thread:/)).toBeVisible();
     // Out of the check, and in it again.
     const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
-    await suggest.click();
+    await switchTarget(suggest).click();
     await expect(suggest).not.toBeChecked();
     await expect(settle.getByRole('button', { name: 'Check now' })).toBeDisabled();
-    await suggest.click();
+    await switchTarget(suggest).click();
     await expect(suggest).toBeChecked();
     await expect(settle.getByRole('button', { name: 'Check now' })).toBeEnabled();
     await page.keyboard.press('Escape');
@@ -176,7 +176,7 @@ test("the logo's menu and the state in the header start the settle check, which 
     await page.reload();
     await openSettings(page, 'Conversation');
     await expect(halfHour).toBeChecked();
-    await page.getByRole('switch', { name: 'Suggest settling' }).click();
+    await switchTarget(page.getByRole('switch', { name: 'Suggest settling' })).click();
     await expect(every).toHaveCount(0);
   } finally {
     await own.stop();

@@ -38,22 +38,33 @@ async function usable(page: Page, root: Locator): Promise<number> {
   // stands closed for that frame, round content that is not hidden. A part that still loads is marked busy: its controls
   // are to come.
   await expect(root).toBeVisible();
+  // The soft edges follow the scroll position. Only animations on the document clock can finish here.
   await expect
     .poll(() =>
-      page.evaluate(
-        () =>
-          document.querySelectorAll(
-            '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"]',
-          ).length +
-          [...document.querySelectorAll('[aria-busy="true"]')].filter(
-            (e) =>
-              e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
-              !e.closest('[inert], [aria-hidden="true"]'),
-          ).length +
-          document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
-      ),
+      page.evaluate(() => {
+        const moving = document.querySelectorAll(
+          '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"]',
+        );
+        const busy = [...document.querySelectorAll('[aria-busy="true"]')].filter(
+          (e) =>
+            e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+            !e.closest('[inert], [aria-hidden="true"]'),
+        );
+        const animations = document
+          .getAnimations()
+          .filter(
+            (a) =>
+              a.timeline === document.timeline &&
+              a.playState !== 'finished' &&
+              a.effect?.getComputedTiming().iterations !== Infinity,
+          );
+        return [
+          ...[...moving, ...busy].map((el) => el.outerHTML.split('>')[0]),
+          ...animations.map((a) => (a instanceof CSSAnimation ? a.animationName : a.playState)),
+        ];
+      }),
     )
-    .toBe(0);
+    .toEqual([]);
   const touched = await reactions(root);
   expect(touched.length).toBeGreaterThan(1);
   const held = touched.filter((r) => !EXCEPTIONS.some(([name]) => name.test(r.name)));
@@ -153,6 +164,15 @@ test.describe('to a finger', () => {
     await threadWithChanges(page, model, project, workdir);
     await toPhone(page);
     await accessible(page, page.locator('body'));
+    // A long press on the message shows its buttons.
+    const message = conversation(page).locator('.nd-message[data-actions="over"]').first();
+    const { x, y } = (await message.locator('.nd-message-body').boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const finger = { x: x + 12, y: y + 12 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    await expect(message).toHaveAttribute('data-nd-held');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await usable(page, message.locator('.nd-message-actions'));
     await page.getByRole('button', { name: 'Thread actions' }).tap();
     await usable(page, page.getByRole('menu'));
     await page.getByRole('menuitem', { name: /^Changes/ }).tap();
@@ -273,10 +293,16 @@ test.describe('to a finger', () => {
     await expect(row).toBeVisible();
     await accessible(page, sheet);
     await row.tap();
-    await expect(page.getByRole('button', { name: 'Back to the list' })).toBeVisible();
-    await usable(page, sheet);
+    const reader = page.getByRole('dialog', { name: 'Count files' });
+    await expect(reader.getByText('There are 3 files.')).toBeVisible();
+    await usable(page, reader);
     await passesAxe(page);
-    await page.getByRole('button', { name: 'Open as conversation' }).tap();
+    // On a phone the reader is a separate sheet. Closing it returns to the list.
+    await reader.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(reader).toBeHidden();
+    await expect(row).toBeVisible();
+    await row.tap();
+    await reader.getByRole('button', { name: 'Open as conversation' }).tap();
     await expect(page.getByRole('region', { name: /^Transcript of Count files/ })).toBeVisible();
     await accessible(page, page.locator('body'));
   });
@@ -325,22 +351,23 @@ test.describe('to a finger', () => {
     await page.getByRole('button', { name: 'Thread actions' }).tap();
     await page.getByRole('menuitem', { name: /^Changes/ }).tap();
     const file = page.getByRole('dialog', { name: 'Changes' }).getByRole('region', { name: 'README.md' });
-    const numbers = (row: RegExp) =>
-      file
-        .getByRole('row', { name: row })
-        .locator('td.num:visible')
-        .evaluateAll((cells) => cells.map((c) => (c as HTMLElement).innerText.trim()));
-    // The old number on the removed line, the new one on the added line.
-    await expect.poll(() => numbers(/- # Fixture$/)).toEqual(['1']);
-    expect(await numbers(/\+ # Edited$/)).toEqual(['1']);
-    const cell = (await file.locator('tr.add td.num:visible').boundingBox())!;
+    const removed = file.getByRole('row', { name: /− removed # Fixture$/ });
+    const added = file.getByRole('row', { name: /\+ added # Edited$/ });
+    // Line numbers are drawn from data-nd-n, so copying the code omits them.
+    const numbers = (row: Locator) =>
+      row
+        .locator('[data-nd-n]:visible')
+        .evaluateAll((cells) => cells.map((c) => getComputedStyle(c, '::before').content));
+    await expect.poll(() => numbers(removed)).toEqual(['"1"']);
+    expect(await numbers(added)).toEqual(['"1"']);
+    const cell = (await added.getByRole('button', { name: 'Comment on line 1' }).boundingBox())!;
     expect(cell.width).toBeLessThan(40);
-    await file.locator('tr.add td.code-cell').tap({ position: { x: 200, y: 8 } });
+    await added.locator('[data-nd-text]').tap({ position: { x: 200, y: 8 } });
     await expect(file.getByRole('textbox')).toBeVisible();
 
-    // From the sm width on both columns are there.
+    // At 481 px the two number columns must both be visible.
     await page.setViewportSize({ width: 481, height: 844 });
-    await expect(file.locator('tr.add td.num:visible')).toHaveCount(2);
+    await expect(added.locator('.nd-diff-old:visible, .nd-diff-new:visible')).toHaveCount(2);
   });
 });
 
@@ -396,11 +423,18 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
     expect(await css(on, 'background-color')).toBe(highlight);
     expect(await css(off, 'background-color')).not.toBe(highlight);
     for (const s of [on, off])
-      expect(await css(s.locator('span'), 'background-color')).not.toBe(await css(s, 'background-color'));
+      expect(await s.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).not.toBe(
+        await css(s, 'background-color'),
+      );
 
-    // The chosen segment has the one thick edge of its track.
-    const thumb = pane.getByRole('radiogroup', { name: 'Enter while a thread is running' }).locator('> span').first();
-    expect(await css(thumb, 'outline-width', 'outline-color')).toBe(`3px ${highlight}`);
+    // Only the chosen segment of a track has the ground and the letters of a choice.
+    const segments = pane.getByRole('radiogroup', { name: 'Enter while a thread is running' }).getByRole('radio');
+    await expect(segments).toHaveCount(2);
+    for (const segment of await segments.all()) {
+      const colors = await css(segment.locator('xpath=parent::label'), 'background-color', 'color');
+      if (await segment.isChecked()) expect(colors).toBe(`${highlight} ${await system('HighlightText')}`);
+      else expect(colors).not.toContain(highlight);
+    }
 
     // Focus draws its ring on a button and in a text field.
     await page.keyboard.press('Tab');
@@ -408,7 +442,7 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
     await expect
       .poll(() => css(focused, 'outline-style', 'outline-width', 'outline-color'))
       .toBe(`solid 2px ${highlight}`);
-    const search = page.getByRole('searchbox', { name: 'Find a setting' });
+    const search = page.getByLabel('Find a setting', { exact: true });
     await search.focus();
     await expect.poll(() => css(search, 'outline-style')).toBe('solid');
 
@@ -431,7 +465,8 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
     await page.keyboard.press('Escape');
     const sendButton = page.getByRole('button', { name: 'Send', exact: true });
     await expect(sendButton).toBeDisabled();
-    expect(await css(sendButton, 'outline-color', 'opacity')).toBe(`${await system('GrayText')} 1`);
+    const gray = await system('GrayText');
+    expect(await css(sendButton, 'color', 'border-top-color', 'opacity')).toBe(`${gray} ${gray} 1`);
 
     // A panel's tabs: the open one's line shows, the others' does not.
     await toolsButton(page).click();
@@ -485,38 +520,59 @@ test('the live region says once that the agent asks and that the turn finished, 
   expect(await said()).toEqual([]);
 });
 
-test('a phone says that the connection is lost in one line, which an open sheet leaves whole', async ({
-  page,
-  project,
-  model,
-}) => {
-  model.reply('say hello', 'Hello.');
-  await startThread(page, project, 'say hello');
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  await page.setViewportSize(PHONE);
-  await page.context().setOffline(true);
-  try {
-    const banner = page.getByRole('main').getByRole('status').filter({ hasText: 'Work continues' });
-    const short = banner.getByText(/^(Reconnecting|Offline, retrying)\. Work continues\.$/);
-    await expect(short).toBeVisible({ timeout: 30_000 });
-    const box = await short.evaluate((el) => ({
-      lines: el.getClientRects().length,
-      bottom: el.getBoundingClientRect().bottom,
-    }));
-    expect(box.lines).toBe(1);
-    await page.getByRole('button', { name: /^Show sidebar/ }).click();
-    await page.getByRole('dialog', { name: 'Threads' }).getByRole('button', { name: 'Settings', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Settings' });
-    await expect(sheet).toBeVisible();
-    await expect.poll(async () => (await sheet.boundingBox())!.y).toBeGreaterThanOrEqual(box.bottom);
-    // A wider window keeps the whole sentence.
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(
-      banner.getByText(/(Connection lost, reconnecting|Offline, retrying)\. Work continues on the server\.$/),
-    ).toBeVisible();
-  } finally {
-    await page.context().setOffline(false);
-  }
+test.describe('offline on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('a phone says that the connection is lost in one line, which an open sheet leaves whole', async ({
+    page,
+    project,
+    model,
+  }) => {
+    model.reply('say hello', 'Hello.');
+    await startThread(page, project, 'say hello');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await page.setViewportSize(PHONE);
+    await page.context().setOffline(true);
+    try {
+      const banner = page.getByRole('main').getByRole('status').filter({ hasText: 'Work continues' });
+      const short = banner.getByText(/^(Reconnecting|Offline, retrying)\. Work continues\.$/);
+      await expect(short).toBeVisible({ timeout: 30_000 });
+      const box = await short.evaluate((el) => ({
+        lines: el.getClientRects().length,
+        bottom: el.getBoundingClientRect().bottom,
+      }));
+      expect(box.lines).toBe(1);
+      await page.getByRole('button', { name: /^Show sidebar/ }).click();
+      await page
+        .getByRole('dialog', { name: 'Threads' })
+        .getByRole('button', { name: 'Settings', exact: true })
+        .click();
+      const sheet = page.getByRole('dialog', { name: 'Settings' });
+      await expect(sheet).toBeVisible();
+      const warning = sheet.getByRole('status').getByText(/^(Reconnecting|Offline, retrying)\. Work continues\.$/);
+      await expect(warning).toBeInViewport({ ratio: 1 });
+      await expect(page).toHaveURL(/#settings$/);
+      // The sheet slides in. Its connection line keeps its place at the top throughout.
+      const offset = () =>
+        warning.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const frame = el.closest('[role="dialog"]')!.getBoundingClientRect();
+          return { top: Math.round(r.top - frame.top), lines: el.getClientRects().length };
+        });
+      const before = await offset();
+      await sheet.evaluate((el) => Promise.allSettled(el.getAnimations().map((animation) => animation.finished)));
+      expect(await offset()).toEqual(before);
+      expect(before.lines).toBe(1);
+      expect(before.top).toBeLessThan(28);
+      await expect(warning).toBeInViewport({ ratio: 1 });
+      // A wider window keeps the whole sentence.
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expect(
+        banner.getByText(/(Connection lost, reconnecting|Offline, retrying)\. Work continues on the server\.$/),
+      ).toBeVisible();
+    } finally {
+      await page.context().setOffline(false);
+    }
+  });
 });

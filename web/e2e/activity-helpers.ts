@@ -46,7 +46,7 @@ export const spawn = (
 ];
 /** Starts the Thread the model's uam_create_task call asks for, on its launch card. */
 export async function startLaunched(page: Page) {
-  const launch = page.getByRole('group', { name: /^Start a new thread in project / });
+  const launch = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
   await launch.getByRole('radio', { name: 'Start thread' }).check();
   const answer = page.getByRole('button', { name: 'Answer', exact: true });
   await answer.click();

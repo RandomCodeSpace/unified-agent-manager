@@ -38,7 +38,7 @@ async function sendAfterThisTurn(page: Page, text: string) {
   await sendBy(page, 'After this turn');
 }
 
-test('Send now: the steer reads accepted in bold italic, then delivered in normal text, and the agent takes it in; stopped first, it reads Not delivered', async ({
+test('Send now: the steer has a dashed outline until delivery, then a solid fill, and the agent takes it in; stopped first, it reads Not delivered', async ({
   page,
   project,
   model,
@@ -53,15 +53,24 @@ test('Send now: the steer reads accepted in bold italic, then delivered in norma
 
   await page.getByRole('textbox', { name: 'Message' }).fill('use tabs instead');
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
-  const steer = conv.getByText('use tabs instead', { exact: true });
-  await expect(conv.getByText('You (accepted, not delivered yet):')).toBeVisible();
-  await expect(steer).toHaveCSS('font-style', 'italic');
+  const steer = conv.getByRole('article').filter({ has: page.getByText('use tabs instead', { exact: true }) });
+  const bubble = steer.locator(':scope > div').filter({ hasText: 'use tabs instead' });
+  const accepted = 'Accepted: sent to the agent, delivery not confirmed yet';
+  await expect(steer).toHaveAttribute('data-state', 'sending');
+  await expect(steer.getByText(accepted, { exact: true })).toBeVisible();
+  expect(await steer.ariaSnapshot()).toContain(accepted);
+  await expect(bubble).toHaveCSS('border-style', 'dashed');
+  await expect(bubble).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+  await expect(bubble).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await allow(page).click();
   await expect(conv.getByText('Tabs it is.')).toBeVisible();
-  await expect(conv.getByText('You (accepted, not delivered yet):')).toHaveCount(0);
-  await expect(steer).toHaveCSS('font-style', 'normal');
+  await expect(conv.getByText('Accepted: sent to the agent, delivery not confirmed yet')).toHaveCount(0);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
+  await expect(steer).not.toHaveAttribute('data-state');
+  await expect(bubble).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+  await expect(bubble).toHaveCSS('background-color', /^rgb\(\d+, \d+, \d+\)$/);
+  await expect(bubble).toHaveCSS('font-style', 'normal');
   await send(page, 'start another turn');
   await expect(allow(page)).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('never taken in');
@@ -240,7 +249,7 @@ test('Send now takes a waiting message into the running turn, whose background s
   await page.getByRole('button', { name: 'Send now: use tabs instead' }).click();
   await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(conv.getByText('You (accepted, not delivered yet):')).toBeVisible();
+  await expect(conv.getByText('Accepted: sent to the agent, delivery not confirmed yet')).toBeVisible();
   await allow(page).click();
   await expect(conv.getByText('Tabs it is.')).toBeVisible();
   // The rest of the queue follows the turn, and the subagent ends as if nothing had come between.

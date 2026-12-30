@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { PHONE } from '../../src/components/ui/dialog';
+import { PHONE } from '../../src/lib/phone';
 import { composer, openMenu, openTask, sidebar } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
@@ -27,7 +27,7 @@ test('a finished turn says Finished once, muted, and the menu has names alone', 
   const { user } = await openTask('t-chart');
   const finished = within(bar()).getByText('Finished');
   expect(finished.title).toBe('Turn finished');
-  expect(finished.className).toContain('text-muted');
+  expect(finished.dataset.tone).toBe('neutral');
   // The sidebar row and the composer already say a reply is welcome.
   expect(bar().textContent).not.toContain('You can reply');
   const menu = await openMenu(user, 'Thread actions');
@@ -61,10 +61,10 @@ test('a finished Thread whose queue waits for Resume says Queue paused on its si
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t-chart');
   const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  const slot = row.querySelector('[data-slot]')!;
+  const slot = row.querySelector('[data-line]')!;
   const label = within(slot as HTMLElement).getByText('Queue paused');
   expect(label.classList.contains('sr-only')).toBe(false);
-  expect(label.className).toContain('text-warning');
+  expect(label.dataset.tone).toBe('warning');
   expect(within(row).queryByText('Budget reached')).toBeNull();
   expect(slot.querySelector('time')).toBeNull();
 });
@@ -85,7 +85,7 @@ test('a turn the owner ended with a Deny says Stopped by you, muted, in the head
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t-chart');
   const word = within(bar()).getByText('Stopped by you');
-  expect(word.className).toContain('text-muted');
+  expect(word.dataset.tone).toBe('neutral');
   expect(word.title).toBe('You denied git status --short');
   expect(within(bar()).queryByText('Finished')).toBeNull();
   const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];

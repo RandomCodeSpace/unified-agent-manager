@@ -17,7 +17,7 @@ afterEach(() => {
 const replies = () => [
   ...document.querySelectorAll<HTMLElement>('section[aria-label="Conversation"] [data-reply-text]'),
 ];
-const bar = () => screen.queryByRole('toolbar', { name: 'Selected text' });
+const bar = () => screen.queryByRole('toolbar', { name: 'Actions for the selected text' });
 const textIn = (el: Element) => {
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.textContent!.trim().length > 8) return n;
@@ -42,11 +42,10 @@ test('Quote puts the text after the draft and goes to the message box', async ()
   const { user } = await openTask('t3');
   await user.type(composer(), 'Look at this:');
   const text = await selectReply();
-  expect(
-    within(bar()!)
-      .getAllByRole('button')
-      .map((b) => b.textContent),
-  ).toEqual(['Quote', 'Ask aside', 'Copy']);
+  const names = ['Quote', 'Ask aside', 'Copy'];
+  expect(within(bar()!).getAllByRole('button')).toEqual(
+    names.map((name) => within(bar()!).getByRole('button', { name })),
+  );
   // It takes no focus by itself.
   expect(bar()!.contains(document.activeElement)).toBe(false);
   await user.click(within(bar()!).getByRole('button', { name: 'Quote' }));
@@ -122,7 +121,7 @@ describe('a message sent in place of the side question', () => {
   }
   const open = async (user: User, id: string) => {
     await sidebar();
-    await user.click(document.querySelector(`nav [data-task-row="${id}"] button`)!);
+    await user.click(document.querySelector(`nav [data-task-row="${id}"]`)!);
     await waitFor(() => expect(location.hash).toBe(`#task=${id}`));
     await waitFor(() => expect(composer().value).not.toBe('Run the tests'));
   };
@@ -209,7 +208,8 @@ test('Copy copies the text and says so', async () => {
   const text = await selectReply();
   await user.click(within(bar()!).getByRole('button', { name: 'Copy' }));
   expect(write).toHaveBeenCalledWith(text);
-  await waitFor(() => expect(within(bar()!).getByRole('button', { name: 'Copied' })).toBeTruthy());
+  // One status of the page says it for each copy button.
+  await waitFor(() => expect(screen.getAllByRole('status').map((one) => one.textContent)).toContain('Copied'));
   expect(composer().value).toBe('');
 });
 
@@ -220,7 +220,7 @@ test('a Copy that fails leaves the bar as it works: it still follows the selecti
   await user.click(within(bar()!).getByRole('button', { name: 'Copy' }));
   // The selection of the press itself does not count.
   await pass(600);
-  expect(within(bar()!).getByRole('button', { name: 'Copy' })).toBeTruthy();
+  expect(within(bar()!).getByRole('button', { name: 'Copy failed' })).toBeTruthy();
   act(() => document.getSelection()!.removeAllRanges());
   await waitFor(() => expect(bar()).toBeNull());
 });
@@ -228,7 +228,8 @@ test('a Copy that fails leaves the bar as it works: it still follows the selecti
 test('Tab goes from the selection to the bar, and Escape there gives the focus back to the conversation', async () => {
   const { user } = await openTask('t3');
   await selectReply();
-  act(() => (document.activeElement as HTMLElement).blur());
+  // As after a selection with the mouse: the conversation has the focus. The bar gives it back to where it was.
+  act(() => document.querySelector<HTMLElement>('section[aria-label="Conversation"]')!.focus());
   await user.keyboard('{Tab}');
   expect(document.activeElement).toBe(within(bar()!).getByRole('button', { name: 'Quote' }));
   await user.keyboard('{Tab}');
@@ -243,54 +244,16 @@ test('Tab goes from the selection to the bar, and Escape there gives the focus b
   expect(bar()!.contains(document.activeElement)).toBe(false);
 });
 
-/** Where the bar stands in a conversation of `height`, for text selected at `top`. */
-async function placeIn(height: number, width: number, pointer: { pointerType: string }) {
+test('only text of the conversation gets the bar', async () => {
   await openTask('t3');
-  const box = (top: number, h: number, w: number) =>
-    ({ top, left: 0, bottom: top + h, right: w, width: w, height: h }) as DOMRect;
-  vi.spyOn(document.querySelector('section[aria-label="Conversation"]')!, 'getBoundingClientRect').mockReturnValue(
-    box(0, height, width),
-  );
-  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(box(height / 2, 20, 100));
-  const node = textIn(replies()[0]);
-  fireEvent.pointerDown(document.body, { button: 0, ...pointer });
-  act(() => document.getSelection()!.setBaseAndExtent(node, 0, node, 8));
-  fireEvent.pointerUp(document.body, { button: 0, ...pointer });
-  await waitFor(() => expect(bar()).not.toBeNull());
-  return { top: parseFloat(bar()!.style.top), left: parseFloat(bar()!.style.left) };
-}
-
-test.each([
-  ['above the 44px row at the foot', 600, 390, { top: 600 - 44 - 8 - 52, left: 195 }],
-  ['in a very low window never above the conversation', 80, 390, { top: 8, left: 195 }],
-  ['in the middle of a narrow one', 600, 240, { top: 600 - 44 - 8 - 52, left: 120 }],
-])('for a finger it stands %s', async (_where, height, width, want) => {
-  const media = window.matchMedia.bind(window);
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
-    query === '(pointer: coarse)'
-      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
-      : media(query),
-  );
-  expect(await placeIn(height, width, { pointerType: 'touch' })).toEqual(want);
-});
-
-test('only text of one reply gets the bar', async () => {
-  await openTask('t3');
-  const [first, second] = [textIn(replies()[0]), textIn(replies()[1])];
-  select(first, 0, second, 4);
+  const title = textIn(document.querySelector('main header')!);
+  select(title, 0, title, 6);
   await settled();
   expect(bar()).toBeNull();
-  const own = textIn(document.querySelector('[role="log"] [class*="max-w-[min(88%,720px)]"]')!);
+  // The words of the owner can be quoted too, and so can text over more than one message.
+  const own = textIn(screen.getAllByRole('article', { name: 'Your message' }).at(-1)!);
   select(own, 0, own, 6);
-  await settled();
-  expect(bar()).toBeNull();
-  // A triple click ends at the start of what follows the reply.
-  const after = document.createElement('p');
-  after.textContent = 'next block';
-  replies()[0].parentElement!.append(after);
-  select(first, 0, after, 0);
   await waitFor(() => expect(bar()).not.toBeNull());
-  after.remove();
 });
 
 test('an archived thread has no box for it, so no bar', async () => {
@@ -302,7 +265,7 @@ test('an archived thread has no box for it, so no bar', async () => {
   expect(bar()).toBeNull();
 });
 
-test('Escape, a press elsewhere and a scroll close it', async () => {
+test('Escape and a press elsewhere close it', async () => {
   const { user } = await openTask('t3');
   await selectReply();
   const escape = vi.fn();
@@ -313,10 +276,8 @@ test('Escape, a press elsewhere and a scroll close it', async () => {
   // It was for the bar only.
   expect(escape).not.toHaveBeenCalled();
   await selectReply();
-  fireEvent.pointerDown(document.body);
+  // A mouse press closes it at once; a finger's tap takes the selection away, and the bar goes with it.
+  fireEvent.pointerDown(document.body, { pointerType: 'mouse' });
   expect(bar()).toBeNull();
   fireEvent.pointerUp(document.body);
-  await selectReply();
-  fireEvent.scroll(document.querySelector('section[aria-label="Conversation"]')!);
-  expect(bar()).toBeNull();
 });

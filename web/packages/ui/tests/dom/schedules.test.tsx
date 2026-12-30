@@ -1,5 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { BackProvider } from '@nodaic/ui';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Schedules } from '../../src/components/Schedules';
 import type { ScheduleSnapshot } from '../../src/api';
@@ -80,4 +81,29 @@ test('the list closes when the schedules go and updates in place by ID', async (
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   view.rerender(<Schedules snapshot={known} open />);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('on a phone Back closes the open list before it leaves the view', async () => {
+  const real = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query.includes('pointer: coarse')
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : real(query),
+  );
+  const user = userEvent.setup();
+  // As UamApp: the app's popups stand in Nodaic's one row for Back.
+  render(
+    <BackProvider>
+      <Schedules snapshot={known} open />
+    </BackProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Scheduled in this thread: 4' }));
+  await screen.findByRole('dialog');
+  await waitFor(() => expect(history.state).toMatchObject({ ndPopups: { depth: 1 } }));
+  // The browser goes a step back in its history.
+  await act(async () => {
+    history.replaceState(null, '');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

@@ -2,12 +2,22 @@ import { act, render } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Collapse } from '../../src/components/ui/collapse';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => vi.restoreAllMocks());
+
+/** The fade of a close: the test DOM runs no animations, so this one ends when the test says. */
+function fade() {
+  let end!: () => void;
+  const finished = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  vi.spyOn(HTMLElement.prototype, 'getAnimations').mockReturnValue([{ finished } as unknown as Animation]);
+  return () => act(async () => end());
+}
 
 const box = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 
-test('a close keeps the room while the content fades, then steps to 0fr once and reports', () => {
-  vi.useFakeTimers();
+test('a close keeps the content while it fades, then hides it once and reports', async () => {
+  const end = fade();
   const onClosed = vi.fn();
   const { container, rerender } = render(
     <Collapse open onClosed={onClosed}>
@@ -19,18 +29,19 @@ test('a close keeps the room while the content fades, then steps to 0fr once and
       Body
     </Collapse>,
   );
-  // Closing keeps the room while the content fades (css.test.ts holds the classes, and the reduced-motion snap).
   expect(box(container).dataset.state).toBe('closing');
-  expect(box(container).firstElementChild?.getAttribute('aria-hidden')).toBe('true');
-  act(() => vi.advanceTimersByTime(100));
+  expect(box(container).getAttribute('aria-hidden')).toBe('true');
+  expect(box(container).inert).toBe(true);
+  expect(box(container).hidden).toBe(false);
   expect(onClosed).not.toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(20));
+  await end();
   expect(box(container).dataset.state).toBe('closed');
+  expect(box(container).hidden).toBe(true);
   expect(onClosed).toHaveBeenCalledTimes(1);
 });
 
-test('reopening during the fade keeps the room and never reports closed', () => {
-  vi.useFakeTimers();
+test('reopening during the fade keeps the content and never reports closed', async () => {
+  const end = fade();
   const onClosed = vi.fn();
   const { container, rerender } = render(
     <Collapse open onClosed={onClosed}>
@@ -42,13 +53,12 @@ test('reopening during the fade keeps the room and never reports closed', () => 
       Body
     </Collapse>,
   );
-  act(() => vi.advanceTimersByTime(50));
   rerender(
     <Collapse open onClosed={onClosed}>
       Body
     </Collapse>,
   );
-  act(() => vi.advanceTimersByTime(500));
+  await end();
   expect(box(container).dataset.state).toBe('open');
   expect(onClosed).not.toHaveBeenCalled();
 });

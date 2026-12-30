@@ -5,9 +5,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type TurnChanges, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import { SessionContext } from '../../src/components/common';
-import { LiftedRow } from '../../src/components/ui/reader';
-import { PanelWidth } from '../../src/components/ui/side-panel';
-import { DetailVisibility } from '../../src/components/Details';
+import { PanelWidth } from './panelWidth';
 
 const at = '2026-10-09T12:00:00Z';
 const items: Item[] = [
@@ -32,35 +30,33 @@ const record: TurnChanges = {
 function fixture(read = vi.fn().mockResolvedValue(record)) {
   const client = { ...api, turnChanges: read };
   const all = vi.fn();
-  const view = (active = true, generation = 'one', visible = true, timings = [timing], value = items) => (
+  const view = (active = true, generation = 'one', timings = [timing], value = items) => (
     <ApiContext.Provider value={client}>
       <SessionContext.Provider value="task">
-        <DetailVisibility open={visible}>
-          <Transcript
-            sessionId="task"
-            provider="copilot"
-            workdir="/work"
-            items={value}
-            interactions={[]}
-            subagents={[]}
-            live={false}
-            working={false}
-            turnTimings={timings}
-            onOpenThreadChanges={all}
-            readersActive={active}
-            readerGeneration={generation}
-          />
-        </DetailVisibility>
+        <Transcript
+          sessionId="task"
+          provider="copilot"
+          workdir="/work"
+          items={value}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          turnTimings={timings}
+          onOpenThreadChanges={all}
+          readersActive={active}
+          readerGeneration={generation}
+        />
       </SessionContext.Provider>
     </ApiContext.Provider>
   );
   return { read, all, view, ...render(view()) };
 }
 
-test('native turn facts load only when its Changed chip opens and remain historical across later turns', async () => {
+test('native turn facts load only when its files open and remain historical across later turns', async () => {
   const user = userEvent.setup();
   const f = fixture();
-  const foot = screen.getByRole('button', { name: 'Changed 1 file +2 −1' });
+  const foot = screen.getByRole('button', { name: '1 file 2 added, 1 removed' });
   expect(f.read).not.toHaveBeenCalled();
   const later: TurnTiming = {
     ...timing,
@@ -72,7 +68,6 @@ test('native turn facts load only when its Changed chip opens and remain histori
     f.view(
       true,
       'one',
-      true,
       [timing, later],
       [
         ...items,
@@ -83,7 +78,7 @@ test('native turn facts load only when its Changed chip opens and remain histori
   );
   expect(f.read).not.toHaveBeenCalled();
   await user.click(foot);
-  const dialog = await screen.findByRole('dialog', { name: "This turn's changes" });
+  const dialog = await screen.findByRole('dialog', { name: /^This turn.s changes$/ });
   expect(await within(dialog).findByText('old.txt')).toBeTruthy();
   expect(f.read).toHaveBeenCalledTimes(1);
   expect(f.read.mock.calls[0].slice(0, 2)).toEqual(['task', 'timing']);
@@ -107,8 +102,8 @@ test('a captured path reads relative to the Thread folder and wraps only after a
     ],
   };
   fixture(vi.fn().mockResolvedValue(nested));
-  await user.click(screen.getByRole('button', { name: 'Changed 1 file +2 −1' }));
-  const dialog = await screen.findByRole('dialog', { name: "This turn's changes" });
+  await user.click(screen.getByRole('button', { name: '1 file 2 added, 1 removed' }));
+  const dialog = await screen.findByRole('dialog', { name: /^This turn.s changes$/ });
   const inside = await within(dialog).findByTitle('/work/internal/web/session_load.go');
   expect(inside.textContent).toBe('internal/web/session_load.go');
   expect(inside.querySelectorAll('wbr')).toHaveLength(2);
@@ -135,20 +130,18 @@ test('one reply menu carries the turn changes and Branch from here', async () =>
   render(
     <ApiContext.Provider value={{ ...api, turnChanges: vi.fn() }}>
       <SessionContext.Provider value="task">
-        <DetailVisibility open>
-          <Transcript
-            sessionId="task"
-            workdir="/work"
-            items={items}
-            interactions={[]}
-            subagents={[]}
-            live={false}
-            working={false}
-            turnTimings={[timing]}
-            onOpenThreadChanges={vi.fn()}
-            onBranch={branch}
-          />
-        </DetailVisibility>
+        <Transcript
+          sessionId="task"
+          workdir="/work"
+          items={items}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          turnTimings={[timing]}
+          onOpenThreadChanges={vi.fn()}
+          onBranch={branch}
+        />
       </SessionContext.Provider>
     </ApiContext.Provider>,
   );
@@ -169,19 +162,17 @@ test('a turn that changed no file shows no changes in its outcome bar or its men
   render(
     <ApiContext.Provider value={{ ...api, turnChanges: vi.fn() }}>
       <SessionContext.Provider value="task">
-        <DetailVisibility open>
-          <Transcript
-            sessionId="task"
-            workdir="/work"
-            items={items}
-            interactions={[]}
-            subagents={[]}
-            live={false}
-            working={false}
-            turnTimings={[{ ...timing, changes: { status: 'available', files: 0, additions: 0, deletions: 0 } }]}
-            onOpenThreadChanges={vi.fn()}
-          />
-        </DetailVisibility>
+        <Transcript
+          sessionId="task"
+          workdir="/work"
+          items={items}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          turnTimings={[{ ...timing, changes: { status: 'available', files: 0, additions: 0, deletions: 0 } }]}
+          onOpenThreadChanges={vi.fn()}
+        />
       </SessionContext.Provider>
     </ApiContext.Provider>,
   );
@@ -193,10 +184,10 @@ test('a turn that changed no file shows no changes in its outcome bar or its men
 test('unavailable native facts never display guessed zero or fetch historical rows', async () => {
   const user = userEvent.setup();
   const f = fixture();
-  f.rerender(f.view(true, 'one', true, [{ ...timing, changes: { status: 'busy' } }]));
+  f.rerender(f.view(true, 'one', [{ ...timing, changes: { status: 'busy' } }]));
   expect(screen.queryByRole('button', { name: /0 files/ })).toBeNull();
   // No chip and no "unavailable" noise in the card; the reason stays one step away in the turn's menu.
-  expect(screen.queryByRole('button', { name: /^Changed/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^\d+ files?\b/ })).toBeNull();
   expect(document.body.textContent).not.toContain('Changes unavailable');
   await user.click(screen.getByRole('button', { name: 'Turn actions' }));
   await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: "This turn's changes" }));
@@ -206,65 +197,36 @@ test('unavailable native facts never display guessed zero or fetch historical ro
   expect(f.read).not.toHaveBeenCalled();
 });
 
-test.each(['inactive', 'generation', 'fold', 'unmount'])(
-  'a %s reader drops its rows and cancels a late read',
-  async (kind) => {
-    let resolve!: (rows: TurnChanges) => void;
-    const read = vi.fn<(task: string, timing: string, signal?: AbortSignal) => Promise<TurnChanges>>(
-      () =>
-        new Promise<TurnChanges>((r) => {
-          resolve = r;
-        }),
-    );
-    const f = fixture(read);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Changed 1 file +2 −1' }));
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-    const signal = read.mock.calls[0][2]!;
-    if (kind === 'unmount') f.unmount();
-    else f.rerender(f.view(kind !== 'inactive', kind === 'generation' ? 'two' : 'one', kind !== 'fold'));
-    await waitFor(() => expect(signal.aborted).toBe(true));
-    resolve(record);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByText('/work/old.txt')).toBeNull();
-  },
-);
+test.each(['inactive', 'generation', 'unmount'])('a %s reader drops its rows and cancels a late read', async (kind) => {
+  let resolve!: (rows: TurnChanges) => void;
+  const read = vi.fn<(task: string, timing: string, signal?: AbortSignal) => Promise<TurnChanges>>(
+    () =>
+      new Promise<TurnChanges>((r) => {
+        resolve = r;
+      }),
+  );
+  const f = fixture(read);
+  await userEvent.setup().click(screen.getByRole('button', { name: '1 file 2 added, 1 removed' }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  const signal = read.mock.calls[0][2]!;
+  if (kind === 'unmount') f.unmount();
+  else f.rerender(f.view(kind !== 'inactive', kind === 'generation' ? 'two' : 'one'));
+  await waitFor(() => expect(signal.aborted).toBe(true));
+  resolve(record);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.queryByText('/work/old.txt')).toBeNull();
+});
 
 test('wrong immutable timing identity is rejected and legacy replies stay unchanged', async () => {
   const f = fixture(vi.fn().mockResolvedValue({ ...record, timing_id: 'wrong' }));
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Changed 1 file +2 −1' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: '1 file 2 added, 1 removed' }));
   expect(await screen.findByRole('alert')).toHaveProperty(
     'textContent',
     'The thread changed. Close this reader and open it again.',
   );
-  f.rerender(f.view(true, 'two', true, [{ ...timing, changes: undefined }]));
+  f.rerender(f.view(true, 'two', [{ ...timing, changes: undefined }]));
   expect(screen.queryByRole('button', { name: /Changes unavailable|1 file/ })).toBeNull();
   expect(screen.getByText('First reply.')).toBeTruthy();
-});
-
-test('the lifted copy of a foot chip keeps the small type its row gives it, so the chip is not cut', () => {
-  const foot = document.createElement('div');
-  foot.style.fontSize = '10px';
-  foot.style.lineHeight = '10px';
-  foot.style.color = 'rgb(1, 2, 3)';
-  const chip = foot.appendChild(document.createElement('button'));
-  chip.textContent = '1 file +1 −0';
-  document.body.append(foot);
-  const { container } = render(<LiftedRow row={chip} />);
-  const host = container.firstElementChild as HTMLElement;
-  expect(host.textContent).toBe('1 file +1 −0');
-  expect([host.style.fontSize, host.style.lineHeight, host.style.color]).toEqual(['10px', '10px', 'rgb(1, 2, 3)']);
-  foot.remove();
-});
-
-test('the lifted copy of a strip button keeps only the label the row shows, outside the container that picks it', () => {
-  const chip = document.body.appendChild(document.createElement('button'));
-  const long = chip.appendChild(document.createElement('span'));
-  long.textContent = '3 of 8 done';
-  long.style.display = 'none';
-  chip.appendChild(document.createElement('span')).textContent = '3/8';
-  const { container } = render(<LiftedRow row={chip} />);
-  expect(container.firstElementChild!.textContent).toBe('3/8');
-  chip.remove();
 });
 
 test("Changes opened for an older turn's files leaves out the last turn's evidence", async () => {

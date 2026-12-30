@@ -4,7 +4,7 @@ import { api, type Meta } from '../../src/api';
 import { useMeta } from '../../src/lib/useMeta';
 import { useLookedMarks } from '../../src/lib/useLookedMarks';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, openTask, withUam } from './render';
+import { composer, fill, openTask } from './render';
 
 const { seed } = mockData;
 
@@ -43,7 +43,7 @@ test.each(['success', 'failure'])('a late metadata %s cannot replace the reconne
   expect(result.current.metaError).toBeNull();
 });
 
-test('a new version with a draft open offers Reload in a toast with the popover corners, and Reload reloads', async () => {
+test('a new version with a draft open offers Reload in a corner notice, and Reload reloads', async () => {
   const state = seed();
   const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => spy.mockRestore());
@@ -57,10 +57,8 @@ test('a new version with a draft open offers Reload in a toast with the popover 
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 120_000);
   fireEvent(document, new Event('visibilitychange'));
   clock.mockRestore();
-  const toast = (await screen.findByText(withUam('UAM was updated.'))).closest('output')!;
-  expect(toast.classList.contains('rounded-full')).toBe(false);
+  expect((await screen.findByRole('status', { name: 'UAM was updated.' })).textContent).toContain('Reload');
   const button = screen.getByRole('button', { name: 'Reload' });
-  expect(button.classList.contains('rounded-full')).toBe(false);
   await user.click(button);
   expect(reload).toHaveBeenCalledTimes(1);
 });

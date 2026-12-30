@@ -79,7 +79,10 @@ describe('settings in the toolbar', () => {
     const track = within(menu.getByRole('group', { name: 'Effort' }));
     const max = track.getByRole('menuitemradio', { name: 'Max' });
     expect(max.getAttribute('aria-disabled')).toBe('true');
-    expect(menu.getByText('Max: Upgrade your Copilot plan to use this preference.')).toBeTruthy();
+    // The reason belongs to the stop: a screen reader reads it there, and it shows under the track with its name.
+    expect(document.getElementById(max.getAttribute('aria-describedby')!)!.textContent).toBe(
+      'Upgrade your Copilot plan to use this preference.',
+    );
     // In its place on the track, after the levels the plan has.
     expect(track.getAllByRole('menuitemradio').map((s) => s.getAttribute('aria-label'))).toEqual([
       'Standard',
@@ -156,9 +159,11 @@ describe('settings in the toolbar', () => {
     await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: Claude Haiku 4.5 · High effort'));
     expect(within(button).getByText('High').className).toContain('text-muted');
     expect(checked(menu.getByRole('menuitemradio', { name: 'High' }))).toBe('true');
-    const sizes = within(menu.getByRole('group', { name: 'Context size' }));
-    const long = sizes.getByRole('menuitemradio', { name: '1M tokens, long context' });
-    expect(checked(sizes.getByRole('menuitemradio', { name: '200K tokens, default context' }))).toBe('true');
+    expect(menu.getByText('Effort')).toBeTruthy();
+    expect(menu.getByText('High')).toBeTruthy();
+    const sizes = within(menu.getByRole('radiogroup', { name: 'Context size' }));
+    const long = sizes.getByRole('radio', { name: '1M tokens, long context' });
+    expect(checked(sizes.getByRole('radio', { name: '200K tokens, default context' }))).toBe('true');
     expect(menu.queryByText('Long context may cost more.')).toBeNull();
     await user.click(long);
     await waitFor(() => expect(checked(long)).toBe('true'));
@@ -170,7 +175,7 @@ describe('settings in the toolbar', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Low'));
   });
 
-  test('the arrow keys go along the effort track and Enter chooses a stop', async () => {
+  test('the arrow keys go along the effort track and choose the stop they are on', async () => {
     const { user } = await openTask('t3');
     await choose(user, 'Model: Fusion', /GPT-5 mini/);
     const menu = await openMenu(user, 'Model: GPT-5 mini');
@@ -178,11 +183,9 @@ describe('settings in the toolbar', () => {
     act(() => stop('Low').focus());
     await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(document.activeElement).toBe(stop('High'));
-    // Past the last stop there is nowhere to go; pointing at one chooses nothing.
+    // Past the last stop there is nowhere to go.
     await user.keyboard('{ArrowRight}{ArrowLeft}');
     expect(document.activeElement).toBe(stop('Medium'));
-    expect(checked(stop('Medium'))).toBe('false');
-    await user.keyboard('{Enter}');
     await waitFor(() => expect(checked(stop('Medium'))).toBe('true'));
     expect(screen.getByRole('menu')).toBeTruthy();
   });
@@ -196,10 +199,10 @@ describe('settings in the toolbar', () => {
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t3');
     const menu = await openMenu(user, 'Model: Qwen3 Coder · High effort');
-    expect(menu.queryByRole('group', { name: 'Effort' })).toBeNull();
-    await user.click(menu.getByRole('menuitem', { name: 'Default effort' }));
+    expect(menu.queryByRole('group', { name: /^Effort/ })?.querySelector('input') ?? null).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: /^Default effort/ }));
     // The model has no efforts: once reset, the menu has no Effort part.
-    await waitFor(() => expect(menu.queryByText('Effort')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Default effort')).toBeNull());
     expect(document.getElementById('composer-model')!.getAttribute('aria-label')).toBe('Model: Qwen3 Coder');
   });
 
@@ -208,7 +211,7 @@ describe('settings in the toolbar', () => {
     const safe = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
     const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
     expect(allowAll.textContent).toBe(
-      'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
+      'Allow all Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
     );
     await user.click(allowAll);
     expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Allow all$/ })).toBeTruthy();
@@ -241,14 +244,19 @@ describe('settings in the toolbar', () => {
     expect(row.contains(model)).toBe(true);
     expect(row.textContent).toMatch(/^ArchivedUnarchiveThis thread is read-only\.Fusion/);
     expect(within(row).queryByRole('button', { name: 'Reopen' })).toBeNull();
-    for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
+    expect(document.getElementById('composer-model')).toBeNull();
+    expect(composer()).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     // The permission button opens its value, with the reason.
-    const menu = await openMenu(user, 'Permissions: Safe');
-    expect(menu.queryByRole('menuitemradio')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Permissions: Safe' }));
+    const shown = await screen.findByRole('dialog', { name: 'Permissions' });
+    const menu = within(shown);
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    expect(menu.queryByRole('radio')).toBeNull();
     expect(menu.getByText('Permissions').nextElementSibling!.textContent).toBe('Safe');
     expect(menu.getByText('This thread is read-only.')).toBeTruthy();
     await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // A narrow row has them all behind one button instead (css and the phone's spec), with the way to change them.
     await user.click(within(row).getByRole('button', { name: 'Model, permission and branch' }));
     const values = within(await screen.findByRole('dialog'));
@@ -271,7 +279,7 @@ describe('settings in the toolbar', () => {
     expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveProperty('disabled', false);
   });
 
-  test("while the catalogs load, the pickers' slot keeps their height: one bar with the Loading line over it", async () => {
+  test("while the catalogs load, the pickers' slot keeps their height, with the Loading line in it", async () => {
     // The snapshot lands first and /api/meta waits, as it can on the service.
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -284,8 +292,8 @@ describe('settings in the toolbar', () => {
     };
     render(<UamApp />);
     const line = (await screen.findByText('Loading the model catalog…')).closest('output')!;
-    // Out of the flow over a bar in the pickers' 28px height (css.test.ts), so the row, and the composer, do not move when they land.
-    expect(line.parentElement!.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+    // In the 28px height of the pickers, so the row, and the composer, do not move when they land.
+    expect(line.parentElement!.className).toContain('h-7');
     release();
     expect(await screen.findByRole('button', { name: /^Model: Fusion/ })).toBeTruthy();
     expect(screen.queryByText('Loading the model catalog…')).toBeNull();
@@ -294,7 +302,7 @@ describe('settings in the toolbar', () => {
   test('the row holds Attach, the model, the permission, the Tools, the branch, Stop and Send, in that order and nothing else', async () => {
     await openTask('t1');
     const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
-    const row = model.closest('form')!.lastElementChild!.querySelector('#composer-model')!.parentElement!;
+    const row = model.closest('.nd-composer-own')!;
     const names = Array.from(row.querySelectorAll('button'), (b) => b.getAttribute('aria-label') ?? b.textContent);
     expect(names).toEqual([
       expect.stringMatching(/^Attach files/),
@@ -306,8 +314,7 @@ describe('settings in the toolbar', () => {
       'Stop turn',
       'Send now',
     ]);
-    // Stop, an icon alone, and Send are circles; with text to send while a turn runs, a chevron names both ways.
-    expect(screen.getByRole('button', { name: 'Stop turn' }).classList.contains('rounded-full')).toBe(true);
+    // With text to send while a turn runs, a chevron names both ways.
     expect(screen.queryByRole('button', { name: 'More send options' })).toBeNull();
   });
 });
@@ -352,7 +359,10 @@ describe('attachments', () => {
     expect(sent[0].body.attachments).toHaveLength(1);
     // Chips only: no text, and no Copy for text it does not have.
     const bubble = (await log().findByTitle('Open build.log')).closest<HTMLElement>('[data-history-anchor]')!;
-    expect(bubble.textContent).toMatch(/^You: build\.log17 B/);
+    // A screen reader is told who wrote it by the message's name.
+    expect(bubble.querySelector('[aria-label="Your message"]')).not.toBeNull();
+    // Nodaic's `FileCard` draws the kind of the file as a badge before the name, and the link says that it opens a tab.
+    expect(bubble.textContent).toMatch(/^build\.log \(opens in a new tab\)17 B/);
     // Its foot still has Edit, the only way to send it again changed.
     expect(within(bubble).getByRole('button', { name: /^Edit message/ })).toBeTruthy();
     expect(within(bubble).queryByRole('button', { name: 'Copy message' })).toBeNull();
@@ -448,7 +458,7 @@ describe('attachments', () => {
     const long = 'a log line\n'.repeat(900);
     await user.click(composer());
     await user.paste(long);
-    await user.click(await screen.findByRole('button', { name: 'Keep pasted-text.txt as text' }));
+    await user.click(await screen.findByRole('button', { name: /^Keep pasted-text\.txt as text/ }));
     expect(screen.queryByRole('button', { name: 'Remove pasted-text.txt' })).toBeNull();
     expect(composer().value).toBe(long);
   });
@@ -516,7 +526,7 @@ describe("background commands (the work column's Commands section)", () => {
     await user.click(commands.getByRole('button', { name: '2 finished · 1 stopped' }));
     expect(
       commands.getByRole('button', {
-        name: /^Repeat the redraw tests .*background command, stopped\. Show its output$/,
+        name: /^Repeat the redraw tests +go test \.\/internal\/vterm\/\.\.\. -run Redraw -count=200 .*background command, stopped\. Show its output\s*$/,
       }),
     ).toBeTruthy();
   });
@@ -621,7 +631,10 @@ describe('composer menus and notices', () => {
     expect(menu.getByText('GitHub Copilot')).toBeTruthy();
     await waitFor(() => expect(checked(document.activeElement)).toBe('true'));
     expect(document.activeElement?.textContent).toMatch(/^Fusion/);
-    expect(document.activeElement?.hasAttribute('data-highlighted')).toBe(true);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(screen.getByRole('button', { name: /^Model: Fusion/ })).toBe(model);
+    expect(document.activeElement).toBe(model);
   });
 
   test('the model menu lines prices up in columns under one unit, says when one is unknown, and leads with the new-thread default', async () => {
@@ -647,7 +660,7 @@ describe('composer menus and notices', () => {
     const { user } = await openTask('t3');
     await user.click(await screen.findByRole('button', { name: 'Model: Fusion' }));
     const menu = within(await screen.findByRole('menu'));
-    // The unit once, above Model, Input and Output.
+    // The unit once, below the title, and the two names above their values.
     expect(menu.getAllByText('AI credits per 1M tokens')).toHaveLength(1);
     expect(menu.getByText('Input')).toBeTruthy();
     expect(menu.getByText('Output')).toBeTruthy();
@@ -655,11 +668,11 @@ describe('composer menus and notices', () => {
     // The model new threads start on (Settings, New threads) is the favourite: first, starred and said so.
     expect(rows[0].textContent).toMatch(/^Claude Haiku 4\.5/);
     expect(rows[0].textContent).toContain('Default for new threads');
-    expect(rows[0].textContent).toContain('Input 1, output 5 AI credits per 1M tokens');
+    expect(rows[0].textContent).toMatch(/Input 1, Output 5, AI credits per 1M tokens/);
     const mini = rows.find((r) => r.textContent?.startsWith('GPT-5 mini'))!;
-    expect(mini.textContent).toContain('Input 2.5, output 20 AI credits per 1M tokens');
+    expect(mini.textContent).toMatch(/Input 2\.5, Output 20, AI credits per 1M tokens/);
     const fusion = rows.find((r) => r.textContent?.startsWith('Fusion'))!;
-    expect(fusion.textContent).toContain('Varies by model');
+    expect(fusion.textContent).toContain('Input Varies, Output Varies');
     expect(fusion.textContent).toContain('30% off usage through Dec 31, 2098');
     expect(fusion.textContent).toContain('Example · GPT-5 mini · 1.75 in / 14 out after discount');
     expect(fusion.textContent).not.toContain('10% off');
@@ -699,7 +712,7 @@ describe('composer menus and notices', () => {
     const { user } = await openTask('t3');
     await user.click(await screen.findByRole('button', { name: 'Model: Fusion' }));
     const menu = within(await screen.findByRole('menu'));
-    for (const words of ['AI credits per 1M tokens', 'Input', 'Output', 'Unknown', 'Varies by model'])
+    for (const words of ['AI credits per 1M tokens', 'Input', 'Output', 'Unknown', 'Varies'])
       expect(menu.queryByText(words)).toBeNull();
     const rows = menu.getAllByRole('menuitemradio');
     expect(rows.map((r) => r.textContent).join()).not.toContain('Price unknown');
@@ -716,7 +729,7 @@ describe('composer menus and notices', () => {
     expect(document.activeElement).toBe(model);
   });
 
-  test('on a phone the model choices are a bottom sheet, as the other toolbar readers, opened on the current choice', async () => {
+  test('on a phone the model choices are a menu as wide as the screen, opened on the current choice', async () => {
     const width = window.innerWidth;
     onTestFinished(() => {
       window.innerWidth = width;
@@ -724,22 +737,20 @@ describe('composer menus and notices', () => {
     window.innerWidth = 390;
     const { user } = await openTask('t3');
     const model = await screen.findByRole('button', { name: 'Model: Fusion' });
-    expect(model.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(model.getAttribute('aria-haspopup')).toBe('menu');
     await user.click(model);
-    const sheet = within(await screen.findByRole('dialog', { name: 'Model' }));
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(sheet.getByText('GitHub Copilot')).toBeTruthy();
+    const menu = within(await screen.findByRole('menu'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(menu.getByText('GitHub Copilot')).toBeTruthy();
     await waitFor(() => expect(checked(document.activeElement)).toBe('true'));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(model));
-    // A choice saves and closes the sheet, as it closes the menu.
+    // A choice saves and closes the menu.
     await user.click(model);
-    await user.click(
-      within(await screen.findByRole('dialog', { name: 'Model' })).getByRole('radio', { name: /GPT-5 mini/ }),
-    );
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: /GPT-5 mini/ }));
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBeTruthy();
-    expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   });
 
   test('choices that all have a group show no empty heading, and the price columns head the first group, in the menu and on a phone', async () => {
@@ -751,21 +762,25 @@ describe('composer menus and notices', () => {
         heading="GitHub Copilot"
         value="mock/m1"
         display="m1"
-        choices={[{ value: 'mock/m1', label: 'm1', group: 'mock' }]}
+        choices={[{ value: 'mock/m1', label: 'm1', group: 'mock', cells: ['4', '20'] }]}
         disabled={false}
-        columns={<span>Price columns</span>}
+        columns={{ names: ['Input', 'Output'], note: 'Credits' }}
         onChange={() => {}}
       />
     );
     const user = withMouse(userEvent.setup());
     const desktop = render(picker());
-    await user.click(screen.getByRole('button', { name: 'Model: m1' }));
-    const menu = within(await screen.findByRole('menu'));
-    expect(menu.getByText('mock')).toBeTruthy();
-    expect(menu.getByRole('menuitemradio', { name: 'm1' })).toBeTruthy();
-    expect(menu.queryByText('GitHub Copilot')).toBeNull();
-    expect(menu.getByText('Price columns')).toBeTruthy();
+    const open = async () => {
+      await user.click(screen.getByRole('button', { name: 'Model: m1' }));
+      const menu = within(await screen.findByRole('menu'));
+      expect(menu.getByText('mock')).toBeTruthy();
+      expect(menu.getByRole('menuitemradio', { name: /^m1/ })).toBeTruthy();
+      expect(menu.queryByText('GitHub Copilot')).toBeNull();
+      expect(menu.getByText('Input')).toBeTruthy();
+    };
+    await open();
     desktop.unmount();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
     const width = window.innerWidth;
     onTestFinished(() => {
@@ -773,12 +788,7 @@ describe('composer menus and notices', () => {
     });
     window.innerWidth = 390;
     render(picker());
-    await user.click(screen.getByRole('button', { name: 'Model: m1' }));
-    const sheet = within(await screen.findByRole('dialog', { name: 'Model' }));
-    expect(sheet.getByText('mock')).toBeTruthy();
-    expect(sheet.getByRole('radio', { name: 'm1' })).toBeTruthy();
-    expect(sheet.queryByText('GitHub Copilot')).toBeNull();
-    expect(sheet.getByText('Price columns')).toBeTruthy();
+    await open();
   });
 
   test('the toolbar has no empty Tools menu and Attach has a clean name', async () => {
@@ -907,15 +917,16 @@ describe('the permissions picker and the requests it bypasses', () => {
     const allowAll = menu.getByRole('menuitemradio', { name: /^Allow all/ });
     expect(allowAll.textContent).toContain('Also allows 1 waiting request');
     expect(allowAll.textContent).toContain('chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*');
-    const grants = menu.getByRole('group', { name: 'Allowed for this session' });
-    const rows = within(grants).getAllByRole('menuitem', { name: /Revoke/ });
+    const grants = menu.getByRole('menuitem', { name: /^Allowed for this session/ });
+    const rows = within(grants).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/^Every file write Since .* Revoke\. Copilot clears every session grant at once\.$/),
-      expect.stringMatching(/^Every mkdir or touch command Since .* Revoke\. Copilot clears every session grant/),
+      expect.stringMatching(/^Every file write ?Since notes\.txt, /),
+      expect.stringMatching(/^Every mkdir or touch command ?Since mkdir -p tmp, /),
     ]);
-    expect(rows[0].textContent).toContain('Since notes.txt');
-    expect(grants.textContent).toContain('Revoke clears every grant: Copilot cannot drop one alone.');
-    await user.click(within(grants).getByRole('menuitem', { name: 'Clear all' }));
+    // One action for all of them, and why there is no other.
+    expect(grants.textContent).toContain('Copilot cannot drop one alone.');
+    expect(within(grants).getAllByRole('button')).toHaveLength(1);
+    await user.click(within(grants).getByRole('button', { name: 'Revoke all' }));
     expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeTruthy();
   });
 
@@ -943,9 +954,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t6');
     const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · .*3 allowed$/);
-    const rows = within(menu.getByRole('group', { name: 'Allowed for this session' })).getAllByRole('menuitem', {
-      name: /Revoke/,
-    });
+    const rows = within(menu.getByRole('menuitem', { name: /^Allowed for this session/ })).getAllByRole('listitem');
     expect(rows[0].textContent).toMatch(/Since zsh\/aliases\.zsh, /);
     expect(rows[1].textContent).toMatch(/Since \/etc\/hosts, /);
     // A command keeps its absolute program path, as on its card.

@@ -97,7 +97,7 @@ test('a command the stop cut reads as stopped, not as a call without a result', 
   // The turn's details count the cut call as stopped.
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
-    .click({ position: { x: 4, y: 8 } });
+    .click();
   await expect(conversation(page).getByText(/1 stopped/)).toBeVisible();
   await expect(conversation(page).getByText(/without a result/)).toBeHidden();
 });

@@ -5,6 +5,7 @@ import type { Item } from '../../src/api';
 import { parseCardPress } from '../../src/lib/cardPress';
 import * as data from '../../src/mock/data';
 import { log, openTask } from './render';
+import { titleOf } from './details';
 
 const PRESS =
   '[uam_surface action] {"version":"1.0","action":{"name":"run","surfaceId":"load","sourceComponentId":"run","timestamp":"2026-11-13T18:20:00Z","label":"Run","title":"Load test","context":{"users":250,"env":["staging","canary"],"traces":false,"note":""},"fields":{"users":"Concurrent users","traces":"Record traces","env":" "}}}';
@@ -34,7 +35,7 @@ test('an old card is a line in the steps of its turn, without an error', async (
   expect(log().queryByText('Card')).toBeNull();
   await user.click(log().getByRole('button', { name: /this turn's details$/ }));
   const row = (await log().findByText('Card')).closest('button')!;
-  expect(row.textContent).toBe('UAM Card');
+  expect(titleOf(row.closest('.nd-work')!)).toBe('UAM Card');
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -44,7 +45,8 @@ test('an old button press reads as the button, its card and what it sent, and co
     { id: 'said', kind: 'assistant', time, text: 'The load test runs.' },
   ]);
   const { user } = await openTask(task.id);
-  const chip = await log().findByRole('group', { name: 'You: Pressed Run · Load test' });
+  const chip = await log().findByRole('article', { name: 'Your message' });
+  expect(within(chip).getByText(/^Pressed/).textContent).toBe('Pressed Run · Load test');
   const rows = [...chip.querySelectorAll('dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling!.textContent}`);
   expect(rows).toEqual(['Concurrent users=250', 'env=staging, canary', 'Record traces=false', 'note=—']);
   expect(log().queryByText(/uam_surface action/)).toBeNull();

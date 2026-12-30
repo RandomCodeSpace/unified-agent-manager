@@ -373,7 +373,7 @@ test('two messages given with Send now and a crash before the agent has them: bo
     await page.getByRole('button', { name: 'Send now: the second given' }).click();
     await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(conv.getByText('You (accepted, not delivered yet):')).toHaveCount(2);
+    await expect(conv.getByText('Accepted: sent to the agent, delivery not confirmed yet')).toHaveCount(2);
     // Both are saved as messages that the agent may not have.
     const saved = () => JSON.stringify(savedThreads(path.join(own.root, 'config')));
     await expect.poll(() => /"unchecked": ?true/.test(saved())).toBe(true);

@@ -62,7 +62,7 @@ test('a new background call does not restart a cut-off call, including in the st
   // Neither call is a row in the words: the live line opens them.
   expect(view.queryByText(/new build|old build/)).toBeNull();
   fireEvent.click(view.getByRole('button', { name: activity }));
-  expect(view.getByText('no result')).toBeTruthy();
+  expect(view.getByText('No result')).toBeTruthy();
   expect(view.queryByText('Running old build')).toBeNull();
   expect(view.getByText('Running new build')).toBeTruthy();
   view.rerender(
@@ -74,7 +74,7 @@ test('a new background call does not restart a cut-off call, including in the st
       live={false}
     />,
   );
-  expect(view.container.querySelector('[data-turn-end]')!.textContent).toMatch(/^Stopped·11s/);
+  expect(view.container.querySelector('[data-turn-end]')!.textContent).toMatch(/^Stopped · 11s/);
   expect(view.queryByText('Running new build')).toBeNull();
   expect(view.getByRole('button', { name: activity }).getAttribute('aria-expanded')).toBe('true');
 });

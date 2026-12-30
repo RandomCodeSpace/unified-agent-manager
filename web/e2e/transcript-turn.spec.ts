@@ -160,7 +160,10 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   const preview = page.getByRole('complementary', { name: 'Preview app.go' });
   await expect(preview).toBeVisible();
   await expect(preview.getByText('// line 12', { exact: true })).toBeVisible();
-  await expect(preview.locator('li[data-marked]')).toHaveText('12');
+  const marked = preview.getByRole('row').and(page.locator('[aria-current="location"]'));
+  await expect(marked).toHaveAttribute('aria-rowindex', '12');
+  await expect(marked).toHaveAccessibleName('12 // line 12');
+  await expect(marked).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(preview).toHaveCount(0);
   await expect(tag).toBeFocused();
@@ -281,7 +284,7 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await expect(claim('I updated the README.').getByRole('img', { name: 'Not verified' })).toBeVisible();
   // Then the files the turn changed.
   await expect(card.getByRole('heading', { name: 'Changed in this turn' })).toBeVisible();
-  await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/b\.py\s*\+1$/);
+  await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/^b\.py\s*1 added\s*\+1$/);
 
   await rows.nth(0).getByRole('button', { name: 'Show output' }).click();
   const output = page

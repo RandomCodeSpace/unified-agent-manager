@@ -45,7 +45,7 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   await startThread(page, project, 'before commands');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   const box = page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
   await box.click();
@@ -94,7 +94,7 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   await expect(output).toBeHidden();
 
   // Commands add nothing to the conversation and ask the model nothing.
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
   expect(model.served().map((s) => s.fixture)).toEqual(['reply before commands']);
 });
 
@@ -116,7 +116,7 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
     await answered;
 
     const box = page.getByRole('textbox', { name: 'Message' });
-    const ghost = 'Suggestion: Run the tests now, press Right Arrow to use it';
+    const ghost = 'Suggestion: Run the tests now Press the right arrow key to take it.';
     await expect(box).toHaveAccessibleDescription(ghost);
     await expect(box).toHaveValue('');
     await box.press('ArrowRight');
@@ -130,7 +130,7 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
     await expect(box).not.toHaveAccessibleDescription(/Suggestion/);
     await box.press('Backspace');
     await expect(box).toHaveAccessibleDescription(ghost);
-    await page.getByRole('button', { name: 'Use suggestion' }).click();
+    await page.getByRole('button', { name: 'Take the suggestion' }).click();
     await expect(box).toHaveValue('Run the tests now');
     await box.fill('');
     // The draft is written shortly after the last change; reload once it no longer holds the suggestion.
@@ -223,7 +223,7 @@ test("@ lists the repository's files and directories, untracked included and ign
   await page.keyboard.press('Enter');
   await expect(list).toBeHidden();
   await expect(box).toHaveValue('please read @src/deep/widget.ts ');
-  const chip = page.getByRole('button', { name: 'Remove file reference src/deep/widget.ts' });
+  const chip = page.getByRole('button', { name: 'Remove src/deep/widget.ts' });
   await expect(chip).toBeVisible();
 
   await page.keyboard.press('Enter');
@@ -369,7 +369,7 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await startThread(page, project, 'main topic');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   const box = messageBox(page);
   const tag = page.getByText('Aside · not sent to the agent', { exact: true });
@@ -384,12 +384,16 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await expect(reader.getByText('what was the topic?')).toBeVisible();
   await expect(reader.getByText('after the turn ended')).toBeVisible();
   await expect(reader).toContainText('Never sent to the agent.');
-  // Over the composer: the reader stands on the composer's top edge, in its column.
+  // The reader stays in the composer's column and close to its top edge.
   const r = (await reader.boundingBox())!;
+  const view = page.viewportSize()!;
   expect(r.x).toBeGreaterThanOrEqual(composer.x - 1);
   expect(r.x + r.width).toBeLessThanOrEqual(composer.x + composer.width + 1);
   expect(r.y + r.height).toBeLessThanOrEqual(composer.y + composer.height);
   expect(r.y + r.height).toBeGreaterThan(composer.y - 120);
+  expect(r.x).toBeGreaterThanOrEqual(0);
+  expect(r.x + r.width).toBeLessThanOrEqual(view.width);
+  expect(r.y + r.height).toBeLessThanOrEqual(view.height);
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
   await expect(box).toHaveValue('');
@@ -398,7 +402,7 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   // The turn's details carry a chip; the conversation has no new message and the agent was asked nothing.
   await toggleDetails(turnDetails(page));
   await expect(conv.getByRole('button', { name: '1 aside in this turn' })).toBeVisible();
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
   await expect(conv.getByText('what was the topic?')).toHaveCount(0);
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['reply main topic', 'aside what was the topic?']);
@@ -520,7 +524,7 @@ test('a command list that fails to load holds slash input and offers Retry comma
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await expect(box).toHaveValue('/compact');
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   fail = false;
   await retry.click();
@@ -530,6 +534,6 @@ test('a command list that fails to load holds slash input and offers Retry comma
     page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/compact\. / }),
   ).toBeVisible();
   await expect(box).toHaveValue('/compact');
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
   expect(model.served()).toHaveLength(1);
 });

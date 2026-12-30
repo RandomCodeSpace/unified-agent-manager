@@ -182,7 +182,7 @@ test.each([
   const button = await screen.findByRole('button', { name });
   const card = within(button.closest('form')!);
   expect(card.getByText('Run this command on your computer?')).toBeTruthy();
-  expect(card.getByRole('region', { name: 'Command' }).textContent).toBe(
+  expect(card.getByRole('region', { name: 'Command' }).querySelector('pre')!.textContent).toBe(
     "Start-Process ssh -ArgumentList '-N -L 5173:localhost:5173 you@server'",
   );
   expect(card.getByText(/^Always allow adds/).textContent).toBe(
@@ -230,7 +230,9 @@ test('the next question starts at the top, and shows each space of the rule', as
     }),
   );
   await user.click(screen.getByRole('button', { name: 'Run once' }));
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Command' }).textContent).toBe('Get-Item  b'));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Command' }).querySelector('pre')!.textContent).toBe('Get-Item  b'),
+  );
   const rule = screen.getByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'Get-Item  *');
   expect(rule.className).toContain('whitespace-pre-wrap');
   expect(screen.getByRole('region', { name: 'Command' }).scrollTop).toBe(0);

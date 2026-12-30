@@ -42,13 +42,15 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^README\.md \+1 −1 ?, modified$/);
-  await expect(files.nth(1)).toHaveAccessibleName(/^notes\.txt \+2 ?, untracked$/);
+  await expect(files.nth(0)).toHaveAccessibleName(/^README\.md 1 added, 1 removed ?, modified$/);
+  await expect(files.nth(1)).toHaveAccessibleName(/^notes\.txt 2 added ?, untracked$/);
 
+  await expect(files.nth(0)).toContainText(/\+1\s*−1/);
+  await expect(files.nth(1)).toContainText('+2');
   const readme = panel.getByRole('region', { name: 'README.md' });
   await files.nth(0).click();
-  await expect(readme.getByRole('row', { name: /- # Fixture$/ })).toBeVisible();
-  await expect(readme.getByRole('row', { name: /\+ # Edited fixture$/ })).toBeVisible();
+  await expect(readme.getByRole('row', { name: /− removed # Fixture$/ })).toBeVisible();
+  await expect(readme.getByRole('row', { name: /\+ added # Edited fixture$/ })).toBeVisible();
   // One file at a time: Next opens the one after it.
   await expect(panel.getByText('1 of 2')).toBeVisible();
   await panel.getByRole('button', { name: 'Next file' }).click();
@@ -57,7 +59,7 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   // At the last file Next reads disabled and keeps focus.
   await expect(panel.getByRole('button', { name: 'Next file' })).toBeDisabled();
   await expect(panel.getByRole('button', { name: 'Next file' })).toBeFocused();
-  await expect(notes.getByRole('row', { name: /\+ second line$/ })).toBeVisible();
+  await expect(notes.getByRole('row', { name: /\+ added second line$/ })).toBeVisible();
 });
 
 // The agent can name the Project's folder by a link to it.
@@ -90,7 +92,7 @@ test('a file the agent writes through a link is counted and listed in Changes', 
     await page.getByRole('button', { name: /^Changes .*1 file ?\. Show them$/ }).click();
     const panel = await changesPanel(page);
     const readme = panel.getByRole('region', { name: 'README.md' });
-    await expect(readme.getByRole('row', { name: /\+ # Edited fixture$/ })).toBeVisible();
+    await expect(readme.getByRole('row', { name: /\+ added # Edited fixture$/ })).toBeVisible();
   } finally {
     fs.unlinkSync(link);
   }

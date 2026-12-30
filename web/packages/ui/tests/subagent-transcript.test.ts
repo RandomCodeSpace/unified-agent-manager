@@ -37,8 +37,6 @@ const element =
     React.createElement(tag, null, children);
 const modules = {
   './Details': {
-    DetailVisibility: shell,
-    useDetailVisibility: () => true,
     BodyNotice: () => null,
     useBodyCopy: () => ({}),
     useDisclosure: (key) => {
@@ -108,18 +106,17 @@ const modules = {
     SubagentLinkContext: React.createContext(null),
     WorkdirContext: React.createContext(''),
     Spinner: () => null,
-    StepDots: () => null,
     Dot: () => null,
     SubagentIdleIcon: () => null,
     WorkingMark: () => null,
     useApp: () => ({ meta: null }),
+    useMedia: () => false,
     clockTime: (at) => new Date(at).toISOString().slice(11, 19),
     dateTime: (at) => new Date(at).toISOString(),
   },
   './interactions/parts': { DecidedRow: ({ interaction }) => React.createElement('p', null, interaction.id) },
   './LiveOutput': { LiveOutput: () => null },
   './StatusLine': { todoBlocks: () => [], liveLine: () => null, liveClock: (ms) => `${Math.floor(ms / 1000)}s` },
-  './ui/spinner': { StepDots: () => null },
   '../lib/todos': { todoTally: () => ({ done: 0, total: 0, stages: [], open: 0 }) },
   // Process notes have their own DOM tests; here every reply stays whole.
   '../lib/richMarkdown': { proseOnly: () => false, plainWords: () => false },
@@ -127,6 +124,7 @@ const modules = {
   '../lib/lazyAgain': { lazyAgain: React.lazy },
   './VisualBoundary': { VisualBoundary: ({ children }) => children, Contained: ({ children }) => children },
   './Plan': { PlanNotice: () => null },
+  './Handoff': { InterruptedCard: () => null },
   './PageCardSkeleton': { PageCardSkeleton: () => null },
   './ui/blocks': {
     Blocks: ({ items }) => React.createElement('span', null, items.map((block) => block.title).join(' ')),
@@ -142,7 +140,7 @@ const modules = {
       }),
     rowClass: '',
   },
-  './ui/chip': { Chip: element('span') },
+  './ui/actions': { ActionItems: () => null },
   './ui/dialog': { PHONE: '(width < 481px)' },
   './ui/collapse': {
     Collapse: ({ open, children }) => (open ? children : null),
@@ -157,11 +155,20 @@ const modules = {
     TaskList: React.createContext({ sessions: [] }),
   },
 };
+
+const loadFromPart = (name) => {
+  if (name.startsWith('./')) return modules[`./transcript/${name.slice(2)}`];
+  if (name.startsWith('../../')) return modules[`../${name.slice(6)}`] ?? require(name);
+  if (name.startsWith('../')) return modules[`./${name.slice(3)}`] ?? require(name);
+  return require(name);
+};
+// Each part after the ones it takes from.
 const transcriptParts = [
   'shared',
-  'stepFrame',
+  'row',
   'question',
   'tools',
+  'toolStep',
   'arrivals',
   'notes',
   'childEvents',
@@ -178,12 +185,6 @@ const transcriptParts = [
   'folds',
   'settledTurn',
 ];
-const loadFromPart = (name) => {
-  if (name.startsWith('./')) return modules[`./transcript/${name.slice(2)}`];
-  if (name.startsWith('../../')) return modules[`../${name.slice(6)}`] ?? require(name);
-  if (name.startsWith('../')) return modules[`./${name.slice(3)}`] ?? require(name);
-  return require(name);
-};
 for (const part of transcriptParts) {
   const partSource = await readFile(new URL(`../src/components/transcript/${part}.tsx`, import.meta.url), 'utf8');
   modules[`./transcript/${part}`] = await runModule(partSource, `${part}.tsx`, {
@@ -314,7 +315,10 @@ test('a running turn ends in its live line, never in rows: the running call and 
   assert.doesNotMatch(pending, /Waiting for your approval/);
   // Running, the turn's last row is its live line, which opens the steps so far; the call has no row of its own.
   const running = draw([]);
-  assert.match(running, /data-live-line=""[^>]*aria-label="Thinking\. Show the steps so far"/);
+  assert.match(
+    running,
+    /data-live-line=""[\s\S]*<button[^>]*aria-expanded="false"[\s\S]*>Thinking<\/span><span class="nd-turn-press nd">\. Show the steps so far<\/span>/,
+  );
   assert.doesNotMatch(running, />bash<[\s\S]*, running/);
 });
 
@@ -333,14 +337,14 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
     working: false,
     subagents: [],
   };
-  const draw = (child) =>
-    renderToStaticMarkup(
-      React.createElement(exports.Transcript, {
-        ...props,
-        agentId: child ? 'child' : undefined,
-        items: child ? mainItems.map((item) => ({ ...item, agent_id: 'child' })) : mainItems,
-      }),
-    );
+  const transcript = (child) =>
+    React.createElement(exports.Transcript, {
+      ...props,
+      key: String(child),
+      agentId: child ? 'child' : undefined,
+      items: child ? mainItems.map((item) => ({ ...item, agent_id: 'child' })) : mainItems,
+    });
+  const draw = (child) => renderToStaticMarkup(transcript(child));
   disclosureValues.set('turn:shared', true);
   disclosureKeys.length = 0;
   try {
@@ -357,15 +361,28 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
     assert.doesNotMatch(child, /id="[^"]*-timeline"/);
     disclosureValues.set(childKey, true);
     const openChild = draw(true);
-    const target = (markup) => /aria-controls="([^"]+)"/.exec(markup)?.[1];
-    assert.equal(target(main), 'turn-shared-timeline');
-    assert.notEqual(target(openChild), target(main));
-    assert.ok(openChild.includes(`id="${target(openChild)}"`));
-    const ids = [...(main + openChild).matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    // Both on one page: an id that React gives differs only within one tree.
+    const both = renderToStaticMarkup(React.createElement(React.Fragment, null, transcript(false), transcript(true)));
+    const ids = [...both.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
     assert.equal(new Set(ids).size, ids.length);
     // Scroll restoration remains keyed to the original item/group identity.
     assert.match(main, /data-history-anchor="turn-head-shared"/);
     assert.match(openChild, /data-history-anchor="turn-head-shared"/);
+    // Each line's button says which element it opens, the child's another one than the main's: the box that holds its
+    // own steps.
+    const opened = [...both.matchAll(/aria-controls="([^"]+)"/g)].map((match) => match[1]);
+    assert.equal(opened.length, 2);
+    assert.notEqual(opened[1], opened[0]);
+    const places = [
+      `id="${opened[0]}"`,
+      'id="turn-shared-timeline"',
+      `id="${opened[1]}"`,
+      `-timeline" role="list"`,
+    ].map((text, n) => (n === 3 ? both.lastIndexOf(text) : both.indexOf(text)));
+    assert.ok(
+      places.every((at, n) => at > (places[n - 1] ?? -1)),
+      `each button's box holds its steps: ${places}`,
+    );
   } finally {
     disclosureValues.clear();
     disclosureKeys.length = 0;

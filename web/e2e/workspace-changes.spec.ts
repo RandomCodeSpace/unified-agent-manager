@@ -41,11 +41,11 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await capturedTurn(page, 1);
-  await expect(conv.getByRole('button', { name: /^Changed 2 files/ })).toBeVisible();
-  const first = conv.getByRole('button', { name: /^Changed 1 file/ });
-  await expect(first).toHaveAccessibleName(/^Changed 1 file \+1/);
+  await expect(conv.getByRole('button', { name: /^2 files\b/ })).toBeVisible();
+  const first = conv.getByRole('button', { name: /^1 file\b/ });
+  await expect(first).toHaveAccessibleName(/^1 file\b.*\b1 added/);
   await first.click();
-  const reader = page.getByRole('dialog', { name: "This turn's changes" });
+  const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByRole('listitem')).toContainText('one.txt');
   // Relative to the Thread folder; the full path is the row's title (a temp folder can be under a link).
@@ -83,8 +83,8 @@ test("a file the agent names through a link to the folder counts among the turn'
   await expect(conv.getByText('Written through the link.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await capturedTurn(page, 0);
-  await conv.getByRole('button', { name: 'Changed 1 file +2', exact: true }).click();
-  const reader = page.getByRole('dialog', { name: "This turn's changes" });
+  await conv.getByRole('button', { name: /^1 file\b.*\b2 added/ }).click();
+  const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByTitle(path.join(fs.realpathSync(workdir), 'linked.txt'))).toHaveText('linked.txt');
 });

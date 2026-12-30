@@ -3,6 +3,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { agentRow, delegate, pickMode, script, subagentAsked } from './activity-helpers';
 import {
+  switchTarget,
   binary,
   conversation,
   expect,
@@ -85,7 +86,7 @@ async function startWork(browser: Browser, mockURL: string, workdir: string): Pr
     await openSettings(page, 'Conversation');
     const toggle = page.getByRole('switch', { name: SETTING });
     await expect(toggle).not.toBeChecked();
-    await toggle.click();
+    await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     await page.keyboard.press('Escape');
     await newThread(page, own.project);
@@ -173,10 +174,12 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     expect(seen.states.toSorted()).toEqual(['State: Working', 'Stop thread']);
     expect(seen.lines).toEqual(['In the background: 1 subagent']);
     expect(seen.texts).toEqual(['delegate the count', 'Counter is at work.']);
-    const line = conv.getByRole('note').filter({ hasText: /kept the cache active/ });
+    const line = conv.locator('[data-clock]').filter({ hasText: /kept the cache active/ });
     await expect(line).toHaveCount(0);
     await toggleDetails(turnDetails(page));
     await expect(line).toHaveCount(1);
+    await expect(line).toBeVisible();
+    await expect(line.locator('time')).toHaveAttribute('datetime', waits.notes[0].time);
 
     // The subagent ends, and the agent goes on as it does without the setting: one turn, with one end line.
     await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: WORK * 1000 });
@@ -189,7 +192,9 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     outlived(ended);
     const times = ended.notes.length;
     expect(times).toBe(keptBy(model));
-    await expect(line).toContainText(times > 1 ? `kept the cache active, ${times} times` : /kept the cache active ·/);
+    await expect(line.getByText(/kept the cache active/)).toContainText(
+      times > 1 ? `kept the cache active, ${times} times` : /kept the cache active$/,
+    );
 
     // The search finds the answer, which Copilot has in the turn that UAM's message began.
     await expect

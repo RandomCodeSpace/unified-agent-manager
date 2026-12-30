@@ -25,7 +25,7 @@ const openDetails = (page: Page) => toggleDetails(turnDetails(page));
 /** The lines of other Threads in the open details, by the name each starts with. */
 const arrivals = (page: Page, name?: string) => {
   const lines = conversation(page).locator('[data-arrival]');
-  return name ? lines.filter({ has: page.getByRole('button', { name, exact: true }) }) : lines;
+  return name ? lines.filter({ has: page.getByRole('button', { name: `Open ${name}`, exact: true }) }) : lines;
 };
 
 const top = async (el: Locator) => (await el.boundingBox())!.y;
@@ -96,9 +96,11 @@ test('a message and its answer are one line each in the details; a thread with m
     await expect(turnDetails(page)).toHaveAccessibleName(/Receiver answered/);
     await expect(answered).toHaveCount(0);
     await openDetails(page);
-    await expect(answered).toHaveText(/^Receiver\s*answered: “My folder is the project root\.”$/);
+    await expect(answered.locator('.nd-work-title')).toHaveText(
+      /^Receiver\s*answered: “My folder is the project root\.”$/,
+    );
     await expect(log.getByText('I keep it.')).toHaveCount(0);
-    const rest = answered.getByRole('button', { name: /^Receiver answered: / });
+    const rest = answered.getByRole('button', { name: /Receiver answered: / });
     await rest.click();
     await expect(rest).toHaveAttribute('aria-expanded', 'true');
     await expect(log.getByText('I keep it.')).toBeVisible();
@@ -106,13 +108,19 @@ test('a message and its answer are one line each in the details; a thread with m
     // On a phone the line stays one line, and both of its controls take a finger.
     await page.setViewportSize({ width: 390, height: 844 });
     await rest.click();
+    await expect(rest).toHaveAttribute('aria-expanded', 'false');
     await expect(log.getByText('I keep it.')).toHaveCount(0);
-    expect((await answered.boundingBox())!.height).toBeLessThanOrEqual(48);
+    // The step also contains the turn's usage details below the reply. The two controls must fit on one line.
+    const reply = (await rest.boundingBox())!;
+    const open = (await answered.getByRole('button', { name: 'Open Receiver', exact: true }).boundingBox())!;
+    const topEdge = Math.min(reply.y, open.y);
+    expect(Math.max(reply.y + reply.height, open.y + open.height) - topEdge).toBeLessThanOrEqual(48);
     expect(await log.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 720 });
 
     // The receiver's side: the name opens it, and the whole exchange is in its details.
-    await answered.getByRole('button', { name: 'Receiver', exact: true }).click();
+    await answered.hover();
+    await answered.getByRole('button', { name: 'Open Receiver', exact: true }).click();
     await expect(page).toHaveURL(`${uam.url}/#task=${receiver}`);
     const asked = arrivals(page, 'Sender');
     for (const again of [false, true]) {
@@ -121,7 +129,7 @@ test('a message and its answer are one line each in the details; a thread with m
       await expect(log.getByText('Waiting.')).toBeVisible();
       await expect(log.getByText('I keep it.')).toHaveCount(0);
       await openDetails(page);
-      await expect(asked).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
+      await expect(asked.locator('.nd-work-title')).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
       await expect(log.getByText('I keep it.')).toBeVisible();
     }
 
@@ -175,7 +183,7 @@ test('a child asks the thread that started it: the details have one line for the
       await expect(log.locator('[data-turn-end]')).toHaveCount(2);
       await expect(log.getByText('Use port 8080.', { exact: true })).toHaveCount(0);
       await openDetails(page);
-      await expect(lines).toHaveText([
+      await expect(lines.locator('.nd-work-title')).toHaveText([
         /^Writer\s*asked: “Which port do I use\?”/,
         /^Writer\s*finished: Draft with port 8080\./,
       ]);
@@ -217,7 +225,9 @@ test("a started thread's end is one line also when its words are on an older pag
   await expect(log.getByText('I read the draft.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await openDetails(page);
-  await expect(arrivals(page)).toHaveText([/^Writer\s*finished: The draft is in the folder\./]);
+  await expect(arrivals(page).locator('.nd-work-title')).toHaveText([
+    /^Writer\s*finished: The draft is in the folder\./,
+  ]);
 
   let older = () => {};
   const released = new Promise<void>((resolve) => (older = resolve));
@@ -228,13 +238,15 @@ test("a started thread's end is one line also when its words are on an older pag
   await page.reload();
   await expect(log.getByText('I read the draft.')).toBeVisible();
   await openDetails(page);
-  await expect(arrivals(page)).toHaveText([/^Writer\s*finished$/]);
+  await expect(arrivals(page).locator('.nd-work-title')).toHaveText([/^Writer\s*finished$/]);
   await expect(log.getByText('Drafting started.')).toHaveCount(0);
   older();
   await log.hover();
   await page.mouse.wheel(0, -2000);
   await expect(log.getByText('Drafting started.')).toBeVisible();
-  await expect(arrivals(page)).toHaveText([/^Writer\s*finished: The draft is in the folder\./]);
+  await expect(arrivals(page).locator('.nd-work-title')).toHaveText([
+    /^Writer\s*finished: The draft is in the folder\./,
+  ]);
 });
 
 test('a child request cannot launch a sibling without owner confirmation in Allow all', async ({
@@ -265,7 +277,7 @@ test('a child request cannot launch a sibling without owner confirmation in Allo
     model.reply('review the draft', 'Reviewed.');
     model.reply('Review started.', 'Acknowledged.');
     await send(page, 'Start thread');
-    const card = page.getByRole('group', { name: /^Start a new thread in project / });
+    const card = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
     await expect(card).toHaveAccessibleName(/review the draft/);
     const children = async () =>
       ((await uam.api('GET', '/api/sessions')) as { name: string; spawned_by?: string }[])
@@ -279,7 +291,9 @@ test('a child request cannot launch a sibling without owner confirmation in Allo
     await expect(threadState(page, 'Finished')).toBeVisible();
     await openDetails(page);
     await expect(conversation(page).getByText('Review started.', { exact: true })).toBeVisible();
-    await expect(arrivals(page, 'Writer').first()).toHaveText(/^Writer\s*asked: “Please start a separate review/);
+    await expect(arrivals(page, 'Writer').first().locator('.nd-work-title')).toHaveText(
+      /^Writer\s*asked: “Please start a separate review/,
+    );
   });
 });
 
@@ -330,14 +344,15 @@ test('the closed line above the composer names the sender; its turn then starts 
     await openDetails(page);
     await expect(conversation(page).getByText('Good to know.')).toBeVisible();
     const line = arrivals(page, 'Sender');
-    await expect(line).toHaveText(/^Sender\s*asked: “The checks finished\.”/);
+    await expect(line.locator('.nd-work-title')).toHaveText(/^Sender\s*asked: “The checks finished\.”/);
     await page.reload();
     await openDetails(page);
-    await line.getByRole('button', { name: 'Sender', exact: true }).click();
+    await line.hover();
+    await line.getByRole('button', { name: 'Open Sender', exact: true }).click();
     await expect(page).toHaveURL(`${uam.url}/#task=${sender}`);
     await expect(conversation(page).getByText('It was read.')).toBeVisible();
     await openDetails(page);
-    await expect(arrivals(page)).toHaveText([/^Receiver\s*answered: “Good to know\.”/]);
+    await expect(arrivals(page).locator('.nd-work-title')).toHaveText([/^Receiver\s*answered: “Good to know\.”/]);
   });
 });
 
@@ -358,7 +373,7 @@ test('a message is judged again when it is delivered: no longer allowed, the sen
     await page.goto(`${uam.url}/#task=${sender}`);
     await expect(conversation(page).getByText('I go on without it.')).toBeVisible();
     await openDetails(page);
-    await expect(arrivals(page, 'Receiver')).toHaveText(
+    await expect(arrivals(page, 'Receiver').locator('.nd-work-title')).toHaveText(
       /^Receiver\s*did not answer: thread "Receiver" has more permissions/,
     );
   });

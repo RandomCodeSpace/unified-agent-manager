@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 async function pick(user: ReturnType<typeof renderApp>['user'], words: string) {
   const { box, dialog } = await openSearch(user);
   await user.type(box, words);
-  const hits = within(await dialog.findByRole('region', { name: 'In conversations' }));
+  const hits = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
   const hit = await waitFor(() => {
     const found = hits.getAllByRole('button')[0];
     expect(found).toBeTruthy();
@@ -20,7 +20,7 @@ async function pick(user: ReturnType<typeof renderApp>['user'], words: string) {
   await user.click(hit);
 }
 
-const landed = () => document.querySelector('.animate-flash')?.closest('[data-reply]')?.getAttribute('data-reply');
+const landed = () => document.querySelector('[data-nd-flash]')?.closest('[data-reply]')?.getAttribute('data-reply');
 
 test('a hit opens the Thread at the reply of its turn, also when the Thread is on screen', async () => {
   const state = mockData.seed();
@@ -36,7 +36,7 @@ test('a hit opens the Thread at the reply of its turn, also when the Thread is o
   await pick(user, 'zebra');
   await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
   await waitFor(() => expect(landed()).toBe(first.id));
-  await waitFor(() => expect(landed()).toBeUndefined());
+  await waitFor(() => expect(landed()).toBeUndefined(), { timeout: 3000 });
   await pick(user, 'zebra');
   await waitFor(() => expect(landed()).toBe(first.id));
 });

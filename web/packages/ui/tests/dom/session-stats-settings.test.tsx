@@ -27,9 +27,13 @@ describe('Settings → Session stats', () => {
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'QR codes' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Session stats as QR codes' });
-    expect(await within(dialog).findByRole('img', { name: 'Code 1 of 4' })).toBeTruthy();
-    expect(within(dialog).getAllByRole('img')).toHaveLength(4);
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Session stats as QR codes',
+      description: /no text of a thread\.$/,
+    });
+    // One drawing on one white ground; its name counts the codes in it.
+    expect(await within(dialog).findByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
+    expect(within(dialog).getAllByRole('img')).toHaveLength(1);
     await user.click(within(dialog).getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session stats as QR codes' })).toBeNull());
   });
@@ -51,7 +55,7 @@ describe('Settings → Session stats', () => {
     }
   });
 
-  test('a narrow tool flow leaves room for successes beside five one-call failures', async () => {
+  test('the tool flow keeps successes beside five one-call failures, each tool with its own words', async () => {
     const stats = [
       { key: 'work.tool_calls', value: '105' },
       { key: 'friction.tool_failures', value: '5' },
@@ -61,54 +65,34 @@ describe('Settings → Session stats', () => {
       ]).flat(),
     ];
     const client = { ...api, sessionStats: async () => ({ path: '/p', stats }) };
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private readonly report: (entries: { contentRect: { width: number } }[]) => void) {}
-        observe() {
-          this.report([{ contentRect: { width: 360 } }]);
-        }
-        disconnect() {}
-      },
+    render(
+      <ApiContext.Provider value={client}>
+        <SessionStatsSettings />
+      </ApiContext.Provider>,
     );
-    try {
-      render(
-        <ApiContext.Provider value={client}>
-          <SessionStatsSettings />
-        </ApiContext.Provider>,
-      );
-      const flow = await screen.findByRole('img', { name: '105 tool calls, 5 failed' });
-      expect(flow.getAttribute('width')).toBe('360');
-      const success = flow.querySelector('g:last-of-type path')!;
-      expect(success.getAttribute('d')).not.toMatch(/-|NaN/);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(await screen.findByRole('img', { name: '105 tool calls, 5 failed' })).toBeTruthy();
+    expect(screen.getByText('100 · 95.2%')).toBeTruthy();
+    expect(screen.getByText('5 · 4.8%')).toBeTruthy();
+    expect(screen.getAllByText('1 · 100.0% failed')).toHaveLength(5);
+    expect(screen.getByText('100 · 0.0% failed')).toBeTruthy();
+    expect(screen.getByTitle('tool0: 1 calls, 1 failed (100.0%)')).toBeTruthy();
+    expect(screen.getByTitle('other tools: 100 calls, 0 failed (0.0%)')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/NaN/);
   });
 
-  test("a phone's tool flow fits its card: the chart takes the card's width and its right labels end inside it", async () => {
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private readonly report: (entries: { contentRect: { width: number } }[]) => void) {}
-        observe() {
-          this.report([{ contentRect: { width: 293 } }]);
-        }
-        disconnect() {}
-      },
-    );
-    try {
-      renderApp('#settings');
-      const user = userEvent.setup();
-      await user.click(await screen.findByRole('button', { name: 'Session stats', exact: true }));
-      const flow = await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' });
-      expect(flow.getAttribute('width')).toBe('293');
-      // The right labels start where their 96px slot does, so about 80px of "1,574 · 92.0%" stays inside 293.
-      const share = within(flow as unknown as HTMLElement).getByText('1,574 · 92.0%');
-      expect(Number(share.getAttribute('x'))).toBeLessThanOrEqual(293 - 88);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  test('Spend says who started the AI credits and what was cached, in words and on hover', async () => {
+    const { user } = renderApp('#settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    await user.click(await screen.findByRole('radio', { name: 'Spend' }));
+    const credits = within(screen.getByRole('region', { name: 'AI credits, by who started the call' }));
+    expect(credits.getByTitle(/^user: [\d,]+ AI credits over [\d,]+ calls$/)).toBeTruthy();
+    expect(credits.getByTitle(/^subagent: [\d,]+ AI credits over [\d,]+ calls$/)).toBeTruthy();
+    const cache = within(screen.getByRole('region', { name: 'Input tokens, cached or fresh' }));
+    expect(cache.getByText(/of input tokens read from cache/).textContent).toMatch(/^\d+% of input/);
+    expect(cache.getByTitle(/^user: [\d.]+M input, \d+% cached$/)).toBeTruthy();
+    expect(cache.getByText('read from cache')).toBeTruthy();
+    expect(cache.getByText('fresh')).toBeTruthy();
   });
 
   test('Every counter lists every count under its group with the file it was written to', async () => {

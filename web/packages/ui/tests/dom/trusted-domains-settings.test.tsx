@@ -60,7 +60,7 @@ describe('Trusted domains settings', () => {
 
     expect(
       section.getByText(
-        'Applies to published pages, opened HTML files and diagrams. A page already open uses a change after you reopen it.',
+        'Applies to published pages and opened HTML files. A page already open uses a change after you reopen it.',
       ),
     ).toBeTruthy();
 

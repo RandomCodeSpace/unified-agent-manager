@@ -34,7 +34,7 @@ test('a custom provider added in Settings with Load models runs a Thread and sur
   await expect(saved).toContainText(`${uam.mock.url}/v1`);
   await expect(saved.getByText('API key saved')).toBeVisible();
   await expect(saved.getByRole('button', { name: `Remove ${name}/gpt-4o` })).toBeVisible();
-  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   await newThread(page, project);
   await page.getByRole('button', { name: /^Model:/ }).click();

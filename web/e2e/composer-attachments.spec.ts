@@ -203,14 +203,16 @@ test('dragging files over the composer shows what can be attached; dropping uplo
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     const dt = await transfer(page, [text('dropped.txt'), { name: 'dropped.png', mimeType: 'image/png', buffer: PNG }]);
-    await expect(page.getByText('Drop to attach', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Drop to attach/)).toHaveCount(0);
     await form(page).dispatchEvent('dragenter', { dataTransfer: dt });
-    await expect(page.getByText('Drop to attach', { exact: true })).toBeVisible();
+    // The browser sends this one again and again while the files are over the page.
+    await form(page).dispatchEvent('dragover', { dataTransfer: dt });
+    await expect(page.getByText(/^Drop to attach/)).toBeVisible();
     // The overlay's second line is the model's gate when it narrows the kinds, else the limits (the paper clip's tip has those).
-    await expect(page.getByText('Mock does not accept PDF files', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Drop to attach/)).toContainText('Mock does not accept PDF files');
     await form(page).dispatchEvent('dragover', { dataTransfer: dt });
     await form(page).dispatchEvent('drop', { dataTransfer: dt });
-    await expect(page.getByText('Drop to attach', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Drop to attach/)).toHaveCount(0);
     await expect(chip(page, 'dropped.txt')).toBeVisible();
     await expect(chip(page, 'dropped.png')).toBeVisible();
     await expect(form(page).getByText('17 B · Text', { exact: true })).toBeVisible();
@@ -273,7 +275,9 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await box.fill('a draft set aside');
-  await conv.getByRole('button', { name: 'Edit message' }).nth(1).click();
+  const second = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'second question' });
+  await second.hover();
+  await second.getByRole('button', { name: 'Edit message', exact: true }).click();
   const strip = page.getByRole('group', { name: 'Editing a past prompt' });
   await expect(strip).toContainText('Editing your prompt from');
   await expect(strip).toContainText('Removes this prompt and its reply');
@@ -290,7 +294,8 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await expect(chip(page, 'context.txt')).toHaveCount(0);
   await expect(conv.getByText('Second answer.')).toBeVisible();
 
-  await conv.getByRole('button', { name: 'Edit message' }).nth(1).click();
+  await second.hover();
+  await second.getByRole('button', { name: 'Edit message', exact: true }).click();
   await expect(box).toHaveValue('second question');
   await box.fill('second question, revised');
   await page.getByRole('button', { name: 'Rewind and send' }).click();

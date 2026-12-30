@@ -32,9 +32,19 @@ test('the live reader groups the rows by the turn that added them, newest first,
     'Turn 2',
     'Turn 1',
   ]);
-  expect(within(reader).getByText('3 turns', { selector: 'p' })).toBeTruthy();
+  // The meter and count stand beside the title; the facts under the title are what a screen reader hears after the name.
+  const head = within(reader).getByRole('heading', { name: 'Todos' }).parentElement!;
+  expect(head.querySelector('[data-todo-meter]')).toBeTruthy();
+  expect(within(head).getByText('3 done').parentElement!.textContent).toBe('3 done of 8');
+  expect(document.getElementById(reader.getAttribute('aria-describedby')!)!.textContent).toBe('3 turns');
+  expect(within(reader).getByText('Esc')).toBeTruthy();
   // One gutter across the sections links the open rows: the linter's two waits and the summary's three (a wait on a done row is met).
-  await waitFor(() => expect(reader.querySelectorAll('svg[aria-hidden] > g')).toHaveLength(5));
+  const links = reader.querySelector('.nd-row-links')!;
+  expect(links.querySelectorAll('[role=region], section')).toHaveLength(3);
+  expect(links.querySelector('.nd-row-links-lines')).toBeTruthy();
+  const waits = (id: string) => /waits on (.*)$/.exec(links.querySelector(`[data-row="${id}"]`)!.textContent!)?.[1];
+  expect(waits('lint')!.split(', ')).toHaveLength(2);
+  expect(waits('summary')!.split(', ')).toHaveLength(3);
   const [latest, second, first] = regions.map((r) => within(r));
   // A row no record holds yet is the running turn's; the prompt is the held user message's first line, else the one the record kept.
   expect(latest.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual(['install', 'tokens']);
@@ -96,18 +106,19 @@ test('a row opens its detail: what it waits on and unblocks, each opening its ow
 test('Go to turn closes the reader and lands on the prompt that started the turn', async () => {
   const { user, reader } = await openReader();
   await user.click(within(within(reader).getAllByRole('region')[0]).getByRole('button', { name: /^Go to turn/ }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Todo' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Todos' })).toBeNull());
   await waitFor(() =>
-    expect(document.querySelector('[data-reply="i1"] .animate-flash, [data-reply="i1"].animate-flash')).toBeTruthy(),
+    expect(document.querySelector('[data-reply="i1"] [data-nd-flash], [data-reply="i1"][data-nd-flash]')).toBeTruthy(),
   );
 });
 
 test('a row toggle and a subagent dot are targets of at least 24px, larger on touch', async () => {
   const { reader } = await openReader();
   const lint = within(reader).getByRole('button', { name: LINT });
-  expect(lint.className).toContain('min-h-6');
-  expect(lint.className).toContain('pointer-coarse:min-h-11');
-  const dot = reader.querySelector('button[title^="Open the subagent "]')!;
+  // Nodaic's smallest row: 24px high, 44px on touch (e2e layout-fit measures the sizes).
+  expect(lint.closest('[data-size]')!.getAttribute('data-size')).toBe('tiny');
+  // Nodaic's `Link` without an address: a button by its role.
+  const dot = reader.querySelector('[role="button"][title^="Open the subagent "]')!;
   // The hit area reaches past the 6px dot on both axes: the tag fills the row's 20px line, and ::after goes 8px beyond each side.
   expect(dot.className).toContain('self-stretch');
   expect(dot.className).toContain('after:-inset-x-2');

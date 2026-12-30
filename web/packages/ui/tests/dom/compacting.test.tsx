@@ -61,7 +61,7 @@ test('subagents that outlive the turn have a live line of their own at the end',
   await openTask('t20');
   const conversation = await screen.findByRole('region', { name: 'Conversation' });
   const line = (await within(conversation).findByText('In the background: 2 subagents')).closest('[data-live-line]')!;
-  expect(line.querySelector('[data-step-mark]')).not.toBeNull();
+  expect(line.querySelector('[data-kind="dots"]')).not.toBeNull();
   expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
   const end = within(conversation)
     .getAllByRole('button', { name: /this turn's details$/ })
@@ -95,5 +95,5 @@ test('automatic compaction beside the turn is a quiet note on the count line, no
   expect(container.textContent).not.toContain('Reading the files');
   expect(container.textContent).not.toContain('Compacting the conversation');
   expect(screen.getByText('Compacting in background', { selector: '.sr-only' })).toBeTruthy();
-  expect(container.querySelector('[data-spinner]')).toBeNull();
+  expect(container.querySelector('.nd-spinner')).toBeNull();
 });

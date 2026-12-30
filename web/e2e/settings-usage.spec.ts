@@ -9,11 +9,9 @@ import {
   readSettings,
   stopThreads,
   threadId,
+  usageButton,
   withUsage,
 } from './settings-helpers';
-
-/** The Usage popover's opener in the sidebar. */
-const usageButton = (page: Page) => page.getByRole('complementary').getByRole('button', { name: /^Usage/ });
 
 /** The popover's box lies inside the window, its body needs no scrolling of its own, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
@@ -61,7 +59,7 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     model.on({ userMessage: 'count my first tokens' }, withUsage('First counted reply.', 1000, 50));
     model.on({ userMessage: 'count my second tokens' }, withUsage('Second counted reply.', 1000, 50));
     const dialog = page.getByRole('dialog', { name: 'Usage' });
-    const period = dialog.getByRole('group', { name: 'Usage period' });
+    const period = dialog.getByRole('radiogroup', { name: 'Usage period' });
     const split = dialog.getByRole('img', { name: new RegExp(`^${name} token split: `) });
 
     await openHome(page);
@@ -69,11 +67,11 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(dialog.getByText('Total tokens')).toBeVisible();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await dialog
-      .getByRole('group', { name: 'Usage view' })
-      .getByRole('button', { name: /^All models/ })
+      .getByRole('radiogroup', { name: 'Usage view' })
+      .getByRole('radio', { name: /^All models/ })
       .click();
     await expect(split).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Close usage' }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 
     await newThread(page, project);
@@ -85,13 +83,13 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     await usageButton(page).click();
-    await expect(period.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(period.getByRole('radio', { name: 'Today' })).toBeChecked();
     await dialog
-      .getByRole('group', { name: 'Usage view' })
-      .getByRole('button', { name: /^All models/ })
+      .getByRole('radiogroup', { name: 'Usage view' })
+      .getByRole('radio', { name: /^All models/ })
       .click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 1,000; Output 50; Cache 0`);
-    await period.getByRole('button', { name: 'Lifetime' }).click();
+    await period.getByRole('radio', { name: 'Lifetime' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 1,000; Output 50; Cache 0`);
     // The popover reads usage again every 15 s while it is open.
     await uam.api('POST', `/api/sessions/${threadId(page)}/prompt`, {
@@ -101,10 +99,10 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000; Output 100; Cache 0`, {
       timeout: 30_000,
     });
-    await period.getByRole('button', { name: 'Today' }).click();
+    await period.getByRole('radio', { name: 'Today' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000; Output 100; Cache 0`);
     expect(model.served().map((s) => s.request.model)).toEqual([`usage-${tag}`, `usage-${tag}`]);
-    await dialog.getByRole('button', { name: 'Close usage' }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 
     // Past five models the overview has its longest list, the top five and a row for the others. It still fits, on a phone too.
     const more = Array.from({ length: 5 }, (_, i) => ({
@@ -133,7 +131,7 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await usageButton(page).click();
     await expect(dialog.getByText('Top 5 models')).toBeVisible();
     await expectFits(page);
-    await dialog.getByRole('button', { name: 'Close usage' }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await expect(threadState(page, 'Finished')).toBeVisible();

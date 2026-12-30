@@ -2,18 +2,22 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ModelUsage } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar, checked } from './render';
+import { renderApp, sidebar, checked, rowAction, threadRow } from './render';
 
 // The mock's Threads with models_used (src/mock/data.ts):
 // t1 Claude 12.4 and OpenAI 2.1; t2 Claude, OpenAI and Gemini 0.9; t3 Claude only;
 // t8 OpenAI, Claude, Gemini 1.8 and DeepSeek 0.4; t15 Claude and ollama/local-coder (no brand, 12 requests).
 const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-task-row="${id}"]`)!;
 const marks = (id: string) => [...row(id).querySelectorAll<HTMLElement>('[data-brand]')].map((m) => m.dataset.brand);
-const pill = (id: string) => row(id).querySelector<HTMLElement>('[data-more]');
+const pill = (id: string) =>
+  within(threadRow(id, document.querySelector('nav')!)).queryByRole('button', { name: /^\+\d/ });
+/** The pills of every row. */
+const pills = () => within(document.querySelector('nav')!).queryAllByRole('button', { name: /^\+\d/ });
 
 /** The app with Show provider icons on threads stored on. */
-async function withIcons() {
+async function withIcons(pinned?: string) {
   const state = data.seed();
+  for (const task of state.tasks) if (task.id === pinned) task.pinned = true;
   state.settings.provider_icons = true;
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
@@ -35,7 +39,7 @@ describe('Show provider icons on threads', () => {
     await sidebar();
     expect(row('t1')).not.toBeNull();
     expect(document.querySelector('nav [data-providers]')).toBeNull();
-    expect(document.querySelector('nav [data-more]')).toBeNull();
+    expect(pills()).toEqual([]);
   });
 
   test('the switch in Conversation is off by default, saves on, and the rows show their marks at once', async () => {
@@ -59,7 +63,7 @@ describe('Show provider icons on threads', () => {
       ).toBe(true),
     );
     await waitFor(() => expect(checked(toggle)).toBe('true'));
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await sidebar();
     await waitFor(() => expect(marks('t1')).toEqual(['claude', 'openai']));
   });
@@ -79,10 +83,11 @@ describe('Show provider icons on threads', () => {
     expect(marks('t2')).toEqual(['claude', 'openai']);
     expect(pill('t2')?.textContent).toBe('+1');
     expect(pill('t2')?.getAttribute('aria-label')).toBe('+1, also used: Gemini');
-    // Four brands: +2, in the row's own pill too.
+    // Four brands: +2.
     expect(marks('t8')).toEqual(['openai', 'claude']);
     expect(pill('t8')?.textContent).toBe('+2');
-    expect(row('t8').querySelector('[data-providers] > [aria-hidden="true"]')?.textContent).toBe('+2');
+    // The row's own words name all four.
+    expect(row('t8').querySelector('[data-providers]')?.textContent).toMatch(/^, used OpenAI, Claude, [^,]+, [^,]+$/);
     // Three Claude models: one mark, their AI units together ahead of OpenAI's.
     await sendT1(mock, [
       { model: 'gpt-5.5', ai_units: 3 },
@@ -112,8 +117,8 @@ describe('Show provider icons on threads', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
 
     // A row without Settle: Right reaches +N at once.
-    const t8 = row('t8').querySelector<HTMLElement>('[data-nav]')!;
-    expect(row('t8').querySelector('[data-settle]')).toBeNull();
+    const t8 = row('t8');
+    expect(rowAction('t8', /^Settle /)).toBeNull();
     act(() => t8.focus());
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(pill('t8'));
@@ -124,8 +129,8 @@ describe('Show provider icons on threads', () => {
     // Right steps from the row to its Settle, then to +N; Left steps back.
     expect(marks('t15')).toEqual(['claude']);
     expect(pill('t15')?.textContent).toBe('+1');
-    const nav = row('t15').querySelector<HTMLElement>('[data-nav]')!;
-    const settle = row('t15').querySelector<HTMLElement>('[data-settle]')!;
+    const nav = row('t15');
+    const settle = rowAction('t15', /^Settle /)!;
     act(() => nav.focus());
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(settle);
@@ -138,6 +143,15 @@ describe('Show provider icons on threads', () => {
     expect(document.activeElement).toBe(settle);
     await user.keyboard('{ArrowLeft}');
     expect(document.activeElement).toBe(nav);
+  });
+
+  test('a pinned thread, on one line, tells the hidden brands too, and does not open for it', async () => {
+    const { user } = await withIcons('t2');
+    expect(row('t2').closest('ul')?.getAttribute('aria-label')).toMatch(/pinned/i);
+    expect(pill('t2')?.textContent).toBe('+1');
+    await user.click(pill('t2')!);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Also usedGemini0.90 AI credits');
+    expect(location.hash).not.toContain('t2');
   });
 
   test('requests order brands whose AI units tie or are missing; only unknown models read "Models used"', async () => {
@@ -163,7 +177,7 @@ describe('Show provider icons on threads', () => {
     await user.unhover(pill('t1')!);
 
     // +N leaving under focus hands focus to its row.
-    const nav = row('t1').querySelector<HTMLElement>('[data-nav]')!;
+    const nav = row('t1');
     act(() => nav.focus());
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(pill('t1'));

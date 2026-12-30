@@ -3,7 +3,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Locator, type Page } from '@playwright/test';
-import { conversation, expect, startThread, test, threadState, type Project, type Model } from './harness';
+import {
+  switchTarget,
+  conversation,
+  expect,
+  startThread,
+  test,
+  threadState,
+  type Project,
+  type Model,
+} from './harness';
 import { readSettings } from './settings-helpers';
 import { startWorktreeThread } from './workspace-helpers';
 
@@ -80,7 +89,7 @@ test('the Terminal setting gates the header button, and turning it off ends the 
         .getByRole('button', { name: 'Features' })
         .click();
       const terminal = page.getByRole('switch', { name: 'Terminal' });
-      await terminal.setChecked(on);
+      if ((await terminal.isChecked()) !== on) await switchTarget(terminal).click();
       await expect(terminal).toBeChecked({ checked: on });
       // The switch turns before the service has the setting, and a command sent until then is refused.
       await expect.poll(() => readSettings(uam)).toMatchObject({ terminal: on });
@@ -239,7 +248,7 @@ test('the dock resizes by its top edge and by keyboard', async ({ page, uam, pro
   try {
     await openThread(page, project, model, 'resize the terminal');
     const dock = await openTerminal(page);
-    const handle = dock.getByRole('separator', { name: 'Resize panel' });
+    const handle = dock.getByRole('separator', { name: 'Terminal' });
     const height = Number(await handle.getAttribute('aria-valuenow'));
     expect((await dock.boundingBox())!.height).toBe(height);
     await handle.focus();

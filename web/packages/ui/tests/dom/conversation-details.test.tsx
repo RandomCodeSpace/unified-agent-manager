@@ -1,6 +1,6 @@
 // What the conversation and the composer keep in sight: a turn's own clock, the whole reason a turn failed, the second
 // way to send a file, a permission's reach beside a question, and streamed text on a page that goes to the background.
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
@@ -25,13 +25,15 @@ test("a turn whose timing has not come yet shows no clock, not the last turn's",
   expect(liveNow(next as unknown as SessionDetail, false)?.since).toBe(running.started_at);
 });
 
-test('an interrupted turn opens its whole reason, which the one line may cut', async () => {
-  const { user } = await openTask('t5');
-  const line = (await log().findByText(/^UAM stopped while this turn was running/)).closest<HTMLElement>(
-    '[data-turn-end]',
-  )!;
-  await user.click(within(line).getByRole('button', { name: /this turn's details$/ }));
-  expect(log().getAllByText(/^UAM stopped while this turn was running/)).toHaveLength(2);
+test('an interrupted turn says its whole reason, in a line of its own that wraps', async () => {
+  await openTask('t5');
+  const reason = await log().findByText(/^UAM stopped while this turn was running/);
+  const notice = reason.closest<HTMLElement>('.nd-notice')!;
+  expect(notice.hasAttribute('data-wrap')).toBe(true);
+  expect(notice.textContent.trim()).toBe(
+    'Interrupted: UAM stopped while this turn was running; it was not resumed or resent.',
+  );
+  expect(log().getAllByText(/^UAM stopped while this turn was running/)).toHaveLength(1);
 });
 
 test('a file alone keeps both ways to send while a turn runs', async () => {
@@ -49,9 +51,9 @@ test('each permission says what it lets through, in one line', async () => {
   const { user } = await openTask('t1');
   const menu = await openMenu(user, /^Permissions:/);
   expect(menu.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
-    'SafeAsks before risky actions',
-    'AssistedA small model approves; the rest ask you',
-    'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
+    'Safe Asks before risky actions',
+    'Assisted A small model approves; the rest ask you',
+    'Allow all Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
   ]);
 });
 

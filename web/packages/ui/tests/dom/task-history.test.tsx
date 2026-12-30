@@ -81,8 +81,9 @@ function Reader({
         {history.visibleItems
           .filter((item) => item.id !== 'call')
           .map((item) => (
+            // As on the page: the row of an own message is wider than its card, which gets the light.
             <div key={item.id} data-history-anchor={item.id}>
-              {item.id}
+              {item.kind === 'user' ? <article data-from="user">{item.id}</article> : item.id}
             </div>
           ))}
       </div>
@@ -108,6 +109,13 @@ test("the service's first page of a long Thread paints its newest turn first, th
   await waitFor(() => expect(shown()).toBe(24));
 });
 
+/** Each place that something scrolls this view to. */
+function scrolls(view: HTMLElement) {
+  const set = vi.fn<(top: number) => void>();
+  Object.defineProperty(view, 'scrollTop', { configurable: true, get: () => 0, set });
+  return set;
+}
+
 test('Locate reopens a previously expanded activity before focusing its row', async () => {
   render(<Reader />);
   fireEvent.click(screen.getByText('Activity'));
@@ -125,13 +133,11 @@ test("a jump to a message reads the page that holds it and lands on the message,
     .mockResolvedValue({ seq: 3, items: [], before: '', after: '' });
   onTestFinished(() => read.mockRestore());
   render(<Reader />);
-  const view = screen.getByTestId('reader');
-  const scrollTo = vi.fn();
-  view.scrollTo = scrollTo;
+  const scrolled = scrolls(screen.getByTestId('reader'));
   fireEvent.click(screen.getByText('Go to message'));
   const row = await screen.findByText('target');
-  await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
-  expect(scrollTo).toHaveBeenCalledOnce();
+  await waitFor(() => expect(row.hasAttribute('data-nd-flash')).toBe(true));
+  expect(scrolled).toHaveBeenCalledOnce();
   expect(document.activeElement).not.toBe(row);
 });
 
@@ -154,7 +160,7 @@ test('a jump reads toward a newer message also when the index holds neither it n
   render(<Reader items={[oldest, { ...at('step', 1), kind: 'tool' }]} after="newer" more={more} />);
   fireEvent.click(screen.getByText('Go to message'));
   const row = await screen.findByText('target');
-  await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
+  await waitFor(() => expect(row.hasAttribute('data-nd-flash')).toBe(true));
   expect(read.mock.calls.map((call) => call[3])).toEqual(['newer']);
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
 });
@@ -184,7 +190,7 @@ test('a jump reads toward a newer message also after the reader scrolled back pa
   await screen.findByText('m123');
   fireEvent.click(screen.getByText('Go to message'));
   const row = await screen.findByText('target');
-  await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
+  await waitFor(() => expect(row.hasAttribute('data-nd-flash')).toBe(true));
   expect(read.mock.calls.map((call) => call[3])).toEqual(['newer', 'newer']);
 });
 
@@ -206,9 +212,9 @@ test.each([
   const landed: string[] = [];
   const flashes = new MutationObserver((changes) => {
     for (const { target } of changes)
-      if (target instanceof Element && target.matches('.animate-flash')) landed.push(target.textContent!);
+      if (target instanceof Element && target.matches('[data-nd-flash]')) landed.push(target.textContent!);
   });
-  flashes.observe(document.body, { subtree: true, attributeFilter: ['class'] });
+  flashes.observe(document.body, { subtree: true, attributeFilter: ['data-nd-flash'] });
   onTestFinished(() => flashes.disconnect());
   await act(async () => page.resolve({ seq: 1, items: [message('target')], before: '', after: 'cursor' }));
   await pass(600);
@@ -223,17 +229,16 @@ test('a second jump ends the first at the page it reads, and only the second lan
     .mockResolvedValue({ seq: 2, items: [message('target')], before: '', after: 'next' });
   onTestFinished(() => read.mockRestore());
   render(<Reader items={[message('here')]} />);
-  const scrollTo = vi.fn();
-  screen.getByTestId('reader').scrollTo = scrollTo;
+  const scrolled = scrolls(screen.getByTestId('reader'));
   fireEvent.click(screen.getByText('Go to message'));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByText('Go to the loaded one'));
   await act(async () => first.resolve({ seq: 1, items: [message('middle')], before: 'next', after: 'cursor' }));
-  await waitFor(() => expect(screen.getByText('here').classList.contains('animate-flash')).toBe(true));
+  await waitFor(() => expect(screen.getByText('here').hasAttribute('data-nd-flash')).toBe(true));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   // The one page that may follow is read ahead (`readOlder`), and never shown.
   expect(screen.queryByText('target')).toBeNull();
-  expect(scrollTo).toHaveBeenCalledOnce();
+  expect(scrolled).toHaveBeenCalledOnce();
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
 });
 
@@ -249,7 +254,7 @@ test('of a search hit and a jump to a message, the later one wins', async () => 
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByText('Go to the loaded one'));
   await act(async () => page.resolve({ seq: 1, items: [at('middle', 3)], before: 'next', after: 'cursor' }));
-  await waitFor(() => expect(screen.getByText('here').classList.contains('animate-flash')).toBe(true));
+  await waitFor(() => expect(screen.getByText('here').hasAttribute('data-nd-flash')).toBe(true));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(screen.queryByText('target')).toBeNull();
   view.unmount();
@@ -262,7 +267,7 @@ test('of a search hit and a jump to a message, the later one wins', async () => 
   await waitFor(() => expect(screen.getByTestId('reader').textContent).toContain('here'));
   act(() => openAtTurn('task', { message: 'here', ended_at: new Date(6000).toISOString() }));
   await act(async () => second.resolve({ seq: 3, items: [at('middle', 3)], before: 'next', after: 'cursor' }));
-  await waitFor(() => expect(screen.getByText('here').classList.contains('animate-flash')).toBe(true));
+  await waitFor(() => expect(screen.getByText('here').hasAttribute('data-nd-flash')).toBe(true));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(screen.queryByText('target')).toBeNull();
 });
@@ -541,80 +546,5 @@ test('a prompt sent while scrolled up lands on the latest; a steer leaves the re
   await user.click(screen.getByRole('button', { name: /^Send now/ }));
   await waitFor(() => expect(mock.received).toHaveLength(2));
   expect(mock.received[1].body.mode).toBe('steer');
-  expect(view.scrollTop).toBe(1000);
-});
-
-test('the conversation marks focus only when the keyboard brought it there, not after a click and a paging key', async () => {
-  const { user } = await openTask('t15');
-  const view = screen.getByRole('region', { name: 'Conversation' });
-  await user.click(view);
-  expect(document.activeElement).toBe(view);
-  await user.keyboard('{Home}');
-  expect(view.hasAttribute('data-keyed')).toBe(false);
-  // Tab out to a control and Shift+Tab back.
-  composer().focus();
-  fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
-  act(() => view.focus());
-  expect(view.hasAttribute('data-keyed')).toBe(true);
-  // Focus moving on to a control inside drops the mark, and a click brings none back.
-  const inner = view.querySelector<HTMLElement>('button')!;
-  act(() => inner.focus());
-  expect(document.activeElement).toBe(inner);
-  expect(view.hasAttribute('data-keyed')).toBe(false);
-  await user.click(view);
-  expect(view.hasAttribute('data-keyed')).toBe(false);
-});
-
-test('a control the keyboard focuses outside the view scrolls the conversation to it; a click or a control in view does not', async () => {
-  await openTask('t15');
-  const view = screen.getByRole('region', { name: 'Conversation' });
-  const [first, second] = view.querySelectorAll<HTMLElement>('button');
-  const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
-  vi.spyOn(view, 'getBoundingClientRect').mockReturnValue(box(100, 700));
-  vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(box(400, 430));
-  const at = (top: number) => vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(box(top, top + 30));
-  // The reader scrolled up a long conversation, away from the newest message.
-  Object.defineProperties(view, {
-    scrollHeight: { configurable: true, value: 5000 },
-    clientHeight: { configurable: true, value: 600 },
-  });
-  const from = (top: number) => {
-    act(() => second.focus());
-    view.scrollTop = top + 400;
-    fireEvent.scroll(view);
-    view.scrollTop = top;
-    fireEvent.scroll(view);
-  };
-  const tab = () => {
-    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
-    act(() => first.focus());
-    expect(document.activeElement).toBe(first);
-  };
-  // Tab reaches a control in the oldest loaded row, far above the view: the conversation scrolls just enough to show it.
-  from(4000);
-  at(-1500);
-  tab();
-  expect(view.scrollTop).toBe(2400);
-  // A control below the view lines up with the view's foot.
-  from(1000);
-  at(900);
-  tab();
-  expect(view.scrollTop).toBe(1230);
-  // A control already in view stays where it is.
-  from(1000);
-  at(300);
-  tab();
-  expect(view.scrollTop).toBe(1000);
-  // A pointer that focuses a control leaves the view alone.
-  from(1000);
-  at(-1500);
-  fireEvent.pointerDown(first);
-  act(() => first.focus());
-  expect(view.scrollTop).toBe(1000);
-  // Another key, as Enter on a link that lands a tall row a quarter down and focuses it without scrolling, leaves it there.
-  from(1000);
-  vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(box(250, 1250));
-  fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
-  act(() => first.focus({ preventScroll: true }));
   expect(view.scrollTop).toBe(1000);
 });

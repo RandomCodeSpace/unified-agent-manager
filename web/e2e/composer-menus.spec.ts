@@ -11,12 +11,16 @@ const permissionButton = (page: Page) => page.getByRole('button', { name: /^Perm
 
 /** Every control of an open menu or sheet reacts on 44x44, keeps an edge in forced colours, and axe-core finds nothing. */
 async function usable(page: Page, root: Locator) {
+  // The soft edges follow the scroll position. Only animations on the document clock can finish here.
   await expect
     .poll(() =>
       page.evaluate(
         () =>
           document.querySelectorAll('[data-starting-style], [data-ending-style]').length +
-          document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
+          document
+            .getAnimations()
+            .filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity)
+            .length,
       ),
     )
     .toBe(0);
@@ -66,25 +70,24 @@ test('the model menu sets the effort by press and by keyboard, keeps it in sight
     const names = () =>
       track.getByRole('menuitemradio').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')));
     await expect.poll(names).toEqual(['Low', 'Medium', 'High', 'Extra high']);
-    await expect(menu.getByRole('menuitem', { name: 'Default effort' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Default effort', exact: true })).toHaveCount(0);
     await stop('High').click();
     await expect(stop('High')).toBeChecked();
     await expect.poll(saved).toBe(`${id} high`);
     await expect(modelButton(page)).toHaveAccessibleName('Model: Thinker · High effort');
     await expect(modelButton(page)).toHaveText('Thinker High');
 
-    // Left and right go along the track, Enter chooses; Default takes the choice back and the keyboard goes on from the track.
+    // Left and right go along the track and choose, also faster than a save; Default takes the choice back and the keyboard goes on from the track.
     await stop('High').focus();
     await page.keyboard.press('ArrowLeft');
+    await expect(stop('Medium')).toBeChecked();
     await page.keyboard.press('ArrowLeft');
     await expect(stop('Low')).toBeFocused();
-    await expect(stop('Low')).not.toBeChecked();
-    await page.keyboard.press('Enter');
     await expect(stop('Low')).toBeChecked();
     await expect.poll(saved).toBe(`${id} low`);
     await stop('Low').focus();
     await page.keyboard.press('ArrowUp');
-    await expect(menu.getByRole('menuitem', { name: 'Default effort' })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Default effort', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect.poll(saved).toBe(id);
     await expect(stop('Low')).toBeFocused();
@@ -139,8 +142,8 @@ test('the permission menu says each choice in one line with Autopilot as a switc
     await permissionButton(page).click();
     const menu = page.getByRole('menu', { name: /^Permissions:/ });
     await expect(menu.getByRole('menuitemradio').filter({ hasNotText: 'Assisted' })).toHaveText([
-      'SafeAsks before risky actions',
-      'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
+      'Safe Asks before risky actions',
+      'Allow all Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
     ]);
     // It holds the permission and Autopilot, nothing of the model or the context.
     await expect(menu.getByText(/Effort|Context|Usage/)).toHaveCount(0);
@@ -164,7 +167,7 @@ test('the permission menu says each choice in one line with Autopilot as a switc
 test.describe('on a phone', () => {
   test.use({ hasTouch: true });
 
-  test('the buttons stay on one row with 44px targets at 390 and 320px, Safe is the shield alone, and the effort is a radio group in the sheet', async ({
+  test('the buttons stay on one row with 44px targets at 390 and 320px, Safe is the shield alone, and the effort is chosen in the model menu', async ({
     page,
     uam,
     project,
@@ -216,21 +219,22 @@ test.describe('on a phone', () => {
       await uam.api('PATCH', `/api/sessions/${thread}`, { mode: 'yolo' });
       await expect(permissionButton(page).getByText('Allow all')).toBeInViewport({ ratio: 1 });
 
-      // The sheet: the effort under the list, by a tap; it stays open, and a model closes it.
+      // The menu: the effort under the list, by a tap; it stays open.
       await page.setViewportSize({ width: 390, height: 844 });
       await modelButton(page).tap();
-      const sheet = page.getByRole('dialog', { name: 'Model' });
-      const track = sheet.getByRole('radiogroup', { name: 'Effort' });
-      await expect(track.getByRole('radio', { name: 'Low' })).toBeChecked();
-      await usable(page, sheet);
-      await track.getByRole('radio', { name: 'High', exact: true }).tap();
-      await expect(track.getByRole('radio', { name: 'High', exact: true })).toBeChecked();
-      await sheet.getByRole('button', { name: 'Close' }).tap();
-      await expect(sheet).toBeHidden();
+      // On a phone it is a sheet with its own heading.
+      const models = page.getByRole('menu', { name: 'Model', exact: true });
+      const track = models.getByRole('group', { name: 'Effort' });
+      await expect(track.getByRole('menuitemradio', { name: 'Low' })).toBeChecked();
+      await usable(page, models);
+      await track.getByRole('menuitemradio', { name: 'High', exact: true }).tap();
+      await expect(track.getByRole('menuitemradio', { name: 'High', exact: true })).toBeChecked();
+      await models.getByRole('menuitemradio', { name: 'Thinker', exact: true }).tap();
+      await expect(models).toBeHidden();
       await expect(modelButton(page)).toHaveAccessibleName('Model: Thinker · High effort');
 
       await permissionButton(page).tap();
-      await usable(page, page.getByRole('menu', { name: /^Permissions:/ }));
+      await usable(page, page.getByRole('menu', { name: 'Permissions', exact: true }));
       await page.keyboard.press('Escape');
 
       // While a turn runs with text typed, Stop, Send and its menu are on the row too.

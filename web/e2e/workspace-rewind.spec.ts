@@ -266,7 +266,9 @@ test('Edit and resend rewinds to before the prompt and sends the edited text onc
   await expect(conv.getByText('Later reply.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  await conv.getByRole('button', { name: 'Edit message' }).first().click();
+  const original = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'resend original prompt' });
+  await original.hover();
+  await original.getByRole('button', { name: 'Edit message' }).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
   await expect(composer).toHaveValue('resend original prompt');
   const strip = page.getByRole('group', { name: 'Editing a past prompt' });

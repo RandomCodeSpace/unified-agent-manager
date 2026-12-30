@@ -203,6 +203,6 @@ describe('native rewind release', () => {
     height = 1200;
     await user.type(composer(), 'Again{Enter}');
     await waitFor(() => expect(scroller.scrollTop).toBe(1200));
-    expect(screen.queryByRole('button', { name: 'Jump to bottom' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go to the newest message' })).toBeNull();
   });
 });

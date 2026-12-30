@@ -48,7 +48,7 @@ describe('Copilot CLI version and update', () => {
     expect(group.getByRole('button', { name: 'Update to 1.0.92' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'GitHub Copilot', exact: true }).querySelector('[data-tone]')).toBeNull();
     expect(screen.queryByText(NOTICE)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect((await screen.findByRole('button', { name: 'Settings' })).querySelector('[data-tone]')).toBeNull();
   });
 
@@ -58,7 +58,7 @@ describe('Copilot CLI version and update', () => {
     expect(settings.querySelector('[data-tone][aria-hidden="true"]')).toBeTruthy();
     await user.click(settings);
     const tab = await screen.findByRole('button', { name: 'GitHub Copilot', description: REQUIRED });
-    expect(tab.querySelector('[data-tone="error"][aria-hidden="true"]')).toBeTruthy();
+    expect(tab.querySelector('[data-tone="danger"][aria-hidden="true"]')).toBeTruthy();
     const group = await cli(user);
     expect(
       await group.findByText(withUam('Copilot CLI 1.0.89 is too old for this UAM. Update to 1.0.90 or newer.')),
@@ -68,7 +68,7 @@ describe('Copilot CLI version and update', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'GitHub Copilot', description: REQUIRED })).toBeNull(),
     );
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect((await screen.findByRole('button', { name: 'Settings' })).querySelector('[data-tone]')).toBeNull();
   });
 
@@ -87,7 +87,7 @@ describe('Copilot CLI version and update', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'GitHub Copilot', description: NOTICE })).toBeNull(),
     );
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     const gear = await screen.findByRole('button', { name: 'Settings' });
     expect(gear.querySelector('[data-tone]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull();
@@ -97,7 +97,7 @@ describe('Copilot CLI version and update', () => {
     const { user } = renderApp('?cli=hold#settings');
     await user.click(await (await cli(user)).findByRole('button', { name: 'Update to 1.0.92' }));
     await (await cli(user)).findByText('Updating to 1.0.92…');
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Copilot CLI' })).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(await (await cli(user)).findByText('Updating to 1.0.92…')).toBeTruthy();

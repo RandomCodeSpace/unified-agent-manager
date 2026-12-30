@@ -19,7 +19,7 @@ describe("a Thread's own changes", () => {
   test("a row leaves the files its Thread changed to its tip, never its folder's counts", async () => {
     const { user } = renderApp();
     await sidebar();
-    const button = row(inP1.id).querySelector<HTMLElement>('button[data-nav]')!;
+    const button = row(inP1.id);
     expect(button.textContent).not.toMatch(/changed/);
     await user.hover(button);
     const tip = await waitFor(() => {

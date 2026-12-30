@@ -19,7 +19,7 @@ test("with no priced model the Thread's own model writes its title; Utility mode
     await uam.api('PATCH', '/api/settings', { title_model: { copilot: '' }, suggest_replies: false });
     const utility = page.getByRole('combobox', { name: 'GitHub Copilot utility model' });
     await openSettings(page, 'Background AI');
-    await expect(utility).toHaveText('Cheapest (none priced)');
+    await expect(utility.locator('option:checked')).toHaveText('Cheapest (none priced)');
 
     model
       .reply('utility model titles this thread', 'Titled by the utility model.')
@@ -37,13 +37,12 @@ test("with no priced model the Thread's own model writes its title; Utility mode
     expect(titled.request.tools ?? []).toEqual([]);
 
     await openSettings(page, 'Background AI');
-    await utility.click();
-    await page.getByRole('option', { name: 'None (no utility AI)' }).click();
-    await expect(utility).toHaveText('None (no utility AI)');
+    await utility.selectOption({ label: 'None (no utility AI)' });
+    await expect(utility.locator('option:checked')).toHaveText('None (no utility AI)');
     await expect.poll(async () => (await readSettings(uam)).title_model?.copilot).toBe('none');
     await page.reload();
     await openSettings(page, 'Background AI');
-    await expect(utility).toHaveText('None (no utility AI)');
+    await expect(utility.locator('option:checked')).toHaveText('None (no utility AI)');
 
     model
       .reply('utility none keeps this message', 'No title asked for.')

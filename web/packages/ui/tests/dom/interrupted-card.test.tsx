@@ -54,7 +54,7 @@ test("a started call's Run again sends once, is disabled at a reached budget, an
   const ask = vi.fn(() => Promise.resolve());
   const { rerender } = render(<InterruptedCard lead="Stopped." call={started} onRunAgain={run} onAskAgain={ask} />);
   // The label may be shortened; the tooltip holds what the card has.
-  expect(screen.getByTitle('sleep 60')).toBeTruthy();
+  expect(screen.getByText('sleep 60')).toBeTruthy();
   expect(screen.getByText(/This call had started and did not finish/)).toBeTruthy();
   expect(screen.getByText('Sends a request to run it again.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();

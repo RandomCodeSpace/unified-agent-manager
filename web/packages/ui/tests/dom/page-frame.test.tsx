@@ -132,6 +132,19 @@ test('a page that does not answer says why in place of the frame, and Try again 
   expect(screen.getByRole('alert').textContent).toBe('Could not load this page.Try again');
 });
 
+test('a link pressed as soon as its page shows is not judged by the check of that page', async () => {
+  const { frame, tell } = show('uam-page');
+  answer = () => new Response(null, { headers: { 'Content-Type': 'text/html' } });
+  tell({ type: 'uam:page-ready' });
+  fireEvent.load(frame());
+  frame().focus();
+  tell({ type: 'uam:page-link', ...link('details.html') });
+  // The next page is slow: it has a time of its own, from its own load.
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(asked).toEqual([]);
+  expect(frame().getAttribute('src')).toBe(`${PUBLISHED}details.html`);
+});
+
 test('a page gets the theme on the screen with its first load, when it answers, and when the theme changes', () => {
   act(() => applyTheme('dark'));
   const { frame, tell } = show('uam-page');

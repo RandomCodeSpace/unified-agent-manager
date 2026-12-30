@@ -1,5 +1,6 @@
 // Renders the real app the way main.tsx does under `vite dev ?mock`: the in-browser fake of the
 // service (src/mock/install.ts) replaces fetch, EventSource and XMLHttpRequest first.
+import { choiceParts } from '../../src/lib/answer';
 import { StrictMode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -44,8 +45,48 @@ export const checked = (el?: Element | null) =>
 /** A control that cannot be used now, native or not. */
 export const off = (el: Element) => el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true';
 
+/**
+ * A menu item's words, by its parts (its label, its keys, a mark at its end): each is a flex box of its own, which a
+ * browser reads apart. Without a style sheet here, their text would meet.
+ */
+export const menuWords = (item: Element) =>
+  [...item.children]
+    // The label and the line under it share one box.
+    .flatMap((part) => (part.children.length ? [...part.children] : [part]))
+    .map((part) => part.textContent)
+    .filter(Boolean)
+    .join(' ');
+
 /** The visible words of a radio button: its label's when it is a native one. */
 export const wordsOf = (el: Element) => (el instanceof HTMLInputElement ? el.labels?.[0] : el)?.textContent;
+
+/** How a screen reader names an agent's choice: its label first, then what the agent says of it. */
+export const said = (choice: string) => {
+  const label = choiceParts(choice).label.replaceAll('`', '');
+  return new RegExp(`^${label.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: |$)`);
+};
+
+/** The whole label of the tab of an open panel; a long one is drawn in two parts, and a count follows it. */
+export const tabLabel = (tab: Element) => {
+  const name = tab.querySelector('.nd-document-tab-name');
+  return (name?.querySelector('.nd-hidden') ?? name)?.textContent;
+};
+
+/** The × of the tab of an open panel, which a screen reader does not see: there Delete closes it. */
+export const tabClose = (label: string) =>
+  screen
+    .getAllByRole('tab')
+    .find((tab) => tabLabel(tab) === label)!
+    .querySelector('.nd-document-tab-close');
+
+/** What a tip says of a control while the mouse is on it. */
+export async function tipOf(user: Pick<User, 'hover' | 'unhover'>, control: Element) {
+  await user.hover(control);
+  const words = (await screen.findByRole('tooltip')).textContent;
+  await user.unhover();
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  return words;
+}
 
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
@@ -78,6 +119,20 @@ export function seedUnread() {
 
 export type User = ReturnType<typeof renderApp>['user'];
 
+/** A Thread's row in the sidebar or the search: the button that opens it. */
+export const taskRow = (id: string, root: ParentNode = document) =>
+  root.querySelector<HTMLElement>(`[data-task-row="${id}"]`);
+
+/** The box of a Thread's row, with its button and the small ones beside it (Settle, "+N", the card's arrow). */
+export const threadRow = (id: string, root: ParentNode = document) => {
+  const box = taskRow(id, root)?.parentElement;
+  if (!box) throw new Error(`no row of ${id}`);
+  return box;
+};
+
+/** A small button of a Thread's row, or null if the row has none of that name. */
+export const rowAction = (id: string, name: string | RegExp) => within(threadRow(id)).queryByRole('button', { name });
+
 /** The sidebar landmark once the first snapshot has listed the Projects. */
 export async function sidebar() {
   const nav = await waitFor(() => {
@@ -86,7 +141,7 @@ export async function sidebar() {
     return el!;
   });
   const aside = within(nav);
-  await aside.findByRole('button', { name: /Fix re-attach redraw regression/ });
+  await aside.findByRole('button', { name: /^Fix re-attach redraw regression/ });
   return aside;
 }
 
@@ -164,7 +219,7 @@ export async function openWork(
 /** Opens a row of the work column beside the conversation; a panel that holds its place gives way to the column first. */
 export async function openFromColumn(user: User, name: string | RegExp) {
   const column = await screen.findByRole('button', { name: 'Work column' });
-  if (column.getAttribute('aria-pressed') !== 'true') await user.click(column);
+  if (column.getAttribute('aria-expanded') !== 'true') await user.click(column);
   await user.click(workColumn().getByRole('button', { name }));
 }
 
@@ -177,7 +232,11 @@ export const changedRow = (path: string) =>
   });
 
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
-export const composer = () => document.getElementById('composer-text') as HTMLTextAreaElement;
+export const composer = () => {
+  const field = document.getElementById('composer-text') as HTMLTextAreaElement;
+  // It keeps the draft while something else has its place, and nobody sees it.
+  return field?.checkVisibility() ? field : (null as unknown as HTMLTextAreaElement);
+};
 
 /** A question or a plan that just came takes no Enter: waits until it does. */
 export const readIt = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS)));
@@ -193,13 +252,9 @@ export async function openSubagentIndex(user: User, from: 'Agents' | 'Commands' 
     name: (label) => label.endsWith(opens) || (label.startsWith(`${from}, `) && label.endsWith('Show them')),
   });
   await user.click(head);
-  if (!head.textContent.endsWith(opens))
+  if (!head.textContent.trim().endsWith(opens))
     await user.click(await screen.findByRole('button', { name: (label) => label.endsWith(opens) }));
-  const el = await waitFor(() => {
-    const found = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Agents and commands"]');
-    expect(found).not.toBeNull();
-    return found!;
-  });
+  const el = await screen.findByRole('dialog', { name: 'Agents and commands' });
   const reader = within(el);
   await reader.findByRole('searchbox', { name: 'Search agents and commands' });
   return reader;
@@ -236,13 +291,40 @@ export async function openSubmenu(user: User, row: string) {
   return within(menu);
 }
 
+/**
+ * Presses Enter on a row that is a link (an address that opens in a new tab), and says where the browser would go.
+ */
+export async function follow(user: User, link: HTMLElement) {
+  let went: { href: string | null; target: string | null; rel: string | null } | undefined;
+  const keep = (event: Event) => {
+    const anchor = (event.target as Element).closest('a');
+    if (!anchor) return;
+    went = {
+      href: anchor.getAttribute('href'),
+      target: anchor.getAttribute('target'),
+      rel: anchor.getAttribute('rel'),
+    };
+    event.preventDefault();
+  };
+  window.addEventListener('click', keep);
+  act(() => link.focus());
+  await user.keyboard('{Enter}');
+  window.removeEventListener('click', keep);
+  return went;
+}
+
 /** Picks `item` in the submenu `row` of the Thread's actions menu, and waits until it has run: once the menus are gone. */
 export async function pickInSubmenu(user: User, row: string, item: string | RegExp) {
   await openMenu(user, 'Thread actions');
   const entry = (await openSubmenu(user, row)).getByRole('menuitem', { name: item });
-  act(() => entry.focus());
-  await user.keyboard('{Enter}');
+  let went: Awaited<ReturnType<typeof follow>>;
+  if (entry instanceof HTMLAnchorElement) went = await follow(user, entry);
+  else {
+    act(() => entry.focus());
+    await user.keyboard('{Enter}');
+  }
   await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  return went;
 }
 
 /** Starts the open Thread's rename from its header and presses Suggest a title at the field's end. */
@@ -302,3 +384,14 @@ export async function setBudget(user: User, credits: string) {
   await user.click(budget.getByRole('button', { name: 'Set budget' }));
   return budget;
 }
+
+/** Picks an option of a native select by its name, as the browser's own list does. */
+export const pickOption = (user: ReturnType<typeof userEvent.setup>, select: HTMLElement, name: string | RegExp) =>
+  user.selectOptions(select, within(select).getByRole('option', { name }));
+/** The words of the option that a native select shows. */
+export const shown = (select: HTMLElement) => (select as HTMLSelectElement).selectedOptions[0]?.textContent ?? '';
+/** The words of the options that a native select offers. */
+export const offered = (select: HTMLElement) =>
+  within(select)
+    .queryAllByRole('option')
+    .map((o) => o.textContent);

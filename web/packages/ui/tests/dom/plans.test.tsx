@@ -5,7 +5,7 @@ import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask, readIt, checked } from './render';
+import { composer, log, openMenu, openTask, readIt, checked, off } from './render';
 
 function fixture(overrides: Partial<PlanReview> = {}) {
   const state = data.seed();
@@ -65,7 +65,7 @@ describe('native plan review', () => {
     const user = userEvent.setup();
     const view = render(<ReadPlan plan={plan} sessionId="task" draftAvailable={false} />);
     await user.click(screen.getByRole('button', { name: 'Read plan' }));
-    const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
+    const reader = within(await screen.findByRole('dialog', { name: /^Plan/ }));
     expect(reader.getByText('Reviewed')).toBeTruthy();
     await user.click(reader.getByRole('button', { name: 'Current draft' }));
     expect(reader.getByText('The current draft is unavailable while this thread is closed.')).toBeTruthy();
@@ -84,7 +84,7 @@ describe('native plan review', () => {
     const user = userEvent.setup();
     const view = render(<ReadPlan plan={plan} sessionId="task" planVersion={0} />);
     await user.click(screen.getByRole('button', { name: 'Read plan' }));
-    const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
+    const reader = within(await screen.findByRole('dialog', { name: /^Plan/ }));
     expect(reader.getByText('Reviewed')).toBeTruthy();
     expect(draft).not.toHaveBeenCalled();
     await user.click(reader.getByRole('button', { name: 'Current draft' }));
@@ -96,11 +96,11 @@ describe('native plan review', () => {
     expect(draft).toHaveBeenCalledTimes(2);
     await user.click(reader.getByRole('button', { name: 'Current draft', pressed: true }));
     expect(reader.getByText('Reviewed')).toBeTruthy();
-    expect(reader.getByText('Revision 1')).toBeTruthy();
+    expect(reader.getByRole('heading', { name: 'Plan, revision 1' })).toBeTruthy();
     view.rerender(<ReadPlan plan={plan} sessionId="task" planVersion={2} />);
     expect(draft).toHaveBeenCalledTimes(2);
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Plan/ })).toBeNull());
     view.rerender(<ReadPlan plan={plan} sessionId="task" planVersion={3} />);
     expect(draft).toHaveBeenCalledTimes(2);
   });
@@ -114,7 +114,7 @@ describe('native plan review', () => {
       else draft.mockResolvedValue({ exists: state === 'empty', content: '' });
       const { user } = await openTask('t16');
       await user.click(box().getByRole('button', { name: 'Read plan' }));
-      const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
+      const reader = within(await screen.findByRole('dialog', { name: /^Plan/ }));
       await user.click(reader.getByRole('button', { name: 'Current draft' }));
       await reader.findByText(
         state === 'error'
@@ -126,7 +126,7 @@ describe('native plan review', () => {
       await user.click(reader.getByRole('button', { name: 'Current draft', pressed: true }));
       expect(reader.getByText('Validate it.')).toBeTruthy();
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Plan/ })).toBeNull());
       expect(checked(box().getByRole('radio', { name: 'Implement interactively' }))).toBe('true');
     },
   );
@@ -135,14 +135,11 @@ describe('native plan review', () => {
     fixture({ previous_truncated: true });
     const { user } = await openTask('t16');
     await user.click(box().getByRole('button', { name: 'Read plan' }));
-    const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
+    const reader = within(await screen.findByRole('dialog', { name: /^Plan/ }));
     expect(reader.getByText('The previous revision is shortened. These changes are incomplete.')).toBeTruthy();
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).closest('fieldset')).toHaveProperty(
-      'disabled',
-      false,
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Plan/ })).toBeNull());
+    expect(off(box().getByRole('radio', { name: 'Implement interactively' }))).toBe(false);
   });
   test('on a phone a long summary scrolls on its own, so every offered action stays reachable', async () => {
     const [width, height] = [window.innerWidth, window.innerHeight];
@@ -231,28 +228,25 @@ describe('native plan review', () => {
     const { user } = await openTask('t16');
     const trigger = box().getByRole('button', { name: 'Read plan' });
     await user.click(trigger);
-    const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
-    expect(reader.getByText('Revision 2')).toBeTruthy();
+    const reader = within(await screen.findByRole('dialog', { name: /^Plan/ }));
+    expect(reader.getByRole('heading', { name: 'Plan, revision 2' })).toBeTruthy();
     expect(reader.getByText('Validate it.')).toBeTruthy();
-    // The shared anchored-reader parts: an eyebrow section and a keycap foot, no hairlines (css.test.ts).
-    expect(reader.getByRole('region', { name: 'Reviewed plan' })).toBeTruthy();
-    expect(reader.getByText('Esc').tagName).toBe('KBD');
+    // What the reader shows is said with its name.
+    const shown = screen.getByRole('dialog', { name: 'Plan, revision 2' }).getAttribute('aria-describedby')!;
+    expect(document.getElementById(shown)!.textContent).toBe('The snapshot that you review.');
     await user.click(reader.getByRole('button', { name: 'Show changes', pressed: false }));
     expect(reader.getByText(/\+ 2\. Validate it\./)).toBeTruthy();
     // The toggle keeps its name; pressed says the changes are shown.
     expect(reader.getByRole('button', { name: 'Show changes', pressed: true })).toBeTruthy();
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Plan/ })).toBeNull());
     expect(document.activeElement).toBe(trigger);
   });
 
   test('Stop stays available while reviewing, and a shortened plan cannot be approved', async () => {
     fixture({ truncated: true });
     const { user, mock } = await openTask('t16');
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).closest('fieldset')).toHaveProperty(
-      'disabled',
-      true,
-    );
+    expect(off(box().getByRole('radio', { name: 'Implement interactively' }))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
     const menu = await openMenu(user, 'More actions');
     await user.click(menu.getByRole('menuitem', { name: 'Stop turn' }));
@@ -280,8 +274,8 @@ describe('native plan review', () => {
     expect(log().getByText('Plan approved · Keep data Implement interactively')).toBeTruthy();
     expect(read).not.toHaveBeenCalled();
     await user.click(log().getByRole('button', { name: 'Read plan' }));
-    await screen.findByRole('dialog', { name: 'Plan' });
+    await screen.findByRole('dialog', { name: /^Plan/ });
     await waitFor(() => expect(read).toHaveBeenCalledWith('t16', 'native-id', expect.any(AbortSignal)));
-    expect(await screen.findByText('Revision 2')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Plan, revision 2' })).toBeTruthy();
   });
 });

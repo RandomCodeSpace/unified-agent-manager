@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { pickMode, script } from './activity-helpers';
 import {
+  switchTarget,
   conversation,
   expect,
   lastUserText,
@@ -93,7 +94,7 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
     const toggle = risk.getByRole('switch', { name: 'Autopilot' });
     await expect(toggle).not.toBeChecked();
     await expect(risk).toContainText('keeps working, turn after turn, without waiting for you');
-    await toggle.click();
+    await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     await expect
       .poll(async () => ((await uam.api('GET', '/api/settings')) as { autopilot?: boolean }).autopilot)
@@ -283,6 +284,8 @@ test('an automatic continuation that gives no reply ends the Autopilot run inste
       .getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })
       .click();
     await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
     await send(page, 'reply ok then stop');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const log = conversation(page);
@@ -428,9 +431,8 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     let dialog = page.getByRole('dialog');
     const pick = dialog.getByRole('combobox', { name: 'Project' });
     if (await pick.count()) {
-      await pick.click();
-      await page.getByRole('option', { name: project.name, exact: true }).click();
-      await expect(pick).toHaveText(project.name);
+      await pick.selectOption({ label: project.name });
+      await expect(pick.locator('option:checked')).toHaveText(project.name);
     }
     // Off until chosen, and the risk is said when it is.
     const autopilot = dialog.getByRole('switch', { name: 'Autopilot' });
@@ -439,7 +441,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await expect(dialog).toContainText('The run is one turn');
     await expect(dialog.getByText(/High risk/)).toHaveCount(0);
     await dialog.getByRole('radio', { name: 'Safe' }).click();
-    await autopilot.click();
+    await switchTarget(autopilot).click();
     await expect(autopilot).toBeChecked();
     await expect(dialog).toContainText(
       'High risk. The run keeps working, turn after turn, until the thread is done or the time limit stops it. Nobody is there to stop it sooner.',

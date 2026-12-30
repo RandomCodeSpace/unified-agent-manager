@@ -368,7 +368,10 @@ describe('Ready for you', () => {
       'Bare',
       'Limited',
     ]);
-    expect(texts[0]).toContain('Fixed the replay; 1 command failed, tests fail, 4 files +42 −11, MR !12 merged');
+    // Nodaic's DiffCount says the counts in words to a screen reader, and draws them beside.
+    expect(texts[0]).toContain(
+      'Fixed the replay; 1 command failed, tests fail, 4 files 42 added, 11 removed+42−11, MR !12 merged',
+    );
     expect(texts[0]).not.toContain('3 files changed');
     // Without a known diff the outcome's own count stays.
     expect(texts[1]).toContain('2 files changed; tests pass, MR !9 draft');

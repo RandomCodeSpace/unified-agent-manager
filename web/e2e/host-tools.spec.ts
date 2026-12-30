@@ -30,7 +30,7 @@ test('a call of the removed uam_surface gets an answer and the turn goes on; an 
   model.reply('[uam_surface action]', 'The load test runs.');
   await send(page, `[uam_surface action] ${JSON.stringify({ version: '1.0', action })}`);
   await expect(conv.getByText('The load test runs.')).toBeVisible();
-  const press = conv.getByRole('group', { name: 'You: Pressed Run · Load test' });
+  const press = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'Pressed Run · Load test' });
   await expect(press.getByRole('term')).toHaveText('Concurrent users');
   await expect(press.getByRole('definition')).toHaveText('250');
 
@@ -41,5 +41,5 @@ test('a call of the removed uam_surface gets an answer and the turn goes on; an 
     .getByRole('button', { name: /this turn's details$/ })
     .first()
     .click();
-  await expect(conv.getByRole('button', { name: /^UAM Card/ })).toBeVisible();
+  await expect(conv.getByRole('button', { name: /\bUAM Card · .* Failed\b/ })).toBeVisible();
 });

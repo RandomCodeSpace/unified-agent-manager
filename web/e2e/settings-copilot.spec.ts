@@ -20,7 +20,8 @@ test("signed-out Copilot shows a banner with Open Settings, and the account says
 
   await openSettings(page, 'GitHub Copilot');
   const rail = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(rail.getByText('Signed out', { exact: true })).toBeVisible();
+  // The rail marks the page with a dot; a screen reader hears its words with the page's name.
+  await expect(rail.getByRole('button', { name: 'GitHub Copilot' })).toHaveAccessibleDescription(/Signed out/);
   const account = page.getByRole('region', { name: 'GitHub Copilot' });
   const state = account.getByRole('status').filter({ hasText: 'Copilot says:' });
   await expect(state).toContainText('Signed out');

@@ -2,7 +2,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
-import { expect, startThread, test, threadState } from './harness';
+import { switchTarget, expect, startThread, test, threadState } from './harness';
 import { openSettings } from './settings-helpers';
 
 const SECRET = 'pack-topic-0001';
@@ -47,7 +47,7 @@ test('alerts go to a saved address of which only the host is shown; a finished T
     await address.fill(target.url);
     await address.press('Enter');
     await expect(alerts(page).getByText(target.host, { exact: true })).toBeVisible();
-    await on.click();
+    await switchTarget(on).click();
     await expect(on).toBeChecked();
     await alerts(page).getByRole('button', { name: 'Send a test' }).click();
     await expect(alerts(page).getByRole('status')).toHaveText('The address took the test alert.');
@@ -105,7 +105,7 @@ test.describe('on a phone', () => {
             .getByRole('button', { name: /^(?!About )/ })
             .all()),
           ...(await alerts(page).getByRole('radiogroup').all()),
-          ...(await alerts(page).locator('label:has([role="checkbox"])').all()),
+          ...(await alerts(page).locator('label:has(input[type="checkbox"]:not([role="switch"]))').all()),
         ];
         expect(controls.length).toBe(count);
         for (const control of controls) {

@@ -81,7 +81,7 @@ test('stable membership skips storage enumeration and archive sweeps across snap
   await app.user.click(
     tasks
       .getAllByRole('button', { name: /Doctor: add terminal line/ })
-      .find((button) => button.hasAttribute('data-nav'))!,
+      .find((button) => button.hasAttribute('data-task-row'))!,
   );
   await waitFor(() => expect(app.thread()?.session?.id).toBe('t3'));
   await act(async () => {});

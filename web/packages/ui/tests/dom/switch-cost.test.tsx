@@ -1,6 +1,6 @@
 // What a click costs: a Thread switch leaves the outgoing pane's style alone until someone reaches for it, the sidebar
 // and Settled's "Show all" mount their rows a batch a frame, and a wheel scroll opens no row tips.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { EarlyText, WorkspacePane } from '../../src/components/Panes';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
@@ -195,11 +195,12 @@ test('Show all on a long Settled shelf paints the click at once and adds the row
   const total = Number(/\d+/.exec(shelf.textContent ?? '')![0]);
   expect(total).toBeGreaterThan(80);
   const more = await side.findByRole('button', { name: `Show all ${total}` });
-  const shelfRows = () => more.parentElement!.querySelectorAll('[data-task-row]').length;
+  const shelfRows = () =>
+    side.getByRole('list', { name: 'Settled threads' }).querySelectorAll('[data-task-row]').length;
   expect(shelfRows()).toBe(10);
   fireEvent.click(more);
   // The click's own commit adds no rows: they follow in frames.
-  expect(more.textContent).toBe('Show fewer');
+  expect(more.textContent!.trim()).toBe('Show fewer');
   expect(shelfRows()).toBe(10);
   await waitFor(() => expect(shelfRows()).toBe(total));
   fireEvent.click(more);
@@ -219,20 +220,24 @@ test('a wheel scroll closes the open tip, and rows the scroll brings under the p
       </Tip>
     </TooltipProvider>,
   );
-  fireEvent.pointerEnter(screen.getByRole('button', { name: 'First row' }), { pointerType: 'mouse' });
-  await act(async () => vi.advanceTimersByTime(450));
+  // Where the pointer is on the page: a scroll moves the rows under it, not the pointer.
+  const under = (name: string, clientY = 10) =>
+    fireEvent.pointerOver(screen.getByRole('button', { name }), { pointerType: 'mouse', clientX: 10, clientY });
+  under('First row');
+  await act(async () => vi.advanceTimersByTime(650));
   expect(screen.getByRole('tooltip').textContent).toBe('First row tip');
-  fireEvent.wheel(document.body, { deltaY: 120 });
+  // This environment's wheel event takes no position by itself.
+  const wheel = createEvent.wheel(document.body, { deltaY: 120 });
+  Object.defineProperties(wheel, { clientX: { value: 10 }, clientY: { value: 10 } });
+  fireEvent(document.body, wheel);
   await act(async () => vi.advanceTimersByTime(20));
   expect(screen.queryByRole('tooltip')).toBeNull();
   // The scroll moved the second row under the still pointer.
-  fireEvent.pointerLeave(screen.getByRole('button', { name: 'First row' }), { pointerType: 'mouse' });
-  fireEvent.pointerEnter(screen.getByRole('button', { name: 'Second row' }), { pointerType: 'mouse' });
-  await act(async () => vi.advanceTimersByTime(450));
+  under('Second row');
+  await act(async () => vi.advanceTimersByTime(650));
   expect(screen.queryByRole('tooltip')).toBeNull();
-  // At rest, a pointer that enters a row gets its tip as before.
-  fireEvent.pointerLeave(screen.getByRole('button', { name: 'Second row' }), { pointerType: 'mouse' });
-  fireEvent.pointerEnter(screen.getByRole('button', { name: 'Second row' }), { pointerType: 'mouse' });
-  await act(async () => vi.advanceTimersByTime(450));
+  // Once the pointer moves, it gets the row's tip as before.
+  under('Second row', 12);
+  await act(async () => vi.advanceTimersByTime(650));
   expect(screen.getByRole('tooltip').textContent).toBe('Second row tip');
 });

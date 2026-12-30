@@ -16,7 +16,7 @@ import {
 import { keepSettings } from './settings-helpers';
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
-const row = (page: Page, id: string) => page.locator(`button[data-nav="${id}"]`);
+const row = (page: Page, id: string) => page.locator(`button[data-task-row="${id}"]`);
 const threadId = (page: Page) => page.url().split('#task=')[1];
 const typed = (page: Page) => page.evaluate(() => document.activeElement?.id);
 

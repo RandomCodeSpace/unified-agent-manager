@@ -1,7 +1,7 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { editProject, openMenu, openSearch, openSubmenu, openTask, type User } from './render';
+import { editProject, follow, openMenu, openSearch, openSubmenu, openTask, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -12,18 +12,14 @@ const mark = (link: HTMLElement) => link.querySelector('path')?.getAttribute('d'
 
 /** The branch's row in the Thread menu: its mark, and the address a press opens. */
 async function branchItem(user: User, name: string) {
-  const open = vi.spyOn(window, 'open').mockReturnValue(null);
   await openMenu(user, 'Thread actions');
   const item = (await openSubmenu(user, 'Open on the web')).getByRole('menuitem', { name });
   const svg = item.querySelector('svg')!;
-  act(() => item.focus());
-  await user.keyboard('{Enter}');
-  await waitFor(() => expect(open).toHaveBeenCalled());
-  const [href, target, features] = open.mock.lastCall ?? [];
-  open.mockRestore();
-  expect(target).toBe('_blank');
-  expect(features).toContain('noopener');
-  return { svg, mark: svg.querySelector('path')?.getAttribute('d') ?? '', href };
+  const went = await follow(user, item);
+  expect(went?.target).toBe('_blank');
+  expect(went?.rel).toContain('noopener');
+  await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  return { svg, mark: svg.querySelector('path')?.getAttribute('d') ?? '', href: went?.href };
 }
 
 test("the Thread menu opens a pushed branch on GitHub, with GitHub's mark", async () => {

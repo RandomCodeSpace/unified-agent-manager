@@ -14,22 +14,33 @@ test('a long message grows the box to its cap, then scrolls inside it; Send and 
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   const box = page.getByRole('textbox', { name: 'Message' });
-  const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
+  // The box grows with its words inside the part of the composer that scrolls them.
+  const field = () =>
+    box.evaluate((el) => {
+      let part = el.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+      return {
+        height: part.getBoundingClientRect().height,
+        scrolls: part.scrollHeight > part.clientHeight,
+        top: part.scrollTop,
+      };
+    });
+  const height = async () => (await field()).height;
   const empty = await height();
   await box.fill(Array.from({ length: 6 }, (_, i) => `line ${i + 1}`).join('\n'));
   const six = await height();
   expect(six).toBeGreaterThan(empty);
   // Six lines fit: nothing to scroll yet.
-  expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  expect((await field()).scrolls).toBe(false);
 
   await box.fill(Array.from({ length: 80 }, (_, i) => `line ${i + 1}`).join('\n'));
   const cap = (page.viewportSize()!.height * 40) / 100;
   await expect.poll(height).toBeGreaterThan(six);
   expect(await height()).toBeLessThanOrEqual(cap + 1);
   expect(await height()).toBeGreaterThan(cap - 2);
-  expect(await box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect((await field()).scrolls).toBe(true);
   // The caret's line is the one in view: the box scrolled inside itself, the page did not.
-  expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect((await field()).top).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
   for (const name of ['Send', /^Attach files/, 'Model: Mock'])
     await expect(page.getByRole('button', { name, exact: typeof name === 'string' })).toBeInViewport({ ratio: 1 });

@@ -1,17 +1,18 @@
 // Settings as a place: the rail and its search, the phone's list, help tips, this browser's theme and motion, Log out.
 import { type Locator, type Page } from '@playwright/test';
-import { expect, test } from './harness';
+import { switchTarget, expect, test } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Settings sections' });
-const find = (page: Page) => rail(page).getByRole('searchbox', { name: 'Find a setting' });
+// A search field that becomes a combobox with its list of results.
+const find = (page: Page) => rail(page).getByLabel('Find a setting', { exact: true });
 const railPage = (page: Page, label: string) => rail(page).getByRole('button', { name: label, exact: true });
 
 test('the rail lists the pages by group; Find a setting narrows them by words, Enter opens the first, and a page keeps its form once shown', async ({
   page,
 }) => {
   await page.goto('/#settings');
-  const pagesOf = (group: string) => rail(page).getByRole('group', { name: group, exact: true }).getByRole('button');
+  const pagesOf = (group: string) => rail(page).getByRole('list', { name: group, exact: true }).getByRole('button');
   await expect(pagesOf('Threads')).toHaveText([
     'New threads',
     'Conversation',
@@ -22,7 +23,8 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
     'Pipelines & reviews',
   ]);
   await expect(pagesOf('Models & AI')).toHaveText(['Models', 'Background AI', 'Custom providers']);
-  await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab']);
+  // What shows: the words of a page's mark are for a screen reader alone.
+  await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab'], { useInnerText: true });
   await expect(railPage(page, 'Features')).toBeVisible();
   await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Health', 'Alerts to a web address', 'Session stats']);
   await expect(pagesOf('This browser')).toHaveText(['Appearance & notifications']);
@@ -113,7 +115,9 @@ test.describe('at phone width', () => {
       await expect(back).toBeFocused();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Conversation · Settings');
       await expect(rail(page)).toBeHidden();
-      await page.getByRole('region', { name: 'Conversation' }).getByRole('switch', { name: 'Suggest replies' }).click();
+      await switchTarget(
+        page.getByRole('region', { name: 'Conversation' }).getByRole('switch', { name: 'Suggest replies' }),
+      ).click();
       await expect.poll(async () => (await readSettings(uam)).suggest_replies).toBe(false);
 
       await back.click();
@@ -162,11 +166,14 @@ test.describe('help tips', () => {
     await expect(tip).toBeVisible();
     // The taps happen with the mouse resting on the button: desktop Chromium keeps a mouse a phone does not have,
     // and reports it leaving when the page under it changes, which would close the tip a tap opened.
+    // A press on a tip that the pointer opened keeps it; the next one closes it, and one more opens it.
+    await help.tap();
+    await expect(tip).toBeVisible();
     await help.tap();
     await expect(tip).toBeHidden();
     await help.tap();
     await expect(tip).toBeVisible();
-    await page.getByRole('heading', { level: 1, name: 'Settings' }).hover();
+    await page.getByRole('heading', { level: 1, name: 'Settings' }).click();
     await expect(tip).toBeHidden();
 
     // Tab from the control before it: the keyboard reaches the tip's button.
@@ -221,7 +228,7 @@ test('Look is kept in this browser: Transit loads its styles when it is chosen, 
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fff');
 
   await page.reload();
-  await expect(page.getByRole('main').first()).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   await expect(root).toHaveAttribute('data-nd-look', 'transit');
   expect(await canvas()).toBe(transit);
   await openSettings(page, 'Appearance & notifications');
@@ -249,7 +256,7 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await expect(root).toHaveAttribute('data-theme', 'dark');
   expect(await stored('uam.theme')).toBe('dark');
   await motion.getByRole('radio', { name: 'Match system' }).click();
-  await expect(root).toHaveAttribute('data-motion', 'system');
+  await expect(root).not.toHaveAttribute('data-nd-motion');
   expect(await stored('uam.motion')).toBe('system');
   // This browser's alone: the service keeps neither.
   const saved = await readSettings(uam);
@@ -269,7 +276,7 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
   await expect(motion.getByRole('radio', { name: 'Match system' })).toBeChecked();
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  await expect(root).toHaveAttribute('data-motion', 'system');
+  await expect(root).not.toHaveAttribute('data-nd-motion');
 
   await theme.getByRole('radio', { name: 'Light' }).click();
   await expect(root).toHaveAttribute('data-theme', 'light');
@@ -284,6 +291,6 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await expect(root).toHaveAttribute('data-theme', 'light');
 
   await motion.getByRole('radio', { name: 'Always on' }).click();
-  await expect(root).not.toHaveAttribute('data-motion');
+  await expect(root).toHaveAttribute('data-nd-motion', 'full');
   expect(await stored('uam.motion')).toBe('on');
 });

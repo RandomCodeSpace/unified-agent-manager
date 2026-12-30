@@ -2,7 +2,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openDetails } from './details';
+import { openDetails, titleOf } from './details';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -24,22 +24,22 @@ test('each arrival is one line in its place in the details, in simple words', as
   expect(document.querySelector('[data-arrival]')).toBeNull();
   openDetails();
   const lines = [...document.querySelectorAll<HTMLElement>('[data-arrival]')];
-  expect(lines.map((line) => line.textContent.replace(/ \d+m \d+s$/, ''))).toEqual([
-    'Link checkfinished: 63 links, one is broken',
+  expect(lines.map(titleOf)).toEqual([
+    'Link check finished: 63 links, one is broken',
     '3 subagents finished',
-    'Start timefailed: the model gave no answer for 90 seconds',
-    'Old releasesstopped',
-    'Write the preview docsasked: “Which port does the API use now?”',
-    'Move the API to a new portanswered: “Port 8080 is free, use that one.”',
-    'Write the release notesfinished: The notes are in docs/releases/next.md.',
-    'Check the installerdid not answer: its budget is reached',
+    'Start time failed: the model gave no answer for 90 seconds',
+    'Old releases stopped',
+    'Write the preview docs asked: “Which port does the API use now?”',
+    'Move the API to a new port answered: “Port 8080 is free, use that one.”',
+    'Write the release notes finished: The notes are in docs/releases/next.md.',
+    'Check the installer did not answer: its budget is reached',
   ]);
   // The name opens the subagent's view, and the thread.
-  await user.click(within(lines[0]).getByRole('button', { name: 'Link check' }));
+  await user.click(within(lines[0]).getByRole('button', { name: 'Open Link check' }));
   await screen.findByRole('region', { name: 'Transcript of Link check' });
   await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
   openDetails();
-  await user.click(screen.getByRole('button', { name: 'Write the preview docs' }));
+  await user.click(screen.getByRole('button', { name: 'Open Write the preview docs' }));
   expect(window.location.hash).toBe('#task=t-docs');
 });
 

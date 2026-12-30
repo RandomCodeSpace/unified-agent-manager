@@ -17,15 +17,25 @@ const ask = (question: string, choices: string[], extra: Partial<ToolCall> = {})
 const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = false) =>
   render(<QuestionBlock id="q" asked={questionOf(tool, interaction, live)!} />);
 const card = () => within(screen.getByRole('region', { name: 'Question' }));
-/** The button's name: the words of its line, with those only a screen reader gets. */
-const nameOf = (el: HTMLElement) => el.textContent.replaceAll(/\s+/g, ' ').trim();
+/** The button's name: the question, the word for what it got (only a screen reader gets it) and the answer. */
+const nameOf = (el: HTMLElement) =>
+  [...el.querySelectorAll('.nd-work-title, .nd-hidden, .nd-work-result')]
+    .map((part) => part.textContent)
+    .join(' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+/** What an open step shows below its line. */
+const opened = () => {
+  const step = card().getByRole('button', { expanded: true }).closest<HTMLElement>('.nd-work')!;
+  return within(step.querySelector<HTMLElement>('.nd-work-detail')!);
+};
 const toggle = () => card().getByRole('button', { expanded: false });
 
 describe('a settled question', () => {
   test('of a subagent, it names who asked, each word apart', () => {
     const settled = ask('Which port?', ['8000', '8080'], { output: 'User selected: 8000' });
     render(<QuestionBlock id="q" agentId="sa" asked={questionOf(settled, undefined, false)!} />);
-    expect(nameOf(toggle())).toBe('A subagent asked Which port? You chose: 8000');
+    expect(nameOf(toggle())).toBe('A subagent asked Which port? You chose 8000');
   });
 
   test('waiting, it shows the question and every choice in full, with nothing to open', () => {
@@ -36,13 +46,12 @@ describe('a settled question', () => {
     expect(card().queryByRole('button')).toBeNull();
   });
 
-  test('a chosen option reads as its label in ink after the muted question; the button names the whole question and answer', () => {
+  test('a chosen option reads as its label after the question; the button names the whole question and answer', () => {
     draw(ask('Which port should the local server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
-    expect(nameOf(toggle())).toBe('Which port should the local server use? You chose: 8000');
-    // The line is the question and the answer alone: "You chose" is in its name and in the full question it opens.
-    expect(card().queryByText('You chose')).toBeNull();
-    expect(card().getByText('8000').className).toContain('text-ink');
-    expect(card().getByTitle('Which port should the local server use?').className).toContain('text-muted');
+    expect(nameOf(toggle())).toBe('Which port should the local server use? You chose 8000');
+    // The line shows the question and the answer alone: "You chose" is in its name and in the full question it opens.
+    expect(card().getByText('You chose').classList.contains('nd-hidden')).toBe(true);
+    expect(card().getByTitle('Which port should the local server use?')).toBeTruthy();
     // No box: a quiet line, without the card's tint or ring.
     expect(screen.getByRole('region', { name: 'Question' }).className).not.toMatch(/bg-|shadow-/);
     // The other choice waits behind the toggle.
@@ -53,7 +62,7 @@ describe('a settled question', () => {
     const question = 'Capture the whole page with every section expanded, or only the viewport the game renders into?';
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame and nothing else shows';
     draw(ask(question, ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    expect(nameOf(toggle())).toBe(`${question} You wrote: ${long}`);
+    expect(nameOf(toggle())).toBe(`${question} You wrote ${long}`);
     expect(card().getByTitle(question)).toBeTruthy();
     expect(card().getByTitle(long)).toBeTruthy();
   });
@@ -76,7 +85,7 @@ describe('a settled question', () => {
   test('typed text reads as the text, whole in its tooltip; its name says "You wrote"', () => {
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame';
     draw(ask('Whole page or viewport?', ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    expect(nameOf(toggle())).toContain('You wrote: ');
+    expect(nameOf(toggle())).toContain('You wrote ');
     expect(card().getByTitle(long).textContent).toBe(long);
     expect(nameOf(toggle())).not.toContain('You chose');
   });
@@ -92,13 +101,13 @@ describe('a settled question', () => {
       questions: [{ text: 'Which platforms?', choices: ['Linux', 'macOS', 'Windows'], multiple: true, custom: true }],
     };
     draw(undefined, ix);
-    expect(nameOf(toggle())).toContain('You chose: Linux, macOS');
+    expect(nameOf(toggle())).toContain('You chose Linux, macOS');
     expect(card().getByText('Linux, macOS')).toBeTruthy();
   });
 
   test('declined reads "Declined"', () => {
     draw(ask('Which port?', ['8000'], { status: 'failed', output: 'the user declined to answer' }));
-    expect(nameOf(toggle())).toBe('Which port? Declined');
+    expect(nameOf(toggle())).toBe('Which port? Result Declined');
     expect(card().getByText('Declined')).toBeTruthy();
   });
 
@@ -141,12 +150,12 @@ describe('a settled question', () => {
       elicitation: { mode: 'url', source: 'r2tools', url: 'https://example.invalid/approve' },
     };
     const done = draw(undefined, link);
-    expect(nameOf(toggle())).toBe('Link from r2tools. Done');
+    expect(nameOf(toggle())).toBe('Link from r2tools Result Done');
     done.unmount();
     const reason = 'only an https link without credentials can be shown';
     const refused = draw(undefined, { ...link, state: 'rejected', resolution: `declined: ${reason}` });
     // The button's name is cut short; the line beside it holds the whole reason.
-    expect(nameOf(toggle())).toMatch(/^Link from r2tools\. Declined: only an https link/);
+    expect(nameOf(toggle())).toMatch(/^Link from r2tools Result Declined: only an https link/);
     expect(card().getByText(`Declined: ${reason}`)).toBeTruthy();
     refused.unmount();
     // Declined by the owner: no reason to give.
@@ -168,7 +177,7 @@ describe('a settled question', () => {
       questions: [{ text: 'Colour', choices: ['Red', 'Blue'], field: { name: 'colour', type: 'string' } }],
     };
     draw(undefined, form);
-    expect(nameOf(toggle())).toBe('Choose a colour. You answered: Submit · Colour: Blue');
+    expect(nameOf(toggle())).toBe('Choose a colour You answered Submit · Colour: Blue');
     expect(card().queryByText('You wrote')).toBeNull();
   });
 
@@ -195,11 +204,9 @@ describe('a settled question', () => {
     const user = userEvent.setup();
     draw(ask('Which port should the **local** server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
     await user.click(toggle());
-    const open = card().getByRole('button', { expanded: true });
-    expect(open.getAttribute('aria-controls')).toBeTruthy();
-    const body = within(document.getElementById(open.getAttribute('aria-controls')!)!);
+    const body = opened();
     expect(body.getByText('local').tagName).toBe('STRONG');
-    expect(body.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['8000(chosen)', '8080']);
+    expect(body.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['8000 (chosen)', '8080']);
     expect(body.getByText('You chose')).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(card().getByRole('button', { expanded: false })).toBeTruthy();
@@ -221,11 +228,9 @@ describe('a settled question', () => {
       ],
     };
     draw(undefined, ix);
-    expect(nameOf(toggle())).toBe('3 questions Pick one · Pick many · Anything else? You answered: A; X, Y');
+    expect(nameOf(toggle())).toBe('3 questions · Pick one · Pick many · Anything else? You answered A; X, Y');
     await user.click(toggle());
-    const body = within(
-      document.getElementById(card().getByRole('button', { expanded: true }).getAttribute('aria-controls')!)!,
-    );
+    const body = opened();
     expect(body.getByText('Pick one')).toBeTruthy();
     expect(body.getByText('Pick many')).toBeTruthy();
     expect(body.getByText('Z')).toBeTruthy();

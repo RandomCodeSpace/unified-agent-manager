@@ -1,6 +1,7 @@
 import { withUam } from './render';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { shownText } from './details';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit, type UsageMetricModel } from '../../src/api';
 import { drawTools } from './tools';
@@ -64,7 +65,7 @@ async function openUsage() {
 }
 
 /** A tile's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'p' }).parentElement!.textContent;
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).closest('dl')!.textContent;
 
 const draw = (selected = session, client = api) => drawTools(selected, client);
 
@@ -79,6 +80,7 @@ test('native usage reads on open, on pushed usage changes and on Refresh, preser
   expect((await screen.findByText('Current model: auto → native-current')).title).toBe('native-current');
   // The recorded figure is the tile; the native one stays apart in the caption, never added to it.
   expect(tile('AI credits')).toBe('AI credits9.01 request');
+  expect(screen.getByText('AI credits', { selector: 'dt' }).closest('dl')!.hasAttribute('data-tile')).toBe(true);
   expect(screen.getByText(/^Native AI credits 2\.0 · Premium request cost 0\.5 · Model API time 700 ms$/)).toBeTruthy();
   expect(screen.getAllByText('2.0').length).toBe(1); // the agent's row; the model's AI credits are not reported
   await userEvent.click(screen.getByText('By model'));
@@ -145,7 +147,7 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   } as SessionDetail);
   await openUsage();
   await screen.findByText('Current model: auto → native-current');
-  const panel = screen.getByRole('tabpanel');
+  const panel = screen.getByRole('tabpanel').firstElementChild as HTMLElement;
   expect([...panel.children].map((el) => el.getAttribute('aria-label'))).toEqual(['Budget', 'This thread', null]);
   // The budget is a meter with its line, and the form waits behind Change.
   const budget = within(screen.getByRole('region', { name: 'Budget' }));
@@ -159,26 +161,32 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   expect(budget.getByRole('button', { name: 'Set budget' })).toBeTruthy();
   // Six tiles, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
   const tiles = [
-    ...within(panel).getByText('Model time', { selector: 'p' }).parentElement!.parentElement!.children,
-  ].map((el) => el.textContent);
+    ...within(panel).getByText('Model time', { selector: 'dt' }).closest('dl')!.parentElement!.children,
+  ].map(shownText);
   expect(tiles).toEqual([
     'AI credits9.012 requests',
     'Model time4m 12s47 calls · 38%',
     'Local time6m 51s112 runs · 62%',
     'Tokens in1.2M900.1K from cache',
     'Tokens out41.9K12K reasoning',
-    'Code4 files+120 −33',
+    'Code4 files+120−33',
   ]);
   expect(screen.getByRole('region', { name: 'This thread' }).textContent).toContain(
     '2m 58s waiting on you (3 requests), not counted',
   );
-  // Four native details, closed, each with its table.
-  const folds = [...panel.querySelectorAll(':scope > div > details')] as HTMLDetailsElement[];
-  expect(folds.map((d) => [d.querySelector('summary')!.textContent, d.open])).toEqual([
-    ['By model2 models', false],
-    ['By agent2 agents', false],
-    ['Local time by tool2 tools', false],
-    ['Tokensby model and type', false],
+  // Four folds, closed, each with its table.
+  const folds = [...panel.querySelectorAll<HTMLElement>(':scope > div > [data-panel-fold]')];
+  const head = (d: HTMLElement) => d.querySelector('button')!;
+  expect(
+    folds.map((d) => [
+      shownText(head(d)).replace(/\s+/g, ' ').trim(),
+      head(d).getAttribute('aria-expanded') === 'true',
+    ]),
+  ).toEqual([
+    ['By model 2 models', false],
+    ['By agent 2 agents', false],
+    ['Local time by tool 2 tools', false],
+    ['Tokens by model and type', false],
   ]);
   const rows = (d: HTMLElement) =>
     [...d.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent));
@@ -234,9 +242,9 @@ test('a subagent row is named by what it was asked to do, with its kind, not its
   } as unknown as SessionDetail);
   await openUsage();
   const named = await screen.findByText('Explore the auth flow');
-  expect(named.closest('td')!.textContent).toBe('Explore the auth flow(general-purpose)');
+  expect(named.closest('th, td')!.textContent).toBe('Explore the auth flow(general-purpose)');
   // Without a recorded subagent the reported name and ID stay the only identity.
-  expect(screen.getByText('explore').closest('td')!.textContent).toBe('explore(agent-2)');
+  expect(screen.getByText('explore').closest('th, td')!.textContent).toBe('explore(agent-2)');
 });
 
 test('a row Copilot keys by subagent type is named once by its type, and a note says the type is grouped', async () => {
@@ -256,8 +264,8 @@ test('a row Copilot keys by subagent type is named once by its type, and a note 
   } as unknown as SessionDetail);
   await openUsage();
   const grouped = await screen.findByText('general-purpose');
-  expect(grouped.closest('td')!.textContent).toBe('general-purpose');
-  expect(screen.getByText('explore').closest('td')!.textContent).toBe('explore(agent-2)');
+  expect(grouped.closest('th, td')!.textContent).toBe('general-purpose');
+  expect(screen.getByText('explore').closest('th, td')!.textContent).toBe('explore(agent-2)');
   expect(screen.getByText('Copilot reports all subagents of one type together, in one row.')).toBeTruthy();
 });
 

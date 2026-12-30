@@ -172,8 +172,7 @@ test('a key from an environment variable that is set: the provider says where it
       .getByRole('radio', { name: 'Environment variable' })
       .click();
     await form.getByRole('textbox', { name: 'API key variable' }).fill(variable);
-    await form.getByRole('combobox', { name: 'Chat API' }).click();
-    await page.getByRole('option', { name: 'Responses', exact: true }).click();
+    await form.getByRole('combobox', { name: 'Chat API' }).selectOption({ label: 'Responses' });
     await addId(page, 'envset-1');
     await form.getByText('Reasoning effort').click();
     await form.getByRole('checkbox', { name: 'Extra high' }).check();

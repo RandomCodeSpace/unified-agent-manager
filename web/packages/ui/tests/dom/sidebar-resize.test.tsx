@@ -1,143 +1,149 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH } from '../../src/lib/useSidebar';
-import { renderApp, sidebar } from './render';
+import { keepOldSizes } from '../../src/lib/oldSizes';
+import { renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-function shellEl(): HTMLElement {
-  return document.querySelector<HTMLElement>('[data-sidebar-resize-preview]')!.parentElement!;
+/** The width until the reader chooses one, and the narrowest one. */
+const NORMAL = 320;
+const MIN = 240;
+
+const handle = () => screen.getByRole('separator', { name: 'Threads' });
+
+/** The width the frame gives the sidebar; empty for the one of the style sheet. */
+const width = () => document.querySelector<HTMLElement>('.nd-workspace-side')!.style.getPropertyValue('--nd-size');
+
+/** happy-dom lays nothing out: the sidebar takes the width it was given, also when the frame first asks for it. */
+async function openPage() {
+  const asked = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.tagName === 'DIV' || this.getAttribute('aria-label') !== 'Threads') return asked.call(this);
+    return new DOMRect(0, 0, parseFloat(width()) || NORMAL, 768);
+  });
+  const rendered = renderApp();
+  await sidebar();
+  return rendered;
 }
 
-function previewEl(): HTMLElement {
-  return document.querySelector<HTMLElement>('[data-sidebar-resize-preview]')!;
+/** The handle with the pointer capture that happy-dom lacks. */
+function draggable() {
+  const line = handle();
+  line.setPointerCapture = vi.fn();
+  line.hasPointerCapture = () => false;
+  return line;
 }
 
 describe('desktop sidebar width resize', () => {
-  test('dragging moves only the divider preview and commits width on release', async () => {
-    renderApp();
-    await sidebar();
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
-    handle.setPointerCapture = vi.fn();
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH));
-    expect(shellEl().style.getPropertyValue('--sidebar-w')).toBe(`${SIDEBAR_DEFAULT_WIDTH}px`);
-    expect(previewEl().classList.contains('hidden')).toBe(true);
+  test('dragging moves only the divider and commits the width on release', async () => {
+    await openPage();
+    const line = draggable();
+    expect(line.getAttribute('aria-valuenow')).toBe(String(NORMAL));
+    expect(width()).toBe('');
 
-    // Pointer down shows the preview without changing the committed width.
-    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: SIDEBAR_DEFAULT_WIDTH });
-    expect(document.body.classList.contains('cursor-col-resize')).toBe(true);
-    expect(document.body.classList.contains('select-none')).toBe(true);
-    expect(previewEl().classList.contains('hidden')).toBe(false);
-    expect(previewEl().style.getPropertyValue('--sidebar-preview-x')).toBe(`${SIDEBAR_DEFAULT_WIDTH}px`);
+    fireEvent.pointerDown(line, { pointerId: 1, button: 0, clientX: NORMAL });
+    // The pointer move shifts only the line; the width and the storage stay until the release.
+    fireEvent.pointerMove(line, { pointerId: 1, clientX: 444 });
+    expect(line.style.getPropertyValue('--nd-shift')).toBe('124px');
+    expect(line.getAttribute('aria-valuenow')).toBe('444');
+    expect(width()).toBe('');
+    expect(localStorage.getItem('uam:sidebar')).toBeNull();
 
-    // Pointer move updates only the preview position; committed width and storage stay put until release.
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 444 });
-    expect(previewEl().style.getPropertyValue('--sidebar-preview-x')).toBe('444px');
-    expect(shellEl().style.getPropertyValue('--sidebar-w')).toBe(`${SIDEBAR_DEFAULT_WIDTH}px`);
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH));
-    expect(localStorage.getItem('uam.sidebar.width')).toBeNull();
-
-    // Pointer up hides the preview and commits the final clamped width once.
-    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 444 });
-    expect(previewEl().classList.contains('hidden')).toBe(true);
-    expect(document.body.classList.contains('cursor-col-resize')).toBe(false);
-    expect(document.body.classList.contains('select-none')).toBe(false);
-    expect(shellEl().style.getPropertyValue('--sidebar-w')).toBe('444px');
-    expect(handle.getAttribute('aria-valuenow')).toBe('444');
-    expect(localStorage.getItem('uam.sidebar.width')).toBe('444');
+    fireEvent.pointerUp(line, { pointerId: 1, clientX: 444 });
+    expect(line.style.getPropertyValue('--nd-shift')).toBe('');
+    expect(line.hasAttribute('data-drag')).toBe(false);
+    expect(width()).toBe('444px');
+    expect(localStorage.getItem('uam:sidebar')).toBe('444');
   });
 
-  test('pointer cancel discards preview without committing width', async () => {
-    renderApp();
-    await sidebar();
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
-    handle.setPointerCapture = vi.fn();
+  test('pointer cancel discards the drag without a commit', async () => {
+    await openPage();
+    const line = draggable();
+    fireEvent.pointerDown(line, { pointerId: 2, button: 0, clientX: NORMAL });
+    fireEvent.pointerMove(line, { pointerId: 2, clientX: 300 });
+    expect(line.style.getPropertyValue('--nd-shift')).toBe('-20px');
+    fireEvent.pointerCancel(line, { pointerId: 2 });
 
-    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: SIDEBAR_DEFAULT_WIDTH });
-    fireEvent.pointerMove(handle, { pointerId: 2, clientX: 300 });
-    expect(previewEl().style.getPropertyValue('--sidebar-preview-x')).toBe('300px');
-    fireEvent.pointerCancel(handle, { pointerId: 2 });
-
-    expect(previewEl().classList.contains('hidden')).toBe(true);
-    expect(document.body.classList.contains('cursor-col-resize')).toBe(false);
-    expect(document.body.classList.contains('select-none')).toBe(false);
-    expect(shellEl().style.getPropertyValue('--sidebar-w')).toBe(`${SIDEBAR_DEFAULT_WIDTH}px`);
-    expect(localStorage.getItem('uam.sidebar.width')).toBeNull();
+    expect(line.style.getPropertyValue('--nd-shift')).toBe('');
+    expect(line.hasAttribute('data-drag')).toBe(false);
+    expect(line.getAttribute('aria-valuenow')).toBe(String(NORMAL));
+    expect(width()).toBe('');
+    expect(localStorage.getItem('uam:sidebar')).toBeNull();
   });
 
-  test('keyboard arrows, Home, End, Enter and double-click adjust and reset width', async () => {
-    renderApp();
-    await sidebar();
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
+  test('keyboard arrows, Home, End, Enter and double-click adjust and reset the width', async () => {
+    await openPage();
+    const line = handle();
 
-    fireEvent.keyDown(handle, { key: 'ArrowRight' });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH + 16));
-    expect(shellEl().style.getPropertyValue('--sidebar-w')).toBe(`${SIDEBAR_DEFAULT_WIDTH + 16}px`);
+    fireEvent.keyDown(line, { key: 'ArrowRight' });
+    expect(width()).toBe(`${NORMAL + 16}px`);
 
-    fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH + 16 - 64));
+    fireEvent.keyDown(line, { key: 'ArrowLeft', shiftKey: true });
+    expect(width()).toBe(`${NORMAL + 16 - 64}px`);
 
-    fireEvent.keyDown(handle, { key: 'Home' });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_MIN_WIDTH));
+    fireEvent.keyDown(line, { key: 'Home' });
+    expect(width()).toBe(`${MIN}px`);
 
-    fireEvent.keyDown(handle, { key: 'End' });
-    const max = handle.getAttribute('aria-valuemax')!;
-    expect(handle.getAttribute('aria-valuenow')).toBe(max);
+    // The widest one leaves 480px of this window to the rest.
+    fireEvent.keyDown(line, { key: 'End' });
+    expect(width()).toBe(`${window.innerWidth - 480}px`);
 
-    fireEvent.keyDown(handle, { key: 'Enter' });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH));
+    fireEvent.keyDown(line, { key: 'Enter' });
+    expect(width()).toBe('');
+    expect(localStorage.getItem('uam:sidebar')).toBeNull();
 
-    fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH + 64));
-    fireEvent.doubleClick(handle);
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH));
+    fireEvent.keyDown(line, { key: 'ArrowRight', shiftKey: true });
+    expect(width()).toBe(`${NORMAL + 64}px`);
+    fireEvent.doubleClick(line);
+    expect(width()).toBe('');
   });
 
-  test('collapsing mid-drag cleans up cursor, selection and preview, and hides the handle', async () => {
-    const { user } = renderApp();
-    await sidebar();
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
-    handle.setPointerCapture = vi.fn();
-
-    fireEvent.pointerDown(handle, { pointerId: 3, button: 0, clientX: SIDEBAR_DEFAULT_WIDTH });
-    expect(document.body.classList.contains('cursor-col-resize')).toBe(true);
+  test('collapsing mid-drag drops the drag and hides the handle', async () => {
+    const { user } = await openPage();
+    const line = draggable();
+    fireEvent.pointerDown(line, { pointerId: 3, button: 0, clientX: NORMAL });
+    fireEvent.pointerMove(line, { pointerId: 3, clientX: 420 });
     await user.keyboard('{Control>}b{/Control}');
-    await waitFor(() => expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull());
-    expect(document.body.classList.contains('cursor-col-resize')).toBe(false);
-    expect(document.body.classList.contains('select-none')).toBe(false);
-    expect(previewEl().classList.contains('hidden')).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('separator', { name: 'Threads' })).toBeNull());
+    expect(line.style.getPropertyValue('--nd-shift')).toBe('');
+    expect(document.body.className).toBe('');
+    expect(width()).toBe('');
+    expect(localStorage.getItem('uam:sidebar')).toBeNull();
   });
 
-  test('narrow mobile layout omits the desktop resize handle and preview', async () => {
-    const prev = window.innerWidth;
-    try {
-      window.innerWidth = 390;
-      renderApp();
-      await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-      expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull();
-      expect(document.querySelector('[data-sidebar-resize-preview]')).toBeNull();
-    } finally {
-      window.innerWidth = prev;
-    }
-  });
-
-  test('restores saved desktop sidebar width immediately on mount', async () => {
-    localStorage.setItem('uam.sidebar.width', '460');
+  test('narrow mobile layout omits the resize handle', async () => {
+    wide(390);
     renderApp();
-    await sidebar();
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
-    expect(handle.getAttribute('aria-valuenow')).toBe('460');
-    expect(shellEl().style.getPropertyValue('--sidebar-w')).toBe('460px');
+    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
+    expect(screen.queryByRole('separator', { name: 'Threads' })).toBeNull();
   });
 
-  test('still resizes cleanly when localStorage is blocked', async () => {
+  test('restores the saved sidebar width on mount', async () => {
+    localStorage.setItem('uam:sidebar', '460');
+    await openPage();
+    expect(width()).toBe('460px');
+  });
+
+  test('the sizes chosen before the new frame are kept, and a newer one is not written over', () => {
+    localStorage.setItem('uam.sidebar.width', '460');
+    localStorage.setItem('uam.panel.terminal-h', '352');
+    localStorage.setItem('uam.panel.changes', '400');
+    localStorage.setItem('uam.thread:panel', '500');
+    keepOldSizes();
+    expect({ ...localStorage }).toEqual({
+      'uam:sidebar': '460',
+      'uam:bottom': '352',
+      'uam.thread:panel': '500',
+    });
+  });
+
+  // Last: the widths that a blocked storage did not take stay in memory for the page.
+  test('still resizes when localStorage is blocked', async () => {
     vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
       throw new DOMException('Blocked', 'SecurityError');
     });
-    renderApp();
-    await sidebar();
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
-    fireEvent.keyDown(handle, { key: 'ArrowRight' });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT_WIDTH + 16));
+    await openPage();
+    fireEvent.keyDown(handle(), { key: 'ArrowRight' });
+    expect(width()).toBe(`${NORMAL + 16}px`);
   });
 });

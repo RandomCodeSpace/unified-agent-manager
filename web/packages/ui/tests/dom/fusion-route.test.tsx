@@ -50,7 +50,7 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   // The work column's Agents: one row per step, in plan order, each with its model and what it did or does.
   const steps = within(await screen.findByRole('list', { name: 'Fusion steps' }));
   const rows = steps.getAllByRole('listitem');
-  expect(rows.map((r) => r.querySelector('span > span')!.textContent)).toEqual([
+  expect(rows.map((r) => r.querySelector('.nd-row-title')!.textContent.trim())).toEqual([
     'Draft · Kimi K3',
     'Critic · GPT-5.6 Luna · high',
     'Revision',
@@ -59,8 +59,8 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   expect(rows[1].textContent).toMatch(/Reviewing/);
   // The step to come has no time and reads faint; the done one keeps how long it took.
   expect(rows[2].textContent).toContain('Runs only if the review asks for changes');
-  expect(rows[2].className).toContain('opacity-70');
-  expect(rows[0].textContent).toMatch(/1m 10s$/);
+  expect(rows[2].firstElementChild!.getAttribute('data-look')).toBe('quiet');
+  expect(rows[0].textContent).toMatch(/Finished\s+1m 10s\s*$/);
   await user.click(await waitFor(() => log().getByRole('button', { name: /the steps so far$/ })));
   const route = await waitFor(() => log().getByText('Fusion High · Critique · 2 models'));
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);

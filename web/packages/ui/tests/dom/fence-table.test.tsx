@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
+import { ascending, choose, ready } from './table';
 
 const body = () =>
   within(screen.getByRole('table'))
@@ -13,20 +14,21 @@ test('a csv fence renders as the sortable table, and Show CSV gives the fence as
   const user = userEvent.setup();
   const csv = 'package,requests\nrouter,"48,210"\n"auth, core",864\n';
   render(<Markdown text={`Rows:\n\n\`\`\`csv\n${csv}\`\`\`\n`} />);
-  expect(screen.getByRole('region', { name: 'Table: package, requests' })).toBeTruthy();
+  await ready();
+  expect(screen.getByRole('table', { name: 'Table: package, requests' })).toBeTruthy();
   expect(body()).toEqual([
     ['router', '48,210'],
     ['auth, core', '864'],
   ]);
   expect(document.querySelector('pre')).toBeNull();
   // The figures sort as numbers, not text.
-  await user.click(screen.getByRole('button', { name: 'Sort or filter requests' }));
-  await user.click(screen.getByRole('button', { name: 'Sort ascending' }));
+  await choose(user, 'requests', ascending);
   expect(body().map((row) => row[0])).toEqual(['auth, core', 'router']);
 
   await user.click(screen.getByRole('button', { name: 'Show CSV' }));
   expect(screen.queryByRole('table')).toBeNull();
-  expect(document.querySelector('pre')?.textContent).toBe(csv);
+  // As written; the line break before the closing fence is not a line of it.
+  expect(document.querySelector('pre')?.textContent).toBe(csv.trimEnd());
   await user.click(screen.getByRole('button', { name: 'Show table' }));
   expect(screen.getByRole('table')).toBeTruthy();
 });
@@ -43,7 +45,7 @@ test('a tsv fence and a json array of flat objects render as tables; the json st
     ['b', '—', 'false'],
   ]);
   await user.click(screen.getByRole('button', { name: 'Show JSON' }));
-  expect(document.querySelector('pre')?.textContent).toBe(`${json}\n`);
+  expect(document.querySelector('pre')?.textContent).toBe(json);
 });
 
 test.each([
@@ -56,7 +58,7 @@ test.each([
   render(<Markdown text={text} />);
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
-  expect(document.querySelector('pre')?.textContent).toBe(`${text.split('\n').slice(1, -1).join('\n')}\n`);
+  expect(document.querySelector('pre')?.textContent).toBe(text.split('\n').slice(1, -1).join('\n'));
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
 });
 

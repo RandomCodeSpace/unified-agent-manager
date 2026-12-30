@@ -1,6 +1,6 @@
 // Settings → Pipelines & reviews: what UAM does by itself with a Thread's branch, on one page, and the ways to it.
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './harness';
+import { switchTarget, expect, test } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
 const SWITCHES = [
@@ -26,7 +26,7 @@ test('the page saves each switch, the account pages have none, and the rail fits
     for (const [name, key] of SWITCHES) {
       const toggle = pipelines(page).getByRole('switch', { name });
       await expect(toggle).not.toBeChecked();
-      await toggle.click();
+      await switchTarget(toggle).click();
       await expect(toggle).toBeChecked();
       await expect.poll(async () => (await readSettings(uam))[key]).toBe(true);
     }
@@ -49,7 +49,8 @@ test('the address of Settings opens it as before, and Find a setting takes the o
   await page.goto('/#settings');
   await expect(page.getByRole('region', { name: 'Features' })).toBeVisible();
   await expect(page).toHaveURL(/#settings$/);
-  const find = page.getByRole('searchbox', { name: 'Find a setting' });
+  // A search field that becomes a combobox with its list of results.
+  const find = rail(page).getByLabel('Find a setting', { exact: true });
   for (const [words, setting] of [
     ['automatic investigation', page.getByRole('switch', { name: 'Investigate failed GitLab pipelines' })],
     ['github copilot merge when green', page.getByRole('switch', { name: 'Merge when green' })],
@@ -81,7 +82,9 @@ test.describe('on a phone', () => {
         // The press that lands, not the drawn switch: its hit area reaches past it.
         const height = await toggle.evaluate((el) => {
           const r = el.getBoundingClientRect();
-          const on = (y: number) => el.contains(document.elementFromPoint(r.left + r.width / 2, y));
+          // A press on the switch's label turns it too.
+          const target = el.closest('label') ?? el;
+          const on = (y: number) => target.contains(document.elementFromPoint(r.left + r.width / 2, y));
           const middle = r.top + r.height / 2;
           let [top, bottom] = [middle, middle];
           while (on(top - 1)) top--;
@@ -94,7 +97,7 @@ test.describe('on a phone', () => {
         0,
       );
       const merge = pipelines(page).getByRole('switch', { name: 'Merge when green' });
-      await merge.tap();
+      await switchTarget(merge).tap();
       await expect(merge).toBeChecked();
       await page.getByRole('button', { name: 'All settings' }).tap();
       await expect(row).toBeFocused();
@@ -109,7 +112,11 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 390, height: 480 });
     await page.goto('/#settings');
     const top = (name: string) =>
-      page.getByRole('region', { name }).evaluate((el) => el.closest('.overflow-y-auto')!.scrollTop);
+      page.getByRole('region', { name }).evaluate((el) => {
+        let part = el;
+        while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+        return part.scrollTop;
+      });
     await rail(page).getByRole('button', { name: 'Features', exact: true }).tap();
     await page.getByRole('switch', { name: 'Backups' }).scrollIntoViewIfNeeded();
     expect(await top('Features')).toBeGreaterThan(200);

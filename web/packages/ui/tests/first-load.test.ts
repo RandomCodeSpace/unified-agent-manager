@@ -43,13 +43,15 @@ test('Home loads without the code of a Thread, of a menu and of Markdown', async
     '/src/components/Composer.tsx',
     '/src/components/Transcript.tsx',
     '/src/components/common.tsx',
-    '/src/components/ui/menu.tsx',
     '/src/lib/markdown.ts',
     // A dialog takes the menu's context, 256 bytes, to know a menu inside it; the menu itself is `root`.
     '/@base-ui/react/menu/root/',
+    // The windows that Home opens load late (components/ui/windows.ts).
+    '/@base-ui/react/dialog/',
+    '/@base-ui/react/popover/',
     '/react-markdown/',
   ])
     assert.ok(!has(path), `${path} is on the first load`);
-  // 208 KB when this was written. The real build has 16 KB more, for what other views share with Home, and 29 KB of styles.
-  assert.ok(bytes < 217_000, `the first load is ${(bytes / 1000).toFixed(1)} KB of gzip`);
+  // 189 KB when this was written. The real build has more, for what other views share with Home, and the styles.
+  assert.ok(bytes < 197_000, `the first load is ${(bytes / 1000).toFixed(1)} KB of gzip`);
 });

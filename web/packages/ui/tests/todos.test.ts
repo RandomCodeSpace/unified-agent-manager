@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  MAX_LANES,
   firstLine,
   ledgerSections,
   ledgerStamp,
@@ -205,7 +204,7 @@ test('rails: none without a dependency between rows of the list, nor for one on 
   assert.equal(todoLinks([row('a', 'done', { depends_on: ['a', 'gone'] })]), null);
 });
 
-test("rails: one lane per row waited on, loops beside the rows, a blocked row's wait on an open row in its own kind", () => {
+test("rails: rows that wait on each other are a loop, a blocked row's wait on an open row has its own kind", () => {
   // The r20 fixture: contrast and tokens wait on each other; lint is blocked on install and alt; summary waits on four.
   const todos = [
     row('plan', 'done'),
@@ -219,40 +218,21 @@ test("rails: one lane per row waited on, loops beside the rows, a blocked row's 
   ];
   const r = todoLinks(todos);
   assert.equal(r.loops, 1);
-  assert.equal(r.hidden, 0);
   const kind = (from, to) => r.links.find((l) => l.from === from && l.to === to)?.kind;
-  assert.equal(kind(3, 4), 'loop');
-  assert.equal(kind(4, 3), 'loop');
-  assert.equal(kind(5, 6), 'wait');
-  assert.equal(kind(1, 6), 'wait');
-  assert.equal(kind(0, 1), 'link');
-  assert.equal(kind(6, 7), 'link');
+  assert.equal(kind('contrast', 'tokens'), 'loop');
+  assert.equal(kind('tokens', 'contrast'), 'loop');
+  assert.equal(kind('install', 'lint'), 'wait');
+  assert.equal(kind('alt', 'lint'), 'wait');
+  assert.equal(kind('plan', 'alt'), 'link');
+  assert.equal(kind('lint', 'summary'), 'link');
+  // Every dependency has its line: none is left out.
   assert.equal(r.links.length, 11);
-  // The loop links take the lanes beside the rows; the links from one row share a lane; overlapping spans never do.
-  assert.deepEqual([...new Set(r.links.filter((l) => l.kind === 'loop').map((l) => l.lane))].sort(), [0, 1]);
-  for (const from of [0, 1, 3])
-    assert.equal(
-      new Set(r.links.filter((l) => l.from === from && l.kind !== 'loop').map((l) => l.lane)).size,
-      1,
-      `row ${from} trunk`,
-    );
-  const spans = new Map();
-  for (const l of r.links) {
-    const key = l.kind === 'loop' ? `${l.from}>${l.to}` : `${l.from}`;
-    const s = spans.get(key) ?? { lane: l.lane, lo: l.from, hi: l.from };
-    spans.set(key, { lane: l.lane, lo: Math.min(s.lo, l.to), hi: Math.max(s.hi, l.to) });
-  }
-  const all = [...spans.values()];
-  for (const a of all)
-    for (const b of all)
-      if (a !== b && a.lane === b.lane) assert.ok(a.hi < b.lo || b.hi < a.lo, `lane ${a.lane} overlaps`);
-  assert.equal(r.lanes, Math.max(...all.map((s) => s.lane)) + 1);
 });
 
 test('rails: a row to do that waits on an open row has a plain link, whatever that row is at; only a blocked row waits in its own kind', () => {
   const kinds = (status, ...deps) =>
     todoLinks([row('a', deps[0]), row('b', deps[1]), row('c', status, { depends_on: ['a', 'b'] })])
-      .links.sort((x, y) => x.from - y.from)
+      .links.sort((x, y) => x.from.localeCompare(y.from))
       .map((l) => l.kind);
   assert.deepEqual(kinds('pending', 'in_progress', 'blocked'), ['link', 'link']);
   assert.deepEqual(kinds('pending', 'pending', 'done'), ['link', 'link']);
@@ -263,10 +243,10 @@ test('rails: a row to do that waits on an open row has a plain link, whatever th
     row('w', 'pending', { depends_on: ['b'] }),
     row('r', 'pending', { depends_on: ['a'] }),
   ];
-  assert.deepEqual(todoLinks(open).links, [{ from: 0, to: 1, lane: 0, kind: 'link' }]);
+  assert.deepEqual(todoLinks(open).links, [{ from: 'b', to: 'w', kind: 'link' }]);
 });
 
-test('rails: a ring through three rows is one loop; links past the lanes are counted, not drawn', () => {
+test('rails: a ring through three rows is one loop', () => {
   const ring = todoLinks([
     row('a', 'pending', { depends_on: ['c'] }),
     row('b', 'pending', { depends_on: ['a'] }),
@@ -274,14 +254,6 @@ test('rails: a ring through three rows is one loop; links past the lanes are cou
   ]);
   assert.equal(ring.loops, 1);
   assert.ok(ring.links.every((l) => l.kind === 'loop'));
-  // Nested spans, each overlapping all the others: a lane each, then hidden.
-  const n = MAX_LANES + 2;
-  const wide = Array.from({ length: 2 * n }, (_, i) => row(`r${i}`, 'pending'));
-  for (let i = 0; i < n; i++) wide[2 * n - 1 - i].depends_on = [`r${i}`];
-  const r = todoLinks(wide);
-  assert.equal(r.lanes, MAX_LANES);
-  assert.equal(r.links.length + r.hidden, MAX_LANES + 2);
-  assert.equal(r.hidden, 2);
 });
 
 test('the ledger says which turn first held each row, whatever changed it since', () => {

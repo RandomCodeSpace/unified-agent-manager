@@ -233,6 +233,9 @@ describe('Settings → Backups', () => {
     const { user } = await openBackups('on');
     const make = await screen.findByRole<HTMLButtonElement>('button', { name: 'Make backup' });
     const keys = screen.getByRole('checkbox', { name: /Include keys and tokens/ });
+    // Find a setting jumps to these two by their id.
+    expect(keys.id).toBe('backup-keys');
+    expect(screen.getByRole('checkbox', { name: /Include the detailed usage database/ }).id).toBe('backup-usage');
     await user.click(keys);
     expect(screen.getByText(withUam('UAM cannot recover this passphrase.'))).toBeTruthy();
     expect(screen.getByLabelText('Passphrase').getAttribute('autocomplete')).toBe('new-password');

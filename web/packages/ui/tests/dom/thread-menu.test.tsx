@@ -2,21 +2,22 @@
 // thread is asked seldom, each in its own place: the name's field, the state in the header, the composer's Tools.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Menu } from '@nodaic/ui';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { InlineName } from '../../src/components/common';
 import { SettleChip } from '../../src/components/task/SettleChip';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
-import { PHONE } from '../../src/components/ui/dialog';
-import { Menu, type ActionItem } from '../../src/components/ui/menu';
+import { ActionItems, type ActionItem } from '../../src/components/ui/actions';
+import { Button } from '../../src/components/ui/button';
+import { PHONE } from '../../src/lib/phone';
 import type { SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { joinedWords } from './look';
-import { openMenu, openSubmenu, openTask, sidebar, wide, type User } from './render';
+import { menuWords, openMenu, openSubmenu, openTask, sidebar, taskRow, wide, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-const rows = (menu: { getAllByRole: (role: string) => HTMLElement[] }) =>
-  menu.getAllByRole('menuitem').map((row) => row.textContent);
+const rows = (menu: { getAllByRole: (role: string) => HTMLElement[] }) => menu.getAllByRole('menuitem').map(menuWords);
 
 /** Changes the mock's thread `id` before the page opens. */
 function seed(id: string, over: Partial<SessionSummary>) {
@@ -111,7 +112,8 @@ test('on a phone the menu always has what the work column holds: the row above t
   await screen.findByRole('button', { name: /^Links\b.*Show the checks and links$/ });
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: 'Published pages 2' })).toBeTruthy();
-  expect(menu.getAllByRole('menuitem').flatMap(joinedWords)).toEqual([]);
+  // Within each part; the parts themselves are flex boxes, which a browser reads apart.
+  expect(menu.getAllByRole('menuitem').flatMap((row) => [...row.children].flatMap(joinedWords))).toEqual([]);
 });
 
 test('on a phone a thread whose project is gone has no project settings', async () => {
@@ -135,12 +137,9 @@ test('beside a question, whose row has no place for the ring, More actions opens
 async function show(items: ActionItem[]): Promise<{ user: User; menu: ReturnType<typeof within> }> {
   const user = userEvent.setup();
   render(
-    <Menu.Root>
-      <Menu.Trigger>Open</Menu.Trigger>
-      <Menu.Content>
-        <Menu.Actions items={items} />
-      </Menu.Content>
-    </Menu.Root>,
+    <Menu trigger={<Button>Open</Button>}>
+      <ActionItems items={items} />
+    </Menu>,
   );
   return { user, menu: await openMenu(user, 'Open') };
 }
@@ -241,7 +240,20 @@ test('the row of the sidebar suggests a title in its own field', async () => {
   const list = await sidebar();
   await user.click(await list.findByRole('button', { name: 'Suggest a title' }));
   expect(list.queryByRole('textbox', { name: 'Thread name' })).toBeNull();
-  await waitFor(() => expect(row.textContent).toContain('Regenerated title'), { timeout: 3000 });
+  await waitFor(() => expect(taskRow('t3')!.textContent).toContain('Regenerated title'), { timeout: 3000 });
+});
+
+test('the row asks for no second title while one is written, and says why', async () => {
+  wide();
+  seed('t3', { title_pending: true });
+  const { user } = await openTask('t10');
+  await sidebar();
+  fireEvent.contextMenu(document.querySelector<HTMLElement>('[data-task-row="t3"]')!);
+  await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }));
+  const suggest = await (await sidebar()).findByRole('button', { name: 'Suggest a title' });
+  expect(suggest.getAttribute('aria-disabled') ?? suggest.getAttribute('disabled')).not.toBeNull();
+  await user.hover(suggest);
+  expect(await screen.findByText('A title is being written')).toBeTruthy();
 });
 
 test.each<[string, Partial<SessionSummary>, string]>([

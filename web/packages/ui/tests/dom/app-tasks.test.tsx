@@ -2,7 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, readOnly } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle, checked } from './render';
+import { keysTaken } from '../../src/lib/overlays';
+import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle, checked, rowAction } from './render';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -182,10 +183,11 @@ describe('new task', () => {
     const next = Math.min(at() + 1, options.length - 1);
     await user.keyboard('{ArrowDown}');
     expect(at()).toBe(next);
-    const name = options[next].querySelector('[title]')!.previousElementSibling!.textContent!;
+    const highlighted = options[next].textContent;
     await user.keyboard('{Enter}');
     await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
-    expect(screen.getByText(`New thread in ${name}`)).toBeTruthy();
+    expect(highlighted).toContain('notes-site');
+    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
   });
 
   test('palette numbers stay with their project while searching, and no match offers Add project', async () => {
@@ -194,7 +196,9 @@ describe('new task', () => {
     await user.keyboard('{Alt>}n{/Alt}');
     const palette = within(await screen.findByRole('dialog'));
     const last = palette.getAllByRole('option').at(-1)!;
-    const name = last.querySelector('[title]')!.previousElementSibling!.textContent!;
+    const dir = last.querySelector('[title]')!.getAttribute('title');
+    const { name } = data.seed().projects.find((p) => p.dir === dir)!;
+    expect(last.textContent).toContain(name);
     const key = within(last).getByText(/^Alt\+\d$/).textContent;
     const search = palette.getByRole('combobox', { name: 'Search projects' });
     await fill(user, search, name);
@@ -384,24 +388,15 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const regenerate = () => suggestTitle(user);
-    const region = () => document.querySelector('[data-title-toast]')!;
-    const toast = () => region().textContent;
-    // One live region stays mounted and its text changes in place.
-    expect(region().getAttribute('role')).toBe('status');
-    expect(region().getAttribute('aria-live')).toBe('polite');
-    expect(region().getAttribute('aria-atomic')).toBe('true');
-    const mounted = region();
+    const toast = (name: string) => screen.queryByRole('dialog', { name });
     await regenerate();
     // Nothing is said while the title is made.
-    expect(toast()).toBe('');
-    await waitFor(() => expect(toast()).toBe('Title updated: Regenerated title'), { timeout: 3000 });
-    expect(region()).toBe(mounted);
+    expect(toast('Title updated')).toBeNull();
+    await waitFor(() => expect(toast('Title updated')?.textContent).toContain('Regenerated title'), { timeout: 3000 });
     expect(header().textContent).toBe('Regenerated title');
-    // The toast hides after 5 seconds.
-    await waitFor(() => expect(toast()).toBe(''), { timeout: 7000 });
     // The mock's model gives no title the second time, so the one the Thread has stays.
     await regenerate();
-    await waitFor(() => expect(toast()).toBe('Title kept: Regenerated title'), { timeout: 3000 });
+    await waitFor(() => expect(toast('Title kept')?.textContent).toContain('Regenerated title'), { timeout: 3000 });
     expect(header().textContent).toBe('Regenerated title');
   });
 
@@ -420,7 +415,7 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(document.querySelector('[data-task-row="t3"]')).toBeNull());
     // Longer than the mock takes to make the title.
     await act(() => new Promise((done) => setTimeout(done, 1600)));
-    expect(document.querySelector('[data-title-toast]')?.textContent).toBe('');
+    expect(screen.queryByRole('dialog', { name: /^Title/ })).toBeNull();
   });
 
   test('Suggest a title leaves title_pending to the stream: a reply that lands after the job ended does not undo it', async () => {
@@ -436,7 +431,7 @@ describe('task lifecycle', () => {
     });
     await suggestTitle(user);
     await waitFor(
-      () => expect(document.querySelector('[data-title-toast]')?.textContent).toBe('Title updated: Regenerated title'),
+      () => expect(screen.queryByRole('dialog', { name: 'Title updated' })?.textContent).toContain('Regenerated title'),
       { timeout: 4000 },
     );
     await user.click(await screen.findByRole('button', { name: 'Rename thread' }));
@@ -455,7 +450,7 @@ describe('task lifecycle', () => {
         .getByRole('menuitem', { name: /^Settle/ })
         .getAttribute('aria-disabled'),
     ).toBe('true');
-    expect(document.querySelector('[data-task-row="t1"] [data-settle]')).toBeNull();
+    expect(rowAction('t1', /^Settle /)).toBeNull();
     // Settle and Archive are disabled for the same reason: the menu says it in a few words, a resting pointer and a
     // screen reader get the sentence.
     for (const name of ['Settle when it is done', 'Archive']) {
@@ -464,7 +459,8 @@ describe('task lifecycle', () => {
         description: /^To settle or archive this thread, stop the turn or let it end/,
       });
       expect(item.title).toMatch(/^To settle or archive this thread, stop the turn/);
-      expect(document.getElementById(item.getAttribute('aria-describedby')!)!.textContent).toBe(item.title);
+      // The whole sentence is what a screen reader says after the name.
+      expect(within(menu).getByRole('menuitem', { name, description: item.title })).toBe(item);
     }
   });
 
@@ -487,7 +483,7 @@ describe('task lifecycle', () => {
           })
           .getAttribute('aria-disabled'),
       ).toBe('true');
-    expect(document.querySelector('[data-task-row="t3"] [data-settle]')).toBeNull();
+    expect(rowAction('t3', /^Settle /)).toBeNull();
   });
 });
 
@@ -522,18 +518,17 @@ describe('phone drawer', () => {
     await waitFor(() => expect(rows()).toBe(state.tasks.filter((t) => !readOnly(t)).length));
     const all = rows();
     expect(all).toBeGreaterThan(60);
+    expect(keysTaken()).toBe(true);
     await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
-    await waitFor(() =>
-      expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull());
     expect(drawer.isConnected).toBe(true);
-    expect(drawer.getAttribute('aria-hidden')).toBe('true');
+    expect(drawer.closest('[inert]')).not.toBeNull();
     // Closed, it is no open popup: the page's shortcuts work again.
-    expect(drawer.hasAttribute('data-popup')).toBe(false);
+    expect(keysTaken()).toBe(false);
     expect(rows()).toBe(all);
     await user.click(toggle);
     expect(await screen.findByRole('dialog', { name: 'Threads' })).toBe(drawer);
-    expect(drawer.hasAttribute('aria-hidden')).toBe(false);
+    expect(drawer.closest('[inert], [aria-hidden]')).toBeNull();
   });
 
   test('Esc closes it every time and focus goes back to its toggle', async () => {
@@ -551,9 +546,7 @@ describe('phone drawer', () => {
       // The drawer holds focus, not its Hide button: a tip shown there would take the first Esc.
       await waitFor(() => expect(document.activeElement).toBe(drawer));
       await user.keyboard('{Escape}');
-      await waitFor(() =>
-        expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(toggle));
     }
   });

@@ -86,8 +86,8 @@ test('the list shows Fusion phases and commands with the subagents, filters them
   await user.click(
     list.getByRole('button', { name: /^Critic GPT-5\.6 Luna · high Asked for changes.*, Fusion step, succeeded$/ }),
   );
-  // In the list's place: no room beside the sheet here.
-  const reader = within(await screen.findByRole('region', { name: 'Critic · GPT-5.6 Luna' }));
+  // Nodaic's reader over the sheet, named by the phase.
+  const reader = within(await screen.findByRole('dialog', { name: 'Critic · GPT-5.6 Luna' }));
   expect(reader.getByText(/ · Fusion High critic · high · 300 tokens · 0\.07 AI credits$/)).toBeTruthy();
   expect(reader.getByText('Asked for changes')).toBeTruthy();
   expect(reader.getByText('Hit').tagName).toBe('STRONG');

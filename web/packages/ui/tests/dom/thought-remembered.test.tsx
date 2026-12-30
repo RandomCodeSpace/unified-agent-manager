@@ -2,9 +2,10 @@
 // through a reload and a Thread switch (session storage).
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
+import { stepName } from './details';
 import { log, openTask, type User } from './render';
 
-const thought = () => log().getByRole('button', { name: /^Thought/ });
+const thought = () => log().getByRole('button', { name: stepName(/^Thought/) });
 
 /** Opens the first turn's steps on t3 when they are closed, and returns its Thought row. */
 async function thoughtRow(user: User) {
@@ -14,8 +15,7 @@ async function thoughtRow(user: User) {
   return thought();
 }
 
-const row = (id: string) =>
-  document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-task-row="${id}"] button[data-nav]`)!;
+const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-task-row="${id}"]`)!;
 
 test('an open Thought row stays open after a reload', async () => {
   const { user } = await openTask('t3');

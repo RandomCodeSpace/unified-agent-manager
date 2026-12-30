@@ -90,6 +90,15 @@ describe('Background AI', () => {
     expect(today.getAllByText(/^gpt-6-luna · /).length).toBeGreaterThan(0);
   });
 
+  test('a press on a call opens its thread', async () => {
+    const { card, user } = await backgroundAI();
+    await openLog(card, user);
+    const [call] = card.getAllByRole('button', { name: /Doctor: add terminal line/ });
+    await user.click(call);
+    await waitFor(() => expect(location.hash).toMatch(/^#task=/));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' })).toBeTruthy();
+  });
+
   test('older calls load page by page until every call is shown', async () => {
     const { card, user } = await backgroundAI();
     await openLog(card, user);
@@ -103,6 +112,17 @@ describe('Background AI', () => {
     expect(yesterday.getByText('Failed')).toBeTruthy();
     expect(yesterday.getByText('copilot title: model request timed out')).toBeTruthy();
     expect(yesterday.getAllByText(/^gpt-6-luna · .*≈/).length).toBeGreaterThan(0);
+  });
+
+  test('a limit of 0 leaves nothing: the bar is full', async () => {
+    const { card, user } = await backgroundAI();
+    const input = card.getByRole('spinbutton', { name: 'Daily limit (calls)' });
+    await user.clear(input);
+    await user.type(input, '0');
+    await user.click(card.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(card.getByText(/^Background AI is off/)).toBeTruthy());
+    const bar = card.getByRole('meter', { name: 'Background AI calls today' });
+    expect(bar.getAttribute('aria-valuenow')).toBe(bar.getAttribute('aria-valuemax'));
   });
 
   test('raising the limit lifts the pause', async () => {

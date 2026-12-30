@@ -54,9 +54,9 @@ function contextAt(used: number) {
 }
 
 test.each([
-  [50_000, 'text-accent'],
-  [168_000, 'text-attention'],
-  [192_000, 'text-error'],
+  [50_000, 'info'],
+  [168_000, 'attention'],
+  [192_000, 'danger'],
 ])(
   'at %i tokens the ring says the share, in a tone once it is nearly full, and opens the Context tab',
   async (used, tone) => {
@@ -65,9 +65,9 @@ test.each([
     const pct = Math.round((used / 200_000) * 100);
     const ring = document.getElementById('composer-tools')!;
     expect(ring.getAttribute('aria-label')).toBe(`Context ${pct}% used. Usage and agent`);
-    expect(ring.querySelector('circle:last-of-type')!.getAttribute('class')).toContain(tone);
+    expect(ring.querySelector('.nd-progress-circle')!.getAttribute('data-tone')).toBe(tone);
     // The number stays quiet until the context is nearly full; the permission button never says it.
-    expect(within(ring).getByText(`${pct}%`).className.includes(tone)).toBe(pct >= 80);
+    expect(within(ring).getByText(`${pct}%`).getAttribute('data-tone')).toBe(pct >= 80 ? tone : null);
     expect(screen.getByRole('button', { name: 'Permissions: Safe' })).toBeTruthy();
     // Its tip has the tokens.
     await user.hover(ring);

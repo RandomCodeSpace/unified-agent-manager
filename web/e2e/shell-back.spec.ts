@@ -80,6 +80,9 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
       await openDrawer();
       await close();
       await onBeta();
+      // Forward onto what the drawer left comes straight back.
+      await page.goForward();
+      await onBeta();
       await page.goBack();
       await onAlpha();
       await page.goForward();
@@ -207,4 +210,6 @@ test('on a phone Back closes an open menu, and goes from a chosen file or a Sett
 
 /** Waits until the page is on the history entry of its `sheets`th open sheet (0: the view's own). */
 const onEntry = (page: Page, sheets: number) =>
-  expect.poll(() => page.evaluate(() => (history.state as { sheets?: number } | null)?.sheets ?? 0)).toBe(sheets);
+  expect
+    .poll(() => page.evaluate(() => (history.state as { ndPopups?: { depth: number } } | null)?.ndPopups?.depth ?? 0))
+    .toBe(sheets);

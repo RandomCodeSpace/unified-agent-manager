@@ -2,7 +2,7 @@ import { sealedSettings } from './state';
 // Service settings: saved at once, still there after a reload, refused with the reason.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
 test('Conversation, New threads, Background AI and Terminal settings are saved and still there after a reload', async ({
@@ -30,16 +30,15 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await openSettings(page, 'Conversation');
     await composer.getByRole('radio', { name: 'After this turn' }).click();
     await expect(composer.getByRole('radio', { name: 'After this turn' })).toBeChecked();
-    await composer.getByRole('switch', { name: 'Suggest replies' }).click();
+    await switchTarget(composer.getByRole('switch', { name: 'Suggest replies' })).click();
     await expect(composer.getByRole('switch', { name: 'Suggest replies' })).not.toBeChecked();
     await openSettings(page, 'Features');
-    await messaging.click();
+    await switchTarget(messaging).click();
     await expect(messaging).toBeChecked();
 
     await openSettings(page, 'New threads');
-    await threshold.click();
-    await page.getByRole('option', { name: '60%', exact: true }).click();
-    await expect(threshold).toHaveText('60%');
+    await threshold.selectOption({ label: '60%' });
+    await expect(threshold.locator('option:checked')).toHaveText('60%');
 
     await openSettings(page, 'Background AI');
     await limit.fill('50');
@@ -47,7 +46,7 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await expect(page.getByRole('meter', { name: 'Background AI calls today' })).toHaveAttribute('aria-valuemax', '50');
 
     await openSettings(page, 'Features');
-    await terminal.click();
+    await switchTarget(terminal).click();
     await expect(terminal).toBeChecked();
 
     await expect
@@ -68,7 +67,7 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await openSettings(page, 'Features');
     await expect(messaging).toBeChecked();
     await openSettings(page, 'New threads');
-    await expect(threshold).toHaveText('60%');
+    await expect(threshold.locator('option:checked')).toHaveText('60%');
     await openSettings(page, 'Background AI');
     await expect(limit).toHaveValue('50');
     await openSettings(page, 'Features');
@@ -76,9 +75,8 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
 
     // 80% is the default: choosing it again stores nothing.
     await openSettings(page, 'New threads');
-    await threshold.click();
-    await page.getByRole('option', { name: '80% (default)' }).click();
-    await expect(threshold).toHaveText('80% (default)');
+    await threshold.selectOption({ label: '80% (default)' });
+    await expect(threshold.locator('option:checked')).toHaveText('80% (default)');
     await expect.poll(async () => 'compact_threshold' in (await readSettings(uam))).toBe(false);
   } finally {
     await restore();
@@ -108,12 +106,12 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
 
     await openSettings(page, 'New threads');
     const threads = page.getByRole('region', { name: 'New threads' });
-    await threads.getByRole('combobox', { name: 'Model', exact: true }).click();
-    await page.getByRole('option', { name: 'Mock Two' }).click();
-    await expect(threads.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('Mock Two');
-    await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
-    await page.getByRole('option', { name: 'Allow all' }).click();
-    await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Allow all');
+    const pickModel = threads.getByRole('combobox', { name: 'Model', exact: true });
+    await pickModel.selectOption({ label: 'Mock Two' });
+    await expect(pickModel.locator('option:checked')).toHaveText('Mock Two');
+    const pickMode = threads.getByRole('combobox', { name: 'Mode', exact: true });
+    await pickMode.selectOption({ label: 'Allow all' });
+    await expect(pickMode.locator('option:checked')).toHaveText('Allow all');
     await expect
       .poll(async () => (await readSettings(uam)).task_defaults)
       .toMatchObject({ provider: 'copilot', model: 'mock/mock-2', mode: 'yolo' });
@@ -145,10 +143,9 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
     // Not offered while it cannot run.
     await openSettings(page, 'New threads');
     const threads = page.getByRole('region', { name: 'New threads' });
-    await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Allow all' })).toBeVisible();
-    await expect(page.getByRole('option', { name: 'Assisted' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    const modes = threads.getByRole('combobox', { name: 'Mode', exact: true }).getByRole('option');
+    await expect(modes.filter({ hasText: /^Allow all$/ })).toBeEnabled();
+    await expect(modes.filter({ hasText: 'Assisted' })).toHaveCount(0);
 
     // A default saved while it could run stays, says why, and starts new Threads in Safe.
     const saved = (await readSettings(uam)).task_defaults;
@@ -158,7 +155,9 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
     await uam.api('PATCH', '/api/settings', { task_defaults: { ...defaults, mode: 'assisted' } });
     await page.reload();
     await openSettings(page, 'New threads');
-    await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Assisted');
+    await expect(threads.getByRole('combobox', { name: 'Mode', exact: true }).locator('option:checked')).toHaveText(
+      'Assisted',
+    );
     await expect(
       threads.getByText(
         /^Assisted is unavailable now \(GitHub Copilot is signed out; sign in to use the gpt-6-luna reviewer model\): new threads start in Safe/,
@@ -219,7 +218,7 @@ test('a typed API key is never shown or returned again, is not stored in plain t
     await expect(edit).toBeHidden();
     await expect(saved.getByText('API key saved')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await newThread(page, project);
     await page.getByRole('button', { name: /^Model:/ }).click();
     await page.getByRole('menu').getByRole('group', { name }).getByRole('menuitemradio', { name: 'keyed-1' }).click();

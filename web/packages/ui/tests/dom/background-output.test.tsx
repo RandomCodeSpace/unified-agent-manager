@@ -32,7 +32,7 @@ async function commands(user: User) {
 async function openOutput(user: User, task: string, command: string) {
   await user.click(
     (await commands(user)).getByRole('button', {
-      name: new RegExp(`^${task} .*background command, .*Show its output$`),
+      name: new RegExp(`^${task} .*background command, .*Show its output( |$)`),
     }),
   );
   return within(await screen.findByRole('region', { name: `Output of ${command}` }));
@@ -47,10 +47,14 @@ test('only a command whose output can be read opens it; a snapshot without the f
   expect(section.queryByRole('button', { name: /Lint the web package/ })).toBeNull();
   // The other two carry no field, as from an older server.
   expect(
-    section.getByRole('button', { name: /^Repeat the redraw tests .*background command, running\. Show its output$/ }),
+    section.getByRole('button', {
+      name: /^Repeat the redraw tests .*background command, running\. Show its output( |$)/,
+    }),
   ).toBeTruthy();
   expect(
-    section.getByRole('button', { name: /^Serve the docs preview .*background command, finished\. Show its output$/ }),
+    section.getByRole('button', {
+      name: /^Serve the docs preview .*background command, finished\. Show its output( |$)/,
+    }),
   ).toBeTruthy();
 });
 
@@ -69,7 +73,10 @@ test('a running background command opens to its output, loads more on request, t
   expect(lines().at(-1)).toBe('bg-watch output line 40');
   expect(new Set(cursors(fetch))).toEqual(new Set(['']));
 
-  await user.click(panel.getByRole('button', { name: 'Load more' }));
+  const loadMore = panel.getByRole('button', { name: 'Load more' });
+  expect(loadMore.getAttribute('data-variant')).toBe('secondary');
+  expect(panel.getByRole('button', { name: 'Jump to latest' }).getAttribute('data-variant')).toBe('secondary');
+  await user.click(loadMore);
   await waitFor(() => expect(lines().at(-1)).toBe('bg-watch output line 80'));
   expect(cursors(fetch).at(-1)).toBe('1');
   // Caught up with a running command: no button, and the panel asks again by itself.

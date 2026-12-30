@@ -224,7 +224,7 @@ function record(count: number) {
     ways: () => history.mock.calls.map((call) => call[3]),
   };
 }
-const flashed = () => document.querySelector('.animate-flash')?.getAttribute('data-history-anchor');
+const flashed = () => document.querySelector('[data-nd-flash]')?.getAttribute('data-history-anchor');
 
 test('a hit in a turn longer than the window is read towards its message, never to and fro', async () => {
   const { turn, newest, before, ways } = record(400);

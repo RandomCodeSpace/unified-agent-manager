@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
 import { ChangesSheet } from '../../src/components/Changes';
 import { taskMenuItems, type TaskActions } from '../../src/components/taskActions';
-import { PanelWidth } from '../../src/components/ui/side-panel';
+import { PanelWidth } from './panelWidth';
 import * as data from '../../src/mock/data';
 import { composer, renderApp } from './render';
 

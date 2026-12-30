@@ -4,6 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { retryText } from '../../src/lib/failure';
 import * as data from '../../src/mock/data';
+import { toneOf } from './look';
 import { log, openTask, renderApp, checked, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -16,15 +17,14 @@ function withFailed(change: (task: ReturnType<typeof data.seed>['tasks'][number]
 }
 
 const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-task-row="t4"]')!;
-/** The failed turn's end line: its details hold what the provider said. */
+/** The end line of the turn whose cause the notice above it says: its details hold what the provider said. */
 const endLine = (word = 'Failed') => {
-  const line = log().getByText(
-    (_, el) => !!el?.matches('[data-turn-end] span') && el.textContent.startsWith(`${word}: `),
-    {
-      ignore: '[data-turn-end] > *',
-    },
+  const cause = log().getByText(
+    (_, el) => !!el?.matches('.nd-notice .nd-work-title') && el.textContent.startsWith(`${word}: `),
   );
-  return within(line.closest<HTMLElement>('[data-turn-end]')!).getByRole('button', { name: /this turn's details$/ });
+  const end = cause.closest('.nd-notice')!.nextElementSibling as HTMLElement;
+  expect(end.matches('[data-turn-end]')).toBe(true);
+  return within(end).getByRole('button', { name: /this turn's details$/ });
 };
 
 test('a rate limit reads as one plain sentence, folds raw detail into Details, and keeps Resend only', async () => {
@@ -36,8 +36,8 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
   const { user } = await openTask('t4');
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toBe('Rate limit reached; wait a moment, then send your message again.');
-  // Said once: on the last turn's end line, no notice under it.
-  expect(alert.closest('[data-turn-end]')).toBeTruthy();
+  // Said once: in the notice above the last turn's end line, none under it.
+  expect(alert.closest('.nd-notice')!.nextElementSibling?.matches('[data-turn-end]')).toBe(true);
   expect(log().getAllByText(/wait a moment/)).toHaveLength(1);
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
   expect(log().queryByText('429 user_weekly_rate_limited')).toBeNull();
@@ -49,7 +49,7 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
   // The header chip and the Thread's row say the cause on hover; the state stays "Error".
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Rate limit reached');
-  await user.hover(row().querySelector('button[data-nav]')!);
+  await user.hover(row());
   await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Rate limit reached'));
 });
 
@@ -102,7 +102,7 @@ test('on a custom provider model a refused key is worded for that provider, and 
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Provider key refused');
   // The Thread's row says the same cause on hover, not the Copilot "Sign-in needed".
-  await user.hover(row().querySelector('button[data-nav]')!);
+  await user.hover(row());
   await waitFor(() =>
     expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Provider key refused'),
   );
@@ -181,8 +181,9 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
   expect(log().queryByText(/Provider process exited \(code 1\)/)).toBeNull();
   await user.click(endLine());
-  // The details hold the whole sentence the line cuts, then what the provider said.
-  expect(log().getByText(/^Stopped with an error\. Provider process exited \(code 1\)$/)).toBeTruthy();
+  // The notice has the whole sentence, so the details hold what the provider said alone.
+  expect(log().getByText('Provider process exited (code 1)')).toBeTruthy();
+  expect(log().getAllByText(/Stopped with an error/)).toHaveLength(1);
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
 });
@@ -199,7 +200,9 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
     t.queue_paused = true;
   });
   const { user } = await openTask('t4');
-  const line = (await log().findByText('Rate limit reached.')).closest<HTMLElement>('[data-turn-end]')!;
+  const line = (await log().findByText('Rate limit reached.')).closest<HTMLElement>('.nd-notice')!;
+  const end = line.nextElementSibling as HTMLElement;
+  expect(line.dataset.tone).toBe('warning');
   expect(line.textContent).toMatch(/^Rate limit reached\. Retrying in 2m \(1 of 3\)\./);
   // No alert while it counts: the count is not read out each second.
   expect(line.querySelector('[role="alert"]')).toBeNull();
@@ -207,13 +210,13 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
   const head = await screen.findByRole('group', { name: 'State: Retrying' });
   const word = within(head).getByText('Retrying');
   expect(word.title).toBe('Rate limit reached');
-  expect(word.className).toContain('text-warning');
-  expect(within(row()).getByText('Retrying').className).toContain('text-warning');
+  expect(toneOf(word)).toBe('warning');
+  expect(toneOf(within(row()).getByText('Retrying'))).toBe('warning');
   // Red is for what is lost.
-  for (const el of [line, head, row()]) expect(el.querySelector('.text-error')).toBeNull();
-  await user.click(within(line).getByRole('button', { name: /this turn's details$/ }));
-  const details = line.parentElement!.querySelector<HTMLElement>('[data-turn-details]')!;
-  expect(within(details).getByText(/^Rate limit reached\. Retrying in/).className).toContain('text-warning');
+  for (const el of [line, end, head, row()]) expect(el.querySelector('.text-error, [data-tone="danger"]')).toBeNull();
+  await user.click(within(end).getByRole('button', { name: /this turn's details$/ }));
+  const details = end.querySelector<HTMLElement>('[data-turn-details]')!;
+  expect(within(details).getByText('429 too many requests')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
 });
 
@@ -229,7 +232,7 @@ test('a due retry that waits for a place says why in place of the time, and leav
     t.waiting = { reason: 'limit', limit: 1, retry: true };
   });
   await openTask('t4');
-  const notice = (await log().findByText(/^Rate limit reached\./)).closest('[data-turn-end]')!;
+  const notice = (await log().findByText(/^Rate limit reached\./)).closest('.nd-notice')!;
   expect(notice.textContent).toMatch(/^Retrying: Rate limit reached\. Waiting to start: 1 of 1 thread works\./);
   expect(notice.textContent).not.toMatch(/Retrying in/);
   expect(notice.querySelector('[role="alert"]')).toBeNull();

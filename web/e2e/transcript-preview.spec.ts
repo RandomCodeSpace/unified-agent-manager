@@ -45,15 +45,22 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
 
   // A file tool's row opens what it wrote.
   await toggleDetails(turnDetails(page));
-  await conv.getByRole('button', { name: /^Actions for create / }).click();
+  // The step's own actions come with the pointer over its line, or with the focus.
+  const actions = conv.getByRole('button', { name: /^Actions for create / });
+  await actions.locator('xpath=ancestor::li[1]').hover();
+  await actions.click();
   await page.getByRole('menuitem', { name: 'Open notes.md' }).click();
   const preview = page.getByRole('complementary', { name: 'Preview notes.md' });
   await expect(preview.getByRole('heading', { level: 1, name: 'Notes title' })).toBeVisible();
   await expect(preview.getByRole('listitem')).toHaveText(['first point', 'second point']);
   await expect(preview).not.toContainText('# Notes title');
-  const comparison = preview.locator('[data-comparison]');
-  await expect(comparison.locator('.table-track').first()).toBeVisible();
-  expect(await comparison.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  // Its figures have bars to compare them, and it fits the panel.
+  const table = preview.getByRole('table');
+  for (const value of ['12 s', '26 s']) {
+    const cell = table.getByRole('cell').filter({ hasText: value });
+    await expect(cell.locator('svg')).toBeVisible();
+  }
+  expect(await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBe(0);
 
   const as = preview.getByRole('radiogroup', { name: 'Show the file as' });
   await expect(as.getByRole('radio', { name: 'Preview' })).toBeChecked();

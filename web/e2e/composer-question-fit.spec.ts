@@ -10,8 +10,8 @@ const CHOICES = ['The date of the file', 'The two owners', 'The unknown project'
 /** How many options are whole in the question's box, and what is left of the conversation above the composer. */
 const fit = (page: Page) =>
   page.evaluate(() => {
-    const options = [...document.querySelectorAll('form [role="radio"]')].map((el) => el.closest('label')!);
-    const box = options[0].closest('.overflow-y-auto')!.getBoundingClientRect();
+    const options = [...document.querySelectorAll('form input[type="radio"]')].map((el) => el.closest('label')!);
+    const box = options[0].closest('[aria-label="Question"]')!.getBoundingClientRect();
     const whole = options.filter((el) => {
       const r = el.getBoundingClientRect();
       return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
@@ -98,7 +98,7 @@ test('a tab that reads as its question says it alone; one that cuts it leaves it
   const tab = (name: RegExp) => page.getByRole('tab', { name });
   const panel = page.getByRole('tabpanel');
   await expect(tab(/^When\?/)).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.getByRole('group', { name: 'When?' })).toBeVisible();
+  await expect(panel.getByRole('radiogroup', { name: 'When?' })).toBeVisible();
   // Said to a screen reader only: a box of one pixel.
   const height = (text: string) =>
     panel.getByText(text, { exact: true }).evaluate((el) => el.parentElement!.closest('[id]')!.clientHeight);

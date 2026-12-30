@@ -46,7 +46,7 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   ]);
   await startThread(page, project, 'ask the colour');
   const answer = page.getByRole('textbox', { name: 'Your answer' });
-  const blue = page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' });
+  const blue = page.getByRole('radiogroup', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue Recommended' });
   // The recommended option arrives staged (owner, 2026-12-17): Enter in the empty box sends it.
   await expect(blue).toBeChecked();
   await expect(answer).toBeFocused();
@@ -344,7 +344,7 @@ test('a draft typed before a question comes back once it is answered, and a past
   });
   await expect(page.getByText('Answer the question first.')).toBeVisible();
 
-  await page.getByRole('radio', { name: '8080 (Recommended)' }).click();
+  await page.getByRole('radio', { name: '8080 Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('my kept draft');
