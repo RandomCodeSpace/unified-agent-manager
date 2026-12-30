@@ -2,15 +2,12 @@ import { useApi } from '../ApiContext';
 import { flushSync } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Row, flash, Text } from '@nodaic/ui';
 import { modelName, type Fusion, type Subagent } from '../api';
-import { cn } from '../lib/cn';
-import { FLASH_MS } from './ui/collapse';
 import { countSubagents, indexGroups, subagentNoun, type FollowUp, type IndexFilter } from '../lib/subagents';
 import { Note, useApp } from './common';
-import { Button, rowClass } from './ui/button';
+import { Button } from './ui/button';
 import { SearchInput } from './ui/input';
-import { PanelFoot } from './ui/panel';
-import { Key } from './InlinePicker';
 import {
   CommandRow,
   Counts,
@@ -24,7 +21,7 @@ import {
   useScope,
   type SheetTo,
 } from './Subagents';
-import { READER_ROOM, SubagentReader, FusionPhaseReader } from './subagents/readers';
+import { SubagentReader, FusionPhaseReader } from './subagents/readers';
 import { type RowKind, NO_FUSIONS, fusionKey, phaseState, commandState, listRows } from './subagents/listRows';
 import { FilterChips } from './subagents/chips';
 import { OlderSubagents } from './subagents/older';
@@ -36,14 +33,9 @@ import { OlderSubagents } from './subagents/older';
  * Jump; older messages show three rows, then "N more · Show all"; then the ones not placed and the
  * older ones from the record. Opened from a reply's chip it shows that reply's group alone, until
  * "From <time> ×" lifts the filter. It opens with focus on the first row. A row opens the subagent's
- * reader beside the sheet, or in the list's place where there is no room beside it (SubagentReader); its
- * "Open as conversation" shows it in the Conversation pane.
+ * reader beside it (SubagentReader); its "Open as conversation" shows it in the Conversation pane.
  */
-export function SubagentSheetBody({
-  to,
-  error,
-  phone,
-}: Readonly<{ to: SheetTo | null; error?: string; phone: boolean }>) {
+export function SubagentSheetBody({ to, error }: Readonly<{ to: SheetTo | null; error?: string }>) {
   const actions = useActions();
   const input = useRef<HTMLInputElement>(null);
   const taskId = useScope((d) => d.task.id);
@@ -85,27 +77,20 @@ export function SubagentSheetBody({
   const [reply, setReply] = useState(to?.reply ?? null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const list = useRef<HTMLDivElement>(null);
-  // The row whose reader is open (`row` takes the focus back) and the sheet it opens beside, null when
-  // the room left of the sheet is too narrow (or on a phone): then it reads in the list's place. Kept through its exit, then dropped.
+  /** The list takes the focus on its first row as it comes. */
+  const listed = useCallback((el: HTMLDivElement | null) => {
+    list.current = el;
+    if (el) (el.querySelector<HTMLElement>('[data-index-row]') ?? input.current)?.focus({ preventScroll: true });
+  }, []);
+  // The row whose reader is open, kept through its exit, then dropped.
   // A Fusion phase's reader names its turn by the route's ID (or start) and its place in the plan.
   const [peek, setPeek] = useState<{
     id: string;
     phase?: { fusion: string; at: number; turn: string };
     row: HTMLElement;
-    sheet: HTMLElement | null;
     open: boolean;
   } | null>(null);
-  const beside = useCallback(
-    (row: HTMLElement) => {
-      const sheet = phone ? null : row.closest<HTMLElement>('[data-popup]');
-      return sheet && sheet.getBoundingClientRect().left >= READER_ROOM ? sheet : null;
-    },
-    [phone],
-  );
-  const openPeek = useCallback(
-    (s: Subagent, row: HTMLElement) => setPeek({ id: s.id, row, sheet: beside(row), open: true }),
-    [beside],
-  );
+  const openPeek = useCallback((s: Subagent, row: HTMLElement) => setPeek({ id: s.id, row, open: true }), []);
   const groups = useMemo(
     () =>
       outline && messages && subagents
@@ -117,13 +102,6 @@ export function SubagentSheetBody({
   const peeked = peek && !peek.phase ? subagents.find((s) => s.id === peek.id) : undefined;
   const peekedFusion = peek?.phase && fusions.find((f) => fusionKey(f) === peek.phase!.fusion);
   const peekedPhase = peekedFusion?.phases[peek!.phase!.at];
-  const inline = !!(peek && (peeked || peekedPhase) && !peek.sheet);
-  // Back from the reader in the list's place: the list returns and its row takes the focus.
-  const back = () => {
-    const row = peek?.row;
-    flushSync(() => setPeek(null));
-    row?.focus();
-  };
   const pool = reply === null ? groups : groups.filter((g) => g.key === reply);
   const { all, kinds, mixed, counts, filter, shown } = listRows(pool, {
     query,
@@ -148,8 +126,7 @@ export function SubagentSheetBody({
     view.scrollTo({
       top: view.scrollTop + row.getBoundingClientRect().top - view.getBoundingClientRect().top - view.clientHeight / 4,
     });
-    row.classList.add('animate-flash');
-    window.setTimeout(() => row.classList.remove('animate-flash'), FLASH_MS);
+    flash(row);
     row.querySelector<HTMLElement>('[data-subagent-toggle]')?.focus({ preventScroll: true });
   };
   // ArrowDown from the search box enters the rows; the arrows move between them, ArrowUp from the first goes back.
@@ -169,7 +146,7 @@ export function SubagentSheetBody({
   };
   return (
     <>
-      <div hidden={inline} className="flex min-h-0 flex-1 animate-fade-in flex-col gap-1.5 px-3 pt-0.5">
+      <div className="flex max-h-[min(34rem,58dvh)] min-h-0 flex-col gap-1.5">
         {error && (
           <Note tone="warn" role="alert">
             {error}
@@ -199,9 +176,9 @@ export function SubagentSheetBody({
         />
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Arrow keys move between the row buttons inside. */}
         <div
-          ref={list}
+          ref={listed}
           onKeyDown={onArrow}
-          className="-mx-1.5 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1.5 pb-2"
+          className="-mx-1.5 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1.5"
         >
           {shown.map((g) => {
             const title = indexTitle(g.key, g.text);
@@ -209,9 +186,9 @@ export function SubagentSheetBody({
               <section key={g.key} aria-label={title} className="flex flex-col py-0.5">
                 <div className="flex h-8 items-center gap-2 px-2 pointer-coarse:h-11">
                   {turns.has(g.key) && (
-                    <span className="shrink-0 text-eyebrow whitespace-nowrap text-muted uppercase">
+                    <Text as="span" size="xs" tone="neutral" strong className="shrink-0 whitespace-nowrap">
                       Turn {turns.get(g.key)}
-                    </span>
+                    </Text>
                   )}
                   <span className="min-w-0 truncate text-ui text-ink" title={g.text || undefined}>
                     {title}
@@ -237,7 +214,9 @@ export function SubagentSheetBody({
                   )}
                   {g.key && (
                     <Button
-                      variant="link"
+                      size="sm"
+                      tone="info"
+                      quiet
                       aria-label={`Jump to the subagents of ${title}`}
                       onClick={() => actions.jumpToReply(g.key)}
                     >
@@ -259,7 +238,6 @@ export function SubagentSheetBody({
                               id: '',
                               phase: { fusion: key, at, turn: g.key },
                               row,
-                              sheet: beside(row),
                               open: true,
                             })
                           }
@@ -290,17 +268,15 @@ export function SubagentSheetBody({
                   ))}
                   {g.cap < g.rows.length && (
                     <li>
-                      <button
-                        type="button"
-                        className={cn(
-                          rowClass,
-                          'h-7 gap-1.5 py-0 pr-0 pl-8 text-caption text-muted pointer-coarse:min-h-11',
-                        )}
+                      <Row
+                        size="small"
+                        mark={<ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />}
                         onClick={() => setExpanded((e) => new Set([...e, g.key]))}
                       >
-                        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-                        {g.rows.length - g.cap} more · <span className="text-link">Show all {g.rows.length}</span>
-                      </button>
+                        <span className="text-caption text-muted">
+                          {g.rows.length - g.cap} more · <span className="text-accent">Show all {g.rows.length}</span>
+                        </span>
+                      </Row>
                     </li>
                   )}
                 </ul>
@@ -317,16 +293,17 @@ export function SubagentSheetBody({
             <OlderSubagents key={`${taskId}:${before}`} sessionId={taskId} before={before} />
           )}
         </div>
+        {shown.some((g) => g.matched.some((s) => s.label)) && (
+          <p className="text-caption text-muted">Names from each prompt, Utility model</p>
+        )}
       </div>
       {peek && peeked && (
         <SubagentReader
           subagent={peeked}
           row={peek.row}
-          sheet={peek.sheet}
           open={peek.open}
           onClose={() => !confirming && setPeek((p) => p && { ...p, open: false })}
           onClosed={() => setPeek(null)}
-          onBack={back}
         />
       )}
       {peek && peekedFusion && peekedPhase && (
@@ -335,29 +312,10 @@ export function SubagentSheetBody({
           phase={peekedPhase}
           turn={peek.phase!.turn}
           row={peek.row}
-          sheet={peek.sheet}
           open={peek.open}
           onClose={() => !confirming && setPeek((p) => p && { ...p, open: false })}
           onClosed={() => setPeek(null)}
-          onBack={back}
         />
-      )}
-      {!phone && !inline && (
-        <PanelFoot>
-          <span className="flex items-center gap-1.5">
-            <Key>Esc</Key>close
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Key>↑</Key>
-            <Key>↓</Key>move
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Key>↵</Key>open
-          </span>
-          {shown.some((g) => g.matched.some((s) => s.label)) && (
-            <span className="ml-auto">Names from each prompt, Utility model</span>
-          )}
-        </PanelFoot>
       )}
     </>
   );

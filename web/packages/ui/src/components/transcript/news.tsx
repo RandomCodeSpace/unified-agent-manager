@@ -1,22 +1,13 @@
 // What is not said between the owner and the agent, and stands only in the details of the turn (DESIGN.md turn end): what
 // began a turn that the owner did not start, the ends of subagents, messages of other Threads, and UAM's own notes.
-import {
-  GitPullRequest,
-  ListChecks,
-  MessageSquare,
-  Reply,
-  Timer,
-  TriangleAlert,
-  Workflow,
-  type LucideIcon,
-} from 'lucide-react';
-import type { ReactNode } from 'react';
+import { TriangleAlert } from 'lucide-react';
+import { Step } from '@nodaic/chat';
 import type { Item, SessionSummary, TurnPeer, TurnTiming } from '../../api';
 import { endsOf, threadArrival, type Entry, type ThreadArrival } from '../../lib/transcript';
-import { UamMark } from '../ui/uam';
+import { Markdown } from '../common';
+import { Turn } from './messages';
 import { PeerLine, SubagentEnds, ThreadLine, threadName } from './arrivals';
 import { CICaption, KeptCacheCaption, UAM_PROMPTS, UamPromptCaption, ciWords, type UamPromptTurn } from './captions';
-import { Turn } from './messages';
 import {
   CHECK_GATE,
   CheckGateNote,
@@ -28,8 +19,8 @@ import {
   tellsFailedSetup,
   wokeAs,
 } from './notes';
+import { StepClock, rowOf, type RowProps } from './row';
 import { contained } from './shared';
-import { StepFrame, type Edge } from './stepFrame';
 
 /** What began a turn in place of the owner: another Thread's message, news of other Threads, UAM's own prompt, a pipeline or a review. `id`: the item of its prompt. */
 export type Began = { id: string } & (
@@ -112,62 +103,56 @@ export function isNews(
   return check ? !OWNERS.test(check[2]) : RESUME_WARNING.test(text) || text.startsWith('uam budget: ');
 }
 
-/** The glyph and the lines of a step that is news. */
-function step(item: Item, peers?: ReadonlyMap<string, TurnPeer>, began?: Began): [LucideIcon | null, ReactNode] {
-  if (began?.id === item.id) {
-    if ('uam' in began) return [UAM_PROMPTS[began.uam.at(-1)!.kind].icon, <UamPromptCaption turns={began.uam} />];
-    if ('ci' in began) return [GitPullRequest, <CICaption ci={began.ci} text={item.text} />];
-    if ('woke' in began)
-      return [MessageSquare, began.lines.map((arrival, i) => <ThreadLine key={i} arrival={arrival} />)];
-  }
-  const peer = peers?.get(item.id);
-  if (peer) {
-    const asides = !!began && 'peer' in began && began.asides;
-    return [
-      peer.reply ? Reply : MessageSquare,
-      <PeerLine peer={peer} item={item} asideTurn={asides ? item.id : undefined} />,
-    ];
-  }
-  const text = item.text ?? '';
-  if (item.subagent_end) return [Workflow, <SubagentEnds items={endsOf(item)} step />];
-  if (item.kept_cache) return [Timer, <KeptCacheCaption notes={endsOf(item)} />];
-  if (CHECK_GATE.test(text)) return [ListChecks, <CheckGateNote text={text} />];
-  if (RESUME_WARNING.test(text)) return [TriangleAlert, <ResumeWarning text={text} />];
-  if (!isUamNotice(item)) return [TriangleAlert, <Turn item={item} streaming={false} />];
-  return [threadArrival(text) ? MessageSquare : null, <UamNotes text={text} />];
-}
-
-/** News as a step of the turn's details, at its own time. */
+/** News as a step of the turn's details, at its own time. `head`: what stands at its end and under it when it is the head of its turn. */
 export function NewsStep({
   item,
   peers,
   began,
-  edge,
-  end,
-  under,
-}: Readonly<{
-  item: Item;
-  peers?: ReadonlyMap<string, TurnPeer>;
-  began?: Began;
-  edge: Edge;
-  /** What stands at the end of the row, and under it, when it is the head of its turn. */ end?: ReactNode;
-  under?: ReactNode;
-}>) {
-  const [Icon, lines] = step(item, peers, began);
+  ...head
+}: Readonly<
+  {
+    item: Item;
+    peers?: ReadonlyMap<string, TurnPeer>;
+    began?: Began;
+  } & Pick<RowProps, 'time' | 'actions' | 'below'>
+>) {
   // Ends that came together each have a line of their own under it.
   const ids = endsOf(item).map((one) => one.id);
-  return (
-    <StepFrame
-      data-history-anchor={ids.length > 1 ? undefined : item.id}
-      data-history-items={ids.length > 1 ? JSON.stringify(ids) : undefined}
-      at={item.time}
-      icon={Icon ? <Icon aria-hidden="true" /> : <UamMark mono />}
-      iconClass="text-muted"
-      edge={edge}
-      dur={end}
-      under={under}
-    >
-      {contained(item, lines)}
-    </StepFrame>
-  );
+  const row: RowProps = {
+    ...head,
+    'data-news': '',
+    clock: <StepClock at={item.time} />,
+    ...(ids.length > 1 ? { 'data-history-items': JSON.stringify(ids) } : { 'data-history-anchor': item.id }),
+  };
+  return contained(item, <News item={item} peers={peers} began={began} row={row} />);
+}
+
+function News({
+  item,
+  peers,
+  began,
+  row,
+}: Readonly<{ item: Item; peers?: ReadonlyMap<string, TurnPeer>; began?: Began; row: RowProps }>) {
+  if (began?.id === item.id) {
+    if ('uam' in began) return <UamPromptCaption turns={began.uam} row={row} />;
+    if ('ci' in began) return <CICaption ci={began.ci} text={item.text} row={row} />;
+    if ('woke' in began)
+      return began.lines.map((arrival, i) => (
+        <ThreadLine key={i} arrival={arrival} row={rowOf(row, i, began.lines.length)} />
+      ));
+  }
+  const peer = peers?.get(item.id);
+  if (peer) {
+    const asides = !!began && 'peer' in began && began.asides;
+    return <PeerLine peer={peer} item={item} asideTurn={asides ? item.id : undefined} row={row} />;
+  }
+  const text = item.text ?? '';
+  if (item.subagent_end) return <SubagentEnds items={endsOf(item)} row={row} />;
+  if (item.kept_cache) return <KeptCacheCaption notes={endsOf(item)} row={row} />;
+  if (CHECK_GATE.test(text)) return <CheckGateNote text={text} row={row} />;
+  if (RESUME_WARNING.test(text)) return <ResumeWarning text={text} row={row} />;
+  if (isUamNotice(item)) return <UamNotes text={text} row={row} />;
+  // Shortened, it needs the way to the whole text.
+  if (item.clipped) return <Turn item={item} streaming={false} className={row?.className} />;
+  return <Step icon={<TriangleAlert aria-hidden="true" />} title={<Markdown text={text} uam />} wrap {...row} />;
 }

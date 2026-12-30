@@ -1,11 +1,22 @@
 // The captions of what uam does on its own, in the details of the turn: the turns it starts (a restart or the budget, a
 // failed check, a pipeline or a review), and the prompt cache it kept.
-import { ChevronRight, Gauge, ListChecks, ListTree, RotateCw, Ship, type LucideIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { Step, StepList } from '@nodaic/chat';
+import { IconLink } from '@nodaic/ui';
+import {
+  ExternalLink,
+  Gauge,
+  GitPullRequest,
+  ListChecks,
+  ListTree,
+  RotateCw,
+  Ship,
+  Timer,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Item, TurnTiming } from '../../api';
-import { cn } from '../../lib/cn';
-import { clockTime, dateTime } from '../common';
+import { CodeBlock, clockTime } from '../common';
 import { Uam } from '../ui/uam';
+import { CLOCKS, StepClock, detailOf, type RowProps } from './row';
 
 /** A prompt uam sent on its own, and when: what it is for and the text the agent got. */
 export interface UamPromptTurn {
@@ -47,91 +58,66 @@ export const UAM_PROMPTS: Record<
 };
 
 /**
- * The prompts uam sent on its own: the note after a restart, the budget's wrap-up, a failed check and a Ship's. A muted
- * caption, never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a
- * row fold into one caption with their count, which opens to one row per restart.
+ * The prompts uam sent on its own: the note after a restart, the budget's wrap-up, a failed check and a Ship's. Never the
+ * owner's message, so it has no Edit; it opens onto the exact text the agent got. Restarts in a row are one line with
+ * their count, which opens onto one line per restart.
  */
-export function UamPromptCaption({ turns }: Readonly<{ turns: UamPromptTurn[] }>) {
-  const [open, setOpen] = useState(false);
-  const textId = useId();
+export function UamPromptCaption({ turns, row }: Readonly<{ turns: UamPromptTurn[]; row?: RowProps }>) {
   const last = turns.at(-1)!;
-  const { did, one, fold } = UAM_PROMPTS[last.kind];
-  const dot = <span className="text-faint"> · </span>;
+  const { icon: Icon, did, one, fold } = UAM_PROMPTS[last.kind];
   const same = turns.every((t) => t.kind === last.kind);
+  const several = turns.length > 1;
   return (
-    <div role="note" className="flex flex-col gap-1 text-caption text-muted">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={textId}
-        className="min-h-6 w-fit py-0.5 text-left hover:text-body pointer-coarse:min-h-11"
-        onClick={() => setOpen(!open)}
-      >
-        <Uam /> {did}
-        {turns.length > 1 ? (
-          <>
-            {` ${turns.length} times `}
-            {same ? fold : '· asked the agent to pick up each time'}
-            {dot}
-            {'last '}
-            <time dateTime={last.at} title={dateTime(last.at)} className="text-meta">
-              {clockTime(last.at)}
-            </time>
-          </>
-        ) : (
-          <>
-            {dot}
-            {one}
-          </>
-        )}
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'ml-1 inline size-3 align-[-0.1em] text-faint transition-transform duration-120 ease-app',
-            open && 'rotate-z-90',
-          )}
-        />
-      </button>
-      {open && (
-        <div id={textId} className="flex flex-col gap-1 border-l border-hairline pl-3">
-          {turns.length > 1 && (
-            <ol aria-label="Restarts" className="m-0 flex list-none flex-col p-0">
-              {turns.map((t) => (
-                <li key={t.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-                  <time dateTime={t.at} className="text-meta tabular-nums">
-                    {clockTime(t.at, true)}
-                  </time>
-                  <span>Restarted. {UAM_PROMPTS[t.kind].row}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {last.text && (
-            <pre className="m-0 max-h-80 overflow-auto rounded-sm bg-sunken p-2 font-sans text-caption whitespace-pre-wrap [overflow-wrap:anywhere] text-body">
-              {last.text}
-            </pre>
-          )}
-        </div>
+    <Step
+      icon={<Icon aria-hidden="true" />}
+      title={
+        <>
+          <Uam /> {did}
+          {several
+            ? ` ${turns.length} times ${same ? fold : '· asked the agent to pick up each time'} · last ${clockTime(last.at)}`
+            : ` · ${one}`}
+        </>
+      }
+      {...detailOf(
+        (several || !!last.text) &&
+          (() => (
+            <>
+              {several && (
+                <StepList joined label="Restarts" clocks={CLOCKS}>
+                  {turns.map((t) => (
+                    <Step
+                      wrap
+                      key={t.id}
+                      clock={<StepClock at={t.at} />}
+                      title={`Restarted. ${UAM_PROMPTS[t.kind].row}`}
+                    />
+                  ))}
+                </StepList>
+              )}
+              {last.text && <CodeBlock title="text for the agent" code={last.text} />}
+            </>
+          )),
       )}
-    </div>
+      wrap
+      {...row}
+    />
   );
 }
 
-/** uam kept the prompt cache active while the agent waited for its subagents: one muted line for all the times in a row. */
-export function KeptCacheCaption({ notes, className }: Readonly<{ notes: Item[]; className?: string }>) {
-  const at = notes.at(-1)!.time;
+/** uam kept the prompt cache active while the agent waited for its subagents: one line for all the times in a row. */
+export function KeptCacheCaption({ notes, row }: Readonly<{ notes: Item[]; row?: RowProps }>) {
   return (
-    <div role="note" className={cn('min-h-6 py-0.5 text-caption text-muted', className)}>
-      <Uam /> kept the cache active
-      {notes.length > 1 && (
+    <Step
+      icon={<Timer aria-hidden="true" />}
+      title={
         <>
-          , {notes.length} times<span className="text-faint"> · </span>last{' '}
-          <time dateTime={at} title={dateTime(at)} className="text-meta">
-            {clockTime(at)}
-          </time>
+          <Uam /> kept the cache active
+          {notes.length > 1 && `, ${notes.length} times · last ${clockTime(notes.at(-1)!.time)}`}
         </>
-      )}
-    </div>
+      }
+      wrap
+      {...row}
+    />
   );
 }
 
@@ -141,77 +127,50 @@ export function ciWords(ci: NonNullable<TurnTiming['ci']>): string {
   return ci.why ? `${ci.ref} ${ci.why}` : `Pipeline ${ci.pipeline} failed`;
 }
 
-/** The turn uam started to send a failed pipeline or new review comments back (process note): a caption, not the owner's message, so it has no Edit; Show log or Show comments reveals what was sent. */
-export function CICaption({ ci, text }: Readonly<{ ci: NonNullable<TurnTiming['ci']>; text?: string }>) {
-  const [open, setOpen] = useState(false);
-  const logId = useId();
+/** The turn uam started to send a failed pipeline or new review comments back: not the owner's message, so it has no Edit; it opens onto what was sent, and a link opens the request or the pipeline. */
+export function CICaption({
+  ci,
+  text,
+  row,
+}: Readonly<{ ci: NonNullable<TurnTiming['ci']>; text?: string; row?: RowProps }>) {
   const review = !!ci.comments;
   const label = review || ci.why ? ci.ref : ci.pipeline;
-  const link = ci.url ? (
-    <a
-      href={ci.url}
-      target="_blank"
-      rel="noreferrer"
-      className="text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-    >
-      {label}
-    </a>
-  ) : (
-    label
-  );
+  const round = `(${ci.round} of ${ci.of})`;
   return (
-    <div role="note" className="flex flex-col gap-1 text-caption text-muted">
-      <span className={cn('border-l-2 py-0.5 pl-2', review ? 'border-hairline-strong' : 'border-error')}>
-        {review ? (
+    <Step
+      icon={<GitPullRequest aria-hidden="true" />}
+      state={review ? 'done' : 'failed'}
+      title={
+        review ? (
           <>
-            {link}
-            <span className="text-faint"> · </span>
-            {ci.comments} new review {ci.comments === 1 ? 'comment' : 'comments'}
-            <span className="text-faint"> · </span>
-            <Uam /> sent {ci.comments === 1 ? 'it' : 'them'} back
+            {label} · {ci.comments} new review {ci.comments === 1 ? 'comment' : 'comments'} · <Uam /> sent{' '}
+            {ci.comments === 1 ? 'it' : 'them'} back
           </>
         ) : ci.why ? (
           <>
-            {link} {ci.why}
-            <span className="text-faint"> · </span>
-            <Uam /> asked the agent to solve it ({ci.round} of {ci.of})
+            {label} {ci.why} · <Uam /> asked the agent to solve it {round}
           </>
         ) : (
           <>
-            Pipeline {link} failed on <code className="font-mono text-body">{ci.branch}</code>
-            {!!ci.jobs?.length && (
-              <>
-                <span className="text-faint"> · </span>
-                <span className="font-medium text-error">{ci.jobs.join(', ')}</span>
-              </>
-            )}
-            <span className="text-faint"> · </span>
-            <Uam /> sent the failing log back ({ci.round} of {ci.of})
+            Pipeline {label} failed on {ci.branch}
+            {!!ci.jobs?.length && ` · ${ci.jobs.join(', ')}`} · <Uam /> sent the failing log back {round}
           </>
-        )}
-        {text && (
-          <>
-            {' '}
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={logId}
-              className="text-file-link underline-offset-2 hover:underline"
-              onClick={() => setOpen(!open)}
-            >
-              {open ? 'Hide' : 'Show'} {review ? 'comments' : ci.why ? 'message' : 'log'}
-            </button>
-          </>
-        )}
-      </span>
-      {open && (
-        <pre
-          id={logId}
-          className="max-h-80 overflow-auto rounded-sm bg-sunken p-2 font-mono text-meta whitespace-pre-wrap text-body"
-        >
-          {text}
-        </pre>
+        )
+      }
+      // The words say that it failed.
+      stateLabel={review ? undefined : ''}
+      control={
+        ci.url && (
+          <IconLink label={`Open ${label}`} href={ci.url} target="_blank" rel="noreferrer" size="small">
+            <ExternalLink aria-hidden="true" />
+          </IconLink>
+        )
+      }
+      {...detailOf(
+        !!text && (() => <CodeBlock title={review ? 'comments' : ci.why ? 'message' : 'log'} code={text} />),
       )}
-    </div>
+      wrap
+      {...row}
+    />
   );
 }

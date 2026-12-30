@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
+import { Link } from '@nodaic/ui';
 import type { ExtraProps } from 'react-markdown';
 import type { Item, Reference } from '../api';
 import { citedNumbers, referenceName, referenceWords } from '../lib/references';
@@ -81,14 +82,9 @@ export function MdCite({ children, ...props }: ComponentProps<'button'> & ExtraP
   const name = what ? `${referenceName(r)}: ${what}` : referenceName(r);
   return (
     <Tip label={what}>
-      <button
-        type="button"
-        aria-label={`${name}. Show in this reply's references`}
-        className="rounded-xs underline decoration-hairline-strong decoration-dotted underline-offset-3 transition-colors duration-100 hover:decoration-current"
-        onClick={() => cites.pick(index)}
-      >
+      <Link aria-label={`${name}. Show in this reply's references`} onClick={() => cites.pick(index)}>
         {children}
-      </button>
+      </Link>
     </Tip>
   );
 }

@@ -1,3 +1,4 @@
+import { Separator } from '@nodaic/ui';
 import type { Tone } from '@nodaic/ui';
 import { X } from 'lucide-react';
 import type { IndexFilter } from '../../lib/subagents';
@@ -12,9 +13,9 @@ const KINDS: { key: Exclude<RowKind, 'all'>; label: string }[] = [
 const FILTERS: { key: IndexFilter; label: string; tone?: Tone }[] = [
   { key: 'running', label: 'Running', tone: 'info' },
   { key: 'failed', label: 'Failed', tone: 'danger' },
-  { key: 'done', label: 'Finished' },
+  { key: 'done', label: 'Finished', tone: 'neutral' },
   { key: 'stopped', label: 'Stopped', tone: 'neutral' },
-  { key: 'all', label: 'All' },
+  { key: 'all', label: 'All', tone: 'neutral' },
 ];
 const CHIP = 'tabular-nums';
 
@@ -57,7 +58,7 @@ export function FilterChips({
       ))}
       {kinds && (
         <span role="group" aria-label="Show by kind" className="contents">
-          <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-hairline" />
+          <Separator orientation="vertical" aria-hidden="true" className="mx-1" />
           {KINDS.filter((k) => kinds[k.key]).map((k) => (
             <Button
               key={k.key}
@@ -65,6 +66,7 @@ export function FilterChips({
               size="xs"
               aria-pressed={kind === k.key}
               className={CHIP}
+              tone={kind === k.key ? undefined : 'neutral'}
               onClick={() => onKind(kind === k.key ? 'all' : k.key)}
             >
               {k.label} {kinds[k.key]}

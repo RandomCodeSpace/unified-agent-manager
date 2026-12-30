@@ -109,10 +109,10 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
       {state === 'reading' && <Loading label="Reading output…" />}
       {state === 'more' && (
         <div className="mt-2 flex gap-2">
-          <Button size="sm" onClick={() => again()}>
+          <Button size="sm" variant="secondary" onClick={() => again()}>
             Load more
           </Button>
-          <Button size="sm" onClick={() => again(true)}>
+          <Button size="sm" variant="secondary" onClick={() => again(true)}>
             Jump to latest
           </Button>
         </div>

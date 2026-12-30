@@ -35,7 +35,8 @@ import {
   type TurnChange,
   type TurnEnding,
 } from './shared';
-import { CallProduct, ToolRow, ownsProduct } from './tools';
+import { ToolRow } from './toolStep';
+import { CallProduct, ownsProduct } from './tools';
 import { TurnHead, TurnShell } from './turnHead';
 
 /** Per reply's subagent list, the link its bold and inline code spans draw for the one subagent they name (`namedSubagent`); kept so a streamed token re-renders none of them. */
@@ -78,21 +79,13 @@ function renderCompact(
     if (entry.interaction) {
       const ix = entry.interaction;
       out.push(
-        contained(
-          ix,
-          <QuestionBlock
-            id={ix.id}
-            asked={questionOf(undefined, ix, ctx.live)!}
-            agentId={ix.agent_id}
-            className={ctx.arrival(ix.id)}
-          />,
-        ),
+        contained(ix, <QuestionBlock id={ix.id} asked={questionOf(undefined, ix, ctx.live)!} agentId={ix.agent_id} />),
       );
       continue;
     }
     const item = entry.item;
     if (item.kind === 'user') {
-      out.push(contained(item, <UserBubble item={item} sessionId={ctx.sessionId} className={ctx.arrival(item.id)} />));
+      out.push(contained(item, <UserBubble item={item} sessionId={ctx.sessionId} />));
       continue;
     }
     if (item.kind !== 'tool') {
@@ -108,7 +101,6 @@ function renderCompact(
             endedAt={ctx.thoughtEnd.get(item.id)}
             ends={item.id === final}
             replied={!!item.completion?.summary && entries.some((e) => e.item?.id === `completion-reply:${item.id}`)}
-            className={ctx.arrival(item.id)}
           />,
         ),
       );
@@ -124,7 +116,7 @@ function renderCompact(
           item,
           question && question.outcome !== 'pending' ? (
             <>
-              <QuestionBlock id={item.id} asked={question} className={ctx.arrival(item.id)} />
+              <QuestionBlock id={item.id} asked={question} />
               {node}
             </>
           ) : (
@@ -135,19 +127,12 @@ function renderCompact(
       continue;
     }
     const asked = askedOn(item, ctx.approvals, live);
-    if (asked && asked.outcome !== 'pending')
-      out.push(contained(item, <QuestionBlock id={item.id} asked={asked} className={ctx.arrival(item.id)} />));
+    if (asked && asked.outcome !== 'pending') out.push(contained(item, <QuestionBlock id={item.id} asked={asked} />));
     else
       out.push(
         contained(
           item,
-          <ToolRow
-            item={item}
-            live={live}
-            sessionId={ctx.sessionId}
-            approvals={ctx.approvals.get(item.id)}
-            className={ctx.arrival(item.id)}
-          />,
+          <ToolRow item={item} live={live} sessionId={ctx.sessionId} approvals={ctx.approvals.get(item.id)} />,
         ),
       );
   }
@@ -163,7 +148,6 @@ interface Shared {
   planAvailable?: boolean;
   approvals: Map<string, Interaction[]>;
   peers?: ReadonlyMap<string, TurnPeer>;
-  arrival: (id: string) => string;
   replyActions: ReplyActions;
   subagentOf: (item: Item) => Subagent | undefined;
 }
@@ -338,25 +322,19 @@ const TurnBody = memo(
       /** It ended early, and another turn came after it. */ early?: TurnEnding['word'];
     }
   >) {
-    const { sessionId, arrival } = shared;
+    const { sessionId } = shared;
     const items = turn.entries.flatMap((e) => e.item ?? []);
     const ctx: RenderContext = {
       ...stepsOf(turn, shared, folded, retried),
       planVersion: shared.planVersion,
       planAvailable: shared.planAvailable,
       thoughtEnd: thoughtEnds(items),
-      arrival,
     };
     // What a call produced for the person stands in the answer while the call folds like any
     // other: a chart or the images its result returned.
     const product = (item: Item) =>
       callProduct(item) ? (
-        <CallProduct
-          key={`${item.agent_id ?? 'main'}:${item.id}`}
-          item={item}
-          sessionId={sessionId}
-          className={arrival(item.id)}
-        />
+        <CallProduct key={`${item.agent_id ?? 'main'}:${item.id}`} item={item} sessionId={sessionId} />
       ) : null;
     const entries = caption ? turn.entries.filter(({ item }) => item !== turn.lastReply) : turn.entries;
     return (
@@ -364,11 +342,7 @@ const TurnBody = memo(
         <SubagentLinkContext.Provider value={subagentLinker(turn.spawned)}>
           {renderCompact(entries, ctx, product, ownsProduct, turn.final)}
         </SubagentLinkContext.Provider>
-        {early && (
-          <p className="text-caption">
-            <Early early={{ word: early }} />
-          </p>
-        )}
+        {early && <Early early={{ word: early }} />}
       </div>
     );
   },

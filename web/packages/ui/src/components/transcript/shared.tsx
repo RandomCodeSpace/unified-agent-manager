@@ -1,5 +1,7 @@
-import { Check, Copy } from 'lucide-react';
-import { Fragment, createContext, useContext, useState, type ReactNode } from 'react';
+import { Message, MessageActions, type MessageProps } from '@nodaic/chat';
+import { ContextMenu, CopyButton } from '@nodaic/ui';
+import { Copy } from 'lucide-react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import type {
   ChildThread,
   ForkWake,
@@ -16,12 +18,10 @@ import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
 import type { Entry } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
-import { SessionContext, clockTime, dateTime } from '../common';
+import { SessionContext, clockTime, dateTime, useMedia } from '../common';
 import { Contained } from '../VisualBoundary';
-import { Button } from '../ui/button';
-import type { ActionItem } from '../ui/menu';
 import type { Began } from './news';
-import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
+import { ActionItems } from '../ui/actions';
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
 
@@ -81,7 +81,6 @@ export interface RenderContext extends StepContext {
   planAvailable?: boolean;
   /** For each reasoning item with a recorded end: when it ended. */
   thoughtEnd: Map<string, string>;
-  arrival: (id: string) => string;
 }
 
 export const NO_SUBAGENTS: Subagent[] = [];
@@ -142,20 +141,6 @@ export const isDiff = (text: string) => /^diff --git /m.test(text) && /^@@ /m.te
 /** The streaming item's id when it is in `entries`; the row only cares about its own. */
 export const streamingIn = (entries: Entry[], id: string | undefined) =>
   id && entries.some((e) => e.item?.id === id) ? id : undefined;
-
-/** `nodes` without the empty ones, a faint dot between each. */
-export function dotted(nodes: ReactNode[]): ReactNode[] {
-  return nodes.filter(Boolean).flatMap((node, i) => [
-    ...(i
-      ? [
-          <span key={`dot-${i}`} aria-hidden="true" className="text-faint">
-            ·
-          </span>,
-        ]
-      : []),
-    <Fragment key={i}>{node}</Fragment>,
-  ]);
-}
 
 /** Each reasoning item's recorded end. */
 export function thoughtEnds(items: Item[]): Map<string, string> {
@@ -237,43 +222,22 @@ export function turnChangeFor(
   return change;
 }
 
-/** Keep the hint in the action row so it cannot cover the last line or a table. */
-export function CopyButton({
-  label,
-  copied,
-  onClick,
-  className,
-}: Readonly<{ label: string; copied: boolean; onClick: () => void; className?: string }>) {
-  return (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      aria-label={copied ? 'Copied' : label}
-      className={className}
-      tone={copied ? 'success' : 'neutral'}
-      onClick={onClick}
-    >
-      {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-      <span aria-hidden="true" className="hidden @5xl:inline">
-        {copied ? 'Copied' : 'Copy'}
-      </span>
-    </Button>
-  );
-}
-
-/** A hover copy button plus a right-click menu around any block of provider or user text; a reply that ends its turn has its copy in the turn card's head (DESIGN.md turn card). */
+/**
+ * Text that somebody wrote, with what the owner can do with it: copy it, and what `action` adds. The actions of an own
+ * message take no room: they show with the pointer or the focus, and as a menu after a long press. Without `foot` they are in
+ * the right-click menu alone: a reply that ends its turn has its copy on the turn's end line.
+ */
 export function Copyable({
   text,
   read,
   label,
   className,
-  side = 'right',
   at,
   foot = true,
   children,
-  extra = [],
   asideTurn,
   action,
+  own,
 }: Readonly<{
   /** A second control in the foot, beside copy (the owner's Edit). */ action?: ReactNode;
   /** The turn whose asides chip this foot carries (AskAside). */ asideTurn?: string;
@@ -281,62 +245,85 @@ export function Copyable({
   /** Reads the text to copy when `text` is only part of it. */ read?: () => Promise<string>;
   label: string;
   className?: string;
-  /** The user bubble ('left') keeps its actions below the bubble, clear of the message. */ side?: 'right' | 'left';
-  /** When the message began: the user's clock time in the foot under the block, the full date in its tooltip. */ at?: string;
-  /** Whether the block has a foot at all; without one, copying is in the right-click menu alone. */ foot?: boolean;
+  /** When the message began: its clock time beside the actions, the full date in its tooltip. */ at?: string;
+  /** Whether the block has a foot at all. */ foot?: boolean;
   children: ReactNode;
-  extra?: ActionItem[];
+  /** A message of the owner, and what the card says of it. */
+  own?: Pick<MessageProps, 'id' | 'author' | 'state' | 'stateLabel' | 'title'> & {
+    'data-history-anchor': string;
+  };
 }>) {
-  const [copied, copy] = useCopied();
+  const [, copy] = useCopied();
   const task = useContext(SessionContext) ?? '';
   const asides = useTurnHasAsides(task, foot ? asideTurn : undefined);
-  const context = useLazyContextMenu();
-  const run = () => {
-    if (read) void read().then(copy, () => {});
-    else copy(text);
-  };
-  // Without text there is nothing to copy: the foot keeps its other parts (the owner's Edit, the time).
-  const items: ActionItem[] = [...(text ? [{ key: 'copy', label, icon: <Copy />, onSelect: run }] : []), ...extra];
-  return (
-    <div
-      data-foot={foot ? '' : undefined}
-      title={side === 'left' && at ? `Sent ${dateTime(at)}` : undefined}
-      className={cn(
-        'group/copy relative flex flex-col',
-        side === 'left' ? 'items-end' : foot && 'not-last:mb-3',
-        className,
-      )}
-      {...(items.length ? context.shell : undefined)}
+  const touch = useMedia('(pointer: coarse)');
+  if (!foot) {
+    const run = () => {
+      if (read) void read().then(copy, () => {});
+      else copy(text);
+    };
+    const block = <div className={cn('flex flex-col', className)}>{children}</div>;
+    // On a phone long press selects text for Quote, Ask aside and Copy. A context menu
+    // on the reply would take that press away from the browser.
+    return text && !touch ? (
+      <ContextMenu trigger={block}>
+        <ActionItems items={[{ key: 'copy', label, icon: <Copy />, onSelect: run }]} />
+      </ContextMenu>
+    ) : (
+      block
+    );
+  }
+  if (!own)
+    // Text that a press opened. It is no message of the conversation: a screen reader would say each new one in full.
+    return (
+      <div className={cn('flex flex-col', className)}>
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+          {text && <CopyButton text={read ?? text} label={label} size="tiny" tone="neutral" />}
+        </div>
+        {asides && <AsideChip task={task} turn={asideTurn!} />}
+      </div>
+    );
+  const message = (
+    <Message
+      {...own}
+      data-history-anchor={undefined}
+      from="user"
+      title={own.title ?? (at ? `Sent ${dateTime(at)}` : undefined)}
+      // The gap of the list is the space between two messages, without the room of the card for its shadow.
+      className="-my-1.5"
+      actionsPlace="over"
+      actions={
+        (text || action || (at && !touch)) && (
+          <MessageActions>
+            {at && (
+              <time
+                dateTime={at}
+                title={dateTime(at)}
+                className="hidden px-1 text-meta whitespace-nowrap text-muted tabular-nums @4xl:inline pointer-coarse:hidden"
+              >
+                {clockTime(at)}
+              </time>
+            )}
+            {text && <CopyButton text={read ?? text} label={label} size="tiny" tone="neutral" />}
+            {action}
+          </MessageActions>
+        )
+      }
     >
       {children}
-      {/* The actions take no room while hidden: beside the owner's bubble, at its last line; under a reply's block. On
-          touch a long press opens them as a menu, so no row stands there for them. */}
-      {foot && (
-        <div
-          data-message-actions=""
-          className={cn(
-            'z-[1] flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100',
-            side === 'left'
-              ? cn('absolute right-full bottom-0 mr-1 flex-row-reverse', !asides && 'pointer-coarse:hidden')
-              : 'absolute top-full left-0 -mt-1 -ml-1 pointer-coarse:opacity-100',
-            (copied || asides) && 'opacity-100',
-          )}
-        >
-          {action}
-          {text && <CopyButton label={label} copied={copied} onClick={run} />}
-          {at && (
-            <time
-              dateTime={at}
-              title={dateTime(at)}
-              className={cn('whitespace-nowrap', side === 'left' && 'hidden @4xl:inline')}
-            >
-              {clockTime(at)}
-            </time>
-          )}
-          {asides && <AsideChip task={task} turn={asideTurn!} />}
+    </Message>
+  );
+  // The same element with and without its side questions: what is selected in the message stays.
+  return (
+    <div data-history-anchor={own['data-history-anchor']} className={cn('flex flex-col', className)}>
+      {/* It has the width of the conversation: its card finds its own width in it. */}
+      {message}
+      {asides && (
+        <div className="flex justify-end">
+          <AsideChip task={task} turn={asideTurn!} />
         </div>
       )}
-      {items.length > 0 && context.menu(<ContextActions items={items} />)}
     </div>
   );
 }

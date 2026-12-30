@@ -84,7 +84,7 @@ export function EditStrip({
 }>) {
   const unsendable = editing.attachments.filter((a) => !a.id).length;
   return (
-    <div role="group" aria-label="Editing a past prompt" className="flex flex-col gap-1 px-3.5 pt-2 pb-1">
+    <div role="group" aria-label="Editing a past prompt" className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption text-muted">
         <Pencil aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
         <span className="font-medium text-ink">Editing your prompt from {clock(editing.time)}</span>
@@ -93,6 +93,7 @@ export function EditStrip({
         </span>
         {preview?.files_available && (
           <Segmented
+            wide="phone"
             aria-label="What to rewind"
             className="max-sm:order-last max-sm:basis-full"
             value={mode}

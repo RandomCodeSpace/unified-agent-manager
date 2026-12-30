@@ -45,19 +45,29 @@ function timeSplit(timing: TurnTiming, entries: Entry[]): string {
     .join(' · ');
 }
 
+interface Facts {
+  summary: TurnSummary;
+  timing?: TurnTiming;
+  at?: string;
+  entries: Entry[];
+  agent: boolean;
+}
+const splitOf = ({ timing, entries }: Facts) => (timing && completedDuration(timing) ? timeSplit(timing, entries) : '');
+/** Whether `TurnFacts` has something to say. */
+export const hasFacts = (told: Facts) =>
+  told.summary.parts.length > 0 ||
+  !!told.at ||
+  !!splitOf(told) ||
+  (!told.agent && !!(told.timing?.budget_wrap_at || told.timing?.output_tokens));
+
 /**
  * The details' facts: what the turn did ("1 thought · 4 commands · 1 question answered", the failures in plain words),
  * then its time split and its waybill (tokens, model, cost, steps).
  */
-export function TurnFacts({
-  summary,
-  timing,
-  at,
-  entries,
-  agent,
-}: Readonly<{ summary: TurnSummary; timing?: TurnTiming; at?: string; entries: Entry[]; agent: boolean }>) {
+export function TurnFacts(told: Readonly<Facts>) {
+  const { summary, timing, at, entries, agent } = told;
   const uam = entries.some(({ item }) => item?.tool && !openCall(item.tool.status) && isUamCall(item.tool));
-  const split = timing && completedDuration(timing) ? timeSplit(timing, entries) : '';
+  const split = splitOf(told);
   const time = [split, at ? `ended ${dateTime(at)}` : ''].filter(Boolean).join(' · ');
   return (
     <>

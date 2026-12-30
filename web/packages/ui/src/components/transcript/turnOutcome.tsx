@@ -1,69 +1,56 @@
+import type { TurnChanges } from '@nodaic/chat';
+import { CopyButton, Menu } from '@nodaic/ui';
 import { Ellipsis, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { Suspense, useContext, useState, type RefObject } from 'react';
 import type { Item, TurnTiming } from '../../api';
-import { useCopied } from '../../lib/clipboard';
+import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
 import { plural } from '../../lib/plural';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { LineCounts, SessionContext } from '../common';
-import { useDetailVisibility, useWholeText } from '../Details';
+import { useWholeText } from '../Details';
 import { TurnStrip } from '../GitLabStrip';
 import { Button } from '../ui/button';
-import { PHONE } from '../ui/dialog';
-import { Menu, type ActionItem } from '../ui/menu';
-import { CopyButton, type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
+import { ActionItems, type ActionItem } from '../ui/actions';
+import { type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
 import { lazyAgain } from '../../lib/lazyAgain';
 
 const TurnChangesReader = lazyAgain(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
 
-/** The end line's files part: "2 files +52 −3" (the counts when known), never a file's name; it opens the turn's changes. */
-function FilesPart({
-  files,
-  additions,
-  deletions,
-  expanded,
-  onClick,
-}: Readonly<{
-  files: number;
-  additions?: number;
-  deletions?: number;
-  expanded?: boolean;
-  onClick?: (button: HTMLButtonElement) => void;
-}>) {
+/** The files of a turn that still runs, in its details: "2 files +52 −3" (the counts when known); it opens them. */
+export function FilesPart({ files, added, removed, onOpen }: Readonly<TurnChanges>) {
   // "Changed 2 files +52 −3"
-  const label = `Changed ${plural(files, 'file')}${additions !== undefined ? ` ${lineCountsText(additions, deletions ?? 0)}` : ''}`;
+  const label = `Changed ${plural(files, 'file')}${added !== undefined ? ` ${lineCountsText(added, removed ?? 0)}` : ''}`;
   const body = (
-    <>
+    <span className="whitespace-nowrap">
       {files} {files === 1 ? 'file' : 'files'}
-      {additions !== undefined && (
+      {added !== undefined && (
         <>
           {' '}
-          <LineCounts additions={additions} deletions={deletions ?? 0} />
+          <LineCounts additions={added} deletions={removed ?? 0} />
         </>
       )}
-    </>
+    </span>
   );
   // Focused first (Safari does not focus a clicked button), so closing what it opens brings focus back here.
-  return onClick ? (
+  return onOpen ? (
     <Button
       variant="ghost"
       size="xs"
-      data-turn-changes=""
-      aria-haspopup={expanded === undefined ? undefined : 'dialog'}
-      aria-expanded={expanded}
+      flush
       aria-label={label}
       title={label}
-      className="-mx-1 tabular-nums"
+      className="tabular-nums"
       tone="neutral"
       onClick={(e) => {
         e.currentTarget.focus();
-        onClick(e.currentTarget);
+        onOpen();
       }}
     >
       {body}
     </Button>
   ) : (
-    <span className="whitespace-nowrap" title={label}>
+    <span title={label}>
       <span className="sr-only">Changed </span>
       {body}
     </span>
@@ -71,18 +58,20 @@ function FilesPart({
 }
 
 /** Copies a turn's reply from its card's head; a clipped reply is read whole first. */
-function ReplyCopy({ reply, className }: Readonly<{ reply: Item; className?: string }>) {
-  const [copied, copy] = useCopied();
+function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
   const whole = useWholeText(reply);
-  const run = () => {
-    if (reply.clipped) void whole.read().then(copy, () => {});
-    else copy(reply.text ?? '');
-  };
-  return <CopyButton label="Copy message" copied={copied} onClick={run} className={className} />;
+  return (
+    <CopyButton
+      text={reply.clipped ? whole.read : (reply.text ?? '')}
+      label="Copy message"
+      size="tiny"
+      tone="neutral"
+    />
+  );
 }
 
 /**
- * What an ended turn left (DESIGN.md turn end): `files` (the turn's total change) on its end line, `actions` (copy the
+ * What an ended turn left (DESIGN.md turn end): `files` (the turn's total change) for its end line, `actions` (copy the
  * reply, the turn's menu) at the line's end, `chips` (the GitLab items it touched, its side questions) in its details.
  * Nothing the turn did not produce shows: no change, no files part.
  */
@@ -93,8 +82,8 @@ export function useTurnOutcome({
   changed = end?.timing,
   gitlab,
   replyActions,
-  anchorRef,
   copyClass,
+  anchorRef,
 }: Readonly<{
   reply?: Item;
   end?: ReplyEnd;
@@ -102,21 +91,19 @@ export function useTurnOutcome({
   /** The turn whose captured changes the files part tells of; null for none. */ changed?: TurnTiming | null;
   gitlab?: Item[];
   replyActions?: ReplyActions;
-  anchorRef: RefObject<HTMLElement | null>;
   copyClass?: string;
+  anchorRef: RefObject<HTMLElement | null>;
 }>) {
   const task = useContext(SessionContext) ?? '';
   const asides = useTurnHasAsides(task, end?.turn);
-  const visible = useDetailVisibility();
   const [changesReader, setChangesReader] = useState<{
     generation: string;
-    phone: boolean;
     open: boolean;
     anchor: HTMLElement | null;
   } | null>(null);
   if (
     changesReader &&
-    (!visible || replyActions?.active === false || changesReader.generation !== (replyActions?.generation ?? ''))
+    (replyActions?.active === false || changesReader.generation !== (replyActions?.generation ?? ''))
   )
     setChangesReader(null);
   const timing = changed ?? undefined;
@@ -125,12 +112,14 @@ export function useTurnOutcome({
     timing?.changes && !(timing.changes.status === 'available' && !timing.changes.files && !timing.changes.omitted)
       ? timing.changes
       : undefined;
+  // The files on the line are its one button that has only words: the others open the details or have a label.
+  const filesButton = () =>
+    anchorRef.current?.querySelector<HTMLButtonElement>('button:not([aria-expanded], [aria-label])');
   const showChanges = () =>
     setChangesReader({
       generation: replyActions?.generation ?? '',
-      phone: window.matchMedia(PHONE).matches,
       open: true,
-      anchor: anchorRef.current?.querySelector<HTMLButtonElement>('[data-turn-changes]') ?? anchorRef.current,
+      anchor: filesButton() ?? anchorRef.current,
     });
   const openEdits = edits?.onOpen && (() => edits.onOpen!({ files: edits.files, latest: edits.latest }));
   const forkAnchor = () => anchorRef.current?.querySelector<HTMLElement>('[data-fork-anchor]') ?? anchorRef.current;
@@ -178,41 +167,44 @@ export function useTurnOutcome({
       ]
     : [];
   // The captured counts open the turn's changes; without them, the files its calls named (with their calls' own line counts when all recorded them) open Changes.
-  const files =
-    changes?.status === 'available' ? (
-      <FilesPart
-        files={changes.files ?? 0}
-        additions={changes.additions ?? 0}
-        deletions={changes.deletions ?? 0}
-        expanded={!!changesReader?.open}
-        onClick={showChanges}
-      />
-    ) : edits ? (
-      <FilesPart
-        files={edits.count ?? edits.files.length}
-        additions={edits.counts?.additions}
-        deletions={edits.counts?.deletions}
-        onClick={openEdits}
-      />
-    ) : null;
+  const files: TurnChanges | undefined =
+    changes?.status === 'available'
+      ? {
+          files: changes.files ?? 0,
+          added: changes.additions ?? 0,
+          removed: changes.deletions ?? 0,
+          opens: 'dialog',
+          onOpen: () => {
+            // Focused first (Safari does not focus a clicked button), so closing the reader brings focus back here.
+            filesButton()?.focus();
+            showChanges();
+          },
+        }
+      : edits && {
+          files: edits.count ?? edits.files.length,
+          added: edits.counts?.additions,
+          removed: edits.counts?.deletions,
+          onOpen: openEdits,
+        };
   const hasMenu = !!(end && (own || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
   // Its row shows only when something is in it; the GitLab chips may still be loading, so an empty row hides itself.
   const actions = end && (
-    <span className="-mr-1.5 flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
-      {reply?.text && <ReplyCopy reply={reply} className={copyClass} />}
+    <span className="flex shrink-0 items-center gap-1 pointer-coarse:ml-0.5 pointer-coarse:gap-5">
+      {reply?.text && (
+        <span className={cn('flex', copyClass)}>
+          <ReplyCopy reply={reply} />
+        </span>
+      )}
       {hasMenu && (
-        <Menu.Root>
-          <Menu.Trigger
-            render={
-              <Button data-fork-anchor="" variant="ghost" size="icon-sm" aria-label="Turn actions" tone="neutral" />
-            }
-          >
-            <Ellipsis />
-          </Menu.Trigger>
-          <Menu.Content>
-            <Menu.Actions items={menu} />
-          </Menu.Content>
-        </Menu.Root>
+        <Menu
+          trigger={
+            <Button data-fork-anchor="" variant="ghost" size="icon-sm" aria-label="Turn actions" tone="neutral">
+              <Ellipsis />
+            </Button>
+          }
+        >
+          {() => <ActionItems items={menu} />}
+        </Menu>
       )}
     </span>
   );
@@ -228,7 +220,6 @@ export function useTurnOutcome({
       <TurnChangesReader
         timing={timing}
         anchor={changesReader.anchor}
-        phone={changesReader.phone}
         open={changesReader.open}
         onClose={() => setChangesReader((r) => r && { ...r, open: false })}
         onClosed={() => setChangesReader(null)}

@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { ChildThread, ForkWake, Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../api';
 import { groupIdentities } from '../lib/historyState';
 import { othersMessages, uamSaid } from '../lib/ownMessages';
@@ -23,7 +23,6 @@ import {
   type Entry,
   type ThreadArrival,
 } from '../lib/transcript';
-import { cn } from '../lib/cn';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { useSubagentReplies } from './Subagents';
@@ -51,10 +50,11 @@ import {
   type TurnEnding,
   type Wake,
 } from './transcript/shared';
-import { ToolDetails, ToolMark, ToolRow } from './transcript/tools';
+import { ToolRow } from './transcript/toolStep';
+import { ToolDetails } from './transcript/tools';
 import { TurnStatus } from './transcript/turnHead';
 
-export { duration, thoughtEnds, replyEnds, ToolMark, ToolDetails, ToolRow, QuestionBlock, Turn, Thinking };
+export { duration, thoughtEnds, replyEnds, ToolDetails, ToolRow, QuestionBlock, Turn, Thinking };
 
 interface Props {
   /** The Task, for the attachment routes. */
@@ -64,7 +64,6 @@ interface Props {
   items: Item[];
   identityItems?: Item[];
   liveItems?: Item[];
-  historyItemSeq?: Record<string, number>;
   turnTimings?: TurnTiming[];
   /** The wake turns a branch inherited: their prompts are no message of the owner's here too. */
   forkWakes?: ForkWake[];
@@ -119,20 +118,6 @@ interface Props {
  */
 const TURN_START = 'not-first:mt-5';
 
-/** Rows that arrive after mount rise in; rows present at mount appear at once. Stable, so memoised rows hold. */
-function useArrivals(ids: string[], historyItemSeq?: Record<string, number>) {
-  const [initial] = useState(() => new Set(ids));
-  // The map is new with every frame; read through a ref it no longer changes the callback. A row's own
-  // entry changes with its item (a frame or a history page replaces it), which re-renders the row anyway.
-  const seq = useRef(historyItemSeq);
-  // eslint-disable-next-line react-hooks/refs -- written before any row calls it in this render, so every call reads the frame being rendered.
-  seq.current = historyItemSeq;
-  return useCallback(
-    (id: string) => (initial.has(id) || seq.current?.[id] !== undefined ? '' : 'animate-rise'),
-    [initial],
-  );
-}
-
 /**
  * Main transcript. The owner's messages are bubbles on the right; everything between two of them
  * is one block (`SettledTurn`): the turn the message started and those that UAM or other agents
@@ -152,7 +137,6 @@ export const Transcript = memo(function Transcript({
   items,
   identityItems = items,
   liveItems = items,
-  historyItemSeq,
   turnTimings = NO_TIMINGS,
   forkWakes = NO_WAKES,
   steeredPeers = NO_STEERED,
@@ -177,7 +161,6 @@ export const Transcript = memo(function Transcript({
   editBlocked = '',
 }: Readonly<Props>) {
   const interactions = useSameList(given);
-  const arrival = useArrivals([...items.map((i) => i.id), ...interactions.map((i) => i.id)], historyItemSeq);
   const byParent = parentMap(subagents);
   // Only the main transcript draws subagents; a subagent's own has none.
   const inline = !agentId && subagents.length > 0;
@@ -435,7 +418,6 @@ export const Transcript = memo(function Transcript({
                 )
           }
           hold={holding}
-          arrival={arrival}
           replyActions={replyActions}
           subagentOf={subagentOf}
           scratch={scratch}
@@ -550,7 +532,7 @@ export const Transcript = memo(function Transcript({
       <UserBubble
         item={item}
         sessionId={sessionId}
-        className={cn(arrival(item.id), TURN_START)}
+        className={TURN_START}
         asideTurn={!agentId && !replied.has(id) ? id : undefined}
         onEdit={agentId ? undefined : onEdit}
         editBlocked={editBlocked}
@@ -613,7 +595,6 @@ export function AgentItems({
   agentId,
   items,
   identityItems = items,
-  historyItemSeq,
   interactions,
   live,
 }: Readonly<{
@@ -623,7 +604,6 @@ export function AgentItems({
   agentId: string;
   items: Item[];
   identityItems?: Item[];
-  historyItemSeq?: Record<string, number>;
   interactions: Interaction[];
   live: boolean;
 }>) {
@@ -636,7 +616,6 @@ export function AgentItems({
         workdir={workdir}
         items={items}
         identityItems={identityItems}
-        historyItemSeq={historyItemSeq}
         interactions={interactions}
         subagents={[]}
         live={live}

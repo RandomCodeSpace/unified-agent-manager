@@ -1,4 +1,4 @@
-import { Row } from '@nodaic/ui';
+import { ButtonLink, CodeBlock, Link, Popover, Row, Tag } from '@nodaic/ui';
 import {
   CircleCheck,
   CircleDashed,
@@ -44,10 +44,8 @@ import {
 import { Note, Skeleton, clockTime, dateTime, timeAgo } from './common/primitives';
 import { useBodyRead } from './Details';
 import { useTaskActions } from './taskActions';
-import { Button, buttonVariants } from './ui/button';
-import { Chip } from './ui/chip';
+import { Button } from './ui/button';
 import { PanelSection } from './ui/panel';
-import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
 import { uamText } from './ui/uam';
 import { statusLabel } from '../lib/words';
@@ -120,6 +118,14 @@ const TONE_TEXT = {
 } as const;
 /** The state word's colour; the word itself carries the state. */
 export const toneText = (status: string) => TONE_TEXT[statusTone(status)];
+const TONE_TAG = {
+  success: 'success',
+  error: 'danger',
+  activity: 'info',
+  muted: 'neutral',
+  warning: 'warning',
+  attention: 'attention',
+} as const;
 
 /** A pipeline's or a job's state as a shape of its own, so the glyph alone tells running from waiting from canceled; any other state is the dashed circle. */
 const STATE_GLYPH: Record<string, LucideIcon> = {
@@ -140,21 +146,21 @@ export function KindGlyph({
   r,
   state,
   draft,
-  className,
+  className = 'size-3.5',
 }: Readonly<{ r: GitLabRef; state?: string; draft?: boolean; className?: string }>) {
-  const c = cn('size-3.5 shrink-0', className);
+  const c = cn('shrink-0', className);
   if (r.kind === 'pipeline' || r.kind === 'job') {
     const Glyph = STATE_GLYPH[state ?? ''] ?? CircleDashed;
     return <Glyph aria-hidden="true" className={cn(c, toneText(state ?? ''))} />;
   }
   if (r.kind === 'mr')
     return draft ? (
-      <GitPullRequestDraft aria-hidden="true" className={cn(c, 'text-file-link')} />
+      <GitPullRequestDraft aria-hidden="true" className={cn(c, 'text-accent')} />
     ) : (
-      <GitPullRequest aria-hidden="true" className={cn(c, 'text-file-link')} />
+      <GitPullRequest aria-hidden="true" className={cn(c, 'text-accent')} />
     );
-  if (r.kind === 'epic') return <Layers aria-hidden="true" className={cn(c, 'text-file-link')} />;
-  return <CircleDot aria-hidden="true" className={cn(c, 'text-file-link')} />;
+  if (r.kind === 'epic') return <Layers aria-hidden="true" className={cn(c, 'text-accent')} />;
+  return <CircleDot aria-hidden="true" className={cn(c, 'text-accent')} />;
 }
 
 export const KIND_WORD: Record<string, string> = {
@@ -266,11 +272,6 @@ export function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
   }, [calls, origin, own, sessionId, seen]);
 }
 
-/** A GitLab item's chip: the reply's outcome bar and the Thread header's branch place. Its number is in proportional digits, whatever the row around it sets. */
-export const CHIP_CLASS =
-  'min-w-0 max-w-full shrink bg-raised px-2 font-medium normal-nums text-ink shadow-raised not-aria-disabled:hover:bg-fill-hover aria-expanded:bg-fill-strong [&_svg]:size-3';
-/** In the outcome bar a chip is the caption row's 20px, pressed over 44px on a coarse pointer. */
-const STRIP_CHIP = 'h-5 pointer-coarse:after:-inset-y-3';
 /** How many of a turn's items show before "+N more". */
 const STRIP_CAP = 6;
 
@@ -298,21 +299,22 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
         const state = knownState(r, gl.state);
         return (
           <Tip key={refKey(r)} label={<GitLabItemTip item={r} />}>
-            <a
+            <ButtonLink
               href={gitLabUrl(r, gl.origin)}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP, 'text-file-link')}
+              size="tiny"
+              className="max-w-full min-w-0"
             >
               <KindGlyph r={r} state={state} className="size-3" />
-              <span className="min-w-0 truncate text-file-link">{itemLabel(r)}</span>
+              <span className="min-w-0 truncate text-accent">{itemLabel(r)}</span>
               {state && <span className={toneText(state)}>{statusLabel(state)}</span>}
-            </a>
+            </ButtonLink>
           </Tip>
         );
       })}
       {capped && (
-        <Button size="xs" aria-expanded={all} className={STRIP_CHIP} tone="neutral" onClick={() => setAll(!all)}>
+        <Button size="xs" aria-expanded={all} tone="neutral" onClick={() => setAll(!all)}>
           {all ? 'Show fewer' : `+${refs.length - STRIP_CAP} more`}
         </Button>
       )}
@@ -322,8 +324,7 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
 
 /* ---------- the branch's pipeline ---------- */
 
-const external = { target: '_blank', rel: 'noopener noreferrer' } as const;
-const LINK = 'text-file-link hover:underline';
+const external = { target: '_blank' } as const;
 
 /**
  * The service's notes on why a GitLab Thread has no pipeline to show that the owner can act on (gitLabSelection in
@@ -349,24 +350,22 @@ export function PipelineNote({ className }: Readonly<{ className?: string }>) {
   const note = pipelineNote(useContext(GitLabItemsContext)?.state);
   if (!note) return null;
   return (
-    <Popover.Root>
-      <Popover.Trigger
-        id="branch-pipeline-note"
-        render={
-          <Row
-            size="small"
-            className={className}
-            mark={<KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3.5" />}
-          >
-            No pipeline
-          </Row>
-        }
-      />
-      <Popover.Content side="left" align="start" sideOffset={8} className="w-80 gap-2">
-        <Popover.Title>No pipeline</Popover.Title>
-        <Popover.Description>{note}</Popover.Description>
-      </Popover.Content>
-    </Popover.Root>
+    <Popover
+      side="left"
+      className="w-80"
+      title="No pipeline"
+      description={note}
+      trigger={
+        <Row
+          id="branch-pipeline-note"
+          size="small"
+          className={className}
+          mark={<KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3.5" />}
+        >
+          No pipeline
+        </Row>
+      }
+    />
   );
 }
 
@@ -417,14 +416,10 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
     <>
       <div className="flex min-w-0 items-center gap-2">
         <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} />
-        <a
-          href={p.web_url}
-          {...external}
-          className="min-w-0 truncate text-ui font-medium text-file-link hover:underline"
-        >
+        <Link href={p.web_url} {...external} className="min-w-0 truncate text-ui font-medium">
           Pipeline #{p.id}
-        </a>
-        <Chip className={cn('px-0 font-medium', toneText(p.status))}>{statusLabel(p.status)}</Chip>
+        </Link>
+        <Tag tone={TONE_TAG[statusTone(p.status)]}>{statusLabel(p.status)}</Tag>
         <span className="flex-1" />
         <Button
           size="icon"
@@ -448,13 +443,13 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
       {commit && (
         <p className="text-caption text-muted [overflow-wrap:anywhere]">
           {commit.source === 'head' ? 'Latest commit on ' : uamText(`UAM commit by ${commit.task_name} on `)}
-          <a href={gitLabTreeUrl(origin, commit.branch)} {...external} className={cn(LINK, 'font-mono')}>
+          <Link href={gitLabTreeUrl(origin, commit.branch)} {...external} className="font-mono">
             {commit.branch}
-          </a>
+          </Link>
           {' · '}
-          <a href={gitLabCommitUrl(origin, commit.sha)} {...external} className={cn(LINK, 'font-mono')}>
+          <Link href={gitLabCommitUrl(origin, commit.sha)} {...external} className="font-mono">
             {commit.sha.slice(0, 8)}
-          </a>
+          </Link>
         </p>
       )}
       {state.checked_at && (
@@ -510,17 +505,17 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
           <ul className="-mr-1 flex max-h-64 flex-col overflow-y-auto pr-1">
             {jobs.map((job) => (
               <li key={job.id} className="flex min-w-0 shrink-0 items-start gap-2 py-1 text-ui">
-                <KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} className="mt-0.5" />
+                <KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} className="mt-0.5 size-3.5" />
                 {/* Two lines: the name, cut when long; then the stage, the state and why it failed, wrapping as text. */}
                 <div className="min-w-0 flex-1">
-                  <a
+                  <Link
                     href={job.web_url}
                     {...external}
                     title={job.name}
-                    className="block truncate font-mono text-code-sm text-ink hover:underline"
+                    className="block truncate font-mono text-caption"
                   >
                     {job.name}
-                  </a>
+                  </Link>
                   <p className="text-caption text-muted [overflow-wrap:anywhere]">
                     {job.stage}
                     {' · '}
@@ -598,12 +593,13 @@ function JobLog({
     .slice(-LOG_LINES)
     .map((line) => line.replace(RUNNER_STAMP, ''));
   // The failure is at the end: the log opens there.
-  const box = useRef<HTMLPreElement>(null);
+  const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (!box.current) return;
-    box.current.scrollTop = box.current.scrollHeight;
+    const scroller = box.current?.querySelector('pre');
+    if (!scroller) return;
+    scroller.scrollTop = scroller.scrollHeight;
     // Below a long job list the log may open out of sight.
-    box.current.scrollIntoView?.({ block: 'nearest' });
+    box.current!.scrollIntoView?.({ block: 'nearest' });
   }, [trace?.text]);
   return (
     // A long job name truncates in the head instead of pushing it out of the popover; the line count keeps its room.
@@ -621,20 +617,16 @@ function JobLog({
       ) : !trace.text ? (
         <Note>No log is available for this job yet.</Note>
       ) : (
-        <pre
+        <CodeBlock
           ref={box}
-          aria-label={`${job.name} log`}
-          className="max-h-72 overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-code-sm leading-5 text-body"
-        >
-          {lines.map((line, i) => (
-            <div
-              key={i}
-              className={cn('whitespace-pre-wrap [overflow-wrap:anywhere]', ERROR_LINE.test(line) && 'text-error')}
-            >
-              {line || ' '}
-            </div>
-          ))}
-        </pre>
+          label={`${job.name} log`}
+          variant="quiet"
+          copy="hover"
+          copyLabel={`Copy the ${job.name} log`}
+          height="medium"
+          wrap="anywhere"
+          code={lines.map((text) => [{ text, tone: ERROR_LINE.test(text) ? ('danger' as const) : undefined }])}
+        />
       )}
     </PanelSection>
   );

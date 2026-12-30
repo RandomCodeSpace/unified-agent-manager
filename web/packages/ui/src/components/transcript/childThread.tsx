@@ -1,24 +1,15 @@
-import { ArrowUpRight, ChevronRight, FileDiff, MessageCircleQuestion } from 'lucide-react';
-import {
-  Fragment,
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { EarlierSteps, StepList, StepPause, TurnLine } from '@nodaic/chat';
+import { Card, Tag, Text } from '@nodaic/ui';
+import { ArrowUpRight, LoaderCircle, MessageCircleQuestion } from 'lucide-react';
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChildEvent, ChildThread, SessionSummary } from '../../api';
-import { cn } from '../../lib/cn';
+import { plural } from '../../lib/plural';
 import { shownState, taskNeed } from '../../lib/tasks';
+import { useDisclosure } from '../Details';
 import { TaskList, useTaskActions } from '../taskActions';
-import { Button, rowClass } from '../ui/button';
-import { Chip } from '../ui/chip';
-import { StepGap, edgeOf } from './stepFrame';
+import { Button } from '../ui/button';
 import { childEnd, turnEnd, filesChanged, ChildEventRow, reportFacts } from './childEvents';
+import { CLOCKS } from './row';
 
 /** The time between two events, to the minute. */
 const idleText = (ms: number) => {
@@ -95,7 +86,7 @@ function aboveView(el: HTMLElement | null): boolean {
 
 /**
  * A Thread this one started (DESIGN.md started thread card), after the turn that started it and
- * updated in place: its name opens it, then its state, the question it waits on with Answer, and
+ * updated in place: a press opens it. It has its name and its state, the question it waits on with Answer, and
  * what uam recorded of it: answers, the last turn's end, files and its events on the turn
  * timeline's rail. The events are open while it waits for the owner and folded otherwise.
  */
@@ -103,7 +94,6 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
   const actions = useTaskActions();
   const live = useContext(TaskList).sessions.find((s) => s.id === newest.id);
   const newName = live?.name || live?.title || newest.name || 'New thread';
-  const listId = useId();
   const frame = useRef<HTMLElement>(null);
   // A hand-off report follows an end and is no turn's event: the state reads the others.
   const next = childNow(newest.events.filter(notReport), live);
@@ -144,7 +134,6 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
     name,
     now: { waiting, lastEnd, question },
   } = view;
-  const list = useRef<HTMLDivElement>(null);
   const { events } = thread;
   const turns = events.filter(notReport);
   const ended = view.now.end ? childEnd(view.now.end) : undefined;
@@ -152,154 +141,99 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
   const kinds = events.map((e) => e.kind);
   const reportAt = kinds.lastIndexOf('report');
   const report = ended && reportAt > kinds.lastIndexOf('end') ? events[reportAt].report : undefined;
-  const [all, setAll] = useState(false);
-  // "Show all" replaces its own button: the focus goes to the first event it revealed.
-  useEffect(() => {
-    if (all) list.current?.querySelectorAll<HTMLElement>('[tabindex="-1"]')[1]?.focus();
-  }, [all]);
+  const [all, setAll] = useDisclosure(`events:${thread.id}`);
   const capped = !all && events.length > CHILD_ROWS;
   const shown = capped ? [events[0], ...events.slice(-(CHILD_ROWS - 1))] : events;
   const total = events.length + (thread.omitted ?? 0);
   const lastTurn = events.filter(turnEnd).at(-1);
-  const Mark = ended?.icon ?? MessageCircleQuestion;
-  const rows: ReactNode[] = [];
-  shown.forEach((event, i) => {
-    const prev = shown[i - 1];
-    if (i === 1 && capped) {
-      rows.push(
-        <StepGap key="more">
-          <button
-            type="button"
-            className={cn(
-              rowClass,
-              '-mx-1.5 inline-block w-auto px-1.5 py-0 text-meta text-muted pointer-coarse:min-h-11',
-            )}
-            onClick={() => setAll(true)}
-          >
-            {events.length - CHILD_ROWS} earlier events · <span className="text-ink">Show all {events.length}</span>
-          </button>
-        </StepGap>,
-      );
-    } else if (i === 1 && thread.omitted) {
-      rows.push(
-        <StepGap key="omitted">
-          · {thread.omitted} earlier {thread.omitted === 1 ? 'event' : 'events'} not kept
-        </StepGap>,
-      );
-    } else if (prev && Date.parse(event.at) - Date.parse(prev.at) >= CHILD_IDLE_MS) {
-      rows.push(<StepGap key={`gap-${i}`}>· {idleText(Date.parse(event.at) - Date.parse(prev.at))} idle</StepGap>);
-    }
-    rows.push(
-      <ChildEventRow
-        key={`${event.kind}-${event.ix ?? event.at}-${i}`}
-        tabIndex={-1}
-        event={event}
-        pending={waiting && openAsk(event) && turns.indexOf(event) > lastEnd}
-        edge={edgeOf(i === 0, i === shown.length - 1)}
-      />,
-    );
-  });
+  const Mark = ended?.icon ?? (waiting ? MessageCircleQuestion : LoaderCircle);
+  const rows = () =>
+    shown.flatMap((event, i) => {
+      const prev = shown[i - 1];
+      const idle = prev ? Date.parse(event.at) - Date.parse(prev.at) : 0;
+      return [
+        i === 1 && capped ? (
+          <EarlierSteps key="more" count={events.length - CHILD_ROWS} onShow={() => setAll(true)} />
+        ) : i === 1 && thread.omitted ? (
+          <StepPause key="omitted">
+            {thread.omitted} earlier {thread.omitted === 1 ? 'event' : 'events'} not kept
+          </StepPause>
+        ) : (
+          idle >= CHILD_IDLE_MS && <StepPause key={`gap-${i}`}>{idleText(idle)} idle</StepPause>
+        ),
+        <ChildEventRow
+          key={`${event.kind}-${event.ix ?? event.at}-${i}`}
+          event={event}
+          pending={waiting && openAsk(event) && turns.indexOf(event) > lastEnd}
+        />,
+      ];
+    });
   const facts = [
-    !!thread.answered && (
-      <>
-        <span className="font-medium text-body">{thread.answered}</span>{' '}
-        {thread.answered === 1 ? 'question' : 'questions'} answered
-      </>
-    ),
-    !ended && lastTurn && <>Last turn {childEnd(lastTurn.end).words}</>,
-    !!turns[lastEnd]?.files && (
-      <span className="inline-flex items-center gap-1">
-        <FileDiff aria-hidden="true" className="size-3 text-faint" />
-        {filesChanged(turns[lastEnd].files!)}
-      </span>
-    ),
+    !!thread.answered && `${plural(thread.answered, 'question')} answered`,
+    !ended && lastTurn && `Last turn ${childEnd(lastTurn.end).words}`,
+    !!turns[lastEnd]?.files && filesChanged(turns[lastEnd].files!),
     ...(report ? reportFacts(report) : []),
   ].filter(Boolean);
   return (
-    <section
-      ref={frame}
-      aria-label={`Started thread ${name}`}
-      className="flex w-fit min-w-0 max-w-full flex-col gap-1.5 rounded-md bg-tint-well px-3 pt-2.5 pb-2 shadow-raised"
-    >
-      <div className="grid min-h-6 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 max-sm:grid-cols-[14px_minmax(0,1fr)]">
-        {ended || waiting ? (
-          <Mark aria-hidden="true" className={cn('size-3.5', ended ? ended.tone : 'text-attention')} />
-        ) : (
-          <span aria-hidden="true" className="mx-auto size-1.5 rounded-full bg-activity" />
+    <section ref={frame} aria-label={`Started thread ${name}`} className="w-fit max-w-full min-w-0">
+      <Card
+        title={name}
+        onClick={() => actions.select(thread.id)}
+        mark={<Mark aria-hidden="true" />}
+        tone={ended ? ended.tone : waiting ? 'attention' : 'info'}
+        aside={
+          waiting ? (
+            <Tag tone="attention">Waiting for you</Tag>
+          ) : (
+            <Text as="span" size="s" tone={ended ? 'neutral' : 'info'}>
+              {ended ? ended.state : 'Working'}
+            </Text>
+          )
+        }
+      >
+        {waiting && (
+          <div className="flex items-center gap-2.5 max-sm:flex-col max-sm:items-stretch">
+            <Text className="min-w-0 flex-1">{question}</Text>
+            <Button
+              variant="primary"
+              size="sm"
+              aria-label={`Answer in ${name}`}
+              onClick={() => actions.select(thread.id)}
+            >
+              Answer
+              <ArrowUpRight aria-hidden="true" />
+            </Button>
+          </div>
         )}
-        <button
-          type="button"
-          className="min-w-0 max-w-full justify-self-start truncate text-left text-ui font-medium text-ink underline decoration-hairline-strong underline-offset-2 hover:decoration-ink max-sm:whitespace-normal pointer-coarse:min-h-11"
-          onClick={() => actions.select(thread.id)}
-        >
-          {name}
-        </button>
-        {waiting ? (
-          <Chip tone="attention" className="max-sm:col-start-2 max-sm:justify-self-start">
-            Waiting for you
-          </Chip>
-        ) : (
-          <span
-            className={cn('text-caption whitespace-nowrap max-sm:col-start-2', ended ? 'text-muted' : 'text-activity')}
-          >
-            {ended ? ended.state : 'Working'}
-          </span>
-        )}
-      </div>
-      {waiting && (
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 rounded-sm bg-sunken py-1.5 pr-1.5 pl-2.5 max-sm:grid-cols-1 max-sm:p-2">
-          <p className="m-0 text-ui break-words text-ink">{question}</p>
-          <Button
-            variant="primary"
-            size="sm"
-            aria-label={`Answer in ${name}`}
-            className="max-sm:h-11 max-sm:w-full"
-            onClick={() => actions.select(thread.id)}
-          >
-            Answer
-            <ArrowUpRight aria-hidden="true" className="size-3.5" />
-          </Button>
-        </div>
-      )}
-      <div className="flex min-h-[22px] flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted max-sm:flex-col max-sm:items-start">
-        {facts.map((fact, i) => (
-          <Fragment key={i}>
-            <span>{fact}</span>
-            <span aria-hidden="true" className="text-faint max-sm:hidden">
+        <div className="flex flex-wrap items-center gap-x-1">
+          {facts.length > 0 && (
+            <Text size="s" tone="neutral">
+              {facts.map((fact, i) => (
+                <Fragment key={i}>
+                  {i > 0 && ' · '}
+                  {fact}
+                </Fragment>
+              ))}
+            </Text>
+          )}
+          {facts.length > 0 && (
+            <span aria-hidden="true" className="text-caption text-faint">
               ·
             </span>
-          </Fragment>
-        ))}
-        <button
-          type="button"
-          aria-expanded={view.open}
-          aria-controls={listId}
-          className={cn(
-            rowClass,
-            '-mx-1 inline-flex h-5 w-auto gap-1 px-1 py-0 text-caption text-muted pointer-coarse:min-h-11',
           )}
-          onClick={() => setView((v) => ({ ...v, open: !v.open }))}
-        >
-          <span>
-            <span className="font-medium text-body">{total}</span> {total === 1 ? 'event' : 'events'}
-          </span>
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('size-3 text-faint transition-transform duration-120 ease-app', view.open && 'rotate-z-90')}
+          <TurnLine
+            time={plural(total, 'event')}
+            detailPlace="elsewhere"
+            open={view.open}
+            onOpenChange={(open) => setView((v) => ({ ...v, open }))}
           />
-        </button>
-      </div>
-      {view.open && (
-        <div
-          ref={list}
-          id={listId}
-          role="list"
-          aria-label={`Events of ${name}`}
-          className="flex flex-col border-t border-hairline pt-1.5"
-        >
-          {rows}
         </div>
-      )}
+        {view.open && (
+          <StepList joined label={`Events of ${name}`} clocks={CLOCKS}>
+            {rows()}
+          </StepList>
+        )}
+      </Card>
     </section>
   );
 });

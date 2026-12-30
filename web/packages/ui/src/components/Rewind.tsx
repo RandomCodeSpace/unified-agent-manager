@@ -1,3 +1,4 @@
+import { Popover } from '@nodaic/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -12,7 +13,6 @@ import {
 } from '../api';
 import { LineCounts, Note, Num } from './common';
 import { Button } from './ui/button';
-import { Popover } from './ui/popover';
 import { Segmented } from './ui/segmented';
 
 const OUTCOME: Record<string, string> = {
@@ -180,129 +180,128 @@ export function RewindPanel({
         if (alive.current) setBusy(false);
       });
   }, [api, busy, mode, onRewound, preview, receipt, requestId, session.id, userItemId]);
+  const close = () => {
+    if (!busy) onClose();
+  };
   const later = (preview?.turns ?? 1) - 1;
   const files = preview?.files.entries ?? [];
   const title = later === 0 ? 'Undo this turn?' : 'Rewind to before this prompt?';
   return (
-    <Popover.Root
+    <Popover
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open) close();
       }}
-      modal={false}
+      anchor={anchor}
+      side="bottom"
+      className="w-96 max-w-96"
+      // A button that is gone takes no focus, and nothing else gets it.
+      finalFocus={anchor ? { current: anchor } : false}
+      title={receipt ? 'Rewind' : title}
+      description={
+        !receipt && preview ? (
+          <>
+            Removes this prompt{later > 0 ? `, the ${later} after it` : ''} and every reply from the conversation.
+            Copilot’s background work that is not part of these turns stays.
+          </>
+        ) : undefined
+      }
     >
-      <Popover.Content
-        anchor={anchor}
-        side="bottom"
-        className="w-96 max-h-(--available-height) gap-3 overflow-y-auto"
-        finalFocus={() => (anchor?.isConnected ? anchor : false)}
-      >
-        <Popover.Title>{receipt ? 'Rewind' : title}</Popover.Title>
-        {receipt ? (
-          <>
-            <Note
-              tone={
-                receipt.state === 'uncertain'
-                  ? 'warn'
-                  : receipt.state === 'done' && !rewound(receipt)
-                    ? 'muted'
-                    : 'info'
-              }
-              role="status"
-            >
-              {rewindOutcome(receipt)}
-            </Note>
-            {receipt.result?.error && <p className="text-caption break-words text-muted">{receipt.result.error}</p>}
-            {receipt.result && <RewindFiles result={receipt.result} />}
-          </>
-        ) : !preview ? (
-          loadError ? (
-            <Note tone="error" role="alert">
-              {loadError}
-            </Note>
-          ) : (
-            <p role="status" className="text-caption text-muted">
-              Reading what the rewind would change…
-            </p>
-          )
-        ) : (
-          <>
-            <Popover.Description>
-              Removes this prompt{later > 0 ? `, the ${later} after it` : ''} and every reply from the conversation.
-              Copilot’s background work that is not part of these turns stays.
-            </Popover.Description>
-            {preview.files_available ? (
-              <Segmented
-                aria-label="What to rewind"
-                className="w-full"
-                value={mode}
-                onValueChange={(v) => setMode(v as RewindMode)}
-                disabled={busy}
-                items={[
-                  { value: 'conversation-and-files', label: 'Conversation and files' },
-                  { value: 'conversation', label: 'Conversation only' },
-                ]}
-              />
-            ) : (
-              <Note>
-                Files stay as they are.{' '}
-                {UNAVAILABLE[preview.files_reason ?? ''] ?? 'File restore is unavailable for this conversation.'}
-              </Note>
-            )}
-            {mode === 'conversation-and-files' ? (
-              <section aria-label="Files" className="flex flex-col gap-1">
-                <p className="text-caption text-muted tabular-nums">
-                  {preview.files.files
-                    ? `${preview.files.files} ${preview.files.files === 1 ? 'file' : 'files'} restored`
-                    : 'No captured file changes to restore.'}
-                </p>
-                {files.length > 0 && (
-                  <ul className="flex flex-col gap-1">
-                    {files.map((f) => (
-                      <li key={f.path} className="flex flex-wrap items-baseline gap-x-2 text-caption">
-                        <span className="min-w-0 flex-1 break-all font-mono text-body">{f.path}</span>
-                        {!inside(f.path, session.workdir) && <span className="text-warning">outside the project</span>}
-                        <span className="whitespace-nowrap tabular-nums">
-                          {effect(f.kind, f.additions, f.deletions)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {!!preview.files.omitted && (
-                  <p className="text-caption text-muted">{preview.files.omitted} more files not shown.</p>
-                )}
-                <p className="text-caption text-muted">
-                  Files changed after Copilot’s last write are protected and stay as they are.
-                </p>
-              </section>
-            ) : (
-              !!preview.files.files && (
-                <p className="text-caption text-muted">
-                  The {preview.files.files} edited {preview.files.files === 1 ? 'file stays' : 'files stay'} on disk as{' '}
-                  {preview.files.files === 1 ? 'it is' : 'they are'} now.
-                </p>
-              )
-            )}
-          </>
-        )}
-        {error && (
-          <Note tone="error" role="alert">
-            {error}
+      {receipt ? (
+        <>
+          <Note
+            tone={
+              receipt.state === 'uncertain' ? 'warn' : receipt.state === 'done' && !rewound(receipt) ? 'muted' : 'info'
+            }
+            role="status"
+          >
+            {rewindOutcome(receipt)}
           </Note>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {receipt ? 'Close' : 'Cancel'}
-          </Button>
-          {!receipt && (
-            <Button variant="danger" onClick={confirm} loading={busy} disabled={!preview}>
-              {later === 0 ? 'Undo turn' : 'Rewind'}
-            </Button>
+          {receipt.result?.error && <p className="text-caption break-words text-muted">{receipt.result.error}</p>}
+          {receipt.result && <RewindFiles result={receipt.result} />}
+        </>
+      ) : !preview ? (
+        loadError ? (
+          <Note tone="error" role="alert">
+            {loadError}
+          </Note>
+        ) : (
+          <p role="status" className="text-caption text-muted">
+            Reading what the rewind would change…
+          </p>
+        )
+      ) : (
+        <>
+          {preview.files_available ? (
+            <Segmented
+              wide
+              aria-label="What to rewind"
+              className="w-full"
+              value={mode}
+              onValueChange={(v) => setMode(v as RewindMode)}
+              disabled={busy}
+              items={[
+                { value: 'conversation-and-files', label: 'Conversation and files' },
+                { value: 'conversation', label: 'Conversation only' },
+              ]}
+            />
+          ) : (
+            <Note>
+              Files stay as they are.{' '}
+              {UNAVAILABLE[preview.files_reason ?? ''] ?? 'File restore is unavailable for this conversation.'}
+            </Note>
           )}
-        </div>
-      </Popover.Content>
-    </Popover.Root>
+          {mode === 'conversation-and-files' ? (
+            <section aria-label="Files" className="flex flex-col gap-1">
+              <p className="text-caption text-muted tabular-nums">
+                {preview.files.files
+                  ? `${preview.files.files} ${preview.files.files === 1 ? 'file' : 'files'} restored`
+                  : 'No captured file changes to restore.'}
+              </p>
+              {files.length > 0 && (
+                <ul className="flex flex-col gap-1">
+                  {files.map((f) => (
+                    <li key={f.path} className="flex flex-wrap items-baseline gap-x-2 text-caption">
+                      <span className="min-w-0 flex-1 break-all font-mono text-body">{f.path}</span>
+                      {!inside(f.path, session.workdir) && <span className="text-warning">outside the project</span>}
+                      <span className="whitespace-nowrap tabular-nums">{effect(f.kind, f.additions, f.deletions)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!!preview.files.omitted && (
+                <p className="text-caption text-muted">{preview.files.omitted} more files not shown.</p>
+              )}
+              <p className="text-caption text-muted">
+                Files changed after Copilot’s last write are protected and stay as they are.
+              </p>
+            </section>
+          ) : (
+            !!preview.files.files && (
+              <p className="text-caption text-muted">
+                The {preview.files.files} edited {preview.files.files === 1 ? 'file stays' : 'files stay'} on disk as{' '}
+                {preview.files.files === 1 ? 'it is' : 'they are'} now.
+              </p>
+            )
+          )}
+        </>
+      )}
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
+          {receipt ? 'Close' : 'Cancel'}
+        </Button>
+        {!receipt && (
+          <Button variant="danger" onClick={confirm} loading={busy} disabled={!preview}>
+            {later === 0 ? 'Undo turn' : 'Rewind'}
+          </Button>
+        )}
+      </div>
+    </Popover>
   );
 }
 

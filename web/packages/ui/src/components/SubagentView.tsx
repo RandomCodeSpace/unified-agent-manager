@@ -1,3 +1,4 @@
+import { Menu } from '@nodaic/ui';
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
@@ -9,8 +10,8 @@ import { NOT_STOPPING, STATUS_LABEL, SubagentMark, Took, useActions, useScope } 
 import { AgentTranscriptView } from './subagents/transcript';
 import { StopSubagent } from './subagents/stop';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
-import { Menu, type ActionItem } from './ui/menu';
+import { PHONE } from '../lib/phone';
+import { ActionItems, type ActionItem } from './ui/actions';
 import { Tip } from './ui/tooltip';
 
 /** A subagent's state as the bar's still fill (DESIGN.md subagent view): running blue, failed red, done green; the rest neutral. */
@@ -35,9 +36,9 @@ const SEP = <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-f
  * A level above gives way first, down to its glyph: the name of the subagent on screen is the one to read. The factor is
  * this large because the name's own share must round to nothing: a fraction of a pixel less already cuts it with a "…".
  */
-const YIELD = 'min-w-7 shrink-99999';
+const YIELD = 'shrink-99999';
 /** A crumb: a ghost `sm` Button, kept to its 6px inset and the `ui` regular weight. */
-const CRUMB = `flex justify-start overflow-hidden ${YIELD}`;
+const CRUMB = `flex min-w-7 justify-start overflow-hidden pointer-coarse:min-h-11 ${YIELD}`;
 
 /** Back to the Thread at the spawn point: the outermost spawner's call is in the Thread's conversation (Task `locate`). */
 function useBack(s: Subagent, onBack: () => void): () => void {
@@ -86,22 +87,27 @@ export function SubagentBar({
         {/* A phone gives the drawer's toggle to ←: the Thread it returns to has it. */}
         {!phone && leading}
         <Tip label={`Back to ${name} · Esc`}>
-          <Button size="icon" aria-label={`Back to ${name}`} className="shrink-0" tone="neutral" onClick={back}>
+          <Button
+            size="icon"
+            aria-label={`Back to ${name}`}
+            className="shrink-0 pointer-coarse:mr-3"
+            tone="neutral"
+            onClick={back}
+          >
             <ArrowLeft />
           </Button>
         </Tip>
         <nav aria-label="Trail" className="flex min-w-0 flex-1 items-center gap-1">
           {phone ? (
-            <Menu.Root modal={false}>
-              <Menu.Trigger
-                render={<Button size="icon" aria-label="Show the levels above" className="shrink-0" tone="neutral" />}
-              >
-                <Ellipsis />
-              </Menu.Trigger>
-              <Menu.Content align="start" className="max-w-72">
-                <Menu.Actions items={levels} />
-              </Menu.Content>
-            </Menu.Root>
+            <Menu
+              trigger={
+                <Button size="icon" aria-label="Show the levels above" className="shrink-0" tone="neutral">
+                  <Ellipsis />
+                </Button>
+              }
+            >
+              <ActionItems items={levels} />
+            </Menu>
           ) : (
             <>
               <Tip label={`Back to ${name}, where it was spawned`}>
@@ -166,7 +172,7 @@ export function SubagentBar({
                   </span>
                 </>
               )}
-              <Took subagent={s} className="text-caption text-muted" />
+              <Took subagent={s} plain />
             </span>
           </span>
         )}
@@ -209,12 +215,12 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
   useLayoutEffect(() => {
     // No ring: the reader did not move there by keyboard.
     if (!root.current?.contains(document.activeElement))
-      root.current?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true, focusVisible: false });
+      root.current?.querySelector<HTMLElement>('section')?.focus({ preventScroll: true, focusVisible: false });
   }, [s.id]);
   if (!task) return null;
   const spawner = spawners(s, subagents).at(-1);
   return (
-    <div ref={root} className="absolute inset-0 z-10 flex flex-col bg-canvas">
+    <div ref={root} className="grid min-h-0">
       <AgentTranscriptView
         key={s.id}
         name={agentName(s)}

@@ -1,3 +1,4 @@
+import { ConfirmDialog, Count, Dot, Link, Row, type RowProps, Spinner, Tag } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { awaitsUser, isSubagentCall, subagentSummary, duration, formatMs, toolLabel } from '../lib/transcript';
 import { Check, ChevronRight, CornerDownRight, Diamond, Layers, Minus, Terminal, Workflow, X } from 'lucide-react';
@@ -30,6 +31,7 @@ import { fusionRoute, fusionStep, phaseCaption, phaseStatus } from '../lib/fusio
 import { cn } from '../lib/cn';
 import { isRealUserTurn } from '../lib/turnState';
 import { formatCount } from '../lib/cost';
+import { useStillMarks } from '../lib/motion';
 import {
   RUNS_KEPT,
   backgroundCommands,
@@ -51,16 +53,14 @@ import {
   type SubagentCounts,
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
-import { Num, StepDots, SubagentIdleIcon, WordGap, clockTime, useApp, useSecond } from './common';
+import { Num, SubagentIdleIcon, WordGap, clockTime, useApp, useMedia, useSecond } from './common';
 import { SubagentRetry } from './StatusLine';
-import { Blocks } from './ui/blocks';
-import { Button, rowClass } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { Button } from './ui/button';
+import { useConfirm } from './ui/confirm';
+import { PHONE } from '../lib/phone';
 import type { CommandOutput } from './CommandOutput';
 import type { RowKind } from './subagents/listRows';
-import { SidePanel, PanelHeader } from './ui/side-panel';
 import { ToolText, uamText } from './ui/uam';
-export { SidePanel, PanelHeader };
 
 /** A stop request for one subagent; the provider's SSE still owns its terminal status. */
 export interface StopState {
@@ -418,11 +418,12 @@ export function SubagentScope({
     <SubagentContext.Provider value={value}>
       {children}
       <FailuresSaid subagents={session.subagents} busy={LIVE.includes(session.state)} />
-      <AlertDialog
+      <ConfirmDialog
         {...stopConfirm.props}
         title={`Stop subagent ${stopName}?`}
         description="It stops where it is. What it has done so far stays in its transcript; the main agent gets no result from it."
         confirmLabel="Stop subagent"
+        variant="danger"
         onConfirm={() => {
           const target = stopConfirm.target?.id;
           stopConfirm.close();
@@ -435,21 +436,16 @@ export function SubagentScope({
 
 /** A subagent's mark: its place in its reply. A number, as a hue would read as a state; a dot where it has none. */
 function PlaceMark({ place, className }: Readonly<{ place?: number; className?: string }>) {
-  if (!place)
-    return (
-      <span aria-hidden="true" className={cn('inline-block size-1.5 shrink-0 rounded-full bg-faint', className)} />
-    );
+  if (!place) return <Dot className={className} />;
   return (
-    <span
+    <Count
       aria-hidden="true"
       data-subagent-place=""
-      className={cn(
-        'inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-fill px-1 text-meta leading-none font-medium text-muted tabular-nums',
-        className,
-      )}
-    >
-      {place}
-    </span>
+      label={false}
+      variant="quiet"
+      count={place}
+      className={cn('shrink-0', className)}
+    />
   );
 }
 
@@ -475,49 +471,23 @@ export function SubagentTag({
 }>) {
   const place = useSubagentReplies()?.places.get(id);
   const show = useActions()?.show;
-  // A button is one unbreakable box; in prose the tag is an inline span acting as one, so a long name wraps.
-  if (prose && show && !still) {
-    return (
-      <span
-        role="button"
-        tabIndex={0}
-        title={`Open the subagent ${name}`}
-        onClick={() => show(id)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            show(id);
-          }
-        }}
-        className={cn(
-          'cursor-pointer rounded-sm [box-decoration-break:clone] hover:bg-fill-hover active:bg-fill-strong pointer-coarse:py-3',
-          className,
-        )}
-      >
-        <PlaceMark place={place} className="mr-1 align-middle" />
-        {children ?? name}
-      </span>
-    );
-  }
   const body = (
     <>
-      <PlaceMark place={place} />
-      {children ?? <span className="truncate">{name}</span>}
+      <PlaceMark place={place} className={prose ? 'mr-1 align-middle' : undefined} />
+      {children ?? (prose ? name : <span className="truncate">{name}</span>)}
     </>
   );
-  if (still || !show) return <span className={cn('inline-flex min-w-0 items-center gap-1', className)}>{body}</span>;
+  // In prose a long name breaks with the text around it.
+  const box = prose ? className : cn('inline-flex min-w-0 items-center gap-1', className);
+  if (still || !show) return <span className={box}>{body}</span>;
+  // The target reaches past the words, and past a dot alone, to 24px and more on touch.
+  const reach = prose
+    ? 'pointer-coarse:py-3'
+    : "relative after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3";
   return (
-    <button
-      type="button"
-      title={`Open the subagent ${name}`}
-      onClick={() => show(id)}
-      className={cn(
-        "relative -mx-0.5 inline-flex min-w-0 items-center gap-1 rounded-sm px-0.5 after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] hover:bg-fill-hover active:bg-fill-strong pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3",
-        className,
-      )}
-    >
+    <Link quiet={!prose} title={`Open the subagent ${name}`} onClick={() => show(id)} className={cn(reach, box)}>
       {body}
-    </button>
+    </Link>
   );
 }
 export const PART_TONE: Record<CountPart['tone'], string> = {
@@ -557,14 +527,19 @@ export function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNo
   );
 }
 
+/** The dots of a running step. `data-step-mark`: index.css stops them under a covered pane. */
+function StepDots() {
+  return <Spinner kind="dots" tone="info" data-step-mark="" data-nd-marks={useStillMarks()} />;
+}
+
 /**
  * A subagent's state as a glyph (AgentChip's, without the word): the step dots while it runs
- * (`StepDots`, the running tool step's mark), a check, a cross, the idle glyph, a dash.
+ * (the running tool step's mark), a check, a cross, the idle glyph, a dash.
  */
 export function SubagentMark({ status }: Readonly<{ status: SubagentStatus }>) {
   switch (status) {
     case 'running':
-      return <StepDots className="text-activity" />;
+      return <StepDots />;
     case 'completed':
       return <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" strokeWidth={2.5} />;
     case 'failed':
@@ -593,8 +568,14 @@ export const needsYou = (caption: string) => caption.startsWith('Needs ');
 /** How long it (a subagent or one of its runs) took, or, while it runs, how long it has been running (in `activity`). */
 export function Took({
   subagent: s,
+  plain = false,
   className,
-}: Readonly<{ subagent: Pick<Subagent, 'status' | 'started_at' | 'ended_at'>; className?: string }>) {
+}: Readonly<{
+  subagent: Pick<Subagent, 'status' | 'started_at' | 'ended_at'>;
+  /** As the quiet words beside it, also while it runs. */
+  plain?: boolean;
+  className?: string;
+}>) {
   const running = s.status === 'running';
   const now = useSecond(running && !!s.started_at);
   let text = s.started_at && s.ended_at ? duration(s.started_at, s.ended_at) : null;
@@ -604,7 +585,12 @@ export function Took({
     // A running clock is out of its row's name: a screen reader would read the row in focus again each second.
     <span
       aria-hidden={running || undefined}
-      className={cn('shrink-0 text-meta tabular-nums', running ? 'text-activity' : 'text-muted', className)}
+      className={cn(
+        'shrink-0 tabular-nums',
+        plain ? 'text-caption' : 'text-meta',
+        running && !plain ? 'text-activity' : 'text-muted',
+        className,
+      )}
     >
       {text ?? ''}
     </span>
@@ -671,15 +657,47 @@ const sameName = (name: string) =>
     .toLowerCase()
     .replaceAll(/[\s_-]+/g, ' ');
 
-/** A note under a subagent row (a failed stop, a retry) starts where its name does: 32px in, 18px more a level (`--depth` on the row). */
-const UNDER_NAME = 'pl-[calc(var(--spacing)*(8+var(--depth)*4.5))]';
+/** A note under a subagent row (a failed stop, a retry) starts where its name does, 18px more a level (`--depth`). */
+const UNDER_NAME = 'pl-[calc(var(--spacing)*(8.5+var(--depth)*4.5))]';
+
+/** What a row of the agents sheet says: its words beside its name, which keeps its room; on a phone on a second line. */
+function rowLines(phone: boolean, name: ReactNode, words: ReactNode) {
+  if (phone) return { children: name, detail: words || undefined };
+  return {
+    children: (
+      <span className="flex min-w-0 items-baseline gap-2">
+        {/* The name has its room first; the words take the rest, and never less than a third. */}
+        {/* `relative`: the hidden words after a cut name stay inside it. */}
+        <span className={cn('relative min-w-0 truncate', !words && 'flex-1')}>{name}</span>{' '}
+        {words && <span className="min-w-1/3 flex-1 basis-0 truncate text-caption">{words}</span>}
+      </span>
+    ),
+  };
+}
+
+/** A sheet row's marks: the sign of its indent, its state in one column, then what tells the row apart (its place, or its kind). */
+function RowMarks({
+  status,
+  lead,
+  children,
+}: Readonly<{ status?: SubagentStatus; lead?: ReactNode; children?: ReactNode }>) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {lead}
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        {status && <SubagentMark status={status} />}
+      </span>
+      {children}
+    </span>
+  );
+}
 
 /**
  * One subagent (DESIGN.md subagent row) in the sheet's list: its state
  * glyph, its place in its reply (of two or more), name, caption (what it is doing now, the
  * first line of its result, or its error, in `error`), duration and tokens; on a phone the caption
- * takes a second line. One spawned by another is indented under it. A press opens it in the
- * Conversation pane, or with `onOpen` (the sheet's list) its reader, `open` while it shows.
+ * takes a second line. One spawned by another is indented under it. A press opens its reader,
+ * `open` while it shows.
  * Memoised: it renders again only when what it shows changes.
  */
 export const SubagentRow = memo(function SubagentRow({
@@ -693,86 +711,76 @@ export const SubagentRow = memo(function SubagentRow({
   /** Its place in its reply, from 1. */
   place?: number;
   depth?: number;
-  onOpen?: (s: Subagent, row: HTMLElement) => void;
+  onOpen: (s: Subagent, row: HTMLElement) => void;
   open?: boolean;
 }) {
-  const actions = useActions();
   const stopError = useScope((d) => d.stops[s.id]?.error) ?? null;
   const caption = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
-  if (!actions) return null;
+  const phone = useMedia(PHONE);
   const name = subagentName(s);
   const text = caption || (s.status === 'cancelled' ? 'Stopped' : '');
   const runs = (s.runs?.length ?? 0) > 1 ? `${s.runs!.length}${s.runs!.length >= RUNS_KEPT ? '+' : ''} runs` : '';
   // Its own name beside the Utility name, unless they say the same apart from case, spaces, hyphens and underscores.
   const own = s.label && s.name && sameName(s.name) !== sameName(s.label) ? s.name : '';
   return (
-    // `--depth` indents the row 18px a level; its notes start under its name, 24px further in.
+    // `--depth` indents the row's notes as `level` indents the row.
     <div data-subagent-row={s.id} className="flex flex-col" style={{ '--depth': depth } as CSSProperties}>
-      <button
-        type="button"
+      <Row
+        {...rowLines(
+          phone,
+          <>
+            {name}
+            <WordGap />
+            {own && (
+              <span translate="no" className="ml-1.5 font-mono text-caption text-muted">
+                {own}
+              </span>
+            )}
+            {s.background && (
+              <span title="In the background" className="ml-1.5 inline-flex align-middle text-muted">
+                <Layers aria-hidden="true" className="size-3" />
+                <span className="sr-only"> in the background</span>
+              </span>
+            )}
+          </>,
+          text && (
+            <span className={s.status === 'failed' ? 'text-error' : needsYou(text) ? 'text-warning' : 'text-muted'}>
+              {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running ')} /> : uamText(text)}
+            </span>
+          ),
+        )}
+        level={Math.min(depth, 8) as RowProps['level']}
         data-subagent-toggle=""
         data-index-row=""
-        aria-haspopup={onOpen ? 'dialog' : undefined}
-        aria-expanded={onOpen ? open : undefined}
-        className={cn(
-          rowClass,
-          'min-h-7 py-0.5 pr-1.5 text-caption max-sm:min-h-11 max-sm:flex-wrap max-sm:gap-y-0 pointer-coarse:min-h-11 pl-[calc(var(--spacing)*(2+var(--depth)*4.5))]',
-          open && 'bg-fill text-ink shadow-highlight-tonal',
-        )}
-        onClick={(e) => (onOpen ? onOpen(s, e.currentTarget) : actions.show(s.id))}
-      >
-        {depth > 0 && <CornerDownRight aria-hidden="true" className="-ml-1 size-3 shrink-0 text-faint" />}
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          <SubagentMark status={s.status} />
-        </span>
-        {!!place && <PlaceMark place={place} />}
-        <span
-          className={cn(
-            // `relative`: the hidden words after a cut name stay inside it.
-            'relative min-w-0 truncate',
-            'text-ink',
-            text ? 'max-w-[45%] shrink-0 max-sm:max-w-none max-sm:flex-1' : 'flex-1',
-          )}
-        >
-          {name}
-          <WordGap />
-          {own && (
-            <span translate="no" className="ml-1.5 font-mono text-code-sm text-muted">
-              {own}
-            </span>
-          )}
-          {s.background && (
-            <span title="In the background" className="ml-1.5 inline-flex align-middle text-muted">
-              <Layers aria-hidden="true" className="size-3" />
-              <span className="sr-only"> in the background</span>
-            </span>
-          )}
-        </span>{' '}
-        {text && (
-          <span
-            className={cn(
-              'min-w-0 flex-1 truncate max-sm:order-last max-sm:basis-full max-sm:pl-6 max-sm:text-meta',
-              s.status === 'failed' ? 'text-error' : needsYou(text) ? 'text-warning' : 'text-muted',
-            )}
-            title={onOpen ? undefined : text}
+        opens="dialog"
+        expanded={open}
+        chosen={open}
+        mark={
+          <RowMarks
+            status={s.status}
+            lead={depth > 0 && <CornerDownRight aria-hidden="true" className="size-3 shrink-0 text-faint" />}
           >
-            {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running ')} /> : uamText(text)}
-          </span>
-        )}{' '}
-        {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}{' '}
-        <Took subagent={s} className="w-14 text-right" />{' '}
-        <span className="w-10 shrink-0 text-right text-meta tabular-nums text-muted">
-          {s.tokens ? (
-            <>
-              <Num value={s.tokens} />
-              <span className="sr-only"> tokens</span>
-            </>
-          ) : (
-            ''
-          )}
-        </span>
-        <span className="sr-only">, {STATUS_WORD[s.status]}</span>
-      </button>
+            {!!place && <PlaceMark place={place} />}
+          </RowMarks>
+        }
+        end={
+          <>
+            {runs && <Tag title={runs}>{runs}</Tag>} <Took subagent={s} className="w-14 text-right" />{' '}
+            <span className="w-12 shrink-0 text-right">
+              {s.tokens ? (
+                <>
+                  <Num value={s.tokens} />
+                  <span className="sr-only"> tokens</span>
+                </>
+              ) : (
+                ''
+              )}
+            </span>
+            <span className="sr-only">, {STATUS_WORD[s.status]}</span>
+          </>
+        }
+        onClick={(e) => onOpen(s, e.currentTarget)}
+      />
       {stopError && (
         <p role="alert" className={cn('pr-2 pb-1 text-caption text-error', UNDER_NAME)}>
           Could not stop it: {stopError}
@@ -792,27 +800,29 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
   const name = subagentName(f.subagent);
   const from = f.turn ? `from turn ${f.turn}` : '';
   return (
-    <button
-      type="button"
+    <Row
+      look="quiet"
       data-index-row=""
-      className={cn(
-        rowClass,
-        'ml-1 min-h-7 w-[calc(100%-var(--spacing))] gap-1.5 rounded-none rounded-r-sm border-l-2 border-hairline-strong py-0.5 pr-1.5 pl-2 text-caption text-muted max-sm:min-h-11 pointer-coarse:min-h-11',
-      )}
+      mark={
+        <RowMarks status={f.run.status === 'running' ? 'running' : undefined}>
+          <span aria-hidden="true">↪</span>
+        </RowMarks>
+      }
+      end={
+        <>
+          <Took subagent={f.run} className="w-14 text-right" />
+          <span aria-hidden="true" className="w-12 shrink-0" />
+          <span className="sr-only">, {STATUS_WORD[f.run.status]}. Show where it started</span>
+        </>
+      }
       onClick={() => onShow(f)}
     >
-      <span aria-hidden="true" className="shrink-0">
-        ↪
+      <span className="flex min-w-0 items-center gap-1.5 text-caption">
+        <span className="shrink-0">Follow-up to</span>{' '}
+        <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-accent" />{' '}
+        {from && <span className="shrink-0 whitespace-nowrap">· {from}</span>}
       </span>
-      <span className="shrink-0">Follow-up to</span>{' '}
-      <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-link" />{' '}
-      {from && <span className="shrink-0 whitespace-nowrap">· {from}</span>}
-      <span className="flex-1" />
-      {f.run.status === 'running' && <StepDots className="text-activity" />}{' '}
-      <Took subagent={f.run} className="w-14 text-right" />
-      <span aria-hidden="true" className="w-10 shrink-0" />
-      <span className="sr-only">, {STATUS_WORD[f.run.status]}. Show where it started</span>
-    </button>
+    </Row>
   );
 }
 
@@ -825,53 +835,52 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
 export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand }>) {
   const actions = useActions();
   const sessionId = useScope((d) => d.task.id);
+  const phone = useMedia(PHONE);
   if (!actions || !sessionId) return null;
   const status: SubagentStatus = commandRunning(c) ? 'running' : (c.status as SubagentStatus);
   const word = STATUS_WORD[status] ?? c.status;
-  const readable = !c.output_unreadable;
-  const body = (
-    <>
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        <SubagentMark status={status} />
-      </span>
-      <Terminal aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      <span
-        className={cn(
-          'relative min-w-0 truncate',
-          c.description ? 'max-w-[45%] shrink-0 max-sm:max-w-none max-sm:flex-1' : 'flex-1',
-        )}
-      >
-        <code translate="no" className="font-mono text-code-sm text-body">
+  const row = {
+    ...rowLines(
+      phone,
+      <>
+        <code translate="no" className="font-mono text-caption">
           {c.command}
         </code>
         <WordGap />
         <span className="ml-1.5 text-caption text-muted">background</span>
-      </span>{' '}
-      {c.description && (
-        <span
-          className="min-w-0 flex-1 truncate text-muted max-sm:order-last max-sm:basis-full max-sm:pl-6 max-sm:text-meta"
-          title={c.description}
-        >
+      </>,
+      c.description && (
+        <span className="text-muted" title={c.description}>
           {c.description}
         </span>
-      )}{' '}
+      ),
+    ),
+    mark: (
+      <RowMarks status={status}>
+        <Terminal aria-hidden="true" className="size-3 shrink-0 text-faint" />
+      </RowMarks>
+    ),
+  };
+  const took = (
+    <>
       <Took subagent={{ status, started_at: c.started_at, ended_at: c.ended_at }} className="w-14 text-right" />
-      <span aria-hidden="true" className="w-10 shrink-0" />
+      <span aria-hidden="true" className="w-12 shrink-0" />
     </>
   );
-  const row =
-    'flex min-h-7 w-full items-center gap-2 rounded-sm py-0.5 pr-1.5 pl-2 text-left text-caption text-body max-sm:min-h-11 max-sm:flex-wrap max-sm:gap-y-0 pointer-coarse:min-h-11';
-  if (!readable)
+  if (c.output_unreadable)
     return (
-      <div role="group" aria-label={`Background command ${c.description || c.command}, ${word}`} className={row}>
-        {body}
-      </div>
+      <Row {...row} role="group" aria-label={`Background command ${c.description || c.command}, ${word}`} end={took} />
     );
   return (
-    <button
-      type="button"
+    <Row
+      {...row}
       data-index-row=""
-      className={cn(rowClass, row)}
+      end={
+        <>
+          {took}
+          <span className="sr-only">, {word}. Show its output</span>
+        </>
+      }
       onClick={() =>
         actions.output({
           id: `shell:${c.id}`,
@@ -882,10 +891,7 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
           shell: { sessionId, taskId: c.id },
         })
       }
-    >
-      {body}
-      <span className="sr-only">, {word}. Show its output</span>
-    </button>
+    />
   );
 }
 
@@ -902,57 +908,53 @@ export function FusionPhaseRow({
 }: Readonly<{ phase: FusionPhase; onOpen: (row: HTMLElement) => void; open?: boolean }>) {
   const provider = useScope((d) => d.task.provider) ?? '';
   const { meta } = useApp();
+  const phone = useMedia(PHONE);
   const mark = phaseStatus(p);
   const caption = phaseCaption(p);
   const model = [p.model ? modelName(meta, provider, p.model) : '', p.effort].filter(Boolean).join(' · ');
-  const row = cn(
-    'flex min-h-7 w-full items-center gap-2 rounded-sm py-0.5 pr-1.5 pl-2 text-left text-caption text-body max-sm:min-h-11 max-sm:flex-wrap max-sm:gap-y-0 pointer-coarse:min-h-11',
-    !mark && 'text-muted opacity-70',
-  );
-  const body = (
-    <>
-      <span className="flex size-4 shrink-0 items-center justify-center">{mark && <SubagentMark status={mark} />}</span>
-      <Diamond aria-hidden="true" className="size-3 shrink-0 fill-current text-faint" />
-      <span className="relative min-w-0 max-w-[45%] shrink-0 truncate max-sm:max-w-none max-sm:flex-1">
-        <span className="font-medium">{fusionStep(p.kind)}</span>
-        <WordGap />
-        {model && (
-          <span translate="no" className="ml-1.5 font-mono text-code-sm text-muted">
-            {model}
-          </span>
-        )}
-      </span>{' '}
-      <span
-        className={cn(
-          'min-w-0 flex-1 truncate max-sm:order-last max-sm:basis-full max-sm:pl-6 max-sm:text-meta',
-          p.status === 'failed' ? 'text-error' : 'text-muted',
-        )}
-        title={caption}
-      >
-        {caption}
-      </span>{' '}
-      {mark ? (
-        <Took subagent={{ status: mark, started_at: p.started_at, ended_at: p.ended_at }} className="w-14 text-right" />
-      ) : (
-        <span className="w-14 shrink-0" />
-      )}{' '}
-      <span className="w-10 shrink-0 text-right text-meta tabular-nums text-muted">
-        {p.tokens ? <Num value={p.tokens} /> : ''}
-      </span>
-    </>
-  );
   return (
-    <button
-      type="button"
+    <Row
+      {...rowLines(
+        phone,
+        <>
+          <span className="font-medium">{fusionStep(p.kind)}</span>
+          <WordGap />
+          {model && (
+            <span translate="no" className="ml-1.5 font-mono text-caption text-muted">
+              {model}
+            </span>
+          )}
+        </>,
+        <span className={p.status === 'failed' ? 'text-error' : 'text-muted'} title={caption}>
+          {caption}
+        </span>,
+      )}
+      look={mark ? undefined : 'quiet'}
       data-index-row=""
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      className={cn(rowClass, row, open && 'bg-fill text-ink shadow-highlight-tonal')}
+      opens="dialog"
+      expanded={open}
+      chosen={open}
+      mark={
+        <RowMarks status={mark ?? undefined}>
+          <Diamond aria-hidden="true" className="size-3 shrink-0 fill-current text-faint" />
+        </RowMarks>
+      }
+      end={
+        <>
+          {mark ? (
+            <Took
+              subagent={{ status: mark, started_at: p.started_at, ended_at: p.ended_at }}
+              className="w-14 text-right"
+            />
+          ) : (
+            <span className="w-14 shrink-0" />
+          )}{' '}
+          <span className="w-12 shrink-0 text-right">{p.tokens ? <Num value={p.tokens} /> : ''}</span>
+          <span className="sr-only">, Fusion step, {p.status}</span>
+        </>
+      }
       onClick={(e) => onOpen(e.currentTarget)}
-    >
-      {body}
-      <span className="sr-only">, Fusion step, {p.status}</span>
-    </button>
+    />
   );
 }
 

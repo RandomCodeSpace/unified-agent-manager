@@ -7,12 +7,12 @@ import { FILE_MARKS } from '../lib/fileMarks';
 export function FileIcon({
   path,
   folder = false,
-  className,
+  className = 'size-4',
 }: Readonly<{ path: string; folder?: boolean; className?: string }>) {
   const u = useId();
   const mark = FILE_MARKS[fileKind(path, folder)];
   return (
-    <svg viewBox={mark.viewBox} aria-hidden="true" className={cn('size-4 shrink-0', className)}>
+    <svg viewBox={mark.viewBox} aria-hidden="true" className={cn('shrink-0', className)}>
       {mark.draw(u)}
     </svg>
   );

@@ -1,14 +1,12 @@
+import { Dialog } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import { ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { describeError, provider, type SessionDetail, type SessionSummary } from '../api';
 import { suggestionKey } from '../lib/assist';
 import { modelChoices } from '../lib/models';
 import { Note, useApp, useSettings } from './common';
 import { Button } from './ui/button';
-import { Dialog } from './ui/dialog';
 import { Select } from './ui/select';
-import { Tip } from './ui/tooltip';
 import { keptMap } from '../lib/kept';
 
 /* ---------- Suggested replies ---------- */
@@ -45,40 +43,6 @@ export function useSuggestion(session: SessionDetail, hidden: boolean): string {
   return !hidden && key && cached?.key === key ? (cached.replies[0] ?? '') : '';
 }
 
-/** The suggestion's accessible description, which the composer's textarea points at. */
-export const SUGGESTION_ID = 'composer-suggestion';
-
-/**
- * The suggestion as ghost text in the empty composer, where its placeholder would be: muted and italic, so
- * it never reads as typed text, in the textarea's font and padding, over the textarea and out of its flow,
- * so it never changes the composer's height (two lines, then an ellipsis). Right Arrow or End in the empty
- * composer uses it (composer/MessageBox.tsx), as does the visible Use button at its end. Typed text replaces it.
- */
-export function SuggestionGhost({ text, onUse }: Readonly<{ text: string; onUse: () => void }>) {
-  return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-1 px-3.5 pt-3 animate-fade-in pointer-coarse:pr-1.5">
-      <span aria-hidden="true" className="line-clamp-2 min-w-0 flex-1 text-chat text-muted italic max-sm:text-chat-lg">
-        {text}
-      </span>
-      <span id={SUGGESTION_ID} className="sr-only">
-        Suggestion: {text}, press Right Arrow to use it
-      </span>
-      <Tip label="Use suggestion (Right Arrow)">
-        <Button
-          size="icon"
-          variant="subtle"
-          aria-label="Use suggestion"
-          className="pointer-events-auto shrink-0"
-          tone="neutral"
-          onClick={onUse}
-        >
-          <ArrowRight />
-        </Button>
-      </Tip>
-    </div>
-  );
-}
-
 /* ---------- Run again with another model ---------- */
 
 /**
@@ -113,7 +77,7 @@ export function TryModelDialog({
       }}
       title="Run again with another model"
       description="Starts a new thread in the same project with this thread's last message and settings, on the model you choose. Attachments are not sent again."
-      footer={
+      actions={
         <>
           <Button variant="ghost" onClick={onClose}>
             Cancel

@@ -121,6 +121,20 @@ export function showPlace(view: HTMLElement, content: HTMLElement, row: HTMLElem
   if (!NATIVE_ANCHORING) holdRow(view, content, row, top);
 }
 
+/**
+ * The turns that will stand in the `room` above `row` take their own height now. A turn that was never in view stands at
+ * a guessed one (index.css, content-visibility), and one that takes its own a frame later pushes the row down.
+ */
+function measureAbove(view: HTMLElement, row: HTMLElement, room: number) {
+  for (const turn of [...view.querySelectorAll<HTMLElement>('[data-reply]')].reverse()) {
+    const top = row.getBoundingClientRect().top;
+    const rect = turn.getBoundingClientRect();
+    if (rect.top >= top) continue;
+    if (rect.bottom <= top - room) return;
+    turn.style.contentVisibility = 'visible';
+  }
+}
+
 /** The row each scroller holds in place: holding another lets it go. */
 const held = new WeakMap<HTMLElement, () => void>();
 
@@ -299,6 +313,7 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
     }
     const kept = anchorNode(el, anchor) ?? (anchor.groupItem ? this.group(anchor.groupItem) : null);
     anchor.node = undefined;
+    if (kept && anchor.offset !== undefined) measureAbove(el, kept, anchor.offset - el.getBoundingClientRect().top);
     el.scrollTop =
       kept && anchor.offset !== undefined
         ? el.scrollTop + kept.getBoundingClientRect().top - anchor.offset

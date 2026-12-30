@@ -1,6 +1,7 @@
 // How a turn ended early: its word, the cause and what to do.
+import { Notice, type TurnState } from '@nodaic/chat';
+import type { Tone } from '@nodaic/ui';
 import type { TurnTiming } from '../../api';
-import { cn } from '../../lib/cn';
 import { retryText } from '../../lib/failure';
 import { useSecond } from '../common';
 import type { TurnEnding } from './shared';
@@ -12,23 +13,28 @@ export function earlyEnd(timing: TurnTiming | undefined, ending?: TurnEnding): T
   if (timing?.state === 'failed') return { word: 'Failed' };
   return undefined;
 }
-export const EARLY_TONE = {
-  Stopped: 'text-ink',
-  Interrupted: 'text-warning',
-  Retrying: 'text-warning',
-  Failed: 'text-error',
-} as const;
+const EARLY_TONE = { Stopped: undefined, Interrupted: 'warning', Retrying: 'warning', Failed: 'danger' } as const;
+
+/** The most characters of a cause that the line of the turn says itself: it fits a phone in one line. */
+const SHORT = 40;
+/** Whether the line of the turn has room for the cause. */
+export const inLine = (early: TurnEnding) =>
+  !early.retry && early.word === 'Failed' && (early.sentence?.length ?? 0) <= SHORT;
+
+/** How the line of a turn says an early end that has no line of its own. */
+export function earlyState(early: TurnEnding | undefined): { state: TurnState; stateLabel?: string; tone?: Tone } {
+  if (!early || early.sentence) return { state: 'done' };
+  if (early.word === 'Failed') return { state: 'failed' };
+  return { state: 'stopped', stateLabel: early.word, tone: EARLY_TONE[early.word] };
+}
 
 /**
- * An early end on the end line, in its tone: "Failed: <the cause and what to do>", on a phone over more than one line. A
- * failure that is not retried is announced; one that is says "<the cause>. Retrying in 28s (1 of 3)." alone.
+ * An early end in a line of its own, in its tone: "Failed: <the cause and what to do>". A failure that is not retried is
+ * announced; one that is says "<the cause>. Retrying in 28s (1 of 3)." alone.
  */
 export function Early({ early }: Readonly<{ early: TurnEnding }>) {
   return (
-    <span
-      className={cn('min-w-0 truncate max-sm:line-clamp-4 max-sm:whitespace-normal', EARLY_TONE[early.word])}
-      title={early.sentence}
-    >
+    <Notice tone={EARLY_TONE[early.word]}>
       {!early.retry && early.word}
       {early.sentence && (
         <>
@@ -37,11 +43,11 @@ export function Early({ early }: Readonly<{ early: TurnEnding }>) {
           {early.retry && <RetryIn retry={early.retry} />}
         </>
       )}
-    </span>
+    </Notice>
   );
 }
 
 /** " Retrying in 28s (1 of 3).", counted down each second on its own, so nothing around it draws again. */
-export function RetryIn({ retry }: Readonly<{ retry: NonNullable<TurnEnding['retry']> }>) {
+function RetryIn({ retry }: Readonly<{ retry: NonNullable<TurnEnding['retry']> }>) {
   return ` ${retryText(retry, useSecond())}.`;
 }

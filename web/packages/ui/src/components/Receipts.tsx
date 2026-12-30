@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import { ChevronRight, CircleDashed, X } from 'lucide-react';
+import { Row } from '@nodaic/ui';
+import { CircleDashed, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { useApi } from '../ApiContext';
 import type { Receipt, TurnReceipts } from '../api';
@@ -65,12 +66,11 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
           ) : (
             <>
               <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
-              <span className="min-w-0 truncate font-mono text-code-sm">{s.claim}</span>
+              <span className="min-w-0 truncate font-mono text-caption">{s.claim}</span>
               <span className="shrink-0 text-muted">{note}</span>
             </>
           );
-        const className =
-          'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
+        const className = 'flex h-6 max-w-full items-center gap-1.5 text-meta tabular-nums text-error';
         return (
           <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
             {s.agent_id && show ? (
@@ -126,43 +126,43 @@ export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Rece
   const glyph = <CircleDashed aria-hidden="true" className="size-3 shrink-0 text-faint" />;
   return (
     <div className={cn('text-caption text-muted', className)}>
-      <button
-        type="button"
-        aria-expanded={open}
+      <Row
+        size="tiny"
+        look="quiet"
+        className="w-fit max-w-full"
         aria-controls={open ? id : undefined}
-        className="flex h-6 max-w-full items-center gap-1.5 transition-colors duration-100 hover:text-ink pointer-coarse:min-h-11"
-        onClick={() => setOpen((o) => !o)}
+        expanded={open}
+        onExpandedChange={setOpen}
+        foldPlace="end"
+        mark={glyph}
       >
-        {glyph}
-        <span className="min-w-0 truncate">{`${n} ${n === 1 ? 'claim has' : 'claims have'} no record in this turn`}</span>
-        <ChevronRight aria-hidden="true" className={cn('size-3 shrink-0 text-faint', open && 'rotate-90')} />
-      </button>
+        {`${n} ${n === 1 ? 'claim has' : 'claims have'} no record in this turn`}
+      </Row>
       {open && (
         <ul id={id} aria-label="Claims with no record in this turn" className="order-last basis-full">
           {stamps.map((s) => {
-            const body = (
+            const words = (
               <>
-                {glyph}
-                <span className={cn('min-w-0 truncate text-ink', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>
-                  {s.claim}
-                </span>
-                <span className="shrink-0">{`· ${s.note}`}</span>
+                <span className={cn('text-ink', s.kind === 'tests' ? '' : 'font-mono text-caption')}>{s.claim}</span>
+                <span className="text-muted">{`· ${s.note}`}</span>
               </>
             );
-            const className = 'flex h-6 max-w-full items-center gap-1.5';
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
                 {s.item_id && locate ? (
-                  <button
-                    type="button"
-                    className={cn(className, 'hover:text-ink pointer-coarse:min-h-11')}
+                  <Row
+                    size="tiny"
+                    className="w-fit max-w-full"
+                    mark={glyph}
                     title="Show the call."
                     onClick={() => void locate(s.item_id!)}
                   >
-                    {body}
-                  </button>
+                    {words}
+                  </Row>
                 ) : (
-                  <span className={className}>{body}</span>
+                  <Row size="tiny" className="w-fit max-w-full" mark={glyph}>
+                    {words}
+                  </Row>
                 )}
               </li>
             );

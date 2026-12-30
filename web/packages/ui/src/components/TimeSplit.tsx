@@ -1,10 +1,10 @@
+import { Meter } from '@nodaic/ui';
 import { useEffect, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type SessionSummary, type TimeSplit } from '../api';
-import { cn } from '../lib/cn';
 import { formatMs } from '../lib/transcript';
 import { plural } from '../lib/plural';
-import { Summary } from './common';
+import { PanelFold } from './PanelFold';
 
 /** Tool rows shown before the rest fold. */
 const TOP_TOOLS = 5;
@@ -49,18 +49,13 @@ export function shares(split: TimeSplit): { model: number; local: number } | nul
   return { model, local: 100 - model };
 }
 
-/** Each tool's own local time on a thin `success` bar: the top rows, the rest folded, then the caveat. */
+/** Each tool's own local time on a thin bar: the top rows, the rest folded, then the caveat. */
 export function ToolTimes({ split }: Readonly<{ split: TimeSplit }>) {
   const scale = Math.max(split.local_ms, split.tools[0]?.ms ?? 0);
   const tool = (t: TimeSplit['tools'][number]) => (
     <div key={t.name} className="contents">
       <span className="min-w-0 truncate text-body">{t.name}</span>
-      <span aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-hairline">
-        <span
-          className="block h-full rounded-full bg-success"
-          style={{ width: `${scale > 0 ? Math.min(100, (t.ms / scale) * 100) : 0}%` }}
-        />
-      </span>
+      <Meter aria-hidden="true" label="Local time" size="small" tone="success" value={t.ms} max={scale || 1} />
       <span className="text-right text-body">{time(t.ms)}</span>
       <span className="text-right text-muted">{plural(t.runs, 'run')}</span>
     </div>
@@ -71,10 +66,9 @@ export function ToolTimes({ split }: Readonly<{ split: TimeSplit }>) {
     <>
       <div className={grid}>{split.tools.slice(0, TOP_TOOLS).map(tool)}</div>
       {split.tools.length > TOP_TOOLS && (
-        <details className="mt-1.5">
-          <Summary className="text-caption text-muted">{plural(split.tools.length - TOP_TOOLS, 'more tool')}</Summary>
-          <div className={cn(grid, 'mt-1.5')}>{split.tools.slice(TOP_TOOLS).map(tool)}</div>
-        </details>
+        <PanelFold quiet label={plural(split.tools.length - TOP_TOOLS, 'more tool')}>
+          <div className={grid}>{split.tools.slice(TOP_TOOLS).map(tool)}</div>
+        </PanelFold>
       )}
       <p className="mt-1.5 text-caption text-muted">
         Each tool's own run time without waiting; runs that overlap count for each tool.

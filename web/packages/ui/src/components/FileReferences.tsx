@@ -14,7 +14,6 @@ import {
 } from 'react';
 import { subscribeAuthLoss, type Item } from '../api';
 import { FileReferences, taskFileCache } from '../lib/fileReferences';
-import { useDetailVisibility } from './Details';
 
 const Files = createContext<FileReferences | null>(null);
 
@@ -150,15 +149,14 @@ export function useFileVersion(path: string | null | undefined, folder = false):
  */
 export function useFileDemand(text: string, streaming = false) {
   const owner = useContext(Files);
-  const visible = useDetailVisibility();
   const attach = useCallback(
     (element: HTMLElement | null) => {
-      if (element && visible) return owner?.observe(element);
+      if (element) return owner?.observe(element);
     },
-    [owner, visible],
+    [owner],
   );
   useEffect(() => {
-    if (visible && !streaming) owner?.demand();
-  }, [owner, visible, text, streaming]);
+    if (!streaming) owner?.demand();
+  }, [owner, text, streaming]);
   return attach;
 }

@@ -1,26 +1,28 @@
-import { ChevronRight, Pencil } from 'lucide-react';
+import { Notice, Step } from '@nodaic/chat';
+import { IconButton } from '@nodaic/ui';
+import { Brain, Pencil } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import type { Item } from '../../api';
-import { parseCardPress } from '../../lib/cardPress';
 import { cn } from '../../lib/cn';
+import { parseCardPress } from '../../lib/cardPress';
 import { duration, endsOf, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
 import { CardPressChip } from '../CardPressChip';
-import { Markdown, PlainText, Summary, clockTime } from '../common';
+import { Markdown, PlainText, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
+import { InterruptedCard } from '../Handoff';
 import { PlanNotice } from '../Plan';
 import { ReferenceProse } from '../ReferenceCite';
 import { SpecKitNote } from '../SpecKit';
 import { splitSpecKit } from '../../lib/specKit';
 import { Button } from '../ui/button';
-import { Collapse } from '../ui/collapse';
-import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { SubagentEnds } from './arrivals';
 import { KeptCacheCaption } from './captions';
 import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
+import { CodeText } from './question';
 import { Copyable, type BranchReply } from './shared';
-import { ToolRow } from './tools';
+import { ToolRow } from './toolStep';
 
 /** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
 export const UserBubble = memo(function UserBubble({
@@ -43,77 +45,39 @@ export const UserBubble = memo(function UserBubble({
     return noticeRow({ item, text: 'Autopilot continued.', className });
   // An interrupted card's Run again: the card again, marked as run, in place of the request it sent.
   const rerun = item.clipped ? null : rerunShown(item.text ?? '');
-  if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
+  if (rerun !== null)
+    return (
+      <InterruptedCard
+        data-history-anchor={item.id}
+        ranAgain={clockTime(item.time)}
+        call={{ text: rerun, waiting: false }}
+        className={className}
+      />
+    );
   // The owner's own words that started a turn: not an old card's button press, and an ID the rewind can name.
   const editable = !!onEdit && item.id.length <= 256 && !parseCardPress(item.text ?? '');
   const edit = editable ? <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} /> : undefined;
-  // On touch the hover row is not there: a long press opens the same actions as a menu.
-  const editItem: ActionItem | undefined = editable
-    ? {
-        key: 'edit',
-        label: 'Edit message',
-        icon: <Pencil />,
-        disabled: !!editBlocked,
-        reason: editBlocked || undefined,
-        onSelect: () => onEdit(item.id, null),
-      }
-    : undefined;
   return item.clipped ? (
-    <ClippedMessage
-      item={item}
-      sessionId={sessionId}
-      className={className}
-      asideTurn={asideTurn}
-      edit={edit}
-      editItem={editItem}
-    />
+    <ClippedMessage item={item} sessionId={sessionId} className={className} asideTurn={asideTurn} edit={edit} />
   ) : (
-    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit, editItem })
+    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit })
   );
 });
 
-/** A Run again request the owner sent from an interrupted card, shown as that card with when it ran again. */
-function RanAgain({ id, at, call, className }: Readonly<{ id: string; at: string; call: string; className?: string }>) {
-  return (
-    <section
-      aria-label="Interrupted, ran again"
-      data-history-anchor={id}
-      className={cn(
-        'flex w-fit min-w-0 max-w-full flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised',
-        className,
-      )}
-    >
-      <h3 className="text-eyebrow uppercase text-muted">
-        Interrupted · <span className="text-accent">Ran again {clockTime(at)}</span>
-      </h3>
-      <code className="block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink" title={call}>
-        {call}
-      </code>
-    </section>
-  );
-}
-
 /** Edit on the owner's own message, in its foot beside copy. It never leaves: when the message cannot be edited now it is dimmed and its tooltip says why (a tap shows it too). */
 function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: string; onEdit: BranchReply }>) {
-  const label = blocked ? `Edit message. ${blocked}` : 'Edit message';
   return (
     <Tip label={blocked} disabled={!blocked} openOnClick={!!blocked}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={label}
-        aria-disabled={blocked ? true : undefined}
-        className="@5xl:w-14 @5xl:gap-1"
+      <IconButton
+        size="tiny"
         tone="neutral"
-        onClick={(e) => {
-          if (!blocked) onEdit(id, e.currentTarget);
-        }}
+        label="Edit message"
+        disabled={!!blocked}
+        reason={blocked}
+        onClick={(e) => onEdit(id, e.currentTarget)}
       >
         <Pencil />
-        <span aria-hidden="true" className="hidden @5xl:inline">
-          Edit
-        </span>
-      </Button>
+      </IconButton>
     </Tip>
   );
 }
@@ -129,67 +93,64 @@ interface MessageParts {
   /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean;
   asideTurn?: string;
   /** The owner's Edit, in the message's foot. */ edit?: ReactNode;
-  /** The same Edit in the message's menu (a long press on touch). */ editItem?: ActionItem;
   /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean;
 }
 
-function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, editItem }: MessageParts) {
+const ACCEPTED_STEER = 'Accepted: sent to the agent, delivery not confirmed yet';
+
+function userBubble({ item, text, sessionId, className, whole, asideTurn, edit }: MessageParts) {
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
-  const accepted = item.steer_status === 'accepted';
-  const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%] @xl:max-w-[min(88%,84ch)]';
-  // An old card's button press copies as the text that the model got, and shows as a chip.
+  // An old card's button press copies as the text that the model got, and shows as what was pressed.
   const press = parseCardPress(text);
   const spec = splitSpecKit(text);
   const shown = spec ? spec.own : text;
-  const bubble = press ? (
-    <CardPressChip press={press} />
-  ) : (
-    // A steer the provider accepted but has not recorded yet reads bold italic; delivered, it settles to normal text.
-    <div
-      className={cn(
-        'flex min-w-0 max-w-full flex-col gap-2 rounded-lg bg-bubble px-3.5 py-1.5 text-chat text-ink',
-        accepted && 'font-semibold italic',
-      )}
-      title={accepted ? 'Accepted: sent to the agent, delivery not confirmed yet' : undefined}
-    >
-      <span className="sr-only">{accepted ? 'You (accepted, not delivered yet): ' : 'You: '}</span>
-      {item.delivery === 'autopilot' && <span className="block text-caption text-accent">Autopilot</span>}
-      {item.steer_status === 'not_delivered' && <span className="block text-caption text-error">Not delivered</span>}
-      {shown &&
-        (whole?.status === 'whole' ? (
-          plainText(shown)
-        ) : (
-          <Markdown text={shown} className="md-own" breaks tally={false} rich={false} uam />
-        ))}
-      {spec && <SpecKitNote {...spec} />}
-      {whole && <WholeNote whole={whole} />}
-      {chips && <ItemAttachments sessionId={sessionId} attachments={attachments} />}
-      {/* Nothing to show (a message of only file references, which the item does not list): say so rather than draw an empty bubble. */}
-      {!text && !whole && !chips && <span className="text-caption text-muted">No text</span>}
-    </div>
-  );
+  // The provider accepted a steer, or did not take it: a delivered one is a normal message.
+  const steer = {
+    accepted: { state: 'sending', stateLabel: ACCEPTED_STEER, title: ACCEPTED_STEER },
+    not_delivered: { state: 'failed', stateLabel: 'Not delivered' },
+  } as const;
   return (
-    <div data-history-anchor={item.id} className={cn('flex justify-end', className)}>
-      {/* A message without text has nothing to copy: its chips alone, with the foot only for the owner's Edit. */}
-      {text || edit ? (
-        <Copyable
-          text={text}
-          read={whole?.status === 'whole' ? undefined : whole?.read}
-          label="Copy message"
-          side="left"
-          at={item.time}
-          className={width}
-          asideTurn={asideTurn}
-          action={edit}
-          extra={editItem ? [editItem] : undefined}
-        >
-          {bubble}
-        </Copyable>
+    <Copyable
+      own={{
+        // The rail finds it by its id; a subagent's view can stand over the conversation with the same items.
+        id: item.agent_id ? undefined : `item-${item.id}`,
+        'data-history-anchor': item.id,
+        author: item.delivery === 'autopilot' ? 'Autopilot' : undefined,
+        ...steer[item.steer_status as keyof typeof steer],
+      }}
+      text={text}
+      read={whole?.status === 'whole' ? undefined : whole?.read}
+      label="Copy message"
+      at={item.time}
+      className={className}
+      asideTurn={asideTurn}
+      action={edit}
+    >
+      {press ? (
+        <CardPressChip press={press} />
+      ) : text || whole ? (
+        <>
+          {shown &&
+            (whole?.status === 'whole' ? (
+              plainText(shown)
+            ) : (
+              <Markdown size="reading" text={shown} breaks tally={false} rich={false} uam />
+            ))}
+          {spec && <SpecKitNote {...spec} />}
+          {whole && <WholeNote whole={whole} />}
+        </>
       ) : (
-        <div className={width}>{bubble}</div>
+        // A message of only file references, which the item does not list: say so rather than draw an empty bubble.
+        !chips && 'No text'
       )}
-    </div>
+      {/* After the words, as the owner wrote them: the text says what the files are for. */}
+      {chips && (
+        <div className="flex flex-col items-start gap-2 pt-2">
+          <ItemAttachments sessionId={sessionId} attachments={attachments} />
+        </div>
+      )}
+    </Copyable>
   );
 }
 
@@ -203,19 +164,14 @@ function assistantMessage({ item, text, sessionId, streaming = false, className,
       foot={false}
       className={className}
     >
-      <div
-        data-history-anchor={item.id}
-        data-reply-text=""
-        data-note={note ? '' : undefined}
-        className={
-          note
-            ? 'min-w-0 text-ui text-muted [&_:not(a)>code]:text-body [&_p:not(:last-child)]:mb-1'
-            : 'min-w-0 text-chat text-body'
-        }
-      >
+      <div data-history-anchor={item.id} data-reply-text="" data-note={note ? '' : undefined} className="min-w-0">
         {/* A reply that ends its turn: each number it cites opens the turn's references (`sessionId` is given only then). */}
         <ReferenceProse sessionId={sessionId} reply={item}>
-          {whole?.status === 'whole' ? plainText(text) : <Markdown text={text} streaming={streaming} uam />}
+          {whole?.status === 'whole' ? (
+            plainText(text)
+          ) : (
+            <Markdown size="reading" quiet={note} text={text} streaming={streaming} uam />
+          )}
         </ReferenceProse>
         {whole && <WholeNote whole={whole} />}
       </div>
@@ -229,39 +185,26 @@ const LINE_SUMMARY = / · Summary: (`+) [\s\S]*? \1(?= · |$)/;
 const ACCEPTED = /^Completion accepted\b/;
 const ACCEPTED_WORDS = 'Autopilot stopped: the agent said it is done';
 
-/** A receipt's summary, folded. Its Markdown is parsed and mounted only while open: it may be long, and most stay shut. */
-function SummaryFold({ summary }: Readonly<{ summary: string }>) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="text-caption text-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <Summary>Summary</Summary>
-      {open && <Markdown text={summary} className="mt-1 text-chat text-body" uam />}
-    </details>
-  );
-}
-
 function noticeRow({ item, text, className, whole, replied }: MessageParts) {
   // A completion receipt's summary is the agent's Markdown, whole: folded under the line, not in it.
   const summary = replied ? undefined : item.completion?.summary;
   const kept = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
   const line = item.completion?.decision === 'accepted' ? kept.replace(ACCEPTED, ACCEPTED_WORDS) : kept;
-  const row = (
-    <div
-      className={cn(
-        'flex min-h-8 items-center gap-2 text-caption text-muted',
-        whole && 'flex-wrap',
-        !summary && className,
-      )}
-    >
-      {whole?.status === 'whole' ? plainText(line) : <Markdown text={line} className="[&_p]:m-0" uam />}
-      {whole && <WholeNote whole={whole} />}
-    </div>
-  );
-  if (!summary) return row;
+  if (!summary)
+    return (
+      <Notice className={className}>
+        {whole?.status === 'whole' ? plainText(line) : <Markdown quiet text={line} uam />}
+        {whole && <WholeNote whole={whole} />}
+      </Notice>
+    );
   return (
-    <div className={className}>
-      {row}
-      <SummaryFold summary={summary} />
+    <div className={cn('flex flex-col', className)}>
+      {/* The line is a button, so it has no links and no other button. The summary is parsed and mounted only while open:
+          it may be long, and most stay shut. */}
+      <Notice detail={() => <Markdown text={summary} uam />}>
+        <CodeText text={line} />
+      </Notice>
+      {whole && <WholeNote whole={whole} />}
     </div>
   );
 }
@@ -290,9 +233,9 @@ function WholeNote({ whole }: Readonly<{ whole: WholeText }>) {
     return (
       <p role="alert" className="text-caption text-error">
         {whole.error}{' '}
-        <button type="button" onClick={whole.show} className="rounded-xs underline">
+        <Button variant="link" onClick={whole.show}>
           Retry
-        </button>
+        </Button>
       </p>
     );
   return (
@@ -329,8 +272,8 @@ export const Turn = memo(function Turn({
   endedAt?: string;
   className?: string;
 }) {
-  if (item.subagent_end) return <SubagentEnds items={endsOf(item)} className={className} />;
-  if (item.kept_cache) return <KeptCacheCaption notes={endsOf(item)} className={className} />;
+  if (item.subagent_end) return <SubagentEnds items={endsOf(item)} row={{ className }} />;
+  if (item.kept_cache) return <KeptCacheCaption notes={endsOf(item)} row={{ className }} />;
   switch (item.kind) {
     case 'user':
       return <UserBubble item={item} sessionId={sessionId} className={className} />;
@@ -358,11 +301,11 @@ export const Turn = memo(function Turn({
             replied={replied}
           />
         );
-      if (isUamNotice(item)) return <UamNotes text={item.text ?? ''} className={className} />;
+      if (isUamNotice(item)) return <UamNotes text={item.text ?? ''} row={{ className }} />;
       if (item.kind === 'notice' && CHECK_GATE.test(item.text ?? ''))
-        return <CheckGateNote text={item.text ?? ''} className={className} />;
+        return <CheckGateNote text={item.text ?? ''} row={{ className }} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))
-        return <ResumeWarning text={item.text ?? ''} className={className} />;
+        return <ResumeWarning text={item.text ?? ''} row={{ className }} />;
       return item.kind === 'assistant'
         ? assistantMessage({
             item,
@@ -409,18 +352,16 @@ export function useThinkingOpen(item: Pick<Item, 'id' | 'agent_id'>): readonly [
   return [expanded, toggle] as const;
 }
 
-/** The row's word: "Thinking…" while it streams, the time it took once known, else just that it thought. */
+/** The line's words: "Thinking…" while it streams, the time it took once known, else just that it thought. */
 function thinkingLabel(streaming: boolean, took: string | null | undefined): string {
   if (streaming) return 'Thinking…';
   return took ? `Thought for ${took}` : 'Thought';
 }
 
 /**
- * A reasoning item: one 24px row, a quiet ring and "Thinking…" while it streams and "Thought for
- * 12s" once the next item's timestamp is known, which opens the text (`muted`, behind a
- * hairline rule) on click with a height collapse. Nothing of the text shows while it is
- * closed, so streaming never resizes the row. The choice is remembered per item for the
- * browser session.
+ * A reasoning item in the conversation: one line, "Thinking…" while it streams and "Thought for 12s" once the next item's
+ * timestamp is known, which opens the text. Nothing of the text shows while it is closed, so streaming never resizes the
+ * line. The choice is remembered per item for the browser session.
  */
 export function Thinking({
   item,
@@ -428,44 +369,28 @@ export function Thinking({
   endedAt,
   className,
 }: Readonly<{ item: Item; streaming: boolean; endedAt?: string; className?: string }>) {
-  const [expanded, toggle] = useThinkingOpen(item);
-  const { item: fullItem, body, attach, retry } = useItemBody(item, expanded);
-  const text = fullItem?.text ?? '';
-  const took = !streaming && endedAt ? duration(item.time, endedAt) : null;
+  const [open, toggle] = useThinkingOpen(item);
+  const { item: full, body, attach, retry } = useItemBody(item, open);
+  const text = full?.text ?? '';
   return (
-    <div ref={attach} className={cn('flex flex-col text-ui text-muted', className)}>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        className="flex h-6 w-fit items-center gap-1.5 rounded-sm pr-1 text-left transition-colors duration-100 hover:text-body pointer-coarse:min-h-11"
-        onClick={toggle}
-      >
-        {streaming ? (
-          <span aria-hidden="true" className="mx-0.75 size-1.5 shrink-0 rounded-full bg-activity" />
-        ) : (
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'size-3 shrink-0 text-faint transition-transform duration-120 ease-app',
-              expanded && 'rotate-z-90',
-            )}
-          />
-        )}
-        <span className="tabular-nums">{thinkingLabel(streaming, took)}</span>
-      </button>
-      <Collapse open={expanded}>
-        {/* A closed thought is not read, so it has no body on its way to tell of. */}
-        {expanded && <BodyNotice body={body} retry={retry} />}
-        {fullItem && (
-          <Copyable
-            text={text}
-            label="Copy thinking"
-            className="mt-1 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']"
-          >
-            <Markdown text={text} className="md-quiet" streaming={streaming} uam />
-          </Copyable>
-        )}
-      </Collapse>
-    </div>
+    <Step
+      ref={attach}
+      className={className}
+      state={streaming ? 'running' : 'done'}
+      icon={<Brain aria-hidden="true" />}
+      title={thinkingLabel(streaming, endedAt ? duration(item.time, endedAt) : null)}
+      open={open}
+      onOpenChange={toggle}
+      detail={() => (
+        <>
+          <BodyNotice body={body} retry={retry} />
+          {full && (
+            <Copyable text={text} label="Copy thinking">
+              <Markdown text={text} quiet streaming={streaming} uam />
+            </Copyable>
+          )}
+        </>
+      )}
+    />
   );
 }

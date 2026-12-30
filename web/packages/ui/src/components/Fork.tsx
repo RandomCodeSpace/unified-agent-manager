@@ -1,10 +1,10 @@
+import { Popover } from '@nodaic/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, errorCode, newRequestId, provider, type SessionSummary } from '../api';
 import { modelChoices } from '../lib/models';
 import { Note, useApp } from './common';
 import { Button } from './ui/button';
-import { Popover } from './ui/popover';
 import { Select } from './ui/select';
 
 /** A conversation prefix in the same folder. Confirmation starts no turn. */
@@ -83,69 +83,68 @@ export function ForkPicker({
         if (alive.current) setDismissing(false);
       });
   };
+  const close = () => {
+    if (!busy && !dismissing) onClose();
+  };
   return (
-    <Popover.Root
+    <Popover
       open
       onOpenChange={(open) => {
-        if (!open && !busy && !dismissing) onClose();
+        if (!open) close();
       }}
-      modal={false}
+      anchor={anchor}
+      side="top"
+      className="w-80"
+      // A button that is gone takes no focus, and nothing else gets it.
+      finalFocus={anchor ? { current: anchor } : false}
+      title="Branch from here"
+      description="Copies the conversation through this reply into a new thread. Both threads use the same project and current files. No message is sent until you continue."
     >
-      <Popover.Content
-        anchor={anchor}
-        className="w-80 max-h-(--available-height) gap-3 overflow-y-auto"
-        finalFocus={() => (anchor?.isConnected ? anchor : false)}
-      >
-        <Popover.Title>Branch from here</Popover.Title>
-        <Popover.Description>
-          Copies the conversation through this reply into a new thread. Both threads use the same project and current
-          files. No message is sent until you continue.
-        </Popover.Description>
-        <Select
-          aria-label="Branch model"
-          value={model}
-          onValueChange={setModel}
-          disabled={busy || attempted}
-          items={[
-            { value: '', label: 'Default' },
-            ...choices.map(({ model: m, note }) => ({
-              value: m.id,
-              label: m.name || m.id,
-              disabled: note === 'Not offered now',
-            })),
-          ]}
-        />
-        {error && (
-          <Note tone="error" role="alert">
-            {error}
-          </Note>
-        )}
-        {uncertain && (
-          <Note>
-            A Copilot session may still exist for this branch. Dismiss clears this request so you can branch again; it
-            does not delete that session.
-          </Note>
-        )}
-        {saved && (
-          <Note>
-            The Copilot session for this branch exists. Add the existing branch tries again; Dismiss clears this request
-            and does not delete that session.
-          </Note>
-        )}
-        <div className="flex justify-end gap-2">
-          {(uncertain || saved) && (
-            <Button variant="ghost" onClick={dismiss} loading={dismissing} disabled={busy}>
-              Dismiss
-            </Button>
-          )}
-          <Button variant="ghost" onClick={onClose} disabled={busy || dismissing}>
-            Cancel
+      <Select
+        wide
+        aria-label="Branch model"
+        value={model}
+        onValueChange={setModel}
+        disabled={busy || attempted}
+        items={[
+          { value: '', label: 'Default' },
+          ...choices.map(({ model: m, note }) => ({
+            value: m.id,
+            label: m.name || m.id,
+            disabled: note === 'Not offered now',
+          })),
+        ]}
+      />
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+      {uncertain && (
+        <Note>
+          A Copilot session may still exist for this branch. Dismiss clears this request so you can branch again; it
+          does not delete that session.
+        </Note>
+      )}
+      {saved && (
+        <Note>
+          The Copilot session for this branch exists. Add the existing branch tries again; Dismiss clears this request
+          and does not delete that session.
+        </Note>
+      )}
+      <div className="flex justify-end gap-2">
+        {(uncertain || saved) && (
+          <Button variant="ghost" onClick={dismiss} loading={dismissing} disabled={busy}>
+            Dismiss
           </Button>
-          <Button variant="primary" onClick={confirm} loading={busy} disabled={uncertain || !offered}>
-            {saved ? 'Add the existing branch' : 'Branch thread'}
-          </Button>
-        </div>
-      </Popover.Content>
-    </Popover.Root>
+        )}
+        <Button variant="ghost" onClick={onClose} disabled={busy || dismissing}>
+          Cancel
+        </Button>
+        <Button variant="primary" onClick={confirm} loading={busy} disabled={uncertain || !offered}>
+          {saved ? 'Add the existing branch' : 'Branch thread'}
+        </Button>
+      </div>
+    </Popover>
   );
 }

@@ -3,6 +3,7 @@ import { useContext, useEffect, useEffectEvent, useState, type RefObject } from 
 import { needsYouOrder } from '../lib/tasks';
 import { TaskTitle } from './common';
 import { TaskList } from './taskActions';
+import { Button } from './ui/button';
 
 /** What the owner does in the conversation: it is their work again, so the way out leaves. Scrolling by itself (a reply that streams) is not. */
 const WORKS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
@@ -37,19 +38,21 @@ export function NextThread({
   }, [scroller]);
   if (!next) return null;
   return (
-    <div data-next-thread="" className="min-w-0 bg-canvas animate-fade-in sm:max-w-3/5">
-      <button
-        type="button"
-        className="flex h-8 max-w-full items-center gap-1.5 rounded-sm px-1.5 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong pointer-coarse:h-11"
+    // Raised out of the row: a gap to the message field, and the row keeps its height.
+    <div data-next-thread="" className="relative bottom-1 ml-auto min-w-0 bg-canvas sm:max-w-3/5">
+      <Button
+        size="sm"
+        tone="neutral"
+        className="min-h-8 max-w-full pointer-coarse:min-h-11"
         onClick={() => openTask(next.id)}
       >
-        <span className="flex min-w-0 whitespace-pre">
+        <span className="flex min-w-0 font-normal whitespace-pre text-muted">
           {'Next: '}
           <TaskTitle session={next} className="truncate font-medium text-ink" />
           {waiting.length > 1 && <span className="shrink-0 tabular-nums">{` · ${waiting.length} wait`}</span>}
         </span>
-        <ArrowRight aria-hidden="true" className="size-3.5 shrink-0" />
-      </button>
+        <ArrowRight aria-hidden="true" />
+      </Button>
     </div>
   );
 }

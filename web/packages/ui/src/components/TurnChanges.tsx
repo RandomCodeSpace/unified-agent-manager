@@ -1,9 +1,8 @@
-import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type TurnChanges, type TurnTiming } from '../api';
 import { LineCounts, SessionContext, WorkdirContext } from './common';
 import { Button } from './ui/button';
-import { PanelFoot, PanelHead } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 
 const REASON = {
@@ -26,7 +25,6 @@ function shownPath(path: string, workdir: string | undefined): ReactNode[] {
 export function TurnChangesReader({
   timing,
   anchor,
-  phone,
   open,
   onClose,
   onClosed,
@@ -34,7 +32,6 @@ export function TurnChangesReader({
 }: Readonly<{
   timing: TurnTiming;
   anchor: HTMLElement | null;
-  phone: boolean;
   open: boolean;
   onClose: () => void;
   onClosed: () => void;
@@ -43,7 +40,6 @@ export function TurnChangesReader({
   const api = useApi();
   const sessionId = useContext(SessionContext);
   const workdir = useContext(WorkdirContext);
-  const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   const [read, setRead] = useState<TurnChanges | { error: string } | null>(null);
   useEffect(() => {
@@ -68,24 +64,40 @@ export function TurnChangesReader({
   }, [api, open, sessionId, timing.id, timing.ended_at, timing.changes?.event_id, timing.changes?.status]);
   const counts = timing.changes;
   const rows = read && 'files' in read ? read.files : null;
-  const body = (close: ReactNode) => (
-    <>
-      <PanelHead className="px-4 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          <h2 ref={heading} tabIndex={-1} className="flex-1 text-title text-ink outline-hidden">
-            This turn’s changes
-          </h2>
-          {close}
-        </div>
-        <p className="text-caption text-muted">The files that this turn changed, as they were when it ended.</p>
-        {counts?.status === 'available' && (
-          <p className="mt-1 text-ui tabular-nums text-body">
-            {counts.files ?? 0} {(counts.files ?? 0) === 1 ? 'file' : 'files'}{' '}
-            <LineCounts additions={counts.additions ?? 0} deletions={counts.deletions ?? 0} />
-          </p>
-        )}
-      </PanelHead>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-2">
+  return (
+    <AnchoredReader
+      id={id}
+      open={open}
+      anchor={anchor}
+      className="sm:w-[520px]"
+      title="This turn’s changes"
+      description="The files that this turn changed, as they were when it ended."
+      actions={
+        onThreadChanges && (
+          <Button
+            variant="link"
+            quiet
+            tone="info"
+            className="min-h-8 pointer-coarse:min-h-11"
+            onClick={() => {
+              onClose();
+              onThreadChanges();
+            }}
+          >
+            Open current changes
+          </Button>
+        )
+      }
+      onClose={onClose}
+      onClosed={onClosed}
+    >
+      {counts?.status === 'available' && (
+        <p className="text-ui tabular-nums text-body">
+          {counts.files ?? 0} {(counts.files ?? 0) === 1 ? 'file' : 'files'}{' '}
+          <LineCounts additions={counts.additions ?? 0} deletions={counts.deletions ?? 0} />
+        </p>
+      )}
+      <div>
         {counts?.status !== 'available' ? (
           <p className="text-ui text-muted">{REASON[counts?.status ?? 'unknown']}</p>
         ) : read && 'error' in read ? (
@@ -120,36 +132,6 @@ export function TurnChangesReader({
           They can be different now. To see the lines of one edit, open its step in the turn.
         </p>
       </div>
-      {onThreadChanges && (
-        <PanelFoot>
-          <span className="flex-1" />
-          <Button
-            variant="link"
-            onClick={() => {
-              onClose();
-              onThreadChanges();
-            }}
-          >
-            Open current changes
-          </Button>
-        </PanelFoot>
-      )}
-    </>
-  );
-  return (
-    <AnchoredReader
-      id={id}
-      open={open}
-      sheet={phone}
-      anchor={anchor}
-      label="This turn's changes"
-      className="w-[520px]"
-      initialFocus={heading}
-      finalFocus={() => anchor}
-      onClose={onClose}
-      onClosed={onClosed}
-    >
-      {body}
     </AnchoredReader>
   );
 }

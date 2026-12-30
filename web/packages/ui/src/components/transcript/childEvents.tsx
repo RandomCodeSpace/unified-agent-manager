@@ -1,8 +1,8 @@
 // The events of a started Thread as steps, and its hand-off report.
+import { Step } from '@nodaic/chat';
+import { Code, DescriptionList, Text, type Tone } from '@nodaic/ui';
 import {
   Archive,
-  ArrowUp,
-  Check,
   CircleCheck,
   CircleStop,
   ClipboardCheck,
@@ -13,162 +13,94 @@ import {
   Pause,
   RotateCw,
   TriangleAlert,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import type { ChildEvent, HandoffReport } from '../../api';
-import { cn } from '../../lib/cn';
 import { plural } from '../../lib/plural';
 import { WAITING } from '../../lib/tasks';
-import { STEP_GRID, StepFrame, type Edge } from './stepFrame';
+import { StepClock } from './row';
 
 /** How a started Thread's turn or stage ended, in the card's words: the state word, the timeline's words and the mark. */
-const CHILD_ENDS: Record<string, { state: string; words: string; icon: LucideIcon; tone: string }> = {
-  completed: { state: 'Completed', words: 'completed', icon: CircleCheck, tone: 'text-success' },
-  owner: { state: 'Stopped by you', words: 'stopped by you', icon: CircleStop, tone: 'text-faint' },
-  cancelled: { state: 'Stopped', words: 'stopped', icon: CircleStop, tone: 'text-faint' },
-  failed: { state: 'Failed', words: 'failed', icon: TriangleAlert, tone: 'text-error' },
-  retrying: { state: 'Retrying', words: 'retrying', icon: RotateCw, tone: 'text-warning' },
-  interrupted: { state: 'Interrupted', words: 'interrupted', icon: Pause, tone: 'text-warning' },
-  settled: { state: 'Settled', words: 'settled', icon: Archive, tone: 'text-faint' },
-  archived: { state: 'Archived', words: 'archived', icon: Archive, tone: 'text-faint' },
+const CHILD_ENDS: Record<string, { state: string; words: string; icon: LucideIcon; tone: Tone }> = {
+  completed: { state: 'Completed', words: 'completed', icon: CircleCheck, tone: 'success' },
+  owner: { state: 'Stopped by you', words: 'stopped by you', icon: CircleStop, tone: 'neutral' },
+  cancelled: { state: 'Stopped', words: 'stopped', icon: CircleStop, tone: 'neutral' },
+  failed: { state: 'Failed', words: 'failed', icon: TriangleAlert, tone: 'danger' },
+  retrying: { state: 'Retrying', words: 'retrying', icon: RotateCw, tone: 'warning' },
+  interrupted: { state: 'Interrupted', words: 'interrupted', icon: Pause, tone: 'warning' },
+  settled: { state: 'Settled', words: 'settled', icon: Archive, tone: 'neutral' },
+  archived: { state: 'Archived', words: 'archived', icon: Archive, tone: 'neutral' },
   // It has no turn yet, or waits for its next one.
-  waiting: { state: WAITING, words: 'waiting to start', icon: Hourglass, tone: 'text-faint' },
+  waiting: { state: WAITING, words: 'waiting to start', icon: Hourglass, tone: 'neutral' },
 };
-export const childEnd = (code = '') =>
+export const childEnd = (code = ''): (typeof CHILD_ENDS)[string] =>
   CHILD_ENDS[code] ?? {
     state: code.charAt(0).toUpperCase() + code.slice(1),
     words: code,
     icon: CircleStop,
-    tone: 'text-faint',
+    tone: 'neutral',
   };
 /** A stage change is not a turn's end. */
 export const turnEnd = (e: ChildEvent) => e.kind === 'end' && e.end !== 'settled' && e.end !== 'archived';
 export const filesChanged = (n: number) => `${plural(n, 'file')} changed`;
 
-export function ChildEventRow({
-  event,
-  pending,
-  edge,
-  tabIndex,
-}: Readonly<{ event: ChildEvent; pending: boolean; edge: Edge; tabIndex?: number }>) {
-  const words = 'py-[3px] text-caption break-words text-body';
-  // A question may wrap: its clock stays on its first line.
-  const grid = cn(STEP_GRID, '[&>span:first-child]:self-start');
+export function ChildEventRow({ event, pending }: Readonly<{ event: ChildEvent; pending: boolean }>) {
+  const clock = <StepClock at={event.at} />;
   switch (event.kind) {
     case 'started':
+      return <Step clock={clock} icon={<CornerDownRight aria-hidden="true" />} title="Started by this thread" />;
+    case 'ask': {
+      const ask = event.ask ?? '';
       return (
-        <StepFrame
-          tabIndex={tabIndex}
-          at={event.at}
-          icon={<CornerDownRight aria-hidden="true" />}
-          iconClass="text-faint"
-          edge={edge}
-          className={grid}
-        >
-          <div className={words}>Started by this thread</div>
-        </StepFrame>
-      );
-    case 'ask':
-      return (
-        <StepFrame
-          tabIndex={tabIndex}
-          at={event.at}
+        <Step
+          clock={clock}
           icon={<MessageCircleQuestion aria-hidden="true" />}
-          iconClass="text-attention"
-          edge={edge}
-          className={grid}
-        >
-          <div className={words}>
-            {event.ask}
-            {event.answer !== undefined && event.answer !== '' && (
-              <>
-                <span className="text-faint"> · </span>
-                <span className="text-attention">you answered</span>{' '}
-                <span className="font-medium text-ink">{event.answer}</span>
-              </>
-            )}
-            {event.expired && !event.answer && (
-              <>
-                <span className="text-faint"> · </span>
-                <span className="text-muted">expired</span>
-              </>
-            )}
-            {pending && (
-              <>
-                <span className="text-faint"> · </span>
-                <span className="text-attention">waiting for you</span>
-              </>
-            )}
-          </div>
-        </StepFrame>
+          title={event.answer ? `${ask} · you answered ${event.answer}` : ask}
+          wrap
+          // Without it a screen reader calls a question that waits "Done".
+          state={pending ? 'waiting' : 'done'}
+          result={pending ? 'waiting for you' : event.expired && !event.answer ? 'expired' : undefined}
+          tone={pending ? 'attention' : undefined}
+        />
       );
+    }
     case 'end': {
       const end = childEnd(event.end);
       return (
-        <StepFrame
-          tabIndex={tabIndex}
-          at={event.at}
+        <Step
+          clock={clock}
           icon={<end.icon aria-hidden="true" />}
-          iconClass={end.tone}
-          edge={edge}
-          className={grid}
-        >
-          <div className={words}>
-            {turnEnd(event) ? (
-              <>
-                Turn ended<span className="text-faint"> · </span>
-                {end.words}
-              </>
-            ) : (
-              end.state
-            )}
-            {!!event.files && (
-              <>
-                <span className="text-faint"> · </span>
-                {filesChanged(event.files)}
-              </>
-            )}
-          </div>
-        </StepFrame>
+          state={event.end === 'failed' ? 'failed' : 'done'}
+          title={[
+            turnEnd(event) ? `Turn ended · ${end.words}` : end.state,
+            event.files ? filesChanged(event.files) : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          // The words say how it ended.
+          stateLabel={event.end === 'failed' ? '' : undefined}
+        />
       );
     }
     case 'report':
       return (
-        <StepFrame
-          tabIndex={tabIndex}
-          at={event.at}
+        <Step
+          clock={clock}
           icon={<ClipboardCheck aria-hidden="true" />}
-          iconClass="text-faint"
-          edge={edge}
-          className={grid}
-          under={event.report && <ReportRows report={event.report} />}
-        >
-          <div className={words}>Hand-off report</div>
-        </StepFrame>
+          title="Hand-off report"
+          below={event.report && <ReportRows report={event.report} />}
+        />
       );
     default:
-      return (
-        <StepFrame
-          tabIndex={tabIndex}
-          at={event.at}
-          icon={<MessageCircle aria-hidden="true" />}
-          iconClass="text-faint"
-          edge={edge}
-          className={grid}
-        >
-          <div className={words}>You sent it a message</div>
-        </StepFrame>
-      );
+      return <Step clock={clock} icon={<MessageCircle aria-hidden="true" />} title="You sent it a message" />;
   }
 }
-
-const Ref = ({ name }: Readonly<{ name: string }>) => <code className="font-mono text-code-sm text-body">{name}</code>;
 
 /** A hand-off report's rows under its event: the checks it lists (failed and unverified only), the commits ahead, the merge check. */
 function ReportRows({ report: r }: Readonly<{ report: HandoffReport }>) {
   const more = (r.failed ?? 0) + (r.unverified ?? 0) - (r.checks?.length ?? 0);
+  const base = r.base ? <Code>{r.base}</Code> : 'its base';
   const rows: [string, ReactNode][] = [];
   if (r.checks?.length)
     rows.push([
@@ -176,8 +108,10 @@ function ReportRows({ report: r }: Readonly<{ report: HandoffReport }>) {
       <>
         {r.checks.map((c, i) => (
           <span key={i} className="block">
-            <Ref name={c.command} />{' '}
-            <span className={cn(c.failed && 'text-error')}>{c.failed ? 'failed' : 'unverified'}</span>
+            <Code>{c.command}</Code>{' '}
+            <Text as="span" tone={c.failed ? 'danger' : 'neutral'}>
+              {c.failed ? 'failed' : 'unverified'}
+            </Text>
             {c.detail && c.detail !== 'failed' && `, ${c.detail}`}
           </span>
         ))}
@@ -188,11 +122,11 @@ function ReportRows({ report: r }: Readonly<{ report: HandoffReport }>) {
     rows.push([
       'Commits',
       <>
-        {r.ahead} ahead of {r.base ? <Ref name={r.base} /> : 'its base'}
+        {r.ahead} ahead of {base}
         {r.branch && (
           <>
             {' '}
-            on <Ref name={r.branch} />
+            on <Code>{r.branch}</Code>
           </>
         )}
       </>,
@@ -201,78 +135,53 @@ function ReportRows({ report: r }: Readonly<{ report: HandoffReport }>) {
     rows.push([
       'Merge',
       r.merge === 'clean' ? (
-        <>Merges into {r.base ? <Ref name={r.base} /> : 'its base'} without conflicts (read-only check)</>
+        <>Merges into {base} without conflicts (read-only check)</>
       ) : r.merge === 'merged' ? (
-        <>Already merged into {r.base ? <Ref name={r.base} /> : 'its base'}</>
+        <>Already merged into {base}</>
       ) : r.merge === 'conflicts' ? (
-        <span className="text-error">
-          Conflicts
-          {r.conflicts?.length ? (
-            <>
-              {' '}
-              in{' '}
-              {r.conflicts.map((f, i) => (
-                <Fragment key={f}>
-                  {i > 0 && ', '}
-                  <Ref name={f} />
-                </Fragment>
-              ))}
-            </>
-          ) : null}
-        </span>
+        <>
+          <Text as="span" tone="danger">
+            Conflicts
+          </Text>
+          {!!r.conflicts?.length && ' in '}
+          {r.conflicts?.map((f, i) => (
+            <Fragment key={f}>
+              {i > 0 && ', '}
+              <Code>{f}</Code>
+            </Fragment>
+          ))}
+        </>
       ) : (
         'Merge check unavailable'
       ),
     ]);
-  return (
-    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 pb-1 text-caption text-body">
-      {rows.map(([term, value]) => (
-        <Fragment key={term}>
-          <dt className="text-muted">{term}</dt>
-          <dd className="m-0 break-words">{value}</dd>
-        </Fragment>
-      ))}
-    </dl>
-  );
+  return <DescriptionList compact items={rows.map(([label, value]) => ({ key: label, label, value }))} />;
 }
 
-/** A hand-off report on the card's second line: a failed check in red, the commits ahead, how it merges. Passes are never listed, so none are counted. */
+/** A hand-off report on the card's second line: a failed check in its tone, the commits ahead, how it merges. Passes are never listed, so none are counted. */
 export function reportFacts(r: HandoffReport): ReactNode[] {
   const facts: ReactNode[] = [];
-  if (r.failed)
-    facts.push(
-      <span className="inline-flex items-center gap-1 font-medium text-error">
-        <X aria-hidden="true" className="size-3" />
-        {plural(r.failed, 'check')} failed
-      </span>,
-    );
-  if (r.unverified) facts.push(<>{plural(r.unverified, 'check')} unverified</>);
+  const failure = (words: string) => (
+    <Text as="span" tone="danger">
+      {words}
+    </Text>
+  );
+  if (r.failed) facts.push(failure(`${plural(r.failed, 'check')} failed`));
+  if (r.unverified) facts.push(`${plural(r.unverified, 'check')} unverified`);
   if (r.ahead !== undefined)
     facts.push(
-      <span className="inline-flex items-center gap-1">
-        <ArrowUp aria-hidden="true" className="size-3 text-faint" />
+      <>
         {r.ahead ? plural(r.ahead, 'commit') : 'no commits'} ahead
         {r.base && (
           <>
             {' '}
-            of <Ref name={r.base} />
+            of <Code>{r.base}</Code>
           </>
         )}
-      </span>,
+      </>,
     );
-  if (r.merge === 'clean' || r.merge === 'merged')
-    facts.push(
-      <span className="inline-flex items-center gap-1">
-        <Check aria-hidden="true" className="size-3 text-faint" />
-        {r.merge === 'clean' ? 'merges clean' : 'already merged'}
-      </span>,
-    );
-  if (r.merge === 'conflicts')
-    facts.push(
-      <span className="inline-flex items-center gap-1 text-error">
-        <TriangleAlert aria-hidden="true" className="size-3" />
-        merge conflicts
-      </span>,
-    );
+  if (r.merge === 'clean') facts.push('merges clean');
+  if (r.merge === 'merged') facts.push('already merged');
+  if (r.merge === 'conflicts') facts.push(failure('merge conflicts'));
   return facts;
 }

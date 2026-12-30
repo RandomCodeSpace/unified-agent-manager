@@ -1,10 +1,9 @@
-import { createContext, forwardRef, useContext } from 'react';
+import { Duration } from '@nodaic/ui';
+import { createContext, useContext, type ReactNode } from 'react';
 import type { SessionDetail, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
-import { useSecond } from '../common';
-import { liveClock, liveLine } from '../StatusLine';
-import { StepDots } from '../ui/spinner';
+import { liveLine } from '../StatusLine';
 
 /**
  * What the running turn does now, for its live line: the words (`verb`, in `activity`), the command or file
@@ -19,7 +18,21 @@ export interface LiveNow {
 }
 
 /** The live step: the Thread's from the Task view, a subagent's from its own view. */
-export const LiveNowContext = createContext<LiveNow | null>(null);
+const LiveNowContext = createContext<LiveNow | null>(null);
+/** What the turn waits for from the owner ("Needs permission"), else null. Apart, because a turn's line needs only this. */
+const LiveWaitContext = createContext<string | null>(null);
+
+export const LiveStep = ({ now, children }: Readonly<{ now: LiveNow | null; children: ReactNode }>) => (
+  <LiveNowContext value={now}>
+    <LiveWaitContext value={now?.tone === 'attention' ? now.verb : null}>{children}</LiveWaitContext>
+  </LiveNowContext>
+);
+
+/** The state of the line of a turn that goes on: at work, or waiting for the owner, which stands still. */
+export function useLiveState() {
+  const waits = useContext(LiveWaitContext);
+  return waits === null ? ({ state: 'running' } as const) : ({ state: 'waiting', stateLabel: waits } as const);
+}
 
 const READS = new Set(['view', 'read', 'list']);
 /**
@@ -76,67 +89,33 @@ export function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
   );
 }
 
-/**
- * The live line (DESIGN.md live line): the last row of the running turn, under the words the agent wrote. The step
- * dots, what runs in `activity`, the command or file in mono, the clock: "••• Running tests  go test ./internal/attach
- * 12s"; "Thinking 4s" while the model works without a tool. One row of fixed height that keeps its place while the
- * steps change, so nothing under or above it moves; it opens the steps so far. Only the clock repaints each second.
- */
-export const LiveLine = forwardRef<
-  HTMLButtonElement,
-  Readonly<{
-    timing?: TurnTiming;
-    /** A subagent's transcript: it says "Working" until its first step is known. */ agent?: boolean;
-    open: boolean;
-    controls?: string;
-    onToggle?: () => void;
-  }>
->(function LiveLine({ timing, agent = false, open, controls, onToggle }, ref) {
+/** The words of the live line (DESIGN.md live line): "Running tests go test ./internal/attach", "Thinking" while the model works without a tool, "Working" for a subagent until its first step is known. */
+export function LiveDoing({ agent = false }: Readonly<{ agent?: boolean }>) {
   const now = useContext(LiveNowContext);
   const verb = now?.verb ?? (agent ? 'Working' : 'Thinking');
-  const since = now?.since ?? (timing?.ended_at ? undefined : timing?.started_at);
-  const tick = useSecond(!!since);
-  const ms = since ? tick - Date.parse(since) : Number.NaN;
-  const clock = Number.isFinite(ms) ? liveClock(ms) : '';
-  const attention = now?.tone === 'attention';
-  const body = (
+  return (
     <>
-      {attention ? (
-        <span aria-hidden="true" className="mx-1 size-1.5 shrink-0 rounded-full bg-attention" />
-      ) : (
-        <StepDots />
-      )}
-      <span className={cn('shrink-0', attention ? 'text-attention' : 'text-activity')}>{verb}</span>{' '}
-      {now?.detail && (
-        <span title={now.detail} className={cn('min-w-0 truncate text-body', now.mono && 'font-mono text-code-sm')}>
-          {now.detail}
-        </span>
-      )}
-      {clock && <span className="shrink-0 tabular-nums text-muted">{clock}</span>}
+      {verb}
+      {now?.detail && ' '}
+      <LiveDetail className="ml-1" />
     </>
   );
-  const className =
-    'flex h-6 w-fit min-w-0 max-w-full items-center gap-2 text-caption whitespace-nowrap pointer-coarse:min-h-11';
-  if (!onToggle)
-    return (
-      <div data-live-line="" className={className}>
-        {body}
-      </div>
-    );
+}
+
+/** The command or the file of the live step. */
+export function LiveDetail({ className }: Readonly<{ className?: string }>) {
+  const now = useContext(LiveNowContext);
+  if (!now?.detail) return null;
   return (
-    <button
-      ref={ref}
-      type="button"
-      data-live-line=""
-      data-turn-steps=""
-      aria-expanded={open}
-      aria-controls={controls}
-      // Without the clock: a screen reader would read the button in focus again each second.
-      aria-label={`${[verb, now?.detail].filter(Boolean).join(' ')}. ${open ? 'Hide' : 'Show'} the steps so far`}
-      className={cn(className, 'relative -mx-1 rounded-sm px-1 text-left hover:bg-fill')}
-      onClick={onToggle}
-    >
-      {body}
-    </button>
+    <span title={now.detail} className={cn('text-body', now.mono && 'font-mono text-caption', className)}>
+      {now.detail}
+    </span>
   );
-});
+}
+
+/** How long the live step runs; only this draws again each second. */
+export function LiveTime({ timing }: Readonly<{ timing?: TurnTiming }>) {
+  const now = useContext(LiveNowContext);
+  const since = now?.since ?? (timing?.ended_at ? undefined : timing?.started_at);
+  return since && Number.isFinite(Date.parse(since)) ? <Duration since={since} /> : null;
+}

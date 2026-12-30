@@ -1,3 +1,4 @@
+import { Link } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import {
   createContext,
@@ -25,14 +26,6 @@ import { itemCursor } from '../lib/historyWindow';
 import { EditDiffCache } from '../lib/edit-diff-cache';
 import { openEventStream } from '../lib/eventStream';
 import { EXIT_MS } from './ui/collapse';
-
-/** Mounted children of a collapsing group retain their preference, but no interest. */
-const Visible = createContext(true);
-export const useDetailVisibility = () => useContext(Visible);
-export function DetailVisibility({ open, children }: Readonly<{ open: boolean; children: ReactNode }>) {
-  const parent = useContext(Visible);
-  return <Visible.Provider value={parent && open}>{children}</Visible.Provider>;
-}
 
 class DetailStore {
   value: DetailState;
@@ -419,7 +412,6 @@ export function DetailsProvider({
 /** Native patches live outside transcript bodies and the persisted history cache. */
 export function useEditDiff(item: Item, eventId: string, path: string, open: boolean) {
   const context = useContext(Details);
-  const visible = useContext(Visible);
   const api = useApi();
   const cache = context?.editDiffs;
   const sessionId = context?.sessionId ?? '';
@@ -429,7 +421,7 @@ export function useEditDiff(item: Item, eventId: string, path: string, open: boo
   const key = JSON.stringify([context?.editScope, agentId, itemId, eventId, path]);
   const get = useCallback(() => cache?.get(key), [cache, key]);
   const state = useSyncExternalStore(cache?.subscribe ?? NO_SUBSCRIBE, get, get);
-  const enabled = !!context?.active && visible && open;
+  const enabled = !!context?.active && open;
   const read = useCallback(
     async (signal: AbortSignal) => {
       const data = await api.itemDiff(sessionId, itemId, agentId, eventId, path, signal);
@@ -467,9 +459,8 @@ export function useBodyRead(): ((item: Item) => Promise<Item>) | undefined {
 
 export function useItemBody(item: Item, open: boolean) {
   const context = useContext(Details);
-  const parentVisible = useContext(Visible);
-  const element = useRef<HTMLDivElement>(null);
-  const ref = useCallback((node: HTMLDivElement | null) => {
+  const element = useRef<HTMLElement>(null);
+  const ref = useCallback((node: HTMLElement | null) => {
     element.current = node;
   }, []);
   const deferred = !!context?.compact && !!item.compact;
@@ -477,15 +468,21 @@ export function useItemBody(item: Item, open: boolean) {
   const get = useCallback(() => context?.store.value.bodies[key] ?? EMPTY_BODY, [context, key]);
   const body = useSyncExternalStore(context?.store.subscribe ?? NO_SUBSCRIBE, get, get);
   useEffect(() => {
-    if (!deferred || !open || !parentVisible) return;
+    if (!deferred || !open) return;
     const win = element.current?.ownerDocument.defaultView ?? window;
     const release = context!.register({ agentId: item.agent_id ?? '', itemId: item.id }, element.current);
     // A closing disclosure shows its body through its fade (Collapse), so the body goes only once it has stepped away.
     return () => {
       win.setTimeout(release, EXIT_MS);
     };
-  }, [context, deferred, open, parentVisible, item.agent_id, item.id]);
-  return { item: deferred ? body.item : item, body: deferred ? body : undefined, attach: ref, retry: context?.retry };
+  }, [context, deferred, open, item.agent_id, item.id]);
+  return {
+    item: deferred ? body.item : item,
+    body: deferred ? body : undefined,
+    attach: ref,
+    element,
+    retry: context?.retry,
+  };
 }
 /** What a body still on its way says: a refresh, a wait for the connection or the scroll, or the read itself. */
 function loadingText(status: BodyState['status'], connectionLost: boolean): string {
@@ -506,10 +503,7 @@ export function BodyNotice({ body, retry }: Readonly<{ body?: BodyState; retry?:
   if (body.status === 'error')
     return (
       <p role="alert" className="text-caption text-error">
-        {body.error}{' '}
-        <button type="button" onClick={retry} className="underline">
-          Retry
-        </button>
+        {body.error} <Link onClick={() => retry?.()}>Retry</Link>
       </p>
     );
   return (
@@ -608,16 +602,15 @@ export function useWholeText(item: Item) {
 
 export function useDetailAgent(id: string, open: boolean) {
   const context = useContext(Details);
-  const visible = useContext(Visible);
   const get = useCallback(
     () => (context?.store.value.agent?.id === id ? context.store.value.agent : undefined),
     [context, id],
   );
   const agent = useSyncExternalStore(context?.store.subscribe ?? NO_SUBSCRIBE, get, get);
   useEffect(() => {
-    if (!context?.compact || !open || !visible) return;
+    if (!context?.compact || !open) return;
     return context.openAgent(id);
-  }, [context, id, open, visible]);
+  }, [context, id, open]);
   return { compact: context?.compact ?? false, agent, store: context?.store, retry: context?.retry };
 }
 

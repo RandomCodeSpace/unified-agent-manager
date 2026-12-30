@@ -1,13 +1,15 @@
 // uam's notes to the agent in the conversation: about started Threads, stopped subagents, edited files and drawings, a resume, and the check gate.
-import { useContext, useState } from 'react';
+import { Step } from '@nodaic/chat';
+import { ListChecks, TriangleAlert } from 'lucide-react';
+import { useContext, type ReactNode } from 'react';
 import type { Item, TurnWoke } from '../../api';
-import { cn } from '../../lib/cn';
 import { threadArrival, unquote, type Entry, type ThreadArrival } from '../../lib/transcript';
-import { FileRef, Markdown, Summary } from '../common';
+import { CodeBlock, FileRef, Markdown } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Uam, uamText } from '../ui/uam';
+import { Uam, UamMark, uamText } from '../ui/uam';
 import { ThreadLine } from './arrivals';
+import { detailOf, rowOf, type RowProps } from './row';
 import { CardedThreads } from './shared';
 
 /** A `uam thread:` note (child_notes.go) that is no arrival: the Thread's quoted name, its ID, then what happened. */
@@ -132,77 +134,47 @@ export function wakeNews(woke: readonly TurnWoke[], beside: readonly Item[], lat
 /** The Copilot CLI's warning after a resume found tool calls with no result (a `session.warning`, as noticeText words it). */
 export const RESUME_WARNING = /^Warning: (\d+) tool call\(s\) had no recorded result at resume\./;
 
-/** The resume warning as one folded line, the CLI's whole text on expand; the turn line already counts the failed calls. */
-export function ResumeWarning({ text, className }: Readonly<{ text: string; className?: string }>) {
+/** The resume warning as one line, the CLI's whole text in its details; the turn line already counts the failed calls. */
+export function ResumeWarning({ text, row }: Readonly<{ text: string; row?: RowProps }>) {
   const calls = RESUME_WARNING.exec(text)?.[1] ?? '';
   return (
-    <div className={cn('flex min-h-6 flex-col justify-center text-caption text-muted', className)}>
-      <details>
-        <Summary>
-          {calls} tool {calls === '1' ? 'call' : 'calls'} had no result at resume
-        </Summary>
-        <Markdown text={text} className="mt-1 [&_p]:m-0" uam />
-      </details>
-    </div>
+    <Step
+      icon={<TriangleAlert aria-hidden="true" />}
+      title={`${calls} tool ${calls === '1' ? 'call' : 'calls'} had no result at resume`}
+      detail={() => <Markdown text={text} uam />}
+      {...row}
+    />
   );
 }
 
 /** The check gate's note after a turn's sign-off (check_gate.go): "UAM ran `make test` · 2 failed · …", then the output fenced. */
 export const CHECK_GATE = /^UAM ran `([^`\n]+)` · ([^\n]+)/;
 
-/**
- * The check gate's note (mock 2B): one line on a 2px rule, `error` for a failure and `success` for a pass, the result
- * words in that tone, and Show output opening the output UAM captured, failures first.
- */
-export function CheckGateNote({ text, className }: Readonly<{ text: string; className?: string }>) {
-  const [open, setOpen] = useState(false);
+/** The check gate's note: the command, its result in its tone, and in its details the output UAM captured, failures first. */
+export function CheckGateNote({ text, row }: Readonly<{ text: string; row?: RowProps }>) {
   const [, command = '', rest = ''] = CHECK_GATE.exec(text) ?? [];
   const passed = rest.startsWith('passed');
   const [result = '', ...after] = passed ? ['passed', rest.slice('passed'.length).trim()] : rest.split(' · ');
   // The output is the fenced block after the line: its fence lines go.
   const fenced = text.includes('\n\n') ? text.slice(text.indexOf('\n\n') + 2).split('\n') : [];
   const output = fenced.slice(1, -1).join('\n');
-  const dot = (
-    <span aria-hidden="true" className="text-faint">
-      ·
-    </span>
-  );
+  const more = after.filter(Boolean).join(' · ');
   return (
-    <div className={cn('flex flex-col text-caption', className)}>
-      <div
-        className={cn(
-          'flex min-h-6 flex-wrap items-center gap-x-1.5 border-l-2 pl-3 text-muted',
-          passed ? 'border-success' : 'border-error',
-        )}
-      >
-        <span>
-          <Uam /> ran
-        </span>
-        <code className="font-mono text-code-sm text-body">{command}</code>
-        {dot}
-        <span className={cn('font-medium', passed ? 'text-success' : 'text-error')}>{result}</span>
-        {after.filter(Boolean).map((part) =>
-          passed ? (
-            <span key={part}>{part}</span>
-          ) : (
-            <span key={part} className="contents">
-              {dot}
-              <span>{part}</span>
-            </span>
-          ),
-        )}
-        {output && (
-          <Button variant="link" className="ml-1.5" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide output' : 'Show output'}
-          </Button>
-        )}
-      </div>
-      {open && (
-        <pre className="mt-1 ml-3.5 max-h-80 self-start overflow-auto rounded-md bg-sunken p-3 font-mono text-code-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-body">
-          {output}
-        </pre>
-      )}
-    </div>
+    <Step
+      icon={<ListChecks aria-hidden="true" />}
+      state={passed ? 'done' : 'failed'}
+      title={
+        <>
+          <Uam /> ran {command}
+          {more && ` · ${more}`}
+        </>
+      }
+      result={result}
+      tone={passed ? 'success' : 'danger'}
+      {...detailOf(!!output && (() => <CodeBlock title="output" code={output} />))}
+      wrap
+      {...row}
+    />
   );
 }
 
@@ -212,75 +184,72 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
  * the drawings' change lists; the transcript does not repeat them. A Thread's end has its line
  * (ThreadLine); what else a started Thread with a card (ChildCard) says is on the card alone. A failed setup is one line, as the owner's own. Other notes show as other notices do.
  */
-export function UamNotes({ text, className }: Readonly<{ text: string; className?: string }>) {
-  const actions = useTaskActions();
+export function UamNotes({ text, row = {} }: Readonly<{ text: string; row?: RowProps }>) {
   const carded = useContext(CardedThreads);
+  const parts = noteParts(text).filter((part) => !cardedNote(part, carded));
+  return parts.map((part, i) => <UamNote key={i} part={part} row={rowOf(row, i, parts.length)} />);
+}
+
+function UamNote({ part, row }: Readonly<{ part: string; row: RowProps }>) {
+  const actions = useTaskActions();
+  const arrival = threadArrival(part);
+  if (arrival) return <ThreadLine arrival={arrival} row={row} />;
+  const setup = setupLine(part);
+  if (setup) return <CheckGateNote text={setup} row={row} />;
+  const memory = MEMORY_NOTE.exec(part);
+  if (memory)
+    return (
+      <Step
+        icon={<UamMark mono />}
+        title={memory[1].charAt(0).toUpperCase() + memory[1].slice(1)}
+        detail={<p className="whitespace-pre-wrap">{memory[2]}</p>}
+        wrap
+        {...row}
+      />
+    );
   const thread = (name: string, id: string) => (
-    <button
-      type="button"
-      className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-      onClick={() => actions.select(id)}
-    >
+    <Button variant="link" onClick={() => actions.select(id)}>
       {unquote(name)}
-    </button>
+    </Button>
   );
   return (
-    <div className={cn('flex min-h-6 flex-col justify-center text-caption text-muted', className)}>
-      {noteParts(text)
-        .filter((part) => !cardedNote(part, carded))
-        .map((part, index) => {
-          const arrival = threadArrival(part);
-          if (arrival) return <ThreadLine key={index} arrival={arrival} />;
-          const ended = THREAD_NOTE.exec(part);
-          if (ended)
-            return (
-              <p key={index} className="m-0">
-                Thread {thread(ended[1], ended[2])} {ended[3]}
-              </p>
-            );
-          const trail = TRAIL_NOTE.exec(part);
-          if (trail)
-            return (
-              <p key={index} className="m-0">
-                Thread {thread(trail[1], trail[2])} edited <FileRef text={trail[3]} /> {trail[4]} and is still running.
-              </p>
-            );
-          const drawing = DRAWING_NOTE.exec(part);
-          if (drawing)
-            return (
-              <p key={index} className="m-0">
-                You edited <FileRef text={drawing[1]} /> ({drawing[2]}).
-              </p>
-            );
-          if (part.startsWith(SELECTION_NOTE) && part.endsWith(SELECTION_TAIL)) {
-            const colon = part.indexOf(': ');
-            return (
-              <p key={index} className="m-0">
-                You selected {part.slice(colon + 2, -SELECTION_TAIL.length)} in{' '}
-                <FileRef text={part.slice(SELECTION_NOTE.length, colon)} />.
-              </p>
-            );
-          }
-          const memory = MEMORY_NOTE.exec(part);
-          if (memory) {
-            return (
-              <details key={index}>
-                <Summary>{memory[1].charAt(0).toUpperCase() + memory[1].slice(1)}</Summary>
-                <p className="m-0 mt-1 break-words whitespace-pre-wrap">{memory[2]}</p>
-              </details>
-            );
-          }
-          const setup = setupLine(part);
-          if (setup) return <CheckGateNote key={index} text={setup} />;
-          // It names a subagent and its task in their own words, which are no Markdown.
-          if (part.startsWith('uam subagent: '))
-            return (
-              <p key={index} className="m-0">
-                {uamText(part)}
-              </p>
-            );
-          return <Markdown key={index} text={part} className="[&_p]:m-0" uam />;
-        })}
-    </div>
+    <Step icon={<UamMark mono />} title={<span className="text-muted">{noteWords(part, thread)}</span>} wrap {...row} />
   );
+}
+
+/** The words of a note that is one line, with links to the Thread and the file that it names. */
+function noteWords(part: string, thread: (name: string, id: string) => ReactNode): ReactNode {
+  const ended = THREAD_NOTE.exec(part);
+  if (ended)
+    return (
+      <>
+        Thread {thread(ended[1], ended[2])} {ended[3]}
+      </>
+    );
+  const trail = TRAIL_NOTE.exec(part);
+  if (trail)
+    return (
+      <>
+        Thread {thread(trail[1], trail[2])} edited <FileRef text={trail[3]} /> {trail[4]} and is still running.
+      </>
+    );
+  const drawing = DRAWING_NOTE.exec(part);
+  if (drawing)
+    return (
+      <>
+        You edited <FileRef text={drawing[1]} /> ({drawing[2]}).
+      </>
+    );
+  if (part.startsWith(SELECTION_NOTE) && part.endsWith(SELECTION_TAIL)) {
+    const colon = part.indexOf(': ');
+    return (
+      <>
+        You selected {part.slice(colon + 2, -SELECTION_TAIL.length)} in{' '}
+        <FileRef text={part.slice(SELECTION_NOTE.length, colon)} />.
+      </>
+    );
+  }
+  // It names a subagent and its task in their own words, which are no Markdown.
+  if (part.startsWith('uam subagent: ')) return uamText(part);
+  return <Markdown quiet text={part} uam />;
 }

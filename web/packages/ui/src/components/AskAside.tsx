@@ -1,3 +1,4 @@
+import { Code, Separator, ShowMore, type ReaderProps } from '@nodaic/ui';
 import { Hourglass, MessageCircleQuestion } from 'lucide-react';
 import {
   Fragment,
@@ -13,14 +14,10 @@ import {
 import { useApi } from '../ApiContext';
 import { describeError, type ApiClient, type Aside, type Command, type SessionDetail } from '../api';
 import { asideQuestion, asideTurn } from '../lib/aside';
-import { cn } from '../lib/cn';
 import { Markdown, clockTime, dateTime } from './common';
-import { Key } from './InlinePicker';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
-import { Clamp, PanelFoot, PanelHead, PanelSection } from './ui/panel';
+import { PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
-import { HelpTip } from './ui/tooltip';
 import { uamText } from './ui/uam';
 import { NONE, merged, readOf, subscribe, waits, write, type LocalAside, type TaskAsides } from '../lib/asides';
 
@@ -159,15 +156,9 @@ const localRow = (a: LocalAside): Row => ({
 function Question({ text }: Readonly<{ text: string }>) {
   return (
     <>
-      {text.split('`').map((part, n) =>
-        n % 2 ? (
-          <code key={n} className="rounded-xs bg-sunken px-1 font-mono text-code-sm">
-            {part}
-          </code>
-        ) : (
-          <Fragment key={n}>{uamText(part)}</Fragment>
-        ),
-      )}
+      {text
+        .split('`')
+        .map((part, n) => (n % 2 ? <Code key={n}>{part}</Code> : <Fragment key={n}>{uamText(part)}</Fragment>))}
     </>
   );
 }
@@ -181,18 +172,18 @@ function Entry({ row }: Readonly<{ row: Row }>) {
           <span title={dateTime(row.asked_at)}>{row.working ? 'while the agent worked' : 'after the turn ended'}</span>
         }
       >
-        <Clamp noun="question" height={44}>
+        <ShowMore label="Show the whole question" lessLabel="Show less" height={44}>
           <p className="break-words whitespace-pre-line text-ui font-medium text-ink">
             <Question text={row.question} />
           </p>
-        </Clamp>
+        </ShowMore>
         {row.error !== undefined ? (
           <p role="status" className="text-caption text-error">
             {row.error}
           </p>
         ) : row.answer !== undefined ? (
           <>
-            <Markdown uam text={row.answer} className="text-ui" />
+            <Markdown uam text={row.answer} />
             {row.truncated && (
               <p className="text-caption text-muted">The answer was longer; only its start is shown.</p>
             )}
@@ -205,19 +196,15 @@ function Entry({ row }: Readonly<{ row: Row }>) {
   );
 }
 
-/** Where a reader opens: its anchor, the row lifted above the dimmed page (none over the composer), and whether it is a phone's sheet. */
+/** A reader of asides: whether it is open, and what it stands beside. */
 export interface AsideReaderAt {
   open: boolean;
-  phone: boolean;
-  anchor: HTMLElement | null;
-  lift?: Element;
+  anchor: ReaderProps['anchor'];
+  /** Not the message field: only the chip of a turn stands above the dim. */
+  showAnchor?: boolean;
 }
 
-/**
- * The anchored reader of asides (DESIGN.md Floating panels): compact head, one eyebrow section per
- * aside, oldest first, and a keycap foot; a bottom sheet on a phone. `newest` scrolls to the last one,
- * where a new question lands.
- */
+/** The asides, oldest first, in a reader beside what opened it. `newest` scrolls to the last one, where a new question lands. */
 export function AsideReader({
   at,
   title,
@@ -237,100 +224,57 @@ export function AsideReader({
   newest?: boolean;
   onClose: () => void;
   onClosed: () => void;
-  finalFocus: () => HTMLElement | null;
+  finalFocus?: ReaderProps['finalFocus'];
 }>) {
   const id = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const sheet = at.phone || !at.anchor;
+  const end = useRef<HTMLDivElement>(null);
   const last = rows.at(-1);
   const settled = !!last && (last.answer !== undefined || last.error !== undefined);
   // Opening, a new question and its answer land at the bottom, where the newest aside is.
   useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && newest) el.scrollTop = el.scrollHeight;
+    if (newest) end.current?.scrollIntoView({ block: 'end' });
   }, [newest, at.open, rows.length, settled]);
-  // The popup's list mounts after that effect has run, and the popup takes its final height once placed: the list
-  // scrolls to the bottom as it mounts and again on the next frame.
-  const scrollerRef = useCallback(
+  // The panel takes its height once it is placed.
+  const endRef = useCallback(
     (el: HTMLDivElement | null) => {
-      scroller.current = el;
+      end.current = el;
       if (!el || !newest) return;
-      el.scrollTop = el.scrollHeight;
-      const frame = requestAnimationFrame(() => {
-        el.scrollTop = el.scrollHeight;
-      });
+      const frame = requestAnimationFrame(() => el.scrollIntoView({ block: 'end' }));
       return () => {
         cancelAnimationFrame(frame);
-        scroller.current = null;
+        end.current = null;
       };
     },
     [newest],
   );
-  const never = <HelpTip label="Asides">Never sent to the agent.</HelpTip>;
-  const body = (close: ReactNode) => (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PanelHead className={cn('gap-0.5 pt-2 pb-2 pl-4', sheet ? 'pr-2' : 'pr-3')}>
-        <div className="flex min-h-7 min-w-0 items-center gap-2">
-          <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0 text-muted" />
-          <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 truncate text-title text-ink outline-hidden">
-            {title}
-          </h2>
-          {close}
-        </div>
-        {facts && <p className="pl-6 text-caption text-muted">{facts}</p>}
-      </PanelHead>
-      <div
-        ref={scrollerRef}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
-      >
-        {rows.length
-          ? rows.map((row, n) => (
-              <Fragment key={row.key}>
-                {n > 0 && <div aria-hidden="true" className="fade-rule" />}
-                <Entry row={row} />
-              </Fragment>
-            ))
-          : empty}
-      </div>
-      {sheet ? (
-        <p className="flex min-h-11 shrink-0 items-center gap-1.5 px-4 pb-2 text-caption text-muted">
-          <Key>/btw</Key>ask another{never}
-        </p>
-      ) : (
-        <PanelFoot>
-          <span className="flex items-center gap-1.5">
-            <Key>Esc</Key>close
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Key>/btw</Key>ask another
-          </span>
-          <span className="flex-1" />
-          {never}
-        </PanelFoot>
-      )}
-    </div>
-  );
   return (
     <AnchoredReader
       id={id}
-      open={at.open}
-      sheet={sheet}
-      anchor={at.anchor}
-      lift={at.lift ?? null}
-      side={at.lift ? 'bottom' : 'top'}
-      sideOffset={8}
-      label={title}
-      className={cn(
-        'max-h-[min(70vh,var(--available-height))]',
-        at.lift ? 'w-[560px]' : 'w-[min(640px,var(--anchor-width))]',
-      )}
-      initialFocus={heading}
+      {...at}
+      title={title}
+      description={
+        <>
+          {facts && <>{facts} </>}
+          Never sent to the agent.
+        </>
+      }
+      hints={[
+        { keys: 'Esc', label: 'close' },
+        { keys: '/btw', label: 'ask another' },
+      ]}
       finalFocus={finalFocus}
       onClose={onClose}
       onClosed={onClosed}
     >
-      {body}
+      {rows.length
+        ? rows.map((row, n) => (
+            <Fragment key={row.key}>
+              {n > 0 && <Separator />}
+              <Entry row={row} />
+            </Fragment>
+          ))
+        : empty}
+      <div ref={endRef} />
     </AnchoredReader>
   );
 }
@@ -338,7 +282,7 @@ export function AsideReader({
 const count = (n: number) => (n === 1 ? '1 aside' : `${n} asides`);
 const NOT_READ = 'Earlier asides could not be read; they show after the page reconnects.';
 
-/** Bare `/btw` and a new question: every aside of the Task, oldest first, over the composer. */
+/** Bare `/btw` and a new question: every aside of the Task, oldest first. */
 export function TaskAsideReader({
   asides,
   at,
@@ -350,7 +294,7 @@ export function TaskAsideReader({
   at: AsideReaderAt;
   onClose: () => void;
   onClosed: () => void;
-  finalFocus: () => HTMLElement | null;
+  finalFocus: ReaderProps['finalFocus'];
 }>) {
   const rows = [...asides.kept.map(rowOf), ...(asides.local ? [localRow(asides.local)] : [])];
   const facts = `${count(rows.length)}, oldest first. ${asides.read === 'failed' ? NOT_READ : 'Answered from this conversation with its current model, without tools.'}`;
@@ -378,7 +322,7 @@ export function TaskAsideReader({
 
 /**
  * The foot chip of a turn with asides (`btw 2`): those asked while it ran or after it ended, the ring
- * while one of them waits. A press lists them in the reader under the lifted chip.
+ * while one of them waits. A press lists them in the reader beside the chip.
  */
 export function AsideChip({
   task,
@@ -391,7 +335,6 @@ export function AsideChip({
 }>) {
   const { kept, local } = useTaskAsides(task);
   const [at, setAt] = useState<AsideReaderAt | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const mine = kept.filter((a) => a.turn === turn);
   const waiting = waits(local) && local!.turn === turn;
   const n = mine.length + (waiting ? 1 : 0);
@@ -407,16 +350,13 @@ export function AsideChip({
         </span>
       )}
       <Button
-        ref={button}
         variant="secondary"
         size="xs"
         data-aside-chip=""
         aria-haspopup="dialog"
         aria-expanded={!!at?.open}
         className="flex max-sm:px-1"
-        onClick={(e) =>
-          setAt({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget, lift: e.currentTarget })
-        }
+        onClick={(e) => setAt({ open: true, anchor: e.currentTarget })}
       >
         {waiting ? (
           <Hourglass aria-hidden="true" className="size-3 text-activity" />
@@ -435,7 +375,6 @@ export function AsideChip({
           rows={rows}
           onClose={() => setAt((a) => a && { ...a, open: false })}
           onClosed={() => setAt(null)}
-          finalFocus={() => (button.current?.isConnected ? button.current : null)}
         />
       )}
     </>

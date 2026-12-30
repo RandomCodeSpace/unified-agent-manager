@@ -1,3 +1,4 @@
+import { Disclosure, Heading, List, ListItem, Note as Callout, Tag } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { CheckCircle2, CircleDashed, CircleX, FileDiff, History, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -15,8 +16,7 @@ import { formatMs } from '../lib/transcript';
 import type { CommandOutput } from './CommandOutput';
 import { useBodyRead } from './Details';
 import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import { LineCounts, Summary } from './common';
+import { LineCounts } from './common';
 
 /**
  * "Since you left": one line under the Task header when the Task changed while the owner was
@@ -29,12 +29,9 @@ export function SinceYouLeft({
   onDismiss,
 }: Readonly<{ away: string; text: string; onJump: () => void; onDismiss: () => void }>) {
   return (
-    <div
-      role="status"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md bg-info-wash px-3 py-1.5 text-ui text-ink"
-    >
-      <History aria-hidden="true" className="size-4 shrink-0 text-info" />
-      <p className="min-w-60 flex-1">
+    <Callout role="status" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      <History aria-hidden="true" className="size-4 shrink-0 text-ink" />
+      <p className="min-w-60 flex-1 text-ui">
         <span className="font-medium">Since you left</span> ({away}): {text}.
       </p>
       <span className="ml-auto flex shrink-0 items-center gap-1">
@@ -45,7 +42,7 @@ export function SinceYouLeft({
           <X />
         </Button>
       </span>
-    </div>
+    </Callout>
   );
 }
 
@@ -114,10 +111,10 @@ export function evidenceResult({
 }
 
 const MARK = {
-  pass: <CheckCircle2 aria-label="Passed" className="mt-0.5 size-4 shrink-0 text-success" />,
-  fail: <CircleX aria-label="Failed" className="mt-0.5 size-4 shrink-0 text-error" />,
-  unclear: <CircleDashed aria-label="Unclear" className="mt-0.5 size-4 shrink-0 text-warning" />,
-  running: <CircleDashed aria-label="Running" className="mt-0.5 size-4 shrink-0 text-muted" />,
+  pass: <CheckCircle2 aria-label="Passed" className="size-4 shrink-0 text-success" />,
+  fail: <CircleX aria-label="Failed" className="size-4 shrink-0 text-error" />,
+  unclear: <CircleDashed aria-label="Unclear" className="size-4 shrink-0 text-warning" />,
+  running: <CircleDashed aria-label="Running" className="size-4 shrink-0 text-muted" />,
 };
 
 /** "<1 min", "42 min", "3 h", "2 days" since an ISO time. */
@@ -177,6 +174,13 @@ export function FinishEvidence({
 }>) {
   const read = useBodyRead();
   const [outputError, setOutputError] = useState('');
+  // Open or closed as asked, until the user presses the line.
+  const [asked, setAsked] = useState(open);
+  const [shown, setShown] = useState(open);
+  if (asked !== open) {
+    setAsked(open);
+    setShown(open);
+  }
   const checks = evidence?.checks ?? [];
   const claims = evidence?.claims ?? [];
   const files = evidence?.files ?? [];
@@ -211,50 +215,51 @@ export function FinishEvidence({
   return (
     <section
       aria-label="Finished — check the evidence"
-      className="mb-2 max-h-[35%] min-h-10 shrink overflow-y-auto overflow-x-hidden overscroll-contain border-b border-hairline px-3 py-2"
+      className="mb-2 max-h-[35%] min-h-10 shrink overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-2"
     >
-      <details open={open}>
-        <Summary className="text-ui font-medium text-ink">
-          Evidence
-          {words && <span className="ml-2 font-normal text-muted">{words}</span>}
-        </Summary>
+      <Disclosure
+        open={shown}
+        onOpenChange={setShown}
+        summary={
+          <>
+            Evidence
+            {words && <span className="ml-2 font-normal text-muted">{words}</span>}
+          </>
+        }
+      >
         <div className="flex flex-col gap-3 pt-2">
           {unverified > 0 && (
-            <Chip className="self-start bg-warning-wash text-warning">
+            <Tag tone="warning" className="self-start">
               {unverified} {unverified === 1 ? 'claim' : 'claims'} not verified
-            </Chip>
+            </Tag>
           )}
           {(checks.length > 0 || claims.length > 0) && (
-            <ul className="flex flex-col divide-y divide-hairline">
+            <List>
               {checkRows(checks).map((runs) => {
                 const c = runs[0];
                 const run = (r: EvidenceCheck) => (
                   <p className="text-caption text-muted">
-                    <code className="font-mono text-code-sm break-all text-body">{r.command}</code>
+                    <code className="font-mono text-caption text-body">{r.command}</code>
                     {checkDetail(r) && <span> · {checkDetail(r)}</span>}
                   </p>
                 );
                 const output = (r: EvidenceCheck) =>
-                  r.has_output && (
+                  r.has_output ? (
                     <Button size="sm" variant="subtle" tone="info" onClick={() => show(r)}>
                       Show output
                     </Button>
-                  );
-                return (
-                  <li key={c.item_id} className="flex items-start gap-3 py-2.5">
-                    {MARK[c.outcome]}
-                    {runs.length === 1 ? (
-                      <>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-ui text-ink">{checkText(c.kinds)}</p>
-                          {run(c)}
-                        </div>
-                        {output(c)}
-                      </>
-                    ) : (
-                      <details className="min-w-0 flex-1">
-                        <Summary className="text-ui text-ink">{`${checkText(c.kinds)} ×${runs.length}`}</Summary>
-                        <ul className="flex flex-col gap-1.5 pt-1.5">
+                  ) : undefined;
+                return runs.length === 1 ? (
+                  <ListItem key={c.item_id} mark={MARK[c.outcome]} title={checkText(c.kinds)} actions={output(c)}>
+                    {run(c)}
+                  </ListItem>
+                ) : (
+                  <ListItem
+                    key={c.item_id}
+                    mark={MARK[c.outcome]}
+                    title={
+                      <Disclosure summary={`${checkText(c.kinds)} ×${runs.length}`}>
+                        <ul className="flex flex-col gap-1.5">
                           {runs.map((r) => (
                             <li key={r.item_id} className="flex items-start gap-3">
                               <div className="min-w-0 flex-1">{run(r)}</div>
@@ -262,33 +267,35 @@ export function FinishEvidence({
                             </li>
                           ))}
                         </ul>
-                      </details>
-                    )}
-                  </li>
+                      </Disclosure>
+                    }
+                  />
                 );
               })}
               {checks.length === 0 && (
-                <li className="flex items-start gap-3 py-2.5">
-                  <CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-faint" />
-                  <p className="text-ui text-muted">No tests, builds or linters ran in this turn.</p>
-                </li>
+                <ListItem
+                  mark={<CircleDashed aria-hidden="true" className="size-4 shrink-0 text-faint" />}
+                  title={<span className="text-muted">No tests, builds or linters ran in this turn.</span>}
+                />
               )}
               {claims.map((c, i) => (
-                <li key={`claim-${i}`} className="flex items-start gap-3 py-2.5">
-                  {c.verified ? (
-                    <CheckCircle2 aria-label="Verified" className="mt-0.5 size-4 shrink-0 text-success" />
-                  ) : (
-                    <CircleDashed aria-label="Not verified" className="mt-0.5 size-4 shrink-0 text-warning" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-ui text-ink">“{c.text}”</p>
-                    <p className={cn('text-caption break-words', c.verified ? 'text-muted' : 'text-warning')}>
-                      {c.verified ? `Backed by ${c.detail}` : c.detail}
-                    </p>
-                  </div>
-                </li>
+                <ListItem
+                  key={`claim-${i}`}
+                  mark={
+                    c.verified ? (
+                      <CheckCircle2 aria-label="Verified" className="size-4 shrink-0 text-success" />
+                    ) : (
+                      <CircleDashed aria-label="Not verified" className="size-4 shrink-0 text-warning" />
+                    )
+                  }
+                  title={`“${c.text}”`}
+                >
+                  <p className={cn('break-words', c.verified ? 'text-muted' : 'text-warning')}>
+                    {c.verified ? `Backed by ${c.detail}` : c.detail}
+                  </p>
+                </ListItem>
               ))}
-            </ul>
+            </List>
           )}
           {error && (
             <p role="alert" className="text-caption text-error">
@@ -297,31 +304,29 @@ export function FinishEvidence({
           )}
           {files.length > 0 && (
             <div className="flex flex-col gap-1">
-              <h3 className="text-eyebrow text-muted uppercase">Changed in this turn</h3>
-              <ul className="flex max-h-60 flex-col overflow-y-auto overflow-x-hidden overscroll-contain">
-                {files.map((f) => {
-                  const row = (
-                    <>
-                      <FileDiff aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-                      <span className="min-w-0 flex-1 truncate font-mono text-code-sm text-ink">{f.path}</span>
-                      {f.additions !== undefined && (
-                        <span className="shrink-0 font-mono text-meta">
+              <Heading level={3} size="caption">
+                Changed in this turn
+              </Heading>
+              <List compact className="max-h-60 overflow-y-auto overflow-x-hidden overscroll-contain">
+                {files.map((f) => (
+                  <ListItem
+                    key={f.path}
+                    mark={<FileDiff aria-hidden="true" className="size-3.5 shrink-0 text-faint" />}
+                    title={<span className="block truncate font-mono text-caption">{f.path}</span>}
+                    actions={
+                      f.additions !== undefined ? (
+                        <span className="font-mono text-meta">
                           <LineCounts additions={f.additions} deletions={f.deletions ?? 0} />
                         </span>
-                      )}
-                    </>
-                  );
-                  return (
-                    <li key={f.path}>
-                      <div className="flex min-h-8 items-center gap-3 px-2">{row}</div>
-                    </li>
-                  );
-                })}
-              </ul>
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </List>
             </div>
           )}
         </div>
-      </details>
+      </Disclosure>
     </section>
   );
 }
