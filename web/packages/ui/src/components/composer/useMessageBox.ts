@@ -17,6 +17,7 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
   const [files, setFiles] = useState<string[]>(draft?.files ?? []);
   /** Prompt history browsing (Up/Down/Escape); null until Up recalls an entry. */
   const [browsing, setBrowsing] = useState<Browsing | null>(null);
+  const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   // Where the caret goes once the new text is in the DOM (placeCaret). A kept draft opens with the caret after it, as
   // `caret` says: what is typed next goes on from there.
@@ -62,6 +63,7 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     setFiles,
     browsing,
     setBrowsing,
+    form,
     textarea,
     put,
     placeCaret,

@@ -1,6 +1,7 @@
+import { MenuCheckboxItem, MenuContent, Separator } from '@nodaic/ui';
 import type { ExecutionState } from '../../api';
 import { formatCredits } from '../../lib/cost';
-import { Menu } from '../ui/menu';
+import { Button } from '../ui/button';
 import type { ExecutionControl } from './useComposerPickers';
 
 /**
@@ -13,7 +14,6 @@ export function AutopilotItems({
   offered,
   control: { reason, error, retry },
   busy,
-  asks,
   onChange,
 }: Readonly<{
   execution: ExecutionState | null | undefined;
@@ -22,8 +22,6 @@ export function AutopilotItems({
   offered: boolean;
   control: ExecutionControl;
   busy: boolean;
-  /** Turning it on asks first (Allow all with Autopilot): the menu closes for the question. */
-  asks: boolean;
   onChange: (mode: 'interactive' | 'autopilot') => void;
 }>) {
   const objective = execution?.objective;
@@ -32,20 +30,22 @@ export function AutopilotItems({
   const other = mode && mode !== 'interactive' && mode !== 'autopilot' ? mode : '';
   return (
     <>
-      <Menu.SwitchItem
+      <MenuCheckboxItem
+        mark="switch"
         checked={on}
         disabled={!!reason || busy || (!offered && !on)}
-        // The reason stands in the description's place, so the menu keeps its height while the commands load.
-        description={reason || (offered ? 'Keeps working between turns' : 'Off in Settings. You can only turn it off.')}
-        closeOnClick={asks}
+        // The reason stands in the detail's place, so the menu keeps its height while the commands load.
+        detail={reason || (offered ? 'Keeps working between turns' : 'Off in Settings. You can only turn it off.')}
         onCheckedChange={(next) => onChange(next ? 'autopilot' : 'interactive')}
       >
         Autopilot
-      </Menu.SwitchItem>
+      </MenuCheckboxItem>
       {error && (
-        <Menu.Item closeOnClick={false} onClick={retry}>
-          Retry commands
-        </Menu.Item>
+        <MenuContent label="The commands could not be read">
+          <Button size="xs" variant="secondary" onClick={retry}>
+            Retry commands
+          </Button>
+        </MenuContent>
       )}
       {other && (
         <p className="px-2 py-1 text-caption text-muted">
@@ -54,7 +54,7 @@ export function AutopilotItems({
         </p>
       )}
       {!current && !mode && <p className="px-2 py-1 text-caption text-muted">Execution status unavailable.</p>}
-      {objective && <div className="fade-rule my-1" aria-hidden="true" />}
+      {objective && <Separator className="my-1" />}
       {objective && (
         <div className="space-y-1 px-2 py-1 text-ui">
           <p className="text-caption text-muted">

@@ -1,17 +1,15 @@
-import { Tabs } from '@base-ui/react/tabs';
-import { Copy, Lock, Plug, PowerOff, SlidersHorizontal } from 'lucide-react';
+import { Tabs } from '@nodaic/ui';
+import { Copy, Plug, PowerOff } from 'lucide-react';
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { type Model, type SessionDetail, type Subagent } from '../api';
-import { cn } from '../lib/cn';
 import { useCopied } from '../lib/clipboard';
 import { runLines } from '../lib/subagents';
 import { duration } from '../lib/transcript';
 import { useLateCode } from '../lib/useLateCode';
 import { ContextReport, contextShown } from './ComposerUsage';
 import { ContextTab } from './Context';
-import { Key } from './InlinePicker';
 import { AgentChoices, LoadedSkills, sandboxLine, useTaskAgents } from './TaskAgent';
 import { clockTime, Num, useApp } from './common';
 import { useCodeLost } from './common/primitives';
@@ -20,8 +18,7 @@ import { SkillChoices } from './SkillChoices';
 import { PART_TONE, useActions } from './Subagents';
 import { Counts, Tile, UsageTab } from './TaskUsage';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
-import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
+import { PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { useTaskActions } from './taskActions';
 
@@ -97,7 +94,7 @@ export function ComposerTools({
   const actions = useTaskActions();
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const activeTab = useRef<HTMLButtonElement>(null);
+  const chosenTab = useRef<HTMLElement>(null);
   const scope = [
     session.id,
     session.provider,
@@ -107,9 +104,7 @@ export function ComposerTools({
     session.context_size,
     session.stage,
   ].join('\u0000');
-  const [reader, setReader] = useState<{ open: boolean; phone: boolean; scope: string; owner: typeof api } | null>(
-    null,
-  );
+  const [reader, setReader] = useState<{ open: boolean; scope: string; owner: typeof api } | null>(null);
   // Each opening reads the Project's agents again, so one added since shows its tab.
   const [opens, setOpens] = useState(0);
   const { agents, error: agentsError } = useTaskAgents(session, !!session.capabilities.custom_agents, opens);
@@ -149,7 +144,7 @@ export function ComposerTools({
   const tab = tools.includes(chosen) ? chosen : tools[0];
   const show = (tool?: Tool) => {
     if (tool) setChosen(tool);
-    setReader({ open: true, phone: window.matchMedia(PHONE).matches, scope, owner: api });
+    setReader({ open: true, scope, owner: api });
     setOpens((n) => n + 1);
   };
   useImperativeHandle(ref, () => ({
@@ -174,87 +169,23 @@ export function ComposerTools({
     next.current = then;
     close();
   };
-  const sheet = !!reader?.phone || !anchor;
 
-  const body = (closeButton: ReactNode) => (
-    <Tabs.Root value={tab} onValueChange={(v) => setChosen(v as Tool)} className="flex min-h-0 flex-1 flex-col">
-      <PanelHead className={cn('gap-1 pt-2 pl-4', sheet ? 'pr-2' : 'pr-3')}>
-        <div className="flex min-h-7 min-w-0 items-center gap-2">
-          <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0 text-muted" />
-          <h2 className={cn('min-w-0 truncate text-title text-ink', !subagent && 'flex-1')}>Tools</h2>
-          {subagent && (
-            <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-caption text-muted">
-              <Lock aria-hidden="true" className="size-3 shrink-0 text-faint" />
-              Read only · {subagent.name || 'Subagent'}
-            </span>
-          )}
-          {closeButton}
-        </div>
-        <Tabs.List activateOnFocus loopFocus aria-label="Tool" className="-ml-1 flex gap-0.5 overflow-x-auto pb-1">
-          {tools.map((t) => (
-            <Tabs.Tab
-              key={t}
-              value={t}
-              ref={t === tab ? activeTab : undefined}
-              className="flex h-7 items-center rounded-sm px-2 text-ui whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-active:bg-tint-selected data-active:text-ink pointer-coarse:h-11"
-            >
-              {TOOL_LABEL[t]}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </PanelHead>
-      {/* One fixed height for every tab, so switching never moves or resizes the panel. */}
-      <Tabs.Panel
-        value={tab}
-        className={cn(
-          'flex flex-none flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4 outline-hidden',
-          sheet ? 'h-[60dvh]' : 'h-[min(440px,60vh)]',
-        )}
-      >
-        {subagent ? (
-          <SubagentTab subagent={subagent} tab={tab} onRun={close} />
-        ) : (
+  const view = subagent ? (
+    <SubagentTab subagent={subagent} tab={tab} onRun={close} />
+  ) : (
+    <>
+      {tab === 'context' && (
+        <ContextTab session={session}>
+          {(compactAt) => <ContextReport session={session} model={model} compactAt={compactAt} />}
+        </ContextTab>
+      )}
+      {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
+      {tab === 'usage' && <UsageTab session={session} onBudget={onBudget} />}
+      {tab === 'agent' &&
+        (skills.length || sandbox || mcp || closes ? (
           <>
-            {tab === 'context' && (
-              <ContextTab session={session}>
-                {(compactAt) => <ContextReport session={session} model={model} compactAt={compactAt} />}
-              </ContextTab>
-            )}
-            {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
-            {tab === 'usage' && <UsageTab session={session} onBudget={onBudget} />}
-            {tab === 'agent' &&
-              (skills.length || sandbox || mcp || closes ? (
-                <>
-                  {agentShown && (
-                    <PanelSection label="Agent">
-                      <AgentChoices
-                        session={session}
-                        agents={agents}
-                        error={agentsError}
-                        reason={agentReason}
-                        onChange={onAgent}
-                      />
-                    </PanelSection>
-                  )}
-                  {sandbox && (
-                    <PanelSection label="Sandbox">
-                      <p className="text-ui text-ink">{sandbox}</p>
-                    </PanelSection>
-                  )}
-                  {skills.length > 0 && (
-                    <PanelSection label="Skills" meta={`${skills.length} loaded`}>
-                      <LoadedSkills skills={skills} />
-                    </PanelSection>
-                  )}
-                  {(mcp || closes) && (
-                    <Connection
-                      onMcp={mcp ? () => leave(() => setMcpOpen(true)) : undefined}
-                      onClose={closes ? () => leave(() => actions.close(session.id)) : undefined}
-                      busy={!!actions.busy[session.id]}
-                    />
-                  )}
-                </>
-              ) : (
+            {agentShown && (
+              <PanelSection label="Agent">
                 <AgentChoices
                   session={session}
                   agents={agents}
@@ -262,44 +193,49 @@ export function ComposerTools({
                   reason={agentReason}
                   onChange={onAgent}
                 />
-              ))}
-            {tab === 'style' && onStyle && (
-              <StyleChoices
-                settings={settings}
-                builtin={builtin}
-                chosen={session.output_style ?? ''}
-                reason={styleReason}
-                onChange={onStyle}
-              />
+              </PanelSection>
             )}
-            {tab === 'skills' && onSkills && (
-              <SkillChoices
-                projectId={session.project_id}
-                value={session.skills}
-                thread
-                reason={styleReason}
-                onChange={onSkills}
+            {sandbox && (
+              <PanelSection label="Sandbox">
+                <p className="text-ui text-ink">{sandbox}</p>
+              </PanelSection>
+            )}
+            {skills.length > 0 && (
+              <PanelSection label="Skills" meta={`${skills.length} loaded`}>
+                <LoadedSkills skills={skills} />
+              </PanelSection>
+            )}
+            {(mcp || closes) && (
+              <Connection
+                onMcp={mcp ? () => leave(() => setMcpOpen(true)) : undefined}
+                onClose={closes ? () => leave(() => actions.close(session.id)) : undefined}
+                busy={!!actions.busy[session.id]}
               />
             )}
           </>
-        )}
-      </Tabs.Panel>
-      {!sheet && (
-        <PanelFoot>
-          {tools.length > 1 && (
-            <span className="flex items-center gap-1.5">
-              <Key>←</Key>
-              <Key>→</Key>switch tab
-            </span>
-          )}
-          <span className="flex items-center gap-1.5">
-            <Key>Esc</Key>close
-          </span>
-        </PanelFoot>
+        ) : (
+          <AgentChoices session={session} agents={agents} error={agentsError} reason={agentReason} onChange={onAgent} />
+        ))}
+      {tab === 'style' && onStyle && (
+        <StyleChoices
+          settings={settings}
+          builtin={builtin}
+          chosen={session.output_style ?? ''}
+          reason={styleReason}
+          onChange={onStyle}
+        />
       )}
-    </Tabs.Root>
+      {tab === 'skills' && onSkills && (
+        <SkillChoices
+          projectId={session.project_id}
+          value={session.skills}
+          thread
+          reason={styleReason}
+          onChange={onSkills}
+        />
+      )}
+    </>
   );
-
   return (
     <>
       {children({ tools, agent, open: show, anchor: setAnchor })}
@@ -307,17 +243,39 @@ export function ComposerTools({
         <AnchoredReader
           id={id}
           open={reader.open}
-          sheet={sheet}
           anchor={anchor}
-          side="top"
-          label="Tools"
-          className="w-[480px]"
-          initialFocus={activeTab}
-          finalFocus={() => anchor}
+          title="Tools"
+          description={subagent && `Read only, ${subagent.name || 'Subagent'}`}
+          hints={
+            tools.length > 1
+              ? [
+                  { keys: '← →', label: 'switch tab' },
+                  { keys: 'Esc', label: 'close' },
+                ]
+              : [{ keys: 'Esc', label: 'close' }]
+          }
+          className="sm:w-[480px]"
+          initialFocus={chosenTab}
           onClose={close}
           onClosed={closed}
         >
-          {body}
+          {/* One fixed height for every tab, so switching never moves or resizes the panel. */}
+          <div className="flex h-[min(520px,calc(60dvh+2.5rem))] flex-col max-sm:h-[min(640px,76dvh)]">
+            <Tabs
+              ref={(el) => {
+                chosenTab.current = el?.querySelector<HTMLElement>('[role=tab][aria-selected=true]') ?? null;
+              }}
+              fill
+              label="Tool"
+              value={tab}
+              onValueChange={setChosen}
+              options={tools.map((t) => ({
+                value: t,
+                label: TOOL_LABEL[t],
+                content: t === tab && <div className="flex flex-col gap-4 pb-4">{view}</div>,
+              }))}
+            />
+          </div>
         </AnchoredReader>
       )}
       {servers && (
@@ -384,7 +342,7 @@ function SubagentTab({ subagent: s, tab, onRun }: Readonly<{ subagent: Subagent;
         </PanelSection>
         {runs.length > 0 && (
           <PanelSection label="Runs" meta={`${runs.length}`}>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 pointer-coarse:gap-y-5">
               {runs.map((r, i) => (
                 <span key={i} className="contents">
                   {r.gapBefore && <span className="text-meta text-muted">Earlier runs not kept · latest runs</span>}

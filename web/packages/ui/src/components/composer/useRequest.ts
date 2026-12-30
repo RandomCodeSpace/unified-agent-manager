@@ -22,8 +22,8 @@ export function useRequest(textarea: RefObject<HTMLTextAreaElement | null>) {
     // has the focus until the menu takes it, loses it.
     const active = document.activeElement;
     if (active && active !== document.body && active !== startedAt.current && !active.matches(':disabled')) return;
-    // A secret has its own field in the text's place.
-    (textarea.current ?? document.getElementById('composer-secret'))?.focus();
+    // A secret has its own field in the text's place, which is hidden and not away.
+    (document.getElementById('composer-secret') ?? textarea.current)?.focus();
   }, [busy, textarea]);
 
   async function action(label: string, op: () => Promise<unknown>) {

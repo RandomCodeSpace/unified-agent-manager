@@ -1,9 +1,10 @@
+import { Popover } from '@nodaic/ui';
 import { SlidersHorizontal } from 'lucide-react';
+import { useId } from 'react';
 import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { Button } from '../ui/button';
-import { Popover } from '../ui/popover';
 import { permissionFace } from './permissionFace';
 import { sizeLabel, type ComposerTask } from './shared';
 import type { NextSettings } from './useNextSettings';
@@ -32,22 +33,28 @@ export function ReadOnlyValues({
   const face = permissionFace(task, settings, 0);
   const branch =
     project && !project.no_git ? (session.worktree?.branch ?? session.branch ?? project.branch) : undefined;
+  const why = useId();
+  const name = branch ? 'Model, permission and branch' : 'Model and permission';
   return (
-    <Popover.Root>
-      <Popover.Trigger
-        render={
-          <Button
-            size="icon"
-            variant="subtle"
-            aria-label={branch ? 'Model, permission and branch' : 'Model and permission'}
-            className="shrink-0"
-            tone="neutral"
-          />
-        }
-      >
-        <SlidersHorizontal aria-hidden="true" />
-      </Popover.Trigger>
-      <Popover.Content className="w-72 gap-0 px-1">
+    <Popover
+      side="top"
+      aria-label={name}
+      aria-describedby={why}
+      className="w-72"
+      trigger={
+        <Button
+          size="icon"
+          variant="subtle"
+          aria-label={name}
+          className="shrink-0 pointer-coarse:size-11"
+          tone="neutral"
+        >
+          <SlidersHorizontal aria-hidden="true" />
+        </Button>
+      }
+    >
+      {/* The rows' own side room, taken back, so their words start where the note does. */}
+      <div className="-mx-2">
         <Value label="Model">{modelLabel}</Value>
         <Value label="Effort">{effortLabel(selection.effort)}</Value>
         {session.capabilities.context_size && <Value label="Context size">{sizeLabel(selection.context_size)}</Value>}
@@ -56,10 +63,10 @@ export function ReadOnlyValues({
         </Value>
         {face.executionChoice && <Value label="Autopilot">{autopilot ? 'On' : 'Off'}</Value>}
         {branch && <Value label={session.worktree ? 'Worktree' : 'Branch'}>{branch}</Value>}
-        <Popover.Description className="px-2 py-1">
-          This thread is read-only. {session.stage === 'settled' ? 'Reopen' : 'Unarchive'} it to change them.
-        </Popover.Description>
-      </Popover.Content>
-    </Popover.Root>
+      </div>
+      <p id={why} className="text-caption text-muted">
+        This thread is read-only. {session.stage === 'settled' ? 'Reopen' : 'Unarchive'} it to change them.
+      </p>
+    </Popover>
   );
 }

@@ -1,4 +1,5 @@
 // The forms of a card: uam's own (`uam_form`), and one of several questions.
+import { Checkbox, Field, Fieldset, Text } from '@nodaic/ui';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import type { Option, Question } from '../../api';
 import { fieldHint } from '../../lib/answer';
@@ -6,7 +7,7 @@ import { sameData } from '../../lib/sameProps';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
-import { ChoiceSet, ChoiceRow } from './choices';
+import { Choices } from './choices';
 
 /** A touch screen, where focusing a field would raise the keyboard over the conversation. */
 const COARSE = '(pointer: coarse)';
@@ -68,7 +69,9 @@ export function ActionForm({
     const first = decision === actions[0].id ? missing.indexOf(true) : -1;
     if (first >= 0) {
       setTried(true);
-      formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"] :is(input, textarea)`)?.focus();
+      formRef.current
+        ?.querySelector<HTMLElement>(`[data-field="${first}"]:is(input), [data-field="${first}"] :is(input, textarea)`)
+        ?.focus();
       return;
     }
     onSubmit(
@@ -84,7 +87,7 @@ export function ActionForm({
       noValidate
       data-uam-form
       data-draft={questions.some((q, i) => !sameData(values[i] ?? [], q.field?.default ?? [])) ? '' : undefined}
-      className="mt-2 flex flex-col gap-3"
+      className="flex flex-col gap-3"
     >
       {questions.map((q, i) => {
         const f = q.field;
@@ -92,100 +95,55 @@ export function ActionForm({
         const v = values[i] ?? [];
         const error =
           tried && missing[i] ? (q.custom ? 'Fill this in to continue.' : 'Choose an option to continue.') : null;
-        const describedBy = [f?.help && `${key}-help`, error && `${key}-error`].filter(Boolean).join(' ') || undefined;
-        const help = f?.help && (
-          <p id={`${key}-help`} className="text-caption text-muted">
-            {f.help}
-          </p>
-        );
-        const errorLine = error && (
-          <p id={`${key}-error`} className="text-caption text-error">
-            {error}
-          </p>
-        );
         // The space keeps "Required" a word of its own in the field's name: "Version Required", not "VersionRequired".
-        const required = f?.required && (
+        const label = (
           <>
-            {' '}
-            <span className="ml-0.5 text-caption text-muted">Required</span>
+            {q.text}
+            {f?.required && (
+              <Text as="span" size="s" tone="neutral">
+                {' '}
+                Required
+              </Text>
+            )}
           </>
         );
-        if (q.custom) {
-          const common = {
-            id: key,
-            value: v[0] ?? '',
-            maxLength: f?.max_length,
-            disabled: disabled || !!sending,
-            'aria-invalid': !!error || undefined,
-            'aria-required': f?.required || undefined,
-            'aria-describedby': describedBy,
-          };
-          return (
-            <div key={i} data-field={i} className="flex min-w-0 flex-col gap-1">
-              <label htmlFor={key} className="text-ui text-ink">
-                {q.text}
-                {required}
-              </label>
-              {f?.multiline ? (
-                <Textarea {...common} className="min-h-20" onChange={(e) => set(i, [e.target.value])} />
-              ) : (
-                <Input {...common} onChange={(e) => set(i, [e.target.value])} />
-              )}
-              {help}
-              {errorLine}
-            </div>
-          );
-        }
+        const off = disabled || !!sending;
         if (f?.type === 'boolean') {
           return (
-            <div key={i} data-field={i} className="flex min-w-0 flex-col gap-1">
-              <ChoiceRow
-                name={key}
-                choice={q.text}
-                multiple
-                on={v[0] === 'Yes'}
-                describedBy={describedBy}
-                disabled={disabled || !!sending}
-                onToggle={() => set(i, [v[0] === 'Yes' ? 'No' : 'Yes'])}
-              />
-              {help}
-            </div>
+            <Checkbox
+              key={i}
+              data-field={i}
+              checked={v[0] === 'Yes'}
+              disabled={off}
+              help={f.help}
+              onCheckedChange={(on) => set(i, [on ? 'Yes' : 'No'])}
+            >
+              {q.text}
+            </Checkbox>
           );
         }
-        return (
-          <ChoiceSet
-            key={i}
-            multiple={!!q.multiple}
+        const line = { value: v[0] ?? '', maxLength: f?.max_length, disabled: off, 'aria-required': f?.required };
+        let control = (
+          <Choices
             name={key}
-            value={v[0]}
-            onPick={(c) => set(i, [c])}
-            data-field={i}
-            className="flex min-w-0 flex-col gap-0.5"
-            disabled={disabled || !!sending}
-            aria-describedby={describedBy}
-          >
-            <legend className="mb-1 text-ui text-ink">
-              {q.text}
-              {required}
-            </legend>
-            {(q.choices ?? []).map((c) => (
-              <ChoiceRow
-                key={c}
-                name={key}
-                choice={c}
-                multiple={!!q.multiple}
-                on={v.includes(c)}
-                disabled={disabled || !!sending}
-                onToggle={() => set(i, v.includes(c) ? v.filter((x) => x !== c) : [...v, c])}
-              />
-            ))}
-            {help}
-            {errorLine}
-          </ChoiceSet>
+            choices={q.choices ?? []}
+            multiple={q.multiple}
+            chosen={v}
+            onChoose={(next) => set(i, next)}
+            disabled={off}
+          />
+        );
+        if (q.custom && f?.multiline)
+          control = <Textarea {...line} className="min-h-20" onChange={(e) => set(i, [e.target.value])} />;
+        else if (q.custom) control = <Input {...line} onChange={(e) => set(i, [e.target.value])} />;
+        return (
+          <Field key={i} data-field={i} label={label} hint={f?.help} error={error}>
+            {control}
+          </Field>
         );
       })}
       {!disabled && (
-        <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
+        <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:grow">
           {!ownExit && (
             <Button variant="secondary" loading={sending === 'cancel'} disabled={!!sending} onClick={onDismiss}>
               Dismiss
@@ -238,15 +196,9 @@ export function QuestionForm({
   const [custom, setCustom] = useState<string[]>(() => questions.map(() => ''));
 
   // One source per answer: free text replaces the chosen options, and choosing an option drops the text.
-  function toggle(qi: number, choice: string, multiple: boolean) {
+  function choose(qi: number, next: string[]) {
     setCustom((prev) => prev.map((v, i) => (i === qi ? '' : v)));
-    setChosen((prev) =>
-      prev.map((arr, i) => {
-        if (i !== qi) return arr;
-        if (!multiple) return [choice];
-        return arr.includes(choice) ? arr.filter((c) => c !== choice) : [...arr, choice];
-      }),
-    );
+    setChosen((prev) => prev.map((arr, i) => (i === qi ? next : arr)));
   }
 
   function type(qi: number, text: string) {
@@ -269,51 +221,48 @@ export function QuestionForm({
   if (disabled && questions.length === 0) return null;
 
   return (
-    <form onSubmit={submit} data-draft={answers.some((a) => a.length) ? '' : undefined} className="mt-2">
+    <form onSubmit={submit} data-draft={answers.some((a) => a.length) ? '' : undefined}>
       {questions.map((q, qi) => (
-        <ChoiceSet
+        <Fieldset
           key={qi}
-          multiple={!!q.multiple}
-          name={`q-${interactionId}-${qi}`}
-          value={chosen[qi]?.[0]}
-          onPick={(c) => toggle(qi, c, false)}
           className="mb-3 min-w-0"
-          disabled={disabled || !!sending}
+          legend={
+            <>
+              {q.header && (
+                <Text as="span" size="s" tone="neutral" className="mr-1.5">
+                  {q.header}
+                </Text>
+              )}
+              {q.text}
+            </>
+          }
+          hint={fieldHint(q.field)}
         >
-          <legend className="mb-1.5 text-ui text-ink">
-            {q.header && <span className="mr-1.5 text-caption text-muted">{q.header}</span>}
-            {q.text}
-            {q.field && <span className="block text-caption text-muted">{fieldHint(q.field)}</span>}
-          </legend>
-          <div className="flex flex-col gap-0.5">
-            {(q.choices ?? []).map((c) => (
-              <ChoiceRow
-                key={c}
-                name={`q-${interactionId}-${qi}`}
-                choice={c}
-                multiple={!!q.multiple}
-                on={(chosen[qi] ?? []).includes(c)}
-                disabled={disabled || !!sending}
-                code={agentChoices}
-                onToggle={() => toggle(qi, c, true)}
-              />
-            ))}
-            {q.custom && (
-              <label htmlFor={`q-${interactionId}-${qi}-custom`} className="mt-1 flex items-center">
-                <span className="sr-only">Your answer</span>
-                <Input
-                  id={`q-${interactionId}-${qi}-custom`}
-                  placeholder="Your answer"
-                  value={custom[qi] ?? ''}
-                  onChange={(e) => type(qi, e.target.value)}
-                />
-              </label>
-            )}
-          </div>
-        </ChoiceSet>
+          {!!q.choices?.length && (
+            <Choices
+              name={`q-${interactionId}-${qi}`}
+              choices={q.choices}
+              multiple={q.multiple}
+              chosen={chosen[qi] ?? []}
+              onChoose={(next) => choose(qi, next)}
+              agent={agentChoices}
+              disabled={disabled || !!sending}
+              aria-label={q.text}
+            />
+          )}
+          {q.custom && (
+            <Input
+              aria-label="Your answer"
+              placeholder="Your answer"
+              value={custom[qi] ?? ''}
+              disabled={disabled || !!sending}
+              onChange={(e) => type(qi, e.target.value)}
+            />
+          )}
+        </Fieldset>
       ))}
       {!disabled && (
-        <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
+        <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:grow">
           <Button variant="secondary" loading={sending === 'decline'} disabled={!!sending} onClick={onDecline}>
             Decline
           </Button>

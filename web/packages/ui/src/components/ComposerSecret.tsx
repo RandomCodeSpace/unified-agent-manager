@@ -1,11 +1,9 @@
+import { InputGroup, Note, TextInput } from '@nodaic/ui';
 import { Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Interaction, SecretRequest } from '../api';
-import { cn } from '../lib/cn';
-import { useScrolled } from './common';
 import { COARSE } from './composer/shared';
 import { Button } from './ui/button';
-import { inputVariants } from './ui/input';
 
 /** What the send button does with the value: it names who gets it. */
 export function secretAction(secret: SecretRequest): string {
@@ -32,7 +30,13 @@ export function ComposerSecret({
   onChange: (value: string) => void;
 }>) {
   const [shown, setShown] = useState(false);
-  const [more, end] = useScrolled();
+  const [more, setMore] = useState(false);
+  const end = useCallback((el: HTMLElement | null) => {
+    if (!el?.parentElement) return;
+    const observer = new IntersectionObserver(([entry]) => setMore(!entry.isIntersecting), { root: el.parentElement });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const input = useRef<HTMLInputElement>(null);
   const masked = secret.input === 'secret';
   const confirm = secret.input === 'confirm';
@@ -44,7 +48,7 @@ export function ComposerSecret({
   }, []);
   const label = secret.name || (masked ? 'Password' : 'Answer');
   return (
-    <div className="flex flex-col gap-2 px-3.5 pt-3">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
         <span className="text-caption text-muted">{secret.program ? `${secret.program} asks` : 'The agent asks'}</span>
         {/* A program's prompt and the agent's reason: plain text, never markdown. */}
@@ -52,34 +56,49 @@ export function ComposerSecret({
           {interaction.questions?.[0]?.text || interaction.title}
         </p>
       </div>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 rounded-sm bg-code-bg px-2.5 py-2">
-        <span className="shrink-0 text-caption text-muted">
-          Runs once
-          {secret.name && (
-            <>
-              {' with '}
-              <code className="font-mono font-semibold text-ink">{secret.name}</code>
-            </>
+      <Note tone="neutral">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <span className="shrink-0 text-caption text-muted">
+            Runs once
+            {secret.name && (
+              <>
+                {' with '}
+                <code className="font-mono font-semibold text-ink">{secret.name}</code>
+              </>
+            )}
+          </span>
+          <code
+            title={secret.cwd ? `In ${secret.cwd}` : undefined}
+            className="max-h-[min(160px,24dvh)] min-w-0 overflow-y-auto font-mono text-caption whitespace-pre-wrap [overflow-wrap:anywhere] text-ink"
+          >
+            {secret.command}
+            <span ref={end} />
+          </code>
+          {more && (
+            <span className="w-full text-caption font-semibold text-ink">More of the command below: scroll it</span>
           )}
-        </span>
-        <code
-          title={secret.cwd ? `In ${secret.cwd}` : undefined}
-          className="max-h-[min(160px,24dvh)] min-w-0 overflow-y-auto font-mono text-code-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink"
-        >
-          {secret.command}
-          <span ref={end} />
-        </code>
-        {more && (
-          <span className="w-full text-caption font-semibold text-ink">More of the command below: scroll it</span>
-        )}
-      </div>
+        </div>
+      </Note>
       {!confirm && (
-        <div className="relative">
-          <KeyRound
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 z-1 size-3.5 -translate-y-1/2 text-faint"
-          />
-          <input
+        <InputGroup
+          start={<KeyRound aria-hidden="true" className="size-3.5" />}
+          end={
+            masked && (
+              <Button
+                size="icon"
+                variant="ghost"
+                tone="neutral"
+                aria-label={shown ? 'Hide the value' : 'Show the value'}
+                aria-pressed={shown}
+                disabled={disabled}
+                onClick={() => setShown((s) => !s)}
+              >
+                {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              </Button>
+            )
+          }
+        >
+          <TextInput
             ref={input}
             id="composer-secret"
             type={masked && !shown ? 'password' : 'text'}
@@ -101,22 +120,8 @@ export function ComposerSecret({
               // This Enter picks a candidate of an input method; the value is not complete.
               if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
             }}
-            className={cn(inputVariants(), 'pl-8', masked && 'pr-10')}
           />
-          {masked && (
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={shown ? 'Hide the value' : 'Show the value'}
-              aria-pressed={shown}
-              className="absolute top-1/2 right-1 -translate-y-1/2"
-              disabled={disabled}
-              onClick={() => setShown((s) => !s)}
-            >
-              {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-            </Button>
-          )}
-        </div>
+        </InputGroup>
       )}
       <p id="composer-secret-note" className="flex items-start gap-1.5 text-caption text-muted">
         <ShieldCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />

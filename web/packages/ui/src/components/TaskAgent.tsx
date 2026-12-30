@@ -106,10 +106,10 @@ export function LoadedSkills({ skills }: Readonly<{ skills: readonly LoadedSkill
   return (
     <ul aria-label="Skills loaded" className="-mx-2 flex flex-col">
       {skills.map((s) => (
-        <li key={s.name} className="flex min-h-8 items-start gap-2 rounded-sm px-2 py-1.5">
+        <li key={s.name} className="flex min-h-8 items-start gap-2 px-2 py-1.5">
           <Cpu aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-mono text-code-sm text-ink [overflow-wrap:anywhere]">{s.name}</span>
+            <span className="font-mono text-caption text-ink [overflow-wrap:anywhere]">{s.name}</span>
             {s.description && (
               <span className="line-clamp-2 text-caption text-muted [overflow-wrap:anywhere]" title={s.description}>
                 {s.description}

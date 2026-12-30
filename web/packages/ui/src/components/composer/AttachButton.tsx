@@ -40,7 +40,7 @@ export function AttachButton({
             variant="subtle"
             aria-label={['Attach files', reason || gateNote].filter(Boolean).join('. ')}
             aria-disabled={reason ? 'true' : undefined}
-            className="shrink-0"
+            className="shrink-0 pointer-coarse:size-11"
             tone="neutral"
             onClick={() => !reason && fileInput.current?.click()}
           >

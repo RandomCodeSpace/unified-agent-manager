@@ -1,10 +1,9 @@
+import { List, ListItem, Popover } from '@nodaic/ui';
 import { CalendarClock } from 'lucide-react';
-import { useState } from 'react';
 import type { ScheduleSnapshot } from '../api';
 import { runTime } from '../lib/routines';
 import { formatMs } from '../lib/transcript';
 import { Button } from './ui/button';
-import { Popover } from './ui/popover';
 
 type Entry = ScheduleSnapshot['entries'][number];
 
@@ -39,50 +38,42 @@ export function Schedules({
   snapshot,
   open,
 }: Readonly<{ snapshot: ScheduleSnapshot | null | undefined; open: boolean }>) {
-  const [popover, setPopover] = useState(false);
   const entries = snapshot?.entries ?? [];
   const shown = open && !!snapshot && entries.length > 0 && (snapshot.known || !!snapshot.truncated);
-  if (popover && !shown) setPopover(false);
   if (!shown) return null;
   const count = snapshot.known ? String(entries.length) : `${entries.length}+`;
   return (
-    <Popover.Root open={popover} onOpenChange={setPopover}>
-      <Popover.Trigger
-        render={
-          <Button
-            size="sm"
-            variant="subtle"
-            aria-label={`Scheduled in this thread: ${count}`}
-            className="shrink-0 bg-canvas tabular-nums"
-            tone="neutral"
-          />
-        }
-      >
-        <CalendarClock aria-hidden="true" className="text-faint" />
-        <span className="max-sm:hidden">Scheduled in this thread ·</span> {count}
-      </Popover.Trigger>
-      <Popover.Content className="w-80 gap-2">
-        <Popover.Title>Scheduled in this thread</Popover.Title>
-        <Popover.Description>
-          {snapshot.known
-            ? 'The provider runs these while this conversation is open.'
-            : `Showing the first ${entries.length}; this list is incomplete.`}
-        </Popover.Description>
-        <ul className="max-h-64 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain text-caption text-muted">
-          {entries.map((entry) => (
-            <li key={entry.id} className="min-w-0">
-              <span className="block truncate text-body" title={cadence(entry)}>
-                {cadence(entry)}
-              </span>
-              <span className="block truncate">
-                {entry.next_run_at
-                  ? `Next run ${nextRun(entry, entry.next_run_at)}`
-                  : `Next run not set${entry.timezone ? ` · ${entry.timezone}` : ''}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Popover.Content>
-    </Popover.Root>
+    <Popover
+      side="top"
+      className="w-80"
+      title="Scheduled in this thread"
+      description={
+        snapshot.known
+          ? 'The provider runs these while this conversation is open.'
+          : `Showing the first ${entries.length}; this list is incomplete.`
+      }
+      trigger={
+        <Button
+          size="sm"
+          variant="subtle"
+          aria-label={`Scheduled in this thread: ${count}`}
+          className="shrink-0 tabular-nums"
+          tone="neutral"
+        >
+          <CalendarClock aria-hidden="true" className="text-faint" />
+          <span className="max-sm:hidden">Scheduled in this thread ·</span> {count}
+        </Button>
+      }
+    >
+      <List compact className="max-h-64 overflow-y-auto overscroll-contain">
+        {entries.map((entry) => (
+          <ListItem key={entry.id} title={cadence(entry)}>
+            {entry.next_run_at
+              ? `Next run ${nextRun(entry, entry.next_run_at)}`
+              : `Next run not set${entry.timezone ? ` · ${entry.timezone}` : ''}`}
+          </ListItem>
+        ))}
+      </List>
+    </Popover>
   );
 }

@@ -1,11 +1,9 @@
 import { useApi } from '../ApiContext';
-import { memo, useRef, useState } from 'react';
+import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
+import { memo, useMemo, useRef } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
-import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { withQuote } from '../lib/quote';
-import { DropOverlay } from './Attachments';
-import { ComputerRuleLine } from './ComposerComputer';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
@@ -16,7 +14,7 @@ import { CommandResultStrip } from './composer/CommandResultStrip';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
-import { MessageBox } from './composer/MessageBox';
+import { uamMarks, useMessageField } from './composer/useMessageField';
 import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import {
   COMPOSER_FORM,
@@ -24,6 +22,7 @@ import {
   NO_CHOICES,
   asksBrowser,
   asksComputer,
+  asksOptions,
   sameComposerProps,
   type ComposerProps,
   type ComposerTask,
@@ -109,7 +108,6 @@ function ComposerView({
   const risk = useRiskConfirm();
   const confirmRisk = (run: () => void) => risk.ask({ run });
   const asides = useAsideCard(session, live);
-  const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
 
   const attachments = useComposerAttachments({ task, box, settings, setNotice: request.setNotice });
   const pickers = useComposerPickers({ task, box, request, autopilotOffered: settings.autopilotOffered });
@@ -218,6 +216,20 @@ function ComposerView({
     action: request.action,
   });
 
+  const field = useMessageField({
+    task,
+    box,
+    pickers,
+    picks,
+    rules,
+    editing,
+    busy,
+    hasUploads: !!attachments.uploads.length,
+    onPaste: attachments.onPaste,
+    onSend: handlers.onSend,
+  });
+  const { gateNote, attach } = attachments;
+  const taken = shut ? { onFiles: undefined } : { onFiles: attach.addFiles, filesOff: attach.reason || undefined };
   const specRow =
     specKit.offered && !(command.draftCmd ?? cmd) ? (
       <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
@@ -231,160 +243,154 @@ function ComposerView({
         />
       )
     );
+  const typed = !shut && !answer.secret && !asksBrowser(answering) && !asksComputer(answering);
+  const dropWords = useMemo(() => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}` }), [gateNote]);
   return (
-    <form
-      ref={setFormEl}
-      id={COMPOSER_FORM}
-      // `data-draft` marks unsent work (text, picked files, uploads, a parked draft, ticked issues); an update waits while it is set anywhere on the page.
-      data-draft={
-        text.trim() ||
-        issues ||
-        files.length ||
-        attachments.uploads.length ||
-        kept.parked?.text.trim() ||
-        kept.parked?.files.length ||
-        kept.parked?.uploads.length ||
-        picks.hasTyped ||
-        answer.typedSecret
-          ? ''
-          : undefined
-      }
-      className={cn(
-        // The composer keeps its normal surface and shadow while typing.
-        'relative isolate flex flex-col rounded-lg bg-raised shadow-float',
-        subagent && 'bg-surface',
-      )}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send(rules.enter);
-      }}
-      onKeyDownCapture={answer.guard}
-      onKeyUpCapture={answer.guard}
-      {...attachments.dragProps}
-    >
-      {attachments.dragging > 0 && (!answering || attachments.answerImages) && (
-        <DropOverlay note={attachments.gateNote || LIMITS_TEXT} />
-      )}
-      {asides.card && <AsideCard asides={asides} card={asides.card} anchor={formEl} textarea={textarea} />}
+    <ChatTranslation words={dropWords}>
+      {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
       {pickers.list}
-      {specRow}
-      {editing && (
-        <EditStrip
-          workdir={session.workdir}
-          editing={editing}
-          preview={edit.preview}
-          error={edit.error}
-          mode={edit.mode}
-          onMode={edit.setMode}
-          disabled={!!busy}
-          note={edit.note}
-        />
-      )}
-      {answering && (
-        <AnswerCard
-          task={task}
-          answering={answering}
-          picks={picks}
-          answer={answer}
-          kept={kept}
-          busy={busy}
-          cannotSubmit={rules.cannotSubmit}
-          onClearText={() => text && updateText('', 0)}
-        />
-      )}
-      <ComposerNotices
-        task={task}
-        rules={rules}
-        budgetWarning={budget.warning}
-        atBudget={budget.reached}
-        failed={failed}
-        last={results.last}
-        error={request.error}
-        notice={request.notice}
-        hasCmd={!!cmd}
-        commandBlocked={command.blocked}
-        commandsError={pickers.shapedCommand ? pickers.commandsError : null}
-        selectionChanged={settings.selectionChanged}
-        busy={!!busy}
-        onTakeTokensOut={handlers.onTakeTokensOut}
-        onSendAnyway={handlers.onSendAnyway}
-        onThread={onThread}
-        onOpenUsage={handlers.onOpenUsage}
-        onRetryCommands={handlers.onRetryCommands}
-      />
+      {risk.target && <RiskDialog confirm={risk} />}
       {onCommandOutput && (
         <p role="status" className="sr-only">
           {results.announced}
         </p>
       )}
-      {!subagent && (
-        <CommandResultStrip
-          result={results.commandResult}
-          disabled={!!busy || locked}
-          onPick={handlers.onPickOption}
-          onDismiss={handlers.onDismissResult}
-        />
-      )}
-      <ComposerQueue
-        session={session}
-        meta={meta}
-        queue={session.queue ?? NO_QUEUE}
-        subagent={!!subagent}
-        busy={busy}
-        locked={locked}
-        action={handlers.action}
-      />
-      {risk.target && <RiskDialog confirm={risk} />}
-      {(attachments.uploads.length > 0 || files.length > 0) && (
-        <AttachedFiles box={box} attachments={attachments} onText={updateText} />
-      )}
-
-      {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
-      <div className={cn(answering && '@container/toolbar flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
-        {asksComputer(answering) && (
-          <ComputerRuleLine key={answering!.interaction.id} interaction={answering!.interaction} />
-        )}
-        {(!shut || subagent) && !answer.secret && !asksBrowser(answering) && !asksComputer(answering) && (
-          <MessageBox
-            task={task}
-            box={box}
-            pickers={pickers}
-            picks={picks}
-            rules={rules}
-            editing={editing}
-            busy={busy}
-            hasUploads={!!attachments.uploads.length}
-            onText={updateText}
-            onPaste={attachments.onPaste}
-            onSend={handlers.onSend}
-          />
-        )}
-
-        <ComposerToolbar
-          task={task}
-          message={{
-            hasText: !!text.trim(),
-            cmdName: cmd?.name ?? '',
-            cmdArgs: !!cmd?.args,
-            asideOK: pickers.asideOK,
-            editing: !!editing,
-            staged: picks.staged,
-            unopened: picks.unopened,
-          }}
-          rules={rules}
-          handlers={handlers}
-          settings={settings}
-          choices={choices}
-          execution={pickers.execution}
-          attach={attachments.attach}
-          stop={stop}
-          reopen={reopen}
-          tools={tools}
-          busy={busy}
-          project={project}
-        />
-      </div>
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}
-    </form>
+      <MessageComposer
+        {...field}
+        ref={box.form}
+        id={COMPOSER_FORM}
+        // `data-draft` marks unsent work (text, picked files, uploads, a parked draft, ticked issues); an update waits while it is set anywhere on the page.
+        data-draft={
+          text.trim() ||
+          issues ||
+          files.length ||
+          attachments.uploads.length ||
+          kept.parked?.text.trim() ||
+          kept.parked?.files.length ||
+          kept.parked?.uploads.length ||
+          picks.hasTyped ||
+          answer.typedSecret
+            ? ''
+            : undefined
+        }
+        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel.
+        className="@container/toolbar"
+        raised
+        value={subagent ? '' : text}
+        onValueChange={(next) => updateText(next, textarea.current?.selectionStart ?? next.length)}
+        marks={uamMarks}
+        // A save is short: with `busy`, the field takes no letters and does not look off.
+        busy={!!busy}
+        disabled={!!busy || shut}
+        // What cannot be sent now says why on its own button (SendButton).
+        canSend
+        reason={undefined}
+        onSend={() => void send(rules.enter)}
+        onKeyDownCapture={answer.guard}
+        onKeyUpCapture={answer.guard}
+        {...taken}
+        hide={typed ? undefined : 'text'}
+        inline={!!answering}
+        // A question scrolls by itself, between its title and its actions; all else here scrolls as one.
+        aboveScroll={!asksOptions(answering, !!answer.secret)}
+        above={
+          <>
+            {specRow}
+            {editing && (
+              <EditStrip
+                workdir={session.workdir}
+                editing={editing}
+                preview={edit.preview}
+                error={edit.error}
+                mode={edit.mode}
+                onMode={edit.setMode}
+                disabled={!!busy}
+                note={edit.note}
+              />
+            )}
+            {answering && (
+              <AnswerCard
+                task={task}
+                answering={answering}
+                picks={picks}
+                answer={answer}
+                kept={kept}
+                busy={busy}
+                cannotSubmit={rules.cannotSubmit}
+                onClearText={() => text && updateText('', 0)}
+              />
+            )}
+            <ComposerNotices
+              task={task}
+              rules={rules}
+              budgetWarning={budget.warning}
+              atBudget={budget.reached}
+              failed={failed}
+              last={results.last}
+              error={request.error}
+              notice={request.notice}
+              hasCmd={!!cmd}
+              commandBlocked={command.blocked}
+              commandsError={pickers.shapedCommand ? pickers.commandsError : null}
+              selectionChanged={settings.selectionChanged}
+              busy={!!busy}
+              onTakeTokensOut={handlers.onTakeTokensOut}
+              onSendAnyway={handlers.onSendAnyway}
+              onThread={onThread}
+              onOpenUsage={handlers.onOpenUsage}
+              onRetryCommands={handlers.onRetryCommands}
+            />
+            {!subagent && (
+              <CommandResultStrip
+                result={results.commandResult}
+                disabled={!!busy || locked}
+                onPick={handlers.onPickOption}
+                onDismiss={handlers.onDismissResult}
+              />
+            )}
+            <ComposerQueue
+              session={session}
+              meta={meta}
+              queue={session.queue ?? NO_QUEUE}
+              subagent={!!subagent}
+              busy={busy}
+              locked={locked}
+              action={handlers.action}
+            />
+          </>
+        }
+        attachments={
+          (attachments.uploads.length > 0 || files.length > 0) && (
+            <AttachedFiles box={box} attachments={attachments} onText={updateText} />
+          )
+        }
+        bar={
+          <ComposerToolbar
+            task={task}
+            message={{
+              hasText: !!text.trim(),
+              cmdName: cmd?.name ?? '',
+              cmdArgs: !!cmd?.args,
+              asideOK: pickers.asideOK,
+              editing: !!editing,
+              staged: picks.staged,
+              unopened: picks.unopened,
+            }}
+            rules={rules}
+            handlers={handlers}
+            settings={settings}
+            choices={choices}
+            execution={pickers.execution}
+            attach={attachments.attach}
+            stop={stop}
+            reopen={reopen}
+            tools={tools}
+            busy={busy}
+            project={project}
+          />
+        }
+      />
+    </ChatTranslation>
   );
 }

@@ -10,11 +10,11 @@ export const WITHOUT_BROWSER = 'Continue without it';
  */
 export function ComposerBrowser({ interaction }: Readonly<{ interaction: Interaction }>) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 px-3.5 pt-3">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <p className="text-title text-ink">{interaction.title}</p>
       <p className="text-ui text-body">{interaction.questions?.[0]?.text}</p>
       <p className="flex items-center gap-2 text-caption text-muted">
-        <Spinner className="border-2 border-current/22 border-t-current text-muted" />
+        <Spinner />
         Waiting for your browser
       </p>
     </div>

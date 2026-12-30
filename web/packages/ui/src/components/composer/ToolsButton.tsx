@@ -1,3 +1,4 @@
+import { ProgressCircle, Text, type Tone as NodaicTone } from '@nodaic/ui';
 import { Bot, Ellipsis } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { contextText, ringFraction, ringTone, type Tone } from '../../lib/cost';
@@ -9,11 +10,11 @@ import type { ComposerTask } from './shared';
 /** The context share from which the ring takes a tone and stays beside a question (lib/cost ringTone's `attention`). */
 const CONTEXT_FULL = 0.8;
 
-const RING: Record<Tone, string> = {
-  muted: 'text-muted',
-  accent: 'text-accent',
-  attention: 'text-attention',
-  danger: 'text-error',
+const RING: Record<Tone, NodaicTone> = {
+  muted: 'neutral',
+  accent: 'info',
+  attention: 'attention',
+  danger: 'danger',
 };
 
 /** "Usage, style and folders". */
@@ -30,14 +31,11 @@ export function ToolsButton({
   task: { session, subagent },
   trigger: { tools, agent, open, anchor },
   onlyFull = false,
-  tight = false,
 }: Readonly<{
   task: ComposerTask;
   trigger: ToolsTrigger;
   /** The ring shows only when the context is nearly full (beside a question). */
   onlyFull?: boolean;
-  /** Stop or a risk's word is on the row too: a narrow phone shows the ring without its number. */
-  tight?: boolean;
 }>) {
   const context = !subagent && session.context && session.context.limit > 0 ? session.context : null;
   const fraction = context ? ringFraction(context) : 0;
@@ -59,39 +57,31 @@ export function ToolsButton({
       <Button
         ref={anchor}
         id="composer-tools"
-        size="sm"
+        size={context || agent ? 'sm' : 'icon'}
         variant="subtle"
         aria-label={name}
         aria-haspopup="dialog"
-        className="shrink-0"
+        className="shrink-0 pointer-coarse:min-w-11"
         tone="neutral"
         onClick={() => (context ? open('context') : open())}
       >
         {context && (
           <>
-            <svg viewBox="0 0 16 16" fill="none" strokeWidth="2.5" aria-hidden="true" className="-rotate-90">
-              <circle cx="8" cy="8" r="6" className="stroke-fill-strong" />
-              {pct > 0 && (
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="6"
-                  pathLength="100"
-                  strokeDasharray={`${pct} 100`}
-                  stroke="currentColor"
-                  className={RING[tone]}
-                />
-              )}
-            </svg>
-            <span
+            <ProgressCircle aria-hidden="true" label="Context" value={pct} size="xs" tone={RING[tone]} />
+            <Text
+              as="span"
+              numeric
+              tone={fraction >= CONTEXT_FULL ? RING[tone] : undefined}
               className={cn(
-                'tabular-nums',
-                fraction >= CONTEXT_FULL && RING[tone],
-                tight && '@max-[21rem]/toolbar:hidden',
+                'whitespace-nowrap',
+                // Where both do not fit, the branch has the room: the ring says the number too.
+                agent
+                  ? '@max-[6.5rem]/room:hidden @min-[7rem]/room:@max-[9.5rem]/room:group-has-data-place/room:hidden'
+                  : '@max-[3.9rem]/room:hidden @min-[5.75rem]/room:@max-[8rem]/room:group-has-data-place/room:hidden',
               )}
             >
               {pct}%
-            </span>
+            </Text>
           </>
         )}
         {agent && (

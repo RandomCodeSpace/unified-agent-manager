@@ -1,4 +1,5 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Heading as NdHeading, RowGround } from '@nodaic/ui';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import {
   describeError,
@@ -272,7 +273,7 @@ function IssueRow({
   onToggle: (checked: boolean) => void;
 }>) {
   const actions = useTaskActions();
-  const Box = thread ? 'div' : 'label';
+  const box = useId();
   const { project } = issue;
   const name = issueName(issue);
   const link = (text: string, className: string) => (
@@ -281,23 +282,21 @@ function IssueRow({
       target="_blank"
       rel="noopener noreferrer"
       title="Open on the web"
-      className={cn('items-center text-muted tabular-nums hover:underline', className)}
+      className={cn('relative items-center text-muted tabular-nums hover:underline', className)}
     >
       <span className="truncate">{text}</span>
     </a>
   );
   return (
-    <li>
-      <Box
-        className={cn(
-          'flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 text-ui pointer-coarse:min-h-11 max-sm:py-1.5',
-          !thread && !disabled && 'cursor-pointer hover:bg-fill-hover',
-        )}
-      >
+    <RowGround as="li" off={disabled && !thread}>
+      <div className="relative -mx-2.5 -my-1 flex min-h-8 min-w-0 items-center gap-2 px-2.5 text-ui pointer-coarse:min-h-11 max-sm:py-1.5">
         {thread ? (
           <span aria-hidden="true" className="size-4 shrink-0" />
         ) : (
+          // Its box stands below the first letter of the heading.
           <Checkbox
+            id={box}
+            className="-mr-1 -ml-1.5"
             aria-label={`${project ?? ''}#${issue.number} ${issue.title}`}
             checked={checked}
             disabled={disabled}
@@ -320,15 +319,28 @@ function IssueRow({
           cn('inline-flex min-w-11 shrink-0 pointer-coarse:min-h-11', project && 'max-sm:hidden sm:min-w-12'),
         )}
         <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0">
-          <span className={cn('max-w-full min-w-0 truncate', thread ? 'text-muted' : 'text-ink')} title={issue.title}>
-            {issue.title}
+          <span className="line-clamp-2 max-w-full min-w-0 [overflow-wrap:anywhere]" title={issue.title}>
+            {thread ? (
+              <span className="text-muted">{issue.title}</span>
+            ) : (
+              // Its area is the row, so a press anywhere on it ticks the issue; a link lies above it.
+              <label
+                htmlFor={box}
+                className={cn(
+                  "text-ink after:absolute after:inset-0 after:content-['']",
+                  !disabled && 'after:cursor-pointer',
+                )}
+              >
+                {issue.title}
+              </label>
+            )}
           </span>
-          <span className="flex h-5 max-w-full min-w-0 shrink-0 items-center sm:max-w-1/2 gap-1.5 text-caption text-muted sm:ml-auto">
+          <span className="flex h-5 max-w-full min-w-0 shrink-0 items-center gap-1.5 text-caption text-muted sm:ml-auto sm:max-w-1/2 sm:gap-4">
             {project &&
               link(
                 `${shortProject(project)}#${issue.number}`,
                 // Its area for a finger goes down only: above it is the title, which ticks the issue.
-                "relative inline-flex min-w-0 sm:hidden after:absolute after:inset-x-0 after:top-0 after:-bottom-3 after:content-['']",
+                "inline-flex min-w-0 sm:hidden after:absolute after:inset-x-0 after:top-0 after:-bottom-3 after:content-['']",
               )}
             {!!issue.labels?.length && (
               <span className={cn('truncate', project && 'max-sm:hidden')}>{issue.labels.slice(0, 2).join(' · ')}</span>
@@ -342,6 +354,7 @@ function IssueRow({
               // In the age's place, so no row moves as its Thread starts.
               <Button
                 variant="link"
+                size="sm"
                 className="shrink-0 sm:w-20 sm:justify-end"
                 aria-label={`In a thread, open ${name}`}
                 onClick={() => actions.select(thread.id)}
@@ -357,8 +370,8 @@ function IssueRow({
             )}
           </span>
         </span>
-      </Box>
-    </li>
+      </div>
+    </RowGround>
   );
 }
 
@@ -374,10 +387,11 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
   if (gitlab)
     return (
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 px-2">
-        <h2 id="open-issues" className="text-title text-ink max-sm:sr-only">
+        <NdHeading level={2} size="m" id="open-issues" className="max-sm:sr-only">
           Issues
-        </h2>
+        </NdHeading>
         <Segmented
+          wide="phone"
           aria-label="Which issues"
           value={control.tab}
           items={TABS}
@@ -396,9 +410,9 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
     );
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 px-2">
-      <h2 id="open-issues" className="text-title text-ink">
+      <NdHeading level={2} size="m" id="open-issues">
         Open issues
-      </h2>
+      </NdHeading>
       {issues.length > SEARCH_FROM && (
         <SearchInput
           label="Find an issue"
@@ -429,7 +443,7 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
         <Skeleton
           label={reading ? 'Reading the issue…' : 'Reading the open issues…'}
           rows={reading ? 1 : 5}
-          className="px-2"
+          className="gap-3 px-2"
         />
       )}
       {error && (
@@ -441,11 +455,11 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
         </p>
       )}
       {refused && (
-        <Note role="status" className="px-2">
+        <Note role="status" className="mx-2">
           {refused}
         </Note>
       )}
-      {!loading && !error && !refused && !rows.length && <Note className="px-2">{emptyText(control)}</Note>}
+      {!loading && !error && !refused && !rows.length && <Note className="mx-2">{emptyText(control)}</Note>}
       {rows.length > 0 && (
         <ul className="flex flex-col">
           {rows.map((issue) => {
@@ -464,7 +478,7 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
         </ul>
       )}
       {control.foundNote && (
-        <Note role="status" className="px-2">
+        <Note role="status" className="mx-2">
           {control.foundNote}
         </Note>
       )}
@@ -484,7 +498,7 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
   ].filter(Boolean);
   if (starting)
     return (
-      <Note role="status" className="px-2 pb-1.5">
+      <Note role="status" className="mx-2 mb-1.5">
         Starting {starting.at} of {starting.of}…
       </Note>
     );
@@ -504,7 +518,7 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
           )}
         </div>
       )}
-      {lines.length > 0 && <Note className="px-2 pb-1.5">{lines.join(' ')}</Note>}
+      {lines.length > 0 && <Note className="mx-2 mb-1.5">{lines.join(' ')}</Note>}
     </>
   );
 }

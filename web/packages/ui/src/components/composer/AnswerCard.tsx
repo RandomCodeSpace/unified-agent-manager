@@ -110,7 +110,7 @@ function KeptDraftLine({
   // The draft is in the box again after the answer: there the token note has the ways on.
   const off = tokens && `${tokens} in the draft. Send it after your answer`;
   return (
-    <div className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-caption text-muted">
+    <div className="flex min-w-0 items-center gap-2 text-caption text-muted">
       <span className="min-w-0 truncate" title={parked.text}>
         Draft kept{text ? `: ${text.split('\n')[0]}` : ''}
       </span>

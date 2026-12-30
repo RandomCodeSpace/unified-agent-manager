@@ -1,17 +1,5 @@
-import { Combobox } from '@base-ui/react/combobox';
-import { Popover as BasePopover } from '@base-ui/react/popover';
-import {
-  Check,
-  ChevronDown,
-  Cloud,
-  Folder,
-  FolderGit2,
-  GitBranch,
-  GitBranchPlus,
-  Laptop,
-  Lock,
-  Search,
-} from 'lucide-react';
+import { ChoiceList, Popover, SearchInput, type Choice } from '@nodaic/ui';
+import { ChevronDown, Cloud, Folder, FolderGit2, GitBranch, GitBranchPlus, Laptop, Lock } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -26,14 +14,14 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { localWorktree, newWorktree, remoteWorktree } from '../lib/places';
-import { useBackCloses } from '../lib/sheetHistory';
 import { timeAgo } from './common';
-import { Button, coarseHit } from './ui/button';
+import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
-import { itemClass, labelClass, popupClass, separatorClass } from './ui/floating';
 
 const TEXT = 'flex h-7 min-w-0 items-center gap-1.5 px-2 text-caption text-body [&_svg]:size-3.5 [&_svg]:shrink-0';
+/** A line of the branch menu that is not a row, level with the rows' text. */
+const LINE = 'flex items-start gap-1.5 px-2.5';
 
 type Branch = BranchList['branches'][number];
 /** A row of the branch menu: a new branch from the folder's branch, or an existing one. */
@@ -128,13 +116,9 @@ function BranchMenu({
     return [...all.filter((b) => !b.remote), ...all.filter((b) => b.remote)];
   }, [data, q, listed, switching]);
   const newRow = !q && !noNew && !locked;
-  const rows: { key: string; off: boolean; pick: Pick }[] = [
-    ...(newRow ? [{ key: '+new', off, pick: { kind: 'new' } as Pick }] : []),
-    ...shown.map((b) => ({
-      key: `${b.remote ? 'r' : 'l'}:${b.name}`,
-      off,
-      pick: { kind: 'existing', branch: b } as Pick,
-    })),
+  const rows: { key: string; pick: Pick }[] = [
+    ...(newRow ? [{ key: '+new', pick: { kind: 'new' } as Pick }] : []),
+    ...shown.map((b) => ({ key: `${b.remote ? 'r' : 'l'}:${b.name}`, pick: { kind: 'existing', branch: b } as Pick })),
   ];
   const isOn = (b: Branch) =>
     value !== 'new' && value.name === b.name && (value.remote === undefined || value.remote === b.remote);
@@ -142,151 +126,103 @@ function BranchMenu({
     value === 'new'
       ? newRow
         ? '+new'
-        : null
-      : (rows.find((r) => r.pick.kind === 'existing' && isOn(r.pick.branch))?.key ?? null);
-  const row = (r: (typeof rows)[number], content: ReactNode, on: boolean) => (
-    <Combobox.Item
-      key={r.key}
-      value={r.key}
-      disabled={r.off}
-      className={cn(itemClass, 'text-left')}
-      onClick={() => !r.off && onPick(r.pick)}
-    >
-      {content}
-      <Check aria-hidden="true" className={cn('!size-3.5 !text-accent', !on && 'invisible')} strokeWidth={2.5} />
-    </Combobox.Item>
-  );
-  const branchRow = (b: Branch) => {
-    const on = isOn(b);
-    return row(
-      rows.find((r) => r.key === `${b.remote ? 'r' : 'l'}:${b.name}`)!,
-      <>
-        <GitBranch aria-hidden="true" className="!size-3.5" />
-        {/* The composer cuts a long name, so the branch in use has all of it here. */}
-        <span
-          title={b.name}
-          className={cn('min-w-0 flex-1', on ? 'font-medium text-ink [overflow-wrap:anywhere]' : 'truncate')}
-        >
+        : undefined
+      : rows.find((r) => r.pick.kind === 'existing' && isOn(r.pick.branch))?.key;
+  const reading = !data && !list?.error ? 'Reading branches…' : undefined;
+  // A row that is off says why, on the line under the list while it has the highlight.
+  const rowState = off
+    ? { disabled: true, reason: busy ? 'Switching the branch…' : (reading ?? 'The branches could not be read.') }
+    : {};
+  const options: Choice[] = rows.map(({ key, pick }) => {
+    if (pick.kind === 'new')
+      return {
+        value: key,
+        label: `New branch from ${from}`,
+        mark: <GitBranchPlus aria-hidden="true" />,
+        content: (
+          <span className="block truncate">
+            New branch <span className="text-muted">from {from}</span>
+          </span>
+        ),
+        ...rowState,
+      };
+    const b = pick.branch;
+    const age = b.updated_at ? timeAgo(b.updated_at) : undefined;
+    return {
+      value: key,
+      label: age ? `${b.name} ${age}` : b.name,
+      group: b.remote ? 'Remote' : 'Local',
+      mark: <GitBranch aria-hidden="true" />,
+      // The composer cuts a long name, so the branch in use has all of it here.
+      content: (
+        <span title={b.name} className={cn('block', isOn(b) ? 'font-medium [overflow-wrap:anywhere]' : 'truncate')}>
           {b.name}
         </span>
-        {b.updated_at && <span className="shrink-0 text-caption text-muted">{timeAgo(b.updated_at)}</span>}
-      </>,
-      on,
-    );
-  };
-  const local = shown.filter((b) => !b.remote);
-  const remote = shown.filter((b) => b.remote);
+      ),
+      end: age,
+      ...rowState,
+    };
+  });
   const label = switching ? 'Switch the branch' : 'Worktree branch';
-  useBackCloses(open, onClose);
   return (
-    <BasePopover.Root
+    <Popover
+      anchor={anchor}
       open={open}
-      onOpenChange={(o, d) => {
-        // A press on the button toggles it itself. Esc closes it also from there: just after it opened, the focus is still
-        // on the button.
-        const onButton = d.event?.target instanceof Node && anchor?.contains(d.event.target);
-        if (!o && (d.reason === 'escape-key' || !onButton)) onClose();
+      // A press on the button toggles it itself: the popover does not take that press as one outside.
+      onOpenChange={(o) => {
+        if (!o) onClose();
       }}
-      onOpenChangeComplete={(o) => {
-        if (!o) setQuery('');
+      onClosed={() => setQuery('')}
+      aria-label={label}
+      side="top"
+      align="start"
+      initialFocus={input}
+      className="w-80"
+      onKeyDown={(e) => {
+        // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the Branch button, as with Esc.
+        if (e.key !== 'Tab') return;
+        e.preventDefault();
+        onClose();
+        anchor?.focus();
       }}
     >
-      <BasePopover.Portal>
-        <BasePopover.Positioner
-          anchor={anchor}
-          side="top"
-          align="start"
-          sideOffset={6}
-          collisionPadding={8}
-          className="z-50 outline-hidden"
-        >
-          <BasePopover.Popup
-            data-popup=""
-            initialFocus={input}
-            aria-label={label}
-            className={cn(popupClass, 'flex w-80 max-w-(--available-width) flex-col')}
-            onKeyDown={(e) => {
-              // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the Branch button, as with Esc.
-              if (e.key !== 'Tab') return;
-              e.preventDefault();
-              onClose();
-              anchor?.focus();
-            }}
-          >
-            {/* Inline: the popover is the surface, so Esc bubbles to it. The checked row is the selection, which holds the highlight on open. */}
-            <Combobox.Root
-              inline
-              open
-              autoHighlight
-              value={checked}
-              inputValue={query}
-              onInputValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
-            >
-              <div className="flex h-8 items-center gap-2 px-2">
-                <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-                <Combobox.Input
-                  ref={input}
-                  placeholder="Find a branch"
-                  aria-label="Find a branch"
-                  className="min-w-0 flex-1 bg-transparent text-ui text-ink outline-hidden placeholder:text-muted"
-                />
-              </div>
-              <div className={separatorClass} />
-              {switching && !!data && !listed && (
-                <p className="flex items-start gap-1.5 px-2 pt-1 text-ui font-medium text-ink">
-                  <GitBranch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{from}</span>
-                </p>
-              )}
-              {reason && (
-                <p className="flex items-start gap-1.5 px-2 pt-1 pb-1.5 text-caption text-muted">
-                  <Lock aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-                  <span className="min-w-0">{reason}</span>
-                </p>
-              )}
-              <Combobox.List
-                aria-label="Branches"
-                className="flex max-h-72 flex-col overflow-y-auto overscroll-contain"
-              >
-                {newRow &&
-                  row(
-                    rows[0],
-                    <>
-                      <GitBranchPlus aria-hidden="true" className="!size-3.5" />
-                      <span className="min-w-0 flex-1 truncate">
-                        New branch <span className="text-muted">from {from}</span>
-                      </span>
-                    </>,
-                    value === 'new',
-                  )}
-                {local.length > 0 && (
-                  <>
-                    <p className={labelClass}>Local</p>
-                    {local.map(branchRow)}
-                  </>
-                )}
-                {remote.length > 0 && (
-                  <>
-                    <p className={labelClass}>Remote</p>
-                    {remote.map(branchRow)}
-                  </>
-                )}
-                {listed && data && !shown.length && q && (
-                  <p className="px-2 py-2 text-caption text-muted">No branch matches “{query.trim()}”.</p>
-                )}
-                {!data && !list?.error && <p className="px-2 py-2 text-caption text-muted">Reading branches…</p>}
-                {data?.reason && <p className="px-2 py-2 text-caption text-muted">{data.reason}</p>}
-              </Combobox.List>
-            </Combobox.Root>
-            {(error || list?.error) && (
-              <p role="alert" className="px-2 py-2 text-caption text-warning">
-                {error || `Could not read the branches: ${list?.error}`}
-              </p>
-            )}
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
-      </BasePopover.Portal>
-    </BasePopover.Root>
+      <SearchInput
+        ref={input}
+        label="Find a branch"
+        placeholder="Find a branch"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {switching && !!data && !listed && (
+        <p className={cn(LINE, 'font-medium text-ink')}>
+          <GitBranch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{from}</span>
+        </p>
+      )}
+      {reason && (
+        <p className={cn(LINE, 'text-caption text-muted')}>
+          <Lock aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+          <span className="min-w-0">{reason}</span>
+        </p>
+      )}
+      <ChoiceList
+        label="Branches"
+        className="max-h-72"
+        field={input}
+        options={options}
+        // The highlight starts on the checked row; a search starts it on the first match.
+        start={q ? undefined : checked}
+        current={checked}
+        onTake={(key) => onPick(rows.find((r) => r.key === key)!.pick)}
+        empty={listed && data && q ? `No branch matches “${query.trim()}”.` : (reading ?? data?.reason ?? null)}
+        note={options.length ? (reading ?? data?.reason) : undefined}
+      />
+      {(error || list?.error) && (
+        <p role="alert" className="px-2.5 text-caption text-warning">
+          {error || `Could not read the branches: ${list?.error}`}
+        </p>
+      )}
+    </Popover>
   );
 }
 
@@ -317,7 +253,7 @@ function BranchButton({
         onClick={onClick}
       >
         {children}
-        <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+        <ChevronDown aria-hidden="true" className="!size-3 text-faint @max-[6.5rem]/room:hidden" />
       </Button>
     </Tip>
   );
@@ -381,7 +317,8 @@ export function DraftPlaceFoot({
         <Segmented
           aria-label={routine ? 'Where each run works' : 'Where this thread runs'}
           value={worktree ? 'worktree' : 'current'}
-          className={routine ? undefined : 'ml-1'}
+          // Nodaic's segments wrap when the line is full; here the branch name gives way, and a phone drops their glyphs.
+          className={cn('shrink-0', !routine && 'ml-1')}
           onValueChange={(v) => {
             if ((v === 'worktree') !== worktree) onPlace(v === 'worktree' ? newWorktree(project) : { mode: 'current' });
           }}
@@ -390,7 +327,7 @@ export function DraftPlaceFoot({
               value: 'current',
               label: (
                 <span className="flex items-center gap-1.5">
-                  <Folder aria-hidden="true" className="size-3.5 shrink-0" />
+                  <Folder aria-hidden="true" className="size-3.5 shrink-0 max-sm:hidden" />
                   Project folder
                 </span>
               ),
@@ -399,7 +336,7 @@ export function DraftPlaceFoot({
               value: 'worktree',
               label: (
                 <span className="flex items-center gap-1.5">
-                  <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
+                  <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0 max-sm:hidden" />
                   New worktree
                 </span>
               ),
@@ -490,8 +427,8 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
             </span>
           }
         >
-          <button
-            type="button"
+          <Button
+            size="sm"
             aria-label={
               base
                 ? `Worktree from ${base}, branch ${branch}`
@@ -499,7 +436,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
                   ? `Worktree on ${branch}`
                   : `Worktree, branch ${branch}`
             }
-            className={cn(TEXT, "relative cursor-default rounded-sm after:absolute after:content-['']", coarseHit)}
+            className="min-w-0 shrink"
           >
             <FolderGit2 aria-hidden="true" className="text-muted" />
             {shown ? (
@@ -510,7 +447,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
                 <span className="min-w-0 truncate font-medium text-ink">{branch}</span>
               </>
             )}
-          </button>
+          </Button>
         </Tip>
       </div>
     );

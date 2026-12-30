@@ -4,9 +4,10 @@ import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCredits } from '../../lib/cost';
 import { ModelIcon } from '../ModelIcon';
 import { useApp } from '../common';
+import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { Picker } from './Picker';
-import { PriceCells, PriceHead, costNotes, hasPrice } from './modelPrices';
+import { PRICE_COLUMNS, PRICE_UNIT, costNotes, hasPrice, priceCells } from './modelPrices';
 import { ModelSettings } from './ModelSettings';
 import { SPAWNED, sizeWords, type Choice, type ComposerTask } from './shared';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
@@ -58,20 +59,16 @@ export function ModelPicker({
     const costs = billed(m);
     return {
       value: m.id,
-      label: (
-        <span className="flex items-center gap-2">
-          <ModelIcon
-            model={m.id}
-            fallback={<span aria-hidden="true" className="size-4 shrink-0" />}
-            className="size-4 shrink-0"
-          />
-          <span className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="truncate">{m.name}</span>
-            {starred && <Star aria-hidden="true" className="!size-3 shrink-0 fill-current !text-attention" />}
-          </span>
-          {priced && costs && <PriceCells model={m} />}
+      icon: <ModelIcon model={m.id} fallback={<span aria-hidden="true" className="size-4" />} className="size-4" />,
+      label: starred ? (
+        <span className="flex items-center gap-1">
+          <span className="truncate">{m.name}</span>
+          <Star aria-hidden="true" className="size-3 shrink-0 fill-current text-attention" />
         </span>
+      ) : (
+        m.name
       ),
+      cells: priced && costs ? priceCells(m) : undefined,
       group: customOf(m),
       description: [
         starred ? 'Default for new threads' : '',
@@ -101,7 +98,7 @@ export function ModelPicker({
       detail={effort && effortLabel(effort)}
       spoken={spokenModel(display, effort)}
       choices={listed.map(choice)}
-      columns={priced ? <PriceHead /> : undefined}
+      columns={priced ? { names: PRICE_COLUMNS, note: PRICE_UNIT } : undefined}
       notice={
         settings.hiddenModel && openModels && !subagent
           ? { label: 'You hid this model', action: 'Show it in Settings', onSelect: openModels }
@@ -121,18 +118,15 @@ export function ModelPicker({
       hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
       lock={!!subagent}
       below={
-        subagent
-          ? undefined
-          : (place) => (
-              <ModelSettings
-                place={place}
-                settings={settings}
-                contextSizes={!!session.capabilities.context_size}
-                busy={busy}
-                onEffort={(e) => onSettings({ effort: e })}
-                onContextSize={(size) => onSettings({ context_size: size })}
-              />
-            )
+        !subagent && (
+          <ModelSettings
+            settings={settings}
+            contextSizes={!!session.capabilities.context_size}
+            busy={busy}
+            onEffort={(e) => onSettings({ effort: e })}
+            onContextSize={(size) => onSettings({ context_size: size })}
+          />
+        )
       }
       onChange={(model) => onSettings({ model })}
     />
@@ -152,15 +146,17 @@ export function ModelValue({
   ];
   return (
     <Tip openOnClick label={words.join(' ')}>
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="subtle"
+        tone="neutral"
         aria-label={words.join(' ')}
-        className="relative flex h-7 min-w-6 shrink-99 cursor-default items-center gap-1.5 rounded-sm px-1 pointer-coarse:min-w-11 pointer-coarse:justify-center text-ui text-muted [&_svg]:shrink-0 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2 [&_svg]:size-4"
+        className="min-w-8 shrink-99 cursor-default"
       >
         <ModelIcon model={model} fallback={NO_ICON} />
         <span className="truncate">{modelLabel}</span>{' '}
         {effort && <span className="shrink-0">{effortLabel(effort)}</span>}
-      </button>
+      </Button>
     </Tip>
   );
 }

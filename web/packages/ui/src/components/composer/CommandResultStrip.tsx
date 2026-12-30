@@ -33,7 +33,7 @@ function CommandResultView({
               size="sm"
               variant="subtle"
               disabled={disabled}
-              className="w-full justify-start"
+              className="w-full justify-start text-left pointer-coarse:min-h-11"
               onClick={() => onPick(result.command, choice.name)}
             >
               <span>{choice.name}</span>
@@ -53,7 +53,7 @@ function CommandResultView({
     );
   }
   return (
-    <div className="px-3.5 py-2 text-ui text-body">
+    <div className="text-ui text-body">
       <div className="flex items-center gap-2 pb-1">
         <span className="text-caption text-muted">Command result</span>
         <span className="flex-1" />

@@ -1,5 +1,5 @@
 import { ArrowUp, ListEnd, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff } from 'lucide-react';
-import { type DragEvent, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -33,8 +33,6 @@ import { type Editing } from '../EditResend';
 /** Why the send button and the execution mode wait while the Thread starts. */
 export const WAIT_START = 'Wait for this thread to start.';
 export const AFTER_SETUP = 'Sent after the setup (Enter)';
-/** On a phone the composer's pickers span the viewport (less the 8px collision gutters): a menu wider than the room beside its trigger would otherwise be shoved sideways and hang off it. */
-export const PHONE_PICKER = 'max-sm:w-[calc(100vw-16px)] max-sm:max-w-none';
 
 /** How freely the agent acts, from permissions and execution together (DESIGN.md Permissions and execution): safest to riskiest. */
 export const RISKS = [
@@ -129,7 +127,6 @@ export const queuedLabel = (q: QueuedPrompt): string =>
   [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
 
 export const MAX_FILE_REFS = 20;
-export const LIST_ID = 'composer-picker';
 /** The composer's form: Try again on the new thread page sends it. */
 export const COMPOSER_FORM = 'composer-form';
 export const LIMITS_TEXT =
@@ -166,13 +163,14 @@ export const storedUpload = (
 export interface Choice {
   value: string;
   label: ReactNode;
+  icon?: ReactNode;
   description?: ReactNode;
+  /** Its values in the picker's columns (a model's prices); null for one that is not known. */
+  cells?: [string | null, string | null];
   disabled?: boolean;
   /** Choices with a group are listed after the others under its label, e.g. a custom model's provider. */
   group?: string;
 }
-
-export const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
 
 /** A new Task's first message with the settings chosen for it; attachments are the files themselves, uploaded once the Task exists. */
 export interface FirstMessage {
@@ -237,6 +235,10 @@ export const asksBrowser = (answering: Answering | null) =>
 /** The question whether a command can run on the owner's computer (`ComposerComputer`), which UAM itself asks. */
 export const asksComputer = (answering: Answering | null) =>
   answering?.kind === 'question' && answering.interaction.id.startsWith('uam-computer-');
+
+/** Whether the composer shows a question with options or fields (`ComposerQuestion`), which has its own scroll area. */
+export const asksOptions = (answering: Answering | null, secret: boolean) =>
+  answering?.kind === 'question' && !secret && !asksBrowser(answering) && !asksComputer(answering);
 
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];

@@ -1,14 +1,30 @@
 // A question and a plan review as the composer's extension.
-import { Tabs } from '@base-ui/react/tabs';
-import { Check, ChevronDown, Circle, Sparkles } from 'lucide-react';
+import { ScrollArea, Tabs, Text } from '@nodaic/ui';
+import { Check, Circle, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Interaction, PlanReview, Question } from '../../api';
 import { cn } from '../../lib/cn';
 import { answered, fieldHint, type QuestionPick } from '../../lib/answer';
-import { Markdown, Note, useScrolled } from '../common';
+import { splitBlocks } from '../../lib/markdown';
+import { Markdown, Note } from '../common';
 import { PLAN_ACTION_LABEL, ReadPlan } from '../Plan';
-import { ChoiceSet, ChoiceRow } from './choices';
+import { Choices } from './choices';
 import { AskedBy, ApprovalDetails } from './parts';
+
+/** Up to so many characters, a first paragraph reads as a title. */
+const TITLE_MAX = 240;
+
+/** The question with the weight of a title. What it explains in more paragraphs, or in one long one, reads as text. */
+function AskedText({ text }: Readonly<{ text: string }>) {
+  const [title, ...rest] = splitBlocks(text);
+  if (title.length > TITLE_MAX) return <Markdown uam text={text} />;
+  return (
+    <div className="flex flex-col gap-2">
+      <Markdown strong size="reading" uam text={title} />
+      {rest.length > 0 && <Markdown size="reading" uam text={rest.join('\n\n')} />}
+    </div>
+  );
+}
 
 /** After another question of a form opens, clicks wait this long: a late second click of a double click lands on nothing. */
 export const LATE_CLICK_MS = 300;
@@ -66,11 +82,10 @@ export function ComposerQuestion({
   const agentForm = !!interaction.elicitation && !fromLine;
   const reason = interaction.detail?.trim() ?? '';
   const text = agentForm && !several && reason ? `${reason} ${question.text}` : question.text;
-  // `more`: the list's end is below the box's foot.
-  const [more, end] = useScrolled();
   // A question whose tab already reads as its words, whole, does not say them again under the tabs.
   const [tabWhole, setTabWhole] = useState(false);
-  const measureTab = useCallback((el: HTMLElement | null) => {
+  const measureTab = useCallback((words: HTMLElement | null) => {
+    const el = words?.parentElement;
     if (!el) return;
     const read = () => setTabWhole(el.scrollWidth <= el.clientWidth);
     read();
@@ -97,104 +112,69 @@ export function ComposerQuestion({
     return soon;
   };
   const afterIgnored = () => performance.now() - ignoredAt.current < LATE_CLICK_MS * 2;
-  // One choice: a click chooses it. Several: clicks toggle. Answer (or Enter) sends either way.
-  function toggle(choice: string) {
-    if (question.multiple) onChoose(chosen.includes(choice) ? chosen.filter((c) => c !== choice) : [...chosen, choice]);
-    else if (!chosen.includes(choice)) onChoose([choice]);
-  }
   const body = (
     <>
       {/* The header and the Thread row say Needs answer; the card says only who asks and how to choose. */}
       {aside && (
         <div className="flex shrink-0 items-center gap-2">
           {interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
-          {anyThatApply && <span className="text-caption text-muted">Choose any that apply</span>}
-          {hint && <span className="text-caption text-muted">{hint}</span>}
+          {[anyThatApply && 'Choose any that apply', hint].filter(Boolean).map((words) => (
+            <Text key={String(words)} as="span" size="s" tone="neutral">
+              {words}
+            </Text>
+          ))}
         </div>
       )}
-      {/* While options are below the box's foot, a fade sits on it: the list scrolls. */}
-      <div className="relative flex min-h-0 flex-col">
-        <div key={tab} className="min-h-0 overflow-x-hidden overflow-y-auto">
-          {!several && interaction.elicitation && !agentForm && (fromLine || reason) && (
-            // A form's own words, as sent: plain text, never markdown links. Copilot's own
-            // ask_user form (no source) reads as a question, without a "from" line.
-            <div className="mb-1.5 text-ui">
-              {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
-              {reason && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>}
-            </div>
-          )}
-          <div id={labelId} className={cn('text-title text-ink', saidByTab && 'sr-only')}>
-            {/* A form's tabs name each question: the title shows once. */}
-            {question.header && !several && (
-              <span className="mb-0.5 block text-caption font-normal text-muted">{question.header}</span>
-            )}
-            {interactionId.startsWith('uam-approval-') ? (
-              <>
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
-                <ApprovalDetails detail={interaction.detail} />
-              </>
-            ) : (
-              <Markdown uam text={text} />
-            )}
-          </div>
-          {(question.choices?.length ?? 0) > 0 && (
-            <ChoiceSet
-              multiple={!!question.multiple}
-              name={`q-${interactionId}-${tab}`}
-              value={chosen[0]}
-              onPick={toggle}
-              aria-labelledby={labelId}
-              className="mt-1 flex min-w-0 flex-col"
-              disabled={disabled}
-              onKeyDownCapture={(e) => {
-                if (e.key !== 'Enter' || !onEnter(e.repeat)) return;
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-            >
-              {question.choices!.map((c) => (
-                <ChoiceRow
-                  key={c}
-                  name={`q-${interactionId}-${tab}`}
-                  choice={c}
-                  multiple={!!question.multiple}
-                  on={chosen.includes(c)}
-                  disabled={disabled}
-                  code
-                  compact
-                  onToggle={() => toggle(c)}
-                  ignoreClick={several ? tooSoon : undefined}
-                  onPress={onPicked}
-                  onConfirm={() => {
-                    // A double click confirms the option its first click chose; anything else was no double click.
-                    if (afterIgnored() || !chosen.includes(c)) return;
-                    onConfirm();
-                  }}
-                />
-              ))}
-            </ChoiceSet>
-          )}
-          <div ref={end} aria-hidden="true" className="-mt-px h-px" />
-        </div>
-        {more && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-end justify-end bg-linear-to-t from-raised text-caption text-muted forced-colors:bg-[Canvas]"
-          >
-            <span className="flex items-center gap-0.5 bg-raised pl-1">
-              More below
-              <ChevronDown className="size-3.5" />
-            </span>
+      <ScrollArea key={tab} label="Question" fade more className="max-h-none min-h-0">
+        {!several && interaction.elicitation && !agentForm && (fromLine || reason) && (
+          // A form's own words, as sent: plain text, never markdown links. Copilot's own
+          // ask_user form (no source) reads as a question, without a "from" line.
+          <div className="mb-1.5 text-ui">
+            {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
+            {reason && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>}
           </div>
         )}
-      </div>
+        <div id={labelId} className={cn('text-title text-ink', saidByTab && 'sr-only')}>
+          {/* A form's tabs name each question: the title shows once. */}
+          {question.header && !several && (
+            <span className="mb-0.5 block text-caption font-normal text-muted">{question.header}</span>
+          )}
+          {interactionId.startsWith('uam-approval-') ? (
+            <>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+              <ApprovalDetails detail={interaction.detail} />
+            </>
+          ) : (
+            <AskedText text={text} />
+          )}
+        </div>
+        {(question.choices?.length ?? 0) > 0 && (
+          <Choices
+            name={`q-${interactionId}-${tab}`}
+            choices={question.choices!}
+            multiple={question.multiple}
+            chosen={chosen}
+            onChoose={onChoose}
+            agent
+            disabled={disabled}
+            aria-labelledby={labelId}
+            className="mt-1"
+            onEnter={(e) => onEnter(e.repeat)}
+            ignoreClick={several ? tooSoon : undefined}
+            onPress={onPicked}
+            onConfirm={(choice) => {
+              // A double click confirms the option its first click chose; anything else was no double click.
+              if (!afterIgnored() && chosen.includes(choice)) onConfirm();
+            }}
+          />
+        )}
+      </ScrollArea>
     </>
   );
-  // The block takes the height its question needs up to 22rem (or 40% of a tall pane), as long as the header, the
-  // answer row and a few lines of the conversation keep theirs: the options scroll inside it. On a phone the block and
-  // the answer row take half of the pane. Of the pane, not of the window: bars over it take from every part.
+  // The composer also caps this at 60% of the window. Leave room in the pane below any notices
+  // for the header, a few lines of conversation and the answer row.
   const block =
-    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40cqh-3.5rem,min(22rem,94cqh-10rem))] max-sm:max-h-[calc(50cqh-3.5rem)]';
+    'flex min-h-0 max-h-[max(5rem,100cqh-12.5rem)] flex-col gap-1.5 [@media(max-height:30rem)]:max-h-[max(5rem,100cqh-10.5rem)]';
   if (!several) return <div className={block}>{body}</div>;
   const done = marks.filter((m) => m === 'answered').length;
   return (
@@ -210,61 +190,51 @@ export function ComposerQuestion({
             ))}
         </div>
       )}
-      <Tabs.Root
-        value={tab}
-        onValueChange={(v) => onTab(v as number)}
-        className="flex min-h-0 min-w-0 flex-col gap-1.5"
-      >
-        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-hairline">
-          <Tabs.List
-            activateOnFocus
-            loopFocus
-            aria-label="Questions"
-            className="-mb-px flex min-w-0 flex-1 gap-0.5 overflow-x-auto"
-          >
-            {questions.map((q, i) => {
-              const label = q.header || q.text;
-              const mark = marks[i];
-              const Mark = mark === 'answered' ? Check : mark === 'recommended' ? Sparkles : Circle;
-              return (
-                <Tabs.Tab
-                  key={i}
-                  value={i}
-                  title={label}
-                  disabled={disabled}
-                  className="flex h-7 max-w-[16rem] min-w-0 items-center gap-1 border-b-2 border-transparent px-2 text-ui whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-active:border-ink data-active:text-ink pointer-coarse:h-11"
-                >
-                  <Mark
-                    aria-hidden="true"
-                    className={cn(
-                      'shrink-0',
-                      mark === 'empty' ? 'size-2.5 text-faint' : 'size-3.5',
-                      mark === 'answered' && 'text-success',
-                      mark === 'recommended' && 'text-muted',
-                    )}
-                  />
-                  <span ref={i === tab ? measureTab : undefined} className="min-w-0 truncate">
-                    {label}
-                  </span>
-                  <span className="sr-only">
-                    {mark === 'answered'
-                      ? ', answered'
-                      : mark === 'recommended'
-                        ? ', Recommended picked'
-                        : ', not answered'}
-                  </span>
-                </Tabs.Tab>
-              );
-            })}
-          </Tabs.List>
-          <span className="shrink-0 pb-1 text-caption text-muted" aria-live="polite" aria-atomic="true">
+      <Tabs
+        label="Questions"
+        fill
+        // The question's own box scrolls, under the cue that more is below.
+        className="flex min-h-0 flex-col [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-col [&>[role=tabpanel]]:gap-1.5"
+        value={String(tab)}
+        onValueChange={(v) => onTab(Number(v))}
+        end={
+          <span aria-live="polite" aria-atomic="true">
             {done} of {questions.length} answered
           </span>
-        </div>
-        <Tabs.Panel value={tab} tabIndex={-1} className="flex min-h-0 min-w-0 flex-col gap-1.5 outline-hidden">
-          {body}
-        </Tabs.Panel>
-      </Tabs.Root>
+        }
+        options={questions.map((q, i) => {
+          const mark = marks[i];
+          const Mark = mark === 'answered' ? Check : mark === 'recommended' ? Sparkles : Circle;
+          return {
+            value: String(i),
+            disabled,
+            mark: (
+              <Mark
+                aria-hidden="true"
+                className={cn(
+                  'shrink-0',
+                  mark === 'empty' ? 'size-2.5 text-faint' : 'size-3.5',
+                  mark === 'answered' && 'text-success',
+                )}
+              />
+            ),
+            text: q.header || q.text,
+            label: (
+              <span ref={i === tab ? measureTab : undefined}>
+                {q.header || q.text}
+                <span className="sr-only">
+                  {mark === 'answered'
+                    ? ', answered'
+                    : mark === 'recommended'
+                      ? ', Recommended picked'
+                      : ', not answered'}
+                </span>
+              </span>
+            ),
+            content: i === tab && body,
+          };
+        })}
+      />
     </div>
   );
 }
@@ -286,7 +256,7 @@ export function ComposerPlan({
 }>) {
   const labelId = useId();
   return (
-    <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+    <div className="flex min-h-0 flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <span className="text-title text-ink">Plan ready</span>
         <ReadPlan key={plan.request_id} plan={plan} sessionId={sessionId} planVersion={planVersion} />
@@ -298,28 +268,15 @@ export function ComposerPlan({
         </p>
         {plan.truncated && <Note tone="warn">The plan is shortened. Send feedback to request a smaller plan.</Note>}
       </div>
-      <ChoiceSet
-        multiple={false}
+      <Choices
         name={`plan-${plan.request_id}`}
-        value={chosen[0]}
-        onPick={(action) => onChoose([action])}
+        choices={plan.actions ?? []}
+        labels={PLAN_ACTION_LABEL}
+        chosen={chosen}
+        onChoose={onChoose}
         aria-labelledby={labelId}
-        className="flex min-w-0 flex-col"
         disabled={disabled || !!plan.truncated}
-      >
-        {plan.actions?.map((action) => (
-          <ChoiceRow
-            key={action}
-            name={`plan-${plan.request_id}`}
-            choice={PLAN_ACTION_LABEL[action]}
-            value={action}
-            multiple={false}
-            on={chosen.includes(action)}
-            disabled={disabled || !!plan.truncated}
-            compact
-          />
-        ))}
-      </ChoiceSet>
+      />
     </div>
   );
 }

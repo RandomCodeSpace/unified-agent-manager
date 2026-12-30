@@ -2,8 +2,7 @@ import { Lock, RotateCcw } from 'lucide-react';
 import { modelName, taskName, type Submission } from '../../api';
 import { effortLabel } from '../../lib/composer';
 import { Note, useApp } from '../common';
-import { cn } from '../../lib/cn';
-import { Button, coarseHit } from '../ui/button';
+import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { sizeWords, type ComposerTask } from './shared';
 import { TokenNote } from './TokenNote';
@@ -68,22 +67,15 @@ function ComposerNoticesView({
   return (
     <>
       {subagent && (
-        <p className="flex items-start gap-2 px-3.5 pt-3 pb-1 text-chat text-muted max-sm:text-chat-lg pointer-coarse:pb-2.5">
-          <Lock aria-hidden="true" className="mt-1.5 size-3.5 shrink-0 text-faint" />
-          <span className="min-w-0">
-            Subagents take no messages.{' '}
-            <button
-              type="button"
-              className={cn(
-                "relative text-left text-body underline decoration-hairline-strong underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-ink",
-                coarseHit,
-              )}
-              onClick={onThread}
-            >
-              Write to {taskName(session) || 'the thread'} ↖
-            </button>
-          </span>
-        </p>
+        <div className="flex flex-wrap items-center gap-x-1 text-ui text-muted">
+          <span className="flex items-center gap-2">
+            <Lock aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+            Subagents take no messages.
+          </span>{' '}
+          <Button variant="link" className="max-w-full" onClick={() => onThread?.()}>
+            <span className="truncate">Write to {taskName(session) || 'the thread'} ↖</span>
+          </Button>
+        </div>
       )}
       {!subagent &&
         (accountLabel ||
@@ -97,7 +89,7 @@ function ComposerNoticesView({
           commandsError ||
           (live && steerBlocked && !answering) ||
           selectionChanged) && (
-          <div className="flex flex-col gap-1 px-3.5 pt-2 pb-1">
+          <div className="flex flex-col gap-1">
             {last?.status === 'uncertain' && (
               <Note tone="warn" role="alert">
                 Your last submission may have changed the provider state. Check the conversation and settings before
@@ -131,8 +123,8 @@ function ComposerNoticesView({
                   ? 'Budget reached: the thread is wrapping up and writing its handoff.'
                   : 'Budget reached.'}{' '}
                 Your draft is kept; raise or remove the budget to send it.{' '}
-                <Button size="sm" variant="subtle" onClick={onOpenUsage}>
-                  Change budget
+                <Button variant="link" onClick={onOpenUsage}>
+                  <span className="whitespace-nowrap">Change budget</span>
                 </Button>
               </Note>
             )}
@@ -158,13 +150,13 @@ function ComposerNoticesView({
             {(accountLabel || resendable) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {accountLabel && (
-                  <Button size="sm" variant="primary" className="animate-rise" onClick={openAccount}>
+                  <Button size="sm" variant="primary" onClick={openAccount}>
                     {accountLabel}
                   </Button>
                 )}
                 {resendable && (
                   <Tip label="Puts the last prompt back here to edit or send again. Nothing is sent until you do.">
-                    <Button size="sm" variant="secondary" className="animate-rise" onClick={resend}>
+                    <Button size="sm" variant="secondary" onClick={resend}>
                       <RotateCcw />
                       Resend last prompt
                     </Button>
@@ -175,18 +167,16 @@ function ComposerNoticesView({
           </div>
         )}
       {tokens && (
-        <div className="px-2 pt-2">
-          <TokenNote
-            names={tokens}
-            text={answering ? 'answer' : 'message'}
-            warning="The agent and the model can read it, and it stays in the history. Enter does not send it."
-            send="Send anyway"
-            busy={busy}
-            cannotSend={notReady}
-            onTakeOut={onTakeTokensOut}
-            onSend={onSendAnyway}
-          />
-        </div>
+        <TokenNote
+          names={tokens}
+          text={answering ? 'answer' : 'message'}
+          warning="The agent and the model can read it, and it stays in the history. Enter does not send it."
+          send="Send anyway"
+          busy={busy}
+          cannotSend={notReady}
+          onTakeOut={onTakeTokensOut}
+          onSend={onSendAnyway}
+        />
       )}
     </>
   );

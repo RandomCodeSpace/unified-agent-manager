@@ -1,3 +1,4 @@
+import { ButtonGroup, Menu } from '@nodaic/ui';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { PromptMode } from '../../api';
@@ -5,8 +6,8 @@ import { ASIDE_COMMAND } from '../AskAside';
 import { secretAction } from '../ComposerSecret';
 import { useMedia } from '../common';
 import { Button } from '../ui/button';
-import { PHONE } from '../ui/dialog';
-import { Menu, type ActionItem } from '../ui/menu';
+import { PHONE } from '../../lib/phone';
+import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 import {
   AFTER_SETUP,
@@ -181,7 +182,7 @@ function Submit({
     /** The request the button waits for. */
     loadingFor: string;
     size: 'md' | 'icon-md';
-    className: string;
+    className?: string;
     enterSends?: boolean;
     children: ReactNode;
   }
@@ -193,6 +194,7 @@ function Submit({
       <Button
         type="submit"
         size={size}
+        round={size === 'icon-md'}
         variant="primary"
         aria-label={why ? `${label}. ${why}` : label}
         aria-keyshortcuts={enterSends ? 'Enter' : undefined}
@@ -218,39 +220,38 @@ export function SendButton(props: Readonly<SendProps>) {
   const items = describeMenu(props);
   const Icon = rules.twoChoices ? CHOICE_ICON[rules.primary] : CHOICE_ICON.steer;
   return (
-    <span className="flex shrink-0 items-center">
+    <ButtonGroup label="Send" className="shrink-0">
       <Submit
         {...props}
         label={label}
         loadingFor={rules.twoChoices ? rules.primary : rules.enter}
         size={issues ? 'md' : 'icon-md'}
-        className={items ? 'rounded-l-full rounded-r-none' : 'rounded-full'}
       >
         {issues ? label : <Icon aria-hidden="true" strokeWidth={2.25} />}
       </Submit>
       {items && (
-        <Menu.Root modal={false}>
-          <Tip label="More send options">
-            <Menu.Trigger
-              render={
-                <Button
-                  size="icon-md"
-                  variant="primary"
-                  aria-label="More send options"
-                  className="w-6"
-                  loading={busy === rules.other}
-                />
-              }
-            >
-              <ChevronDown aria-hidden="true" strokeWidth={2.25} />
-            </Menu.Trigger>
-          </Tip>
-          <Menu.Content side="top" align="end">
-            <Menu.Actions items={items} />
-          </Menu.Content>
-        </Menu.Root>
+        <Menu
+          side="top"
+          align="end"
+          trigger={
+            <Tip label="More send options">
+              <Button
+                size="icon-md"
+                variant="primary"
+                round={!issues}
+                aria-label="More send options"
+                className="w-6 pointer-coarse:w-11"
+                loading={busy === rules.other}
+              >
+                <ChevronDown aria-hidden="true" strokeWidth={2.25} />
+              </Button>
+            </Tip>
+          }
+        >
+          <ActionItems items={items} />
+        </Menu>
       )}
-    </span>
+    </ButtonGroup>
   );
 }
 
@@ -264,9 +265,9 @@ export function AnswerButton(props: Readonly<SendProps>) {
     <Submit {...props} label={label} loadingFor="answer" size="md" className="px-3" enterSends={enterSends}>
       <span>{label}</span>
       {!phone && enterSends && (
-        <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
+        <span aria-hidden="true" className="text-caption">
           ↵
-        </kbd>
+        </span>
       )}
     </Submit>
   );
@@ -279,6 +280,7 @@ export function NoSendButton() {
       <Button
         size="icon-md"
         variant="primary"
+        round
         aria-disabled="true"
         aria-label="Send. Subagents take no messages"
         className="shrink-0"

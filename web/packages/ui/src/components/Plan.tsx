@@ -1,10 +1,9 @@
+import { Notice } from '@nodaic/chat';
 import { FileText } from 'lucide-react';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type Item, type PlanAction, type PlanReview, type PlanDraft } from '../api';
-import { cn } from '../lib/cn';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
 import { lazyAgain } from '../lib/lazyAgain';
 
 const PlanReader = lazyAgain(() => import('./PlanReader').then((m) => ({ default: m.PlanReader })));
@@ -26,7 +25,7 @@ export function ReadPlan({
   const api = useApi();
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [reader, setReader] = useState<{ open: boolean; phone: boolean } | null>(null);
+  const [reader, setReader] = useState<{ open: boolean } | null>(null);
   const [snapshot, setSnapshot] = useState<PlanReview | null>(null);
   const [error, setError] = useState('');
   const [current, setCurrent] = useState(false);
@@ -47,7 +46,7 @@ export function ReadPlan({
     return () => controller.abort();
   }, [api, current, sessionId, reader?.open, planVersion, draftAvailable]);
   function show() {
-    setReader({ open: true, phone: window.matchMedia(PHONE).matches });
+    setReader({ open: true });
     setError('');
     setCurrent(false);
     setDraft(null);
@@ -74,7 +73,7 @@ export function ReadPlan({
   }
   function close() {
     reading.current?.abort();
-    setReader((r) => r && { ...r, open: false });
+    setReader((r) => r && { open: false });
   }
   return (
     <>
@@ -96,7 +95,6 @@ export function ReadPlan({
           <PlanReader
             id={id}
             open={reader.open}
-            phone={reader.phone}
             anchor={anchor}
             plan={snapshot}
             error={error}
@@ -139,12 +137,16 @@ export function PlanNotice({
   className,
 }: Readonly<{ item: Item; sessionId?: string; planVersion?: number; draftAvailable?: boolean; className?: string }>) {
   return (
-    <div className={cn('flex items-start gap-2 rounded-sm px-1 py-1 text-caption text-muted', className)}>
-      <FileText aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item.text}</div>
-      {item.plan && (
-        <ReadPlan plan={item.plan} sessionId={sessionId} planVersion={planVersion} draftAvailable={draftAvailable} />
-      )}
-    </div>
+    <Notice
+      className={className}
+      icon={<FileText aria-hidden="true" />}
+      actions={
+        item.plan && (
+          <ReadPlan plan={item.plan} sessionId={sessionId} planVersion={planVersion} draftAvailable={draftAvailable} />
+        )
+      }
+    >
+      <span className="whitespace-pre-wrap">{item.text}</span>
+    </Notice>
   );
 }

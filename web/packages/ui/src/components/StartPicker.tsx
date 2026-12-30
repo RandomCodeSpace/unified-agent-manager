@@ -1,3 +1,4 @@
+import { Menu, MenuRadioGroup } from '@nodaic/ui';
 import { ChevronDown, Hourglass } from 'lucide-react';
 import { useContext } from 'react';
 import { taskName } from '../api';
@@ -5,7 +6,8 @@ import { cn } from '../lib/cn';
 import { startsAfter } from '../lib/tasks';
 import { TaskList } from './taskActions';
 import { Button } from './ui/button';
-import { Menu } from './ui/menu';
+
+const START_NOW = [{ value: '', label: 'Now' }];
 
 /**
  * When a draft Thread starts, beside where it runs: now, or after a Thread of its Project whose work has not ended.
@@ -18,40 +20,45 @@ export function StartPicker({
 }: Readonly<{ projectId: string; after: string; onAfter: (id: string) => void }>) {
   const choices = startsAfter(useContext(TaskList).sessions, projectId, after);
   if (!choices.length) return null;
-  const nameOf = (id: string) => taskName(choices.find((s) => s.id === id)!) || 'New thread';
-  const face = after ? `after ${nameOf(after)}` : 'now';
+  const face = after ? `after ${taskName(choices.find((s) => s.id === after)!) || 'New thread'}` : 'now';
   return (
-    <Menu.Root>
-      <Menu.Trigger
-        render={
-          <Button
-            size="sm"
-            data-start=""
-            aria-label={`Start: ${face}`}
-            title={after ? `Start ${face}` : undefined}
-            className={cn(after && 'min-w-0 shrink')}
-          />
-        }
-      >
-        <Hourglass aria-hidden="true" className="text-muted" />
-        <span className="truncate">
-          Start <span className="font-medium text-ink">{face}</span>
-        </span>
-        <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-      </Menu.Trigger>
-      <Menu.Content side="top" align="start" className="w-72">
-        <Menu.RadioGroup value={after} onValueChange={(id) => onAfter(id as string)}>
-          <Menu.RadioItem value="" closeOnClick>
-            Now
-          </Menu.RadioItem>
-          <Menu.Label>After</Menu.Label>
-          {choices.map((s) => (
-            <Menu.RadioItem key={s.id} value={s.id} closeOnClick>
-              <span className="line-clamp-2 [overflow-wrap:anywhere]">{nameOf(s.id)}</span>
-            </Menu.RadioItem>
-          ))}
-        </Menu.RadioGroup>
-      </Menu.Content>
-    </Menu.Root>
+    <Menu
+      side="top"
+      phone="sheet"
+      title="Start"
+      className="sm:w-72"
+      trigger={
+        <Button
+          size="sm"
+          data-start=""
+          aria-label={`Start: ${face}`}
+          title={after ? `Start ${face}` : undefined}
+          className={cn(after && 'min-w-0 shrink')}
+        >
+          <Hourglass aria-hidden="true" className="text-muted" />
+          <span className="truncate">
+            Start <span className="font-medium text-ink">{face}</span>
+          </span>
+          <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+        </Button>
+      }
+    >
+      <MenuRadioGroup closeOnChoice label="Start" value={after} onValueChange={onAfter} options={START_NOW} />
+      <MenuRadioGroup
+        closeOnChoice
+        label="After"
+        value={after}
+        onValueChange={onAfter}
+        options={choices.map((s) => ({
+          value: s.id,
+          label: (
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">
+              <span className="sr-only">After </span>
+              {taskName(s) || 'New thread'}
+            </span>
+          ),
+        }))}
+      />
+    </Menu>
   );
 }

@@ -1,20 +1,24 @@
+import type { ComposerMark, ComposerTextArea } from '@nodaic/chat';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 import type { PromptMode } from '../../api';
 import { answerPlaceholder } from '../../lib/answer';
-import { cn } from '../../lib/cn';
 import { historyEntries, historyKey } from '../../lib/history';
-import { SUGGESTION_ID, SuggestionGhost, useSuggestion } from '../Assist';
+import { uamMentions } from '../../lib/markdown';
+import { useSuggestion } from '../Assist';
 import type { Editing } from '../EditResend';
-import { UamMentions } from './UamMentions';
 import { CARD_FIRST, type ComposerTask } from './shared';
 import type { ComposerPickers } from './useComposerPickers';
 import type { MessageBoxState } from './useMessageBox';
 import type { AnswerPicks } from './usePicks';
 import type { SendRules } from './useSendRules';
 
-/** The text field: its placeholder or suggested reply, its marked mentions, and what each key does in it. */
-export function MessageBox({
-  task: { session, newTask, answering, subagent, live, locked, shut },
+/** The names of UAM in the text, which the agent reads as a call for its skill. */
+export const uamMarks = (text: string): ComposerMark[] =>
+  uamMentions(text).map((name) => ({ from: name.index, to: name.index + name.text.length }));
+
+/** The text field of the composer: its name, its placeholder or suggested reply, and what each key does in it. */
+export function useMessageField({
+  task: { session, newTask, answering, live, locked, shut },
   box,
   pickers,
   picks,
@@ -22,10 +26,9 @@ export function MessageBox({
   editing,
   busy,
   hasUploads,
-  onText,
   onPaste,
   onSend,
-}: Readonly<{
+}: {
   task: ComposerTask;
   box: MessageBoxState;
   pickers: ComposerPickers;
@@ -34,37 +37,17 @@ export function MessageBox({
   editing: Editing | null;
   busy: string | null;
   hasUploads: boolean;
-  onText: (next: string, caret: number) => void;
   onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => void;
   onSend: (mode: PromptMode) => void;
-}>) {
+}) {
   const { text, caret, textarea } = box;
   const issues = newTask?.issues ?? 0;
 
-  // The reply the owner would likely send next, as ghost text in the empty composer (Assist.tsx).
   const suggestion = useSuggestion(session, !!newTask || !!answering || locked || !!busy || text !== '');
-  /** Puts the suggestion in the composer, the caret at its end; nothing is sent. */
-  function takeSuggestion() {
-    onText(suggestion, suggestion.length);
-    box.placeCaret(suggestion.length);
-    textarea.current?.focus();
-  }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     pickers.wakeCommands();
     if (e.nativeEvent.isComposing) return;
-    if (
-      suggestion &&
-      (e.key === 'ArrowRight' || e.key === 'End') &&
-      !e.shiftKey &&
-      !e.altKey &&
-      !e.ctrlKey &&
-      !e.metaKey
-    ) {
-      e.preventDefault();
-      takeSuggestion();
-      return;
-    }
     if (pickers.takeKey(e)) return;
     // Terminal-style history: Up from the first line recalls earlier prompts, Down from the last
     // line comes back, Escape restores the draft. Only the text changes; chips and uploads stay.
@@ -114,44 +97,19 @@ export function MessageBox({
     return newTask && !newTask.noFiles ? 'Message… Type @ to add a file.' : 'Message…';
   }
 
-  // In the answer row the text's line sits level with Decline and Answer.
-  const pad = answering ? 'min-h-0 pt-2 pb-1 pointer-coarse:min-h-11' : 'pt-3 pb-2';
-
-  return (
-    <>
-      <label className="sr-only" htmlFor="composer-text">
-        {answering ? 'Your answer' : 'Message'}
-      </label>
-      <div className={cn('relative', answering && 'min-w-[min(100%,12rem)] flex-1')}>
-        <UamMentions
-          textarea={textarea}
-          text={subagent ? '' : text}
-          enabled={!busy && !shut}
-          className={cn('px-3.5 text-chat text-ink max-sm:text-chat-lg', pad)}
-        />
-        <textarea
-          ref={textarea}
-          id="composer-text"
-          rows={2}
-          value={subagent ? '' : text}
-          placeholder={suggestion ? '' : describePlaceholder()}
-          aria-describedby={suggestion ? SUGGESTION_ID : undefined}
-          onChange={(e) => onText(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-          onSelect={(e) => box.setCaret(e.currentTarget.selectionStart ?? 0)}
-          onKeyDown={onKeyDown}
-          onFocus={pickers.wakeCommands}
-          onBlur={pickers.onBlur}
-          onPaste={onPaste}
-          disabled={!!busy || shut}
-          {...pickers.combo}
-          className={cn(
-            'relative max-h-[40dvh] min-h-11 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 text-chat text-ink caret-ink outline-hidden [field-sizing:content] disabled:text-muted data-uam-marks:text-transparent forced-colors:data-uam-marks:text-[CanvasText] max-sm:text-chat-lg',
-            pad,
-            shut && 'min-h-0 h-2 pt-0',
-          )}
-        />
-        {suggestion && <SuggestionGhost text={suggestion} onUse={takeSuggestion} />}
-      </div>
-    </>
-  );
+  const textArea: ComposerTextArea = {
+    ref: textarea,
+    id: 'composer-text',
+    onSelect: (e) => box.setCaret(e.currentTarget.selectionStart ?? 0),
+    onKeyDown,
+    onFocus: pickers.wakeCommands,
+    onPaste,
+  };
+  return {
+    label: answering ? 'Your answer' : 'Message',
+    placeholder: describePlaceholder(),
+    // The reply the owner would likely send next, in the empty field. Right Arrow or End takes it.
+    ghostText: suggestion || undefined,
+    textArea,
+  };
 }

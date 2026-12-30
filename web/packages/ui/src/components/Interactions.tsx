@@ -1,7 +1,8 @@
+import { Card, Code, CodeBlock, Link, Text } from '@nodaic/ui';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { MessageCircleQuestion, ShieldQuestion, TriangleAlert } from 'lucide-react';
-import { Suspense, useId, useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { describeError, isStatus, type Answer, type Interaction, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
 import { hintPath } from '../lib/filePaths';
@@ -45,7 +46,6 @@ export function InteractionCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const titleId = useId();
   // A card that just appeared takes no Enter or Space: the key was pressed before it could be read.
   const guard = useArrivalGuard(interaction.id);
   const pending = interaction.state === 'pending';
@@ -113,37 +113,32 @@ export function InteractionCard({
   if (!pending) return <DecidedRow interaction={interaction} />;
 
   return (
-    <section
-      className={cn(
-        'min-w-0 rounded-sm border border-hairline-strong bg-raised px-4 py-3 [overflow-wrap:anywhere] animate-rise',
-        // A permission spans the column, so every card puts Deny and the allow options in the same places.
-        permission ? 'w-full' : 'w-fit max-w-full',
-      )}
-      role="group"
-      aria-labelledby={titleId}
+    <Card
+      // A permission spans the column, so every card puts Deny and the allow options in the same places.
+      className={cn('flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]', permission ? 'w-full' : 'w-fit max-w-full')}
+      group
+      title={interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}
+      mark={
+        interaction.kind === 'question' &&
+        (interaction.id.startsWith('uam-confirm-') || interaction.id.startsWith('uam-approval-')) ? (
+          <UamMark className="size-4" />
+        ) : (
+          <Icon aria-hidden="true" className="size-4" />
+        )
+      }
+      tone="attention"
       onKeyDownCapture={guard}
       onKeyUpCapture={guard}
     >
-      <h2 id={titleId} className="flex items-start gap-2 text-title text-ink">
-        {interaction.kind === 'question' &&
-        (interaction.id.startsWith('uam-confirm-') || interaction.id.startsWith('uam-approval-')) ? (
-          <UamMark className="mt-0.5 size-4" />
-        ) : (
-          <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
-        )}
-        <span>
-          {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}
-        </span>
-      </h2>
-      {!permission && interaction.agent_id && <AskedBy agentId={interaction.agent_id} className="mt-1" />}
+      {!permission && interaction.agent_id && <AskedBy agentId={interaction.agent_id} />}
       {interaction.kind === 'question' && interaction.id.startsWith('uam-approval-') ? (
         <ApprovalDetails detail={interaction.detail} />
       ) : write ? (
-        <div role="region" aria-label="Proposed change" className="mt-2 overflow-x-auto rounded-sm bg-sunken">
+        <div role="region" aria-label="Proposed change">
           {/^@@ /m.test(write.patch) ? (
             <Suspense
               fallback={
-                <p role="status" className="p-2 text-caption text-muted">
+                <p role="status" className="text-caption text-muted">
                   Loading the diff viewer…
                 </p>
               }
@@ -151,78 +146,60 @@ export function InteractionCard({
               <InlinePatch path={inFolder(write.path)} text={write.patch} />
             </Suspense>
           ) : (
-            <p className="px-3 py-2 text-caption text-muted">
-              <span className="font-mono text-ink">{inFolder(write.path)}</span>: no text change to show.
+            <p className="text-caption text-muted">
+              <Code>{inFolder(write.path)}</Code>: no text change to show.
             </p>
           )}
         </div>
       ) : interaction.detail && actions.length > 0 ? (
         // A form's body is the agent's plain text, never markdown.
-        <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-ui text-body">{interaction.detail}</p>
+        <Text className="whitespace-pre-wrap">{interaction.detail}</Text>
       ) : (
         detail && (
-          <pre
-            translate="no"
-            className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
-          >
-            {/* A permission's lines wrap at spaces only: a break after a hyphen ("rm -" / "f") would misstate what is allowed. A word wider than the card scrolls. */}
-            {permission
-              ? detail.split(/(\s+)/).map((part, i) =>
-                  i % 2 || !part ? (
-                    part
-                  ) : (
-                    <span key={i} className="whitespace-nowrap">
-                      {part}
-                    </span>
-                  ),
-                )
-              : detail}
-          </pre>
+          // A break after a hyphen ("rm -" / "f") would misstate what is allowed: only spaces break the lines.
+          <CodeBlock translate="no" variant="quiet" copy="none" wrap code={detail} />
         )
       )}
       {permission && interaction.intention && (
-        <p className="mt-1 [overflow-wrap:anywhere] text-caption text-muted">{interaction.intention}</p>
+        <Text size="s" tone="neutral">
+          {interaction.intention}
+        </Text>
       )}
       {risk && (
-        <p className="mt-1 flex items-center gap-1.5 text-caption text-warning">
+        <Text size="s" tone="warning" className="flex items-center gap-1.5">
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
           {risk}
-        </p>
+        </Text>
       )}
       {link && (
-        <div className="mt-2 text-ui">
-          <a
-            href={link}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="break-all text-link underline underline-offset-2"
-          >
+        <div className="flex flex-col items-start gap-1">
+          <Link href={link} target="_blank" rel="noopener noreferrer" className="break-all">
             {link}
-          </a>
-          <p className="mt-1 text-caption text-muted">
+          </Link>
+          <Text size="s" tone="neutral">
             UAM does not open this link. Open it yourself, then choose Done.
-          </p>
+          </Text>
         </div>
       )}
       {permission ? (
         <>
-          {interaction.assisted && <Note className="mt-2">{assistedNote(interaction.assisted, meta)}</Note>}
-          {interaction.hold && <Note className="mt-2">{interaction.hold}</Note>}
-          {!permitted && <Note className="mt-2">This agent does not take decisions from here.</Note>}
+          {interaction.assisted && <Note>{assistedNote(interaction.assisted, meta)}</Note>}
+          {interaction.hold && <Note>{interaction.hold}</Note>}
+          {!permitted && <Note>This agent does not take decisions from here.</Note>}
           {permitted && wider.length > 0 && (
             // Keep the scope visible even when a risky request gives all actions equal weight.
-            <div className="mt-2 flex flex-col gap-0.5 text-caption text-muted">
-              {once && <p>{once.label} applies to this request only.</p>}
+            <Text as="div" size="s" tone="neutral" className="flex flex-col gap-0.5">
+              {once && <span>{once.label} applies to this request only.</span>}
               {wider.map((o) => (
-                <p key={o.id}>{o.hint}</p>
+                <span key={o.id}>{o.hint}</span>
               ))}
-            </div>
+            </Text>
           )}
           {permitted && session.capabilities.directory_grants && interaction.path_access && once?.allow_once && (
             <DirectoryAccess key={session.id} id={session.id} collapsed pending />
           )}
           {permitted && buttons.length > 0 && (
-            <div className="mt-3 flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
+            <div className="mt-1 flex flex-wrap justify-end gap-2 max-sm:[&>button]:grow">
               {buttons.map(({ option: o, variant }) => {
                 const button = (
                   <Button
@@ -273,12 +250,12 @@ export function InteractionCard({
           agentChoices={!!elicitation && elicitation.mode === 'form' && !elicitation.source}
         />
       )}
-      {!permission && !permitted && <Note className="mt-2">This agent does not take answers from here.</Note>}
+      {!permission && !permitted && <Note>This agent does not take answers from here.</Note>}
       {note && (
-        <Note tone="warn" role="alert" className="mt-2">
+        <Note tone="warn" role="alert">
           {note}
         </Note>
       )}
-    </section>
+    </Card>
   );
 }

@@ -1,9 +1,10 @@
+import { IconButton, Menu } from '@nodaic/ui';
 import { Ellipsis, SlidersHorizontal, Square } from 'lucide-react';
 import type { SessionDetail } from '../../api';
 import type { ToolsTrigger } from '../ComposerTools';
 import { Appear } from '../ui/appear';
 import { Button } from '../ui/button';
-import { Menu, type ActionItem } from '../ui/menu';
+import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 import type { ComposerStop } from './useStop';
 
@@ -33,18 +34,18 @@ export function StopButton(props: Readonly<StopProps>) {
               : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'
         }
       >
-        <Button
+        <IconButton
           ref={stop.button}
-          size="icon-md"
-          variant="danger"
-          aria-label={stopLabel(props)}
-
-          loading={busy === 'stop'}
+          round
+          variant="secondary"
+          tone="danger"
+          label={stopLabel(props)}
+          busy={busy === 'stop'}
           disabled={stop.waits || locked || !cancel}
           onClick={stop.stop}
         >
           <Square className="!size-3" fill="currentColor" />
-        </Button>
+        </IconButton>
       </Tip>
     </Appear>
   );
@@ -73,26 +74,25 @@ export function StopMenu({ tools, ...props }: Readonly<StopProps & { tools: Tool
     });
   if (!items.length) return null;
   return (
-    <Menu.Root modal={false}>
-      <Tip label="More actions">
-        <Menu.Trigger
-          render={
-            <Button
-              ref={tools.anchor}
-              size="icon-md"
-              variant="subtle"
-              aria-label="More actions"
-              tone="neutral"
-              disabled={locked}
-            />
-          }
-        >
-          <Ellipsis />
-        </Menu.Trigger>
-      </Tip>
-      <Menu.Content side="top" align="end">
-        <Menu.Actions items={items} />
-      </Menu.Content>
-    </Menu.Root>
+    <Menu
+      side="top"
+      align="end"
+      trigger={
+        <Tip label="More actions">
+          <Button
+            ref={tools.anchor}
+            size="icon-md"
+            variant="subtle"
+            aria-label="More actions"
+            tone="neutral"
+            disabled={locked}
+          >
+            <Ellipsis />
+          </Button>
+        </Tip>
+      }
+    >
+      <ActionItems items={items} />
+    </Menu>
   );
 }

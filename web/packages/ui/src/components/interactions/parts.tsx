@@ -1,10 +1,11 @@
 // What the cards of a request share: its outcome as a quiet row, who asks, and the command behind an approval.
+import { Notice } from '@nodaic/chat';
+import { CodeBlock, Disclosure } from '@nodaic/ui';
 import { MessageCircleQuestion, Shield, ShieldCheck, ShieldX, type LucideIcon } from 'lucide-react';
 import type { Interaction } from '../../api';
 import { cn } from '../../lib/cn';
 import { subagentName } from '../../lib/subagents';
 import { approvalMark } from '../../lib/transcript';
-import { Summary } from '../common';
 import { ToolText, uamText } from '../ui/uam';
 import { SubagentTag, useScope } from '../Subagents';
 
@@ -28,21 +29,15 @@ export function DecidedRow({ interaction, className }: Readonly<{ interaction: I
     .map((l) => l.trim())
     .find(Boolean);
   return (
-    <div className={cn('flex h-6 items-center gap-2 rounded-sm pl-1 text-code-sm text-muted', className)} title={full}>
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        <Icon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={2} />
-      </span>
-      <span className="shrink-0 text-ui text-body">
-        {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}
-      </span>
+    <Notice className={className} title={full} icon={<Icon aria-hidden="true" />} time={word}>
+      {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}{' '}
       {detail && (
-        <span className="min-w-0 truncate font-mono" title={detail}>
+        <span className="font-mono text-caption text-muted" title={detail}>
           {detail}
         </span>
       )}
-      <span className="ml-auto shrink-0 pr-1 text-caption">{word}</span>
       <span className="sr-only">: {full}</span>
-    </div>
+    </Notice>
   );
 }
 
@@ -66,11 +61,8 @@ export function AskedBy({ agentId, className }: Readonly<{ agentId: string; clas
 export function ApprovalDetails({ detail }: Readonly<{ detail?: string }>) {
   if (!detail) return null;
   return (
-    <details className="my-1 text-ui">
-      <Summary className="text-muted">View command and affected work</Summary>
-      <pre translate="no" className="mt-1 whitespace-pre-wrap font-mono text-code-sm [overflow-wrap:anywhere]">
-        {detail}
-      </pre>
-    </details>
+    <Disclosure summary="View command and affected work">
+      <CodeBlock translate="no" variant="quiet" copy="none" wrap code={detail} />
+    </Disclosure>
   );
 }

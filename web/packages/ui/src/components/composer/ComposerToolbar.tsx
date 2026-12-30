@@ -1,3 +1,4 @@
+import { Tag } from '@nodaic/ui';
 import { Archive, ArchiveRestore } from 'lucide-react';
 import { memo, type ReactNode, type RefObject } from 'react';
 import type { Project } from '../../api';
@@ -5,11 +6,11 @@ import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
 import { ASIDE_COMMAND } from '../AskAside';
 import { WITHOUT_BROWSER } from '../ComposerBrowser';
+import { ComputerRuleLine } from '../ComposerComputer';
 import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
 import { Button } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { Tip } from '../ui/tooltip';
 import { AttachButton } from './AttachButton';
 import { ModelPicker, ModelValue } from './ModelPicker';
@@ -89,7 +90,10 @@ function AnswerRow({
     computer && answering.kind === 'question' ? [...(answering.questions[0]?.choices ?? [])].reverse() : [];
   const decline = browser ? WITHOUT_BROWSER : computer ? 'Do not run' : 'Decline';
   return (
-    <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+      {computer && answering.kind === 'question' && (
+        <ComputerRuleLine key={answering.interaction.id} interaction={answering.interaction} />
+      )}
       {!locked && !computer && <AttachButton task={task} attach={attach} />}
       {/* The risk stays in sight while the owner answers: the permission and the ring come onto this row when they have
           one to say. The Tools panel opens without them too ("Change budget"). */}
@@ -207,28 +211,21 @@ function ControlRow({
     <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
   );
   const aside = message.cmdName === ASIDE_COMMAND && message.asideOK;
-  // A narrow phone shows the ring without its number beside Stop or a risk's word, and no ring at all while the actions
-  // need the most room: Stop, Send and Send's menu, or the word for an aside.
-  const tight = settledRow || stop.shown || settings.mode !== 'safe' || settings.modeUnknown || settings.autopilot;
+  // The actions take the whole row on narrow phones when Send has a menu or an aside needs its label.
   const crowded = aside || (stop.shown && rules.twoChoices && !rules.cannotSubmit);
   return (
     // Its own width folds it, a phone's or a conversation's beside a panel: what is left keeps its words whole.
-    <div
-      className={cn(
-        '@container/toolbar flex min-w-0 items-center gap-1',
-        settledRow && shut ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2 max-[23rem]:gap-0.5 max-[23rem]:px-1',
-      )}
-    >
+    <div className="flex min-w-0 items-center gap-1 @max-[30rem]/toolbar:gap-0">
       {settledRow && (
         <>
           <span
             className={cn(
-              'mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink',
+              'mx-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink',
               // A narrow row has Attach and Send too: the text field above says that a message reopens it.
-              !shut && 'ml-1.5 @max-md/toolbar:sr-only',
+              !shut && '@max-[30rem]/toolbar:sr-only',
             )}
           >
-            <Archive aria-hidden="true" className="size-3.5 text-muted @max-md/toolbar:hidden" />
+            <Archive aria-hidden="true" className="size-3.5 text-muted @max-[30rem]/toolbar:hidden" />
             {session.stage === 'settled' ? 'Settled' : 'Archived'}
           </span>
           <Button size="sm" variant="secondary" loading={reopen.busy} onClick={reopen.reopen}>
@@ -236,7 +233,7 @@ function ControlRow({
             {session.stage === 'settled' ? 'Reopen' : 'Unarchive'}
           </Button>
           {session.stage === 'archived' && (
-            <span className="shrink-0 text-caption text-muted max-sm:sr-only">This thread is read-only.</span>
+            <span className="mx-2 shrink-0 text-caption text-muted max-sm:sr-only">This thread is read-only.</span>
           )}
         </>
       )}
@@ -245,18 +242,17 @@ function ControlRow({
         // One bar in the chips' 28px height with the delayed Loading line over it, so the row keeps its height and
         // the composer does not move when the catalogs land.
         <div className="relative flex h-7 max-w-48 grow basis-0 items-center overflow-hidden">
-          <div aria-hidden="true" className="h-5 w-full rounded-sm bg-sunken" />
-          <Loading label="Loading the model catalog…" className="absolute inset-0 min-h-0 px-2 whitespace-nowrap" />
+          <Loading label="Loading the model catalog…" className="min-h-0 whitespace-nowrap" />
         </div>
       ) : (
         <>
           {settledRow ? (
             // A narrow row has its state and Reopen first, and the values behind one button.
             <>
-              <span className="@min-md/toolbar:hidden">
+              <span className="@min-[30rem]/toolbar:hidden">
                 <ReadOnlyValues task={task} settings={settings} project={project} />
               </span>
-              <span className="contents @max-md/toolbar:hidden">
+              <span className="contents @max-[30rem]/toolbar:hidden">
                 <ModelValue settings={settings} contextSizes={!!session.capabilities.context_size} />
                 {permission}
               </span>
@@ -276,25 +272,26 @@ function ControlRow({
         </>
       )}
       {/* The room the row leaves, for the ring and then the branch. The branch gives way first, to its glyph with its name
-          for screen readers and then whole; only then do the effort and the model's name on the left. */}
+          for screen readers; then the number beside the ring, which the ring shows too, and then the branch; only then do
+          the effort and the model's name on the left. */}
       <span
         className={cn(
-          '@container/room flex flex-1 items-center justify-end gap-1',
-          // The ring's own width, which the measured room does not take from it.
-          tight ? 'min-w-11 @min-[21rem]/toolbar:min-w-15.5' : 'min-w-15.5',
-          session.agent && (tight ? '@min-[21rem]/toolbar:min-w-20' : 'min-w-20'),
+          'group/room @container/room flex min-w-11 flex-1 items-center justify-end gap-1',
+          // On a phone the model's name gives way to the number beside the ring; on the narrowest one the number goes.
+          !subagent && !!session.context?.limit && '@min-[20rem]/toolbar:min-w-16',
           // The narrowest phone then has no room for the ring: it is back once the message went.
           crowded && '@max-[20rem]/toolbar:hidden',
         )}
       >
         <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
-          {(trigger) => <ToolsButton task={task} trigger={trigger} tight={tight} />}
+          {(trigger) => <ToolsButton task={task} trigger={trigger} />}
         </Tools>
         <span
           data-composer-foot=""
           className={cn(
-            'flex min-w-0 items-center not-empty:min-w-11 @max-[7rem]/room:hidden @max-[11rem]/room:[&_.truncate]:sr-only',
-            settledRow && '@max-md/toolbar:hidden',
+            'flex min-w-0 items-center not-empty:min-w-11 @max-[9.5rem]/room:[&_.truncate]:sr-only',
+            session.agent ? '@max-[7rem]/room:hidden' : '@max-[5.75rem]/room:hidden',
+            settledRow && '@max-[30rem]/toolbar:hidden',
           )}
         >
           {project && !newTask && <PlaceFoot session={session} project={project} />}
@@ -308,11 +305,11 @@ function ControlRow({
         )}
         {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
         {aside && (
-          <Chip tone="accent" className="shrink-0 @max-[20.5rem]/toolbar:px-1">
+          <Tag tone="info">
             <span>
-              Aside<span className="@max-md/toolbar:sr-only"> · not sent to the agent</span>
+              Aside<span className="@max-[30rem]/toolbar:sr-only"> · not sent to the agent</span>
             </span>
-          </Chip>
+          </Tag>
         )}
         {(busy === 'stop' || stop.stopping) && (
           <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Stopping…</output>

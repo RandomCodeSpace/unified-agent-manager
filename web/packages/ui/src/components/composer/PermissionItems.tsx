@@ -1,11 +1,11 @@
+import { List, ListItem, MenuContent, MenuRadioGroup, MenuSeparator, Note } from '@nodaic/ui';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type PermissionMode, type SessionDetail } from '../../api';
-import { cn } from '../../lib/cn';
 import { awaitsUser, type SessionGrant } from '../../lib/transcript';
 import { clockTime } from '../common';
-import { Menu } from '../ui/menu';
+import { Button } from '../ui/button';
 import { MODE_TEXT, UNKNOWN_RISK, type Choice } from './shared';
 import type { NextSettings } from './useNextSettings';
 import { hintPath } from '../../lib/filePaths';
@@ -51,24 +51,26 @@ export function PermissionItems({
   ];
   return (
     <>
-      <Menu.RadioGroup value={modeUnknown ? '' : mode} onValueChange={(v) => onChooseMode(v as PermissionMode)}>
-        <Menu.Label>Permissions</Menu.Label>
-        {choices.map((c) => (
-          <Menu.RadioItem
-            key={c.value}
-            value={c.value}
-            description={c.description}
-            disabled={busy || c.disabled}
-            className={cn(c.value === 'yolo' && mode === 'yolo' && 'text-attention')}
-            closeOnClick
-          >
-            {c.label}
-          </Menu.RadioItem>
-        ))}
-      </Menu.RadioGroup>
-      {modeUnknown && <p className="max-w-72 px-2 py-1 text-caption text-warning">{UNKNOWN_RISK.text}</p>}
+      <MenuRadioGroup
+        label="Permissions"
+        closeOnChoice
+        // No choice of these: `undefined` would leave the last one of the menu's own.
+        value={modeUnknown ? ('' as PermissionMode) : mode}
+        onValueChange={onChooseMode}
+        options={choices.map((c) => ({
+          value: c.value as PermissionMode,
+          label: c.value === 'yolo' && mode === 'yolo' ? <span className="text-attention">{c.label}</span> : c.label,
+          detail: c.description,
+          disabled: busy || c.disabled,
+        }))}
+      />
+      {modeUnknown && (
+        <Note tone="warning" className="mx-2 my-1">
+          {UNKNOWN_RISK.text}
+        </Note>
+      )}
       {grants.length > 0 && (
-        <SessionGrantItems sessionId={session.id} folders={[session.workdir, session.real_workdir]} grants={grants} />
+        <SessionGrants sessionId={session.id} folders={[session.workdir, session.real_workdir]} grants={grants} />
       )}
     </>
   );
@@ -87,7 +89,7 @@ function AlsoAllowed({ session }: Readonly<{ session: SessionDetail }>) {
         Also allows {waiting.length === 1 ? '1 waiting request' : `${waiting.length} waiting requests`}
       </span>
       {waiting.slice(0, 3).map((ix) => (
-        <span key={ix.id} className="block truncate pl-4 font-mono text-code-sm text-body">
+        <span key={ix.id} className="block truncate pl-4 font-mono text-caption text-body">
           {ix.detail?.split('\n').find((l) => l.trim()) ?? ix.title}
         </span>
       ))}
@@ -96,10 +98,10 @@ function AlsoAllowed({ session }: Readonly<{ session: SessionDetail }>) {
 }
 
 /**
- * The session grants, under the permissions they bypass: each with the request that gave it and
- * when. Copilot clears its session grants only all at once, so Revoke on one clears them all, and says so.
+ * The session grants, under the permissions they bypass: each with the request that gave it and when. Copilot clears
+ * its session grants only all at once, so there is one Revoke for all of them.
  */
-function SessionGrantItems({
+function SessionGrants({
   sessionId,
   folders,
   grants,
@@ -124,41 +126,33 @@ function SessionGrantItems({
     }
   }
   return (
-    <Menu.Group aria-label="Allowed for this session">
-      <div className="flex items-center justify-between gap-2 pr-1">
-        <Menu.Label>Allowed for this session</Menu.Label>
-        <Menu.Item
-          closeOnClick={false}
-          disabled={busy}
-          className="w-auto text-caption text-accent"
-          onClick={() => void clear()}
-        >
-          Clear all
-        </Menu.Item>
-      </div>
-      {grants.map((g) => (
-        <Menu.Item key={g.id} closeOnClick={false} disabled={busy} className="items-start" onClick={() => void clear()}>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span>{g.what}</span>{' '}
-            <span className="truncate text-caption text-muted">
-              Since {g.first ? `${request(g.first)}, ` : ''}
-              {clockTime(g.time)}
-            </span>
-          </span>{' '}
-          <span className="shrink-0 rounded-sm bg-fill px-1.5 text-caption text-body">Revoke</span>
-          <span className="sr-only">. Copilot clears every session grant at once.</span>
-        </Menu.Item>
-      ))}
-      <p className="max-w-72 px-2 pb-1 text-caption text-muted">
-        {grants.length > 1
-          ? 'Revoke clears every grant: Copilot cannot drop one alone.'
-          : 'Until the Copilot session ends.'}
-      </p>
-      {error && (
-        <p role="alert" className="max-w-72 px-2 pb-1 text-caption text-error">
-          {error}
-        </p>
-      )}
-    </Menu.Group>
+    <>
+      <MenuSeparator />
+      <MenuContent label="Allowed for this session">
+        <div className="flex flex-col gap-2">
+          <List compact>
+            {grants.map((g) => (
+              <ListItem key={g.id} title={g.what}>
+                <span className="block truncate">
+                  Since {g.first ? `${request(g.first)}, ` : ''}
+                  {clockTime(g.time)}
+                </span>
+              </ListItem>
+            ))}
+          </List>
+          <div className="flex items-center justify-between gap-2 text-caption text-muted">
+            <span>{grants.length > 1 ? 'Copilot cannot drop one alone.' : 'Until the Copilot session ends.'}</span>
+            <Button size="xs" variant="secondary" loading={busy} onClick={() => void clear()}>
+              {grants.length > 1 ? 'Revoke all' : 'Revoke'}
+            </Button>
+          </div>
+          {error && (
+            <Note tone="danger" role="alert">
+              {error}
+            </Note>
+          )}
+        </div>
+      </MenuContent>
+    </>
   );
 }
