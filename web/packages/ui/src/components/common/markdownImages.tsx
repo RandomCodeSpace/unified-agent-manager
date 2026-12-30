@@ -1,3 +1,4 @@
+import { ButtonLink, ProseImage, Tag } from '@nodaic/ui';
 import { ExternalLink, ImageIcon, ImageOff } from 'lucide-react';
 import { useContext, useState } from 'react';
 import { useApi } from '../../ApiContext';
@@ -8,7 +9,7 @@ import { tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { Lightbox } from '../Attachments';
 import { GitLabItemsContext } from '../GitLabStrip';
-import { buttonVariants } from '../ui/button';
+import { Button } from '../ui/button';
 import { MdBaseContext, SessionContext, WorkdirContext } from './codeBlock';
 import { FileLink, InLinkContext } from './fileLink';
 import { keptMap } from '../../lib/kept';
@@ -16,24 +17,23 @@ import { keptMap } from '../../lib/kept';
 /** Natural sizes of local images that loaded, by URL, so a block parsed again reserves the same box before the bytes arrive. */
 const imageSizes = keptMap<{ width: number; height: number }>(500);
 
-const IMAGE_NOTE =
-  'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-sunken px-2 py-1 align-middle text-caption text-body';
-
 /** A compact stand-in where an image cannot show: the alt text and the path, never a broken-image glyph. */
 function ImageNote({ alt, detail, href }: { alt: string; detail: string; href?: string }) {
-  const body = (
-    <>
-      <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>{alt || 'Image'}</span>
-      <span className={cn('truncate text-muted', PHONE_LINES)}>{detail}</span>
-    </>
+  const note = (
+    <span className="inline-flex max-w-full items-center gap-2">
+      <Tag>
+        <ImageOff aria-hidden="true" />
+        {alt || 'Image'}
+      </Tag>
+      <span className={cn('min-w-0 truncate text-caption text-muted', PHONE_LINES)}>{detail}</span>
+    </span>
   );
   return href ? (
-    <a href={href} rel="noopener noreferrer" target="_blank" className={cn(IMAGE_NOTE, 'hover:underline')}>
-      {body}
+    <a href={href} rel="noopener noreferrer" target="_blank">
+      {note}
     </a>
   ) : (
-    <span className={IMAGE_NOTE}>{body}</span>
+    note
   );
 }
 
@@ -44,12 +44,7 @@ const stopsWhenGone = (media: HTMLMediaElement | null) => () => media?.pause();
 export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: string; name: string }>) {
   if (kind === 'pdf')
     return (
-      <iframe
-        src={url}
-        title={`Preview ${name}`}
-        referrerPolicy="no-referrer"
-        className="min-h-96 w-full flex-1 rounded-sm bg-raised"
-      />
+      <iframe src={url} title={`Preview ${name}`} referrerPolicy="no-referrer" className="min-h-96 w-full flex-1" />
     );
   // A file the agent made carries no caption track to offer.
   if (kind === 'video')
@@ -60,7 +55,7 @@ export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: str
         src={url}
         controls
         preload="metadata"
-        className="max-h-[70vh] w-full rounded-sm bg-sunken"
+        className="max-h-[70vh] w-full"
         aria-label={name}
       />
     );
@@ -86,42 +81,48 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
   const inLink = useContext(InLinkContext);
   if (failedUrl === url) return <ImageNote alt={alt} detail={path} />;
   const name = path.split('/').pop() || path;
-  const image = (
-    <img
-      src={url}
-      alt={alt}
-      title={path}
-      width={size?.width}
-      height={size?.height}
-      loading="lazy"
-      decoding="async"
-      className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm bg-sunken object-contain"
-      onError={() => setFailed(url)}
-      onLoad={(e) => {
-        const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-        if (width && height && !size) {
-          imageSizes.set(url, { width, height });
-          setSize({ width, height });
-        }
-      }}
-    />
-  );
+  const loaded = (image: EventTarget) => {
+    const { naturalWidth: width, naturalHeight: height } = image as HTMLImageElement;
+    if (width && height && !size) {
+      imageSizes.set(url, { width, height });
+      setSize({ width, height });
+    }
+  };
   // Inside a web link it is that link's picture.
-  if (inLink) return image;
+  if (inLink)
+    return (
+      <img
+        src={url}
+        alt={alt}
+        title={path}
+        width={size?.width}
+        height={size?.height}
+        loading="lazy"
+        decoding="async"
+        className="block h-auto max-h-[480px] w-auto max-w-full object-contain"
+        onError={() => setFailed(url)}
+        onLoad={(e) => loaded(e.currentTarget)}
+      />
+    );
   return (
     <>
-      <button
-        type="button"
-        className="lift block max-w-full rounded-sm text-left"
+      {/* The press opens the preview, or this viewer with its path and link, not the picture's own window. */}
+      <ProseImage
+        src={url}
+        alt={alt || name}
         aria-label={`Open ${alt || name}`}
-        onClick={(event) =>
-          preview
-            ? preview({ url, name: alt || name, description: path, image: true, file: true }, event.currentTarget)
-            : setOpen(true)
-        }
-      >
-        {image}
-      </button>
+        title={path}
+        width={size?.width}
+        height={size?.height}
+        onLoadCapture={(e) => loaded(e.target)}
+        onErrorCapture={() => setFailed(url)}
+        onClick={(event) => {
+          event.preventDefault();
+          if (preview)
+            preview({ url, name: alt || name, description: path, image: true, file: true }, event.currentTarget);
+          else setOpen(true);
+        }}
+      />
       {!preview && (
         <Lightbox
           open={open}
@@ -131,15 +132,10 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
           src={url}
           alt={alt || name}
           footer={
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonVariants({ variant: 'secondary', size: 'md' })}
-            >
+            <ButtonLink href={url} target="_blank" rel="noopener noreferrer" variant="secondary">
               <ExternalLink />
               Open original
-            </a>
+            </ButtonLink>
           }
         />
       )}
@@ -177,30 +173,34 @@ function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
   if (failed) return <ImageNote alt={alt} detail={src} href={inLink ? undefined : src} />;
   if (!loaded && !trustedImage(url, gitlabHost)) {
     return (
-      <span className={IMAGE_NOTE}>
-        <ImageIcon className="size-3.5 shrink-0" aria-hidden="true" />
-        <span>{alt || 'Image'}</span>
+      <span className="inline-flex max-w-full items-center gap-2 text-caption">
+        <Tag>
+          <ImageIcon aria-hidden="true" />
+          {alt || 'Image'}
+        </Tag>
         <a
           href={src}
           rel="noopener noreferrer"
           target="_blank"
           title={src}
-          className="truncate text-muted hover:underline"
+          className="min-w-0 truncate text-muted hover:underline"
         >
           {url.host}
         </a>
-        <button
-          type="button"
+        <Button
+          variant="link"
+          size="xs"
+          tone="info"
           aria-label={`Load image from ${url.host}`}
           title="Images from other sites load only when you ask"
-          className="shrink-0 rounded-xs text-link underline decoration-link/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
+          className="shrink-0"
           onClick={() => {
             loadedImages.set(src, true);
             setLoaded(true);
           }}
         >
           Load image
-        </button>
+        </Button>
       </span>
     );
   }
@@ -212,7 +212,7 @@ function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
       loading="lazy"
       decoding="async"
       onError={() => setFailed(true)}
-      className={cn('h-auto max-h-[480px] w-auto max-w-full rounded-sm', inLink ? 'inline-block' : 'block')}
+      className={cn('h-auto max-h-[480px] w-auto max-w-full', inLink ? 'inline-block' : 'block')}
     />
   );
   if (inLink) return image;
@@ -252,7 +252,7 @@ export function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) 
         alt={text}
         loading="lazy"
         decoding="async"
-        className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm"
+        className="block h-auto max-h-[480px] w-auto max-w-full"
       />
     );
   if (src && /^https:/i.test(src)) return <RemoteImage key={src} src={src} alt={text} />;

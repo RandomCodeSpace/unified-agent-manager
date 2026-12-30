@@ -3,9 +3,15 @@ import { cn } from '../../lib/cn';
 import { UAM_NAME } from '../../lib/words';
 import { uamCallParts } from '../../lib/transcript/uamCalls';
 
-/** Direction. The arrow carries the accent only for the product itself and its own actions. */
+/** The arrow of the logo: its own colour in the light and in the dark, as each brand mark has. */
+const ARROW = 'light-dark(#4864e8, #8ca1ff)';
+
+/**
+ * Direction. The arrow carries the accent only for the product itself and its own actions. `className` gives the size,
+ * else the mark is as high as the words beside it.
+ */
 export function UamMark({
-  className,
+  className = 'size-[1.1em]',
   mono,
   running,
 }: Readonly<{ className?: string; mono?: boolean; running?: boolean }>) {
@@ -14,12 +20,14 @@ export function UamMark({
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill="currentColor"
-      className={cn('inline-block size-[1.1em] shrink-0 align-[-0.2em]', className)}
+      className={cn('inline-block shrink-0 align-[-0.2em]', className)}
     >
       <path d="M2 2h5v10a5 5 0 0 0 10 0v-1l5-5v6a10 10 0 0 1-20 0Z" />
       <path
         d="M9.5 2H22L9.5 14.5l2-7.5Z"
-        className={cn(!mono && 'fill-direction', running && 'origin-center animate-breathe motion-reduce:animate-none')}
+        data-running={running || undefined}
+        data-arrow={mono ? undefined : ''}
+        style={mono ? undefined : { fill: ARROW }}
       />
     </svg>
   );

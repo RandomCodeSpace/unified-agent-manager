@@ -1,5 +1,4 @@
-// Loads and shows a look of Nodaic. Apart from lib/theme.ts, which the frame of a diagram has too: that frame is one
-// document and takes no files of a look.
+// Loads and shows a look of Nodaic.
 
 import { LOOK_KEY, loadLook, show, store, type Look } from './theme';
 

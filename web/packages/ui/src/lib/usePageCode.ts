@@ -12,7 +12,7 @@ export function usePageCode({
   state: { selectedId, loaded, connection },
   view: { newTask, shownAgent, settingsOpen, routinesFor },
   palettes: { paletteOpen, searchOpen, closePalettes },
-  threadDialogs: { tryModel, unsaved, shipConfirm, dropThreadDialogs },
+  threadDialogs: { question, tryModel, unsaved, shipConfirm, dropThreadDialogs },
   onCodeLost,
 }: {
   state: State;
@@ -22,7 +22,8 @@ export function usePageCode({
   /** Says that the code did not come, or gives way to a new version of the page. */
   onCodeLost: () => void;
 }) {
-  const dialogWaits = paletteOpen || searchOpen || !!tryModel || unsaved.guard.open || shipConfirm.open;
+  const dialogWaits =
+    paletteOpen || searchOpen || question.taskDialogOpen || !!tryModel || unsaved.guard.open || shipConfirm.open;
   const viewWaits = selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
   const dropDialogs = useCallback(() => {
     closePalettes();

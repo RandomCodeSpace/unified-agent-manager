@@ -1,12 +1,13 @@
+import { InputGroup, Skeleton as Lines, Text, type Tone } from '@nodaic/ui';
 import { Sparkles } from 'lucide-react';
 import {
   createContext,
-  startTransition,
   useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -94,16 +95,29 @@ export const useStreamLost = () => useContext(StreamLostContext);
 export const useCodeLost = () => useContext(CodeLostContext);
 
 /** True while the media query matches; follows changes. */
+/** One listener for each query, however many parts of the page read it: each message of a long thread does. */
+const media = new Map<string, { list: MediaQueryList; readers: Set<() => void>; tell: () => void }>();
+function watchMedia(query: string, reader: () => void) {
+  let watched = media.get(query);
+  if (!watched) {
+    const readers = new Set<() => void>();
+    watched = { list: window.matchMedia(query), readers, tell: () => readers.forEach((read) => read()) };
+    watched.list.addEventListener('change', watched.tell);
+    media.set(query, watched);
+  }
+  const { list, readers, tell } = watched;
+  readers.add(reader);
+  return () => {
+    readers.delete(reader);
+    if (readers.size) return;
+    list.removeEventListener('change', tell);
+    media.delete(query);
+  };
+}
+
 export function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const on = () => setMatches(m.matches);
-    on();
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, [query]);
-  return matches;
+  const subscribe = useCallback((reader: () => void) => watchMedia(query, reader), [query]);
+  return useSyncExternalStore(subscribe, () => (media.get(query)?.list ?? window.matchMedia(query)).matches);
 }
 
 export function relTime(iso: string, now = Date.now()): string {
@@ -130,48 +144,20 @@ function formatted(at: Date | string, name: string, options: Intl.DateTimeFormat
   return format.format(date);
 }
 
-/** A clock time in the browser's locale ("2:05 PM" or "14:05"); `seconds` adds them for step timelines. */
-export function clockTime(at: Date | string, seconds = false): string {
-  return formatted(at, seconds ? 'clock-seconds' : 'clock', {
-    hour: 'numeric',
-    minute: '2-digit',
-    ...(seconds && { second: '2-digit' }),
-  });
-}
+/** A clock time in the browser's locale ("2:05 PM" or "14:05"). */
+export const clockTime = (at: Date | string): string => formatted(at, 'clock', { hour: 'numeric', minute: '2-digit' });
 
-/** A full date and time in the browser's locale ("Oct 5, 2026, 2:05 PM"): tooltips and records. */
-export function dateTime(at: Date | string): string {
-  return formatted(at, 'date-time', { dateStyle: 'medium', timeStyle: 'short' });
-}
+/** The full date and time, for a tooltip; `seconds` for steps, some of which take less than a minute. */
+export const dateTime = (at: Date | string, seconds = false): string =>
+  formatted(at, seconds ? 'date-time-seconds' : 'date-time', {
+    dateStyle: 'medium',
+    timeStyle: seconds ? 'medium' : 'short',
+  });
 
 /** A past time in words: "just now", else "5m ago". */
 export function timeAgo(iso: string, now = Date.now()): string {
   const t = relTime(iso, now);
   return t === 'now' ? 'just now' : `${t} ago`;
-}
-
-/**
- * Whether a scroll container has been scrolled away from its top, for the pane header's fade
- * (`data-scrolled`). Watches a sentinel placed first inside the container through an
- * IntersectionObserver, so nothing runs per scroll event; the returned ref goes on the sentinel.
- * The fade is a transition: reaching the top must not restart a history page's render under way.
- */
-export function useScrolled(): [boolean, (el: HTMLElement | null) => void] {
-  const [scrolled, setScrolled] = useState(false);
-  const ref = useCallback((el: HTMLElement | null) => {
-    if (!el?.parentElement) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        // A pane skipped under Settings (content-visibility: hidden) reads as scrolled away; keep its last state, or the fade flashes on the way back.
-        if (el.checkVisibility?.() === false) return;
-        startTransition(() => setScrolled(!entry.isIntersecting));
-      },
-      { root: el.parentElement },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [scrolled, ref];
 }
 
 /** True while `el` is off screen (scrolled away, or the dock under a phone's keyboard), so its animation pauses. */
@@ -186,45 +172,20 @@ export function useOffScreen(el: HTMLElement | null): boolean {
   return off;
 }
 
-/** The sentinel `useScrolled` watches: the first child of the scroll container (its last tells of more below), taking no room. */
-export function ScrollSentinel({ sentinelRef }: Readonly<{ sentinelRef: (el: HTMLElement | null) => void }>) {
-  return <div ref={sentinelRef} aria-hidden="true" className="-mb-px h-px" />;
-}
-
 /**
- * A skeleton (DESIGN.md Placeholder and loading states): `rows` bars of `sunken` in the shape
- * of what is coming, with the delayed quiet ring and label while a list or transcript first
- * loads. Decorative companion skeletons stay still; the caller marks the region `aria-busy`.
+ * A skeleton (DESIGN.md Placeholder and loading states): the lines of what is coming, with the delayed quiet ring and
+ * label while a list or transcript first loads. The caller marks the region `aria-busy`.
  */
-const SKELETON_WIDTHS = ['w-3/4', 'w-full', 'w-1/2'];
-
 export function Skeleton({
   label,
   rows = 3,
-  className,
-  rowClassName,
-  children,
-  ...props
-}: Readonly<{
-  label: string;
-  rows?: number;
-  className?: string;
-  rowClassName?: string;
-  children?: ReactNode;
-  'aria-hidden'?: boolean | 'true';
-}>) {
-  const hidden = !!props['aria-hidden'];
+  size = 'text',
+  className = 'gap-3',
+}: Readonly<{ label: string; rows?: number; size?: 'text' | 'row'; className?: string }>) {
   return (
-    <div aria-hidden={hidden || undefined} className={cn('flex flex-col gap-3', className)}>
-      {!hidden && <Loading label={label} />}
-      {Array.from({ length: rows }, (_, i) => (
-        <div
-          key={i}
-          aria-hidden="true"
-          className={cn('h-4 rounded-sm bg-fill', SKELETON_WIDTHS[i % 3], rowClassName)}
-        />
-      ))}
-      {children}
+    <div className={cn('flex flex-col', className)}>
+      <Loading label={label} />
+      <Lines lines={rows} size={size} />
     </div>
   );
 }
@@ -232,11 +193,18 @@ export function Skeleton({
 /** The conversation's skeleton: a user bubble at the right, then assistant lines, in the transcript's gutters. */
 export function TranscriptSkeleton({ label = 'Loading the conversation…' }: Readonly<{ label?: string }>) {
   return (
-    <div className="flex flex-col gap-6 px-3 pt-6 sm:px-4 md:px-6">
-      <Skeleton label={label} rows={0} className="items-end">
-        <div aria-hidden="true" className="h-11 w-[min(60%,480px)] rounded-lg bg-fill" />
-      </Skeleton>
-      <Skeleton label="" rows={4} aria-hidden="true" />
+    // Directly after the header the list has not mounted yet, so it cannot supply its own gutters.
+    <div className="flex flex-col gap-6 pt-6 [header+&]:px-4 sm:[header+&]:px-6">
+      <Loading label={label} />
+      <div className="h-16 w-[min(60%,480px)] self-end">
+        <Lines size="block" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Lines className="w-4/5" />
+        <Lines />
+        <Lines className="w-11/12" />
+        <Lines className="w-1/2" />
+      </div>
     </div>
   );
 }
@@ -334,48 +302,41 @@ export function InlineName({
   };
   return (
     // The field and its button are one: the name is saved when the focus leaves both.
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- It only hears what its field and button do.
-    <span
-      className={cn('relative flex min-w-0 flex-1 items-center', className)}
+    <InputGroup
+      className={cn('min-w-0 flex-1', className)}
       onKeyDown={onKeyDown}
       onBlur={onBlur}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
+      end={
+        onSuggest && (
+          <Tip label={suggesting ? 'A title is being written' : 'Suggest a title'}>
+            <Button
+              size="icon-sm"
+              aria-label="Suggest a title"
+              // Not `disabled`: a press on a disabled button takes the focus out of the field, which saves it.
+              aria-disabled={suggesting || undefined}
+              tone="neutral"
+              // The press leaves the focus in the field, so nothing is saved before the click.
+              onPointerDown={() => {
+                pressed.current = true;
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                pressed.current = false;
+                if (suggesting || done.current) return;
+                finish(false);
+                onSuggest();
+              }}
+            >
+              <Sparkles />
+            </Button>
+          </Tip>
+        )
+      }
     >
-      <Input
-        ref={ref}
-        size="sm"
-        aria-label={label}
-        className={cn('h-full', onSuggest && 'pr-8')}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      {onSuggest && (
-        <Tip label={suggesting ? 'A title is being written' : 'Suggest a title'}>
-          <Button
-            size="icon-sm"
-            aria-label="Suggest a title"
-            // Not `disabled`: a press on a disabled button takes the focus out of the field, which saves it.
-            aria-disabled={suggesting || undefined}
-            className="absolute right-0.5"
-            tone="neutral"
-            // The press leaves the focus in the field, so nothing is saved before the click.
-            onPointerDown={() => {
-              pressed.current = true;
-            }}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              pressed.current = false;
-              if (suggesting || done.current) return;
-              finish(false);
-              onSuggest();
-            }}
-          >
-            <Sparkles />
-          </Button>
-        </Tip>
-      )}
-    </span>
+      <Input ref={ref} size="sm" strong aria-label={label} value={value} onChange={(e) => setValue(e.target.value)} />
+    </InputGroup>
   );
 }
 
@@ -390,19 +351,27 @@ export function Loading({
 }: Readonly<{ label?: string; delay?: number; className?: string }>) {
   const late = useLate(true, delay);
   return (
-    <output aria-busy="true" className={cn('flex min-h-8 items-center gap-2 text-caption text-muted', className)}>
-      {late && (
-        <span className="flex items-center gap-2 animate-fade-in">
-          <Spinner className="border-2 border-current/22 border-t-current text-muted" />
+    <output aria-busy="true" className={cn('flex min-h-8 items-center', className)}>
+      {late ? (
+        <Text as="span" size="s" tone="neutral" className="flex items-center gap-2">
+          <Spinner />
           {label}
-        </span>
+        </Text>
+      ) : (
+        <span className="sr-only">{label}</span>
       )}
-      {!late && <span className="sr-only">{label}</span>}
     </output>
   );
 }
 
-/** A `caption` line for feedback: `error` and `warn` are the only coloured ones. */
+const NOTE_TONE: Record<'muted' | 'error' | 'warn' | 'info', Tone | undefined> = {
+  muted: 'neutral',
+  error: 'danger',
+  warn: 'warning',
+  info: undefined,
+};
+
+/** A small line for feedback: `error` and `warn` are the only coloured ones. */
 export function Note({
   tone = 'muted',
   className,
@@ -420,20 +389,8 @@ export function Note({
   quiet?: boolean;
 }>) {
   return (
-    <p
-      id={id}
-      aria-hidden={quiet || undefined}
-      role={role}
-      className={cn(
-        'text-caption animate-fade-in',
-        tone === 'error' && 'text-error',
-        tone === 'warn' && 'text-warning',
-        tone === 'info' && 'text-info',
-        tone === 'muted' && 'text-muted',
-        className,
-      )}
-    >
+    <Text id={id} size="s" tone={NOTE_TONE[tone]} aria-hidden={quiet || undefined} role={role} className={className}>
       {children}
-    </p>
+    </Text>
   );
 }

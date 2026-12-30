@@ -1,7 +1,7 @@
 // A thread on screen. Each subject of it has its own file in task/ and workColumn/; here they are put together, in the
 // order in which their effects must run.
 
-import { Suspense, memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   LIVE,
   type Badge,
@@ -23,7 +23,8 @@ import { TaskConversation } from './task/TaskConversation';
 import { TaskDock } from './task/TaskDock';
 import { TaskHeader } from './task/TaskHeader';
 import { TaskLinks } from './task/TaskLinks';
-import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
+import { OpenImage, TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
+import { ThreadFrame } from './task/ThreadFrame';
 import { useAnswering } from './task/useAnswering';
 import { useBranchAndRewind } from './task/useBranchAndRewind';
 import { useEditResend } from './task/useEditResend';
@@ -31,12 +32,10 @@ import { useGitLabItems } from './task/useGitLabItems';
 import { useKeepPlace } from './task/useKeepPlace';
 import { useRequestCards } from './task/useRequestCards';
 import { useStopCause } from './task/useStopCause';
-import { useSubagentPlace } from './task/useSubagentPlace';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
 import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
-import { PanelWidth, TaskColumns } from './ui/side-panel';
 import { TaskWork } from './workColumn/TaskWork';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
@@ -57,7 +56,6 @@ interface Props {
   /** The event stream is up (the status line and transcript tell a turn the service cut off from one they lost track of). */
   connected: boolean;
   historyRequest: HistoryRequest | null;
-  historyItemSeq: Record<string, number>;
   /** The newest frame that changed the transcript's items (State.itemSeq): a page read ahead is used only if read after it. */
   itemSeq: number;
   onHistoryReset: (id: string) => void;
@@ -104,7 +102,6 @@ export const Task = memo(
     active,
     connected,
     historyRequest,
-    historyItemSeq,
     itemSeq,
     onHistoryReset,
     expanded,
@@ -212,7 +209,7 @@ export const Task = memo(
     const countsHidden = !!editing || answering?.kind === 'plan';
     const linksReached = (sidePanelInline && work.any) || (!!work.counts.links && !countsHidden);
     useKeepPlace(scroller);
-    const backToThread = useSubagentPlace(viewed, onSubagent, scroller);
+    const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
     return (
       <TaskLinks
@@ -230,18 +227,34 @@ export const Task = memo(
         todos={work.todos}
         onSubagent={onSubagent}
       >
-        <TaskColumns inline={sidePanelInline}>
-          <div className="task-chat flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
+        <ThreadFrame
+          inline={sidePanelInline}
+          expanded={expanded}
+          onExpand={onExpand}
+          panels={panels}
+          column={column}
+          work={work.tab}
+          sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} panels={panels} />}
+          documents={
+            <TaskSidePanels
+              session={session}
+              active={active}
+              expanded={expanded}
+              sidePanelInline={sidePanelInline}
+              evidence={evidence}
+              panels={panels}
+            />
+          }
+        >
+          <div className="task-chat flex min-w-0 flex-1 flex-col">
             {viewed ? (
-              <Suspense fallback={null}>
-                <SubagentBar
-                  session={session}
-                  subagent={viewed}
-                  badge={project?.badge}
-                  leading={leading}
-                  onBack={backToThread}
-                />
-              </Suspense>
+              <SubagentBar
+                session={session}
+                subagent={viewed}
+                badge={project?.badge}
+                leading={leading}
+                onBack={backToThread}
+              />
             ) : (
               <TaskHeader
                 spawnerName={spawnerName}
@@ -274,7 +287,6 @@ export const Task = memo(
               historyLoading={historyLoading}
               historyRequest={historyRequest}
               historyGeneration={historyGeneration}
-              historyItemSeq={historyItemSeq}
               snapshotSeq={snapshotSeq}
               liveItems={liveItems}
               rerunOf={rerunOf}
@@ -296,61 +308,44 @@ export const Task = memo(
               onInteractionUpdate={onCardDecided}
               onExplain={explain}
               secretAsked={!!question?.secret}
+              dock={
+                <TaskDock
+                  session={session}
+                  viewed={viewed}
+                  line={line}
+                  counts={work.counts}
+                  showCounts={!column.columnShown}
+                  countsHidden={countsHidden}
+                  onOpenSection={column.openSection}
+                  history={history}
+                  scroller={scroller}
+                  carded={requests.carded}
+                  replied={replied}
+                  onWork={workOn}
+                  onThread={backToThread}
+                >
+                  <Composer
+                    key={session.id}
+                    session={session}
+                    onRename={renameInHeader}
+                    onSessionUpdate={onSessionUpdate}
+                    answering={viewed ? null : answering}
+                    onCommandOutput={panels.showOutput}
+                    editing={editing?.sessionId === session.id && !viewed ? editing : null}
+                    subagent={viewed}
+                    onThread={backToThread}
+                    project={project}
+                    onSent={onSent}
+                    fill={fill}
+                    spec={work.spec}
+                    waiting={!active}
+                  />
+                </TaskDock>
+              }
             />
-            <TaskDock
-              session={session}
-              viewed={viewed}
-              line={line}
-              counts={work.counts}
-              showCounts={!column.columnShown}
-              countsHidden={countsHidden}
-              onOpenSection={column.openSection}
-              history={history}
-              scroller={scroller}
-              carded={requests.carded}
-              replied={replied}
-              onWork={workOn}
-              onThread={backToThread}
-            >
-              <Composer
-                key={session.id}
-                session={session}
-                onRename={renameInHeader}
-                onSessionUpdate={onSessionUpdate}
-                answering={viewed ? null : answering}
-                onCommandOutput={panels.showOutput}
-                editing={editing?.sessionId === session.id && !viewed ? editing : null}
-                subagent={viewed}
-                onThread={backToThread}
-                project={project}
-                onSent={onSent}
-                fill={fill}
-                spec={work.spec}
-                waiting={!active}
-              />
-            </TaskDock>
           </div>
-          <PanelWidth open={panels.panels.tabs.length > 0}>
-            <TaskWork
-              session={session}
-              noGit={noGit}
-              content={work}
-              actions={workActions}
-              column={column}
-              panels={panels}
-            />
-            <TaskSidePanels
-              session={session}
-              active={active}
-              expanded={expanded}
-              onExpand={onExpand}
-              sidePanelInline={sidePanelInline}
-              evidence={evidence}
-              panels={panels}
-              work={work.tab}
-            />
-          </PanelWidth>
-        </TaskColumns>
+          <OpenImage session={session} panels={panels} />
+        </ThreadFrame>
       </TaskLinks>
     );
   },

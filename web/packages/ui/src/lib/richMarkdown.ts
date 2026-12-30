@@ -112,7 +112,7 @@ function change(value: MdNode[]): MdNode[] {
     { type: 'delete', children: [{ type: 'text', value: m[1] }] },
     {
       type: 'arrow',
-      data: { hName: 'span', hProperties: { className: ['md-arrow'], ariaLabel: 'to' } },
+      data: { hName: 'rich-arrow' },
       children: [{ type: 'text', value: '→' }],
     },
     { type: 'strong', children: [{ type: 'text', value: m[2] }] },
@@ -122,7 +122,7 @@ function change(value: MdNode[]): MdNode[] {
     const words = `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(Math.max(a.decimals, b.decimals))}${b.unit ? (b.unit === '%' ? '%' : ` ${b.unit}`) : ''}`;
     out.push({
       type: 'delta',
-      data: { hName: 'span', hProperties: { className: ['md-delta'] } },
+      data: { hName: 'rich-delta' },
       children: [{ type: 'text', value: words }],
     });
   }
@@ -131,7 +131,7 @@ function change(value: MdNode[]): MdNode[] {
 
 /** Facts as a label/value grid. */
 function factsNode(node: MdNode, rows: Fact[]) {
-  markProps(node, { className: ['md-facts'] }, 'dl');
+  markProps(node, {}, 'dl');
   node.children = rows.map((row) => ({
     type: 'fact',
     data: { hName: 'div' },
@@ -248,7 +248,7 @@ function statusList(list: MdNode): boolean {
     text.value = text.value!.slice(m[0].length);
     markProps(item, { dataStatus: STATUS_OF[m[1]] });
   });
-  markProps(list, { className: ['md-status'] });
+  markProps(list, { dataRich: 'status' });
   return true;
 }
 
@@ -297,7 +297,7 @@ function severityList(list: MdNode): boolean {
     strip();
     markProps(item, { dataSeverity: level, dataLabel: label });
   });
-  markProps(list, { className: ['md-severity'] });
+  markProps(list, { dataRich: 'severity' });
   return true;
 }
 
@@ -400,44 +400,33 @@ function fileList(list: MdNode): boolean {
       para.children = [
         para.children![0],
         { type: 'text', value: ' ' },
-        { type: 'fileNote', data: { hName: 'span', hProperties: { className: ['md-file-note'] } }, children: note },
+        { type: 'fileNote', data: { hName: 'rich-note' }, children: note },
       ];
     markProps(item, { dataPath: path, ...(m ? { dataAdd: Number(m[1]), dataDel: Number(m[2]) } : {}) });
   });
-  markProps(list, { className: ['md-files'] });
+  markProps(list, { dataRich: 'files' });
   return true;
 }
 
 // An option's letter at the start of its bold lead: "A", "A.", "A)", "A:", "A ·", "A —", "Option A".
 const LETTER = /^(?:Option\s+([A-H])\b|([A-H])(?:[.):]|\s*·|\s+[—–]|$))\s*/;
-const PICK = /\b(?:pick|choose) one\b/i;
 
-/**
- * Choices, not steps: a list of 2–8 items whose bold leads run A, B, C… (the letter moves to the gutter),
- * or a numbered list of bold leads right after a line that says "pick one" or "choose one". Drawn like
- * steps with the letter, or the number the agent wrote (its text and the answer refer to it), in the gutter.
- */
-function choices(list: MdNode, prev: MdNode | undefined): boolean {
+/** Choices: a list of 2–8 items whose bold leads run A, B, C… The letter becomes the item's mark. */
+function choices(list: MdNode): boolean {
   const items = list.children ?? [];
   if (items.length < 2 || items.length > 8 || !items.every(boldLead)) return false;
   const letters = items.map((item) => LETTER.exec(plain(boldLead(item)!.children).trim()));
-  const lettered = letters.every((m, i) => m && (m[1] ?? m[2]) === 'ABCDEFGH'[i]);
-  if (!lettered && !(list.ordered && prev?.type === 'paragraph' && PICK.test(plain(prev.children)))) return false;
+  if (!letters.every((m, i) => m && (m[1] ?? m[2]) === 'ABCDEFGH'[i])) return false;
   items.forEach((item, i) => {
     const lead = boldLead(item)!;
     const first = lead.children?.[0];
-    const m = letters[i];
-    // The letter is drawn in the gutter: take it off the lead when the lead's text starts with it.
-    if (lettered && m && first?.type === 'text' && first.value?.trimStart().startsWith(m[0].trim())) {
-      first.value = first.value.trimStart().slice(m[0].length);
-      if (!first.value) lead.children!.shift();
-      if (!lead.children!.length) item.children![0].children!.shift();
-    }
-    markProps(item, {
-      dataOption: lettered ? 'ABCDEFGH'[i] : String(((list as { start?: number | null }).start ?? 1) + i),
-    });
+    // The letter is the mark: take it off the lead when the lead's text starts with it.
+    if (first?.type !== 'text' || !first.value?.trimStart().startsWith(letters[i]![0].trim())) return;
+    first.value = first.value.trimStart().slice(letters[i]![0].length);
+    if (!first.value) lead.children!.shift();
+    if (!lead.children!.length) item.children![0].children!.shift();
   });
-  markProps(list, { className: ['md-steps', 'md-options'] });
+  markProps(list, { dataRich: 'letters' });
   return true;
 }
 
@@ -521,7 +510,7 @@ function heads(parent: MdNode) {
     kid.children = [strong];
     const last = strong.children?.at(-1);
     if (last?.type === 'text') last.value = last.value!.replace(/\s*:\s*$/, '');
-    markProps(kid, { className: ['md-head'], dataTone: tone });
+    markProps(kid, { dataTone: tone });
   });
 }
 
@@ -566,16 +555,8 @@ function numberedSteps(parent: MdNode) {
     const list: MdNode = { type: 'list', ordered: true, children: items };
     Object.assign(list, { start: 1, spread: false });
     for (const item of items) Object.assign(item, { spread: false });
-    steps(list);
     kids.splice(i, starts.at(-1)! + 1 - i, list);
   }
-}
-
-/** A numbered list whose every item opens with bold text: steps. */
-function steps(list: MdNode) {
-  const items = list.children ?? [];
-  if (!list.ordered || items.length < 2 || !items.every(boldLead)) return;
-  markProps(list, { className: ['md-steps'] });
 }
 
 /** A paragraph that is bold text alone ("**Pros**", "**Pros:**", "**Pros**:"): its label in lower case, else null. */
@@ -602,9 +583,9 @@ function summaryLead(tree: MdNode) {
   if (lines(para!.children ?? []).length > 1) return;
   tree.children![0] = {
     type: 'lead',
-    data: { hName: 'div', hProperties: { className: ['md-lead'] } },
+    data: { hName: 'rich-lead' },
     children: [
-      { type: 'paragraph', data: { hProperties: { className: ['md-lead-label'] } }, children: row.label },
+      { type: 'leadLabel', data: { hName: 'rich-label' }, children: row.label },
       { type: 'paragraph', children: row.value },
     ],
   };
@@ -623,19 +604,8 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
     const tallied = node.type === 'paragraph' && options.tally !== false && tally(node);
     if (node.type === 'paragraph') logLines(node);
     if (tallied) toneFailures(node);
-    // Lists from their parent, so a list sees the line before it ("pick one:").
-    node.children?.forEach((list, i) => {
-      if (
-        list.type !== 'list' ||
-        statusList(list) ||
-        severityList(list) ||
-        fileList(list) ||
-        choices(list, node.children![i - 1]) ||
-        factList(list)
-      )
-        return;
-      steps(list);
-    });
+    if (node.type === 'list' && !statusList(node) && !severityList(node) && !fileList(node) && !choices(node))
+      factList(node);
   };
   return (tree: MdNode) => {
     visit(tree);

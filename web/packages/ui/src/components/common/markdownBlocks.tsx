@@ -1,4 +1,20 @@
 import {
+  Card,
+  DescriptionList,
+  DiffCount,
+  List,
+  ListItem,
+  Note,
+  Prose,
+  Row,
+  RowList,
+  Separator,
+  ShareMeter,
+  Text,
+  flash,
+  type Tone,
+} from '@nodaic/ui';
+import {
   Ban,
   Check,
   Circle,
@@ -19,128 +35,132 @@ import {
   useContext,
   type ComponentProps,
   type PointerEvent as ReactPointerEvent,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import { type ExtraProps } from 'react-markdown';
-import { FLASH_MS } from '../ui/collapse';
-import { cn } from '../../lib/cn';
+import { MdContext } from './codeBlock';
 import { SEVERITY_ORDER, STATUS_ORDER, type CalloutKind, type Outline } from '../../lib/richMarkdown';
-import { Num } from './status';
 
-const CALLOUT: Record<CalloutKind, { title: string; Icon: LucideIcon }> = {
-  note: { title: 'Note', Icon: Info },
-  tip: { title: 'Tip', Icon: Lightbulb },
-  important: { title: 'Important', Icon: CircleAlert },
-  warning: { title: 'Warning', Icon: TriangleAlert },
-  caution: { title: 'Caution', Icon: OctagonAlert },
-  question: { title: 'Question', Icon: CircleHelp },
-  blocker: { title: 'Blocker', Icon: Ban },
+const CALLOUT: Record<CalloutKind, { title: string; Icon: LucideIcon; tone: Tone }> = {
+  note: { title: 'Note', Icon: Info, tone: 'info' },
+  tip: { title: 'Tip', Icon: Lightbulb, tone: 'success' },
+  important: { title: 'Important', Icon: CircleAlert, tone: 'info' },
+  warning: { title: 'Warning', Icon: TriangleAlert, tone: 'warning' },
+  caution: { title: 'Caution', Icon: OctagonAlert, tone: 'danger' },
+  question: { title: 'Question', Icon: CircleHelp, tone: 'info' },
+  blocker: { title: 'Blocker', Icon: Ban, tone: 'attention' },
 };
 
-/** A GitHub alert (`> [!WARNING]`, marked by remarkRich) as a toned callout with its title; any other quote as written. */
+/** A GitHub alert (`> [!WARNING]`, marked by remarkRich) as a note with its title; any other quote as written. */
 export function MdQuote({ node, children }: Readonly<{ children?: ReactNode } & ExtraProps>) {
   const kind = node?.properties.dataCallout as CalloutKind | undefined;
   const callout = kind && CALLOUT[kind];
   if (!callout) return <blockquote>{children}</blockquote>;
   return (
-    <div role="note" className="md-callout" data-callout={kind}>
-      <p className="md-callout-title">
-        <callout.Icon aria-hidden="true" className="size-3.5 shrink-0" />
-        {callout.title}
-      </p>
-      {children}
-    </div>
+    <Note role="note" data-callout={kind} tone={callout.tone} title={callout.title} icon={<callout.Icon />}>
+      <Words>{children}</Words>
+    </Note>
   );
 }
 
 type HastNode = NonNullable<ExtraProps['node']>;
-const STATUS_MARK: Record<
-  (typeof STATUS_ORDER)[number],
-  { Icon: LucideIcon; tone: string; words: string; count: string }
-> = {
-  fail: { Icon: X, tone: 'text-error', words: 'failed', count: 'failed' },
-  warn: { Icon: TriangleAlert, tone: 'text-warning', words: 'warning', count: 'warning' },
-  skip: { Icon: SkipForward, tone: 'text-muted', words: 'skipped', count: 'skipped' },
-  ok: { Icon: Check, tone: 'text-success', words: 'passed', count: 'passed' },
+interface Mark {
+  tone: Tone;
+  /** What the count line calls it. */
+  count: string;
+}
+const STATUS_MARK: Record<(typeof STATUS_ORDER)[number], Mark & { Icon: LucideIcon; words: string }> = {
+  fail: { Icon: X, tone: 'danger', words: 'failed', count: 'failed' },
+  warn: { Icon: TriangleAlert, tone: 'warning', words: 'warning', count: 'warning' },
+  skip: { Icon: SkipForward, tone: 'neutral', words: 'skipped', count: 'skipped' },
+  ok: { Icon: Check, tone: 'success', words: 'passed', count: 'passed' },
 };
-const SEVERITY_TONE: Record<(typeof SEVERITY_ORDER)[number], string> = {
-  critical: 'text-error',
-  high: 'text-error',
-  medium: 'text-warning',
-  low: 'text-muted',
+const SEVERITY_MARK: Record<(typeof SEVERITY_ORDER)[number], Mark> = {
+  critical: { tone: 'danger', count: 'critical' },
+  high: { tone: 'danger', count: 'high' },
+  medium: { tone: 'warning', count: 'medium' },
+  low: { tone: 'neutral', count: 'low' },
 };
+/** The count line tells what needs a look in its tone. */
+const LOUD: readonly Tone[] = ['danger', 'warning'];
+
+/** The written words in a row or a value: they look as in the rest of the reply, or dim. */
+const Words = ({ quiet, children }: Readonly<{ quiet?: boolean; children?: ReactNode }>) => {
+  const { large } = useContext(MdContext);
+  const words = (
+    <Prose compact size={large ? 'large' : 'medium'}>
+      {children}
+    </Prose>
+  );
+  return quiet ? (
+    <Text as="div" tone="neutral">
+      {words}
+    </Text>
+  ) : (
+    words
+  );
+};
+
+/** A mark in its tone. */
+const Toned = ({ tone, Icon }: Readonly<{ tone: Tone; Icon: LucideIcon }>) => (
+  <Text as="span" tone={tone}>
+    <Icon aria-hidden="true" className="size-3.5" strokeWidth={2.25} />
+  </Text>
+);
 
 /**
  * A status or severity list's count line: each state with rows, in the list's order, the
  * failures and warnings (critical, high, medium) in their tone. Null for a list of fewer than
- * five rows, which reads at a glance, and for any other list.
+ * five rows, which reads at a glance.
  */
-function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
-  const kind = String(node?.properties.className ?? '');
-  const key = kind.includes('md-status') ? 'dataStatus' : kind.includes('md-severity') ? 'dataSeverity' : null;
-  if (!key || !node || node.children.filter((li) => li.type === 'element').length < 5) return null;
-  const order: readonly string[] = key === 'dataStatus' ? STATUS_ORDER : SEVERITY_ORDER;
+function ListCounts({ node, rich }: Readonly<{ node: HastNode; rich: 'status' | 'severity' }>) {
+  const items = node.children.filter((li) => li.type === 'element');
+  if (items.length < 5) return null;
+  const marks: Record<string, Mark> = rich === 'status' ? STATUS_MARK : SEVERITY_MARK;
+  const order: readonly string[] = rich === 'status' ? STATUS_ORDER : SEVERITY_ORDER;
   const counts = new Map<string, number>();
-  for (const li of node.children)
-    if (li.type === 'element')
-      counts.set(String(li.properties[key]), (counts.get(String(li.properties[key])) ?? 0) + 1);
-  const parts = order
-    .filter((k) => counts.get(k))
-    .map((k) => {
-      const n = counts.get(k)!;
-      if (key === 'dataStatus') {
-        const mark = STATUS_MARK[k as keyof typeof STATUS_MARK];
-        return { k, words: `${n} ${mark.count}`, tone: k === 'fail' || k === 'warn' ? mark.tone : '' };
-      }
-      const tone = SEVERITY_TONE[k as keyof typeof SEVERITY_TONE];
-      return { k, words: `${n} ${k}`, tone: k === 'low' ? '' : tone };
-    });
+  for (const li of items) {
+    const state = String(li.properties[rich === 'status' ? 'dataStatus' : 'dataSeverity']);
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+  }
   return (
-    <p className="md-counts">
-      {parts.map((p, i) => (
-        <span key={p.k}>
-          {i > 0 && ' · '}
-          <span className={cn(p.tone && `font-semibold ${p.tone}`)}>{p.words}</span>
-        </span>
-      ))}
-    </p>
+    <Text size="s" tone="neutral" data-counts="">
+      {order
+        .filter((state) => counts.get(state))
+        .map((state, i) => {
+          const { tone, count } = marks[state];
+          const loud = LOUD.includes(tone);
+          return (
+            <span key={state}>
+              {i > 0 && ' · '}
+              <Text as="span" strong={loud} tone={loud ? tone : undefined}>
+                {counts.get(state)} {count}
+              </Text>
+            </span>
+          );
+        })}
+    </Text>
   );
 }
 
-/**
- * A file row (remarkRich `fileList`): the item as written (its path a file link, its note muted),
- * then its line counts without a zero side, with a bar on which each side that changed keeps at least 3px.
- */
-function FileItem({
-  node,
-  className,
-  children,
-}: Readonly<{ node: HastNode; className?: string; children?: ReactNode }>) {
-  const add = node.properties.dataAdd == null ? null : Number(node.properties.dataAdd);
-  const del = Number(node.properties.dataDel ?? 0);
+/** The line counts of a file row, with a bar of what was added and removed. */
+function FileCounts({ add, del }: Readonly<{ add: number; del: number }>) {
   return (
-    <li className={className}>
-      <span className="md-file-body min-w-0 flex-1">{children}</span>
-      {add != null && (
-        <span className="md-file-counts">
-          {add > 0 && (
-            <span className="text-success">
-              +<Num value={add} />
-            </span>
-          )}
-          {add > 0 && del > 0 && ' '}
-          {del > 0 && (
-            <span className="text-error">
-              −<Num value={del} />
-            </span>
-          )}
-          <span aria-hidden="true" className="md-file-bar">
-            {add > 0 && <i data-side="add" style={{ flexGrow: add }} />}
-            {del > 0 && <i data-side="del" style={{ flexGrow: del }} />}
-          </span>
+    <span className="flex items-center gap-1.5">
+      <DiffCount added={add} removed={del} />
+      {add + del > 0 && (
+        <span className="w-10">
+          <ShareMeter
+            decorative
+            parts={[
+              { label: 'Added', value: add, tone: 'success' },
+              { label: 'Removed', value: del, tone: 'danger' },
+            ]}
+          />
         </span>
       )}
-    </li>
+    </span>
   );
 }
 
@@ -150,92 +170,160 @@ export function MdItem({
   className,
   children,
 }: Readonly<{ className?: string; children?: ReactNode } & ExtraProps>) {
-  const status = node?.properties.dataStatus as keyof typeof STATUS_MARK | undefined;
-  if (status && STATUS_MARK[status]) {
-    const mark = STATUS_MARK[status];
+  const { dataStatus, dataSeverity, dataLabel, dataPath, dataAdd, dataDel } = node?.properties ?? {};
+  const status = STATUS_MARK[dataStatus as keyof typeof STATUS_MARK];
+  if (status)
     return (
-      <li className={className} data-status={status}>
-        <mark.Icon aria-hidden="true" className={cn('md-mark', mark.tone)} strokeWidth={2.25} />
-        {children}
-        <span className="sr-only">, {mark.words}</span>
-      </li>
+      <ListItem
+        data-status={dataStatus}
+        mark={<Toned {...status} />}
+        title={
+          <>
+            <Words quiet={dataStatus === 'ok'}>{children}</Words>
+            <span className="sr-only">, {status.words}</span>
+          </>
+        }
+      />
     );
-  }
-  const severity = node?.properties.dataSeverity as keyof typeof SEVERITY_TONE | undefined;
-  if (severity && SEVERITY_TONE[severity]) {
+  const severity = SEVERITY_MARK[dataSeverity as keyof typeof SEVERITY_MARK];
+  if (severity)
     return (
-      <li className={className} data-severity={severity}>
-        <span className={cn('md-level', SEVERITY_TONE[severity])}>
-          {String(node?.properties.dataLabel ?? severity)}
-          <span className="sr-only">:</span>
-        </span>
-        <span className="min-w-0">{children}</span>
-      </li>
+      <ListItem
+        data-severity={dataSeverity}
+        mark={
+          <Text as="span" size="xs" strong tone={severity.tone}>
+            {String(dataLabel)}
+            <span className="sr-only">:</span>
+          </Text>
+        }
+        title={<Words>{children}</Words>}
+      />
     );
-  }
-  if (node?.properties.dataPath)
+  if (dataPath)
     return (
-      <FileItem node={node} className={className}>
-        {children}
-      </FileItem>
+      <ListItem
+        data-file=""
+        title={<Words>{children}</Words>}
+        actions={dataAdd == null ? undefined : <FileCounts add={Number(dataAdd)} del={Number(dataDel)} />}
+      />
     );
-  if (node?.properties.dataOption)
-    return (
-      <li className={className} data-option={String(node.properties.dataOption)}>
-        {children}
-      </li>
-    );
-  if (!className?.includes('task-list-item')) return <li className={className}>{children}</li>;
+  if (!className?.includes('task-list-item')) return <li>{children}</li>;
   const done = node?.children.some((c) => c.type === 'element' && c.tagName === 'input' && c.properties.checked);
-  const Icon = done ? Check : Circle;
   const rest = Children.toArray(children).filter((c) => !(isValidElement(c) && c.type === 'input'));
   return (
-    <li className={className} data-state={done ? 'done' : 'pending'}>
-      <Icon
-        aria-hidden="true"
-        className={cn('md-mark', done ? 'text-success' : 'text-faint')}
-        strokeWidth={done ? 2.5 : undefined}
-      />
-      {rest}
-      <span className="sr-only">, {done ? 'done' : 'to do'}</span>
-    </li>
+    <ListItem
+      data-state={done ? 'done' : 'pending'}
+      mark={<Toned tone={done ? 'success' : 'neutral'} Icon={done ? Check : Circle} />}
+      title={
+        <>
+          <Words quiet={done}>{rest}</Words>
+          <span className="sr-only">, {done ? 'done' : 'to do'}</span>
+        </>
+      }
+    />
   );
 }
 
-export function MdOrdered({
-  node,
-  children,
-  ...props
-}: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'ol'>, 'children'>>) {
-  const list = <ol {...props}>{children}</ol>;
-  if (/md-(status|severity)/.test(String(props.className ?? '')))
-    return (
-      <>
-        <ListCounts node={node} />
-        {list}
-      </>
-    );
-  return list;
+/** Steps: a numbered list from 1 whose items all open with bold text. */
+function areSteps(list: HastNode): boolean {
+  const items = list.children.filter((child) => child.type === 'element');
+  return (
+    items.length > 1 &&
+    items.every((item) => {
+      let first: HastNode['children'][number] | undefined = item;
+      // A list with space between its items has a paragraph in each.
+      while (first?.type === 'element' && ['li', 'p'].includes(first.tagName))
+        first = first.children.find((child) => child.type !== 'text' || child.value.trim());
+      return first?.type === 'element' && first.tagName === 'strong';
+    })
+  );
 }
 
+/** A list as written, or as rows with a mark when each item has one (remarkRich, a checkbox), or numbered rows for steps. */
 export function MdList({
   node,
   className,
+  start,
   children,
-}: Readonly<{ className?: string; children?: ReactNode } & ExtraProps>) {
-  const list = <ul className={className}>{children}</ul>;
-  if (/md-(status|severity)/.test(className ?? ''))
+}: Readonly<{ className?: string; start?: number; children?: ReactNode } & ExtraProps>) {
+  const rich = node?.properties.dataRich;
+  const { streaming, plain } = useContext(MdContext);
+  // While the text arrives, and in the words of the owner, a list stays as written.
+  if (node?.tagName === 'ol' && !rich && (start ?? 1) === 1 && !streaming && !plain && areSteps(node))
+    return (
+      <List compact lines marks="number" data-rich="steps">
+        {holders(children).map((item, i) => (
+          <ListItem key={i} title={<Words>{item.props.children}</Words>} />
+        ))}
+      </List>
+    );
+  if (rich === 'letters')
+    return (
+      <ol className="list-[upper-alpha]" data-rich="letters">
+        {children}
+      </ol>
+    );
+  if (rich || className?.includes('contains-task-list'))
     return (
       <>
-        <ListCounts node={node} />
-        {list}
+        {node && (rich === 'status' || rich === 'severity') && <ListCounts node={node} rich={rich} />}
+        <List compact lines={!!rich} marks={rich === 'severity' ? 'word' : 'icon'} data-rich={rich ?? 'tasks'}>
+          {children}
+        </List>
       </>
     );
-  return list;
+  return node?.tagName === 'ol' ? <ol start={start}>{children}</ol> : <ul>{children}</ul>;
 }
 
+type Holder = ReactElement<{ children?: ReactNode }>;
+/** The elements; the parser also puts line breaks between them. */
+const holders = (children: ReactNode) =>
+  Children.toArray(children).filter((child): child is Holder => isValidElement(child));
+
+/** Facts (remarkRich `factsNode`): each child is a `div` with the name (`dt`) and the value (`dd`). */
+export function MdFacts({ children }: Readonly<{ children?: ReactNode }>) {
+  const items = holders(children).map((row, i) => {
+    const [label, value] = holders(row.props.children);
+    return { key: String(i), label: label.props.children, value: <Words>{value.props.children}</Words> };
+  });
+  return <DescriptionList compact items={items} />;
+}
+
+/** The arrow and the signed change of a fact that reads "old → new". */
+export const MdArrow = () => (
+  <Text as="span" tone="neutral">
+    {' '}
+    <span role="img" aria-label="to">
+      →
+    </span>{' '}
+  </Text>
+);
+export const MdDelta = ({ children }: Readonly<{ children?: ReactNode }>) => (
+  <>
+    {' '}
+    <Text as="span" size="s" tone="neutral" numeric data-delta="">
+      {children}
+    </Text>
+  </>
+);
+/** The words after the path of a file row. */
+export const MdAside = ({ children }: Readonly<{ children?: ReactNode }>) => (
+  <Text as="span" tone="neutral" data-note="">
+    {children}
+  </Text>
+);
+
+/** The gist that opens a reply, set apart above the detail. */
+export const MdLead = ({ children }: Readonly<{ children?: ReactNode }>) => (
+  <div data-lead="">
+    {children}
+    <Separator />
+  </div>
+);
+export const MdLabel = ({ children }: Readonly<{ children?: ReactNode }>) => <Text caption>{children}</Text>;
+
 /**
- * Echo trace (r24): the mouse over inline code underlines every other identical inline code span in the same
+ * Echo trace (r24): the mouse over inline code marks every other identical inline code span in the same
  * message, through a CSS Custom Highlight (no DOM change, nothing opens); nothing on touch or without the API.
  * The span under the pointer stays as it is, so plain code never reacts to hover as a link does.
  */
@@ -248,11 +336,12 @@ export function echoOver(e: ReactPointerEvent<HTMLDivElement>) {
       ? [...e.currentTarget.querySelectorAll('code')].filter((c) => !c.closest('pre') && c.textContent?.trim() === text)
       : [];
   if (same.length < 2) {
-    CSS.highlights.delete('echo');
+    CSS.highlights.delete('nd-same');
     return;
   }
+  e.currentTarget.dataset.ndSame = '';
   CSS.highlights.set(
-    'echo',
+    'nd-same',
     new Highlight(
       ...same
         .filter((c) => c !== code)
@@ -266,7 +355,7 @@ export function echoOver(e: ReactPointerEvent<HTMLDivElement>) {
 }
 
 export function echoLeave() {
-  if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete('echo');
+  if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete('nd-same');
 }
 
 /** The reply's outline (`outlineOf`), when it has one: its title heading carries the section index, or the reply's top without a title. */
@@ -275,32 +364,34 @@ export const OutlineContext = createContext<Outline | null>(null);
 const hastText = (node: HastNode | HastNode['children'][number]): string =>
   node.type === 'text' ? node.value : 'children' in node ? node.children.map(hastText).join('') : '';
 
-/** An outline's numbered section index; a click brings the section into view and flashes its heading, found by its number (`data-section`): its words can show in another way, as a file's do. */
-export function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
+/** An outline's numbered section index under the reply's title; a click brings the section into view and flashes its heading, found by its number (`data-section`): its words can show in another way, as a file's do. */
+export function OutlineCard({ sections, children }: Readonly<{ sections: string[]; children?: ReactNode }>) {
   const show = (target: HTMLElement, i: number) => {
-    const heading = target.closest('.md')?.querySelectorAll('[data-section]')[i];
+    const heading = target.closest('[data-markdown]')?.querySelectorAll('[data-section]')[i];
     if (!heading) return;
     heading.scrollIntoView({ block: 'start' });
-    heading.classList.add('animate-flash');
-    window.setTimeout(() => heading.classList.remove('animate-flash'), FLASH_MS);
+    flash(heading);
   };
   return (
-    <ol aria-label="Sections">
-      {sections.map((section, i) => (
-        <li key={i}>
-          <button
-            type="button"
-            className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-sm px-1.5 hover:bg-fill-hover hover:no-underline active:bg-fill-strong"
+    <Card data-outline="">
+      {children}
+      <RowList label="Sections">
+        {sections.map((section, i) => (
+          <Row
+            key={i}
+            wrap
+            mark={
+              <Text as="span" size="s" tone="neutral" numeric>
+                {String(i + 1).padStart(2, '0')}
+              </Text>
+            }
             onClick={(e) => show(e.currentTarget, i)}
           >
-            <span aria-hidden="true" className="md-outline-n">
-              {String(i + 1).padStart(2, '0')}
-            </span>
             {section}
-          </button>
-        </li>
-      ))}
-    </ol>
+          </Row>
+        ))}
+      </RowList>
+    </Card>
   );
 }
 
@@ -311,13 +402,9 @@ export function MdTitle({
   ...props
 }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'h1'>, 'children'>>) {
   const outline = useContext(OutlineContext);
-  if (!outline?.title || !node || hastText(node).trim() !== outline.title) return <h1 {...props}>{children}</h1>;
-  return (
-    <div className="md-outline">
-      <h1 {...props}>{children}</h1>
-      <OutlineIndex sections={outline.sections} />
-    </div>
-  );
+  const title = <h1 {...props}>{children}</h1>;
+  if (!outline?.title || !node || hastText(node).trim() !== outline.title) return title;
+  return <OutlineCard sections={outline.sections}>{title}</OutlineCard>;
 }
 
 /**
@@ -329,15 +416,13 @@ export function MdParagraph({
   children,
   ...props
 }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'p'>, 'children'>>) {
-  const tone = node?.properties.dataTone;
-  if (tone === 'ok' || tone === 'warn') {
-    const Icon = tone === 'ok' ? Check : TriangleAlert;
-    return (
-      <p {...props} data-tone={tone}>
-        <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-        {children}
-      </p>
-    );
-  }
-  return <p {...props}>{children}</p>;
+  const head = node?.properties.dataTone;
+  if (head !== 'ok' && head !== 'warn') return <p {...props}>{children}</p>;
+  const Icon = head === 'ok' ? Check : TriangleAlert;
+  return (
+    <Text strong tone={head === 'ok' ? 'success' : 'warning'} data-head={head} className="flex items-center gap-1.5">
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      {children}
+    </Text>
+  );
 }

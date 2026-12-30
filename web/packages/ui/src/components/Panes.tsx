@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
-import { BAR_BOX, VIEW_BAR } from './common/status';
+import { BAR_BOX, BAR_ROW } from './common/status';
 import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
 import { Spinner } from './ui/spinner';
 import { NO_DRAFT, draftKey, readDraft, writeDraft } from '../lib/drafts';
 import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
 import { Appear } from './ui/appear';
-import { usePresence } from './ui/collapse';
 import type { TerminalHandle } from './CommandRunner';
-import type { ThreadViews } from '../lib/useThreadViews';
+import { Tag } from '@nodaic/ui';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
 export function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
-    <header className={VIEW_BAR}>
+    <header className={BAR_ROW}>
       <div className={BAR_BOX}>{leading}</div>
     </header>
   );
@@ -25,16 +24,14 @@ export function EmptyPane({ leading, children }: Readonly<{ leading: React.React
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {leading && <PaneHeader leading={leading} />}
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-16 text-center animate-rise">
-        {children}
-      </div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-16 text-center">{children}</div>
     </div>
   );
 }
 
 /**
  * While the stream (re)opens past the quiet period: a `canvas` veil over the pane below its header
- * that takes the pointer, with a spinner at its centre. It fades both ways (Appear, without its scale); the header stays usable.
+ * that takes the pointer, with a spinner at its centre. It fades both ways (Appear); the header stays usable.
  */
 /** What takes no input in a pane that waits: all of it, or with a message box that does, all beside the way to that box. */
 function shut(pane: HTMLElement, box: Element | null): HTMLElement[] {
@@ -146,11 +143,13 @@ export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
   return (
     <Appear
       show={show}
-      className="absolute inset-x-0 top-header bottom-0 z-20 scale-100 items-center justify-center bg-canvas/70"
+      className="absolute inset-x-0 top-header bottom-0 z-20 items-center justify-center bg-canvas/70"
     >
-      <output className="flex items-center gap-2 rounded-full bg-canvas px-3 py-1.5 text-caption text-muted">
-        <Spinner />
-        Loading…
+      <output>
+        <Tag>
+          <Spinner />
+          Loading…
+        </Tag>
       </output>
     </Appear>
   );
@@ -160,7 +159,7 @@ export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
 export function ViewLoading({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy="true">
-      <header className={VIEW_BAR}>
+      <header className={BAR_ROW}>
         <div className={BAR_BOX}>{leading}</div>
       </header>
       <Loading className="px-6" />
@@ -179,10 +178,10 @@ export function LoadingPane({ leading, thread }: Readonly<{ leading: React.React
       aria-busy="true"
       aria-label={thread ? 'Loading conversation' : 'Loading'}
     >
-      <header className={VIEW_BAR}>
+      <header className={BAR_ROW}>
         <div className={BAR_BOX}>{leading}</div>
       </header>
-      {thread ? <TranscriptSkeleton /> : <Skeleton label="Loading…" className="px-3 pt-6 sm:px-4 md:px-6" />}
+      {thread ? <TranscriptSkeleton /> : <Skeleton label="Loading…" className="gap-3 px-3 pt-6 sm:px-4 md:px-6" />}
     </div>
   );
 }
@@ -236,17 +235,14 @@ export function usePaneLoad({
   return { loading, connection, mountedId, detailId, held, lateLoad };
 }
 
-/**
- * The terminal docked under the Thread view: which Project's (or worktree Thread's) folder it runs in, the header
- * button that opens, moves or closes it, and the dock kept mounted while it slides out.
- */
+/** The terminal below the thread (app/PageFrame.tsx): the folder it runs in, a Project's or a worktree Thread's, and the button in the header that opens, moves or closes it. */
 export function useTerminalDock({ state }: { state: State }) {
-  // The terminal docked under the Task view (TerminalDock): the Project it runs in, or null.
+  // The Project it runs in, or null.
   const [terminalId, setTerminalId] = useState<string | null>(null);
   // The worktree Thread whose folder it runs in instead of the Project's, or null.
   const [terminalTask, setTerminalTask] = useState<string | null>(null);
   const nextTerminalTask = useRef<string | null>(null);
-  // Each opening is a dock of its own: one reopened while the last slides out starts over.
+  // Each opening is a terminal of its own.
   const [terminalOpens, setTerminalOpens] = useState(0);
   // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
   const terminalPanel = useRef<TerminalHandle>(null);
@@ -276,56 +272,14 @@ export function useTerminalDock({ state }: { state: State }) {
   // Turning Settings → Terminal off ends every command on the service, and a removed Project takes its terminal: the dock leaves.
   const terminalProject =
     terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
-  // The dock slides out showing the log it had, then unmounts (DESIGN.md Terminal).
-  const terminalDock = usePresence(!!terminalProject);
-  const [docked, setDocked] = useState<{ project: Project; task: string | null }>();
-  if (terminalProject && (terminalProject !== docked?.project || terminalTask !== docked.task))
-    setDocked({ project: terminalProject, task: terminalTask });
   return {
     terminalId,
     setTerminalId,
     terminalProject,
+    terminalTask,
     terminalOpens,
-    docked,
-    terminalDock,
     terminalPanel,
     toggleTerminal,
     closeTerminal,
   };
-}
-
-/** The dock itself. It shows under a Task only; elsewhere (and under a view) it is `hidden`, its shell kept. */
-export function DockedTerminal({
-  terminal: { terminalOpens, docked, terminalDock, terminalPanel, terminalProject, closeTerminal },
-  views,
-  sessions,
-  hidden,
-}: Readonly<{
-  terminal: ReturnType<typeof useTerminalDock>;
-  /** Its code, once it is here. */
-  views: ThreadViews | null;
-  sessions: State['sessions'];
-  hidden: boolean;
-}>) {
-  const TerminalDock = views?.TerminalDock;
-  if (!TerminalDock || !terminalDock.mounted || !docked) return null;
-  return (
-    <TerminalDock
-      key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
-      project={docked.project}
-      thread={
-        docked.task
-          ? {
-              id: docked.task,
-              dir: sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir,
-            }
-          : undefined
-      }
-      open={!!terminalProject}
-      hidden={hidden}
-      panel={terminalPanel}
-      onClose={closeTerminal}
-      onClosed={terminalDock.onClosed}
-    />
-  );
 }

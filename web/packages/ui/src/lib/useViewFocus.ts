@@ -12,7 +12,7 @@ import { editing, keysTaken } from './overlays';
 /** Where focus lands when the view it came from is gone: the open Task's conversation, else the main pane (also while a view covers the Thread). */
 export const conversation = () => {
   const section = document.querySelector<HTMLElement>('main section[aria-label="Conversation"]');
-  return section && !section.closest('[inert]') ? section : document.querySelector<HTMLElement>('main');
+  return section && !section.closest('[inert]') ? section : document.getElementById('main');
 };
 
 /**

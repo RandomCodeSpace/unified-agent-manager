@@ -355,27 +355,15 @@ export function todoDetail(todo: Todo, rows: readonly Todo[], history?: TodoHist
   return { waits, unblocks, history: steps };
 }
 
-/** One dependency drawn beside the list: from the row waited on to the row that waits (indexes in the list), on its lane (0 beside the rows), as a `loop` (both rows wait on each other, through any rows), a `wait` (a blocked row waits on an open one) or a plain `link`. */
+/** A dependency between two rows, by their IDs: `loop` when both wait on each other, `wait` when it holds a blocked row. */
 export interface TodoLink {
-  from: number;
-  to: number;
-  lane: number;
+  from: string;
+  to: string;
   kind: 'loop' | 'wait' | 'link';
 }
 
-/** Lanes beside the list; dependencies past them go undrawn and are counted. */
-export const MAX_LANES = 8;
-
-/**
- * A list's dependencies as rails beside its rows, in the list's order, which status changes never
- * move: null when no row waits on another. The links from one row share a lane, a trunk from it past
- * its last dependent; each loop link has its own. Loops take the lanes beside the rows first, then
- * the shortest trunks, which crosses the fewest. `loops` counts the rings of rows waiting on each
- * other; `hidden` the links past `MAX_LANES`.
- */
-export function todoLinks(
-  todos: readonly Todo[],
-): { links: TodoLink[]; lanes: number; loops: number; hidden: number } | null {
+/** A list's dependencies: null when no row waits on another. `loops` counts the rings of rows waiting on each other. */
+export function todoLinks(todos: readonly Todo[]): { links: TodoLink[]; loops: number } | null {
   const at = new Map(todos.map((t, i) => [t.id, i]));
   const next: number[][] = todos.map(() => []);
   const edges: { from: number; to: number }[] = [];
@@ -391,42 +379,14 @@ export function todoLinks(
   const ring = rings(next);
   const sizes = new Map<number, number>();
   for (const r of ring) sizes.set(r, (sizes.get(r) ?? 0) + 1);
-  const kindOf = (e: { from: number; to: number }): TodoLink['kind'] =>
-    ring[e.from] === ring[e.to]
-      ? 'loop'
-      : todos[e.to].status === 'blocked' && todos[e.from].status !== 'done'
-        ? 'wait'
-        : 'link';
-  const groups = new Map<
-    string,
-    { edges: { from: number; to: number; kind: TodoLink['kind'] }[]; lo: number; hi: number; loop: boolean }
-  >();
-  for (const e of edges) {
-    const kind = kindOf(e);
-    const key = kind === 'loop' ? `${e.from}>${e.to}` : `${e.from}`;
-    const g = groups.get(key) ?? { edges: [], lo: e.from, hi: e.from, loop: kind === 'loop' };
-    g.edges.push({ ...e, kind });
-    g.lo = Math.min(g.lo, e.to);
-    g.hi = Math.max(g.hi, e.to);
-    groups.set(key, g);
-  }
-  const order = [...groups.values()].sort(
-    (a, b) => Number(b.loop) - Number(a.loop) || a.hi - a.lo - (b.hi - b.lo) || a.lo - b.lo,
-  );
-  const taken: { lo: number; hi: number }[][] = [];
-  const links: TodoLink[] = [];
-  let hidden = 0;
-  for (const g of order) {
-    let lane = 0;
-    while (lane < MAX_LANES && taken[lane]?.some((o) => g.lo <= o.hi && o.lo <= g.hi)) lane++;
-    if (lane === MAX_LANES) {
-      hidden += g.edges.length;
-      continue;
-    }
-    (taken[lane] ??= []).push(g);
-    for (const e of g.edges) links.push({ ...e, lane });
-  }
-  return { links, lanes: taken.length, loops: [...sizes.values()].filter((n) => n > 1).length, hidden };
+  const kindOf = ({ from, to }: { from: number; to: number }): TodoLink['kind'] => {
+    if (ring[from] === ring[to]) return 'loop';
+    return todos[to].status === 'blocked' && todos[from].status !== 'done' ? 'wait' : 'link';
+  };
+  return {
+    links: edges.map((e) => ({ from: todos[e.from].id, to: todos[e.to].id, kind: kindOf(e) })),
+    loops: [...sizes.values()].filter((n) => n > 1).length,
+  };
 }
 
 /** Each row's ring (Tarjan's strongly connected components) over `next`, the rows waiting on it: rows in one ring wait on each other. */

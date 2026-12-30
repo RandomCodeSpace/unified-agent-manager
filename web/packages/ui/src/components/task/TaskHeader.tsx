@@ -1,3 +1,4 @@
+import { Dot, Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
 import {
   AppWindow,
   ChevronRight,
@@ -12,7 +13,7 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from 'lucide-react';
-import { memo, useContext, type ReactNode } from 'react';
+import { memo, useContext, type ComponentProps, type ReactNode } from 'react';
 import {
   readOnly,
   stageLabel,
@@ -51,9 +52,8 @@ import {
 import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
 import { SettleChip } from './SettleChip';
 import { Button } from '../ui/button';
-import { PHONE } from '../ui/dialog';
-import { Menu, type ActionItem } from '../ui/menu';
-import { Popover } from '../ui/popover';
+import { PHONE } from '../../lib/phone';
+import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 
 export interface HeaderProps {
@@ -106,7 +106,7 @@ function headerState(
   const stop = state === 'cancelled' ? stopWords(session) : null;
   if (session.waiting) return { word: WAITING, detail: waitingWhy(session.waiting) };
   // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
-  if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-activity" />;
+  if (turnBusy(state)) icon = <Dot tone="info" className="mx-1" />;
   if (!turnBusy(state) && shipStuck(session)) return { word: SHIP_STUCK, detail: session.ship?.reason };
   if (state === 'working' && session.budget?.wrapping_up) {
     detail = 'Wrapping up: budget reached, tools are denied and the agent is writing a handoff';
@@ -155,25 +155,15 @@ function ParentCrumb({
   if (name === undefined) crumb = <span className="shrink-0 px-1.5 text-ui text-muted">Another thread</span>;
   else if (phone) {
     crumb = (
-      <Menu.Root modal={false}>
-        <Menu.Trigger
-          render={
-            <Button
-              size="icon"
-              aria-label="Show the thread that started this one"
-              className="shrink-0"
-              tone="neutral"
-            />
-          }
-        >
-          <Ellipsis />
-        </Menu.Trigger>
-        <Menu.Content align="start" className="max-w-72">
-          <Menu.Item onClick={open}>
-            <span className="truncate">{name || 'New thread'}</span>
-          </Menu.Item>
-        </Menu.Content>
-      </Menu.Root>
+      <Menu
+        trigger={
+          <Button size="icon" aria-label="Show the thread that started this one" className="shrink-0" tone="neutral">
+            <Ellipsis />
+          </Button>
+        }
+      >
+        <MenuItem onClick={open}>{name || 'New thread'}</MenuItem>
+      </Menu>
     );
   } else {
     crumb = (
@@ -238,10 +228,9 @@ function HeaderState({
       text={shown.word}
       icon={shown.icon}
       title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
-      className={cn(
-        !phone && !settles && 'ml-1',
-        (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted',
-      )}
+      // Done asks nothing: the glyph alone keeps the colour of the state.
+      tint={finished || stopped || shown.word === BUDGET_REACHED ? 'neutral' : undefined}
+      className={cn(!phone && !settles && 'ml-1')}
     />
   );
   if (!settles) return label;
@@ -249,6 +238,49 @@ function HeaderState({
     <SettleChip session={session} phone={phone}>
       {label}
     </SettleChip>
+  );
+}
+
+/** Without git there is no Changes: the warning says why, and offers to set git up. */
+function NoGitWarning({
+  session,
+  noGit,
+  onDone,
+}: Readonly<{
+  session: SessionSummary;
+  noGit: NonNullable<Project['no_git']>;
+  onDone: ComponentProps<typeof SetUpGitButton>['onDone'];
+}>) {
+  return (
+    <Popover
+      side="top"
+      className="w-80"
+      title={noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}
+      description={
+        <>
+          {noGit === 'not_installed' ? (
+            'The server has no git in a standard location'
+          ) : (
+            <>
+              <code className="font-mono text-caption break-all">{session.workdir}</code> is not in a Git repository
+            </>
+          )}
+          , so this thread has no Changes view.
+          {noGit === 'not_installed' &&
+            ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
+        </>
+      }
+      trigger={
+        <Button id="no-git" size="md" tone="warning">
+          <TriangleAlert />
+          <span className="max-sm:sr-only">
+            {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
+          </span>
+        </Button>
+      }
+    >
+      {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onDone} />}
+    </Popover>
   );
 }
 
@@ -317,7 +349,7 @@ export const TaskHeader = memo(
       });
     const web: ActionItem[] = [];
     const page = (key: string, label: string, alone: string, icon: ReactNode, url: string) =>
-      web.push({ key, label, alone, icon, onSelect: () => window.open(url, '_blank', 'noopener,noreferrer') });
+      web.push({ key, label, alone, icon, href: url });
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;
@@ -392,9 +424,9 @@ export const TaskHeader = memo(
 
     return (
       <header className={BAR_ROW}>
-        <div role="group" aria-label={`State: ${word}`} className={BAR_BOX}>
+        <div role="group" aria-label={`State: ${word}`} className={cn(BAR_BOX, 'max-sm:pr-0')}>
           {leading}
-          <div className="group/title flex min-w-28 flex-1 items-center gap-1.5">
+          <div className="group/title flex min-w-28 flex-1 items-center gap-1 sm:gap-1.5">
             {session.spawned_by && (
               <ParentCrumb id={session.spawned_by} name={spawnerName} badge={spawnerBadge} phone={phone} />
             )}
@@ -437,44 +469,15 @@ export const TaskHeader = memo(
               </Tip>
             )}
           </div>
-          {/* Without git there is no Changes: the warning says why, and offers to set git up. */}
-          {noGit && (
-            <Popover.Root>
-              <Popover.Trigger render={<Button id="no-git" size="md" tone="warning" />}>
-                <TriangleAlert />
-                <span className="max-sm:sr-only">
-                  {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
-                </span>
-              </Popover.Trigger>
-              <Popover.Content className="w-80 gap-2">
-                <Popover.Title>
-                  {noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}
-                </Popover.Title>
-                <Popover.Description>
-                  {noGit === 'not_installed' ? (
-                    'The server has no git in a standard location'
-                  ) : (
-                    <>
-                      <code className="font-mono text-code-sm break-all">{session.workdir}</code> is not in a Git
-                      repository
-                    </>
-                  )}
-                  , so this thread has no Changes view.
-                  {noGit === 'not_installed' &&
-                    ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
-                </Popover.Description>
-                {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onRefreshChanges} />}
-              </Popover.Content>
-            </Popover.Root>
-          )}
+          {noGit && <NoGitWarning session={session} noGit={noGit} onDone={onRefreshChanges} />}
           {column && (
             <Tip label={columnLabel}>
               <Button
                 id="work-column-toggle"
                 size="icon-md"
                 aria-label="Work column"
-                aria-pressed={column.shown}
                 // The column itself shows that it is open: no pressed fill beside it.
+                aria-expanded={column.shown}
                 tone="neutral"
                 onClick={column.onToggle}
               >
@@ -496,22 +499,25 @@ export const TaskHeader = memo(
               </Button>
             </Tip>
           )}
-          <Menu.Root modal={false}>
-            <Menu.Trigger
-              render={<Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" tone="neutral" />}
-            >
-              <Ellipsis />
-            </Menu.Trigger>
-            <Menu.Content align="end">
-              {/* More than a phone's two lines hold: the whole name is one tap away. */}
-              {phone && name.length > 50 && (
-                <Menu.Group>
-                  <Menu.Label className="[overflow-wrap:anywhere]">{name}</Menu.Label>
-                </Menu.Group>
-              )}
-              <Menu.Actions items={items} />
-            </Menu.Content>
-          </Menu.Root>
+          <Menu
+            align="end"
+            trigger={
+              <Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" tone="neutral">
+                <Ellipsis />
+              </Button>
+            }
+          >
+            {() =>
+              // More than a phone's two lines hold: the whole name is one tap away.
+              phone && name.length > 50 ? (
+                <MenuGroup label={name}>
+                  <ActionItems items={items} />
+                </MenuGroup>
+              ) : (
+                <ActionItems items={items} />
+              )
+            }
+          </Menu>
         </div>
       </header>
     );

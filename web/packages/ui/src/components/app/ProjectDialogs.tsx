@@ -1,5 +1,5 @@
 // Add project and Edit project: the two dialogs of a project, and what the page does once one is added, changed or removed.
-import { Suspense, useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { Suspense, useCallback, useMemo, useState, type Dispatch } from 'react';
 import type { Project } from '../../api';
 import { tasksOf } from '../../lib/tasks';
 import type { Action, State } from '../../state';
@@ -10,17 +10,17 @@ const EditProjectDialog = lazyAgain(() => import('../Projects').then((m) => ({ d
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 
-export function useProjectDialog(projects: Project[], setDrawerOpen: Dispatch<SetStateAction<boolean>>) {
+export function useProjectDialog(projects: Project[], closeSidebar: () => void) {
   const [dialog, setDialog] = useState<ProjectDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   // The drawer closes first: a dialog's backdrop sits under the drawer's own layer.
   const openDialog = useCallback(
     (d: Exclude<ProjectDialog, null>) => {
-      setDrawerOpen(false);
+      closeSidebar();
       setDialog(d);
       setDialogOpen(true);
     },
-    [setDrawerOpen],
+    [closeSidebar],
   );
   const editProject = useCallback(
     (projectId: string) => {

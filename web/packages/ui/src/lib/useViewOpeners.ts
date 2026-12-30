@@ -1,14 +1,6 @@
 // What opens Settings and Routines (the gear, a link to one setting, a project's routines), what closes them, and where
 // the focus goes back to then.
-import {
-  startTransition,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { startTransition, useCallback, useLayoutEffect, useMemo, type RefObject } from 'react';
 import type { Project } from '../api';
 import type { SettingsPage } from '../components/SettingsNav';
 import type { PageCode } from './usePageCode';
@@ -19,14 +11,14 @@ export function useViewOpeners({
   view: { settingsOpen, viewOpen, viewShown: viewShownRef, set },
   pushView,
   code: { views, dropDialogs },
-  setDrawerOpen,
+  closeSidebar,
   sidebarOpener,
 }: {
   view: ViewState;
   /** Set by a move between views (see useHashRoute). */
   pushView: RefObject<boolean>;
   code: PageCode;
-  setDrawerOpen: Dispatch<SetStateAction<boolean>>;
+  closeSidebar: () => void;
   /** The control that opened the New palette or the search, which is gone by the time one of their rows is chosen. */
   sidebarOpener: RefObject<Element | null>;
 }) {
@@ -52,39 +44,39 @@ export function useViewOpeners({
   /** Open Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
   const showSettings = useCallback(() => {
     noteOpener();
-    setDrawerOpen(false);
+    closeSidebar();
     // In a transition, like a Thread switch: what is on screen stays until the view (and its code, on the first open) is ready.
     startTransition(() => putSettings({}, true));
-  }, [noteOpener, setDrawerOpen, putSettings]);
+  }, [noteOpener, closeSidebar, putSettings]);
   /** Settings on the provider's account section, its title focused. */
   const openAccount = useCallback(
     (name: string) => {
       noteOpener();
-      setDrawerOpen(false);
+      closeSidebar();
       startTransition(() => putSettings({ account: name }, true));
     },
-    [noteOpener, setDrawerOpen, putSettings],
+    [noteOpener, closeSidebar, putSettings],
   );
   /** Settings on Models, where the menus' models are shown or hidden. */
   const openModels = useCallback(() => {
     noteOpener();
-    setDrawerOpen(false);
+    closeSidebar();
     startTransition(() => putSettings({ models: true }, true));
-  }, [noteOpener, setDrawerOpen, putSettings]);
+  }, [noteOpener, closeSidebar, putSettings]);
   /** Settings on `page`, at `setting` when it is given. */
   const openSettingsPage = (page: SettingsPage, setting?: string) => {
     noteOpener();
-    setDrawerOpen(false);
+    closeSidebar();
     startTransition(() => putSettings({ page: { page, setting } }, true));
   };
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback(
     (projectId: string, create = false, opener = document.activeElement) => {
       noteOpener(opener);
-      setDrawerOpen(false);
+      closeSidebar();
       startTransition(() => putRoutines(projectId, create));
     },
-    [noteOpener, setDrawerOpen, putRoutines],
+    [noteOpener, closeSidebar, putRoutines],
   );
   /** The sidebar's own: its gear opens and closes Settings, its search opens them at what it found. */
   const viewActions = useMemo(
@@ -92,15 +84,17 @@ export function useViewOpeners({
       settingsOpen,
       onSettings: (target?: 'token-prices' | { page: SettingsPage; setting?: string }) => {
         noteOpener();
-        setDrawerOpen(false);
         const page = typeof target === 'object' ? target : undefined;
-        startTransition(() =>
-          putSettings({ tokenPrices: target === 'token-prices', page }, (o) => (target ? true : !o)),
-        );
+        // Close the drawer and enter Settings together. Otherwise Back from the drawer
+        // can arrive after the new address and take the user out of Settings again.
+        startTransition(() => {
+          closeSidebar();
+          putSettings({ tokenPrices: target === 'token-prices', page }, (o) => (target ? true : !o));
+        });
       },
       onRoutines: (project: Project) => showRoutines(project.id, false, sidebarOpener.current),
     }),
-    [settingsOpen, noteOpener, setDrawerOpen, putSettings, showRoutines, sidebarOpener],
+    [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, sidebarOpener],
   );
   return { closeView, showSettings, openAccount, openModels, openSettingsPage, showRoutines, viewActions };
 }

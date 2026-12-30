@@ -1,3 +1,4 @@
+import { Code, Heading } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { describeError, isStatus } from '../api';
@@ -36,19 +37,18 @@ export function Login({ onLoggedIn, logoutError }: Readonly<{ onLoggedIn: () => 
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-canvas px-6 py-10">
-      <form className="flex w-full max-w-[360px] flex-col gap-5 animate-rise" onSubmit={submit}>
+    <main className="grid min-h-dvh place-items-center px-6 py-10">
+      <form className="flex w-full max-w-[360px] flex-col gap-5" onSubmit={submit}>
         <div className="flex flex-col gap-3">
-          <h1 className="flex items-center gap-3 text-display-md" aria-label="Sign in to UAM">
+          <Heading level={1} size="l" className="flex items-center gap-3" aria-label="Sign in to UAM">
             <span title="UAM">
               <UamMark className="size-9" />
             </span>
             Sign in
-          </h1>
+          </Heading>
           <p className="text-ui text-muted">
-            Enter the access token for this server. To see it, run{' '}
-            <code className="rounded-xs bg-sunken px-1 font-sans text-caption text-ink">uam web</code> on the server; it
-            prints the token whether or not the service is already running.
+            Enter the access token for this server. To see it, run <Code className="whitespace-nowrap">uam web</Code> on
+            the server; it prints the token whether or not the service is already running.
           </p>
         </div>
         <div className="flex flex-col gap-1">
@@ -57,7 +57,6 @@ export function Login({ onLoggedIn, logoutError }: Readonly<{ onLoggedIn: () => 
           </label>
           <Input
             id="token"
-            className="px-3 text-ui"
             type="password"
             autoComplete="off"
             autoCapitalize="off"

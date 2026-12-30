@@ -9,7 +9,7 @@ import { useShipConfirm } from '../../lib/useShipConfirm';
 import type { ThreadViews } from '../../lib/useThreadViews';
 import { useUnsavedGuard } from '../../lib/useUnsavedGuard';
 import type { Action, State } from '../../state';
-import { AlertDialog } from '../ui/dialog';
+import { useOpenAnchor } from '../ui/confirm';
 
 type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 
@@ -25,6 +25,8 @@ export function useThreadDialogs(latestSessions: RefObject<SessionSummary[]>) {
   /** Closes those whose code comes later. */
   const dropThreadDialogs = useCallback(() => {
     setTryModel(null);
+    setTaskDialog(null);
+    setTaskDialogOpen(false);
     dropUnsaved();
     setShipOpen(false);
   }, [dropUnsaved, setShipOpen]);
@@ -77,11 +79,13 @@ export function ThreadDialogs({
 }>) {
   const api = useApi();
   const { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen } = question;
-  const { TryModelDialog, SettleGuard, ShipDialog } = views ?? {};
+  const { ConfirmDialog, TryModelDialog, SettleGuard, ShipDialog } = views ?? {};
   const dialogTask = taskDialog ? state.sessions.find((s) => s.id === taskDialog.id) : undefined;
   const dialogBusy = !!taskDialog && !!busyTasks[taskDialog.id];
   const dialogTaskName = dialogTask ? `“${dialogTask.name || dialogTask.title || 'this thread'}”` : 'this thread';
   const dialogScratch = state.projects.some((p) => p.scratch && p.id === dialogTask?.project_id);
+
+  const anchor = useOpenAnchor(taskDialogOpen);
 
   async function confirmTaskDialog() {
     if (!taskDialog) return;
@@ -101,31 +105,37 @@ export function ThreadDialogs({
 
   return (
     <>
-      <AlertDialog
-        open={taskDialogOpen && taskDialog?.kind === 'delete'}
-        onOpenChange={(o) => !o && setTaskDialogOpen(false)}
-        onClosed={() => setTaskDialog(null)}
-        title={`Delete ${dialogTaskName}?`}
-        description={
-          dialogScratch
-            ? 'This removes the thread from UAM, with its folder unless another thread works there, and cannot be undone; the provider conversation on the host is untouched.'
-            : 'This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched.'
-        }
-        confirmLabel="Delete thread"
-        busy={dialogBusy}
-        onConfirm={() => void confirmTaskDialog()}
-      />
-      <AlertDialog
-        open={taskDialogOpen && taskDialog?.kind === 'close'}
-        onOpenChange={(o) => !o && setTaskDialogOpen(false)}
-        onClosed={() => setTaskDialog(null)}
-        title="Close this conversation?"
-        description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
-        confirmLabel="Close conversation"
-        danger={false}
-        busy={dialogBusy}
-        onConfirm={() => void confirmTaskDialog()}
-      />
+      {ConfirmDialog && (
+        <>
+          <ConfirmDialog
+            open={taskDialogOpen && taskDialog?.kind === 'delete'}
+            anchor={anchor}
+            onOpenChange={(o) => !o && setTaskDialogOpen(false)}
+            onClosed={() => setTaskDialog(null)}
+            title={`Delete ${dialogTaskName}?`}
+            description={
+              dialogScratch
+                ? 'This removes the thread from UAM, with its folder unless another thread works there, and cannot be undone; the provider conversation on the host is untouched.'
+                : 'This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched.'
+            }
+            confirmLabel="Delete thread"
+            variant="danger"
+            disabled={dialogBusy}
+            onConfirm={confirmTaskDialog}
+          />
+          <ConfirmDialog
+            open={taskDialogOpen && taskDialog?.kind === 'close'}
+            anchor={anchor}
+            onOpenChange={(o) => !o && setTaskDialogOpen(false)}
+            onClosed={() => setTaskDialog(null)}
+            title="Close this conversation?"
+            description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
+            confirmLabel="Close conversation"
+            disabled={dialogBusy}
+            onConfirm={confirmTaskDialog}
+          />
+        </>
+      )}
       {SettleGuard && <SettleGuard {...unsaved.guard} />}
       {ShipDialog && (
         <ShipDialog

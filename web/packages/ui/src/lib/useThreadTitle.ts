@@ -1,4 +1,4 @@
-// The name of a thread: the rename in its row or header, and Regenerate title with the line that says how it ended.
+// The name of a thread: the rename in its row or header, and Regenerate title with the toasts that say how it ended.
 import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import { taskName, type ApiClient, type SessionSummary } from '../api';
 import type { Renaming } from '../components/taskActions';
@@ -22,7 +22,8 @@ export function useThreadTitle({
   renaming: Renaming | null;
   setRenaming: Dispatch<SetStateAction<Renaming | null>>;
 }) {
-  const { toast: titleToast, start: watchTitle, watched: titleWatched } = useTitleToast(api, sessions);
+  const { toasts, told, start: watchTitle, watched: titleWatched } = useTitleToast(api, sessions);
+  const titleToasts = useMemo(() => ({ toasts, told }), [toasts, told]);
   const titleActions = useMemo(
     () => ({
       startRename: (id: string, place: Renaming['place']) => setRenaming({ id, place }),
@@ -45,5 +46,5 @@ export function useThreadTitle({
     }),
     [api, latestSessions, runTask, renaming, setRenaming, watchTitle, titleWatched],
   );
-  return { titleToast, titleActions };
+  return { titleToasts, titleActions };
 }

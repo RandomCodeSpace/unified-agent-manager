@@ -6,12 +6,15 @@ export const THREAD_ACTIONS = 'thread-actions';
 /** Whether it is in a panel beside the Thread. As they close, what is in one of them, in front or behind another, can take no focus. */
 export const inPanels = (el: Element | null) => !!el?.closest('[data-panels]');
 
-/** True while a Base UI popup (menu, dialog, tooltip) is open; app-level Esc handlers stand back. */
-export const popupOpen = () => !!document.querySelector('[data-popup]');
-/** A menu, dialog or other popup owns the keyboard; an open tooltip (Base UI marks it `data-popup="tooltip"`, with no role) does not. */
-export const keysTaken = () => !!document.querySelector('[data-popup]:not([data-popup="tooltip"])');
-/** Settings or Routines cover the Thread, which stays mounted beneath: its own keys (Alt+P, a side panel's Esc) stand back. */
-export const threadCovered = () => !!document.querySelector('[data-view]');
+/** An open popup: UAM's own are marked `data-popup`, Nodaic's `data-nd-popup` (a Nodaic tooltip has no mark). */
+export const POPUP = '[data-popup], [data-nd-popup]';
+/** A part of the frame that lies over the page as a dialog: the sidebar on a phone, a panel in a narrow window. */
+export const FRAME_DIALOG = '.nd-workspace [aria-modal="true"]';
+/** What owns the keyboard: a menu, dialog or other popup, and a part of the frame that lies over the page (the sidebar, a panel). An open tooltip (`data-popup="tooltip"`, with no role) does not. */
+export const KEYS_POPUP = `[data-popup]:not([data-popup="tooltip"]), [data-nd-popup], ${FRAME_DIALOG}, .nd-workspace [data-place="over"][data-open]`;
+/** True while a popup (menu, dialog, tooltip) is open; app-level Esc handlers stand back. */
+export const popupOpen = () => !!document.querySelector(POPUP);
+export const keysTaken = () => !!document.querySelector(KEYS_POPUP);
 
 /** Typing anywhere (Settings forms, a subagent follow-up) counts as unsent work, like a composer draft. */
 export function editing(): boolean {

@@ -11,7 +11,7 @@ const KatexMath = lazyAgain(() => import('./markdownKatex'));
 export function MdMath({ tex, display }: Readonly<{ tex: string; display: boolean }>) {
   const Box = display ? 'div' : 'span';
   return (
-    <Box className={display ? 'md-math-block' : 'md-math'}>
+    <Box data-math={display ? 'block' : 'inline'}>
       <Suspense fallback={<code>{tex}</code>}>
         <KatexMath tex={tex} display={display} />
       </Suspense>

@@ -18,8 +18,6 @@ interface Watch {
   token: object;
 }
 
-/** How long each toast stays on screen. */
-const SHOWN_MS = 5000;
 /** The longest a watch lasts: the service gives up on a title job well before, after titleTimeout. */
 const WATCH_MS = 120_000;
 
@@ -30,18 +28,19 @@ const WATCH_MS = 120_000;
  * toast then says what `title_kept` says. `title_job` is not persisted, so a lower one that is not the Thread's value
  * from before the click means the service restarted: the watch ends without a toast. The value from before the click
  * is a frame that has not caught up yet and is waited out. A watch still open after 2 minutes ends without a toast. A
- * Thread removed meanwhile gets no toast. Toasts that come together show in
- * turn. Another instance (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does
+ * Thread removed meanwhile gets no toast. `toasts` holds those not shown yet, the newest last; components/Toasts.tsx shows
+ * them and gives them back to `told`, so that none comes again.
+ * Another instance (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does
  * nothing. `watched` holds the Threads watched, whose Regenerate title waits.
  */
 export function useTitleToast(api: unknown, sessions: readonly SessionSummary[]) {
   const [instance, setInstance] = useState(api);
   const [watched, setWatched] = useState<Readonly<Record<string, Watch>>>({});
-  const [queue, setQueue] = useState<readonly TitleToast[]>([]);
+  const [toasts, setToasts] = useState<readonly TitleToast[]>([]);
   if (api !== instance) {
     setInstance(api);
     setWatched({});
-    setQueue([]);
+    setToasts([]);
   }
 
   let next = watched;
@@ -55,7 +54,7 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[])
     if (s && w.job !== undefined && job >= w.job) done.push({ id, kept: !!s.title_kept, title: taskName(s) });
   }
   if (next !== watched) setWatched(next);
-  if (done.length) setQueue([...queue, ...done]);
+  if (done.length) setToasts([...toasts, ...done]);
 
   // The 2-minute bounds of this instance's watches, cleared on unmount and on another instance.
   const bounds = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -66,13 +65,6 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[])
       own.clear();
     };
   }, [api]);
-
-  const toast = queue[0] ?? null;
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setQueue((q) => q.slice(1)), SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   const start = useCallback((id: string, before: Pick<SessionSummary, 'title_job'>) => {
     const token = {};
@@ -96,5 +88,9 @@ export function useTitleToast(api: unknown, sessions: readonly SessionSummary[])
       rejected: end,
     };
   }, []);
-  return { toast, start, watched };
+  const told = useCallback(
+    (shown: readonly TitleToast[]) => setToasts((now) => now.filter((t) => !shown.includes(t))),
+    [],
+  );
+  return { toasts, told, start, watched };
 }

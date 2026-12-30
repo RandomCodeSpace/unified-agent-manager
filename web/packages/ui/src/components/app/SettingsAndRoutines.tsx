@@ -3,9 +3,10 @@ import { Suspense } from 'react';
 import type { ShownPane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
 import type { ViewState } from '../../lib/useViewState';
-import type { State } from '../../state';
+import type { Connection, State } from '../../state';
+import { ConnectionBanner } from './PageBars';
 import { ViewLoading } from '../Panes';
-import { CommandDialog } from '../ui/dialog';
+import { useWindows } from '../ui/late';
 import { Contained } from '../VisualBoundary';
 import { lazyAgain } from '../../lib/lazyAgain';
 
@@ -14,41 +15,50 @@ const SettingsView = lazyAgain(() => import('../Settings').then((m) => ({ defaul
 const RoutinesView = lazyAgain(() => import('../Routines').then((m) => ({ default: m.RoutinesView })));
 
 export function SettingsOver({
-  at: { tokenPricesRequest, accountFocus, modelsFocus, pageFocus },
+  connection,
+  view: { settingsOpen, settingsAt },
   onClose,
   onLogout,
 }: Readonly<{
-  at: ViewState['settingsAt'];
+  connection: Connection;
+  view: ViewState;
   onClose: () => void;
   /** None where the service has no sign-in. */
   onLogout: (() => void) | undefined;
 }>) {
+  const windows = useWindows(settingsOpen, onClose);
+  if (!settingsOpen || !windows) return null;
+  const { tokenPricesRequest, accountFocus, modelsFocus, pageFocus } = settingsAt;
   return (
-    <CommandDialog
+    <windows.Dialog
       open
-      centered
-      routed
-      label="Settings"
+      header={false}
+      aria-label="Settings"
       onOpenChange={(open) => !open && onClose()}
+      // Settings has an address: Back leaves it by that.
+      closeOnBack={false}
       finalFocus={false}
-      className="h-[min(94dvh,58rem)] max-w-[min(92vw,70rem)] overflow-hidden bg-canvas max-sm:h-full max-sm:pb-0 dark:[--color-canvas:var(--color-float)]"
+      className="min-[40rem]:h-[min(96dvh,58rem)] min-[40rem]:w-[min(92vw,70rem)]"
     >
-      <div data-view="" className="flex min-h-0 flex-1 flex-col">
-        <Contained what="Settings" of="settings" close={{ label: 'Close settings', onClose }}>
-          <Suspense fallback={<ViewLoading leading={null} />}>
-            <SettingsView
-              onClose={onClose}
-              onLogout={onLogout}
-              tokenPricesRequest={tokenPricesRequest}
-              focusAccount={accountFocus ?? undefined}
-              focusModels={modelsFocus}
-              focusPage={pageFocus?.page}
-              focusSetting={pageFocus?.setting}
-            />
-          </Suspense>
-        </Contained>
-      </div>
-    </CommandDialog>
+      {(close) => (
+        <div data-view="" className="flex min-h-0 flex-1 flex-col">
+          <ConnectionBanner connection={connection} />
+          <Contained what="Settings" of="settings" close={{ label: 'Close settings', onClose }}>
+            <Suspense fallback={<ViewLoading leading={null} />}>
+              <SettingsView
+                close={close}
+                onLogout={onLogout}
+                tokenPricesRequest={tokenPricesRequest}
+                focusAccount={accountFocus ?? undefined}
+                focusModels={modelsFocus}
+                focusPage={pageFocus?.page}
+                focusSetting={pageFocus?.setting}
+              />
+            </Suspense>
+          </Contained>
+        </div>
+      )}
+    </windows.Dialog>
   );
 }
 

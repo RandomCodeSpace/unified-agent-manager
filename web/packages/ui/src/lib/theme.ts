@@ -61,7 +61,7 @@ export function currentLook(): Look {
 }
 
 /** The scheme and the look on screen in one text: what is drawn with token values changes with both. */
-export function currentPalette(): string {
+function currentPalette(): string {
   return typeof document === 'undefined' ? '' : `${currentScheme()} ${currentLook()}`;
 }
 
@@ -69,11 +69,6 @@ export function currentPalette(): string {
 export function subscribeScheme(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
-}
-
-/** The scheme on screen, for a view that takes only light or dark. */
-export function useScheme(): Scheme {
-  return useSyncExternalStore(subscribeScheme, currentScheme, currentScheme);
 }
 
 /** The scheme and the look on screen, for views that draw with token values (charts, diagrams, pages in a frame). */
@@ -87,7 +82,7 @@ export function show(set: (page: DOMStringMap) => void): void {
   const before = currentPalette();
   set(root.dataset);
   // The browser chrome (Android's address bar, an installed app's title bar) takes the canvas.
-  const canvas = getComputedStyle(root).getPropertyValue('--color-canvas').trim();
+  const canvas = getComputedStyle(root).getPropertyValue('--nd-canvas').trim();
   if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas);
   if (currentPalette() !== before) for (const listener of listeners) listener();
 }

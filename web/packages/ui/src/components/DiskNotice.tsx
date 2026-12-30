@@ -1,13 +1,13 @@
-import { X } from 'lucide-react';
+import { Banner } from '@nodaic/ui';
 import { useEffect, useState } from 'react';
 import type { DiskLow } from '../api';
-import { cn } from '../lib/cn';
 import { readJSON, writeJSON } from '../lib/storage';
 import { sizeText } from '../lib/worktrees';
-import { Dot } from './common/status';
 import { Button } from './ui/button';
 
 const CLOSED_KEY = 'uam.disk.closed';
+/** On a phone the link is at the foot of the line: a finger's 44px need this much more under it than the bar has. */
+const ROOM = 'pointer-coarse:mb-0.5';
 
 /**
  * A disk UAM writes to is nearly full: one line over every page, red once saving is about to fail, gone when there is
@@ -33,42 +33,37 @@ export function DiskNotice({
           not live, as it would be read again with its buttons at each new number. */}
       <output className="sr-only">{shown && `${full ? 'Almost no' : 'Low'} space on the disk${name}.`}</output>
       {shown && (
-        <div
+        <Banner
           role="group"
           aria-label="Disk space"
-          className={cn(
-            // As high as a finger needs: what stands under it would take the rest of the buttons' touch area.
-            'flex items-center gap-2 px-4 py-1 text-caption animate-fade-in pointer-coarse:min-h-11',
-            full ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning',
-          )}
+          tone={full ? 'danger' : 'warning'}
+          open
+          onOpenChange={() => {
+            const line = { of: shown.of, state: shown.state };
+            writeJSON(CLOSED_KEY, line);
+            setClosed(line);
+          }}
+          actions={
+            shown.of === 'settings' ? (
+              <Button size="sm" variant="secondary" className={ROOM} onClick={() => onOpen('health')}>
+                Open Health
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                className={ROOM}
+                aria-label="Remove old worktrees"
+                onClick={() => onOpen('worktrees')}
+              >
+                <span className="sm:hidden">Worktrees</span>
+                <span className="max-sm:hidden">Remove old worktrees</span>
+              </Button>
+            )
+          }
         >
-          <Dot tone={full ? 'error' : 'warning'} />
-          <span className="flex-1">
-            The disk{name} has {sizeText(shown.free_bytes).replace(' ', '\u00a0')} left.
-          </span>
-          {shown.of === 'settings' ? (
-            <Button size="sm" variant="secondary" onClick={() => onOpen('health')}>
-              Open Health
-            </Button>
-          ) : (
-            <Button size="sm" variant="secondary" onClick={() => onOpen('worktrees')}>
-              Remove old worktrees
-            </Button>
-          )}
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Dismiss"
-            tone={full ? 'danger' : 'warning'}
-            onClick={() => {
-              const line = { of: shown.of, state: shown.state };
-              writeJSON(CLOSED_KEY, line);
-              setClosed(line);
-            }}
-          >
-            <X />
-          </Button>
-        </div>
+          The disk{name} has {sizeText(shown.free_bytes).replace(' ', '\u00a0')} left.
+        </Banner>
       )}
     </>
   );

@@ -96,7 +96,7 @@ export interface Chart {
   title: string;
   kind: 'line' | 'bar' | 'echarts';
   /** A validated JSON chart specification; advanced charts do not have tabular rows. */
-  options?: import('echarts').EChartsOption;
+  options?: import('@nodaic/graph/charts').ChartOption;
   x_label?: string;
   y_label?: string;
   /** The shell command that printed the rows of a chart from an earlier version; absent for rows the agent passed. */

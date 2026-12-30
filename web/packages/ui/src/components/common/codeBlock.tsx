@@ -1,10 +1,10 @@
-import { Check, Copy } from 'lucide-react';
+import { CodeBlock as CodePanel, type CodeBlockProps, ContextMenu, ShellBlock } from '@nodaic/ui';
+import { Copy } from 'lucide-react';
 import { Suspense, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCopied } from '../../lib/clipboard';
-import { cn } from '../../lib/cn';
-import { drawnHeight } from '../../lib/diagramHeights';
+import { codeLines, lineKeeper } from '../../lib/codeLines';
+import { cardHeight } from '../../lib/diagramHeights';
 import { fenceTable } from '../../lib/fence-table';
-import type { HighlightTree } from '../../lib/highlight';
 import type { FileTails } from '../../lib/filePaths';
 import { fenceClosed } from '../../lib/markdown';
 import { type Command } from '../../lib/richMarkdown';
@@ -12,93 +12,73 @@ import { magnitude } from '../../lib/table-visual';
 import { DataTable, MarkdownTable } from '../DataTable';
 import { VisualBoundary } from '../VisualBoundary';
 import { Button } from '../ui/button';
-import type { ActionItem } from '../ui/menu';
-import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
+import type { ActionItem } from '../ui/actions';
+import { ActionItems } from '../ui/actions';
 import { lazyAgain } from '../../lib/lazyAgain';
 
-/** A code block that shows a drawn diagram: hairlines above and below on the canvas, no well. */
-export const DRAWN_BLOCK = 'rounded-none border-y border-hairline bg-transparent shadow-none';
-const DiagramCard = lazyAgain(() => import('../Diagram').then((m) => ({ default: m.DiagramCard })));
-
 /**
- * A code block (DESIGN.md `code-block`): the `code-bg` well with its inset ring, 10px radius,
- * a 24px header with the language when known and a copy button; right-click offers Copy code. The text
- * is read from the DOM, so it is exactly what is shown, unless `text` names what to copy.
- * The slots are for the diagram card: `head` is the header's middle (default: a spacer),
- * `body` replaces the `<pre>`, `foot` is a line under it.
+ * A block of code or output: its language or name, the code with colors when `language` is known, and a copy button;
+ * right-click offers Copy code.
  */
 export function CodeBlock({
+  title,
   language,
-  className,
-  text,
-  head,
-  body,
-  foot,
-  children,
+  code,
+  aside,
+  height = 'medium',
+  fit = false,
 }: Readonly<{
+  title?: string;
   language?: string;
-  className?: string;
-  text?: string;
-  head?: ReactNode;
-  body?: ReactNode;
-  foot?: ReactNode;
-  children: ReactNode;
+  code: string;
+  aside?: ReactNode;
+  /** null when an outer ShowMore sets the height. */
+  height?: CodeBlockProps['height'] | null;
+  /** As wide as the code, for a block in a reply. */
+  fit?: boolean;
 }>) {
-  const pre = useRef<HTMLPreElement>(null);
-  const [copied, copy] = useCopied();
-  const read = () => text ?? pre.current?.textContent ?? '';
-  const items: ActionItem[] = [{ key: 'copy', label: 'Copy code', icon: <Copy />, onSelect: () => copy(read()) }];
-  const context = useLazyContextMenu();
+  // Hide the final line break in the viewer, but copy the source as written.
+  const text = code.endsWith('\n') ? code.slice(0, -1) : code;
+  const [, copy] = useCopied();
+  const items: ActionItem[] = [{ key: 'copy', label: 'Copy code', icon: <Copy />, onSelect: () => copy(code) }];
+  const name = title ?? language;
   return (
-    <div
-      className={cn(
-        'group/code relative my-2.5 rounded-md bg-code-bg shadow-well',
-        language !== 'mermaid' && 'in-[.transcript]:w-fit in-[.transcript]:max-w-full',
-        className,
-      )}
-      {...context.shell}
+    <ContextMenu
+      trigger={
+        <div className="my-2.5">
+          <CodePanel
+            translate="no"
+            // Without a name there is no head line.
+            {...(name ? { title: name } : { label: 'Code' })}
+            aside={aside}
+            code={useCode(language, text)}
+            copyText={code}
+            copy="hover"
+            copyLabel="Copy code"
+            height={height ?? undefined}
+            wrap="anywhere"
+            fit={fit}
+          />
+        </div>
+      }
     >
-      <div className="flex min-h-8 items-center gap-2 px-3 py-1 text-code-sm text-muted">
-        <span className="font-mono">{language ?? 'code'}</span>
-        {head ?? <span className="flex-1" />}
-        <Button
-          size="icon-sm"
-          variant="subtle"
-          aria-label={copied ? 'Copied' : 'Copy code'}
-          tone={copied ? 'success' : 'neutral'}
-          className={cn(
-            !copied && 'opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
-          )}
-          onClick={() => copy(read())}
-        >
-          {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-        </Button>
-      </div>
-      {body ?? (
-        <pre
-          ref={pre}
-          translate="no"
-          className="!my-0 !rounded-none !rounded-b-md !shadow-none max-h-[480px] overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-2.5 font-mono text-code text-ink whitespace-pre-wrap [overflow-wrap:anywhere]"
-        >
-          {children}
-        </pre>
-      )}
-      {foot}
-      {context.menu(<ContextActions items={items} />)}
-    </div>
+      <ActionItems items={items} />
+    </ContextMenu>
   );
 }
+
+const DiagramCard = lazyAgain(() => import('../Diagram').then((m) => ({ default: m.DiagramCard })));
 
 type Highlighter = typeof import('../../lib/highlight');
 let highlighter: Highlighter | null = null;
 let highlighterLoad: Promise<Highlighter> | null = null;
 
-/** The highlighter module once it is here; the first caller starts the download. */
-function useHighlighter(): Highlighter | null {
+/** The highlighter module once it is here; the first caller that is `on` starts the download. */
+export function useHighlighter(on = true): Highlighter | null {
   const [mod, setMod] = useState(highlighter);
   useEffect(() => {
-    if (mod) return;
-    let on = true;
+    if (mod || !on) return;
+    let live = true;
     // A failed download is forgotten, so the next block to mount tries again.
     highlighterLoad ??= import('../../lib/highlight').then(
       (m) => {
@@ -111,31 +91,18 @@ function useHighlighter(): Highlighter | null {
       },
     );
     highlighterLoad.then(
-      (m) => on && setMod(m),
+      (m) => live && setMod(m),
       () => {},
     );
     return () => {
-      on = false;
+      live = false;
     };
-  }, [mod]);
+  }, [mod, on]);
   return mod;
 }
 
 /** Beyond this many characters a block stays plain: highlighting runs again on every streamed delta. */
 const MAX_HIGHLIGHT = 100_000;
-
-function hastToReact(nodes: HighlightTree['children'], prefix = ''): ReactNode[] {
-  return nodes.map((n, i) => {
-    if (n.type === 'text') return n.value;
-    if (n.type !== 'element') return null;
-    const cls = n.properties.className;
-    return (
-      <span key={`${prefix}${i}`} className={Array.isArray(cls) ? cls.join(' ') : undefined}>
-        {hastToReact(n.children, `${prefix}${i}.`)}
-      </span>
-    );
-  });
-}
 
 /** While streaming, a block is highlighted again at most this often. */
 const STREAM_HIGHLIGHT_MS = 250;
@@ -157,12 +124,13 @@ function useThrottled(value: string, ms: number, on: boolean): string {
 }
 
 /**
- * The code with `hljs-*` spans once the highlighter has loaded and knows the language; plain until then. While the
- * reply streams, only its finished lines are highlighted, at most every STREAM_HIGHLIGHT_MS, and the rest follows
- * as plain text; the whole block is highlighted once the reply ends.
+ * The code as lines with colors, once the highlighter has loaded and knows the language; plain until then. While the
+ * reply streams, only its finished lines are highlighted, at most every STREAM_HIGHLIGHT_MS, and the rest follows as
+ * plain text; the whole block is highlighted once the reply ends. A line that did not change keeps its array, so a
+ * block that grows draws only its new lines.
  */
-export function Highlighted({ language, code }: { language: string; code: string }) {
-  const h = useHighlighter();
+function useCode(language: string | undefined, code: string): CodeBlockProps['code'] {
+  const h = useHighlighter(!!language);
   const { streaming } = useContext(MdContext);
   const lines = useThrottled(
     streaming ? code.slice(0, code.lastIndexOf('\n') + 1) : code,
@@ -170,19 +138,17 @@ export function Highlighted({ language, code }: { language: string; code: string
     streaming,
   );
   const done = code.startsWith(lines) ? lines : '';
-  // The highlighted nodes change only with `done`, not with each streamed delta.
-  const nodes = useMemo(() => {
-    const tree = h && done && done.length <= MAX_HIGHLIGHT ? h.highlight(language, done) : null;
-    return tree ? hastToReact(tree.children) : null;
-  }, [h, language, done]);
-  return nodes ? (
-    <>
-      {nodes}
-      {code.slice(done.length)}
-    </>
-  ) : (
-    <>{code}</>
-  );
+  const [keep] = useState(lineKeeper);
+  const lit = useMemo(() => {
+    const tree = h && language && done && done.length <= MAX_HIGHLIGHT ? h.highlight(language, done) : null;
+    return tree && keep(codeLines(tree));
+  }, [h, language, done, keep]);
+  return useMemo(() => {
+    if (!lit) return code;
+    const rest = code.slice(done.length);
+    // The last of the finished lines is empty: `done` ends with its line break.
+    return rest ? [...lit.slice(0, -1), ...rest.split('\n').map((text) => [{ text }])] : lit;
+  }, [lit, code, done]);
 }
 
 export interface MdSource {
@@ -191,6 +157,8 @@ export interface MdSource {
   streaming: boolean;
   /** The text as written (the owner's own message): inline code stays code, never a file or subagent link. */
   plain?: boolean;
+  /** The size of the text around: `Markdown` with a `size`. */
+  large?: boolean;
 }
 
 export const MdContext = createContext<MdSource>({ text: '', streaming: false });
@@ -222,32 +190,17 @@ interface Span {
   end: { offset?: number };
 }
 
-export function MermaidBlock({
-  source,
-  position,
-  children,
-}: Readonly<{ source: string; position?: Span; children: ReactNode }>) {
+/** A diagram. Until its code is here, its room when it was drawn before, else its source. */
+export function MermaidBlock({ source, position }: Readonly<{ source: string; position?: Span }>) {
   const { text, streaming } = useContext(MdContext);
   const ready =
     !streaming || !position || fenceClosed(text, position.start.offset ?? 0, position.end.offset ?? text.length);
-  // While the card's code loads, one drawn before already takes its height.
-  const height = ready ? drawnHeight(source) : undefined;
+  const height = ready ? cardHeight(source) : undefined;
   return (
     <Suspense
-      fallback={
-        <CodeBlock
-          language="mermaid"
-          text={source}
-          className={height ? DRAWN_BLOCK : undefined}
-          body={height ? <div style={{ height }} /> : undefined}
-        >
-          {children}
-        </CodeBlock>
-      }
+      fallback={height ? <div className="my-2.5" style={{ height }} /> : <CodeBlock language="mermaid" code={source} />}
     >
-      <DiagramCard source={source} ready={ready}>
-        {children}
-      </DiagramCard>
+      <DiagramCard source={source} ready={ready} />
     </Suspense>
   );
 }
@@ -274,41 +227,17 @@ export function MdTable({ children }: Readonly<{ children?: ReactNode }>) {
 
 export const SHELL = new Set(['sh', 'bash', 'shell', 'console', 'zsh']);
 
-/** One command row: `$`, the command, its own copy button, and the output lines under it, muted. */
-function CommandRow({ command }: Readonly<{ command: Command }>) {
-  const [copied, copy] = useCopied();
-  return (
-    <li className="md-cmd">
-      <div className="flex items-start gap-2">
-        <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          <span aria-hidden="true" className="mr-2 text-faint select-none">
-            $
-          </span>
-          {command.command}
-        </code>
-        <Button
-          size="icon-sm"
-          variant="subtle"
-          aria-label={copied ? 'Copied' : `Copy ${command.command}`}
-          tone={copied ? 'success' : 'neutral'}
-          onClick={() => copy(command.command)}
-        >
-          {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-        </Button>
-      </div>
-      {command.output.length > 0 && <pre className="md-cmd-out">{command.output.join('\n')}</pre>}
-    </li>
-  );
-}
-
-/** A shell session fence (`commandsOf`): a row per command, so each copies alone. */
+/** A shell session fence (`commandsOf`): one block, and each command has a button that copies it alone. */
 export function CommandRows({ commands }: Readonly<{ commands: Command[] }>) {
   return (
-    <ul translate="no" className="md-cmds">
-      {commands.map((c, i) => (
-        <CommandRow key={i} command={c} />
-      ))}
-    </ul>
+    <ShellBlock
+      fit
+      copyAll
+      translate="no"
+      className="my-2.5"
+      height="medium"
+      entries={commands.map(({ command, output }) => ({ command, output: output.join('\n') }))}
+    />
   );
 }
 
@@ -316,11 +245,7 @@ export function CommandRows({ commands }: Readonly<{ commands: Command[] }>) {
  * A csv, tsv or json fence that reads as rows (`fenceTable`) shows as the reply's sortable table, with
  * the fence as written one press away. Any other, and one still streaming, is its code block.
  */
-export function DataFence({
-  language,
-  source,
-  children,
-}: Readonly<{ language: string; source: string; children: ReactNode }>) {
+export function DataFence({ language, source }: Readonly<{ language: string; source: string }>) {
   const { streaming } = useContext(MdContext);
   const [raw, setRaw] = useState(false);
   const data = useMemo(() => {
@@ -341,30 +266,17 @@ export function DataFence({
       rows,
     };
   }, [language, source, streaming]);
-  if (!data) return <CodeBlock language={language}>{children}</CodeBlock>;
+  if (!data) return <CodeBlock language={language} code={source} fit />;
   const toggle = (
     <Button size="xs" tone="neutral" onClick={() => setRaw(!raw)}>
       {raw ? 'Show table' : `Show ${language.toUpperCase()}`}
     </Button>
   );
-  if (raw)
-    return (
-      <CodeBlock
-        language={language}
-        head={
-          <>
-            <span className="flex-1" />
-            {toggle}
-          </>
-        }
-      >
-        {children}
-      </CodeBlock>
-    );
+  if (raw) return <CodeBlock language={language} code={source} aside={toggle} fit />;
   return (
     <div className="min-w-0 max-w-full">
-      <VisualBoundary fallback={<DataTable {...data} />}>
-        <DataTable {...data} visual />
+      <VisualBoundary fallback={<DataTable {...data} inText />}>
+        <DataTable {...data} inText visual />
       </VisualBoundary>
       <div className="-mt-1.5 mb-2.5 flex justify-end">{toggle}</div>
     </div>

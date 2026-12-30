@@ -1,8 +1,10 @@
+import { Heading } from '@nodaic/ui';
 // The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, a
 // thread that is gone or could not load, the skeleton, and Home.
 import { Suspense, type RefObject } from 'react';
 import { readOnly, type Meta } from '../../api';
 import { cn } from '../../lib/cn';
+import { CoveredContext } from '../../lib/covered';
 import type { ShownPane } from '../../lib/shownPane';
 import type { useNewTask } from '../../lib/useNewTask';
 import type { PageCode } from '../../lib/usePageCode';
@@ -10,7 +12,6 @@ import type { ViewState } from '../../lib/useViewState';
 import type { State } from '../../state';
 import { EarlyText, EmptyPane, LoadingPane, PaneHeader, ViewLoading, WorkspacePane } from '../Panes';
 import { Button } from '../ui/button';
-import { CoveredContext } from '../ui/reader';
 import { Contained } from '../VisualBoundary';
 
 type Props = Readonly<{
@@ -79,7 +80,9 @@ function PaneContent({
     // Every view but Settings lands here until the account is fixed there; the next meta read lifts it.
     return (
       <EmptyPane leading={leading}>
-        <h1 className="text-display-md">Copilot is signed in to another account</h1>
+        <Heading level={1} size="l">
+          Copilot is signed in to another account
+        </Heading>
         <p className="text-ui text-muted [overflow-wrap:anywhere]">{mismatched.reason}</p>
         <Button variant="primary" onClick={() => onAccount(mismatched.name)}>
           Open Settings
@@ -102,7 +105,9 @@ function PaneContent({
   if (kind === 'gone')
     return (
       <EmptyPane leading={leading}>
-        <h1 className="text-display-md">This thread no longer exists.</h1>
+        <Heading level={1} size="l">
+          This thread no longer exists.
+        </Heading>
         <p className="text-ui text-muted">It was deleted, or its project was removed.</p>
         <Button variant="secondary" onClick={onHome}>
           Back to projects
@@ -112,7 +117,9 @@ function PaneContent({
   if (kind === 'failed')
     return (
       <EmptyPane leading={leading}>
-        <h1 className="text-display-md">The page could not load this thread.</h1>
+        <Heading level={1} size="l">
+          The page could not load this thread.
+        </Heading>
         {state.connection !== 'connected' && (
           <p className="text-ui text-muted">It is tried again when the connection is back.</p>
         )}

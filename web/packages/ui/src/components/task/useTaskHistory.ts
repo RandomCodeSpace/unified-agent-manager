@@ -1,3 +1,4 @@
+import { flash } from '@nodaic/ui';
 import {
   startTransition,
   useCallback,
@@ -9,7 +10,6 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
-  type MouseEvent,
   type RefObject,
   type TouchEvent,
   type WheelEvent,
@@ -26,7 +26,7 @@ import { isRealUserTurn } from '../../lib/turnState';
 import { findTurn, foundIn, onTurnTarget, takeTurnTarget, turnPage, turnTarget } from '../../lib/turnTarget';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
-import { EXIT_MS, FLASH_MS } from '../ui/collapse';
+import { EXIT_MS } from '../ui/collapse';
 import { keptMap } from '../../lib/kept';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
@@ -58,6 +58,10 @@ function initialTailStart(items: Item[], floor: number, compactWindow: boolean):
 const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
 /** The gap left above a row the view lands on. */
 const LAND_MARGIN = 16;
+
+/** The button that opens the details of the first turn line in `el`. */
+const turnToggle = (el?: Element | null) =>
+  el?.querySelector<HTMLElement>('[data-turn-steps] button[aria-expanded]') ?? null;
 
 /** The place each Thread was left at. One left at its end has none: it opens at its end. */
 const places = keptMap<Place>(100);
@@ -107,7 +111,7 @@ export function useTaskHistory({
   onClearSince: () => void;
 }) {
   const api = useApi();
-  /** The jump-to-bottom control shows while the reader is away from the bottom. */
+  /** The reader is away from the bottom. */
   const [jump, setJump] = useState(false);
   /** `jump` as last set: a scroll that does not change it must not schedule a render, which would restart a history page's render under way. */
   const jumpShown = useRef(false);
@@ -378,16 +382,6 @@ export function useTaskHistory({
     setJump(false);
   }, [dispatch, session.id, session.history_after, scrollerRef]);
 
-  // The button leaves once pressed: focus moves to the conversation it scrolled, not to the page.
-  const jumpToBottom = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      const focused = e.currentTarget === e.currentTarget.ownerDocument.activeElement;
-      scrollToBottom();
-      if (focused) scrollerRef.current?.focus({ preventScroll: true });
-    },
-    [scrollToBottom, scrollerRef],
-  );
-
   // Follow new content only while the reader is at the bottom; otherwise offer a way back. A frame that left the
   // height alone (a streamed word that fit the line) moves nothing.
   useLayoutEffect(() => {
@@ -526,17 +520,13 @@ export function useTaskHistory({
     if (TOUCH_WEBKIT) await waitScrollSettled();
   }
 
-  /** Scroll the conversation only (scrollIntoView also scrolls clipped ancestors, sliding the app) so `el` starts just under its top, and flash it. */
+  /** Scroll the conversation only (scrollIntoView also scrolls clipped ancestors, sliding the app) so `el` starts just under its top and stays there while the turns around it are drawn, and flash it. */
   function land(el: HTMLElement, margin = LAND_MARGIN) {
     returning.current = undefined;
     atBottom.current = false;
-    const view = scrollerRef.current;
-    if (view)
-      view.scrollTo({
-        top: view.scrollTop + el.getBoundingClientRect().top - view.getBoundingClientRect().top - margin,
-      });
-    el.classList.add('animate-flash');
-    window.setTimeout(() => el.classList.remove('animate-flash'), FLASH_MS);
+    if (scrollerRef.current && log.current) showPlace(scrollerRef.current, log.current, el, margin);
+    // On an own message the light lies on its card, not on the complete row.
+    flash(el.querySelector('article[data-from=user]') ?? el);
   }
 
   /**
@@ -581,15 +571,13 @@ export function useTaskHistory({
             ),
           );
       fold = folds()[0];
-      const toggle = fold?.matches('button')
-        ? fold
-        : (fold?.querySelector<HTMLElement>('[data-turn-steps]') ?? fold?.querySelector('button'));
+      const toggle = fold?.matches('button') ? fold : fold && (turnToggle(fold) ?? fold.querySelector('button'));
       if (toggle?.getAttribute('aria-expanded') === 'false') flushSync(() => toggle.click());
       // The details of a block hold each of its turns, a long turn shows its last steps first, and a run of calls of one
       // kind is one step.
       while (!own() && !fold?.dataset.subagentItems) {
         fold = folds().at(-1);
-        const next = fold?.matches('[role="listitem"]')
+        const next = fold?.matches('li')
           ? fold.querySelector<HTMLElement>('button[aria-expanded="false"]')
           : fold?.closest('[data-turn-inner], [data-reply]')?.querySelector<HTMLElement>('[data-steps-more]');
         if (!next) break;
@@ -599,7 +587,7 @@ export function useTaskHistory({
     if (!own() && !fold) return;
     if (body) {
       const lines = own()?.querySelectorAll<HTMLElement>(
-        ':is([data-arrival], [role="note"]) button[aria-controls][aria-expanded="false"]',
+        ':is([data-arrival], [data-news]) button[aria-expanded="false"]:not([aria-haspopup])',
       );
       flushSync(() => lines?.forEach((line) => line.click()));
     }
@@ -631,9 +619,7 @@ export function useTaskHistory({
       root?.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`) ?? null;
     const turn = find('turn-part');
     // Nothing of the turn stands in the conversation: what its block folds opens.
-    const line = turn?.childElementCount
-      ? null
-      : turn?.closest('[data-reply]')?.querySelector<HTMLElement>('[data-turn-steps]');
+    const line = turn?.childElementCount ? null : turnToggle(turn?.closest('[data-reply]'));
     if (line?.getAttribute('aria-expanded') === 'false') flushSync(() => line.click());
     const row = line
       ? (find('turn-inner') ?? turn!.closest<HTMLElement>('[data-reply]')!)
@@ -842,7 +828,6 @@ export function useTaskHistory({
     knownIds,
     visibleInteractions,
     scrollToBottom,
-    jumpToBottom,
     locate,
     jumpToReply,
     jumpToMessage,

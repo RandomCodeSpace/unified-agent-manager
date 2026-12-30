@@ -27,7 +27,6 @@ import {
   forgetTab,
   isClosed,
   joinTabs,
-  markPlace,
   onlyFront,
   openTab,
   recallTabs,
@@ -40,15 +39,14 @@ import {
 import type { OpenPreview, PreviewTarget } from '../../lib/previewContext';
 import { sameFacts, sameProps } from '../../lib/sameProps';
 import { completedChanges } from '../../lib/transcript';
-import { inPanels } from '../../lib/overlays';
+import { inPanels, KEYS_POPUP } from '../../lib/overlays';
 import { useChangesSheet } from '../../lib/useChangesSheet';
 import type { ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, outputHeading, type CommandOutput } from '../CommandOutput';
 import { sameOutsideTranscript } from '../../state/same';
 import { IMAGE_FILE, Skeleton } from '../common';
 import { Contained } from '../VisualBoundary';
-import { PANEL_CLOSE, PanelClose, PanelHeader, SidePanel, TabRow, TakesFocus, focusLost } from '../ui/side-panel';
-import { TabStrip, type WorkTab } from './TabStrip';
+import { PanelHeader } from '../ui/side-panel';
 import { lazyAgain } from '../../lib/lazyAgain';
 
 // The panels load apart from the Thread, each with its first opening.
@@ -99,11 +97,6 @@ export function useTaskSidePanels({
     if (sidePanelInline) rememberTabs(session.id, panels);
     else if (isClosed(panels)) forgetTab(session.id, panels);
   }, [session.id, panels, sidePanelInline]);
-  // What is open is drawn anew as the window turns narrow or wide, at the place where the reader is.
-  const hold = useEffectEvent(() => {
-    for (const { place } of panels.tabs) markPlace(place, { held: place.top > 0 });
-  });
-  useLayoutEffect(() => hold(), [sidePanelInline]);
   const front = panels.tabs.find((t) => t.key === panels.active);
   const sheetOpen = front?.kind === 'changes';
   const artifactsOpen = front?.kind === 'pages';
@@ -142,7 +135,7 @@ export function useTaskSidePanels({
   }, [image, refocus]);
   const dropImage = useCallback(() => setImage(null), []);
   const showPanel = useCallback((key: string) => setPanels((p) => showTab(p, key)), []);
-  // A sheet shows alone, so none of the others comes in its place.
+  // A narrow window shows one panel alone, so none of the others comes in its place.
   const shut: typeof closeTab = sidePanelInline ? closeTab : closeTabs;
   const closePanel = useCallback((key: string) => setPanels((p) => shut(p, key)), [shut]);
   // Closes the panel, every tab of it, without returning focus to what opened it.
@@ -213,9 +206,8 @@ export function useTaskSidePanels({
     return () => window.clearTimeout(timer);
   }, [edits]);
 
-  // The panel before the one in front: inline the last that was drawn stays while the code of that one loads, so that the
-  // column keeps its width and the row its tabs, and a sheet until its exit has run. A file gives way to the Changes
-  // sheet at once, and every panel to the work column.
+  // The panel before the one in front: the last that was drawn stays while the code of that one loads. Every panel gives
+  // way to the work column at once.
   const [shown, setShown] = useState<{ now: string | null; before: string | null; drawn: boolean }>({
     now: panels.active,
     before: null,
@@ -223,15 +215,14 @@ export function useTaskSidePanels({
   });
   if (shown.now !== panels.active) {
     const drawn = !!front && loaded.has(front.kind);
-    const atOnce = sidePanelInline ? panels.aside || drawn : sheetOpen && shown.now?.startsWith('file');
-    const last = sidePanelInline && !shown.drawn ? shown.before : shown.now;
-    setShown({ now: panels.active, before: atOnce ? null : last, drawn });
+    const last = shown.drawn ? shown.now : shown.before;
+    setShown({ now: panels.active, before: panels.aside || drawn ? null : last, drawn });
   }
   const dropBefore = useCallback(
     () => setShown((s) => (s.before === null && s.drawn ? s : { ...s, before: null, drawn: true })),
     [],
   );
-  // Once its exit has run, a closed panel lets go of its tabs.
+  // Once it is out of view, a closed panel lets go of its tabs.
   const dropClosed = useCallback(() => setPanels((p) => (isClosed(p) ? NO_PANELS : p)), []);
 
   // A turn's "View changes" opens Changes on that turn's edits; the header's button opens it where this Thread left it.
@@ -311,8 +302,10 @@ export function useTaskSidePanels({
         sidePanelInline &&
         e.button === 0 &&
         e.currentTarget.contains(e.target as Node) &&
-        !(e.target as Element).closest('button, a, input, textarea, select, label, [role=button], [aria-expanded]') &&
-        !document.querySelector('[data-popup]:not([data-popup="tooltip"]), [data-message-rail][data-pointed]');
+        !(e.target as Element).closest(
+          'button, a, input, textarea, select, label, [role=button], [role=slider], [aria-expanded]',
+        ) &&
+        !document.querySelector(KEYS_POPUP);
     },
     [sidePanelInline],
   );
@@ -338,13 +331,11 @@ export function useTaskSidePanels({
 
   // A panel open at the conversation's right holds the work column's place.
   const anyOpen = panels.active !== null;
-  const anyMounted = panels.tabs.length > 0 && !panels.aside;
 
   return {
     /** The start of the ids of its panels and tabs. */
     id,
     anyOpen,
-    anyMounted,
     dropClosed,
     /** How many wait behind the tab of the work column. */
     waiting: panels.aside ? panels.tabs.length : 0,
@@ -384,9 +375,6 @@ export function useTaskSidePanels({
 
 export type TaskPanels = ReturnType<typeof useTaskSidePanels>;
 
-/** The id of a panel, which its tab names. */
-export const panelId = (id: string, key: string) => `${id}-${encodeURIComponent(key)}`;
-
 /** One open thing. Behind another it keeps what it last drew, at its place, and does nothing: the conversation's steps do not reach it. */
 const Panel = memo(
   function Panel({ shown, children }: Readonly<{ shown: boolean; children: ReactNode }>) {
@@ -404,13 +392,13 @@ function Drawn({ kind, onDrawn }: Readonly<{ kind: PanelTab['kind']; onDrawn: ()
   return null;
 }
 
-/** In a panel's place while its code loads, when no other panel holds it: the row of tabs and a way to close. */
-function LoadingPanel({ onClose }: Readonly<{ onClose: () => void }>) {
+/** In a panel's place while its code loads, when no other panel holds it. */
+function LoadingPanel() {
   return (
-    <SidePanel inline open onClose={onClose} onClosed={() => {}} label="Loading">
-      <PanelHeader title={<span className="flex-1" />} end={<PanelClose label="Close panel" onClick={onClose} />} />
+    <>
+      <PanelHeader title={<span className="flex-1" />} />
       <Skeleton label="Loading the panel…" rows={6} className="gap-2 p-3" />
-    </SidePanel>
+    </>
   );
 }
 
@@ -418,12 +406,9 @@ interface TaskSidePanelsProps {
   session: SessionDetail;
   active: boolean;
   expanded: boolean;
-  onExpand?: (expanded: boolean) => void;
   sidePanelInline: boolean;
   evidence: ReactNode;
   panels: TaskPanels;
-  /** The work column's tab, while it has something to show. */
-  work?: WorkTab;
 }
 
 /** What is open at the right of a Thread. A streamed step of the conversation does not draw it again. */
@@ -435,51 +420,16 @@ function OpenPanels({
   session,
   active,
   expanded,
-  onExpand,
   sidePanelInline: inline,
   evidence,
   panels: p,
-  work,
 }: Readonly<TaskSidePanelsProps>) {
-  const { tabs, active: front, aside, seen, focus } = p.panels;
-  const { id, before, drawn } = p;
-  const root = useRef<HTMLDivElement>(null);
-  const tab = useRef<HTMLButtonElement>(null);
-  // A closed panel shows until its exit has run.
+  const { tabs, active: front, aside, seen } = p.panels;
+  const { before } = p;
+  // A closed panel shows until it is out of view.
   const last = front ?? (aside ? undefined : seen.at(-1));
-  const hasRow = inline && (tabs.length > 1 || !!work);
-  // After the panels' own: the focus is the tab's, or the panel's when the row of tabs has gone. It moves once the
-  // panel in front is drawn, unless the reader took it out of the panels meanwhile.
-  useEffect(() => {
-    if (focus !== 'tab' || !front || before) return;
-    const here = document.activeElement;
-    if (!focusLost(here) && !root.current?.contains(here)) return;
-    const at = tab.current ?? root.current?.querySelector<HTMLElement>(PANEL_CLOSE);
-    at?.focus({ preventScroll: true });
-  }, [p.panels, focus, front, before, drawn, hasRow]);
-  /** A tab's place among the others. Two panels show for a moment, each with its own row. */
-  const inRow = (key: string, i: number) => {
-    if (!hasRow || !last) return null;
-    const rowId = `${id}-${key === last ? 'row' : 'before'}`;
-    const row = (key === last || key === before) && (
-      <TabStrip
-        id={rowId}
-        panelId={panelId(id, last)}
-        tabs={tabs}
-        work={work}
-        front={last}
-        frontRef={key === last ? tab : undefined}
-        changes={p.changes}
-        onShow={p.showPanel}
-        onClose={p.closePanel}
-      />
-    );
-    return { row, many: tabs.length > 1, panel: panelId(id, key), tab: rowId + (work ? i + 1 : i) };
-  };
   const draw = (tab: PanelTab) => {
-    // Inline, the one before is still open while the one in front loads.
-    const open = tab.key === front || (inline && (front !== null || !!aside));
-    const own = { inline, open, onClose: p.close, onClosed: front === null ? p.dropClosed : p.dropBefore };
+    const own = { inline, open: tab.key === front };
     switch (tab.kind) {
       case 'changes':
         return (
@@ -492,7 +442,6 @@ function OpenPanels({
             changesError={p.changesError}
             isDefaultPending={p.isDefaultPending}
             expanded={expanded}
-            onExpand={onExpand}
             active={active}
             onChanges={(next) => {
               p.setChanges(next);
@@ -503,22 +452,16 @@ function OpenPanels({
           />
         );
       case 'pages':
-        return (
-          <ArtifactsPanel
-            {...own}
-            sessionId={session.id}
-            revision={session.artifacts_revision ?? 0}
-            onOpen={p.openFile}
-          />
-        );
+        return <ArtifactsPanel sessionId={session.id} revision={session.artifacts_revision ?? 0} onOpen={p.openFile} />;
       case 'output':
-        return <CommandOutputPanel {...own} output={tab.output} />;
+        return <CommandOutputPanel output={tab.output} />;
       case 'file':
         return (
           <FilePreview
             {...own}
             target={tab.target}
             active={active}
+            onClose={p.close}
             onCloseImage={() => p.closePanel(tab.key)}
             sessionId={session.id}
             workdir={session.workdir}
@@ -531,59 +474,55 @@ function OpenPanels({
         );
     }
   };
-  if (!tabs.length && !p.image) return null;
+  if (!tabs.length) return null;
   return (
-    <>
-      <div ref={root} data-panels="" className="contents">
-        {tabs.map((tab, i) => {
-          const shown = tab.key === last || tab.key === before;
-          if (!inline && !shown) return null;
-          const row = inRow(tab.key, i);
-          // What opens first slides in, once it is there.
-          const waits = inline && tab.key === front && !before && (row?.many || focus !== 'panel');
-          return (
-            <Panel key={tab.key} shown={shown}>
-              <TabRow value={row}>
-                <TakesFocus value={tab.key === front && focus === 'panel'}>
-                  <PlaceContext value={tab.place}>
-                    <Contained
-                      what="This panel"
-                      of={tab.key === front}
-                      onFail={p.dropBefore}
-                      close={{
-                        label: tab.kind === 'changes' ? 'Close changes' : 'Close panel',
-                        // It has no exit to run.
-                        onClose: () => {
-                          p.closePanel(tab.key);
-                          p.dropClosed();
-                        },
-                      }}
-                    >
-                      <Suspense fallback={waits ? <LoadingPanel onClose={p.close} /> : null}>
-                        {draw(tab)}
-                        {inline && tab.key === front && <Drawn kind={tab.kind} onDrawn={p.dropBefore} />}
-                      </Suspense>
-                    </Contained>
-                  </PlaceContext>
-                </TakesFocus>
-              </TabRow>
-            </Panel>
-          );
-        })}
-      </div>
-      {p.image && (
-        <Suspense fallback={null}>
-          <FilePreview
-            target={p.image.target}
-            open={p.image.open}
-            inline={inline}
-            sessionId={session.id}
-            workdir={session.workdir}
-            onClose={p.closeImage}
-            onClosed={p.dropImage}
-          />
-        </Suspense>
-      )}
-    </>
+    <div data-panels="" className="contents">
+      {tabs.map((tab) => {
+        const shown = tab.key === last || tab.key === before;
+        if (!inline && !shown) return null;
+        return (
+          <Panel key={tab.key} shown={shown}>
+            <PlaceContext value={tab.place}>
+              <Contained
+                what="This panel"
+                of={tab.key === front}
+                onFail={p.dropBefore}
+                close={{
+                  label: tab.kind === 'changes' ? 'Close changes' : 'Close panel',
+                  onClose: () => p.closePanel(tab.key),
+                }}
+              >
+                {/* The panel before it stays until the code is here. */}
+                <Suspense fallback={before ? null : <LoadingPanel />}>
+                  {draw(tab)}
+                  {tab.key === front && <Drawn kind={tab.kind} onDrawn={p.dropBefore} />}
+                </Suspense>
+              </Contained>
+            </PlaceContext>
+          </Panel>
+        );
+      })}
+    </div>
+  );
+}
+
+/** An image over the page: it is no panel, so the panels under it stay. */
+export function OpenImage({
+  session,
+  panels: { image, closeImage, dropImage },
+}: Readonly<{ session: SessionDetail; panels: TaskPanels }>) {
+  if (!image) return null;
+  return (
+    <Suspense fallback={null}>
+      <FilePreview
+        target={image.target}
+        open={image.open}
+        inline
+        sessionId={session.id}
+        workdir={session.workdir}
+        onClose={closeImage}
+        onClosed={dropImage}
+      />
+    </Suspense>
   );
 }

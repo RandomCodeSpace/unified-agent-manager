@@ -1,9 +1,8 @@
+import { CornerNotice } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { readOnly, type SessionSummary } from '../api';
-import { cn } from '../lib/cn';
 import { closeNotifyOffer, enableNotifications, notifyOffer } from '../lib/notify';
-import { Dot } from './common/status';
-import { Button, corner } from './ui/button';
+import { Button } from './ui/button';
 
 /** After a hidden page is back, how long a cut connection may take to show: what comes then happened while it was away. */
 export const CATCH_UP_MS = 5000;
@@ -71,35 +70,33 @@ export function NotifyOffer({
   }
 
   return (
-    <output
-      className={cn(
-        'flex items-center gap-3 bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in',
-        corner.md,
-      )}
-    >
-      <Dot tone="accent" />
-      <span className="min-w-0">
-        {offer === 'home-screen'
-          ? 'Notifications work here only in the installed app: tap Share, then Add to Home Screen.'
-          : 'Get a notification when a thread needs you or finishes?'}
-      </span>
-      <span className="flex shrink-0 items-center gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            setDue(false);
-            closeNotifyOffer();
-          }}
-        >
-          Not now
-        </Button>
-        {offer === 'turn-on' && (
-          <Button size="sm" variant="secondary" onClick={() => void turnOn()}>
-            Turn on
+    // `static` keeps it in the stack at the top: in the corner it would lie over the composer.
+    <CornerNotice
+      title="Notifications"
+      className="static"
+      actions={
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setDue(false);
+              closeNotifyOffer();
+            }}
+          >
+            Not now
           </Button>
-        )}
-      </span>
-    </output>
+          {offer === 'turn-on' && (
+            <Button size="sm" variant="secondary" onClick={() => void turnOn()}>
+              Turn on
+            </Button>
+          )}
+        </>
+      }
+    >
+      {offer === 'home-screen'
+        ? 'Notifications work here only in the installed app: tap Share, then Add to Home Screen.'
+        : 'Get a notification when a thread needs you or finishes?'}
+    </CornerNotice>
   );
 }

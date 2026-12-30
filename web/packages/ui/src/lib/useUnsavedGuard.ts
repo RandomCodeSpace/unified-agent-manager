@@ -1,10 +1,11 @@
+import type { OpenDetails } from '@nodaic/ui';
 import { useCallback, useRef, useState } from 'react';
 import { unsavedRefusal, type Changes as ChangesData, type GitPending } from '../api';
-import { rowAnchor } from '../components/ui/dialog';
+import { rowAnchor } from '../components/ui/confirm';
 
 /**
  * A Settle or Archive the service refused over unsaved git work (`unsaved_work`): the Thread's own changes, or all its own worktree's work.
- * One that asks for another reason (a Ship, a dry run that failed) has no `pending`: the same popover asks plainly, and a refusal fills it in place.
+ * One that asks for another reason (a Ship, a dry run that failed) has no `pending`: the same question asks plainly, and a refusal fills it in place.
  */
 export interface UnsavedTarget {
   /** The Thread. */
@@ -25,16 +26,15 @@ export interface UnsavedTarget {
 
 /**
  * The state behind `SettleGuard` (components/SettleGuard.tsx). `askUnsaved` and `askPutAway` open the confirmation when a Settle or an Archive
- * meets unsaved work; `guard` is what the popover takes.
+ * meets unsaved work; `guard` is what the question takes.
  */
 export function useUnsavedGuard() {
   // Settle and Archive of a Thread whose folder has unsaved git work ask first (SettleGuard): the service refuses
   // without `force`, naming the counts and the first files. `changesRequest` asks the Thread's view to open its Changes.
   const [unsaved, setUnsaved] = useState<UnsavedTarget | null>(null);
   const [unsavedOpen, setUnsavedOpen] = useState(false);
-  const [forcing, setForcing] = useState(false);
   const [changesRequest, setChangesRequest] = useState<{ id: string; at: number } | null>(null);
-  // Counts openings: a confirm whose request reopened the popover with a refusal leaves it open.
+  // Counts openings: a confirm whose request filled the question again with a refusal leaves it open.
   const unsavedAsked = useRef(0);
   /** The Thread whose question is on the screen: that of another Thread waits for it. */
   const asking = useRef<string | null>(null);
@@ -75,7 +75,7 @@ export function useUnsavedGuard() {
       request: () => Promise<T>,
       target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
       list: () => Promise<ChangesData>,
-      // Read now; a refusal while the plain question is open keeps that popover and its anchor.
+      // Read now; a refusal while the plain question is open keeps that question and its anchor.
       anchor: Element | null = rowAnchor(),
     ): Promise<T | void> => {
       if (known) return openUnsaved(target({ pending: known, paths: [], anchor }), list);
@@ -91,8 +91,8 @@ export function useUnsavedGuard() {
   );
   /**
    * Archive, and Settle of a Thread that ships, ask only where something can get lost: the dry run (`check`) reads the
-   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and a line offers Undo (UndoLine). With
-   * some the popover opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
+   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and a message offers Undo (components/Toasts.tsx). With
+   * some the question opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
    * (a running turn, an older instance's 405), opens it as the plain question, whose request still meets the service's
    * refusal in place.
    */
@@ -120,7 +120,7 @@ export function useUnsavedGuard() {
     },
     [openUnsaved],
   );
-  /** Drops the questions, for a popover whose code is not here: nothing closes on the screen. */
+  /** Drops the questions, for a question whose code is not here: nothing closes on the screen. */
   const dropUnsaved = useCallback(() => {
     asking.current = null;
     waiting.current = [];
@@ -130,23 +130,24 @@ export function useUnsavedGuard() {
   const guard = {
     target: unsaved,
     open: unsavedOpen,
-    onOpenChange: (o: boolean) => !o && setUnsavedOpen(false),
+    // The request closes it itself (`done`): a refusal that fills it in place keeps it open.
+    onOpenChange: (o: boolean, details: OpenDetails) => {
+      if (details.reason === 'done') details.cancel();
+      else if (!o) setUnsavedOpen(false);
+    },
     onClosed: () => {
       setUnsaved(null);
       asking.current = null;
       const next = waiting.current.shift();
       if (next) openUnsaved(...next);
     },
-    busy: forcing,
     onConfirm: () => {
       if (!unsaved) return;
       const asked = unsavedAsked.current;
-      setForcing(true);
-      void unsaved
+      return unsaved
         .force()
         .catch(() => {})
         .finally(() => {
-          setForcing(false);
           if (unsavedAsked.current === asked) setUnsavedOpen(false);
         });
     },

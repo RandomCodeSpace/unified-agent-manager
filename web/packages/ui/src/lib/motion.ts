@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 // Stored per browser. Explicit preferences, including older "on" and "system" choices, win.
 export type Motion = 'minimal' | 'off' | 'on' | 'system';
 
@@ -33,22 +35,53 @@ export function stopMotionObserver(): void {
   stopObserving = undefined;
 }
 
+/** What Nodaic does for each choice (`data-nd-motion` on `html`). Without a value it follows the system. */
+const ND_MOTION: Record<Motion, 'steps' | 'none' | 'full' | undefined> = {
+  minimal: 'steps',
+  off: 'none',
+  on: 'full',
+  system: undefined,
+};
+
+/** The choice that the page follows, and who hears of a change. */
+let shown: Motion | undefined;
+const watchers = new Set<() => void>();
+const watch = (changed: () => void) => {
+  watchers.add(changed);
+  return () => void watchers.delete(changed);
+};
+
+/**
+ * What `data-nd-marks` says on a mark that stands in many places, as the ring of a Thread in the list. With "Minimal", the
+ * default, only the live line moves, so a remote desktop or a computer without a graphics card does not draw the others
+ * again and again.
+ */
+export const useStillMarks = () =>
+  useSyncExternalStore(watch, () => (shown === 'minimal' ? ('still' as const) : undefined));
+
 export function applyMotion(motion: Motion): void {
   stopMotionObserver();
+  shown = motion;
+  for (const changed of watchers) changed();
+  const root = document.documentElement;
+  const show = (value = ND_MOTION[motion]) => {
+    if (value) root.dataset.ndMotion = value;
+    else delete root.dataset.ndMotion;
+  };
   if (motion === 'minimal' && globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
-    const root = document.documentElement;
     let resume: number | undefined;
-    // A task that starts just after the flag changes is the restyle the change caused, not new work.
+    // A task that starts just after the change is the restyle the change caused, not new work.
     let changed = -Infinity;
     const observer = new PerformanceObserver((list) => {
       if (list.getEntries().every((task) => task.startTime >= changed && task.startTime < changed + 50)) return;
-      if (root.dataset.motionBusy === undefined) {
-        root.dataset.motionBusy = '';
+      if (resume === undefined) {
+        show('none');
         changed = performance.now();
       }
       window.clearTimeout(resume);
       resume = window.setTimeout(() => {
-        delete root.dataset.motionBusy;
+        resume = undefined;
+        show();
         changed = performance.now();
       }, 1000);
     });
@@ -56,15 +89,9 @@ export function applyMotion(motion: Motion): void {
     stopObserving = () => {
       observer.disconnect();
       window.clearTimeout(resume);
-      delete root.dataset.motionBusy;
     };
   }
-  if (motion !== 'on') document.documentElement.dataset.motion = motion;
-  else delete document.documentElement.dataset.motion;
-  // index.css turns transitions off under these two: menus and dialogs need not ask the browser for animations
-  // (a style flush) before they open or close.
-  (globalThis as { BASE_UI_ANIMATIONS_DISABLED?: boolean }).BASE_UI_ANIMATIONS_DISABLED =
-    motion === 'minimal' || motion === 'off';
+  show();
 }
 
 /** Stores the choice and applies it at once; storage that refuses still changes this page. */

@@ -1,3 +1,4 @@
+import type { DiffPosition } from '@nodaic/ui';
 import { createContext } from 'react';
 import type { CommandOutput } from '../components/CommandOutput';
 import { keptMap } from './kept';
@@ -8,9 +9,9 @@ export interface PanelPlace {
   top: number;
   /** The place comes from an earlier visit of the Thread: nothing scrolls away from it until the reader does. */
   held?: boolean;
-  /** Changes: the file it had open, and how far down the diff of that file. */
+  /** Changes: the file it had open, and the line of its diff that the reader had reached. */
   file?: string;
-  diff?: number;
+  diff?: DiffPosition;
   /** Changes: the ask of a turn that it followed, which is followed once. */
   turn?: number;
 }

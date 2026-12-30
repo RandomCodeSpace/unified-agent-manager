@@ -1,3 +1,4 @@
+import { Prose } from '@nodaic/ui';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import { urlAttributes } from 'html-url-attributes';
@@ -9,7 +10,6 @@ import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
-import { cn } from '../../lib/cn';
 import { TABLE_FENCES } from '../../lib/fence-table';
 import { remarkGitLabRefs, type GitLabOrigin } from '../../lib/gitlabRefs';
 import { sameTails, type FileTails } from '../../lib/filePaths';
@@ -28,7 +28,6 @@ import {
   CommandRows,
   DataFence,
   FileTailsContext,
-  Highlighted,
   MdContext,
   MdStrong,
   MdTable,
@@ -39,14 +38,19 @@ import {
   textOf,
 } from './codeBlock';
 import {
+  MdArrow,
+  MdAside,
+  MdDelta,
+  MdFacts,
   MdItem,
+  MdLabel,
+  MdLead,
   MdList,
-  MdOrdered,
   MdParagraph,
   MdQuote,
   MdTitle,
+  OutlineCard,
   OutlineContext,
-  OutlineIndex,
   echoLeave,
   echoOver,
 } from './markdownBlocks';
@@ -167,9 +171,19 @@ function sanitizeHast(node: HastLike) {
 
 const TALLY_WORD = /\b(?:passed|failed|skipped|errors?)\b/i;
 
-const mdComponents: Components & { 'uam-name': typeof Uam; 'file-path': typeof PathText } = {
+/** The elements that UAM's own rules make (remarkUam, remarkPlainPaths, remarkRich). */
+const ownElements = {
   'uam-name': Uam,
   'file-path': PathText,
+  'rich-arrow': MdArrow,
+  'rich-delta': MdDelta,
+  'rich-note': MdAside,
+  'rich-lead': MdLead,
+  'rich-label': MdLabel,
+};
+
+const mdComponents: Components & typeof ownElements = {
+  ...ownElements,
   a: MdLink,
   img: MdImage,
   // GitLab HTML may carry `<picture><source srcset>`: drop the sources so every image goes through MdImage.
@@ -177,7 +191,8 @@ const mdComponents: Components & { 'uam-name': typeof Uam; 'file-path': typeof P
   table: MdTable,
   blockquote: MdQuote,
   ul: MdList,
-  ol: MdOrdered,
+  ol: MdList,
+  dl: MdFacts,
   li: MdItem,
   p: MdParagraph,
   h1: MdTitle,
@@ -193,14 +208,9 @@ const mdComponents: Components & { 'uam-name': typeof Uam; 'file-path': typeof P
     if (language === 'math' && code !== null && !plain) return <MdMath tex={code} display={false} />;
     // Fenced code ends in a newline and so never looks like a path: only inline code links.
     if (!language && code !== null) return <InlineCode text={code} className={className} />;
-    if (!language || code === null) return <code className={className}>{children}</code>;
-    return (
-      <code className={className}>
-        <Highlighted language={language} code={code} />
-      </code>
-    );
+    return <code className={className}>{children}</code>;
   },
-  pre: function MdPre({ node, children }) {
+  pre: function MdPre({ node }) {
     const { plain } = useContext(MdContext);
     const code = node?.children[0];
     const language = code?.type === 'element' ? languageOf(code.properties.className) : undefined;
@@ -211,32 +221,22 @@ const mdComponents: Components & { 'uam-name': typeof Uam; 'file-path': typeof P
     }
     if (language === 'mermaid' && code?.type === 'element') {
       const first = code.children[0];
-      return (
-        <MermaidBlock source={first?.type === 'text' ? first.value : ''} position={node?.position}>
-          {children}
-        </MermaidBlock>
-      );
+      return <MermaidBlock source={first?.type === 'text' ? first.value : ''} position={node?.position} />;
     }
     const first = code?.type === 'element' ? code.children[0] : undefined;
-    if (language && TABLE_FENCES.has(language) && first?.type === 'text')
-      return (
-        <DataFence language={language} source={first.value}>
-          {children}
-        </DataFence>
-      );
-    const commands = language && SHELL.has(language) && first?.type === 'text' ? commandsOf(first.value) : null;
-    if (commands)
-      return (
-        <CodeBlock
-          language={language}
-          text={commands.map((c) => c.command).join('\n')}
-          body={<CommandRows commands={commands} />}
-        >
-          {children}
-        </CodeBlock>
-      );
+    const source = first?.type === 'text' ? first.value : '';
+    if (language && TABLE_FENCES.has(language) && source) return <DataFence language={language} source={source} />;
+    const commands = language && SHELL.has(language) && source ? commandsOf(source) : null;
+    if (commands) return <CommandRows commands={commands} />;
     // GitLab's ```suggestion:-0+0 fence: the lines a reviewer proposes.
-    return <CodeBlock language={language === 'suggestion' ? 'Suggested change' : language}>{children}</CodeBlock>;
+    return (
+      <CodeBlock
+        title={language === 'suggestion' ? 'Suggested change' : undefined}
+        language={language}
+        code={source}
+        fit
+      />
+    );
   },
 };
 
@@ -303,6 +303,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   tally,
   rich,
   uam,
+  large,
   rehypePlugins,
 }: {
   text: string;
@@ -312,9 +313,10 @@ const MarkdownBlock = memo(function MarkdownBlock({
   tally: boolean;
   rich: boolean;
   uam: boolean;
+  large: boolean;
   rehypePlugins?: Options['rehypePlugins'];
 }) {
-  const source = useMemo(() => ({ text, streaming, plain: !rich }), [text, streaming, rich]);
+  const source = useMemo(() => ({ text, streaming, plain: !rich, large }), [text, streaming, rich, large]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
@@ -384,6 +386,9 @@ export function Markdown({
   tally = true,
   rich = true,
   uam = false,
+  quiet = false,
+  strong = false,
+  size,
   rehypePlugins,
   className,
   after,
@@ -394,6 +399,11 @@ export function Markdown({
   tally?: boolean;
   rich?: boolean;
   /** The conversation's prose: each "UAM" or "uam" gets the mark. */ uam?: boolean;
+  /** Smaller and dim: the thoughts of the agent. */ quiet?: boolean;
+  /** With the weight of a title: a question. */ strong?: boolean;
+  /** `reading` for a message or an answer, which is read for long; `page` for a file or a plan, with real titles too. */ size?:
+    | 'reading'
+    | 'page';
   rehypePlugins?: Options['rehypePlugins'];
   className?: string;
   /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode;
@@ -428,7 +438,7 @@ export function Markdown({
     if (!outline || !element) return;
     const pane = scrollPane(element);
     const measure = () => {
-      const box = element.querySelector<HTMLElement>('.md-outline');
+      const box = element.querySelector<HTMLElement>('[data-outline]');
       const index = box ? box.offsetHeight - (box.querySelector('h1')?.offsetHeight ?? 0) : 0;
       setTall(element.offsetHeight - index > (pane?.clientHeight ?? window.innerHeight));
     };
@@ -443,12 +453,17 @@ export function Markdown({
   return (
     <OutlineContext.Provider value={shown}>
       <FileTailsContext.Provider value={same ? kept : tails}>
-        <div ref={attach} className={cn('md', className)} onPointerOver={echoOver} onPointerLeave={echoLeave}>
-          {shown && shown.title === null && (
-            <div className="md-outline">
-              <OutlineIndex sections={shown.sections} />
-            </div>
-          )}
+        <Prose
+          ref={attach}
+          compact={size !== 'page'}
+          size={size ? 'large' : 'medium'}
+          {...(strong ? { strong } : { quiet })}
+          data-markdown=""
+          className={className}
+          onPointerOver={echoOver}
+          onPointerLeave={echoLeave}
+        >
+          {shown && shown.title === null && <OutlineCard sections={shown.sections} />}
           {blocks.map((block, i) => (
             <MarkdownBlock
               key={i}
@@ -459,11 +474,12 @@ export function Markdown({
               tally={tally}
               rich={rich}
               uam={uam}
+              large={!!size}
               rehypePlugins={rehypePlugins}
             />
           ))}
           {after}
-        </div>
+        </Prose>
       </FileTailsContext.Provider>
     </OutlineContext.Provider>
   );

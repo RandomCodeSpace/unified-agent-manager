@@ -17,7 +17,7 @@ import { createContext, useContext } from 'react';
 import { ATTENTION, LIVE, needsYou, readOnly, type Project, type SessionSummary } from '../api';
 import { shipping } from '../lib/ship';
 import { putAwayWork } from '../lib/tasks';
-import type { ActionItem } from './ui/menu';
+import type { ActionItem } from './ui/actions';
 
 /** Where an in-place rename is happening: the sidebar row or the Task header. */
 export interface Renaming {

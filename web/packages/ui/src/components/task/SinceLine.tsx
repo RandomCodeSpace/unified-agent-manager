@@ -35,13 +35,16 @@ export function SinceLine({
 }>) {
   if (!sinceMark || !sinceSummary) return null;
   return (
-    <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
-      <SinceYouLeft
-        away={away(sinceMark, Date.parse(opened))}
-        text={sinceSummary.text}
-        onJump={() => onJump(sinceSummary.ids)}
-        onDismiss={() => setSinceMark(undefined)}
-      />
+    // Level with the conversation below it.
+    <div className="@container shrink-0">
+      <div className="px-4 pt-2 @xl:px-6">
+        <SinceYouLeft
+          away={away(sinceMark, Date.parse(opened))}
+          text={sinceSummary.text}
+          onJump={() => onJump(sinceSummary.ids)}
+          onDismiss={() => setSinceMark(undefined)}
+        />
+      </div>
     </div>
   );
 }

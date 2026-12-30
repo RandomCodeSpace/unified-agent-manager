@@ -1,4 +1,5 @@
 // The thread in the main pane: what the page gives its conversation, header, side panels and terminal button (Task.tsx).
+import { usePanelStand } from '@nodaic/ui';
 import { taskName } from '../../api';
 import type { ShownPane } from '../../lib/shownPane';
 import type { useExpandedChanges } from '../../lib/useChangesSheet';
@@ -16,7 +17,6 @@ export function ThreadPane({
   onAuthLost,
   changes: { expanded, expand, cover },
   changesRequest,
-  sheetInline,
   terminal: { terminalProject, toggleTerminal },
   leading,
   shownAgent,
@@ -31,14 +31,14 @@ export function ThreadPane({
   /** Whether Changes covers the page. */
   changes: ReturnType<typeof useExpandedChanges>;
   changesRequest: { id: string; at: number } | null;
-  /** Side panels fit beside the conversation. */
-  sheetInline: boolean;
   terminal: ReturnType<typeof useTerminalDock>;
   leading: React.ReactNode;
   shownAgent: string | null;
   onSubagent: (agent: string | null) => void;
 }>) {
   const { narrow } = useApp();
+  // Side panels fit beside the conversation.
+  const sheetInline = usePanelStand() === 'beside';
   if (!shown || !views) return null;
   const { DetailsProvider, Task } = views;
   const project = state.projects.find((p) => p.id === shown.project_id);
@@ -64,7 +64,6 @@ export function ThreadPane({
         active={!stale}
         connected={state.connection === 'connected'}
         historyRequest={state.historyRequest}
-        historyItemSeq={state.historyItemSeq}
         itemSeq={state.itemSeq}
         onHistoryReset={resetHistory}
         expanded={expanded}

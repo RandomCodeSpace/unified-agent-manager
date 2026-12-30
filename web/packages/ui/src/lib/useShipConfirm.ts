@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { SessionSummary } from '../api';
-import { rowAnchor } from '../components/ui/dialog';
+import { rowAnchor } from '../components/ui/confirm';
 
 /** The Thread Ship asks about and the control that asked, for the confirmation's place. */
 export function useShipConfirm() {

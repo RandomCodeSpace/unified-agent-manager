@@ -1,6 +1,7 @@
 // A new thread before its first message: the composer, the folder and branch it will run in, when it starts, and the
 // list of open issues to start from.
 
+import { Conversation } from '@nodaic/chat';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   offers,
@@ -179,7 +180,7 @@ export function NewTaskPane({
     [project.id, project.scratch, onLeave, filesBase, ticked, specKit],
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col animate-rise">
+    <div className="flex min-h-0 flex-1 flex-col">
       <header className={BAR_ROW}>
         <div className={BAR_BOX}>
           {leading}
@@ -187,30 +188,37 @@ export function NewTaskPane({
           <h1 className="min-w-0 truncate text-title text-ink">{`New thread in ${project.name}`}</h1>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-        <div className="flex w-full flex-col gap-6 px-3 pt-6 pb-16 sm:px-4 md:px-6">
-          {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro />}
-        </div>
-      </div>
-      <div className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-4 sm:px-4 md:px-6">
-        <OpenIssuesNotes control={issues} />
-        <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
-        <ComposerFoot>
-          {placeable ? (
-            <DraftPlaceFoot
-              project={project}
-              place={place}
-              onPlace={(next) => {
-                issues.keepPlace();
-                setPlace(next);
-              }}
-            />
-          ) : (
-            <PlaceFoot session={session} project={project} />
-          )}
-          <StartPicker projectId={project.id} after={after} onAfter={setAfter} />
-        </ComposerFoot>
-      </div>
+      <Conversation
+        place="own"
+        size="large"
+        width="full"
+        label="New thread"
+        atEnd
+        onToEnd={() => {}}
+        dock={
+          <>
+            <OpenIssuesNotes control={issues} />
+            <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
+            <ComposerFoot>
+              {placeable ? (
+                <DraftPlaceFoot
+                  project={project}
+                  place={place}
+                  onPlace={(next) => {
+                    issues.keepPlace();
+                    setPlace(next);
+                  }}
+                />
+              ) : (
+                <PlaceFoot session={session} project={project} />
+              )}
+              <StartPicker projectId={project.id} after={after} onAfter={setAfter} />
+            </ComposerFoot>
+          </>
+        }
+      >
+        {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro />}
+      </Conversation>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 // The room that the page has: whether it is a phone (the sidebar is a drawer), a narrow or a low window, or one where
 // an opened sidebar lays over the content.
 import { useMedia } from '../components/common/primitives';
-import { PHONE } from '../components/ui/dialog';
+import { PHONE } from './phone';
 
 /** Below this the Changes sheet covers the column, and the sidebar starts collapsed to its rail. Phones use a drawer instead of the sidebar (PHONE). */
 const NARROW = '(max-width: 959px)';

@@ -1,12 +1,13 @@
 import { useLayoutEffect } from 'react';
-import { CSPProvider } from '@base-ui/react/csp-provider';
+import { BackProvider, Heading } from '@nodaic/ui';
 import { LucideProvider } from 'lucide-react';
 import App from './App';
+import { useMedia } from './components/common/primitives';
 import { Button } from './components/ui/button';
 import { VisualBoundary } from './components/VisualBoundary';
 import { applyMotion, loadMotion, stopMotionObserver } from './lib/motion';
 import { startTheme } from './lib/theme';
-import { trackScrollThumbs, trackViewport } from './lib/viewport';
+import { trackViewport } from './lib/viewport';
 
 /** The full-page UAM application, with the same setup in every host. */
 export function UamApp() {
@@ -15,36 +16,34 @@ export function UamApp() {
     applyMotion(loadMotion());
     const stopTheme = startTheme();
     const stopViewport = trackViewport();
-    const stopScrollThumbs = trackScrollThumbs();
     return () => {
       stopMotionObserver();
       stopTheme();
       stopViewport();
-      stopScrollThumbs?.();
     };
   }, []);
 
+  const touch = useMedia('(width < 481px), (pointer: coarse)');
   return (
-    // The service's CSP allows styles from self; Base UI must not add a style element.
     // Every lucide icon draws at a 1.5 stroke; an explicit strokeWidth still wins.
-    <CSPProvider disableStyleElements>
-      <LucideProvider strokeWidth={1.5}>
-        <VisualBoundary fallback={(error) => <AppFailed error={error} />}>
+    <LucideProvider strokeWidth={1.5}>
+      <VisualBoundary fallback={(error) => <AppFailed error={error} />}>
+        {/* On a phone and in a window as narrow, Back closes what is open before it leaves the view. */}
+        <BackProvider always={touch}>
           <App />
-        </VisualBoundary>
-      </LucideProvider>
-    </CSPProvider>
+        </BackProvider>
+      </VisualBoundary>
+    </LucideProvider>
   );
 }
 
 /** A render error anywhere in the app: one calm full-page message with what was thrown (never its stack) and Reload. */
 export function AppFailed({ error }: Readonly<{ error: unknown }>) {
   return (
-    <div
-      role="alert"
-      className="flex h-dvh flex-col items-center justify-center gap-3 bg-canvas px-6 pb-16 text-center animate-rise"
-    >
-      <h1 className="text-display-md">UAM could not show this page</h1>
+    <div role="alert" className="flex h-dvh flex-col items-center justify-center gap-3 px-6 pb-16 text-center">
+      <Heading level={1} size="l">
+        UAM could not show this page
+      </Heading>
       <p className="max-w-prose text-ui text-muted [overflow-wrap:anywhere]">
         {error instanceof Error ? error.message : String(error)}
       </p>

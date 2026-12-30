@@ -1,9 +1,8 @@
-export { Spinner, StepDots } from './ui/spinner';
+export { Spinner } from './ui/spinner';
 export {
   BADGE_TEXT,
   BAR_BOX,
   BAR_ROW,
-  BreathingDot,
   DOT_TONE,
   Dot,
   GitHubMark,
@@ -16,10 +15,8 @@ export {
   Sep,
   StateLabel,
   SubagentIdleIcon,
-  Summary,
   TONE_TEXT,
   TaskTitle,
-  VIEW_BAR,
   WordGap,
   WorkingMark,
   interruptedText,
@@ -32,7 +29,6 @@ export {
   InlineName,
   Loading,
   Note,
-  ScrollSentinel,
   Skeleton,
   TranscriptSkeleton,
   clockTime,
@@ -47,19 +43,10 @@ export {
   useMinuteTick,
   useSecond,
   useOffScreen,
-  useScrolled,
   type AppContextValue,
 } from './common/primitives';
-export {
-  CodeBlock,
-  DRAWN_BLOCK,
-  Highlighted,
-  MdBaseContext,
-  SessionContext,
-  SubagentLinkContext,
-  WorkdirContext,
-} from './common/codeBlock';
-export { FileLink, IMAGE_FILE, onRowFile, useOpenFile } from './common/fileLink';
+export { CodeBlock, MdBaseContext, SessionContext, SubagentLinkContext, WorkdirContext } from './common/codeBlock';
+export { FileLink, IMAGE_FILE, useOpenFile } from './common/fileLink';
 export { FileRef, PlainText } from './common/markdownLinks';
 export { FileMedia } from './common/markdownImages';
 export { Markdown } from './common/markdown';

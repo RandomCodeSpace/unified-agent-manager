@@ -1,16 +1,12 @@
-import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
-import { Popover as BasePopover } from '@base-ui/react/popover';
+import { ConfirmDialog } from '@nodaic/ui';
 import { RotateCw } from 'lucide-react';
-import { Fragment, useContext, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type BusyThread, type ServiceStatus } from '../api';
-import { cn } from '../lib/cn';
-import { useBackCloses } from '../lib/sheetHistory';
 import { Loading, Note, useApp, useSettings } from './common/primitives';
 import { ProjectBadge, StateLabel, type StatusWord } from './common/status';
 import { TaskList } from './taskActions';
-import { Button, corner } from './ui/button';
-import { PHONE } from './ui/dialog';
+import { Button } from './ui/button';
 import {
   clearRestartReceipt,
   readRestartReceipt,
@@ -21,7 +17,6 @@ import {
   saveRestartReceipt,
   serviceRestarted,
 } from '../lib/restart';
-import { floatClass, popupClass as floatingClass } from './ui/floating';
 
 export { clearRestartReceipt, restartBusyCount, saveRestartReceipt };
 
@@ -73,30 +68,17 @@ function WaitingList({ busy, total }: Readonly<{ busy: readonly BusyThread[]; to
   );
 }
 
-const onScreen = (el: Element | null | undefined): el is Element => !!el?.isConnected && el.getClientRects().length > 0;
-
-const alertBackdropClass =
-  'fixed inset-0 z-55 bg-backdrop transition-opacity duration-150 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:opacity-0 data-ending-style:opacity-0 starting:opacity-0';
-
-const alertViewportClass =
-  'fixed inset-0 z-55 grid place-items-center overflow-y-auto overflow-x-hidden p-4 max-sm:items-end max-sm:p-0 max-sm:pb-[var(--app-bottom,0px)]';
-
-const alertPopupClass =
-  `${corner.xl} ${floatClass} ` +
-  'relative flex max-h-[calc(var(--app-height,100dvh)-32px)] w-full min-w-0 max-w-sheet flex-col p-5 text-body shadow-modal outline-hidden transition-[opacity,scale,translate] duration-160 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-1 data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:translate-y-0.5 data-ending-style:scale-[0.97] data-ending-style:opacity-0 starting:translate-y-1 starting:scale-[0.97] starting:opacity-0 max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[max(20px,env(safe-area-inset-bottom))]';
-
 export interface RestartConfirmProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onClosed?: () => void;
   anchor: Element | null;
-  side?: 'bottom' | 'right';
-  align?: 'start' | 'end';
   busy: readonly BusyThread[];
   busyTotal: number;
   runningAction: 'now' | 'idle' | null;
   onForce: () => void;
-  onIdle: () => void;
+  /** False when the service refused: the question stays. */
+  onIdle: () => Promise<boolean>;
 }
 
 /** What becomes of one and of several busy Threads after a restart, by the setting for interrupted turns. */
@@ -113,16 +95,15 @@ const AFTER_RESTART = {
 };
 
 /**
- * Confirmation shown when restarting while Threads are busy: anchored to the control that asked on desktop
- * (centred dialog on a phone or when the anchor is off screen). "Restart now" is first and takes initial focus.
+ * Confirmation shown when restarting while Threads are busy: Nodaic's question beside the control that asked, or in the
+ * middle on a phone or when that control is off screen. "Restart now" takes initial focus, so it is in the body: the
+ * question's own action is "Restart when idle".
  */
 export function RestartConfirm({
   open,
   onOpenChange,
   onClosed,
   anchor,
-  side = 'bottom',
-  align = 'end',
   busy,
   busyTotal,
   runningAction,
@@ -132,18 +113,11 @@ export function RestartConfirm({
   const { projects, sessions } = useContext(TaskList);
   const settings = useSettings();
   const forceRef = useRef<HTMLButtonElement>(null);
-  const [resolvedAnchor, setResolvedAnchor] = useState<Element | null | undefined>(undefined);
-  const [wasOpen, setWasOpen] = useState(false);
-  useBackCloses(open, () => onOpenChange(false));
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setResolvedAnchor(!window.matchMedia(PHONE).matches && onScreen(anchor) ? anchor : null);
-  }
-  const handleClosed = () => {
-    setResolvedAnchor(undefined);
-    onClosed?.();
-  };
-  if (resolvedAnchor === undefined) return null;
+  // Focus goes back to the control that asked. From the logo's menu that control is gone when the question opens.
+  const asker = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    asker.current = anchor?.closest('button') ?? anchor?.querySelector('button') ?? null;
+  }, [anchor]);
 
   const count = busyTotal || busy.length;
   const title = count === 1 ? 'Restart UAM? 1 thread is busy' : `Restart UAM? ${count} threads are busy`;
@@ -151,107 +125,50 @@ export function RestartConfirm({
   const description = count === 1 ? `Restart now stops it. ${one}` : `Restart now stops them. ${many}`;
   const more = Math.max(0, count - busy.length);
 
-  const list = (
-    <ul className="mt-2 flex max-h-48 flex-col gap-1.5 overflow-y-auto border-t border-hairline pt-2">
-      {busy.map((t) => {
-        const session = sessions.find((s) => s.id === t.id);
-        const project = session ? projects.find((p) => p.id === session.project_id) : undefined;
-        const info = busyStateInfo(t.state);
-        return (
-          <li key={t.id} className="flex min-w-0 items-center gap-2 py-0.5">
-            {project && <ProjectBadge badge={project.badge} className="size-4 rounded-[4px] text-meta" />}
-            <span className="min-w-0 flex-1 truncate text-ui text-ink">{t.title}</span>
-            <StateLabel status={info.status} text={info.label} className="shrink-0" />
-          </li>
-        );
-      })}
-      {more > 0 && <li className="text-caption text-muted">and {more} more</li>}
-    </ul>
-  );
-
-  const buttons = (
-    <>
-      <div className="fade-rule mt-2" aria-hidden="true" />
-      <div className="mt-2 flex flex-col gap-1.5">
-        <Button
-          ref={forceRef}
-          size="md"
-          variant="destructive"
-          className="w-full"
-          loading={runningAction === 'now'}
-          disabled={!!runningAction}
-          onClick={onForce}
-        >
-          {restartStopLabel(count)}
-        </Button>
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            className="flex-1"
-            loading={runningAction === 'idle'}
-            disabled={!!runningAction}
-            onClick={onIdle}
-          >
-            Restart when idle
-          </Button>
-          <Button size="sm" variant="ghost" disabled={!!runningAction} onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-        </div>
-      </div>
-    </>
-  );
-
-  if (resolvedAnchor) {
-    return (
-      <BasePopover.Root
-        open={open}
-        onOpenChange={onOpenChange}
-        onOpenChangeComplete={(o) => !o && handleClosed()}
-        modal="trap-focus"
-      >
-        <BasePopover.Portal>
-          <BasePopover.Positioner
-            anchor={resolvedAnchor}
-            side={side}
-            align={align}
-            sideOffset={6}
-            collisionPadding={8}
-            className="z-55 outline-hidden"
-          >
-            <BasePopover.Popup
-              data-popup=""
-              role="alertdialog"
-              aria-modal="true"
-              initialFocus={forceRef}
-              className={cn(floatingClass, 'flex w-80 max-w-[calc(100vw-16px)] flex-col gap-1 p-3 text-ui text-body')}
-            >
-              <BasePopover.Title className="text-ui font-medium text-ink">{title}</BasePopover.Title>
-              <BasePopover.Description className="text-caption text-muted">{description}</BasePopover.Description>
-              {list}
-              {buttons}
-            </BasePopover.Popup>
-          </BasePopover.Positioner>
-        </BasePopover.Portal>
-      </BasePopover.Root>
-    );
-  }
-
   return (
-    <BaseAlertDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && handleClosed()}>
-      <BaseAlertDialog.Portal>
-        <BaseAlertDialog.Backdrop forceRender className={alertBackdropClass} />
-        <BaseAlertDialog.Viewport className={alertViewportClass}>
-          <BaseAlertDialog.Popup data-popup="" className={alertPopupClass} initialFocus={forceRef}>
-            <BaseAlertDialog.Title className="text-display-sm text-ink">{title}</BaseAlertDialog.Title>
-            <BaseAlertDialog.Description className="mt-2 text-ui text-body">{description}</BaseAlertDialog.Description>
-            {list}
-            {buttons}
-          </BaseAlertDialog.Popup>
-        </BaseAlertDialog.Viewport>
-      </BaseAlertDialog.Portal>
-    </BaseAlertDialog.Root>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onClosed={onClosed}
+      anchor={anchor}
+      title={title}
+      description={description}
+      initialFocus={forceRef}
+      finalFocus={asker}
+      confirmLabel="Restart when idle"
+      disabled={!!runningAction}
+      errorText="Could not restart."
+      onConfirm={async () => {
+        if (!(await onIdle())) throw new Error('refused');
+      }}
+    >
+      <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+        {busy.map((t) => {
+          const session = sessions.find((s) => s.id === t.id);
+          const project = session ? projects.find((p) => p.id === session.project_id) : undefined;
+          const info = busyStateInfo(t.state);
+          return (
+            <li key={t.id} className="flex min-w-0 items-center gap-2 py-0.5">
+              {project && <ProjectBadge badge={project.badge} size="xs" />}
+              <span className="min-w-0 flex-1 truncate text-ui text-ink">{t.title}</span>
+              <StateLabel status={info.status} text={info.label} className="shrink-0" />
+            </li>
+          );
+        })}
+        {more > 0 && <li className="text-caption text-muted">and {more} more</li>}
+      </ul>
+      <Button
+        ref={forceRef}
+        size="md"
+        variant="destructive"
+        className="w-full"
+        loading={runningAction === 'now'}
+        disabled={!!runningAction}
+        onClick={onForce}
+      >
+        {restartStopLabel(count)}
+      </Button>
+    </ConfirmDialog>
   );
 }
 
@@ -353,7 +270,7 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
   }, [api, waiting]);
 
   async function runRestart(now: boolean, kind: 'start' | 'now' | 'idle') {
-    if (!status) return;
+    if (!status) return false;
     setAction(kind);
     setFormError(null);
     setDone(null);
@@ -362,11 +279,13 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
       const next = await api.restartService({ now });
       setConfirmOpen(false);
       follow(next);
+      return true;
     } catch (e) {
       clearRestartReceipt();
       setFormError(`Could not restart: ${describeError(e)}`);
       // The installed binary may have changed since the status was read.
       setReads((n) => n + 1);
+      return false;
     } finally {
       setAction(null);
     }
@@ -529,12 +448,11 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
           onOpenChange={setConfirmOpen}
           onClosed={() => setConfirm(null)}
           anchor={confirm.anchor}
-          align="end"
           busy={confirm.busy}
           busyTotal={confirm.busyTotal}
           runningAction={action === 'now' || action === 'idle' ? action : null}
           onForce={() => void runRestart(true, 'now')}
-          onIdle={() => void runRestart(false, 'idle')}
+          onIdle={() => runRestart(false, 'idle')}
         />
       )}
     </div>

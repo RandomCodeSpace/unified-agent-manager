@@ -1,4 +1,6 @@
-import { Suspense, useMemo, useState, type RefObject } from 'react';
+import { Suspense, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { Conversation, Notice, Welcome } from '@nodaic/chat';
+import { Code, Link } from '@nodaic/ui';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import {
@@ -28,13 +30,14 @@ import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
 import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
-import { LiveLine, LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
+import { LiveStep, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
+import { TurnStatus } from '../transcript/turnHead';
 import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import type { TaskPanels } from './TaskSidePanels';
-import { RailSlot } from './railSlot';
+import { OwnMessagesRail } from './OwnMessagesRail';
 import type { useBranchAndRewind } from './useBranchAndRewind';
 import type { useEditResend } from './useEditResend';
 import type { useRequestCards } from './useRequestCards';
@@ -44,36 +47,6 @@ import { lazyAgain } from '../../lib/lazyAgain';
 
 const ForkPicker = lazyAgain(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const SubagentView = lazyAgain(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
-/** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
-let keyed = false;
-/** Whether that key press was Tab: only Tab's focus is revealed, as other keys' focus lands where its code chose. */
-let tabbed = false;
-if (typeof document !== 'undefined') {
-  const options = { capture: true, passive: true };
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      keyed = true;
-      tabbed = e.key === 'Tab';
-    },
-    options,
-  );
-  document.addEventListener('pointerdown', () => (keyed = tabbed = false), options);
-}
-
-/**
- * Tab moves focus in DOM order, so the next control can sit in a row far outside the view: scroll the conversation the
- * least that shows it, clear of the foot's scroll padding. Only the conversation scrolls, as scrollIntoView would also
- * slide the app's clipped ancestors.
- */
-function reveal(view: HTMLElement, el: Element) {
-  const box = view.getBoundingClientRect();
-  const { top, bottom } = el.getBoundingClientRect();
-  const foot = Number.parseFloat(getComputedStyle(view).scrollPaddingBottom) || 0;
-  if (top < box.top) view.scrollTop += top - box.top;
-  else if (bottom > box.bottom - foot) view.scrollTop += Math.min(bottom - box.bottom + foot, top - box.top);
-}
-
 /**
  * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
  * this instead of leaving. The service checks each of these again before it rewinds anything.
@@ -99,11 +72,8 @@ function editBlocked(
 
 /** An empty Thread's next step: the bar above names the Thread and its Project already. */
 export function NewTaskIntro() {
-  return (
-    <div className="flex flex-col items-center gap-1 py-10 text-center animate-rise">
-      <p className="text-title text-ink">What should the agent do?</p>
-    </div>
-  );
+  // In the upper part of the page, where the menus of the message field do not cover it.
+  return <Welcome mark={false} title="What should the agent do?" className="mt-[14dvh] mb-auto" />;
 }
 
 interface TaskConversationProps {
@@ -115,7 +85,6 @@ interface TaskConversationProps {
   historyLoading: boolean;
   historyRequest: HistoryRequest | null;
   historyGeneration: number;
-  historyItemSeq: Record<string, number>;
   snapshotSeq: number;
   liveItems: Item[];
   rerunOf?: string;
@@ -139,12 +108,13 @@ interface TaskConversationProps {
   onExplain: (text: string, how?: Fill['how']) => void;
   /** The composer asks for a secret: no quote goes there. */
   secretAsked: boolean;
+  /** What stands below the conversation (TaskDock). */
+  dock: ReactNode;
 }
 
-/** The conversation with what lies over it: the rail of the owner's messages, a subagent's view, the bar at selected text. */
+/** The conversation, and the bar at selected text. */
 export function TaskConversation(props: Readonly<TaskConversationProps>) {
-  const { session, viewed, scrollerRef, history, historyLoading, answering, editResend, secretAsked, onExplain } =
-    props;
+  const { session, viewed, scrollerRef, answering, editResend, secretAsked, onExplain } = props;
   // Where text selected in a reply can go (QuoteBar): the message box, and the open conversation as a side question.
   const canQuote = !viewed && session.stage !== 'archived' && !secretAsked;
   const canAskAside =
@@ -152,22 +122,7 @@ export function TaskConversation(props: Readonly<TaskConversationProps>) {
   return (
     // 8px below the bar before the conversation clips, so scrolled content never runs into the header.
     <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
-      {viewed && (
-        <Suspense fallback={null}>
-          <SubagentView session={session} subagent={viewed} />
-        </Suspense>
-      )}
-      {!viewed && !historyLoading && (
-        <RailSlot
-          session={session}
-          items={history.visibleItems}
-          view={scrollerRef}
-          log={history.log}
-          atEnd={!history.jump}
-          onGo={history.jumpToMessage}
-        />
-      )}
-      <Conversation {...props} />
+      <Messages {...props} />
       <QuoteBar
         view={scrollerRef}
         onQuote={canQuote ? (text) => onExplain(text, 'quote') : undefined}
@@ -177,7 +132,7 @@ export function TaskConversation(props: Readonly<TaskConversationProps>) {
   );
 }
 
-function Conversation({
+function Messages({
   session,
   viewed,
   scrollerRef,
@@ -192,11 +147,12 @@ function Conversation({
     visibleItems,
     knownIds,
     visibleInteractions,
+    scrollToBottom,
+    jumpToMessage,
   },
   historyLoading,
   historyRequest,
   historyGeneration,
-  historyItemSeq,
   snapshotSeq,
   liveItems,
   rerunOf,
@@ -217,6 +173,7 @@ function Conversation({
   onSessionUpdate,
   onInteractionUpdate,
   onExplain,
+  dock,
 }: Readonly<TaskConversationProps>) {
   const api = useApi();
   const actions = useTaskActions();
@@ -270,42 +227,36 @@ function Conversation({
   );
 
   return (
-    /* Its scroll padding clears the dock's 40px overlap, so a row focused near the foot scrolls out from under the composer's fade. Its opaque canvas lets Chrome composite the scroll at 1x (LCD text) instead of repainting every frame. */
-    /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled scroll region must accept keyboard scrolling, including paging at its upper edge. */
-    <section
-      aria-label="Conversation"
-      inert={!!viewed}
-      /* A click then PageUp or Home makes Chrome match :focus-visible, so the mark follows how focus arrived: a 1px inset line, only from the keyboard. */
-      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style] focus-visible:not-data-keyed:outline-none data-keyed:outline-1 data-keyed:-outline-offset-1 data-keyed:outline-faint dark:data-keyed:outline-hairline-strong"
-      ref={scrollerRef}
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
-      tabIndex={0}
+    <Conversation
+      place="own"
+      size="large"
+      width="full"
+      label="Conversation"
+      scrollRef={scrollerRef}
+      atEnd={!jump}
+      onToEnd={scrollToBottom}
+      rail={!historyLoading && <OwnMessagesRail session={session} first={visibleItems[0]} onGo={jumpToMessage} />}
+      dock={dock}
+      over={
+        // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
+        viewed && <SubagentView session={session} subagent={viewed} />
+      }
       onPointerDownCapture={(e) => {
         toward(null);
         onConversationPointerDown(e);
       }}
       onClickCapture={onConversationClick}
-      onFocus={(e) => {
-        e.currentTarget.toggleAttribute('data-keyed', keyed && e.target === e.currentTarget);
-        // Tab only: a click focuses what is already in view.
-        if (tabbed && e.target !== e.currentTarget) reveal(e.currentTarget, e.target);
-      }}
-      onBlur={(e) => e.target === e.currentTarget && e.currentTarget.removeAttribute('data-keyed')}
       {...scrollHandlers}
     >
-      {/* The foot's extra padding is the dock's overlap plus a gap, so the last row can still scroll clear of the composer. */}
       {seeking && (
-        <div className="sticky top-0 h-0 px-3 sm:px-4 md:px-6">
-          <Loading label="Loading earlier messages…" className="pt-4" />
+        <div className="sticky top-0 h-0">
+          <Loading label="Loading earlier messages…" className="pt-1" />
         </div>
       )}
       {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
       <div
         ref={logRef}
-        className={cn(
-          'transcript @container flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6',
-          seeking && 'invisible',
-        )}
+        className={cn('transcript @container flex flex-col gap-4 [content-visibility:visible]', seeking && 'invisible')}
         role="log"
         aria-live="off"
         aria-busy={historyLoading || undefined}
@@ -316,31 +267,15 @@ function Conversation({
         {session.rerun_of && visibleStart === 0 && !session.history_before && (
           <Note>
             Runs again the last message of{' '}
-            {rerunOf ? (
-              <button
-                type="button"
-                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-                onClick={() => actions.select(session.rerun_of!)}
-              >
-                {rerunOf}
-              </button>
-            ) : (
-              'another thread'
-            )}
-            , to compare.
+            {rerunOf ? <Link onClick={() => actions.select(session.rerun_of!)}>{rerunOf}</Link> : 'another thread'}, to
+            compare.
           </Note>
         )}
         {session.fork_of && visibleStart === 0 && !session.history_before && (
           <Note>
             Branched from{' '}
             {forkSourceLive ? (
-              <button
-                type="button"
-                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-                onClick={() => actions.select(session.fork_of!)}
-              >
-                the source thread
-              </button>
+              <Link onClick={() => actions.select(session.fork_of!)}>the source thread</Link>
             ) : (
               'the source thread'
             )}
@@ -376,7 +311,7 @@ function Conversation({
           className="flex flex-col gap-3.5"
         >
           <Contained what="This conversation" of={session.id}>
-            <LiveNowContext value={step}>
+            <LiveStep now={step}>
               <Transcript
                 sessionId={session.id}
                 planVersion={session.plan_version}
@@ -385,7 +320,6 @@ function Conversation({
                 items={transcriptItems}
                 identityItems={session.history_index}
                 liveItems={liveItems}
-                historyItemSeq={historyItemSeq}
                 turnTimings={session.turn_timings}
                 steeredPeers={session.steered_peers}
                 childThreads={session.child_threads}
@@ -439,13 +373,13 @@ function Conversation({
                   connected: active && connected,
                 })}
               />
-            </LiveNowContext>
+            </LiveStep>
           </Contained>
         </HistoryAnchor>
         {alone && (
-          <LiveNowContext value={step}>
-            <LiveLine open={false} />
-          </LiveNowContext>
+          <LiveStep now={step}>
+            <TurnStatus working main />
+          </LiveStep>
         )}
         {rewindAt && active && connected && (
           <RewindPanel
@@ -530,7 +464,7 @@ function Conversation({
           />
         )}
       </div>
-    </section>
+    </Conversation>
   );
 }
 
@@ -549,21 +483,22 @@ function useLiveStep(next: LiveNow | null): LiveNow | null {
 function DeniedLine({ denied, onExplain }: Readonly<{ denied: string; onExplain?: (text: string) => void }>) {
   const fence = denied.includes('`') ? '``' : '`';
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-body">
-      <ShieldX aria-hidden="true" className="size-4 shrink-0 text-faint" />
-      <span className="shrink-0">Stopped: you denied</span>
-      <code
-        title={denied}
-        className="min-w-0 max-w-full truncate rounded-sm bg-tint-well px-1.5 font-mono text-code-sm"
-      >
-        {denied}
-      </code>
-      {onExplain && (
-        <Button size="sm" variant="secondary" onClick={() => onExplain(`I denied ${fence}${denied}${fence} because `)}>
-          <MessageSquareText aria-hidden="true" />
-          Tell the agent why
-        </Button>
-      )}
-    </div>
+    <Notice
+      icon={<ShieldX aria-hidden="true" />}
+      actions={
+        onExplain && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onExplain(`I denied ${fence}${denied}${fence} because `)}
+          >
+            <MessageSquareText aria-hidden="true" />
+            Tell the agent why
+          </Button>
+        )
+      }
+    >
+      Stopped: you denied <Code>{denied}</Code>
+    </Notice>
   );
 }

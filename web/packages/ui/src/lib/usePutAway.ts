@@ -1,9 +1,9 @@
-// Settle and Archive of a thread: the question where unsaved work or a Ship would end, and the line that offers Undo.
+// Settle and Archive of a thread: the question where unsaved work or a Ship would end, and the last one that asked nothing.
 import { useCallback, useMemo } from 'react';
 import type { ApiClient, SessionSummary } from '../api';
-import { useUndoLine } from '../components/UndoLine';
 import { shipping } from './ship';
 import { putAwayWork } from './tasks';
+import { useLastPutAway } from './undo';
 import type { RunTask } from './useRunTask';
 import type { ThreadMemory } from './useThreadMemory';
 import type { UnsavedTarget, useUnsavedGuard } from './useUnsavedGuard';
@@ -45,7 +45,7 @@ export function usePutAway({
       }),
     [runTask, api, select, shipsNow, setUnsavedOpen, setChangesRequest],
   );
-  const { last: lastPutAway, show: offerUndo, close: closeUndo } = useUndoLine(api, sessions);
+  const { last: lastPutAway, show: offerUndo } = useLastPutAway(api, sessions);
   const putAway = useCallback(
     async (id: string, kind: UnsavedTarget['kind'], anchor?: Element | null) => {
       const was = latestSessions.current.find((s) => s.id === id);
@@ -98,5 +98,5 @@ export function usePutAway({
     }),
     [latestSessions, putAway, checkedPutAway],
   );
-  return { putAwayActions, lastPutAway, closeUndo };
+  return { putAwayActions, lastPutAway };
 }

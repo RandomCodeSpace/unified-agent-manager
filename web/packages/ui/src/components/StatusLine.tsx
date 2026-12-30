@@ -2,23 +2,13 @@
 // cannot sit beside the conversation, and on a phone, it counts what the column holds ("Todos 3 of 6",
 // "Agents 3", "Commands 1", "Changes +96 −12"), each a plain text button that opens the column (or its
 // sheet) at that section. It also keeps what the owner must see whatever the column does: why a turn
-// stopped, a paused Autopilot, a retried model call, background work that ended, and "Jump to bottom" while
-// the reader is away from the bottom. The live step and the turn's clock are in the transcript.
-// It sits in the dock's overlap, outside the scroller, so coming and going never moves the composer
-// or the transcript. Nothing on it moves. It also hosts the agents sheet, which a reply's chip and the
+// stopped, a paused Autopilot, a retried model call, and background work that ended. The live step and the turn's clock are in the transcript.
+// It stands below the conversation, so coming and going never moves the composer. It also hosts the agents sheet, which a reply's chip and the
 // column's Agents and Commands heads open.
 
-import { ArrowDown, Check, CircleStop, Minus, Pause, RotateCw, Workflow, X } from 'lucide-react';
-import {
-  Suspense,
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type MouseEventHandler,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { DiffCount } from '@nodaic/ui';
+import { Check, CircleStop, Minus, Pause, RotateCw, X } from 'lucide-react';
+import { Suspense, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { sameOutsideTranscript } from '../state/same';
 import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail, type SpecFeature } from '../api';
 import { cn } from '../lib/cn';
@@ -31,16 +21,11 @@ import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } 
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
 import { asked } from './WaitingLine';
-import { Diff } from './workColumn/changes';
 import { useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
 const SubagentSheetBody = lazyAgain(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
-import { Appear } from './ui/appear';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
-import { PanelHead } from './ui/panel';
 import { plural } from '../lib/plural';
 import { AnchoredReader } from './ui/reader';
-import { Tip } from './ui/tooltip';
 import { sameData } from '../lib/sameProps';
 import { lazyAgain } from '../lib/lazyAgain';
 
@@ -266,9 +251,6 @@ export interface WorkCounts {
   links?: boolean;
 }
 
-/** A count line button: plain text in the quiet tone, its number in ink; the ghost Button's tonal ramp. */
-const COUNT =
-  'flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong pointer-coarse:h-11';
 const NUM = 'font-medium tabular-nums text-ink';
 const RUNS = [
   ['agents', 'Agents'],
@@ -278,9 +260,8 @@ const RUNS = [
 
 /**
  * The count line: the counts (`counts`, while `showCounts`: the column is not on screen), then what stopped
- * or paused the work, a retry, or the background work that just ended, then the jump arrow while `jump`.
- * `hidden` gives its place to another strip (the agents sheet then opens from the bottom, and the arrow stands
- * alone). `error`: why the last jump to a subagent did not land, said in the sheet.
+ * or paused the work, a retry, or the background work that just ended.
+ * `hidden` gives its place to another strip (the agents sheet then opens from the bottom). `error`: why the last jump to a subagent did not land, said in the sheet.
  */
 export const CountLine = memo(
   function CountLine({
@@ -290,8 +271,6 @@ export const CountLine = memo(
     showCounts,
     hidden,
     error,
-    jump,
-    onJump,
     onOpen,
   }: Readonly<{
     line: Line | null;
@@ -300,9 +279,6 @@ export const CountLine = memo(
     showCounts: boolean;
     hidden: boolean;
     error?: string;
-    /** The reader is away from the bottom: the arrow shows. */
-    jump: boolean;
-    onJump: MouseEventHandler<HTMLButtonElement>;
     onOpen: (section: WorkSection, opener: HTMLElement) => void;
   }>) {
     const ended = useEnded(session);
@@ -313,7 +289,6 @@ export const CountLine = memo(
     // The live region says a turn started, asked or finished; the line itself draws only what is exceptional.
     const cue = useCue(hidden ? null : line, session, timing?.id ?? '');
     const shown = hidden ? null : exceptional(line);
-    const row = useRef<HTMLDivElement>(null);
     const shownCounts = showCounts && !hidden ? counts : NO_COUNTS;
     const { todos, spec, changes, links } = shownCounts;
     const runs = RUNS.flatMap(([section, label]) => {
@@ -321,123 +296,109 @@ export const CountLine = memo(
       return count ? [{ section, label, n: count.n, words: workCountText(count) }] : [];
     });
     const any = !!(todos || runs.length || spec || changes || links);
-    const rowShown = any || !!shown;
-    const arrow = (
-      <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
-        <Tip label="Jump to bottom">
-          <Button
-            variant="secondary"
-            size="icon"
-            aria-label="Jump to bottom"
-            className="bg-raised shadow-float"
-            onClick={onJump}
-          >
-            <ArrowDown />
-          </Button>
-        </Tip>
-      </Appear>
-    );
     return (
       <>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {cue}
         </div>
-        {/* Over the transcript's foot: only what it draws takes a press. */}
-        <div
-          ref={row}
-          className="pointer-events-none! flex h-8 min-w-0 flex-1 items-center gap-1 *:pointer-events-auto pointer-coarse:h-11"
-        >
-          {rowShown && (
-            <div data-count-line="" className="flex min-w-0 flex-1 items-center gap-3 bg-canvas">
-              {/* What the owner must see keeps its room; on a phone the counts beside it scroll. */}
-              {shown && (
-                <span
-                  data-status=""
-                  className={cn(
-                    'flex h-8 min-w-0 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11',
-                    any && 'max-w-3/5 shrink-0',
-                  )}
-                >
-                  <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
-                    {shown}
-                  </span>
-                  <span className="sr-only">{line && lineWords(line)}</span>
+        {(any || shown) && (
+          <div data-count-line="" className="flex min-w-0 flex-1 items-center gap-3">
+            {/* What the owner must see keeps its room; on a phone the counts beside it scroll. */}
+            {shown && (
+              <span
+                data-status=""
+                className={cn(
+                  'flex h-8 min-w-0 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11',
+                  any && 'max-w-3/5 shrink-0',
+                )}
+              >
+                <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
+                  {shown}
                 </span>
-              )}
-              {any && (
-                // The end fades: over its own padding while all fit, over a count when more follow.
-                <div
-                  data-counts=""
-                  className="flex min-w-0 items-center gap-3 overflow-x-auto mask-r-from-[calc(100%-1.5rem)] pr-6 [scrollbar-width:none] max-sm:gap-1"
-                >
-                  {todos && (
-                    <button
-                      type="button"
-                      className={COUNT}
-                      aria-label={`Todos, ${todos.done} of ${todos.total} done. Show them`}
-                      onClick={(e) => onOpen('todos', e.currentTarget)}
-                    >
-                      Todos <span className={NUM}>{`${todos.done} of ${todos.total}`}</span>
-                    </button>
-                  )}
-                  {runs.map(({ section, label, n, words }) => (
-                    <button
-                      key={section}
-                      type="button"
-                      className={COUNT}
-                      // Fusion turns alone: the sheet has their steps, and there is no agent to count.
-                      aria-label={words ? `${label}, ${words}. Show them` : `${label}. Show the Fusion steps`}
-                      onClick={(e) => onOpen(section, e.currentTarget)}
-                    >
-                      {label} {n > 0 && <span className={NUM}>{n}</span>}
-                    </button>
-                  ))}
-                  {spec && (
-                    <button
-                      type="button"
-                      className={COUNT}
-                      aria-label={`Spec, ${spec.tasks ? `${spec.tasks.done} of ${spec.tasks.total} tasks` : spec.name}. Show it`}
-                      onClick={(e) => onOpen('spec', e.currentTarget)}
-                    >
-                      Spec {spec.tasks && <span className={NUM}>{`${spec.tasks.done} of ${spec.tasks.total}`}</span>}
-                    </button>
-                  )}
-                  {changes && (
-                    <button
-                      id="changes-link"
-                      type="button"
-                      className={COUNT}
-                      aria-label={`Changes, ${changes.known ? `${lineCountsText(changes.additions, changes.deletions)}, ` : ''}${plural(changes.files, 'file')}. Show them`}
-                      onClick={(e) => onOpen('changes', e.currentTarget)}
-                    >
-                      Changes{' '}
-                      <span className="tabular-nums">
-                        {changes.known ? (
-                          <Diff additions={changes.additions} deletions={changes.deletions} />
-                        ) : (
-                          <span className={NUM}>{changes.files}</span>
-                        )}
-                      </span>
-                    </button>
-                  )}
-                  {links && (
-                    <button
-                      type="button"
-                      className={COUNT}
-                      aria-label="Links. Show the checks and links"
-                      onClick={(e) => onOpen('links', e.currentTarget)}
-                    >
-                      Links
-                    </button>
-                  )}
-                </div>
-              )}
-              <span className="flex-1" />
-            </div>
-          )}
-          {arrow}
-        </div>
-        <AgentsSheet session={session} hidden={hidden} row={row} error={error} />
+                <span className="sr-only">{line && lineWords(line)}</span>
+              </span>
+            )}
+            {any && (
+              // The end fades: over its own padding while all fit, over a count when more follow.
+              <div
+                data-counts=""
+                className="flex h-8 min-w-0 items-center gap-3 overflow-x-auto pointer-coarse:h-11 mask-r-from-[calc(100%-1.5rem)] pr-6 [scrollbar-width:none] max-sm:gap-1"
+              >
+                {todos && (
+                  <Button
+                    variant="subtle"
+                    tone="neutral"
+                    size="sm"
+                    className="shrink-0"
+                    aria-label={`Todos, ${todos.done} of ${todos.total} done. Show them`}
+                    onClick={(e) => onOpen('todos', e.currentTarget)}
+                  >
+                    Todos <span className={NUM}>{`${todos.done} of ${todos.total}`}</span>
+                  </Button>
+                )}
+                {runs.map(({ section, label, n, words }) => (
+                  <Button
+                    key={section}
+                    variant="subtle"
+                    tone="neutral"
+                    size="sm"
+                    className="shrink-0"
+                    // Fusion turns alone: the sheet has their steps, and there is no agent to count.
+                    aria-label={words ? `${label}, ${words}. Show them` : `${label}. Show the Fusion steps`}
+                    onClick={(e) => onOpen(section, e.currentTarget)}
+                  >
+                    {label} {n > 0 && <span className={NUM}>{n}</span>}
+                  </Button>
+                ))}
+                {spec && (
+                  <Button
+                    variant="subtle"
+                    tone="neutral"
+                    size="sm"
+                    className="shrink-0"
+                    aria-label={`Spec, ${spec.tasks ? `${spec.tasks.done} of ${spec.tasks.total} tasks` : spec.name}. Show it`}
+                    onClick={(e) => onOpen('spec', e.currentTarget)}
+                  >
+                    Spec {spec.tasks && <span className={NUM}>{`${spec.tasks.done} of ${spec.tasks.total}`}</span>}
+                  </Button>
+                )}
+                {changes && (
+                  <Button
+                    id="changes-link"
+                    variant="subtle"
+                    tone="neutral"
+                    size="sm"
+                    className="shrink-0"
+                    aria-label={`Changes, ${changes.known ? `${lineCountsText(changes.additions, changes.deletions)}, ` : ''}${plural(changes.files, 'file')}. Show them`}
+                    onClick={(e) => onOpen('changes', e.currentTarget)}
+                  >
+                    Changes{' '}
+                    <span className="tabular-nums">
+                      {changes.known ? (
+                        <DiffCount added={changes.additions} removed={changes.deletions} />
+                      ) : (
+                        <span className={NUM}>{changes.files}</span>
+                      )}
+                    </span>
+                  </Button>
+                )}
+                {links && (
+                  <Button
+                    variant="subtle"
+                    tone="neutral"
+                    size="sm"
+                    className="shrink-0"
+                    aria-label="Links. Show the checks and links"
+                    onClick={(e) => onOpen('links', e.currentTarget)}
+                  >
+                    Links
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        <AgentsSheet session={session} error={error} />
       </>
     );
   },
@@ -500,12 +461,7 @@ function retrySentence(retry: Retry): string {
  * opened by the work column's Agents or Commands head or a reply's chip (`useSheetRequest`), on that reply's list; a
  * subagent itself opens in the Conversation pane, and a jump into the conversation closes the sheet.
  */
-function AgentsSheet({
-  session,
-  hidden,
-  row,
-  error,
-}: Readonly<{ session: SessionDetail; hidden: boolean; row: RefObject<HTMLDivElement | null>; error?: string }>) {
+function AgentsSheet({ session, error }: Readonly<{ session: SessionDetail; error?: string }>) {
   const index = useSubagentIndex();
   const listable =
     !!index &&
@@ -516,7 +472,6 @@ function AgentsSheet({
       (session.model === 'auto' && !!session.turn_timings?.length));
   const [reader, setReader] = useState<{
     open: boolean;
-    phone: boolean;
     opener: HTMLElement | null;
     to: SheetTo | null;
     n: number;
@@ -532,7 +487,6 @@ function AgentsSheet({
     if (request.to)
       setReader({
         open: true,
-        phone: window.matchMedia(PHONE).matches || hidden,
         opener,
         to: request.to,
         n: (reader?.n ?? 0) + 1,
@@ -546,114 +500,25 @@ function AgentsSheet({
   };
   if (!reader) return null;
   return (
-    <StripReader
+    <AnchoredReader
       id="agents-sheet"
       open={reader.open}
-      phone={reader.phone}
-      row={row}
-      lift={reader.opener?.closest('[data-work-head]') ? reader.opener : null}
-      back={reader.leaving ? null : reader.opener}
-      body={
-        <Suspense fallback={null}>
-          <SubagentSheetBody key={reader.n} to={reader.to} error={error} phone={reader.phone} />
-        </Suspense>
-      }
+      anchor={reader.opener}
+      title="Agents and commands"
+      hints={[
+        { keys: 'Esc', label: 'close' },
+        { keys: '↑ ↓', label: 'move' },
+        { keys: '↵', label: 'open' },
+      ]}
+      className="sm:w-[600px]"
+      // The list takes the focus on its first row before the reader notes what had it: the opener is named.
+      finalFocus={reader.leaving ? false : reader.opener ? { current: reader.opener } : undefined}
       onClose={close}
       onClosed={() => setReader(null)}
-    />
-  );
-}
-
-/** Where the sheet hangs: the strip's own right end (inside its padding), not the subagents button. */
-function stripEnd(row: RefObject<HTMLDivElement | null>) {
-  return () => {
-    const strip = row.current?.parentElement;
-    if (!strip) return document.getElementById('subagents-link');
-    return {
-      getBoundingClientRect: () => {
-        const r = strip.getBoundingClientRect();
-        return DOMRect.fromRect({
-          x: r.x,
-          y: r.y,
-          width: r.width - Number.parseFloat(getComputedStyle(strip).paddingRight),
-          height: r.height,
-        });
-      },
-    };
-  };
-}
-
-/**
- * The strip's sheet (DESIGN.md Status line, sheet): one box of fixed place and size hung off the
- * strip's right end, its right edge flush with it, 10px above it and 560px wide (the strip button
- * that opened it lifted above a 160ms dim), or on a phone (`phone`, chosen as it opened) a bottom
- * sheet of 70% of the screen: the subagents (`body`, list and detail in turn) under a compact head.
- * It opens with focus on the list (on a subagent's detail, its way back to the list); Esc, the
- * close button or a press outside close it and give focus back to `back`.
- */
-function StripReader({
-  id,
-  open,
-  phone,
-  row,
-  lift,
-  back,
-  body,
-  onClose,
-  onClosed,
-}: Readonly<{
-  id: string;
-  open: boolean;
-  phone: boolean;
-  /** The strip's row: the sheet hangs off the strip's right end, wherever the subagents button sits. */
-  row: RefObject<HTMLDivElement | null>;
-  lift: HTMLElement | null;
-  back: HTMLElement | null;
-  body: ReactNode;
-  onClose: () => void;
-  onClosed: () => void;
-}>) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const finalFocus = () => (back?.isConnected ? back : false);
-  const initialFocus = () =>
-    document.getElementById(id)?.querySelector<HTMLElement>('[data-index-row]') ?? heading.current;
-  const content = (closeButton: ReactNode) => (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PanelHead className="pt-2 pr-2 pb-1.5 pl-2.5 pointer-coarse:pb-2">
-        <div className="flex min-h-7 min-w-0 items-center gap-1">
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2.5 text-ui font-medium text-ink outline-hidden"
-          >
-            <Workflow aria-hidden="true" className="size-3.5 shrink-0" />
-            Agents and commands
-          </h2>
-          {closeButton}
-        </div>
-      </PanelHead>
-      <div className="flex min-h-0 flex-1 flex-col">{body}</div>
-    </div>
-  );
-  return (
-    // The same place and size whoever opened it: never beside a row in the conversation, so it rises from the strip rather than scaling from an anchor.
-    <AnchoredReader
-      id={id}
-      open={open}
-      sheet={phone}
-      anchor={stripEnd(row)}
-      lift={lift}
-      side="top"
-      align="end"
-      label="Agents and commands"
-      surface="flex max-h-[min(70vh,var(--available-height))] w-[560px] max-w-(--available-width) origin-bottom-right flex-col overflow-hidden rounded-lg bg-raised text-body shadow-modal outline-hidden transition-[opacity,translate] duration-140 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:translate-y-2 data-ending-style:opacity-0 starting:translate-y-2 starting:opacity-0"
-      sheetClassName="max-h-[70dvh]"
-      initialFocus={initialFocus}
-      finalFocus={finalFocus}
-      onClose={onClose}
-      onClosed={onClosed}
     >
-      {content}
+      <Suspense fallback={null}>
+        <SubagentSheetBody key={reader.n} to={reader.to} error={error} />
+      </Suspense>
     </AnchoredReader>
   );
 }
