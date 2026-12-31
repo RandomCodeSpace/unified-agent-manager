@@ -5,7 +5,17 @@ import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, test, threadState, openPlaces, placeButton } from './harness';
 import { useMockUtility } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
-import { allowEach, bash, capturedTurn, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
+import {
+  allowEach,
+  bash,
+  capturedTurn,
+  changeList,
+  changesPanel,
+  commit,
+  git,
+  startWorktreeThread,
+  worktrees,
+} from './workspace-helpers';
 
 /** Settles the open Thread from its header menu. */
 async function settle(page: Page) {
@@ -48,13 +58,10 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText(tree.branch);
   await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
-  const files = page
-    .getByRole('complementary', { name: 'Changes' })
-    .getByRole('navigation', { name: 'Changed files' })
-    .getByRole('button');
+  const files = (await changeList(await changesPanel(page))).getByRole('button', { name: /\.txt/ });
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^b\.txt /);
-  await expect(files.nth(1)).toHaveAccessibleName(/^where\.txt /);
+  await expect(files.nth(0)).toHaveAccessibleName(/^b\.txt/);
+  await expect(files.nth(1)).toHaveAccessibleName(/^where\.txt/);
 });
 
 test('a long first message names the branch and its folder by its key words; one in another alphabet gets the name the Utility model writes', async ({

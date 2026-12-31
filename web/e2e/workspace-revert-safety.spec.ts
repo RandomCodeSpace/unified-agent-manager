@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, test, threadState } from './harness';
-import { changedFile, changesPanel, git, openChanges, startYoloThread } from './workspace-helpers';
+import { changedFile, changesPanel, fileAction, git, openChanges, startYoloThread } from './workspace-helpers';
 
 test('the viewer marks and reverts only the file it has open, after asking, and Revert file keeps a file the Thread did not create', async ({
   page,
@@ -51,7 +51,7 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   // The changed one opens from Changes with its change; Revert asks first, and Cancel leaves the file alone.
   await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   let panel = await changesPanel(page);
-  await (await changedFile(panel, 'a/index.ts')).getByRole('button', { name: 'Open a/index.ts' }).click();
+  await fileAction(page, await changedFile(panel, 'a/index.ts'), 'a/index.ts', 'Open file');
   await expect(viewer.getByText('Change 1 of 1')).toBeVisible();
   await viewer.getByRole('button', { name: 'Revert', exact: true }).click();
   const ask = page.getByRole('alertdialog', { name: 'Revert this change?' });
@@ -71,7 +71,7 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   await openChanges(page);
   panel = await changesPanel(page);
   await (await changedFile(panel, 'notes.txt')).getByRole('button', { name: 'Actions for notes.txt' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: /^Revert file/ })).toBeDisabled();
   await expect(page.getByRole('menu')).toContainText('not created by this thread');
   await page.keyboard.press('Escape');
   expect(fs.readFileSync(notes, 'utf8')).toBe('mine, edited\n');

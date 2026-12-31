@@ -10,8 +10,6 @@ export interface PanelPlace {
   held?: boolean;
   /** The name of a view that keeps its own place, for example the lines of a file. */
   name?: string;
-  /** Changes: the file it had open. */
-  file?: string;
   /** Changes: the ask of a turn that it followed, which is followed once. */
   turn?: number;
 }

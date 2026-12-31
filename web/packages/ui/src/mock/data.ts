@@ -2922,6 +2922,10 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       id: 't20',
       project_id: 'p1',
       workdir: p('p1'),
+      // On a branch of its own: it can ship.
+      branch: 'uam/replay',
+      ship_base: 'main',
+      git_pending: { uncommitted: 0, unpushed: 2 },
       model: 'gpt-5-mini',
       last_model: 'gpt-5-mini',
       name: 'Replay focus events on re-attach',
@@ -3563,7 +3567,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
   }
   // The repository's unsaved git work, shared by its Tasks (SessionSummary.git_pending): p1's changed files and the commit mock/git.ts has it ahead by.
   for (const t of tasks)
-    if (t.project_id === 'p1' && !t.worktree) t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
+    if (t.project_id === 'p1' && !t.worktree && !t.git_pending) t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
 
   return {
     meta,

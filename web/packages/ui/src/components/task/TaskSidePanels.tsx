@@ -38,7 +38,7 @@ import { sameFacts, sameProps } from '../../lib/sameProps';
 import { inPanels } from '../../lib/overlays';
 import { useChangesSheet } from '../../lib/useChangesSheet';
 import { useChanges } from '../changes/useChanges';
-import type { ChangesTurn } from '../changes/useShownFile';
+import type { ChangesTurn } from '../Changes';
 import { CommandOutputPanel, outputHeading, type CommandOutput } from '../CommandOutput';
 import { sameOutsideTranscript } from '../../state/same';
 import { IMAGE_FILE, Skeleton } from '../common';

@@ -36,7 +36,7 @@ import { PreviousSessionsDialog, canImport } from './PreviousSessions';
 import { Field } from './TaskDefaults';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
-import { BADGE_SERIES, PROJECT_ICONS, PROJECT_EMOJI, projectIcon } from './common/status';
+import { PROJECT_ICONS, PROJECT_EMOJI, projectIcon } from './common/status';
 import { usePresence } from './ui/collapse';
 import { useOpenAnchor } from './ui/confirm';
 import { Input } from './ui/input';
@@ -466,7 +466,6 @@ export function EditProjectDialog({
               label="Icon"
               options={ICONS}
               value={image ? '' : icon}
-              series={BADGE_SERIES[badge.color]}
               onValueChange={(value) => {
                 setBadge({ ...badge, icon: value, pinned: true });
                 setLocalChoice(false);

@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { seed } from '../../src/mock/data';
-import { changedRow, log, openFromMenu, openTask, wide } from './render';
+import { log, openFromMenu, openTask, openWhole, wide } from './render';
 
 /** How often each panel, a panel's head and its row of tabs, the rows of the diff and the code of a file were drawn. */
 const drawn = vi.hoisted(() => ({ count: {} as Record<string, number> }));
@@ -51,16 +51,16 @@ vi.mock('../../src/components/task/TabStrip', async (original) => {
     },
   };
 });
-// Nodaic draws the rows of a diff again only for new hunks: the ones it was given are kept here.
+// Nodaic draws the lines of a file again only for new hunks: the ones it was given are kept here.
 vi.mock('@nodaic/ui', async (original) => {
   const actual = await original<typeof import('@nodaic/ui')>();
   const { createElement } = await import('react');
   return {
     ...actual,
-    Diff: (props: Parameters<typeof actual.Diff>[0]) => {
-      counted('diff');
-      rowsOf.add(props.hunks);
-      return createElement(actual.Diff, props);
+    CodeFiles: (props: Parameters<typeof actual.CodeFiles>[0]) => {
+      counted('lines');
+      for (const file of props.files) if ('hunks' in file) rowsOf.add(file.hunks);
+      return createElement(actual.CodeFiles, props);
     },
   };
 });
@@ -91,11 +91,12 @@ async function twoTabs() {
   const { mock, user } = await openTask('t1');
   const diffs = vi.spyOn(api, 'changeFile');
   await openFromMenu(user, /^Changes/);
-  const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changedRow(path));
-  await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
+  await screen.findByRole('complementary', { name: 'Changes' });
+  await openWhole(user, path);
   const file = await screen.findByRole('complementary', { name: 'Preview redraw_test.go' });
   await within(file).findByText(/^Change 1 of/);
+  // The colours of the code come later, and draw it one time more.
+  await waitFor(() => expect(file.querySelector('.nd-listing-text > span[class]')).not.toBeNull());
   mock.broadcast('item', {
     session_id: 't1',
     append: true,
@@ -147,13 +148,11 @@ test('another fact of the thread draws the panel in front, and leaves the rows o
   await user.click(screen.getByRole('tab', { name: /^Changes/ }));
   await frame(200);
   drawn.count = {};
-  const before = [...rowsOf].at(-1);
-  rowsOf.clear();
-  rowsOf.add(before);
+  const before = new Set(rowsOf);
   const session = seed().tasks.find((t) => t.id === 't1')!;
   mock.broadcast('session', { session: { ...session, artifacts: 7 } });
   await waitFor(() => expect(drawn.count.Changes).toBeGreaterThan(0));
   await frame(100);
-  expect([...rowsOf]).toEqual([before]);
-  expect([...rowsOf][0]).toBe(before);
+  expect(before.size).toBeGreaterThan(0);
+  expect([...rowsOf].filter((hunks) => !before.has(hunks))).toEqual([]);
 });

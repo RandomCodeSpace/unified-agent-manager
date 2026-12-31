@@ -7,11 +7,14 @@ import {
   bash,
   capturedTurn,
   chain,
+  changeList,
   changeRow,
   changedFile,
   changesPanel,
   commit,
+  diffLine,
   git,
+  readAgain,
   startYoloThread,
 } from './workspace-helpers';
 
@@ -52,13 +55,10 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(reader.getByTitle(fs.realpathSync(one))).toHaveText('one.txt');
   await reader.getByRole('button', { name: 'Open current changes' }).click();
   await expect(reader).toBeHidden();
-  const files = page
-    .getByRole('complementary', { name: 'Changes' })
-    .getByRole('navigation', { name: 'Changed files' })
-    .getByRole('button');
+  const files = (await changeList(await changesPanel(page))).getByRole('button', { name: /\.txt/ });
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^one\.txt /);
-  await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt /);
+  await expect(files.nth(0)).toHaveAccessibleName(/^one\.txt/);
+  await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt/);
   expect(fs.readFileSync(one, 'utf8')).toBe('uno\n');
 
   await conv.getByRole('button', { name: 'Turn actions' }).first().click();
@@ -124,13 +124,11 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
 
   await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
-  await panel.getByRole('button', { name: 'Refresh' }).click();
-  await expect(changeRow(panel, 'shell.txt')).toContainText('Session tracking');
-  await expect(changeRow(panel, 'README.md')).not.toContainText('Session tracking');
+  await readAgain(page, panel);
   const shell = await changedFile(panel, 'shell.txt');
   await expect(shell.getByText('Session tracking', { exact: true })).toBeVisible();
   await shell.getByRole('button', { name: 'Actions for shell.txt' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: /^Revert file/ })).toBeDisabled();
   await page.keyboard.press('Escape');
   // The next menu must not open while this one closes, or it closes with it.
   await expect(page.getByRole('menu')).toBeHidden();
@@ -138,23 +136,19 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   const readme = await changedFile(panel, 'README.md');
   await expect(readme.getByText('Session tracking', { exact: true })).toHaveCount(0);
   await readme.getByRole('button', { name: 'Actions for README.md' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeEnabled();
+  await expect(page.getByRole('menuitem', { name: 'Revert file', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
 
   // The folder's other changed files wait behind one line of the list, and none of them opens.
-  const other = panel.getByRole('region', { name: 'Also changed in this folder' });
-  await expect(other.getByRole('listitem')).toHaveCount(0);
-  await other.getByRole('button', { name: '1 other changed file in this folder, not by this thread' }).click();
-  await expect(other.getByRole('listitem')).toHaveCount(1);
-  await expect(other.getByRole('listitem')).toContainText('outside.txt');
-  await expect(other.getByRole('checkbox')).toHaveCount(0);
-  await expect(other.getByRole('button')).toHaveCount(1);
-  await expect(
-    panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^outside\.txt / }),
-  ).toHaveCount(0);
+  const list = await changeList(panel);
+  await expect(changeRow(panel, 'outside.txt')).toHaveCount(0);
+  await list.getByRole('button', { name: /^Also changed here, not by this thread 1$/ }).click();
+  await changeRow(panel, 'outside.txt').click();
+  await expect(list).toBeVisible();
+  await expect(panel.getByRole('group', { name: 'outside.txt', exact: true })).toHaveCount(0);
 });
 
-test('a file the Thread committed stays in Changes, and the filters split committed from not committed', async ({
+test('a file the Thread committed stays in Changes, and the list holds it apart from what is not committed', async ({
   page,
   project,
   model,
@@ -180,23 +174,16 @@ test('a file the Thread committed stays in Changes, and the filters split commit
 
   await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
-  const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
-  const show = panel.getByRole('radiogroup', { name: 'Show files' });
-  await expect(files).toHaveCount(2);
-  await expect(panel.getByText('feat: add c1')).toBeVisible();
-
-  await show.getByRole('radio', { name: /^Committed/ }).click();
-  await expect(changeRow(panel, 'c1.txt')).toBeVisible();
+  await expect(panel.getByText('1 file not committed')).toBeVisible();
+  const list = await changeList(panel);
+  await expect(list.getByRole('button')).toHaveText([/^Not committed 1$/, /^c2\.txt/, /^Committed 1$/, /^c1\.txt/]);
+  // Each part folds.
+  await list.getByRole('button', { name: /^Not committed/ }).click();
   await expect(changeRow(panel, 'c2.txt')).toHaveCount(0);
-  await expect(panel.getByText('feat: add c1')).toBeVisible();
-
-  await show.getByRole('radio', { name: /^Not committed/ }).click();
-  await expect(changeRow(panel, 'c2.txt')).toBeVisible();
-  await expect(changeRow(panel, 'c1.txt')).toHaveCount(0);
-
-  await show.getByRole('radio', { name: /^All/ }).click();
   await expect(changeRow(panel, 'c1.txt')).toBeVisible();
-  await expect(changeRow(panel, 'c2.txt')).toBeVisible();
+  await expect(panel.getByText('feat: add c1')).toBeHidden();
+  await panel.getByText('1 commit', { exact: true }).click();
+  await expect(panel.getByText('feat: add c1')).toBeVisible();
 });
 
 test("in a low window Changes opens expanded, and the owner's own choice there wins", async ({
@@ -222,11 +209,11 @@ test("in a low window Changes opens expanded, and the owner's own choice there w
       .getByRole('complementary', { name: 'Work' })
       .getByRole('button', { name: /^Changes .*Show them$/ })
       .click();
-    await expect(panel.getByRole('region', { name: 'long.txt' })).toContainText('line 60');
+    await expect(diffLine(panel, 'added', /^line 2$/)).toBeVisible();
   };
   const diffHeight = () =>
     panel
-      .getByRole('region', { name: 'long.txt' })
+      .getByRole('group', { name: 'Changed lines' })
       .evaluate((el) =>
         Math.round(Math.min(el.getBoundingClientRect().bottom, innerHeight) - el.getBoundingClientRect().top),
       );

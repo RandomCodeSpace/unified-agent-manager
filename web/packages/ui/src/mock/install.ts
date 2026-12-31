@@ -68,6 +68,7 @@ import {
 } from './data';
 import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
+import { manyChanges } from './manyChanges';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
@@ -403,17 +404,9 @@ export function install(): {
   const asides = seedAsides();
   // `?mock&slow=1500` holds every reply and the first snapshot that long, to look at the loading states.
   const slow = Math.max(0, Number(new URLSearchParams(window.location.search).get('slow')) || 0);
-  // `?mock&manychanges` adds 40 uncommitted files from no Task, to check Changes and Commit with a long list.
-  if (new URLSearchParams(window.location.search).has('manychanges')) {
-    for (let i = 1; i <= 40; i++)
-      st.changes.p1.push({
-        path: `web/src/generated/module-${i}.ts`,
-        status: 'M',
-        additions: i,
-        deletions: 1,
-        patch: '',
-      });
-  }
+  // `?mock&manychanges` gives Thread t8 a change of 42 files, to look at Changes with a long list.
+  if (new URLSearchParams(window.location.search).has('manychanges'))
+    st.changes.p3 = [...st.changes.p3.filter((f) => !f.by?.includes('t8')), ...manyChanges()];
   // `?mock&largechange` adds a file of Thread t1 that is too large for an undo of its revert.
   if (new URLSearchParams(window.location.search).has('largechange'))
     st.changes.p1.push({

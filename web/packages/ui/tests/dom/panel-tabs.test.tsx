@@ -23,12 +23,12 @@ import type { PreviewTarget } from '../../src/lib/previewContext';
 import * as mockData from '../../src/mock/data';
 import {
   COUNT,
-  changedRow,
   composer,
   openChanges,
   openFromColumn,
   openFromMenu,
   openTask,
+  openWhole,
   openWork,
   tabClose,
   tabLabel,
@@ -67,9 +67,8 @@ const path = 'internal/vterm/redraw_test.go';
 /** Opens a changed file whole, from Changes. */
 async function openFile(user: User, path: string) {
   if (!screen.queryByRole('complementary', { name: 'Changes' })) await openFromMenu(user, /^Changes/);
-  const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changedRow(path));
-  await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
+  await screen.findByRole('complementary', { name: 'Changes' });
+  await openWhole(user, path);
   await screen.findByRole('complementary', { name: `Preview ${path.split('/').pop()}` });
 }
 
@@ -101,8 +100,7 @@ test('one open thing is a tab beside Work; a second one goes after it, and each 
   await user.click(screen.getByRole('tab', { name: /^Changes/ }));
   expect(screen.queryByRole('complementary', { name: /^Preview/ })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Changes/ }));
-  expect(panel().getByRole('region', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
-  expect(panel().getByRole('button', { name: 'Previous file' })).toBeTruthy();
+  expect(panel().getByRole('group', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
   // A comment that is not written to its end stays, too.
   await user.click((await panel().findAllByRole('button', { name: /^Comment on line/ }))[0]);
   await user.type(panel().getByRole('textbox', { name: /^Comment on line/ }), 'Why twice?');
@@ -190,7 +188,7 @@ test('the tabs belong to their thread: another one has its own, and going back f
   // It came back by itself: the focus is not the panel's.
   expect(document.activeElement?.closest('aside[aria-label^="Preview"]') ?? null).toBeNull();
   await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-  expect(await panel().findByRole('region', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
+  expect(await panel().findByRole('group', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
 });
 
 /** The rows of the work column, wherever they stand: in the column, or in the panel under its tab. */
@@ -284,7 +282,7 @@ test('Work is the first tab, with the count of the todos and no ×; its rows ope
     within(workColumn().getByRole('region', { name: 'Changes' })).getByRole('button', { name: /post\.html/ }),
   );
   expect(front()).toBe('Changes');
-  expect((await changedRow('templates/post.html')).getAttribute('aria-current')).toBe('true');
+  expect(await panel().findByRole('group', { name: 'templates/post.html' })).toBeTruthy();
   await openFile(user, 'templates/post.html');
   expect(tabs()).toEqual(['Work', 'Changes', 'post.html']);
   expect(front()).toBe('post.html');
@@ -449,8 +447,8 @@ test('an image of Changes is asked for as well, as its answer alone says where i
   onTestFinished(() => void vi.restoreAllMocks());
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
-  const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
+  await screen.findByRole('complementary', { name: 'Changes' });
+  await openWhole(user, path);
   const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));
   expect(await viewer.findByText(/^From the project's folder\./)).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(1);
@@ -458,7 +456,7 @@ test('an image of Changes is asked for as well, as its answer alone says where i
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   read.mockRejectedValue(new ApiError(404, 'It is gone.'));
-  await user.click(changes.getByRole('button', { name: `Open ${path}` }));
+  await openWhole(user, path);
   const again = within(await screen.findByRole('dialog', { name: 'shot.png' }));
   expect(await again.findByText('It is gone.')).toBeTruthy();
   expect(again.queryByRole('img')).toBeNull();
@@ -473,9 +471,9 @@ test('a narrow window has no tabs: the last sheet shows, and it closes alone', a
   await openWork(user);
   await screen.findByRole('dialog', { name: 'Work' });
   expect(tabs()).toEqual([]);
-  await user.click(workColumn().getByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
-  const changes = within(await screen.findByRole('dialog', { name: 'Changes' }));
-  await user.click(await changes.findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
+  await user.click(await workColumn().findByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
+  await screen.findByRole('dialog', { name: 'Changes' });
+  await openWhole(user, '.github/workflows/ci.yml');
   const file = await screen.findByRole('dialog', { name: 'Preview ci.yml' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
   expect(tabs()).toEqual([]);
@@ -485,12 +483,12 @@ test('a narrow window has no tabs: the last sheet shows, and it closes alone', a
 
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^Comment on line/ });
 
-/** Opens Changes on a file and writes a comment there that is not added. */
+/** Opens Changes and writes a comment on a line of a file that is not added. */
 async function writeComment(user: User) {
   await openFromMenu(user, /^Changes/);
   const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changedRow(path));
-  await user.click((await changes.findAllByRole('button', { name: /^Comment on line/ }))[1]);
+  const file = within(await changes.findByRole('group', { name: path }));
+  await user.click((await file.findAllByRole('button', { name: /^Comment on line/ }))[1]);
   expect(document.activeElement).toBe(box());
   await user.type(box(), 'Why twice?');
   return box().getAttribute('aria-label')!;
@@ -605,20 +603,13 @@ test('each tab leads to its panel, which has its name', async () => {
   }
 });
 
-test('a comment that is being written stays when a sixth tab takes the place of Changes, and while other files show', async () => {
+test('a comment that is being written stays when a sixth tab takes the place of Changes, also while other files open', async () => {
   wide();
   withPages();
   const { user } = await openTask('t1');
   const line = await writeComment(user);
-  await user.click(panel().getByRole('button', { name: 'Previous file' }));
-  expect(screen.queryByRole('textbox', { name: /^Comment on/ })).toBeNull();
-  const next = panel().getByRole('button', { name: 'Next file' });
-  await user.click(next);
-  await waitFor(() => expect(box().value).toBe('Why twice?'));
-  expect(document.activeElement).toBe(next);
   for (const name of [path, 'internal/vterm/redraw.go', '.github/workflows/ci.yml']) await openFile(user, name);
   await openFromMenu(user, /^Changes/);
-  await user.click(await changedRow(path));
   await openFromColumn(user, /^Published pages/);
   for (const tab of tabs().slice(2)) await user.click(screen.getByRole('tab', { name: tab! }));
   await user.click(screen.getByRole('button', { name: 'Work column' }));
@@ -627,7 +618,7 @@ test('a comment that is being written stays when a sixth tab takes the place of 
   await openFromMenu(user, /^Changes/);
   await commentBack(line);
   // Once it is added there is no draft any more.
-  await user.click(screen.getByRole('button', { name: 'Add comment' }));
+  await user.click(screen.getByRole('button', { name: 'Add to the comments' }));
   expect(JSON.parse(localStorage.getItem('uam.review.t1')!)).toMatchObject({
     comments: [{ path, body: 'Why twice?' }],
   });
@@ -648,7 +639,7 @@ test('Comment on a change of the open file opens its box in Changes, with what w
   await user.type(box(), 'Here');
   await ask();
   expect(box().value).toBe('Here');
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
   expect(screen.queryByRole('textbox', { name: /^Comment on/ })).toBeNull();
   // Changes is drawn anew, on the same file.
   await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
@@ -676,7 +667,7 @@ test('a window that is narrow for a while keeps the tabs, the comment and the pl
   withPages();
   const { user } = await openTask('t1');
   const line = await writeComment(user);
-  await user.click(await panel().findByRole('button', { name: `Open ${path}` }));
+  await openWhole(user, path);
   await screen.findByRole('complementary', { name: /^Preview/ });
   resize(1000);
   await screen.findByRole('dialog', { name: 'Preview redraw_test.go' });
@@ -727,9 +718,8 @@ test('what a narrow window opens one after the other takes no place of the tabs 
   resize(1000);
   const sheet = async (name: string) => within(await screen.findByRole('dialog', { name }));
   const open = async (name: string) => {
-    const changes = await sheet('Changes');
-    await user.click(await changedRow(name));
-    await user.click(await changes.findByRole('button', { name: `Open ${name}` }));
+    await sheet('Changes');
+    await openWhole(user, name);
     return sheet(`Preview ${name.split('/').pop()}`);
   };
   const ci = '.github/workflows/ci.yml';
@@ -741,7 +731,7 @@ test('what a narrow window opens one after the other takes no place of the tabs 
   await waitFor(() => expect(tabs()).toEqual(all));
 });
 
-test('on a phone one Back closes the panel that shows, with nothing in its place and no entry left in the history', async () => {
+test('on a phone one Back closes the list of files, then the panel that shows, with no entry left in the history', async () => {
   wide(390);
   const entries = () => (history.state as { ndPopups?: { depth: number } } | null)?.ndPopups?.depth ?? 0;
   const media = window.matchMedia.bind(window);
@@ -765,10 +755,13 @@ test('on a phone one Back closes the panel that shows, with nothing in its place
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
   await screen.findByRole('dialog', { name: 'Changes' });
-  await user.click(await changedRow(path));
-  // The sheet, and the step back to its list.
+  await user.click(await screen.findByRole('button', { name: '3 files' }));
+  // The sheet, and the step back to its lines.
   await waitFor(() => expect(entries()).toBe(2));
-  await user.click(await screen.findByRole('button', { name: `Open ${path}` }));
+  act(() => history.go(-1));
+  await waitFor(() => expect(screen.queryByRole('list', { name: 'Changed files' })).toBeNull());
+  await waitFor(() => expect(entries()).toBe(1));
+  await openWhole(user, path);
   await screen.findByRole('dialog', { name: 'Preview redraw_test.go' });
   await waitFor(() => expect(entries()).toBe(1));
   const thread = window.location.hash;

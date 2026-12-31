@@ -37,7 +37,7 @@ test('a pane that holds much has an opaque background and nothing in it that com
   // second in place of 59 on a machine without a graphics card.
   assert.match(source('@nodaic/ui/css/rows.css'), /\.nd-items\{[^}]*background:var\(--nd-surface\)/);
   // The changed lines scroll in Nodaic's CodeFiles, on a ground of its own.
-  assert.match(source('components/changes/fileView.tsx'), /<CodeFiles\b/);
+  assert.match(source('components/changes/ChangedLines.tsx'), /<CodeFiles\b/);
   assert.match(
     source('@nodaic/ui/css/code-files.css'),
     /\.nd-listing(?![\w-])[^{}]*\{[^}]*background:var\(--nd-surface\)/,
@@ -417,9 +417,9 @@ const LOOKS = [
     "on a phone a Settings page's values take two lines before they are cut",
   ],
   [
-    'components/changes/fileView.tsx',
-    /<CodeFiles\s+label=\{`Changes of \$\{path\}`\}/,
-    "a file's change is Nodaic's CodeFiles, with its comment buttons and marked words",
+    'components/changes/ChangedLines.tsx',
+    /<CodeFiles\s+label="Changed lines"/,
+    "the changes are Nodaic's CodeFiles, with its comment buttons and marked words",
   ],
   [
     '@nodaic/ui/css/code-files.css',
@@ -455,24 +455,14 @@ const LOOKS = [
     ],
   ),
   [
-    'components/changes/head.tsx',
-    /<span className="@container\/counts flex min-w-0 flex-1 items-center gap-1 overflow-hidden [^"]*whitespace-nowrap[^"]*">\s*<span className="truncate">\s*\{files\.length\}/,
-    'the Changes head count stays on one line, its later facts leaving first in a narrow panel',
+    'components/Changes.tsx',
+    /className="flex min-w-0 flex-1 items-center gap-2 truncate">[\s\S]*?<span className="truncate @max-\[420px\]\/changes:sr-only">/,
+    'the head of Changes stays on one line, and says how much is viewed only where it has the room',
   ],
   [
-    'components/changes/filesPane.tsx',
-    /<Segmented\s+wide\s+aria-label="Show files"\s+className="[^"]*\bwhitespace-nowrap\b/,
-    "the file filter's labels never wrap to a second line",
-  ],
-  [
-    'components/changes/files.tsx',
-    /\btext-warning" title=\{risk\.detail\}/,
-    'a file to look at with care is amber: red is for what is lost',
-  ],
-  [
-    'components/changes/openFile.tsx',
+    'components/changes/ChangedLines.tsx',
     /<Tip label=\{risk\.detail\}>\s*<Tag tone="warning">/,
-    'the open file to look at with care is amber too',
+    'a file to look at with care is amber: red is for what is lost',
   ],
   [
     'components/Projects.tsx',
@@ -510,11 +500,6 @@ const LOOKS = [
     'components/task/TaskHeader.tsx',
     /return <StateLabel status=\{settled \? 'Settled' : 'Archived'\} className="ml-1 max-sm:hidden" \/>/,
     "a phone says Settled or Archived once, in the composer's row, and the title has the room",
-  ],
-  [
-    'components/changes/filesPane.tsx',
-    /'max-h-\[40%\] min-w-0 shrink-0 overflow-y-auto [^']*'[\s\S]*openFile \? 'min-h-20' : 'min-h-40'/,
-    'in a low window (a page at 200%) the list of Changes stays in its place, not over the open file',
   ],
   [
     'components/StartPicker.tsx',

@@ -162,7 +162,7 @@ export function placeOf(lines: readonly Anchor[], at: Anchor): Anchor | null {
 }
 
 /** Where the line of a comment is in the diff, counting lines across its hunks; -1 when it is not there. */
-export function lineIndex(hunks: StructuredPatch['hunks'], at: Pick<Anchor, 'side' | 'line'>): number {
+export function lineIndex(hunks: readonly DiffHunk[], at: Pick<Anchor, 'side' | 'line'>): number {
   let start = 0;
   for (const h of hunks) {
     const [first, count] = at.side === 'old' ? [h.oldStart, h.oldLines] : [h.newStart, h.newLines];

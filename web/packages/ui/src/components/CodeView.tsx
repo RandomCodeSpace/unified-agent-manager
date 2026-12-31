@@ -115,7 +115,7 @@ export function CodeView({
   }, [asked, place, changes]);
   return (
     <CodeFiles
-      label={path}
+      label="File text"
       heads={false}
       variant={variant}
       className="min-h-64 flex-1"

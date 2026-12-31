@@ -22,7 +22,7 @@ import { lazyAgain } from '../../lib/lazyAgain';
 /** A chart card loads with the first chart shown, never with the app; meanwhile it stands as the card does while its rows load. */
 const ChartCard = lazyAgain(() => import('../Chart').then((m) => ({ default: m.ChartCard })));
 const ArtifactCard = lazyAgain(() => import('../Artifacts').then((m) => ({ default: m.ArtifactCard })));
-const InlinePatch = lazyAgain(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
+const InlinePatch = lazyAgain(() => import('../changes/inlinePatch').then((m) => ({ default: m.InlinePatch })));
 
 /** A call's row menu (right-click): expand, open its files in the preview, copy its command or input and its output. */
 export function useToolActions(

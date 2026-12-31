@@ -529,5 +529,5 @@ A page behind another tab rests: it makes no sound, and it goes on when you come
 back to it.
 
 On a phone, Back closes the panel first. The next Back leaves the Thread.
-Back also closes an open menu, and it goes from a file that you opened in
-Changes, or from a page of Settings, to the list.
+Back also closes an open menu and the list of files in Changes, and it goes from a
+page of Settings to the list.

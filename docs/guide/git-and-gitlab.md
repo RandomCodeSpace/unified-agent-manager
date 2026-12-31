@@ -234,22 +234,29 @@ them from its output before that.
 subagents and those it committed. Open it from the Thread's menu or the work
 column.
 
-1. Select a file to see its changed lines. **Committed** and **Not committed**
-   filter the list.
-2. Select lines to comment on them. **Send N comments to the thread** sends all
-   comments as one message. A comment that you do not finish keeps its box, and
-   the list marks its file. When its line moves, the comment goes with it. When
-   the line changes, the box stands above the file.
-3. Mark a file **Viewed**. The mark goes away when the file changes again.
+All changed files stand in one page, one below the other. First come the files that
+are in no commit.
+
+1. Scroll, or go from change to change with the two arrows at the top. **N files**
+   opens the list of the files, with a filter and the commits. Select a file there to
+   go to it. When the panel fills the window, the list stands beside the lines.
+2. Select lines to comment on them, or **Comment** at a part.
+   - **Add to the comments** keeps the comment at its line. **Send N comments** at the
+     foot sends all of them as one message.
+   - **Send now** sends only this one.
+   - A comment that you do not finish keeps its field. When its line moves, the
+     comment goes with it. When the line changes, it stands at the head of the file.
+3. Mark a file **Viewed** to fold it. The mark goes away when the file changes again.
 
 To see only what one turn did, select the files in that turn's line. Comments and
 marks stay in this browser until you send them.
 
 UAM reads the list again when a tool, a command or a turn changed files, after a
 revert, and when you come back to the page. What another program changed can take
-up to one minute to show. **Refresh** reads it at once.
+up to one minute to show. **Read again** in the menu of the panel (**…**) reads it at
+once.
 
-**Hide whitespace changes** in a file's menu shows only the other changes. The
+**Hide whitespace changes** in the same menu shows only the other changes. The
 line counts stay the same. **Revert** is off for a part or a file with a hidden
 change, so that it never undoes a change that you do not see. While you have a
 comment on a hidden line that you did not send, the whole diff shows.
@@ -259,9 +266,11 @@ or Threads.** Files marked **Session tracking** can come from shell commands and
 are read-only here. Look also at **Also changed in this folder** and at
 `git status` before you trust the list.
 
-**Revert** reverses a hunk or restores the whole working file, potentially
-discarding someone else's edits. It leaves commit history intact. If the
-file changed since review, refresh and read it again. When another
+**Revert** at a part takes that part back, and **Revert file** in the menu of a file
+(**…**) restores the whole file, potentially discarding someone else's edits. It acts at
+once and leaves a line with **Undo** at its place. When UAM cannot keep what the revert
+takes away, it asks first. It leaves commit history intact. If the
+file changed since review, read it again. When another
 non-archived Thread edited it or UAM cannot check, whole-file revert is
 blocked. Review individual hunks instead. Reverting an uncommitted new
 file can delete it. UAM requires a record that this Thread created the
@@ -283,11 +292,13 @@ never takes away what came after. Undo the last revert of a file first.
 click: the agent commits, pushes and opens the request, and UAM follows and merges it.
 
 1. Turn on **Settings → Threads → Pipelines & reviews → Ship**. It is off by default.
-2. Choose **Ship** in the Thread's menu or at the top of **Changes**.
-3. Check the two branches. Then choose:
-   - **Ship** allows the push and the merge, in each permission mode.
-   - **Open it, do not merge** allows only the push. UAM follows the request until you
-     merge or close it, also when **Merge when green** is on.
+2. Choose **Ship** in the Thread's menu or at the foot of **Changes**.
+3. Check what the question says: the files that the agent commits, the branch that it
+   pushes, and the branch that takes them. Then choose **Ship**. It allows the push and
+   the merge, in each permission mode.
+   - Without the check mark at **Merge when the checks pass**, it allows only the push.
+     UAM follows the request until you merge or close it, also when **Merge when green**
+     is on.
 4. Watch the request in the work column. Act when it says **Needs you**, or when it waits
    for a person on the host.
 

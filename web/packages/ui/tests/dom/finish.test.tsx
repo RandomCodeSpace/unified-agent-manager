@@ -361,7 +361,8 @@ describe('evidence inside Changes', () => {
     await user.click(await checks());
     expect((await evidence()).querySelector('details')!.open).toBe(true);
     // Closed and opened from the menu it is folded, also when another tab stayed open.
-    await user.click((await screen.findAllByRole('button', { name: /^Open .+\..+/ }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: /^Actions for .+\..+/ }))[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Open file' }));
     await screen.findByRole('complementary', { name: /^Preview / });
     await user.click(tabClose('Changes')!);
     await openFromMenu(user, /^Changes/);

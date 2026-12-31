@@ -274,13 +274,10 @@ export async function openFromColumn(user: User, name: string | RegExp) {
   await user.click(workColumn().getByRole('button', { name }));
 }
 
-/** A changed file's row in Changes, by its path. */
-export const changedRow = (path: string) =>
-  waitFor(() => {
-    const row = document.querySelector<HTMLElement>(`button[data-change-file="${CSS.escape(path)}"]`);
-    expect(row).not.toBeNull();
-    return row!;
-  });
+/** Opens a changed file whole in the viewer, from the menu at its head in Changes. */
+export async function openWhole(user: User, path: string) {
+  await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: 'Open file' }));
+}
 
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
 export const composer = () => {

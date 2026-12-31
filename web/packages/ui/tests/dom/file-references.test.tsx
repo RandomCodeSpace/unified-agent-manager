@@ -102,7 +102,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([
     new DOMRect(0, 0, 100, 20),
   ] as unknown as DOMRectList);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.closest('.nd-listing') ? measure.call(this) : new DOMRect(0, 0, 100, 20);
+  });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path, exists: true, kind: 'file' }] });
@@ -120,6 +123,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** The number of the line that the view marks and goes to. */
+const marked = (root: ParentNode = document) =>
+  root.querySelector('[aria-current="location"] [data-nd-new]')?.getAttribute('data-nd-new');
 
 test('keeps the inline file preview without a declaration card', async () => {
   render(<Conversation />);
@@ -176,7 +183,7 @@ test('a path with a cited line links to the file and marks the line in the previ
   expect(link.textContent).toBe('a.go:3');
   fireEvent.click(link);
   await screen.findByRole('button', { name: 'Close preview' });
-  await waitFor(() => expect(document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line')).toBe('3'));
+  await waitFor(() => expect(marked()).toBe('3'));
 });
 
 test('a bare name opens the one file the server says it means', async () => {
@@ -236,7 +243,7 @@ test('a name that several files have offers them, and the chosen one opens at th
   fireEvent.click(within(menu).getByRole('menuitem', { name: 'b/dup.txt' }));
   const panel = await screen.findByRole('complementary', { name: 'Preview dup.txt' });
   expect(within(panel).getByText('b/dup.txt', { exact: false })).toBeTruthy();
-  await waitFor(() => expect(panel.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line')).toBe('2'));
+  await waitFor(() => expect(marked(panel)).toBe('2'));
 });
 
 test("a mention has its link's box while its answer is to come; then it is the link, or code that stays code", async () => {
@@ -827,21 +834,20 @@ test('a link to another line of the open file goes there and reads nothing, also
       <OpenFile target={at(line)} />
     </PlaceContext>
   );
-  const marked = () => document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line');
-  const box = () => screen.getByRole('table', { name: 'Lines' });
+  const box = () => screen.getByRole('group', { name: 'File text' });
   const view = render(drawn(9, { top: 0 }));
   await waitFor(() => expect(marked()).toBe('9'));
+  await act(async () => {});
   const at9 = box().scrollTop;
   expect(at9).toBeGreaterThan(0);
   const before = reads();
   view.rerender(drawn(30, { top: 40 }));
-  expect(marked()).toBe('30');
+  await waitFor(() => expect(marked()).toBe('30'));
   const at30 = box().scrollTop;
   expect(at30).toBeGreaterThan(at9);
   box().scrollTop = 80;
   view.rerender(drawn(30, { top: 80 }));
-  expect(box().scrollTop).toBe(at30);
-  await act(async () => {});
+  await waitFor(() => expect(box().scrollTop).toBe(at30));
   expect(reads()).toBe(before);
 });
 
@@ -867,21 +873,22 @@ test('a cited line shows before the changes of its file, and no new version take
       />
     </PlaceContext>
   );
-  const marked = () => document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line');
-  const box = () => screen.getByRole('table', { name: 'Lines' });
+  const box = () => screen.getByRole('group', { name: 'File text' });
   const view = render(drawn('1'));
   // The bar has the change next to that line.
   expect(await screen.findByText('Change 2 of 2')).toBeTruthy();
-  expect(marked()).toBe('20');
+  await waitFor(() => expect(marked()).toBe('20'));
+  await act(async () => {});
   const at20 = box().scrollTop;
   expect(at20).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: 'Previous change' }));
   expect(screen.getByText('Change 1 of 2')).toBeTruthy();
-  expect(marked()).toBe('5');
+  await waitFor(() => expect(marked()).toBe('5'));
   expect(box().scrollTop).toBeLessThan(at20);
   // The reader is elsewhere as the agent moves that change.
   box().scrollTop = 400;
-  place.top = 400;
+  fireEvent.scroll(box());
+  expect(place.top).toBe(400);
   Object.assign(now, { body: text('new'), lines: [8, 33, 40] });
   view.rerender(drawn('2'));
   expect(await screen.findByText('Change 1 of 3')).toBeTruthy();
@@ -889,7 +896,7 @@ test('a cited line shows before the changes of its file, and no new version take
   expect(box().scrollTop).toBe(400);
   // The link again.
   view.rerender(drawn('2', { top: 400 }));
-  expect(marked()).toBe('20');
+  await waitFor(() => expect(marked()).toBe('20'));
   expect(box().scrollTop).toBe(at20);
 });
 
@@ -920,7 +927,6 @@ test('back in front, a changed file has its marks at once and asks for its diff 
 });
 
 test('a line is one of the source: a link to it shows that of Markdown and of a page', async () => {
-  const marked = () => document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line');
   const drawn = (url: string) => (
     <PlaceContext value={{ top: 0 }}>
       <OpenFile target={{ url, name: url.slice(3, 9), path: url.slice(3, 7), frameable: true }} />
@@ -939,7 +945,7 @@ test('a line is one of the source: a link to it shows that of Markdown and of a 
   await waitFor(() => expect(marked()).toBe('2'));
   const before = reads();
   page.rerender(drawn('/f/a.htm#L3'));
-  expect(marked()).toBe('3');
+  await waitFor(() => expect(marked()).toBe('3'));
   await act(async () => {});
   expect(reads()).toBe(before);
 });
@@ -960,7 +966,7 @@ test('the place kept of a file is that of the box that scrolls: the code, or the
   scroll(outer, 30);
   expect(place.top).toBe(30);
   fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
-  const code = screen.getByRole('table', { name: 'Lines' });
+  const code = screen.getByRole('group', { name: 'File text' });
   expect(place.top).toBe(0);
   scroll(code, 70);
   scroll(outer, 5);
@@ -1312,7 +1318,7 @@ test('a cited line range links the file and marks its first line', async () => {
   expect(links[0].getAttribute('title')).toBe(`${code}:2-3`);
   fireEvent.click(links[1]);
   await screen.findByRole('button', { name: 'Close preview' });
-  await waitFor(() => expect(document.querySelector('[data-nd-goal="first"]')?.getAttribute('data-nd-line')).toBe('2'));
+  await waitFor(() => expect(marked()).toBe('2'));
 });
 
 test("a file row draws one file icon, its chip's, with the note against it", async () => {
@@ -1374,7 +1380,7 @@ test('a page reloads when a file in its folder changes, and shows its source or 
   fireEvent.click(screen.getByRole('radio', { name: 'Phone' }));
   expect(screen.getByTitle('Preview index.html').className).toContain('w-phone');
   fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
-  expect(await screen.findByText('Site', { exact: false, selector: '[data-nd-text]' })).toBeTruthy();
+  expect(await screen.findByText('Site', { exact: false, selector: '.nd-listing-text' })).toBeTruthy();
   expect(screen.queryByTitle('Preview index.html')).toBeNull();
   expect(screen.queryByRole('radio', { name: 'Phone' })).toBeNull();
 });

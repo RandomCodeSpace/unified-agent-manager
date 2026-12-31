@@ -14,7 +14,6 @@ type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 
 /** Which of them is open, for which thread; `askActions` are the thread's actions that open one. */
 export function useThreadDialogs() {
-  const store = useStore();
   const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [tryModel, setTryModel] = useState<string | null>(null);
@@ -36,22 +35,18 @@ export function useThreadDialogs() {
   }, []);
   const askActions = useMemo(
     () => ({
-      ship: (id: string) => {
-        const session = store.now().sessions.find((s) => s.id === id);
-        if (session) askShip(session);
-      },
+      ship: askShip,
       remove: (id: string) => openTaskDialog({ kind: 'delete', id }),
       close: (id: string) => openTaskDialog({ kind: 'close', id }),
       tryModel: setTryModel,
     }),
-    [store, askShip, openTaskDialog],
+    [askShip, openTaskDialog],
   );
   return {
     question: { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen },
     tryModel,
     setTryModel,
     unsaved,
-    askShip,
     shipConfirm,
     askActions,
     dropThreadDialogs,
@@ -59,7 +54,7 @@ export function useThreadDialogs() {
 }
 
 export const ThreadDialogs = memo(function ThreadDialogs({
-  dialogs: { question, tryModel, setTryModel, unsaved, askShip, shipConfirm },
+  dialogs: { question, tryModel, setTryModel, unsaved, shipConfirm },
   views,
   tasks: { busyTasks, runTask },
   rerun,
@@ -81,6 +76,8 @@ export const ThreadDialogs = memo(function ThreadDialogs({
   const dialogBusy = !!taskDialog && !!busyTasks[taskDialog.id];
   const dialogTaskName = dialogTask ? `“${dialogTask.name || dialogTask.title || 'this thread'}”` : 'this thread';
   const dialogScratch = usePage((s) => s.projects.some((p) => p.scratch && p.id === dialogTask?.project_id));
+  const { target: ship, ...shipDialog } = shipConfirm;
+  const shipped = usePage((s) => (ship ? s.sessions.find(({ id }) => id === ship.id) : undefined));
   const tried = usePage((s) => (tryModel ? s.sessions.find(({ id }) => id === tryModel) : undefined));
 
   const anchor = useOpenAnchor(taskDialogOpen);
@@ -135,19 +132,7 @@ export const ThreadDialogs = memo(function ThreadDialogs({
         </>
       )}
       {SettleGuard && <SettleGuard {...unsaved.guard} />}
-      {ShipDialog && (
-        <ShipDialog
-          {...shipConfirm}
-          onShip={(id, merge, accept) =>
-            void runTask(id, () => api.ship(id, merge, accept), 'ship the thread').catch(async () => {
-              if (!accept) return;
-              // The question was older than the Ship: it is asked again as things are now.
-              const now = await api.session(id).catch(() => null);
-              if (now && now.ship?.accept_review !== accept) askShip(now);
-            })
-          }
-        />
-      )}
+      {ShipDialog && <ShipDialog {...shipDialog} session={shipped} anchor={ship?.anchor ?? null} />}
       {TryModelDialog && (
         <TryModelDialog
           session={tried ?? null}

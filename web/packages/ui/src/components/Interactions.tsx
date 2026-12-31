@@ -35,7 +35,7 @@ function focusAfter(card: HTMLElement | null) {
   else if (!matchMedia(COARSE).matches) document.getElementById(COMPOSER_ID)?.focus({ preventScroll: true });
 }
 
-const InlinePatch = lazyAgain(() => import('./changes/fileView').then((m) => ({ default: m.InlinePatch })));
+const InlinePatch = lazyAgain(() => import('./changes/inlinePatch').then((m) => ({ default: m.InlinePatch })));
 
 /**
  * Permission or question card. The first answer from any tab wins: a 409 means someone

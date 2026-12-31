@@ -1,6 +1,7 @@
 import { LineRemark, LineRemarkField, type CodeLines, type CodePlace } from '@nodaic/ui';
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ReviewComment } from '../../lib/review';
+import { Button } from '../ui/button';
 import { placeOf, type Anchor } from './patch';
 import type { CommentDrafts } from './useReview';
 
@@ -17,6 +18,8 @@ function DraftField({
   drafts,
   lost,
   onAdd,
+  onSend,
+  sending,
 }: Readonly<{
   comment: ReviewComment;
   /** Where its line is now. */
@@ -24,10 +27,14 @@ function DraftField({
   drafts: CommentDrafts;
   lost: boolean;
   onAdd: (comment: Omit<ReviewComment, 'id'>) => void;
+  /** Sends this one alone. It stays here until the thread has it. */
+  onSend: (comment: ReviewComment) => void;
+  sending: boolean;
 }>) {
   const live = useSyncExternalStore(drafts.subscribe ?? never, drafts.live ?? none);
   const { id, path, side, line, code } = lost ? comment : { ...comment, line: at };
   const body = live.find((d) => d.id === id)?.body ?? comment.body;
+  const isWritten = body.trim() !== '';
   return (
     <LineRemarkField
       label={`Comment on ${side === 'old' ? 'removed line' : 'line'} ${line}`}
@@ -39,10 +46,22 @@ function DraftField({
       }}
       onCancel={() => drafts.close(id)}
       placeholder="What should the agent change here?"
-      addLabel="Add comment"
+      addLabel="Add to the comments"
+      cancelLabel={isWritten ? 'Discard' : 'Close'}
+      detail={isWritten ? 'Escape keeps the text' : undefined}
+      actions={
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!isWritten || sending}
+          onClick={() => onSend({ id, path, side, line, code, body: body.trim() })}
+        >
+          Send now
+        </Button>
+      }
       reason={lost ? lostReason(comment) : undefined}
       // An update of the page waits while a comment is written.
-      data-draft={body.trim() ? '' : undefined}
+      data-draft={isWritten ? '' : undefined}
     />
   );
 }
@@ -56,6 +75,9 @@ export function useRemarks({
   comments,
   drafts,
   onComment,
+  onSend,
+  sending = false,
+  onEdit,
   onRemove,
 }: Readonly<{
   /** The lines of a file as they are now (numberedLines); null until they are read. */
@@ -64,6 +86,10 @@ export function useRemarks({
   drafts?: CommentDrafts;
   /** Absent where comments cannot be sent (a settled or archived Thread). */
   onComment?: (comment: Omit<ReviewComment, 'id'>) => void;
+  onSend: (comment: ReviewComment) => void;
+  sending?: boolean;
+  /** Opens the field of a comment again. */
+  onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
 }>) {
   const all = drafts?.all;
@@ -92,12 +118,21 @@ export function useRemarks({
           text={sent.body}
           detail="Not sent yet"
           reason={isLost ? lostReason(sent) : undefined}
+          onEdit={onEdit && (() => onEdit(id))}
           onRemove={onRemove && (() => onRemove(id))}
         />
       );
     const draft = all?.find((d) => d.id === id);
     return draft && drafts && onComment ? (
-      <DraftField comment={draft} at={line} drafts={drafts} lost={isLost} onAdd={onComment} />
+      <DraftField
+        comment={draft}
+        at={line}
+        drafts={drafts}
+        lost={isLost}
+        onAdd={onComment}
+        onSend={onSend}
+        sending={sending}
+      />
     ) : null;
   };
   return {
