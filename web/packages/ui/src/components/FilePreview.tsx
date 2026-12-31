@@ -168,7 +168,17 @@ export function FilePreview({
     const { hunk, run } = lens!.changes[at];
     return { file: lens!.diff, hunk: runHunk(lens!.hunks[hunk], run) };
   };
-  const taken = reverts.reverted.filter((r) => r.path === own?.path);
+  // With its last change the file leaves the list of changes, and what brings it back must not go with it.
+  const revertedPath =
+    asked.path && !file?.fromProject
+      ? lensFile(
+          reverts.reverted.map((r) => r.path),
+          changes?.prefix ?? '',
+          workdir,
+          asked.path,
+        )
+      : null;
+  const taken = reverts.reverted.filter((r) => r.path === revertedPath);
   // A page and Markdown show rendered or as their source, a page at the panel's width or a phone's.
   const view = since.view ?? (line ? 'source' : 'preview');
   const changeView = (view: string) => {

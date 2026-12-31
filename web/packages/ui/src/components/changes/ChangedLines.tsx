@@ -73,7 +73,8 @@ function FileEnd({
   ];
   const name = `Actions for ${f.path}`;
   return (
-    <span className="flex items-center gap-2">
+    // The room between them is what each needs for a finger.
+    <span className="flex items-center gap-2 pointer-coarse:gap-4 pointer-coarse:pr-0.5">
       {risk && (
         <Tip label={risk.detail}>
           <Tag tone="warning">{risk.label}</Tag>
@@ -90,7 +91,12 @@ function FileEnd({
           <Tag>Session tracking</Tag>
         </Tip>
       )}
-      <Checkbox aria-label={`Viewed ${f.path}`} checked={viewed === 'viewed'} onCheckedChange={onViewed}>
+      <Checkbox
+        className="pointer-coarse:min-w-11 pointer-coarse:justify-center"
+        aria-label={`Viewed ${f.path}`}
+        checked={viewed === 'viewed'}
+        onCheckedChange={onViewed}
+      >
         <Text as="span" size="s" tone="neutral" className="@max-[420px]/changes:sr-only">
           Viewed
         </Text>
