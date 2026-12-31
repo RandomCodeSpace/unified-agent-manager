@@ -94,6 +94,7 @@ Object.defineProperty(navigator, 'clipboard', {
 // happy-dom does not say whether the person used the page. In a test they do.
 Object.defineProperty(navigator, 'userActivation', {
   configurable: true,
+  writable: true,
   value: { hasBeenActive: true, isActive: true },
 });
 
