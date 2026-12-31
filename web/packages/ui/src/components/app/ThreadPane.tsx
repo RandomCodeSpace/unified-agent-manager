@@ -1,7 +1,7 @@
 // The thread in the main pane: what the page gives its conversation, header, side panels and terminal button (Task.tsx).
 import { usePanelStand } from '@nodaic/ui';
 import { memo, type ReactNode, type RefObject } from 'react';
-import { readOnly, taskName } from '../../api';
+import { readOnly, taskName, type SessionDetail } from '../../api';
 import { lostConnection, usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
 import type { useExpandedChanges } from '../../lib/useChangesSheet';
@@ -17,6 +17,14 @@ function ChosenFocus(chosen: Parameters<typeof useChosenFocus>[0]) {
   useChosenFocus(chosen);
   return null;
 }
+
+/** The Thread on screen. One that is being left is drawn no more: the next picture has the chosen one. */
+const Drawn = memo(
+  function Drawn({ children }: Readonly<{ session: SessionDetail; leaving: boolean; children: ReactNode }>) {
+    return children;
+  },
+  (before, now) => now.leaving && before.session === now.session,
+);
 
 export const ThreadPane = memo(function ThreadPane({
   views,
@@ -72,46 +80,45 @@ export const ThreadPane = memo(function ThreadPane({
   const { DetailsProvider, Task } = views;
   return (
     <>
-      <DetailsProvider
-        key={shown.id}
-        session={shown}
-        active={!stale && connected}
-        connectionLost={connectionLost}
-        generation={generation}
-        versions={versions}
-        onAuthLost={onAuthLost}
-      >
-        <Task
-          key={shown.id}
+      <Drawn key={shown.id} session={shown} leaving={!selected}>
+        <DetailsProvider
           session={shown}
-          project={project}
-          snapshotSeq={snapshotSeq}
-          historyGeneration={generation}
-          active={!stale}
-          connected={connected}
-          historyRequest={historyRequest}
-          itemSeq={itemSeq}
-          onHistoryReset={resetHistory}
-          expanded={expanded}
-          onExpand={narrow ? undefined : expand}
-          onCover={cover}
-          sidePanelInline={sheetInline}
-          changesRequest={changesRequest}
-          terminalOpen={!!terminalProject}
-          onTerminal={toggleTerminal}
-          onSessionUpdate={onSessionUpdate}
-          onInteractionUpdate={onInteractionUpdate}
-          leading={leading}
-          spawnerName={spawner && taskName(spawner)}
-          spawnerBadge={spawnerBadge}
-          since={since}
-          rerunOf={rerunOf}
-          forkSourceLive={forkSourceLive}
-          subagent={selected ? agentOf({ agentView }, shown.id) : null}
-          onSubagent={onSubagent}
-          leaving={!selected}
-        />
-      </DetailsProvider>
+          active={!stale && connected}
+          connectionLost={connectionLost}
+          generation={generation}
+          versions={versions}
+          onAuthLost={onAuthLost}
+        >
+          <Task
+            session={shown}
+            project={project}
+            snapshotSeq={snapshotSeq}
+            historyGeneration={generation}
+            active={!stale}
+            connected={connected}
+            historyRequest={historyRequest}
+            itemSeq={itemSeq}
+            onHistoryReset={resetHistory}
+            expanded={expanded}
+            onExpand={narrow ? undefined : expand}
+            onCover={cover}
+            sidePanelInline={sheetInline}
+            changesRequest={changesRequest}
+            terminalOpen={!!terminalProject}
+            onTerminal={toggleTerminal}
+            onSessionUpdate={onSessionUpdate}
+            onInteractionUpdate={onInteractionUpdate}
+            leading={leading}
+            spawnerName={spawner && taskName(spawner)}
+            spawnerBadge={spawnerBadge}
+            since={since}
+            rerunOf={rerunOf}
+            forkSourceLive={forkSourceLive}
+            subagent={selected ? agentOf({ agentView }, shown.id) : null}
+            onSubagent={onSubagent}
+          />
+        </DetailsProvider>
+      </Drawn>
       <ChosenFocus focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
     </>
   );
