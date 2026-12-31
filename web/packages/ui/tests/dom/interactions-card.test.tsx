@@ -291,7 +291,7 @@ test('a path request raised by a risky shell command warns as a shell request do
   expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'neutral' });
 });
 
-test('a new permission request blocks stray Enter and Space, also when it takes the place of an answered one', async () => {
+test('a new permission request blocks stray Enter and Space, also when it takes the place of an answered one, and takes no press for a moment', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   onTestFinished(() => clock.mockRestore());
   const { mock } = await openAsk({ ...read, id: 'first' });
@@ -309,6 +309,8 @@ test('a new permission request blocks stray Enter and Space, also when it takes 
     expect(fireEvent.keyUp(allow(), { key })).toBe(false);
   }
   expect(fireEvent.keyDown(allow(), { key: 'Tab' })).toBe(true);
+  expect(askForm().hasAttribute('data-arrived')).toBe(true);
+  await waitFor(() => expect(askForm().hasAttribute('data-arrived')).toBe(false), { timeout: 2 * ARRIVAL_GUARD_MS });
   clock.mockReturnValue(2 * ARRIVAL_GUARD_MS + 2);
   expect(fireEvent.keyDown(allow(), { key: 'Enter' })).toBe(true);
   expect(fireEvent.keyUp(allow(), { key: ' ' })).toBe(true);

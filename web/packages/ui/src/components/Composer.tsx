@@ -431,6 +431,8 @@ function ComposerView({
         className={cn(
           '[container:toolbar_nd-composer/inline-size] focus:outline-none',
           ask && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          // A press that was on its way as the request came answers nothing (useArrivalGuard).
+          '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
         )}
         raised
         live={head}

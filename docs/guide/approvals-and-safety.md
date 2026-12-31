@@ -51,8 +51,9 @@ The text beside the buttons names all that it allows, so read it first. In **⋯
 In Assisted, a model can write the summary of a command, so read the command itself.
 
 A long command has a list of what is dangerous in it. Press a line number to see that
-line. The panel button shows the command in the right column. The text box still
-takes a message, which guides the turn and does not answer the request.
+line. The panel button shows the command in **Terminal**, in the right column. The text
+box still takes a message, which guides the turn and does not answer the request. A
+form takes no answer in the first moment, so a click for something else answers nothing.
 
 **A question.** Select an option or type your own answer, then choose **Answer**.
 **Decline** gives no answer. When the agent asks more than one question, all of them

@@ -41,7 +41,7 @@ export function useAnswer({
   const id = asking?.interaction.id ?? null;
   // A request that arrives takes no Enter for a moment, on an empty composer too (owner, 2026-12-22): that key was for
   // something else, not for an option staged before the owner could read it.
-  const arrived = useArrivalGuard(id);
+  const arrived = useArrivalGuard(id, form);
   const asks = !!id;
   const permission = asks && !answering;
   /** A key that is still down answers nothing: it was pressed for what stood there before. */
