@@ -4,6 +4,8 @@
 
 /** Longer than the pause of a double click and of a second click by a person who saw no answer yet. */
 const QUIET_MS = 700;
+/** How long after a click the browser can still be too busy to tell what came under the pointer. */
+const BUSY_MS = 3 * QUIET_MS;
 /** The pointer rests while it stays this near to the last click, in px: what systems allow for a double click. */
 const NEAR = 5;
 /** A finger does not come down on the same point again. */
@@ -24,6 +26,7 @@ interface Press {
   y: number;
   /** A finger rests nowhere: only the time since its press counts. */
   touch: boolean;
+  at: number;
   /** What stands under the pointer now, and since when. */
   under: Element | null;
   since: number;
@@ -58,6 +61,8 @@ export function guardPresses(): () => void {
     const control = controlOf(e.target);
     // A click on nothing, for example where the row just went: what comes there next is guarded still.
     if (!control) return;
+    // A slow page: the click is here before the word that this control came.
+    if (last && e.timeStamp - last.at < BUSY_MS) over(e);
     if (
       last &&
       control !== last.control &&
@@ -72,7 +77,8 @@ export function guardPresses(): () => void {
     }
     forget();
     const touch = (e as PointerEvent).pointerType === 'touch';
-    last = { control, x: e.clientX, y: e.clientY, touch, under: control, since: e.timeStamp };
+    const at = e.timeStamp;
+    last = { control, x: e.clientX, y: e.clientY, touch, at, under: control, since: at };
     document.addEventListener('mouseover', over, true);
     for (const other of OTHER_ACTS) document.addEventListener(other, forget, { capture: true, passive: true });
   };

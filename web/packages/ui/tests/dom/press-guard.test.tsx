@@ -40,6 +40,13 @@ test('a control that comes under a mouse at rest takes no click until it stood t
   expect(pressed).toEqual(['one', 'two']);
 });
 
+test('a click on a slow page comes before the word that a control is under the pointer, and presses nothing', () => {
+  at('click', 1900);
+  expect(pressed).toEqual(['one']);
+  at('click', 2601);
+  expect(pressed).toEqual(['one', 'two']);
+});
+
 test('a mouse that moved to it, or a key between the clicks, makes the click a new one', () => {
   at('mouseover', 1050, 106);
   at('click', 1100, 106);
