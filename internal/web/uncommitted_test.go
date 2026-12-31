@@ -162,15 +162,26 @@ func TestUnreadableUncommittedFilesAreAskedAbout(t *testing.T) {
 	index := gitOutput(t, dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
 	noErr(t, os.WriteFile(index, []byte("no index"), 0o600))
 	refused := unsavedRefusal(t, ts.m, sum.ID)
-	if refused == nil || refused.Uncommitted == nil || !refused.Uncommitted.Incomplete || !strings.Contains(refused.Message, "could not read all") {
+	if refused == nil || refused.Uncommitted == nil || !refused.Uncommitted.Incomplete || refused.Message != "UAM could not read what is not committed here." {
 		t.Errorf("settle = %+v", refused)
 	}
 	var failed *Error
 	if err := ts.m.RemoveWorktree(t.Context(), dir, false); !errors.As(err, &failed) || failed.Code != codeWorktreeUnsaved || !failed.Uncommitted.Incomplete {
 		t.Errorf("the removal = %v", err)
 	}
+	if failed == nil || failed.Message != "UAM could not read what is not committed in this worktree. All of its files would be lost." {
+		t.Errorf("the removal says %v", failed)
+	}
+	list, err := ts.m.ListWorktrees(t.Context())
+	if err != nil || len(list.Worktrees) != 1 || !list.Worktrees[0].Incomplete {
+		t.Errorf("the list = %+v, %v", list.Worktrees, err)
+	}
 	if worktreeGone(dir) {
 		t.Fatal("the worktree is gone")
+	}
+	// The owner's word after that question still removes it.
+	if err := ts.m.RemoveWorktree(t.Context(), dir, true); err != nil || !worktreeGone(dir) {
+		t.Fatalf("the forced removal = %v", err)
 	}
 }
 

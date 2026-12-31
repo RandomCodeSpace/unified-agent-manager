@@ -3,6 +3,7 @@ package web
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -114,6 +115,12 @@ func askOf(ix agentapi.Interaction) Ask {
 	return a
 }
 
+// showsNothing reports whether r takes no place on the screen, so that a text
+// with it is not the one that a person reads.
+func showsNothing(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)
+}
+
 // permission fills a in for a permission request.
 func (a *Ask) permission(ix agentapi.Interaction) {
 	a.Title = ix.Title
@@ -140,7 +147,7 @@ func (a *Ask) permission(ix agentapi.Interaction) {
 	// The text must be all of the command, or of the one address, and show each
 	// sign of it.
 	command := strings.TrimSpace(ix.Command)
-	a.Cut = a.Detail != about || tooLong(a.Title) || command != "" && command != about || displaytext.SanitizeText(about) != about ||
+	a.Cut = a.Detail != about || tooLong(a.Title) || command != "" && command != about || displaytext.SanitizeText(about) != about || strings.ContainsFunc(about, showsNothing) ||
 		slices.ContainsFunc(ix.URLs, func(url string) bool { return strings.TrimSpace(url) != about })
 	if len(ix.Options) > maxAskChoices || slices.ContainsFunc(ix.Options, func(o agentapi.Option) bool { return tooLong(o.Label) || tooLong(o.Hint) }) {
 		a.Cut = true

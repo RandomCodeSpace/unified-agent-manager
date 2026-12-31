@@ -1,6 +1,6 @@
 // The commands in a shell text, as far as a page can tell without the shell.
 
-/** A word without its quotes. `open`: a part of it is only known when it runs ($x, $(…)). */
+/** A word without its quotes. `open`: a part of it is only known when it runs ($x, $(…), a*, {a,b}). */
 export interface Word {
   text: string;
   open: boolean;
@@ -8,6 +8,8 @@ export interface Word {
 
 /** One command; `line` is where it starts, counted from 1. */
 export interface ShellCommand {
+  /** NAME=value before the command, or alone. */
+  settings: Word[];
   words: Word[];
   line: number;
   /** The files that `>` writes and `<` reads. */
@@ -17,7 +19,10 @@ export interface ShellCommand {
 }
 
 /** Words before a command that belong to the shell. */
-const KEYWORD = /^(?:if|then|elif|else|while|until|do|time|coproc|function|!|\{|\[\[)$|^\w+\+?=/;
+const KEYWORD = /^(?:if|then|elif|else|while|until|do|time|coproc|function|!|\{)$/;
+export const SETTING = /^\w+(?:\[[^\]]*\])?\+?=/;
+/** Signs without quotes that the shell replaces by names: of files, or each of a list. */
+const REPLACED = /[*?]|\[.+\]|\{.*(?:,|\.\.).*\}/;
 /** A calculation: its < and > are of numbers. */
 const CALCULATION = /^\$?\(\([\w\s+*/%<>=!&|^~?:,$[\]{}#-]*\)\)/;
 const MAX_NESTED = 40;
@@ -140,37 +145,54 @@ class Reader {
 
   /** Reads the commands up to `end`, '' for the end of the text. */
   private commandsTo(end: string) {
-    let command: ShellCommand = { words: [], line: this.line, files: [] };
+    let command: ShellCommand = { settings: [], words: [], line: this.line, files: [] };
     let word: Word | undefined;
+    /** `word` with a space for each part in quotes. */
+    let bare = '';
     let [from, to] = [0, 0];
     /** What the next word is, where it is not one of the command. */
     let wordIs: ((w: Word, quoted: boolean) => void) | undefined;
+    /** The `case` that are open here, and whether a pattern of one comes next. */
     let cases = 0;
+    let pattern = false;
     const endWord = () => {
       if (!word) return;
+      const { words, settings } = command;
+      word.open ||= REPLACED.test(bare);
       if (wordIs) wordIs(word, this.text.slice(from, to) !== word.text);
-      else command.words.push(word);
+      else if (words.length) words.push(word);
+      else if (SETTING.test(word.text)) settings.push(word);
+      else if (!KEYWORD.test(word.text)) words.push(word);
       word = wordIs = undefined;
+      bare = '';
+      if (words[0]?.text === 'case' && words.length === 3) {
+        cases++;
+        pattern = true;
+        endCommand();
+      }
     };
     const endCommand = () => {
       endWord();
-      const first = command.words.findIndex((w) => !KEYWORD.test(w.text));
-      if (command.words[first]?.text === 'case') cases++;
-      if (command.words[first]?.text === 'esac') cases--;
-      command.words.splice(0, first < 0 ? command.words.length : first);
-      if (command.words.length || command.files.length) this.commands.push(command);
-      command = { words: [], line: this.line, files: [] };
+      const { words, settings, files } = command;
+      if (words[0]?.text === 'esac') cases--;
+      if (words.length || settings.length || files.length) this.commands.push(command);
+      command = { settings: [], words: [], line: this.line, files: [] };
       wordIs = undefined;
     };
     while (this.at < this.text.length) {
+      if (pattern) {
+        pattern = false;
+        this.take(/^(?:\s|#.*)*/.exec(this.rest)![0].length);
+        if (!/^esac\b/.test(this.rest)) this.partsTo(')', /^[^)'"\\$`]+/);
+        continue;
+      }
       const { rest } = this;
       const c = rest[0];
       if (c === end) {
         this.take(1);
-        endCommand();
-        // In a `case`, it only ends a pattern.
-        if (cases <= 0 || c !== ')') return;
-      } else if (c === '\n') {
+        return endCommand();
+      }
+      if (c === '\n') {
         endCommand();
         this.take(1);
         this.inputTexts();
@@ -187,7 +209,10 @@ class Reader {
         word = { text: `${word?.text ?? ''}${this.text.slice(start, this.at)}`, open: true };
       } else if (/^(?:&?>|<)/.test(rest)) {
         // The number of an output, as in 2>, is no word.
-        if (/^\d+$/.test(word?.text ?? '')) word = undefined;
+        if (/^\d+$/.test(word?.text ?? '')) {
+          word = undefined;
+          bare = '';
+        }
         endWord();
         const sign = this.take(/^(?:&?>>?\|?|<<<|<<-?|<>?)/.exec(rest)![0].length);
         const of = command;
@@ -201,7 +226,9 @@ class Reader {
         }
       } else if (/^[|&;)]/.test(rest)) {
         endCommand();
-        this.take(1);
+        const next = cases > 0 && /^;(?:;&?|&)/.exec(rest);
+        this.take(next ? next[0].length : 1);
+        pattern = !!next;
       } else if (c === '(') {
         endCommand();
         if (CALCULATION.test(rest)) this.takeWhole(CALCULATION);
@@ -215,6 +242,7 @@ class Reader {
           if (!command.words.length) command.line = this.line;
         }
         const next = this.part();
+        bare += /['"\\$`]/.test(c) ? ' ' : next.text;
         to = this.at;
         word = { text: (word?.text ?? '') + next.text, open: !!word?.open || next.open };
       }

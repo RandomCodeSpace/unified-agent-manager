@@ -339,11 +339,10 @@ func (s *webSession) countsAsOther() bool {
 func (m *Manager) readEdits(ctx context.Context, s *webSession) bool {
 	m.mu.Lock()
 	reader, _ := m.providers[s.provider].(agentapi.HistoryReader)
-	convID, workdir, removed := s.convID, s.workdir, s.removed
-	known, cut := s.files.editsKnown || s.inheritedOnly(), s.files.editsCut
+	convID, workdir, cut := s.convID, s.workdir, s.files.editsCut
 	m.mu.Unlock()
 	switch {
-	case removed || known || convID == "": // without a conversation no tool ran
+	case m.knowsEdits(s):
 		return true
 	case cut:
 		return m.tracksFiles(s)
@@ -359,9 +358,16 @@ func (m *Manager) readEdits(ctx context.Context, s *webSession) bool {
 	if !s.removed {
 		m.noteHistoryLocked(s, h, notes, true)
 	}
-	known = s.removed || s.files.editsKnown
 	m.mu.Unlock()
-	return known || m.tracksFiles(s)
+	return m.knowsEdits(s) || m.tracksFiles(s)
+}
+
+// knowsEdits reports whether UAM knows all files that s's edit tools touched:
+// without a conversation no tool ran.
+func (m *Manager) knowsEdits(s *webSession) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return s.removed || s.files.editsKnown || s.inheritedOnly() || s.convID == ""
 }
 
 // tracksFiles reports whether the provider keeps a list of the files that s

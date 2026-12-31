@@ -38,11 +38,25 @@ test('a risky command has no blue button', () => {
   );
 });
 
-test('nobody allows a text that is cut: only Deny and a way to the thread stay', () => {
-  const r = row({ detail: 'go test …', cut: true });
-  assert.equal(r?.review, true);
-  assert.deepEqual(says(r), ['Deny: secondary']);
-  assert.equal(row({ detail: 'ls', options: undefined })?.review, true);
+test('nobody allows a text that the row does not show whole: only the way to the thread stays', () => {
+  const offers = (detail: string, more = {}, fits?: number) => {
+    const s = { ask: { id: 'r1', kind: 'permission', title: 'Run shell command', options, detail, ...more } };
+    const r = rowRequest(
+      { ...s, workdir: '/work/project', capabilities: { permissions: true, questions: true } } as never,
+      fits,
+    )!;
+    assert.equal(r.review, !r.buttons.length, detail);
+    return r.buttons.length;
+  };
+  const line = `echo ${'a'.repeat(115)}`;
+  assert.deepEqual([offers('go test ./...'), offers(`${line}\n`)], [3, 3]);
+  assert.equal(offers('go test …', { cut: true }), 0);
+  assert.equal(offers('echo a\nmake'), 0);
+  assert.equal(offers('echo a\rmake'), 0);
+  assert.equal(offers(`${line}a`), 0);
+  assert.equal(offers(line, {}, 40), 0, 'a narrow row shows less');
+  assert.equal(offers('ls', { options: undefined }), 0);
+  assert.equal(offers('', { title: `Run MCP tool ${'a'.repeat(120)}` }), 0);
 });
 
 test('a question gives its choices as the answer needs them', () => {
@@ -55,8 +69,16 @@ test('a question gives its choices as the answer needs them', () => {
   );
   assert.deepEqual(choiceAnswer([r!.choices[0].choice]), { answers: [['Blue (Recommended) — as now']] });
   assert.equal(row({ ...ask, custom: true })?.review, false);
-  for (const left of [{ choices: ['1'], more_choices: 2 }, { fields: 2 }, {}, { choices: ['1'], cut: true }])
-    assert.equal(row({ ...ask, ...left })?.review, true);
+  for (const left of [
+    { choices: ['1'], more_choices: 2 },
+    { fields: 2 },
+    {},
+    { choices: ['1'], cut: true },
+    { choices: ['1'], title: 'a'.repeat(121) },
+  ]) {
+    const all = row({ ...ask, ...left });
+    assert.deepEqual([all?.review, all?.choices], [true, []]);
+  }
 });
 
 test('an older service, or an agent that takes no answers from here, offers nothing', () => {

@@ -243,19 +243,23 @@ func (m *Manager) checkUnsaved(ctx context.Context, id string) (err error) {
 	}
 	var parts []string
 	switch {
-	case files.Incomplete && p.Uncommitted == 0:
-		parts = append(parts, "UAM could not read all of them")
-	case files.Incomplete:
+	case files.Incomplete && p.Uncommitted > 0:
 		parts = append(parts, fmt.Sprintf("at least %d not committed", p.Uncommitted))
 	case p.Uncommitted > 0:
 		parts = append(parts, fmt.Sprintf("%d not committed", p.Uncommitted))
 	}
+	unread := files.Incomplete && p.Uncommitted == 0
 	if p.Unpushed > 0 {
 		parts = append(parts, fmt.Sprintf("%d not pushed", p.Unpushed))
 	}
-	message := "This thread's own changes (" + strings.Join(parts, ", ") + ") are not saved anywhere else."
-	if own {
+	var message string
+	switch {
+	case unread:
+		message = strings.Join(append([]string{"UAM could not read what is not committed here"}, parts...), "; ") + "."
+	case own:
 		message = "This thread's worktree has unsaved git work (" + strings.Join(parts, ", ") + ") that is not saved anywhere else."
+	default:
+		message = "This thread's own changes (" + strings.Join(parts, ", ") + ") are not saved anywhere else."
 	}
 	return &Error{Status: http.StatusConflict, Code: codeUnsavedWork, Pending: p, Refs: paths, Uncommitted: files, Message: message}
 }
@@ -296,7 +300,10 @@ func (m *Manager) putAwayWork(ctx context.Context, s *webSession) (p *GitPending
 	if *p == (GitPending{}) {
 		return nil, nil, own
 	}
-	return p, m.uncommitted(ctx, s), own
+	files = &feature.Uncommitted{Files: []feature.UncommittedFile{}}
+	err = (&gitRepo{git: git, top: dir}).eachStatus(ctx, func(e statusEntry) { addUncommitted(files, e) }, "all")
+	files.Incomplete = err != nil
+	return p, files, own
 }
 
 // gitFolder is the folder to read the git work of s in: the root of its own
@@ -326,37 +333,46 @@ func (m *Manager) uncommitted(ctx context.Context, s *webSession) *feature.Uncom
 	if _, err := execpath.Resolve("git"); err != nil {
 		return out
 	}
+	if !own && m.knowsEdits(s) && len(m.threadPaths(ctx, s)) == 0 {
+		return out
+	}
 	repo, reason, err := openRepo(ctx, dir)
 	if err == nil && reason == noWorkTree || folderGone(dir) {
 		return out
 	}
-	var mine map[string]bool
-	if repo != nil && !own {
-		// In a folder without changes it does not matter whose they would be.
-		changed := false
-		if err = repo.eachStatus(ctx, func(statusEntry) { changed = true }, "all"); err == nil && !changed {
-			return out
-		}
-		// What the provider tracked is saved at the end of each turn.
-		out.Incomplete = !m.readEdits(ctx, s) && !m.tracksFiles(s)
-		mine = map[string]bool{}
-		names := newRepoPaths(repo.top, dir)
-		for _, path := range m.threadPaths(ctx, s) {
-			for _, name := range names.written(path) {
-				mine[name] = true
-			}
-		}
-	}
-	if repo != nil && err == nil {
+	var shared []statusEntry
+	if repo != nil {
 		err = repo.eachStatus(ctx, func(e statusEntry) {
-			if own || mine[e.path] || e.orig != "" && mine[e.orig] {
+			if own {
 				addUncommitted(out, e)
+			} else {
+				shared = append(shared, e)
 			}
 		}, "all")
 	}
 	if repo == nil || err != nil {
 		out.Incomplete = true
 		log.Info("the files that are not committed could not be read", "thread", s.id, "reason", reason, "error", err)
+	}
+	// In a folder without changes it does not matter whose they would be.
+	if len(shared) == 0 {
+		return out
+	}
+	// What the provider tracked is saved at the end of each turn.
+	if !m.readEdits(ctx, s) && !m.tracksFiles(s) {
+		out.Incomplete = true
+	}
+	mine := map[string]bool{}
+	names := newRepoPaths(repo.top, dir)
+	for _, path := range m.threadPaths(ctx, s) {
+		for _, name := range names.written(path) {
+			mine[name] = true
+		}
+	}
+	for _, e := range shared {
+		if mine[e.path] || e.orig != "" && mine[e.orig] {
+			addUncommitted(out, e)
+		}
 	}
 	return out
 }

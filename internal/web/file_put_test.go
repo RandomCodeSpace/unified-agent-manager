@@ -3,8 +3,10 @@ package web
 import (
 	"errors"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -272,6 +274,32 @@ func TestRevertsToTheSameTextAreUndoneInReverseOrder(t *testing.T) {
 	}
 }
 
+// A settled thread cannot undo, so nothing waits for its revert: the file alone
+// says whether an earlier one can be undone.
+func TestNoUndoWaitsForASettledThread(t *testing.T) {
+	t.Parallel()
+	dir := gitRepoFixture(t)
+	a := newUndoTask(t, dir, []string{"tracked.txt"}, nil)
+	first := a.revert("tracked.txt", "")
+	sum, err := a.m.Create(CreateRequest{Provider: "fake", ProjectID: summaryOf(t, a.m, a.id).ProjectID})
+	noErr(t, err)
+	b := &undoTask{t: t, m: a.m, id: sum.ID, dir: dir}
+	a.edits(nil, nil)
+	b.edits([]string{"tracked.txt"}, nil)
+	writeRepoFile(t, dir, "tracked.txt", "second\n")
+	second := b.revert("tracked.txt", "")
+	a.refused(first, codeUndoChanged)
+	setSession(a.m, b.id, func(s *webSession) { s.stage = StageSettled })
+	writeRepoFile(t, dir, "tracked.txt", "third\n")
+	if why := a.refused(first, codeUndoChanged); why != "tracked.txt changed after the revert. Undo would lose that change." {
+		t.Errorf("why = %q", why)
+	}
+	writeRepoFile(t, dir, "tracked.txt", "one\ntwo\n")
+	noErr(t, a.undo(first))
+	setSession(a.m, b.id, func(s *webSession) { s.stage = StageActive })
+	b.refused(second, codeUndoChanged)
+}
+
 // The file of another thread in the place of a folder stays.
 func TestARevertKeepsTheFileOfAnotherThreadInTheWay(t *testing.T) {
 	t.Parallel()
@@ -407,6 +435,59 @@ func TestRevertOfOneHunkKeepsEveryOtherByte(t *testing.T) {
 		if out, err := revertHunk([]byte(c[0]), c[1]); statusOf(err) != 409 {
 			t.Errorf("%s: %q, %v", name, out, err)
 		}
+	}
+}
+
+// Without all hunks of its diff, the last one first, a file is the old one again.
+func TestRevertOfAllHunksGivesTheOldFile(t *testing.T) {
+	t.Parallel()
+	dir := gitRepoFixture(t)
+	random := rand.New(rand.NewPCG(7, 7)) // #nosec G404 -- the same files each time
+	words := []string{"a", "a", "b", "", "}", "\t", "  ", "end", "é", "x\r"}
+	lines := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = words[random.IntN(len(words))]
+		}
+		return out
+	}
+	file := func(lines []string) string {
+		end := "\n"
+		if len(lines) == 0 || random.IntN(4) == 0 {
+			end = ""
+		}
+		return strings.Join(lines, "\n") + end
+	}
+	hunks := 0
+	for range 60 {
+		was := lines(1 + random.IntN(40))
+		is := slices.Clone(was)
+		for range 1 + random.IntN(4) {
+			at := random.IntN(len(is) + 1)
+			is = slices.Replace(is, at, min(len(is), at+random.IntN(3)), lines(random.IntN(3))...)
+		}
+		old, now := file(was), file(is)
+		writeRepoFile(t, dir, "random.txt", old)
+		gitIn(t, dir, "add", "random.txt")
+		writeRepoFile(t, dir, "random.txt", now)
+		gitIn(t, dir, "diff", "--output=.git/random.diff", "--", "random.txt")
+		diff, err := os.ReadFile(filepath.Join(dir, ".git/random.diff"))
+		noErr(t, err)
+		parts := strings.Split(strings.TrimSuffix(string(diff), "\n"), "\n@@")
+		text := []byte(now)
+		for _, part := range slices.Backward(parts[1:]) {
+			hunk := "@@" + part + "\n"
+			if text, err = revertHunk(text, hunk); err != nil {
+				t.Fatalf("%v\nold %q\nnow %q\nhunk %q", err, old, now, hunk)
+			}
+			hunks++
+		}
+		if len(parts) > 1 && string(text) != old {
+			t.Fatalf("got %q\nold %q\nnow %q", text, old, now)
+		}
+	}
+	if hunks < 60 {
+		t.Fatalf("only %d hunks", hunks)
 	}
 }
 

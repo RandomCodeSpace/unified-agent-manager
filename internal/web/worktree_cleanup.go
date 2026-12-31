@@ -513,8 +513,11 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted.Total > 0 || uncommitted.Incomplete {
 			n := strconv.Itoa(uncommitted.Total)
 			message := n + " " + feature.Plural(uncommitted.Total, "file is", "files are") + " not committed and would be lost."
-			if uncommitted.Incomplete {
-				message = "UAM could not read all files of this worktree. At least " + message
+			switch {
+			case uncommitted.Total == 0:
+				message = "UAM could not read what is not committed in this worktree. All of its files would be lost."
+			case uncommitted.Incomplete:
+				message = "At least " + message + " UAM could not read all of them."
 			}
 			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{n}, Uncommitted: uncommitted, Message: message}
 		}

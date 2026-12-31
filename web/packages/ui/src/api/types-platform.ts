@@ -595,6 +595,8 @@ export interface WorktreeEntry {
   size_partial?: boolean;
   /** Changed files, untracked ones included, that removing it loses; commits on no remote. */
   uncommitted: number;
+  /** The service could not read all of those files: there are at least `uncommitted`. */
+  incomplete?: boolean;
   unpushed: number;
   /** `remove` while Remove would be refused whatever is confirmed: its Thread is working, it is off its Thread's branch, git has it locked, or it is no longer a git worktree. */
   unavailable?: Unavailable[];

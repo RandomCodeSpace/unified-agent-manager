@@ -32,7 +32,7 @@ import (
 const besidePrefix = ".uam-"
 
 // maxDigestBytes is how much of the files of one list is read for their digests.
-const maxDigestBytes = 64 << 20
+const maxDigestBytes = 8 << 20
 
 // errNotAFile says that a folder with files in it, or a special file, is at a path.
 var errNotAFile = errors.New("not a file")

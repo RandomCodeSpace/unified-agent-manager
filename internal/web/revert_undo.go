@@ -91,10 +91,13 @@ func (files *threadChangedFiles) keepUndo(u *revertUndo) {
 }
 
 // laterRevertLocked is the path of u that a later revert of any Thread changed
-// too, "" for none: what that one took away is in between. The caller holds
-// Manager.mu.
+// too, "" for none: what that one took away is in between. A settled Thread
+// cannot undo its own, so nothing waits for it. The caller holds Manager.mu.
 func (m *Manager) laterRevertLocked(u *revertUndo) string {
 	for _, s := range m.sessions {
+		if s.readOnlyLocked() != nil {
+			continue
+		}
 		for _, later := range s.files.undos {
 			if later.top != u.top || later.seq <= u.seq {
 				continue
