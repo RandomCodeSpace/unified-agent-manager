@@ -9,7 +9,7 @@ import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
 import { ProjectDialogs, useProjectDialog } from './components/app/ProjectDialogs';
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
-import { PageFrame, useDrawerToggle, useOpenUsage } from './components/app/PageFrame';
+import { PageFrame, useDrawerToggle } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
 import { LoadingVeil, PaneView } from './components/Panes';
 import type { WorkspaceActions } from './components/sidebar/controls';
@@ -132,7 +132,8 @@ function Views() {
   const goHome = useCallback(() => select(null), [select]);
   const showAgent = useSubagentPane({ view, pushView });
   const openers = useViewOpeners({ view, pushView, code, closeSidebar, sidebarOpener: palettes.sidebarOpener });
-  const { closeView, turnSettings, openAccount, openModels, openSettingsPage, showRoutines, viewActions } = openers;
+  const { closeView, turnSettings, openUsage, openAccount, openModels, openSettingsPage, showRoutines, viewActions } =
+    openers;
   const newRoutine = useCallback((projectId: string) => showRoutines(projectId, true), [showRoutines]);
   const providers = useProviderBars(meta);
   const { mismatched } = providers;
@@ -191,7 +192,6 @@ function Views() {
       setNotice,
     ],
   );
-  const openUsage = useOpenUsage(phone, sidebar.change);
   const leading = useDrawerToggle({ phone, sidebar, onSuggestSettle: actions.onSuggestSettle });
 
   const followers = (

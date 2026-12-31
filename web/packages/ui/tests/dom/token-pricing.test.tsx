@@ -43,11 +43,11 @@ describe('model token prices', () => {
 
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
-    const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
-    await popover.findByText('$0.08');
-    expect(popover.queryByText(/unpriced/)).toBeNull();
-    expect(popover.queryByRole('link', { name: 'Add prices' })).toBeNull();
-    await user.click(popover.getByRole('button', { name: 'Close' }));
+    const usage = within(await screen.findByRole('region', { name: 'Usage' }));
+    await usage.findByText('$0.08');
+    expect(usage.queryByText(/missing prices/)).toBeNull();
+    expect(usage.queryByRole('button', { name: /^Add prices/ })).toBeNull();
+    await user.click(usage.getByRole('button', { name: 'Close usage' }));
     await user.click(await nav.findByRole('button', { name: 'Settings', exact: true }));
 
     const again = await toPage(user, 'Models');

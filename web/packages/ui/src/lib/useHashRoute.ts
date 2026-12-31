@@ -3,6 +3,7 @@ import { decodePath } from './filePaths';
 import { readJSON, writeJSON } from './storage';
 
 export const HASH_PREFIX = '#task=';
+export const USAGE_HASH = '#usage';
 /** `#settings/<page>`; without a page, the one that was open last. */
 export const SETTINGS_HASH = '#settings';
 /** Every Project's routines: `#routines` (or `#routines=all`); one Project's: `#routines=<project id>`. */
@@ -68,10 +69,12 @@ export function useHashRoute({
   selectedId,
   shownAgent,
   settingsPage,
+  usageOpen,
   routinesFor,
   newTaskFor,
   select,
   showSettings,
+  openUsage,
   showRoutines,
   startTask,
   setAgentView,
@@ -82,11 +85,13 @@ export function useHashRoute({
   shownAgent: string | null;
   /** The page of Settings on screen, '' for the list of them on a phone; null while another view shows. */
   settingsPage: string | null;
+  usageOpen?: boolean;
   routinesFor: string | null;
   /** The Project of the new Thread draft on screen. */
   newTaskFor: string | null;
   select: (id: string | null) => void;
   showSettings: (page: string) => void;
+  openUsage?: () => void;
   showRoutines: (projectId: string) => void;
   startTask: (projectId: string) => void;
   setAgentView: Dispatch<SetStateAction<{ task: string; agent: string } | null>>;
@@ -95,6 +100,7 @@ export function useHashRoute({
   let viewHash = '';
   if (settingsPage !== null)
     viewHash = settingsPage ? `${SETTINGS_HASH}/${encodeURIComponent(settingsPage)}` : SETTINGS_HASH;
+  else if (usageOpen) viewHash = USAGE_HASH;
   else if (routinesFor)
     viewHash = routinesFor === ALL_ROUTINES ? ROUTINES_HASH : `${ROUTINES_PREFIX}${encodeURIComponent(routinesFor)}`;
   else if (newTaskFor) viewHash = `${NEW_PREFIX}${encodeURIComponent(newTaskFor)}`;
@@ -138,12 +144,13 @@ export function useHashRoute({
     const routines = hashRoutines(h);
     const draft = hashNewTask(h);
     if (settings !== null) showSettings(settings);
+    else if (h === USAGE_HASH) openUsage?.();
     else if (routines) showRoutines(routines);
     else if (draft) startTask(draft);
     else {
       // Back from a subagent to its Thread (or Forward again) keeps the Thread selected.
       const id = hashSelection(h);
-      if (id !== selectedId || settingsPage !== null || routinesFor || newTaskFor) select(id);
+      if (id !== selectedId || settingsPage !== null || usageOpen || routinesFor || newTaskFor) select(id);
       setAgentView(hashAgent(h));
     }
     // The entry is already in history.

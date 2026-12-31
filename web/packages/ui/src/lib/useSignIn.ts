@@ -41,12 +41,13 @@ export function useSignOut({
   view: ViewState;
 }) {
   const { dispatch } = useStore();
-  const { setSettingsOpen, setRoutinesFor } = set;
+  const { setUsageOpen, setSettingsOpen, setRoutinesFor } = set;
   const { logout, onAuthLost } = useMemo(() => {
     const reset = () => {
       recentTasks.clear();
       dispatch({ type: 'reset' });
       setRoutinesFor(null);
+      setUsageOpen(false);
       setSettingsOpen(false);
       setAuth('out');
     };
@@ -56,7 +57,7 @@ export function useSignOut({
         .catch((e) => setLogoutError(describeError(e)))
         .finally(reset);
     return { logout, onAuthLost: reset };
-  }, [api, recentTasks, dispatch, setRoutinesFor, setSettingsOpen, setAuth, setLogoutError]);
+  }, [api, recentTasks, dispatch, setRoutinesFor, setUsageOpen, setSettingsOpen, setAuth, setLogoutError]);
   useEffect(() => {
     onUnauthorized(() => {
       setAuthRequired(true);

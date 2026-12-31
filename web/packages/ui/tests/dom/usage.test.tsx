@@ -3,9 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { AppProvider, dateTime, timeAgo, type AppContextValue } from '../../src/components/common';
-import { UsageButton } from '../../src/components/UsageButton';
-import { ModelRows } from '../../src/components/UsageModels';
-import { groupUsageModels } from '../../src/lib/token-usage';
+import { UsageView } from './usage-view';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { composer, renderApp, sidebar, checked, withMouse } from './render';
 import { closeSettings, openPage, toPage } from './settings-page';
@@ -19,24 +17,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function summaryCost(label: 'Estimated cost' | 'Cache saving') {
-  return screen.getByText(label, { exact: true }).closest('dt')!.nextElementSibling!;
-}
+const table = () => screen.findByRole('table', { name: 'Model usage' });
+const summary = () => within(screen.getByText('All models').closest('tr')!);
+const row = (name: RegExp) => within(screen.getByRole('row', { name }));
 
-function expectPricingCaveatsHidden() {
-  for (const container of [
-    screen.getByRole('region', { name: 'Model usage' }),
-    summaryCost('Estimated cost'),
-    summaryCost('Cache saving'),
-  ]) {
-    for (const detail of within(container as HTMLElement).queryAllByText(/partial|unpriced|missing prices/i)) {
-      expect(detail.closest('.sr-only')).toBeTruthy();
-    }
-  }
-}
-
-describe('Usage popover', () => {
-  test.each([false, true])('/usage opens the visible account popover with collapsed sidebar %s', async (collapsed) => {
+describe('Usage page', () => {
+  test.each([false, true])('/usage opens the account page with collapsed sidebar %s', async (collapsed) => {
     vi.spyOn(api, 'commands').mockResolvedValue([
       { name: 'usage', description: 'Show usage', kind: 'command', input_hint: '' },
     ]);
@@ -53,9 +39,10 @@ describe('Usage popover', () => {
     await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/usage/ });
     await user.keyboard('{Enter}{Enter}');
     expect(await screen.findByRole('region', { name: 'Allowance' })).toBeTruthy();
-    // The reader is modal: the page behind it is out of a screen reader's reach.
-    const nav = within(screen.getByRole('navigation', { name: collapsed ? 'Sidebar' : 'Threads', hidden: true }));
-    expect(nav.getByRole('button', { name: /^Usage/, hidden: true }).getAttribute('aria-expanded')).toBe('true');
+    const nav = within(screen.getByRole('navigation', { name: collapsed ? 'Sidebar' : 'Threads' }));
+    expect(nav.getByRole('button', { name: /^Usage/ })).toBeTruthy();
+    expect(window.location.hash).toBe('#usage');
+    expect(screen.getByRole('heading', { name: 'Usage' })).toBeTruthy();
     expect(document.getElementById('composer-usage')).toBeNull();
   });
 
@@ -74,14 +61,10 @@ describe('Usage popover', () => {
     expect(button.querySelector('.lucide-gauge')).not.toBeNull();
     await user.click(button);
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
-    // The head carries what is left; the section, used of the whole, the month as a chart, the reset and the projection.
-    const about = screen.getByRole('dialog', { name: 'Usage' }).getAttribute('aria-describedby')!;
-    expect(document.getElementById(about)!.textContent).toContain('96% left');
     expect(allowance.getByText('280')).toBeTruthy();
-    expect(allowance.getByText('/ 7,000 used')).toBeTruthy();
-    expect(allowance.getByText(/^· Resets \w+ \d+$/)).toBeTruthy();
-    // Where the pace lands: the bar's legend, or, without the bar, a row.
-    expect(allowance.getByText(/^(At this pace ~[\d,]+|Runs out ~.+|About .+ left)$/)).toBeTruthy();
+    expect(allowance.getByText(/of 7,000 AI credits used/)).toBeTruthy();
+    expect(allowance.getByText(/^The count starts again on/)).toBeTruthy();
+    expect(allowance.getByText(/^(At this pace about [\d,]+|Runs out around .+)/)).toBeTruthy();
   });
 
   test('a full allowance shows 100% left when stale but clears the pace assessment', async () => {
@@ -100,7 +83,7 @@ describe('Usage popover', () => {
     };
     const renderQuota = (stale: boolean) => (
       <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: [quota], stale } as AccountUsage}>
-        <UsageButton />
+        <UsageView />
       </AppProvider>
     );
     const view = render(renderQuota(false));
@@ -112,8 +95,8 @@ describe('Usage popover', () => {
     expect(button.getAttribute('data-pace')).toBe('muted');
     expect(within(button).getByText('100%')).toBeTruthy();
     await user.click(button);
-    expect(await screen.findByText('Previous quota; refresh failed')).toBeTruthy();
-    expect(screen.queryByText('Under pace')).toBeNull();
+    expect(await screen.findByText('Previous report. Refresh failed.')).toBeTruthy();
+    expect(screen.queryByText(/On course/)).toBeNull();
   });
 
   test("the bar's legend says the reported count, not one rounded from the bar's share", async () => {
@@ -132,14 +115,14 @@ describe('Usage popover', () => {
     };
     render(
       <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: [quota], stale: false } as AccountUsage}>
-        <UsageButton />
+        <UsageView />
       </AppProvider>,
     );
     await withMouse(userEvent.setup()).click(screen.getByRole('button', { name: /^Usage/ }));
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
     expect(allowance.getByText('157')).toBeTruthy();
-    expect(allowance.getByText('Used 157')).toBeTruthy();
-    expect(allowance.getByRole('img').getAttribute('aria-label')).toMatch(/^157 used;/);
+    expect(allowance.getByText(/of 1,500 premium requests used/)).toBeTruthy();
+    expect(allowance.getByRole('img').getAttribute('aria-label')).toMatch(/^157 used,/);
   });
 
   test('the gauge describes the allowance in words even when the percentage is unavailable', () => {
@@ -154,7 +137,7 @@ describe('Usage popover', () => {
     };
     const row = (quotas: (typeof quota)[]) => (
       <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas, stale: false } as AccountUsage}>
-        <UsageButton variant="chip" />
+        <UsageView />
       </AppProvider>
     );
     const view = render(row([quota]));
@@ -175,32 +158,25 @@ describe('Usage popover', () => {
     );
   });
 
-  test.each(['top', 'right'] as const)('keeps its %s anchor on the first click and after reopening', async (side) => {
-    vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
-    const measure = HTMLElement.prototype.getBoundingClientRect;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (!this.isConnected) return new DOMRect();
-      return this.hasAttribute('data-account-usage') ? new DOMRect(70, 700, 28, 28) : measure.call(this);
-    });
-    // happy-dom lays nothing out: the window gets a size.
-    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1024);
-    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(768);
-    const user = withMouse(userEvent.setup());
-    // In the body itself: happy-dom gives no `overflow`, so a box around it would count as cutting it off.
-    render(<UsageButton side={side} />, { container: document.body });
-    const trigger = screen.getByRole('button', { name: /^Usage/ });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await user.click(trigger);
-      const popup = await screen.findByRole('dialog', { name: 'Usage' });
-      // Beside its button, not in the middle of the window.
-      await waitFor(() => expect(popup.getAttribute('data-beside')).toBe('reader'));
-      expect(document.querySelector('[data-account-usage]')).toBe(trigger);
-      expect(document.querySelector('[role="tooltip"]')).toBeNull();
-      await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
-      expect(document.activeElement).toBe(trigger);
-    }
-  });
+  test.each([false, true])(
+    'returns to the same trigger after closing and reopening, collapsed %s',
+    async (collapsed) => {
+      const { user } = renderApp('#task=t3');
+      await screen.findByRole('region', { name: 'Conversation' });
+      if (collapsed) await user.click(screen.getByRole('button', { name: /^Hide sidebar/ }));
+      const trigger = screen.getByRole('button', { name: /^Usage/ });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await user.click(trigger);
+        await table();
+        expect(document.querySelector('[data-account-usage]')).toBe(trigger);
+        expect(document.querySelector('[role="tooltip"]')).toBeNull();
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
+        expect(document.activeElement).toBe(trigger);
+        expect(window.location.hash).toBe('#task=t3');
+      }
+    },
+  );
 
   test('opens from the sidebar, switches periods and shows input, output, cache and totals', async () => {
     const { user } = renderApp();
@@ -211,59 +187,43 @@ describe('Usage popover', () => {
     expect(read).not.toHaveBeenCalled();
     expect(api.tokenPrices).not.toHaveBeenCalled();
     await user.click(button);
-    const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
-    await popover.findByRole('radio', { name: 'Overview' });
-    expect(summaryCost('Estimated cost').textContent).toBe('$1.87');
-    await waitFor(() => expect(summaryCost('Cache saving').textContent).toBe('$2.51'));
-    expectPricingCaveatsHidden();
-    const total = within(popover.getByRole('group', { name: 'Total token split' }));
-    for (const label of ['Input', 'Output', 'Cache']) expect(total.getByText(label)).toBeTruthy();
-    for (const count of ['102.5K', '45.2K', '1.2M']) expect(total.getByText(count)).toBeTruthy();
-    const info = popover.getByRole('button', { name: 'About claude-sonnet-5 token split' });
-    await user.hover(info);
-    await waitFor(() => {
-      const tooltip = document.querySelector('[role="tooltip"]')!;
-      for (const count of ['90K', '42K', '1.2M', '980K', '180K']) expect(tooltip.textContent).toContain(count);
-      expect(tooltip.textContent).not.toContain('By tool');
-    });
-    // A press keeps what the pointer opened, and the next one hides it.
-    await user.click(info);
-    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
-    await user.click(info);
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
-    await user.pointer([{ keys: '[TouchA]', target: info }]);
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('980K'));
-    await user.keyboard('{Escape}');
-    await user.click(popover.getByRole('radio', { name: /All models/ }));
-    const list = within(popover.getByRole('region', { name: 'Model usage' }));
-    expect(list.getAllByTitle(/^Estimated cost — in USD/).length).toBeGreaterThan(0);
-    expect(list.getByRole('button', { name: 'About claude-sonnet-5 token split' })).toBeTruthy();
+    const page = within(await screen.findByRole('region', { name: 'Usage' }));
+    const list = within(await table());
+    expect(summary().getByText('$1.87')).toBeTruthy();
+    expect(await screen.findByText(/cache saved about \$2.51/)).toBeTruthy();
+    for (const label of ['Input', 'Output', 'Cache read', 'Cache written'])
+      expect(list.getByRole('columnheader', { name: label })).toBeTruthy();
+    for (const count of ['102.5K', '45.2K', '992K', '180K']) expect(summary().getByText(count)).toBeTruthy();
+    const model = row(/sonnet/i);
+    for (const count of ['90K', '42K', '980K', '180K']) expect(model.getByText(count)).toBeTruthy();
+    expect(model.getByTitle('980,000 tokens')).toBeTruthy();
+    expect(list.getByText(/No price/)).toBeTruthy();
     expect(list.queryByText('copilot', { exact: true })).toBeNull();
     for (const period of ['7 days', '30 days', 'Lifetime']) {
-      await user.click(popover.getByRole('radio', { name: period, exact: true }));
-      expect(checked(popover.getByRole('radio', { name: period, exact: true }))).toBe('true');
+      await user.click(page.getByRole('radio', { name: period, exact: true }));
+      expect(checked(page.getByRole('radio', { name: period, exact: true }))).toBe('true');
       // The chosen fill replaces the ghost tint instead of losing to it (css.test.ts).
     }
-    expect(popover.getAllByText('1.6B').length).toBeGreaterThan(0);
-    await user.click(popover.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
+    expect(page.getAllByText('1.6B').length).toBeGreaterThan(0);
+    await user.click(page.getByRole('button', { name: 'Close usage' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
     await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
     const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
     // The rail stacks the share left, without its sign, over the work in flight.
     expect(rail.getByRole('button', { name: /^Usage/ }).textContent).toMatch(/^Usage96%/);
     await user.click(rail.getByRole('button', { name: /^Usage/ }));
-    await screen.findByRole('dialog', { name: 'Usage' });
+    await screen.findByRole('region', { name: 'Usage' });
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
   });
 
   test('shows the server’s tokens', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
-    const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
-    await popover.findByRole('radio', { name: 'Overview' });
-    expect(summaryCost('Estimated cost').textContent).toBe('$1.87');
+    const page = within(await screen.findByRole('region', { name: 'Usage' }));
+    await page.findByRole('table', { name: 'Model usage' });
+    expect(summary().getByText('$1.87')).toBeTruthy();
   });
 
   test('shows loading, failure with retry, and an honest empty period', async () => {
@@ -274,13 +234,13 @@ describe('Usage popover', () => {
       }),
     );
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Loading usage…');
     reject(new Error('offline'));
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      expect.stringContaining('Could not load usage'),
+      expect.stringContaining('The tokens and costs cannot be read'),
     );
     const empty = tokenUsageFixture();
     empty.periods.today = {
@@ -290,8 +250,8 @@ describe('Usage popover', () => {
       unpriced_models: 0,
     };
     read.mockResolvedValue(empty);
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('No usage recorded for this period.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No models recorded for this period.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -303,13 +263,13 @@ describe('Usage popover', () => {
     }
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
-    const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
-    const notice = await popover.findByText(/1 model unpriced/);
+    const page = within(await screen.findByRole('region', { name: 'Usage' }));
+    const notice = await page.findByText(/1 model has missing prices/);
     expect(notice.closest('.sr-only')).toBeNull();
-    const addPrices = popover.getByRole('link', { name: 'Add prices' });
+    const addPrices = page.getByRole('link', { name: 'token prices' });
     expect(addPrices.getAttribute('href')).toBe('#settings/models');
     await user.click(addPrices);
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
     // The model without a price is not in the list, so its line opens.
     const models = await openPage('Models');
     const others = await models.findByRole('list', { name: 'Prices of other models' });
@@ -320,61 +280,35 @@ describe('Usage popover', () => {
     ['starting', 'Reading local harness usage. Totals may be incomplete.'],
     ['partial', 'Some local harness usage is missing. Totals may be incomplete.'],
     ['unavailable', 'Local harness usage is unavailable. Showing available usage.'],
-  ] as const)('shows fetch time for %s collection with details in the info tooltip', async (status, message) => {
+  ] as const)('shows fetch time for %s collection with details in the note', async (status, message) => {
     const report = tokenUsageFixture();
     report.collection = { status, copilot_since: '2026-10-03T10:30:00Z', updated_at: '2026-10-03T12:00:00Z' };
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    expect(await screen.findByRole('status')).toHaveProperty(
-      'textContent',
-      `Updated ${timeAgo(report.collection.updated_at!)}`,
-    );
+    await table();
+    expect(screen.getByRole('status').textContent).toBe(`Updated ${timeAgo(report.collection.updated_at!)}`);
     expect(screen.getByRole('status').querySelector('time')?.getAttribute('title')).toBe(
       dateTime(report.collection.updated_at!),
     );
-    expect(document.querySelector('[role="tooltip"]')).toBeNull();
-    expect(screen.getByText(message).closest('.sr-only')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'About Usage' }));
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(message));
-    expect(screen.getByRole('button', { name: 'About claude-sonnet-5 token split' })).toBeTruthy();
+    const note = screen.getByText(/Costs use/);
+    expect(note.textContent).toContain(message);
+    expect(note.closest('.sr-only')).toBeNull();
+    expect(screen.getByRole('img', { name: /claude-sonnet-5 token split/ })).toBeTruthy();
   });
 
-  test('keeps descriptions in info tooltips accessible by hover, keyboard and touch', async () => {
+  test('shows prices, server time and cache limits in one note without a pointer', async () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    await screen.findByRole('radio', { name: 'Overview' });
-    for (const text of [/Costs use/, /Partial estimate: includes known costs only/, /^Since .* · server time$/]) {
-      expect(screen.getByText(text).closest('.sr-only')).toBeTruthy();
-    }
-    const about = screen.getByRole('button', { name: 'About Usage' });
-    await user.hover(about);
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('server time'));
-    await user.unhover(about);
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
-    const cost = screen.getByRole('button', { name: 'About Estimated cost' });
-    // Keyboard focus: a tip opens for focus that Tab moved, not for focus a script set.
-    while (document.activeElement !== cost) await user.tab();
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Costs use'));
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
-      'Partial estimate: includes known costs only.',
-    );
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
-    expect(screen.getByRole('dialog', { name: 'Usage' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'About Cache saving' }));
-    await waitFor(() =>
-      expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(
-        /partial|excluded|missing|without prices/i,
-      ),
-    );
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
-    await user.pointer([{ keys: '[TouchA]', target: about }]);
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('server time'));
+    await table();
+    const note = screen.getByText(/Costs use/);
+    for (const text of ['server time', 'known costs only', 'reads only', 'excludes records without prices'])
+      expect(note.textContent).toContain(text);
+    expect(note.closest('.sr-only')).toBeNull();
+    expect(within(note).getByRole('link', { name: 'token prices' })).toBeTruthy();
   });
 
   test('keeps cost-only harness records, marks partial costs, and explains history limits', async () => {
@@ -389,21 +323,19 @@ describe('Usage popover', () => {
     };
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    await screen.findByRole('button', { name: 'About Unspecified model token split' });
-    await user.click(screen.getByRole('radio', { name: /All models/ }));
-    const list = screen.getByRole('region', { name: 'Model usage' });
-    expect(within(list).queryByText('crush', { exact: true })).toBeNull();
-    expect(within(list).getByTitle('Unspecified model')).toBeTruthy();
-    expect(within(list).getByTitle(/^Estimated cost \$2\.50 in USD/)).toBeTruthy();
-    expect(summaryCost('Cache saving').textContent).toBe('—');
-    expect(summaryCost('Estimated cost').textContent).toBe('$2.50');
-    expect(screen.queryByText('No usage recorded for this period.')).toBeNull();
+    const list = within(await table());
+    expect(list.queryByText('crush', { exact: true })).toBeNull();
+    expect(list.getByText('Unspecified model')).toBeTruthy();
+    expect(list.getByText(/\$2.50 \(partial\)/)).toBeTruthy();
+    expect(screen.getByText(/Cache saving unavailable/)).toBeTruthy();
+    expect(summary().getByText('$2.50')).toBeTruthy();
+    expect(screen.queryByText('No models recorded for this period.')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe(`Updated ${timeAgo(report.collection.updated_at!)}`);
-    expect(screen.getByText(/^Since .* · server time$/)).toBeTruthy();
+    expect(screen.getByText(/since .* in server time/)).toBeTruthy();
     expect(screen.getByText(/External Copilot since/).textContent).toContain(dateTime(report.collection.copilot_since));
-    expect(screen.getByText(/Costs use/).textContent).toContain('source-reported amounts');
+    expect(screen.getByText(/Costs use/).textContent).toContain('amounts reported by tools');
   });
 
   test.each([
@@ -419,29 +351,26 @@ describe('Usage popover', () => {
     [1000000000, '$1B'],
     [1234567890, '$1.23B'],
   ] as const)(
-    'keeps pricing caveats in tooltips and formats model and total costs consistently for %s',
+    'keeps pricing caveats in the table and formats model and total costs consistently for %s',
     async (cost, expected) => {
       const report = tokenUsageFixture();
       const model = { ...report.periods.today.models[0], cost_usd: cost, cost_partial: true };
       report.periods.today = { models: [model], total: model, cost_usd: cost, unpriced_models: 0 };
       vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
       const user = withMouse(userEvent.setup());
-      render(<UsageButton />);
+      render(<UsageView />);
       await user.click(screen.getByRole('button', { name: /^Usage/ }));
-      await user.click(await screen.findByRole('radio', { name: /All models/ }));
-      expect(screen.getByRole('region', { name: 'Model usage' }).textContent).toContain(`${expected} · `);
-      expect(summaryCost('Estimated cost').textContent).toBe(expected);
-      expectPricingCaveatsHidden();
-      await user.click(screen.getByRole('button', { name: 'About claude-sonnet-5 token split' }));
-      await waitFor(() =>
-        expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(
-          cost === null ? /unpriced|unavailable|missing|no .*cost/i : /partial/i,
-        ),
-      );
+      await table();
+      const costCell = row(/claude-sonnet-5/)
+        .getAllByRole('cell')
+        .at(-1)!;
+      expect(costCell.textContent).toContain(cost === null ? 'No price' : expected + ' (partial)');
+      expect(summary().getByText(expected)).toBeTruthy();
+      expect(screen.getByText(/missing prices/)).toBeTruthy();
     },
   );
 
-  test('uses compact counts throughout billion-scale model tooltips, including the source discrepancy', async () => {
+  test('uses compact counts throughout billion-scale model rows, including the source discrepancy', async () => {
     const report = tokenUsageFixture();
     const model = {
       ...report.periods.today.models[0],
@@ -454,21 +383,17 @@ describe('Usage popover', () => {
     report.periods.today = { models: [model], total: model, cost_usd: model.cost_usd, unpriced_models: 0 };
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    await user.click(await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' }));
-    await waitFor(() => {
-      const tooltip = document.querySelector('[role="tooltip"]')!;
-      for (const count of ['200M', '34.5M', '2.1B', '1.8B', '300M', '2.6B', '2.3B'])
-        expect(tooltip.textContent).toContain(count);
-      expect(tooltip.textContent).toMatch(/reported total/i);
-      expect(tooltip.textContent).not.toMatch(/\d,\d{3}/);
-      for (const titled of tooltip.querySelectorAll('[title]'))
-        expect(titled.getAttribute('title')).not.toMatch(/\d,\d{3}/);
-    });
+    await table();
+    const modelRow = row(/claude-sonnet-5/);
+    for (const count of ['200M', '34.5M', '1.8B', '300M', '2.6B']) expect(modelRow.getByText(count)).toBeTruthy();
+    expect(modelRow.getByTitle('Of 2.3B input tokens, 2.1B used the cache.')).toBeTruthy();
+    expect(modelRow.getByText(/split covers .* of 2.6B reported tokens/)).toBeTruthy();
+    expect(modelRow.getByTitle('2,600,000,000 tokens')).toBeTruthy();
   });
 
-  test('shows cache hit beside model cost and tokens in both views, with unknown input shown as unavailable', async () => {
+  test('shows cache hit beside model cost and tokens and marks unknown input unavailable', async () => {
     const report = tokenUsageFixture();
     const model = {
       ...report.periods.today.models[0],
@@ -483,21 +408,13 @@ describe('Usage popover', () => {
     report.periods.today.models = [model, unknown];
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    const overview = await screen.findByRole('figure');
-    expect(overview.textContent).toContain('$2.00 · 1,500 · 17.3% cached');
-    expect(overview.textContent).toContain('— cached');
-    await user.click(screen.getByRole('radio', { name: /All models/ }));
-    const all = screen.getByRole('figure');
-    expect(all.textContent).toContain('$2.00 · 1,500 · 17.3% cached');
-    expect(all.textContent).toContain('— cached');
-    await user.click(screen.getByRole('button', { name: 'About claude-sonnet-5 token split' }));
-    await waitFor(() =>
-      expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
-        'Cache hit: 17.3% of input tokens served by cache reads. Cache writes are not hits.',
-      ),
-    );
+    await table();
+    const modelRow = row(/claude-sonnet-5/);
+    for (const value of ['$2.00', '1,500', '17.3%']) expect(modelRow.getByText(value)).toBeTruthy();
+    expect(row(/unknown-input/).getByText('—')).toBeTruthy();
+    expect(screen.getByText(/cache rate counts reads only/)).toBeTruthy();
   });
 
   test('names models as the provider catalog does, keeping the ID findable', async () => {
@@ -506,27 +423,23 @@ describe('Usage popover', () => {
     const user = withMouse(userEvent.setup());
     render(
       <AppProvider value={{ meta } as AppContextValue} usage={{ quotas: [] } as AccountUsage}>
-        <UsageButton />
+        <UsageView />
       </AppProvider>,
     );
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    const overview = within(await screen.findByRole('figure'));
+    const overview = within(await table());
     expect(overview.getByTitle('Claude Sonnet 5 · claude-sonnet-5').textContent).toBe('Claude Sonnet 5');
     expect(overview.getByRole('img', { name: /^Claude Sonnet 5 token split/ })).toBeTruthy();
     // A model no catalog lists keeps its ID.
-    expect(overview.getByTitle('gpt-6-luna').textContent).toBe('gpt-6-luna');
-    await user.click(screen.getByRole('radio', { name: /All models/ }));
-    expect(within(screen.getByRole('figure')).getByTitle('Claude Sonnet 5 · claude-sonnet-5').textContent).toBe(
-      'Claude Sonnet 5',
-    );
+    expect(overview.getByText('gpt-6-luna').textContent).toBe('gpt-6-luna');
   });
 
   test('draws every model bar in ink, Cache as its lightest shade', async () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    const bars = within(await screen.findByRole('figure')).getAllByRole('img', { name: /token split:/ });
+    const bars = within(await table()).getAllByRole('img', { name: /token split:/ });
     expect(bars.length).toBeGreaterThan(1);
     for (const bar of bars) {
       // Three shades of the one neutral colour, in the order Input, Output, Cache: the last is the lightest.
@@ -540,7 +453,7 @@ describe('Usage popover', () => {
     }
   });
 
-  test('combines the same model across tools, shows the top five in Overview and every model the same way in All models', async () => {
+  test('combines the same model across tools, shows each model and all its tools in the same table', async () => {
     const report = tokenUsageFixture();
     const sonnet = report.periods.today.models[0];
     const models = [
@@ -583,67 +496,32 @@ describe('Usage popover', () => {
     };
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    const info = await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
-    expect(screen.getAllByRole('button', { name: 'About claude-sonnet-5 token split' })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'About 2 other models token split' })).toBeTruthy();
-    expect(screen.getByRole('figure').textContent).toContain('$2.87 · 1.5M');
-    expect(screen.queryByRole('button', { name: 'About model-5 token split' })).toBeNull();
-    await user.click(info);
-    await waitFor(() => {
-      const tooltip = document.querySelector('[role="tooltip"]')!;
-      expect(tooltip.textContent).toContain('190K');
-      expect(tooltip.textContent).toContain('50K');
-      expect(tooltip.textContent).toContain('1.3M');
-      expect(tooltip.textContent).toContain('By tool');
-      expect(tooltip.textContent).toMatch(/copilot/i);
-      expect(tooltip.textContent).toMatch(/claude/i);
-      expect(tooltip.textContent).toContain('1.3M tokens');
-      expect(tooltip.textContent).toContain('208K tokens');
-    });
-    await user.keyboard('{Escape}');
-    const rowsIn = (view: HTMLElement) =>
-      [...view.querySelectorAll('figure > div > div')].map((row) => ({
-        name: row.querySelector('[title]')!.textContent,
-        line: row.firstElementChild!.lastElementChild!.textContent,
-        bar: row.querySelector('[role="img"]')!.getAttribute('aria-label'),
-      }));
-    const region = () => screen.getByRole('region', { name: 'Model usage' });
-    expect(screen.getByRole('heading', { name: 'Top 5 models' })).toBeTruthy();
-    const overview = rowsIn(region());
-    expect(overview).toHaveLength(6);
-    expect(overview[5].name).toBe('2 other models');
-    await user.click(screen.getByRole('radio', { name: 'All models · 7' }));
-    expect(screen.getByRole('heading', { name: 'All models' })).toBeTruthy();
-    // The reader scrolls the long list; the keyboard goes through it by the button that each model has.
-    expect(within(region()).getAllByRole('button', { name: /^About .* token split$/ })).toHaveLength(7);
-    const all = rowsIn(region());
-    expect(all).toHaveLength(7);
-    // The same rows, in the same order, carrying the same values; All models only goes on past the top five.
-    expect(all.slice(0, 5)).toEqual(overview.slice(0, 5));
-    expect(all[0].line).toContain('$2.87 · 1.5M');
-    expect(all.map((row) => row.name)).not.toContain('2 other models');
-    // One model past the top five reads in the singular.
-    const sixth = render(<ModelRows models={groupUsageModels(models).slice(0, 6)} colors={new Map()} limit={5} />);
-    expect(sixth.container.textContent).toContain('1 other model');
-    expect(sixth.container.textContent).not.toContain('1 other models');
-    sixth.unmount();
+    const list = within(await table());
+    expect(list.getAllByRole('img', { name: /claude-sonnet-5 token split/ })).toHaveLength(1);
+    expect(list.getAllByRole('img', { name: /token split/ })).toHaveLength(7);
+    const combined = row(/claude-sonnet-5/);
+    for (const value of ['190K', '50K', '1.5M', '$2.87', '1.3M', '208K'])
+      expect(combined.getByText(value)).toBeTruthy();
+    expect(combined.getByText(/copilot/i)).toBeTruthy();
+    expect(combined.getByText(/^claude$/i)).toBeTruthy();
+    expect(list.getByText('model-5')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
   });
 
   test('keeps recorded usage available when the no-cache price lookup fails', async () => {
     vi.mocked(api.tokenPrices).mockRejectedValue(new Error('prices offline'));
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    expect(await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' })).toBeTruthy();
-    await waitFor(() => expect(summaryCost('Cache saving').textContent).toBe('—'));
-    expect(summaryCost('Estimated cost').textContent).toBe('$1.87');
+    await table();
+    expect(await screen.findByText(/Cache saving unavailable. Prices could not be read/)).toBeTruthy();
+    expect(summary().getByText('$1.87')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Total token split' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry prices' })).toBeTruthy();
   });
 
   test('keeps polling usage while token prices remain pending', async () => {
@@ -661,16 +539,14 @@ describe('Usage popover', () => {
       .mockResolvedValueOnce(tokenUsageFixture())
       .mockResolvedValueOnce(refreshed);
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
-    expect(summaryCost('Cache saving').textContent).toBe('Loading…');
+    await table();
+    expect(screen.getByText(/Reading prices/)).toBeTruthy();
     refresh();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(screen.getByText('Total tokens').closest('dt')!.nextElementSibling!.textContent).toBe('9.2M'),
-    );
-    expect(summaryCost('Estimated cost').textContent).toBe('$13.08');
+    await waitFor(() => expect(summary().getByText('9.2M')).toBeTruthy());
+    expect(summary().getByText('$13.08')).toBeTruthy();
     expect(api.tokenPrices).toHaveBeenCalledTimes(1);
   });
 
@@ -683,14 +559,14 @@ describe('Usage popover', () => {
     });
     vi.spyOn(api, 'tokenUsage').mockResolvedValueOnce(tokenUsageFixture()).mockRejectedValueOnce(new Error('offline'));
     const user = withMouse(userEvent.setup());
-    render(<UsageButton />);
+    render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
+    await table();
     refresh();
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      expect.stringContaining('Showing the last read'),
+      expect.stringContaining('Showing the last report'),
     );
-    expect(screen.getByRole('button', { name: 'About claude-sonnet-5 token split' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: /claude-sonnet-5 token split/ })).toBeTruthy();
   });
 });

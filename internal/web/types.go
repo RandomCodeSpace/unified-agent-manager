@@ -388,6 +388,9 @@ type Meta struct {
 	// Started is when the service started, so a page can tell a restart
 	// from a reconnect and read again what only a start changes.
 	Started time.Time `json:"started,omitzero"`
+	// UTCOffset is how far the service's clock is ahead of UTC now, in
+	// minutes: a page counts the first run of a routine with it.
+	UTCOffset int `json:"utc_offset"`
 }
 
 // SessionSummary is one web session (a Task) as listed.

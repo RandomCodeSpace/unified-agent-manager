@@ -67,13 +67,14 @@ function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
 
 /**
  * One page: its head, with `tools` for the whole page, over the box that scrolls. On a phone the tools stand below the
- * head. `ready` is false while the settings are on their way.
+ * head. `ready` is false while the settings are on their way. `part` is something that stands in the place of the page.
  */
 export function Page({
+  part,
   tools,
   ready,
   children,
-}: Readonly<{ tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
+}: Readonly<{ part?: string; tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
   const { title, onList, onClose, at } = useContext(PageFrameContext);
   const { loaded } = useApp();
   const area = useRef<HTMLElement>(null);
@@ -81,8 +82,8 @@ export function Page({
   useJump(area, at);
   // A phone comes from the row of the list, which is gone. A page that its address loads needs no focus.
   useEffect(() => {
-    if (navigator.userActivation?.hasBeenActive !== false) back.current?.focus();
-  }, []);
+    if (!part && navigator.userActivation?.hasBeenActive !== false) back.current?.focus();
+  }, [part]);
   return (
     <section ref={area} aria-label={title} className="@container/page flex min-w-0 flex-1 flex-col">
       <header className="flex min-h-[3.8125rem] shrink-0 flex-wrap items-center gap-2 border-b border-hairline pr-3 pl-6 max-[820px]:min-h-14 max-[820px]:gap-1 max-[820px]:pr-2 max-[820px]:pl-1">
@@ -96,9 +97,9 @@ export function Page({
         <div className="min-w-0 flex-1 py-1.5 max-[820px]:py-0">
           <p className="flex h-5 items-center gap-1.5 text-meta text-muted">
             <Gear aria-hidden="true" className="size-4" />
-            Settings
+            {part ? `Settings, ${title}` : 'Settings'}
           </p>
-          <h1 className="truncate text-heading text-ink">{title}</h1>
+          <h1 className="truncate text-heading text-ink">{part ?? title}</h1>
         </div>
         {!onList && tools && (
           <div className="flex flex-wrap items-center gap-2 @max-[40rem]/page:order-1 @max-[40rem]/page:w-full @max-[40rem]/page:pb-2.5">

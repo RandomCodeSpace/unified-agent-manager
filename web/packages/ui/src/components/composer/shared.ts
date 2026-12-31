@@ -1,4 +1,4 @@
-import { ArrowUp, ListEnd, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff } from 'lucide-react';
+import { ArrowUp, ListEnd } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -39,19 +39,16 @@ export const AFTER_SETUP = 'Sent after the setup (Enter)';
 
 /** How freely the agent acts, from permissions and execution together (DESIGN.md Permissions and execution): safest to riskiest. */
 export const RISKS = [
-  { Icon: ShieldCheck, tone: 'text-success', text: 'Safest: asks before risky actions and waits for each message.' },
+  { tone: 'text-success', text: 'Safest: asks before risky actions and waits for each message.' },
   {
-    Icon: ShieldHalf,
     tone: 'text-warning',
     text: 'Keeps working between turns by itself, but still asks before risky actions.',
   },
   {
-    Icon: ShieldOff,
     tone: 'text-attention',
     text: 'High risk. UAM approves eligible permission requests automatically.',
   },
   {
-    Icon: ShieldAlert,
     tone: 'text-error',
     text: 'High risk. The agent automatically approves eligible requests and continues across turns.',
   },
@@ -60,12 +57,10 @@ export const RISKS = [
 /** Assisted sits between Safe and Yolo: a reviewer model decides, so it is never shown as safest. */
 export const ASSISTED_RISKS = [
   {
-    Icon: ShieldHalf,
     tone: 'text-warning',
     text: 'A reviewer model allows the permission requests it approves; the rest ask you. Waits for each message.',
   },
   {
-    Icon: ShieldHalf,
     tone: 'text-warning',
     text: 'Keeps working between turns by itself; a reviewer model allows the permission requests it approves.',
   },
@@ -79,7 +74,6 @@ export const PERMISSION_LABEL: Record<PermissionMode, string> = {
 
 /** A failed change left the mode unread: it is never shown as the old one. */
 export const UNKNOWN_RISK = {
-  Icon: ShieldAlert,
   tone: 'text-warning',
   text: 'The permission mode could not be confirmed. Nothing is allowed automatically until you choose a mode again.',
 } as const;

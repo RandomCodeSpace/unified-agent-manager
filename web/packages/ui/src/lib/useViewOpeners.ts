@@ -21,7 +21,7 @@ export function useViewOpeners({
   /** The control that opened the New palette or the search, which is gone by the time one of their rows is chosen. */
   sidebarOpener: RefObject<Element | null>;
 }) {
-  const { setSettingsOpen, setRoutinesFor, putSettings, putRoutines } = set;
+  const { setUsageOpen, setSettingsOpen, setRoutinesFor, putSettings, putRoutines } = set;
   useLayoutEffect(() => {
     viewShownRef.current = viewOpen;
   });
@@ -29,6 +29,7 @@ export function useViewOpeners({
     viewOpen,
     viewShown: viewShownRef,
     pushView: pushViewRef,
+    setUsageOpen,
     setSettingsOpen,
     setRoutinesFor,
   });
@@ -40,6 +41,15 @@ export function useViewOpeners({
     },
     [views, dropDialogs, noteView],
   );
+  const openUsage = useCallback(() => {
+    noteOpener();
+    closeSidebar();
+    startTransition(() => {
+      setSettingsOpen(false);
+      setRoutinesFor(null);
+      setUsageOpen(true);
+    });
+  }, [noteOpener, closeSidebar, setSettingsOpen, setRoutinesFor, setUsageOpen]);
   /** Opens Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
   const openSettings = useCallback(
     (at: SettingsPlace) => {
@@ -97,6 +107,7 @@ export function useViewOpeners({
   );
   return {
     closeView,
+    openUsage,
     showSettings,
     turnSettings,
     openAccount,

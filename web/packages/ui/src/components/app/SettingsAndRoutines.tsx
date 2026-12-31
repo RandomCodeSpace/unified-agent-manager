@@ -1,9 +1,11 @@
-// Settings and Routines, pages drawn over the thread, which stays mounted behind them.
+// Settings, Routines and Usage: pages drawn over the thread, which stays mounted behind them.
 import { Suspense, useLayoutEffect, useState } from 'react';
+import type { NewRoutine, RoutineDraft } from '../routineFields';
 import { usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
 import type { ViewState } from '../../lib/useViewState';
+import { UsagePage } from '../UsageButton';
 import { ViewLoading } from '../Panes';
 import { Contained } from '../VisualBoundary';
 import { lazyAgain } from '../../lib/lazyAgain';
@@ -50,7 +52,7 @@ function Routines(shown: Readonly<Omit<Parameters<typeof RoutinesView>[0], 'proj
 }
 
 export function RoutinesOver({
-  view: { settingsOpen, routinesFor, newRoutineRequest, set },
+  view: { settingsOpen, usageOpen, routinesFor, newRoutineRequest, set },
   leading,
   onOpenTask,
   onClose,
@@ -60,6 +62,8 @@ export function RoutinesOver({
   onOpenTask: (id: string) => void;
   onClose: () => void;
 }>) {
+  const [drafts] = useState(() => new Map<string, NewRoutine>());
+  const [unsaved] = useState(() => new Map<string, Partial<RoutineDraft>>());
   const covered = usePane((pane) => pane.covered);
   const lost = usePane((pane) => pane.routinesLost);
   const { setRoutinesFor } = set;
@@ -77,14 +81,25 @@ export function RoutinesOver({
       {covered && !settingsOpen && (
         <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
           <Contained what="This view" of={routinesFor}>
-            <Routines
-              leading={leading}
-              newRoutineRequest={newRoutineRequest}
-              scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
-              onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
-              onOpenTask={onOpenTask}
-              onClose={onClose}
-            />
+            {usageOpen ? (
+              <UsagePage
+                leading={leading}
+                onClose={onClose}
+                onAddPrices={() => set.putSettings({ page: 'models', setting: 'token-prices' }, true)}
+              />
+            ) : (
+              <Routines
+                leading={leading}
+                drafts={drafts}
+                unsaved={unsaved}
+                onBackups={() => set.putSettings({ page: 'backups' }, true)}
+                newRoutineRequest={newRoutineRequest}
+                scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
+                onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
+                onOpenTask={onOpenTask}
+                onClose={onClose}
+              />
+            )}
           </Contained>
         </div>
       )}

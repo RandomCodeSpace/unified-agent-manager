@@ -460,6 +460,25 @@ func TestMetaSaysWhenTheServiceStarted(t *testing.T) {
 	}
 }
 
+// Meta says how far the clock of the service is ahead of UTC, which the
+// schedules of routines go by.
+func TestUTCOffsetIsInMinutes(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]int{"UTC": 0, "Asia/Singapore": 480, "Asia/Kolkata": 330, "America/New_York": -300} {
+		zone, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := utcOffset(time.Date(2026, 12, 31, 9, 0, 0, 0, zone)); got != want {
+			t.Fatalf("offset of %s = %d, want %d", name, got, want)
+		}
+	}
+	ts := newTestServer(t, ServerConfig{})
+	if body := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts)).Body.String(); !strings.Contains(body, `"utc_offset":`) {
+		t.Fatalf("meta has no offset: %s", body)
+	}
+}
+
 // JSON routes refuse a malformed body, or data after the JSON value, before
 // they act.
 func TestJSONRoutesRefuseMalformedBodies(t *testing.T) {

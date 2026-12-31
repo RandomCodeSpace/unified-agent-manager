@@ -222,7 +222,7 @@ const FIRST_TRY_MS = 5000;
  * banner (`connection`), and a Thread that takes long the skeleton (`lateLoad`).
  */
 export function PaneView({
-  view: { settingsOpen, routinesFor, newTask },
+  view: { settingsOpen, usageOpen, routinesFor, newTask },
   mismatched,
   code: { views, viewsFailed },
   children,
@@ -242,11 +242,12 @@ export function PaneView({
   const loading = late && !lost;
   const connection = (late && lost) || 'connected';
   const waits = usePage((s) => !!s.selectedId && !s.detail);
-  const lateLoad = useLate(waits && !settingsOpen && !routinesFor, QUIET_MS);
+  const lateLoad = useLate(waits && !settingsOpen && !usageOpen && !routinesFor, QUIET_MS);
   const codeHere = !!views;
   const pane = useMemo<PaneFacts>(
     () => ({
       settingsOpen,
+      usageOpen,
       routinesFor,
       newTask,
       mismatched,
@@ -256,7 +257,7 @@ export function PaneView({
       loading,
       connection,
     }),
-    [settingsOpen, routinesFor, newTask, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
+    [settingsOpen, usageOpen, routinesFor, newTask, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
   );
   return <PaneContext value={pane}>{children}</PaneContext>;
 }

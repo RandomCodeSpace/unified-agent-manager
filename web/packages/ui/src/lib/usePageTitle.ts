@@ -5,12 +5,13 @@ import type { ViewState } from './useViewState';
 
 /** The title names what the pane shows, in the pane's own order; a new or untitled Task shows as "New task". Only real Tasks count as needing you. */
 export function paneName(
-  { settingsOpen, routinesFor, newTask }: ViewState,
+  { settingsOpen, usageOpen, routinesFor, newTask }: ViewState,
   blocked: boolean,
   selected: SessionSummary | null,
 ): string | null {
   if (settingsOpen) return 'Settings';
   if (blocked) return null;
+  if (usageOpen) return 'Usage';
   if (routinesFor) return 'Routines';
   if (newTask) return '';
   if (!selected) return null;
