@@ -39,31 +39,27 @@ export function UndrawnPart({
   const [shown, setShown] = useState<string | null>(null);
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Notice
-        role="status"
-        icon={<CircleX aria-hidden="true" className="text-error" />}
-        actions={
-          <>
-            {action}
-            {text && (
-              <Button
-                size="sm"
-                aria-expanded={shown !== null}
-                onClick={() => setShown(shown === null ? text() || 'It has no text.' : null)}
-              >
-                {shown === null ? 'Show its text' : 'Hide its text'}
-              </Button>
-            )}
-            <CopyReport what={what} fault={fault} quiet />
-            {close && (
-              <Button size="icon" aria-label={close.label} tone="neutral" onClick={close.onClose}>
-                <X />
-              </Button>
-            )}
-          </>
-        }
-      >
-        {what} cannot be drawn.
+      <Notice role="status" icon={<CircleX aria-hidden="true" className="text-error" />}>
+        {/* On a phone the buttons go below the words. The icon stands at a line of text, and the buttons are 8 px higher. */}
+        <span className="-my-1 flex flex-wrap items-center gap-x-1">
+          <span className="mr-1">{what} cannot be drawn.</span>
+          {action}
+          {text && (
+            <Button
+              size="sm"
+              aria-expanded={shown !== null}
+              onClick={() => setShown(shown === null ? text() || 'It has no text.' : null)}
+            >
+              {shown === null ? 'Show its text' : 'Hide its text'}
+            </Button>
+          )}
+          <CopyReport what={what} fault={fault} quiet />
+          {close && (
+            <Button size="icon" aria-label={close.label} tone="neutral" onClick={close.onClose}>
+              <X />
+            </Button>
+          )}
+        </span>
       </Notice>
       {shown !== null && <div className={RAW}>{shown}</div>}
     </div>
