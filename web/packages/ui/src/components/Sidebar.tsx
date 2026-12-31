@@ -1,6 +1,16 @@
 import { Dot as Point, Note, Separator, type RowsControl } from '@nodaic/ui';
 import { FolderPlus } from 'lucide-react';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { readOnly, type CustomModel, type Project } from '../api';
 import { cn } from '../lib/cn';
 import { usePage } from '../lib/page';
@@ -241,10 +251,10 @@ export const Sidebar = memo(function Sidebar({
   }
   // Its row comes into view when the choice changes and when the list comes back on screen.
   const control = useRef<RowsControl>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!current || !listShown || !loaded) return;
-    const frame = requestAnimationFrame(() => control.current?.goTo(current));
-    return () => cancelAnimationFrame(frame);
+    // After this change of the page and before its picture.
+    queueMicrotask(() => control.current?.goTo(current));
   }, [current, listShown, loaded]);
 
   // Only the page's first part of the list: a skeleton before the first snapshot, or the invitation without a Project.

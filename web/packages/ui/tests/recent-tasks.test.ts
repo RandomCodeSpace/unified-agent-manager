@@ -27,47 +27,38 @@ const snapshot = (session, sessions = [session], epoch = session?.epoch ?? 'epoc
 
 test('five-entry cache evicts the least recently viewed task', () => {
   const cache = new RecentTasks();
-  for (let i = 0; i < 5; i++) cache.remember(task(String(i)), 'epoch');
+  for (let i = 0; i < 5; i++) cache.remember(task(String(i)));
   cache.get('0', 'epoch');
-  cache.remember(task('5'), 'epoch');
+  cache.remember(task('5'));
   assert.equal(cache.size, 5);
   assert.equal(cache.get('1', 'epoch'), undefined);
-  assert.equal(cache.get('0', 'epoch').id, '0');
+  assert.equal(cache.get('0', 'epoch').detail.id, '0');
+  assert.ok(cache.has('0') && !cache.has('1'));
 });
 
-test('only the recent page is retained and its cursor preserves Unicode identity', () => {
+test('a thread is kept with all that was read of it, and with the number of its record', () => {
   const cache = new RecentTasks();
   const detail = task(
     'task',
     Array.from({ length: 100 }, (_, i) => item(`項目-${i}`)),
   );
-  cache.remember(detail, 'epoch');
-  const saved = cache.get('task', 'epoch');
-  assert.equal(saved.items.length, 50);
-  assert.equal(saved.items[0].id, '項目-50');
-  assert.equal(Buffer.from(saved.history_before, 'base64url').toString(), '項目-50');
-  assert.equal(detail.items.length, 100);
-});
-
-test('page bytes are soft: one oversized message remains whole', () => {
-  const cache = new RecentTasks();
-  const text = '界'.repeat(100_000);
-  cache.remember(task('task', [item('old'), item('big', text)]), 'epoch');
-  const saved = cache.get('task', 'epoch');
-  assert.equal(saved.items.length, 1);
-  assert.equal(saved.items[0].text, text);
-  assert.equal(Buffer.from(saved.history_before, 'base64url').toString(), 'big');
+  const agentSteps = { agent: { text: 'Reads a file' } };
+  cache.remember(detail, { generation: 7, agentSteps });
+  const kept = cache.get('task', 'epoch');
+  assert.equal(kept.detail, detail);
+  assert.equal(kept.generation, 7);
+  assert.equal(kept.agentSteps, agentSteps);
 });
 
 test('shared byte budget evicts entries and an oversized replacement is not admitted', () => {
   const cache = new RecentTasks();
   const large = 'x'.repeat(4 * 1024 * 1024);
-  cache.remember(task('a', [item('large', large)]), 'epoch');
-  cache.remember(task('b', [item('large', large)]), 'epoch');
+  cache.remember(task('a', [item('large', large)]));
+  cache.remember(task('b', [item('large', large)]));
   assert.equal(cache.size, 1);
   assert.ok(cache.bytes <= 16 * 1024 * 1024);
   assert.equal(cache.get('a', 'epoch'), undefined);
-  cache.remember(task('b', [item('huge', large.repeat(3))]), 'epoch');
+  cache.remember(task('b', [item('huge', large.repeat(3))]));
   assert.equal(cache.size, 0);
   assert.equal(cache.bytes, 0);
 });
@@ -87,21 +78,10 @@ test('restart, deletion and logout release entries and their accounting', () => 
   assert.equal(cache.get('c', 'new'), undefined);
 });
 
-test('a large loaded history can still contribute its small recent page', () => {
-  const cache = new RecentTasks();
-  cache.remember(task('task', [item('old', 'x'.repeat(9 * 1024 * 1024)), item('recent')]), 'epoch');
-  const saved = cache.get('task', 'epoch');
-  assert.deepEqual(
-    saved.items.map((item) => item.id),
-    ['recent'],
-  );
-  assert.ok(cache.bytes < 64 * 1024);
-});
-
 test('capability negotiation clears old entries and ignores unconfirmed representations', () => {
   const cache = new RecentTasks();
   cache.confirm(snapshot(task('a')));
-  assert.equal(cache.get('a').id, 'a');
+  assert.equal(cache.get('a').detail.id, 'a');
   cache.confirm({ ...snapshot(task('b')), epoch: undefined });
   assert.equal(cache.size, 0);
   cache.confirm(snapshot(task('a')));
@@ -113,7 +93,7 @@ test('capability negotiation clears old entries and ignores unconfirmed represen
   cache.confirm(snapshot(task('new', [], 'new')));
   cache.remember(task('old', [], 'old'));
   assert.equal(cache.get('old'), undefined);
-  assert.equal(cache.get('new').id, 'new');
+  assert.equal(cache.get('new').detail.id, 'new');
 });
 
 test('history replacement, trims, task deletion and project deletion invalidate only affected entries', () => {
@@ -130,7 +110,7 @@ test('history replacement, trims, task deletion and project deletion invalidate 
   }
   cache.invalidate({ name: 'project_removed', project_id: 'project' });
   assert.equal(cache.size, 1);
-  assert.equal(cache.get('kept').id, 'kept');
+  assert.equal(cache.get('kept').detail.id, 'kept');
   cache.confirm(snapshot(null, []));
   assert.equal(cache.size, 0);
 });
@@ -173,7 +153,7 @@ test('cached rapid A-B-C selection never confirms status or reuses another task 
 
 test('cached presentation is released on history invalidation, removal and auth reset', () => {
   const cached = task('cached');
-  const selected = () => reducer(initialState, { type: 'select', id: cached.id, cached });
+  const selected = () => reducer(initialState, { type: 'select', id: cached.id, cached: { detail: cached } });
   for (const name of ['history', 'items_trimmed']) {
     const state = reducer(selected(), { type: 'update', data: { name, seq: 1, session_id: cached.id } });
     assert.equal(state.previous, null);

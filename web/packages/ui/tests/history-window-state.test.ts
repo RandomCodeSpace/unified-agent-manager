@@ -137,7 +137,7 @@ test('live tail updates while reading older messages do not move the reader or b
   assert.equal(state.detail.recent_items.find((item) => item.id === '249').text, 'message 249 final suffix');
   const cache = new RecentTasks();
   cache.remember(recentProjection(state.detail));
-  const saved = cache.get('task');
+  const saved = cache.get('task').detail;
   assert.deepEqual(
     ids(saved.items),
     Array.from({ length: 50 }, (_, i) => String(i + 201)),
@@ -407,7 +407,7 @@ test('a newer forward page refreshes the latest projection before returning to l
   assert.equal(state.detail.items.find((item) => item.id === '249').text, 'newly captured correction');
   const cache = new RecentTasks();
   cache.remember(recentProjection(state.detail));
-  assert.equal(cache.get('task').items.at(-1).text, 'newly captured correction');
+  assert.equal(cache.get('task').detail.items.at(-1).text, 'newly captured correction');
   state = reducer(state, { type: 'history_latest', sessionId: 'task' });
   assert.equal(state.detail.items.at(-1).text, 'newly captured correction');
 });

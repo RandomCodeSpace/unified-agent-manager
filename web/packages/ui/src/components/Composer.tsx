@@ -4,6 +4,7 @@ import { memo, useMemo, useRef } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
+import { useVisit } from '../lib/visit';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
@@ -66,9 +67,11 @@ export {
 const NO_QUEUE: QueuedPrompt[] = [];
 
 export const Composer = memo(function Composer(props: ComposerProps) {
+  // The field starts anew with each visit of its thread: what is in it then comes from what the page kept (useKeptDraft).
+  const visit = useVisit();
   return (
     <ChildWorkScope id={props.session.id}>
-      <ComposerView {...props} />
+      <ComposerView key={visit} {...props} />
     </ChildWorkScope>
   );
 }, sameComposerProps);

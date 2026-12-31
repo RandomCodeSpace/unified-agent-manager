@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionDetail } from '../../api';
+import { useLeave } from '../../lib/visit';
 import { CUT } from '../Details';
 import type { Editing } from '../EditResend';
 
@@ -37,5 +38,11 @@ export function useEditResend(session: SessionDetail) {
     },
     [api, session.id, stopEditing],
   );
+  // What was changed is kept (lib/editDraft), and one that is still read opens nothing.
+  useLeave(() => {
+    editRead.current++;
+    setEditError('');
+    stopEditing();
+  });
   return { editing, editError, chooseEdit };
 }

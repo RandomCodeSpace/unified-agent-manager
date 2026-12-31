@@ -251,7 +251,8 @@ export async function openChanges(user: User, name: RegExp = /^Changes .*Show th
 
 /** Picks `item` in the Thread's actions menu, which also reaches Changes, and the pages that no work column holds. */
 export async function openFromMenu(user: User, item: string | RegExp) {
-  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: item }));
+  // The counts in it come with their answers.
+  await user.click(await (await openMenu(user, 'Thread actions')).findByRole('menuitem', { name: item }));
 }
 
 /** Opens the work column's sheet from the count line at `section` (the default 1024px window cannot show it beside the conversation). */

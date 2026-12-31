@@ -480,7 +480,6 @@ export function install(): {
   const detail = (t: MockTask): SessionDetail => {
     const { agentItems: _a, ...rest } = t;
     const whole = { files_at: servedSince, ...rest, ...branchLink(t) };
-    if (t.representation !== 'compact-v1') return whole;
     const start = Math.max(0, t.items.length - PAGE);
     const older =
       t.recordSubagents?.length && t.subagents.length ? { subagents_before: `a.${itemCursor(t.subagents[0].id)}` } : {};
@@ -488,6 +487,7 @@ export function install(): {
       ...whole,
       ...older,
       epoch,
+      representation: 'compact-v1',
       items: t.items.slice(start),
       history_before: start > 0 ? itemCursor(t.items[start].id) : '',
       outline: t.items
@@ -3064,7 +3064,15 @@ export function install(): {
     return next;
   }
 
-  return { received, broadcast };
+  return {
+    received,
+    broadcast: (name, payload) => {
+      // The service marks an item that the thread did not have.
+      const { item, session_id, agent_id } = payload as { item?: Item; session_id?: string; agent_id?: string };
+      const has = st.tasks.find((t) => t.id === session_id)?.items.some((one) => one.id === item?.id);
+      broadcast(name, name === 'item' && !agent_id && !has ? { append: true, ...payload } : payload);
+    },
+  };
 }
 
 /** Mirrors the server's askOf (ask.go): the first pending permission, else the first pending question, yolo's own left out. */

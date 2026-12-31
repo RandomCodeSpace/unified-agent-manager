@@ -21,6 +21,7 @@ import {
   type FileTarget,
   type PanelTab,
 } from '../../lib/threadPanel';
+import { useVisit } from '../../lib/visit';
 import type { ChangesTurn } from '../Changes';
 import { useChanges } from '../changes/useChanges';
 import { IMAGE_FILE, useMedia } from '../common';
@@ -48,6 +49,12 @@ export function useThreadPanel({
   const id = useId();
   // Over the page it never comes back by itself: it would cover the Thread.
   const [panel, setPanel] = useState(() => recallPanel(session.id, inline));
+  const visit = useVisit();
+  const [seen, setSeen] = useState(visit);
+  if (visit !== seen) {
+    setSeen(visit);
+    if (!inline) setPanel((p) => leavePanel(closePanel(p)));
+  }
   useEffect(() => rememberPanel(session.id, panel), [session.id, panel]);
   const { front } = panel;
   /** It covers the page. That ends as it closes, and where it has no room beside it anyway. */
@@ -158,6 +165,14 @@ export function useThreadPanel({
     },
     [remember],
   );
+  /** What a command typed in the message field printed: beside the conversation the field keeps the focus. */
+  const showPrinted = useCallback(
+    (output: CommandOutput) => {
+      remember();
+      setPanel((p) => ({ ...withOutput(p, output), focus: undefined }));
+    },
+    [remember],
+  );
   /** The owner's own terminal; again on it closes the panel. */
   const toggleTerminal = useCallback(() => {
     if (front === 'terminal' && panel.outputs.shown === null) return close();
@@ -249,6 +264,7 @@ export function useThreadPanel({
     showFile,
     closeFile,
     openOutput,
+    showPrinted,
     showOutput,
     toggleTerminal,
     /** A command runs in the owner's own terminal. */

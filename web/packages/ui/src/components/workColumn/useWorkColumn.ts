@@ -1,8 +1,9 @@
 // Where the work of a thread is and what opens it: in its column beside the conversation, or in the panel's tab Work,
 // which a narrow window shows over the page; the header's button; and the move to one section from the count line.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { beforeWork } from '../../lib/threadPanel';
+import { useOnce } from '../../lib/visit';
 import type { WorkSection } from '../StatusLine';
 import { showSection, type useWorkColumnOpen } from '../WorkColumn';
 import { TAB_NAME } from '../task/ThreadTabs';
@@ -37,11 +38,10 @@ export function useWorkColumn(
     },
     [openColumn],
   );
-  useEffect(() => {
-    if (!seek) return;
-    const frame = requestAnimationFrame(() => showSection(document.querySelector('[data-work-column]'), seek.section));
+  useOnce(seek, ({ section }) => {
+    const frame = requestAnimationFrame(() => showSection(document.querySelector('[data-work-column]'), section));
     return () => cancelAnimationFrame(frame);
-  }, [seek]);
+  });
   const before = inWork ? beforeWork(panel) : undefined;
   const toggleColumn = useCallback(() => {
     if (before) bring(before);

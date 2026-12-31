@@ -5,7 +5,10 @@ import type { Frame, State } from '../state.ts';
 
 const MAX_BODY_VERSIONS = 2000;
 
-const bodyKey = (itemId: string, agentId = '') => JSON.stringify([agentId, itemId]);
+/** No long text changed since its thread came: always the same object, so that nothing is drawn for it. */
+export const NO_VERSIONS: State['bodyVersions'] = {};
+
+export const bodyKey = (itemId: string, agentId = '') => JSON.stringify([agentId, itemId]);
 
 export function withBodyVersion(state: State, d: Frame<'item'>): State {
   if (!d.item.compact) return state;

@@ -17,6 +17,7 @@ const NO_DOCK: LiveDock = {
   offerSteps: () => () => {},
   openSteps: () => {},
   setSheet: () => {},
+  shows: () => () => {},
 };
 
 /**

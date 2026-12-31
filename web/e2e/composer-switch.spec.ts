@@ -157,8 +157,11 @@ test('the copy of a Thread takes text while it loads, and nothing else on it act
   const { a } = await twoThreads(page, project, model, false);
   stream.hold();
   await row(page, a).click();
+  // Enter is no line and sends nothing, also in the first moment.
+  await page.keyboard.type('Half a');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' thought');
   await expect(box(page)).toBeFocused();
-  await page.keyboard.type('Half a thought');
   await expect(box(page)).toHaveValue('Half a thought');
   // A press beside the box is dropped, and the box keeps its focus and its text.
   const button = page.getByRole('button', { name: 'Thread actions' });

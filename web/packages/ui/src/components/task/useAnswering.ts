@@ -5,18 +5,19 @@ import { useCallback, useMemo, useState } from 'react';
 import type { Interaction, SessionDetail } from '../../api';
 import { autopilotAction } from '../../lib/composer';
 import { awaitsUser } from '../../lib/transcript';
+import { useLeave } from '../../lib/visit';
 import type { Answering } from '../Composer';
 
 export function useAnswering({
   session,
   autopilotOffered,
-  setSinceMark,
+  clearSince,
   onInteractionUpdate,
 }: {
   session: SessionDetail;
   /** While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing. */
   autopilotOffered: boolean;
-  setSinceMark: (mark: undefined) => void;
+  clearSince: () => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
 }) {
   // A pending question is the composer's extension (DESIGN.md Composer, answer mode), never a card: the
@@ -33,23 +34,24 @@ export function useAnswering({
   // The owner's last reply from here, until they work on in this Thread: then the way to the next one that waits shows.
   const [replied, setReplied] = useState(false);
   const workOn = useCallback(() => setReplied(false), []);
+  useLeave(workOn);
   // Answering from the composer starts a new turn: "Since you left" is about the visit before it.
   const onAnswered = useCallback(
     (i: Interaction) => {
-      setSinceMark(undefined);
+      clearSince();
       setReplied(true);
       onInteractionUpdate(session.id, i);
     },
-    [onInteractionUpdate, session.id, setSinceMark],
+    [onInteractionUpdate, session.id, clearSince],
   );
   // So does deciding a card in the conversation (a permission, a form).
   const onCardDecided = useCallback(
     (id: string, i: Interaction) => {
-      setSinceMark(undefined);
+      clearSince();
       setReplied(true);
       onInteractionUpdate(id, i);
     },
-    [onInteractionUpdate, setSinceMark],
+    [onInteractionUpdate, clearSince],
   );
   const answering = useMemo<Answering | null>(
     () =>

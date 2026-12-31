@@ -2,6 +2,7 @@
 // panel stands at.
 
 import { useCallback, useState } from 'react';
+import { useLeave } from '../../lib/visit';
 
 interface ChosenMessage {
   userItemId: string;
@@ -19,6 +20,10 @@ export function useBranchAndRewind() {
     (userItemId: string, anchor: HTMLElement | null) => setRewindAt({ userItemId, anchor }),
     [],
   );
+  useLeave(() => {
+    setFork(null);
+    setRewindAt(null);
+  });
   return {
     fork,
     chooseFork,

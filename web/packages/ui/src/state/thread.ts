@@ -4,14 +4,26 @@
 import { initialWindow } from '../lib/historyState.ts';
 import type { Interaction, SessionDetail } from '../api';
 import type { ActionOf, Frame, State } from '../state.ts';
+import { NO_VERSIONS } from './bodies.ts';
 import { upsert } from './items.ts';
 import { withSession } from './lists.ts';
+import { newSince, resumed } from './resume.ts';
+
+/** What is empty is always the same object, so that nothing is drawn for it. */
+const NOTHING = {};
+
+/** A record that the page did not have before has a number of its own: what was read for another one is not for it. */
+export const newRecord = ({ generations }: State) => ({
+  generations: generations + 1,
+  detailGeneration: generations + 1,
+});
 
 export function threadSelected(state: State, action: ActionOf<'select'>): State {
   if (action.id === state.selectedId) return action.id ? { ...state, chosen: state.chosen + 1 } : state;
+  const kept = action.cached;
   const cached =
-    action.cached?.id === action.id && action.cached.representation === 'compact-v1' && action.cached.epoch
-      ? action.cached
+    kept?.detail.id === action.id && kept?.detail.representation === 'compact-v1' && kept.detail.epoch
+      ? kept.detail
       : undefined;
   const previous = action.id ? (cached ?? state.detail ?? state.previous) : null;
   return {
@@ -24,37 +36,49 @@ export function threadSelected(state: State, action: ActionOf<'select'>): State 
     since: action.since,
     connection: state.connection === 'connected' ? 'connecting' : state.connection,
     detailSeq: -1,
-    bodyVersions: {},
-    detailGeneration: state.detailGeneration + 1,
+    bodyVersions: NO_VERSIONS,
+    ...newRecord(state),
+    ...(cached && kept?.generation !== undefined ? { detailGeneration: kept.generation } : {}),
     // The thread before stays on screen with what its subagents did, until this one comes.
-    agents: cached ? {} : state.agents,
-    agentSteps: cached ? {} : state.agentSteps,
+    agents: cached ? NOTHING : state.agents,
+    agentSteps: cached ? (kept?.agentSteps ?? NOTHING) : state.agentSteps,
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,
   };
 }
 
+/** The latest steps of the subagents of which nothing new came while another thread was on screen. */
+const stillTrue = ({ agentSteps, previous }: State, { subagents }: SessionDetail) => {
+  const all = Object.entries(agentSteps);
+  const still = all.filter(([id]) => {
+    const now = subagents.find((one) => one.id === id);
+    return now && previous?.subagents.includes(now);
+  });
+  return still.length === all.length ? agentSteps : Object.fromEntries(still);
+};
+
 export function threadArrived(state: State, action: ActionOf<'thread'>): State {
   const { seq, session } = action.data;
   // A frame for a Thread left since: the watch of the selected one follows it on the stream.
   if ((session?.id ?? null) !== state.selectedId) return state;
+  const back = session && state.previousCached && state.previous && resumed(state.previous, session);
   // As a snapshot's detail; the workspace and snapshotSeq stay, as every frame up to seq reached them on this stream.
   return {
     ...state,
-    detail: session && initialWindow(session),
+    detail: back || (session && initialWindow(session)),
     previous: null,
     previousCached: false,
     held: null,
     detailSeq: seq,
-    bodyVersions: {},
-    detailGeneration: state.detailGeneration + 1,
+    bodyVersions: back ? newSince(state.previous!, back, seq) : NO_VERSIONS,
+    ...(back ? {} : newRecord(state)),
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,
     connection: 'connected',
-    agents: {},
-    agentSteps: {},
+    agents: NOTHING,
+    agentSteps: back ? stillTrue(state, back) : NOTHING,
   };
 }
 
@@ -71,10 +95,10 @@ export function detailLoaded(state: State, action: ActionOf<'detail_loaded'>): S
     previousCached: false,
     held: null,
     detailSeq: detail.seq,
-    bodyVersions: {},
-    detailGeneration: state.detailGeneration + 1,
-    agents: {},
-    agentSteps: {},
+    bodyVersions: NO_VERSIONS,
+    ...newRecord(state),
+    agents: NOTHING,
+    agentSteps: NOTHING,
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,
@@ -85,8 +109,8 @@ export function detailLoaded(state: State, action: ActionOf<'detail_loaded'>): S
 export function historyFrame(state: State, detail: SessionDetail, d: Frame<'history'>): State {
   return {
     ...state,
-    bodyVersions: {},
-    detailGeneration: state.detailGeneration + 1,
+    bodyVersions: NO_VERSIONS,
+    ...newRecord(state),
     detail: initialWindow({
       ...detail,
       seq: d.seq,
@@ -99,8 +123,8 @@ export function historyFrame(state: State, detail: SessionDetail, d: Frame<'hist
       subagents: d.subagents,
       subagents_before: d.subagents_before,
     }),
-    agents: {},
-    agentSteps: {},
+    agents: NOTHING,
+    agentSteps: NOTHING,
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,

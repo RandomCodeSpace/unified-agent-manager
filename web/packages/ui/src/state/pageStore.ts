@@ -75,6 +75,23 @@ function onlyGrew(shown: State, next: State, frames: readonly UpdateData[]): boo
   });
 }
 
+/**
+ * The page as the thread `id` sees it: as it was when the thread was last here, while another one is on screen and until
+ * its own detail came. A pane that stays ready for it draws nothing then. What a press reads or sends (`now`, `dispatch`)
+ * is the page's own.
+ */
+export function pageOfThread(store: PageStore, id: string): PageStore {
+  let last = store.shown();
+  return {
+    ...store,
+    shown: () => {
+      const page = store.shown();
+      if (page.detail?.id === id) last = page;
+      return last;
+    },
+  };
+}
+
 export function createPageStore(first: State, texts: GrowingTexts): PageStore {
   let state = first;
   let shown = first;

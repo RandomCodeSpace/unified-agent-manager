@@ -110,6 +110,16 @@ export function WorkspacePane({
           : undefined
       }
       onFocusCapture={stale ? (e) => void (isBox(e.target) || reach()) : undefined}
+      onKeyDownCapture={
+        stale
+          ? (e) => {
+              // What is true of the Thread now is not known: nothing is sent, and the key that would send adds no line.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          : undefined
+      }
     >
       {children}
     </div>

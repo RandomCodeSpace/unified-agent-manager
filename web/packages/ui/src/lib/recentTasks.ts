@@ -1,14 +1,21 @@
 import type { SessionDetail, SnapshotData, UpdateData } from '../api';
+import type { State } from '../state';
 
-const MAX_TASKS = 5;
+/** How many threads the page keeps ready: their state here, and what they drew (components/ThreadPanes.tsx). */
+export const MAX_TASKS = 5;
 const MAX_BYTES = 16 * 1024 * 1024;
-const PAGE_ITEMS = 50;
-const PAGE_BYTES = 64 * 1024;
-const encoder = new TextEncoder();
+
+/** A thread as the page left it. */
+export interface KeptThread {
+  detail: SessionDetail;
+  /** The number that its record had (State.detailGeneration); none when it was never on screen. */
+  generation?: number;
+  agentSteps?: State['agentSteps'];
+}
 
 /** In-memory presentation only. A hit never confirms status or permits an action. */
 export class RecentTasks {
-  private readonly entries = new Map<string, { detail: SessionDetail; bytes: number }>();
+  private readonly entries = new Map<string, { kept: KeptThread; bytes: number }>();
   private epoch = '';
   private retained = 0;
 
@@ -31,41 +38,19 @@ export class RecentTasks {
     if (snapshot.session) this.remember(snapshot.session);
   }
 
-  remember(detail: SessionDetail, epoch = detail.epoch) {
-    if (detail.representation !== 'compact-v1' || !epoch || detail.epoch !== epoch) return;
+  remember(detail: SessionDetail, shown: Omit<KeptThread, 'detail'> = {}) {
+    const { epoch } = detail;
+    if (detail.representation !== 'compact-v1' || !epoch) return;
     // A delayed task reference cannot roll the cache back to an old instance.
     if (this.epoch && this.epoch !== epoch) return;
     this.setEpoch(epoch);
     this.remove(detail.id);
-    // Reject oversized records before allocating JSON or encoded copies.
-    if (charge({ ...detail, items: [] }) > MAX_BYTES || charge(detail.items.at(-1)) > MAX_BYTES) return;
-    let start = detail.items.length;
-    let pageBytes = 0;
-    while (start > 0 && detail.items.length - start < PAGE_ITEMS) {
-      if (pageBytes >= PAGE_BYTES) break;
-      const item = detail.items[start - 1];
-      const lowerBound = Math.max(
-        item.text?.length ?? 0,
-        item.tool?.input?.length ?? 0,
-        item.tool?.output?.length ?? 0,
-      );
-      if (start < detail.items.length && pageBytes + lowerBound > PAGE_BYTES) break;
-      // Large retained text stays intact without allocating another JSON copy.
-      // Smaller records use the same serialized byte target as the server.
-      const bytes = lowerBound > PAGE_BYTES ? PAGE_BYTES + 1 : encoder.encode(JSON.stringify(item)).byteLength + 1;
-      if (start < detail.items.length && pageBytes + bytes > PAGE_BYTES) break;
-      pageBytes += bytes;
-      start--;
-    }
-    const items = detail.items.slice(start);
-    const before = start > 0 ? cursor(items[0].id) : detail.history_before;
-    const recent = { ...detail, items, history_before: before };
-    const bytes = charge(recent);
+    const bytes = charge(detail);
     if (bytes > MAX_BYTES) return;
     while (this.entries.size >= MAX_TASKS || this.retained + bytes > MAX_BYTES) {
       this.remove(this.entries.keys().next().value!);
     }
-    this.entries.set(detail.id, { detail: recent, bytes });
+    this.entries.set(detail.id, { kept: { detail, ...shown }, bytes });
     this.retained += bytes;
   }
 
@@ -82,8 +67,10 @@ export class RecentTasks {
     if (!entry) return undefined;
     this.entries.delete(id);
     this.entries.set(id, entry);
-    return entry.detail;
+    return entry.kept;
   }
+
+  has = (id: string) => this.entries.has(id);
 
   remove(id: string) {
     const old = this.entries.get(id);
@@ -103,7 +90,7 @@ export class RecentTasks {
   }
 
   removeProject(projectId: string) {
-    for (const [id, entry] of this.entries) if (entry.detail.project_id === projectId) this.remove(id);
+    for (const [id, entry] of this.entries) if (entry.kept.detail.project_id === projectId) this.remove(id);
   }
 
   clear() {
@@ -111,14 +98,6 @@ export class RecentTasks {
     this.retained = 0;
     this.epoch = '';
   }
-}
-
-function cursor(id: string) {
-  // base64 pads with at most two `=`; the bounded count keeps the scan linear.
-  return btoa(String.fromCodePoint(...encoder.encode(id)))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/={1,2}$/, '');
 }
 
 // String lengths are constant-time, so accounting a large chat does not copy

@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/cn';
+import { movable } from '../../lib/movable';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { Button } from '../ui/button';
 import { PanelBar, PanelFrameContext, focusLost } from '../ui/side-panel';
@@ -108,23 +109,6 @@ function WorkBody({
   );
 }
 
-/** A box for parts that move from one place of the page to another, and what puts it there. */
-function movable() {
-  const host = Object.assign(document.createElement('div'), { className: 'contents' });
-  // A browser sets a box that leaves the page to its start, so the place in it is kept as it scrolls.
-  const scrolled = new Map<Element, number>();
-  const keep = ({ target }: Event) => target instanceof Element && scrolled.set(target, target.scrollTop);
-  host.addEventListener('scroll', keep, { capture: true, passive: true });
-  const place = (at: HTMLElement | null) => {
-    if (!at) return;
-    at.append(host);
-    for (const [box, top] of scrolled)
-      if (host.contains(box)) box.scrollTop = top;
-      else scrolled.delete(box);
-  };
-  return { host, place };
-}
-
 export function ThreadFrame({
   inline,
   control: c,
@@ -162,9 +146,12 @@ export function ThreadFrame({
   // Close comes with the code of the tab in a narrow window, where it is in the tab's own line.
   const [closes, setCloses] = useState(0);
   const closeHadFocus = useRef(false);
+  /** The one before: a thread that comes back has the same. */
+  const lastClose = useRef<HTMLButtonElement>(null);
   const closeRef = useCallback((el: HTMLButtonElement | null) => {
-    if (el) setCloses((n) => n + 1);
-    else closeHadFocus.current = document.activeElement === closeButton.current;
+    if (el && el !== lastClose.current) setCloses((n) => n + 1);
+    if (!el) closeHadFocus.current = document.activeElement === closeButton.current;
+    else lastClose.current = el;
     closeButton.current = el;
   }, []);
   const row = useRef<HTMLDivElement>(null);
@@ -233,7 +220,12 @@ export function ThreadFrame({
     focusWaits.current = !at;
     at?.focus({ preventScroll: true });
   });
-  useEffect(() => takeFocus(), [c.panel]);
+  const tookFor = useRef<object>(null);
+  useEffect(() => {
+    if (tookFor.current === c.panel) return;
+    tookFor.current = c.panel;
+    takeFocus();
+  }, [c.panel]);
   useEffect(() => {
     if (closeHadFocus.current && focusLost(document.activeElement)) closeButton.current?.focus({ preventScroll: true });
     else if (focusWaits.current) takeFocus();

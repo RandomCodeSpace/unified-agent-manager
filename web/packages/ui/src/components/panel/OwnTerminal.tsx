@@ -1,8 +1,9 @@
 import { CommandLog, CommandPrompt, PaneFoot, type CommandEntry, type CommandLogControl } from '@nodaic/ui';
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { formatDuration } from '../../lib/commandRunner';
 import { isRunning, type Run, type Terminal } from '../../lib/terminals';
+import { useOnce } from '../../lib/visit';
 import { Button } from '../ui/button';
 
 /** A command as the log draws it: how it ended, at the end of its line. */
@@ -73,8 +74,9 @@ export function OwnTerminal({
   };
   const log = useRef<CommandLogControl>(null);
   const field = useRef<HTMLInputElement>(null);
-  const focusAsked = useEffectEvent(() => asked && field.current?.focus({ preventScroll: true }));
-  useEffect(() => void focusAsked(), []);
+  useOnce(true, () => {
+    if (asked) field.current?.focus({ preventScroll: true });
+  });
   const active = isRunning(runs.at(-1));
   // Only a command that changed is a new entry, so that the others are not drawn again.
   const [drawn] = useState(() => new WeakMap<Run, CommandEntry>());

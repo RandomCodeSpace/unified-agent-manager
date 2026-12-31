@@ -44,16 +44,24 @@ export interface LiveDock {
   offerSteps: (open: boolean, setOpen: (open: boolean) => void) => () => void;
   openSteps: (open: boolean) => void;
   setSheet: (sheet: HTMLElement | null) => void;
+  /** The thread is on screen, until the function that this returns: what its parts say as they go and come back waits. */
+  shows: () => () => void;
 }
 
 function createLiveDock(): LiveDock {
   let docked: Docked = { now: null, open: null, sheet: null };
   let offer: { setOpen: (open: boolean) => void } | undefined;
   const watchers = new Set<() => void>();
+  /** What was said while the thread is behind another one. */
+  let held: Partial<Docked> | undefined;
   const change = (next: Partial<Docked>) => {
-    docked = { ...docked, ...next };
-    for (const changed of watchers) changed();
+    if (held) held = { ...held, ...next };
+    else {
+      docked = { ...docked, ...next };
+      for (const changed of watchers) changed();
+    }
   };
+  const has = () => ({ ...docked, ...held });
   return {
     get: () => docked,
     subscribe: (changed) => {
@@ -61,12 +69,12 @@ function createLiveDock(): LiveDock {
       return () => void watchers.delete(changed);
     },
     say: (now) => {
-      if (!sameLiveNow(docked.now, now)) change({ now });
+      if (!sameLiveNow(has().now, now)) change({ now });
     },
     offerSteps: (isOpen, setOpen) => {
       const own = { setOpen };
       offer = own;
-      if (docked.open !== isOpen) change({ open: isOpen });
+      if (has().open !== isOpen) change({ open: isOpen });
       return () => {
         // When only `isOpen` changed, the turn offers them again in the same moment.
         queueMicrotask(() => {
@@ -78,7 +86,15 @@ function createLiveDock(): LiveDock {
     },
     openSteps: (isOpen) => offer?.setOpen(isOpen),
     setSheet: (sheet) => {
-      if (docked.sheet !== sheet) change({ sheet });
+      if (has().sheet !== sheet) change({ sheet });
+    },
+    shows: () => {
+      const { now, open, sheet } = has();
+      held = undefined;
+      if (open !== docked.open || sheet !== docked.sheet || !sameLiveNow(docked.now, now)) change({ now, open, sheet });
+      return () => {
+        held = {};
+      };
     },
   };
 }
@@ -86,7 +102,11 @@ function createLiveDock(): LiveDock {
 /** Where the live line goes. Without it (a turn in a panel), the line stands where its turn is. */
 export const LivePlace = createContext<LiveDock | null>(null);
 
-export const useLiveDock = (): LiveDock => useState(createLiveDock)[0];
+export function useLiveDock(): LiveDock {
+  const [dock] = useState(createLiveDock);
+  useLayoutEffect(() => dock.shows(), [dock]);
+  return dock;
+}
 
 /** What the dock has now. */
 export const useDocked = (dock: LiveDock) => useSyncExternalStore(dock.subscribe, dock.get, dock.get);

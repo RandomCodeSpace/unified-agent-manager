@@ -20,7 +20,9 @@ import type {
   SubagentPage,
   UpdateData,
 } from './api';
+import { NO_VERSIONS } from './state/bodies.ts';
 import { DEFAULT_SETTINGS, connectionChanged, snapshotArrived } from './state/connection.ts';
+import type { KeptThread } from './lib/recentTasks.ts';
 import type { HeldFrame } from './state/heldFrames.ts';
 import { historyCancelled, historyFailed, historyLatest, historyLoaded, historyLoading } from './state/historyPages.ts';
 import { removeProject, removeSession, sessionFrame, upsertProject, upsertSession } from './state/lists.ts';
@@ -96,7 +98,10 @@ export interface State {
   snapshotSeq: number;
   /** Newest selected-task frame or detail response, used to reject stale reloads. */
   detailSeq: number;
+  /** The number of the record on screen: with another one, what was read for it before is void. */
   detailGeneration: number;
+  /** The numbers given so far. */
+  generations: number;
   bodyVersions: Record<string, number>;
   historyRequest: HistoryRequest | null;
   /** Older-page items already include frames through their HTTP snapshot. */
@@ -139,7 +144,8 @@ export const initialState: State = {
   snapshotSeq: -1,
   detailSeq: -1,
   detailGeneration: 0,
-  bodyVersions: {},
+  generations: 0,
+  bodyVersions: NO_VERSIONS,
   historyRequest: null,
   historyItemSeq: {},
   itemSeq: -1,
@@ -158,7 +164,9 @@ export const initialState: State = {
 
 export type Action =
   | { type: 'reset' }
-  | { type: 'select'; id: string | null; cached?: SessionDetail; since?: string }
+  | { type: 'select'; id: string | null; cached?: KeptThread; since?: string }
+  /** The owner saw what came since they left. */
+  | { type: 'since_read' }
   | { type: 'connection'; status: Connection }
   | { type: 'snapshot'; data: SnapshotData }
   /** The Thread the stream follows now (watchEvents): its detail, the workspace left as it is. */
@@ -199,6 +207,8 @@ export function reducer(state: State, action: Action): State {
       return { ...initialState };
     case 'select':
       return threadSelected(state, action);
+    case 'since_read':
+      return state.since ? { ...state, since: undefined } : state;
     case 'connection':
       return connectionChanged(state, action.status);
     case 'snapshot':

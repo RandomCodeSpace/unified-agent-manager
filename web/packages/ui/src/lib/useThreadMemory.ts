@@ -29,8 +29,9 @@ export function useThreadMemory(auth: Auth) {
   /** The page leaves its thread for `next`: it keeps the thread to its last word, also one that React did not draw yet. */
   const keepLeft = useCallback(
     (next: string | null) => {
-      const { connection, detail } = store.now();
-      if (connection === 'connected' && detail && detail.id !== next) recentTasks.remember(detail);
+      const { connection, detail, detailGeneration: generation, agentSteps } = store.now();
+      if (connection === 'connected' && detail && detail.id !== next)
+        recentTasks.remember(detail, { generation, agentSteps });
     },
     [store, recentTasks],
   );

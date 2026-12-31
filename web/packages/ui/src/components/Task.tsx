@@ -13,11 +13,12 @@ import {
 } from '../api';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
+import { useLeave } from '../lib/visit';
 import type { HistoryRequest } from '../state';
 import { Composer, type Fill } from './Composer';
 import { useWorkColumnOpen } from './WorkColumn';
 import { useApp } from './common';
-import { SinceLine, useSinceYouLeft } from './task/SinceLine';
+import { SinceLine } from './task/SinceLine';
 import { TaskConversation } from './task/TaskConversation';
 import { TaskDock } from './task/TaskDock';
 import { TaskHeader } from './task/TaskHeader';
@@ -54,8 +55,6 @@ interface Props {
   /** The event stream is up (the status line and transcript tell a turn the service cut off from one they lost track of). */
   connected: boolean;
   historyRequest: HistoryRequest | null;
-  /** The newest frame that changed the transcript's items (State.itemSeq): a page read ahead is used only if read after it. */
-  itemSeq: number;
   onHistoryReset: (id: string) => void;
   /** The panel sits beside the conversation (wide) rather than over it. */
   sidePanelInline: boolean;
@@ -68,8 +67,6 @@ interface Props {
   /** The Thread that started this one (`spawned_by`), with its Project's badge; undefined when that Thread is gone. */
   spawnerName?: string;
   spawnerBadge?: Badge;
-  /** When the owner last had the Task on screen, before this visit; "Since you left" counts from it. */
-  since?: string;
   /** The name of the Task whose last message this one runs again (`rerun_of`); empty when that Task is gone or unnamed. */
   rerunOf?: string;
   /** Whether the Thread this one branched from (`fork_of`) still exists. */
@@ -88,7 +85,6 @@ export const Task = memo(function Task({
   active,
   connected,
   historyRequest,
-  itemSeq,
   onHistoryReset,
   sidePanelInline,
   changesRequest,
@@ -97,7 +93,6 @@ export const Task = memo(function Task({
   leading,
   spawnerName,
   spawnerBadge,
-  since,
   rerunOf,
   forkSourceLive,
   subagent,
@@ -115,8 +110,8 @@ export const Task = memo(function Task({
   // Without git there is nothing for Changes or Files to show: a warning stands in their place (DESIGN.md D3).
   const noGit = project?.no_git;
   const turnOver = useTurnOver(session, working, liveItems);
-  const sinceLeft = useSinceYouLeft(session, since);
-  const { setSinceMark } = sinceLeft;
+  // "Since you left" is about the visit before what the owner does now.
+  const clearSince = useCallback(() => dispatch({ type: 'since_read' }), [dispatch]);
 
   const scroller = useRef<HTMLElement>(null);
   const control = useThreadPanel({
@@ -137,21 +132,20 @@ export const Task = memo(function Task({
     snapshotSeq,
     historyGeneration,
     historyRequest,
-    itemSeq,
     dispatch,
     onHistoryReset,
     scrollerRef: scroller,
     liveDock,
-    onClearSince: () => setSinceMark(undefined),
+    onClearSince: clearSince,
   });
   // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
   const { scrollToBottom } = history;
   const onSent = useCallback(
     (mode: PromptMode) => {
-      setSinceMark(undefined);
+      clearSince();
       if (mode !== 'steer') scrollToBottom();
     },
-    [scrollToBottom, setSinceMark],
+    [scrollToBottom, clearSince],
   );
   const { gitlabState, gitlabItems } = useGitLabItems(session, working);
   const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
@@ -161,6 +155,7 @@ export const Task = memo(function Task({
     (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
     [],
   );
+  useLeave(() => setFill(undefined));
   const { leave, expanded } = control;
   const addToMessage = useCallback(
     (text: string) => {
@@ -173,7 +168,7 @@ export const Task = memo(function Task({
   const { question, answering, replied, workOn, onCardDecided } = useAnswering({
     session,
     autopilotOffered: !!settings.autopilot,
-    setSinceMark,
+    clearSince,
     onInteractionUpdate,
   });
   // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
@@ -261,7 +256,7 @@ export const Task = memo(function Task({
               column={column.columnButton}
             />
           )}
-          {!historyLoading && !viewed && <SinceLine left={sinceLeft} onJump={(ids) => void history.jumpTo(ids)} />}
+          {!historyLoading && !viewed && <SinceLine session={session} onJump={(ids) => void history.jumpTo(ids)} />}
           <TaskConversation
             session={session}
             viewed={viewed}
@@ -315,7 +310,7 @@ export const Task = memo(function Task({
                   onRename={renameInHeader}
                   onSessionUpdate={onSessionUpdate}
                   answering={viewed ? null : answering}
-                  onCommandOutput={control.openOutput}
+                  onCommandOutput={control.showPrinted}
                   editing={editing?.sessionId === session.id && !viewed ? editing : null}
                   subagent={viewed}
                   onThread={backToThread}

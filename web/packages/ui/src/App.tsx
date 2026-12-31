@@ -11,7 +11,6 @@ import { ProjectDialogs, useProjectDialog } from './components/app/ProjectDialog
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
 import { PageFrame, useDrawerToggle, useOpenUsage } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
-import { ThreadPane } from './components/app/ThreadPane';
 import { LoadingVeil, PaneView } from './components/Panes';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
@@ -280,16 +279,18 @@ function Views() {
                   onAddProject={projectActions.onAddProject}
                   onRoutine={newRoutine}
                   thread={
-                    <ThreadPane
-                      views={code.views}
-                      live={live}
-                      onAuthLost={onAuthLost}
-                      changesRequest={unsaved.changesRequest}
-                      leading={leading}
-                      agentView={agentView}
-                      onSubagent={showAgent}
-                      focusTask={focusTask}
-                    />
+                    code.views && (
+                      <code.views.ThreadPanes
+                        memory={recentTasks}
+                        live={live}
+                        onAuthLost={onAuthLost}
+                        changesRequest={unsaved.changesRequest}
+                        leading={leading}
+                        agentView={agentView}
+                        onSubagent={showAgent}
+                        focusTask={focusTask}
+                      />
+                    )
                   }
                   home={
                     <HomePane

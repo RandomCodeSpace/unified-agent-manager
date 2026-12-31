@@ -14,6 +14,7 @@ import {
 import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import { formatMs } from '../lib/transcript';
+import { same } from '../state/same';
 import type { CommandOutput } from '../lib/commandOutput';
 import { useBodyRead } from './Details';
 import { Button } from './ui/button';
@@ -146,7 +147,7 @@ export function useTurnEvidence(session: SessionDetail, changes: Changes | null,
     api
       .evidence(session.id, undefined, controller.signal)
       .then((evidence) => {
-        arrive(() => controller.signal.aborted || setResult({ key, evidence, error: '' }));
+        arrive(() => controller.signal.aborted || setResult((was) => same(was, { key, evidence, error: '' })));
       })
       .catch((e: unknown) => {
         arrive(() => controller.signal.aborted || setResult({ key, evidence: null, error: describeError(e) }));

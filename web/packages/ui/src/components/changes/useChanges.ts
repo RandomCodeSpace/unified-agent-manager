@@ -40,7 +40,7 @@ export function useChanges(session: SessionDetail, live: boolean, open: boolean)
       });
     api.changes(id, 'task', controller.signal).then(
       // Most tools leave the list as it is: then nothing that shows it draws again.
-      (changes) => came((was) => ({ changes: same(was.changes, changes), error: null })),
+      (changes) => came((was) => same(was, { changes: same(was.changes, changes), error: null })),
       // Open Changes keeps the list it shows, under the error.
       (e: unknown) => came((was) => ({ changes: open ? was.changes : null, error: describeError(e) })),
     );
@@ -54,8 +54,11 @@ export function useChanges(session: SessionDetail, live: boolean, open: boolean)
   // An older service says no time: there the start and the end of a turn are the sign.
   const changedAt = session.files_at ?? String(live);
   useEffect(() => read(), [changedAt]);
+  const readFor = useRef(0);
   useEffect(() => {
-    if (!asked) return;
+    // The thread came back to the screen: that is no new wish.
+    if (asked === readFor.current) return;
+    readFor.current = asked;
     // What is asked for now needs a list of now.
     stop();
     read();

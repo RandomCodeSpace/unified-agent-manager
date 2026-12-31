@@ -6,6 +6,8 @@ import type { Settings } from '../api';
 import type { ActionOf, Connection, State } from '../state.ts';
 import { inNameOrder } from './lists.ts';
 import { keepSame, same, sameEntries } from './same.ts';
+import { NO_VERSIONS } from './bodies.ts';
+import { newRecord } from './thread.ts';
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
 export const DEFAULT_SETTINGS: Settings = { send_default: 'steer' };
@@ -83,8 +85,8 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     held: pending ? state.held : null,
     snapshotSeq: seq,
     detailSeq: seq,
-    bodyVersions: {},
-    detailGeneration: state.detailGeneration + 1,
+    bodyVersions: NO_VERSIONS,
+    ...newRecord(state),
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,

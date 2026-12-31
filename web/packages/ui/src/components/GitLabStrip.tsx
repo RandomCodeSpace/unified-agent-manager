@@ -29,6 +29,7 @@ import { useApi } from '../ApiContext';
 import { describeError, type GitLabItemState, type GitLabPipelineState, type Item } from '../api';
 import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
+import { same } from '../state/same';
 import {
   gitLabCommitUrl,
   gitLabTreeUrl,
@@ -100,7 +101,7 @@ export function useGitLabOrigin(
         arrive(() => {
           if (controller.signal.aborted) return;
           read.current = key;
-          setState({ id: sessionId, value });
+          setState((was) => same(was, { id: sessionId, value }));
         }),
       () => {},
     );

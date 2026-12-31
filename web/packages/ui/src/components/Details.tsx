@@ -117,6 +117,14 @@ export function DetailsProvider({
   const order = useRef(0);
   const tick = useRef(0);
   const mounted = useRef(true);
+  /** The thread leaves the screen or comes back to it, and stays ready: what its open parts read stays with them. */
+  const away = useRef(false);
+  useLayoutEffect(() => {
+    away.current = false;
+    return () => {
+      away.current = true;
+    };
+  }, []);
   const retryPending = useRef(false);
   const [interestKey, setInterestKey] = useState(JSON.stringify(['', []]));
   const [retryRevision, setRetryRevision] = useState(0);
@@ -174,6 +182,7 @@ export function DetailsProvider({
       return () => {
         observer?.disconnect();
         interests.current.delete(token);
+        if (away.current) return;
         if (![...interests.current.values()].some((interest) => bodyKey(interest.ref) === key)) {
           blocked.current.delete(key);
           store.action({ type: 'release', key });
@@ -202,7 +211,13 @@ export function DetailsProvider({
     changed();
   }, [changed]);
 
+  /** The record that all of this was read for. */
+  const readFor = useRef('');
   useLayoutEffect(() => {
+    // A thread that comes back to the screen has it all still.
+    const record = JSON.stringify([session.id, session.epoch, generation]);
+    if (readFor.current === record) return;
+    readFor.current = record;
     lifetime.current++;
     disclosures.clear();
     editDiffs.clear();
@@ -222,9 +237,8 @@ export function DetailsProvider({
       tick.current = 0;
       for (const read of pendingReads.values()) read.controller.abort();
       pendingReads.clear();
-      editDiffs.clear();
     };
-  }, [changed, editDiffs]);
+  }, [changed]);
   useLayoutEffect(() => {
     if (!active) editDiffs.clear();
   }, [active, editDiffs]);

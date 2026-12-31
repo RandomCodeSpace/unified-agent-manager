@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { formAnswers } from '../../lib/answer';
 import { useArrivalGuard } from '../../lib/arrivalGuard';
+import { useLeave } from '../../lib/visit';
 import { autopilotAction } from '../../lib/composer';
 import { rememberFormAnswers } from '../../lib/transcript';
 import { COARSE, reportRespondError, type ComposerTask, secretOf } from './shared';
@@ -56,6 +57,8 @@ export function useAnswer({
   const secretId = secret ? answering!.interaction.id : '';
   const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
   if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });
+  // A thread that stays ready behind another keeps no password.
+  useLeave(() => setTypedSecret({ id: '', value: '' }));
   const secretValue =
     !secret || typedSecret.id !== secretId ? '' : secret.input === 'confirm' ? 'yes' : typedSecret.value;
 
