@@ -31,10 +31,26 @@ function outsideProject(command: string, roots: string[]): boolean {
 export function shellRisk(detail: string, roots: string[]): string {
   const cuts = [detail.lastIndexOf(CLI_WARNING), detail.lastIndexOf(SANDBOX_BYPASS)].filter((i) => i >= 0);
   const command = cuts.length ? detail.slice(0, Math.min(...cuts)) : detail;
+  return commandRisk(command, detail.includes(CLI_WARNING), detail.includes(SANDBOX_BYPASS), roots);
+}
+
+/** `shellRisk` of a command that comes apart from the CLI's marks, as in a summary's `ask`. */
+export function commandRisk(command: string, warned: boolean, unsandboxed: boolean, roots: string[]): string {
   const reasons: string[] = [];
-  if (detail.includes(SANDBOX_BYPASS)) reasons.push('Runs outside the sandbox');
-  if (detail.includes(CLI_WARNING)) reasons.push('Copilot warns about it');
+  if (unsandboxed) reasons.push('Runs outside the sandbox');
+  if (warned) reasons.push('Copilot warns about it');
   if (outsideProject(command, roots)) reasons.push('Outside the project');
   for (const [pattern, reason] of SHELL_RISKS) if (pattern.test(command)) reasons.push(reason);
   return reasons.slice(0, 3).join(' · ');
+}
+
+/** The line of a command that is most telling of its risk, with its number and how many there are; null when none is marked. */
+export function riskyLine(command: string, roots: string[]): { text: string; line: number; of: number } | null {
+  const lines = command.split('\n');
+  const marked = [...SHELL_RISKS.map(([pattern]) => pattern), { test: (l: string) => outsideProject(l, roots) }];
+  for (const mark of marked) {
+    const at = lines.findIndex((l) => mark.test(l));
+    if (at >= 0) return { text: lines[at].trim(), line: at + 1, of: lines.length };
+  }
+  return null;
 }

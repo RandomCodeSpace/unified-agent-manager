@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { shellRisk } from '../src/lib/shellRisk.ts';
+import { commandRisk, riskyLine, shellRisk } from '../src/lib/shellRisk.ts';
 
 const roots = ['/work/project'];
 
@@ -36,4 +36,16 @@ test('a harmless or unrecognised command gets no line, never a safe verdict', ()
     'grep -f patterns.txt notes.md',
   ])
     assert.equal(shellRisk(command, roots), '', command);
+});
+
+test('a command that comes without the marks of Copilot gets them beside it', () => {
+  assert.equal(commandRisk('ls', true, true, roots), 'Runs outside the sandbox · Copilot warns about it');
+  assert.equal(commandRisk('echo a\n\nWarning: x', false, false, roots), '');
+});
+
+test('the most telling line of a long command is named with its number', () => {
+  const command = 'cd web\nchmod +x run.sh\n  rm -f ~/.cache\necho done';
+  assert.deepEqual(riskyLine(command, roots), { text: 'rm -f ~/.cache', line: 3, of: 4 });
+  assert.deepEqual(riskyLine('cat /etc/hosts', roots), { text: 'cat /etc/hosts', line: 1, of: 1 });
+  assert.equal(riskyLine('go test ./...', roots), null);
 });

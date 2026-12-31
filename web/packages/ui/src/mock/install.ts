@@ -3014,19 +3014,69 @@ export function install(): {
   return { received, broadcast };
 }
 
-/** Mirrors the server's pendingAsk: the first pending permission, else the first pending question, yolo's own left out. */
+/** Mirrors the server's askOf (ask.go): the first pending permission, else the first pending question, yolo's own left out. */
 function askOf(interactions: readonly Interaction[]): Ask | undefined {
   const waiting = interactions.filter((i) => i.state === 'pending' && !i.auto);
   const i = waiting.find((x) => x.kind === 'permission') ?? waiting[0];
   if (!i) return undefined;
+  const { id, kind } = i;
+  const MAX = 200;
+  const COMMAND = 2000;
+  const clip = (text: string) => (text.length > MAX ? `${text.slice(0, MAX)}…` : text);
   const line = (text = '') => text.trim().split('\n')[0] ?? '';
-  if (i.kind === 'permission')
-    return { kind: i.kind, title: i.title, detail: i.detail?.trim().split('\n\n')[0] || undefined };
+  const cut = (is: boolean) => (is ? { cut: true } : {});
+  const text = i.detail?.trim() ?? '';
+  if (kind === 'permission') {
+    // The marks that the adapter writes behind a command or an address.
+    const marks = /\n\n(?:Warning: |Requests to run outside the sandbox\.)/.exec(text);
+    const about = marks ? text.slice(0, marks.index) : text;
+    const whole = i.title === 'Run shell command' && about.length <= COMMAND;
+    const detail = whole ? about : /^[{[]/.test(about) ? '' : clip(about.split('\n\n')[0]);
+    return {
+      id,
+      kind,
+      title: i.title,
+      detail: detail || undefined,
+      ...cut(detail !== about),
+      ...(text.includes('\n\nWarning: ') ? { warned: true } : {}),
+      ...(text.includes('\n\nRequests to run outside the sandbox.') ? { unsandboxed: true } : {}),
+      options: i.options,
+    };
+  }
   // Copilot's own ask_user form (no source) with one field reads as a question.
   const askUser = i.elicitation?.mode === 'form' && !i.elicitation.source && i.questions?.length === 1;
-  if (i.elicitation && !askUser) return { kind: i.kind, title: line(i.detail) || i.title };
+  if (i.elicitation && !askUser) {
+    const title = line(i.detail) || i.title;
+    return {
+      id,
+      kind,
+      title: clip(title),
+      ...cut(!!text && text !== clip(title)),
+      fields: i.questions?.length || undefined,
+    };
+  }
   const q = i.questions?.[0];
-  return { kind: i.kind, title: line(q?.text) || q?.header || i.title };
+  const title = clip(line(q?.text) || q?.header || i.title);
+  if (!q || i.secret) return { id, kind, title };
+  const reason = askUser ? clip(text) : '';
+  const about = {
+    id,
+    kind,
+    title,
+    reason: reason || undefined,
+    ...cut((q.text.trim() || title) !== title || reason !== text),
+  };
+  if (i.questions!.length > 1 || i.options?.length) return { ...about, fields: i.questions!.length };
+  const choices = q.choices ?? [];
+  const long = choices.findIndex((c) => c.length > MAX);
+  const shown = choices.slice(0, Math.min(6, long < 0 ? choices.length : long));
+  return {
+    ...about,
+    ...(shown.length ? { choices: shown } : {}),
+    ...(shown.length < choices.length ? { more_choices: choices.length - shown.length } : {}),
+    ...(q.multiple ? { multiple: true } : {}),
+    ...(q.custom ? { custom: true } : {}),
+  };
 }
 
 /** Mirrors the server's svgRoot: after a BOM, whitespace, `<?…?>`, `<!--…-->` and `<!…>`, does the text start with `<svg`? */
