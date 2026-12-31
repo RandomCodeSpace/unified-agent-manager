@@ -6,7 +6,7 @@ import { usePane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
 import type { ViewState } from '../../lib/useViewState';
 import { UsagePage } from '../UsageButton';
-import { ConnectionBanner } from './PageBars';
+import { ConnectionBanner } from './PageNotices';
 import { ViewLoading } from '../Panes';
 import { useWindows } from '../ui/late';
 import { Contained } from '../VisualBoundary';

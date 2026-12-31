@@ -13,6 +13,7 @@ import { useWholeText } from '../Details';
 import { TurnStrip } from '../GitLabStrip';
 import { Button } from '../ui/button';
 import { ActionItems, type ActionItem } from '../ui/actions';
+import { VisualBoundary } from '../VisualBoundary';
 import { lazyAgain } from '../../lib/lazyAgain';
 
 const TurnChangesReader = lazyAgain(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
@@ -71,8 +72,8 @@ function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
 }
 
 /**
- * What an ended turn left (DESIGN.md turn end): `files` (the turn's total change) for its end line, `actions` (copy the
- * reply, the turn's menu) at the line's end, `chips` (the GitLab items it touched, its side questions) in its details.
+ * What an ended turn left (DESIGN.md turn end): `files` (the turn's total change) for its end line, `copy` (of the
+ * reply, always there) and `actions` (the turn's menu) at the line's end, `chips` (the GitLab items it touched, its side questions) in its details.
  * Nothing the turn did not produce shows: no change, no files part.
  */
 export function useTurnOutcome({
@@ -187,26 +188,24 @@ export function useTurnOutcome({
           onOpen: openEdits,
         };
   const hasMenu = !!(end && (own || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
-  // Its row shows only when something is in it; the GitLab chips may still be loading, so an empty row hides itself.
-  const actions = end && (
-    <span className="flex shrink-0 items-center gap-1 pointer-coarse:ml-0.5 pointer-coarse:gap-5">
-      {reply?.text && (
-        <span className={cn('flex', copyClass)}>
-          <ReplyCopy reply={reply} />
-        </span>
-      )}
-      {hasMenu && (
-        <Menu
-          trigger={
-            <Button data-fork-anchor="" variant="ghost" size="icon-sm" aria-label="Turn actions" tone="neutral">
-              <Ellipsis />
-            </Button>
-          }
-        >
-          {() => <ActionItems items={menu} />}
-        </Menu>
-      )}
+  const copy = !!end && !!reply?.text && (
+    <span className={cn('flex pointer-coarse:mx-2.5', copyClass)}>
+      {/* A reply that cannot be read has its own line, with its report. */}
+      <VisualBoundary fallback={null} resetKey={reply}>
+        <ReplyCopy reply={reply} />
+      </VisualBoundary>
     </span>
+  );
+  const actions = hasMenu && (
+    <Menu
+      trigger={
+        <Button data-fork-anchor="" variant="ghost" size="icon-sm" aria-label="Turn actions" tone="neutral">
+          <Ellipsis />
+        </Button>
+      }
+    >
+      {() => <ActionItems items={menu} />}
+    </Menu>
   );
   const chips =
     (end && gitlab) || asides ? (
@@ -227,5 +226,5 @@ export function useTurnOutcome({
       />
     </Suspense>
   );
-  return { actions, chips, reader, files };
+  return { copy, actions, chips, reader, files };
 }

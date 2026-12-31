@@ -42,8 +42,8 @@ changed, and how many subagents and other Threads took part.
 - The line also tells if the last turn failed or stopped, and what to do. An earlier turn
   that failed or stopped keeps a short line at its place, but not if UAM tried it again
   and that went well.
-- Point at the line for **Copy message** and the turn's menu. In the details, each turn
-  has its own.
+- **Copy message** is always on the line. Point at the line for the turn's menu. In the
+  details, each turn has its own.
 - A turn that a routine or another Thread started, with no message of yours before it,
   has its own line.
 

@@ -46,6 +46,6 @@ test('a refused write leaves the first render, an open Thread and the shelves wo
   await user.click(settled);
   await waitFor(() => expect(settled.getAttribute('aria-expanded')).not.toBe(open));
   expect(refused).toHaveBeenCalled();
-  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
+  expect(screen.queryByText(withUam('UAM cannot draw this page'))).toBeNull();
   refused.mockRestore();
 });

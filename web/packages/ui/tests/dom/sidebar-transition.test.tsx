@@ -148,7 +148,7 @@ describe('Task list quiet regrouping', () => {
     const twice = sessions[0];
     send('snapshot', { ...snapshot, sessions: [...sessions, { ...twice }] });
     await waitFor(() => expect(document.querySelectorAll(`[data-key="${twice.id}"]`)).toHaveLength(1));
-    expect(document.body.textContent).not.toContain('UAM could not show this page');
+    expect(document.body.textContent).not.toContain('UAM cannot draw this page');
   });
 
   test('a Task entering the list appears immediately without an animation', async () => {

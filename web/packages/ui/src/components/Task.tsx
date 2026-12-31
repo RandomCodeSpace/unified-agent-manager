@@ -2,7 +2,6 @@
 // order in which their effects must run.
 
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import {
   LIVE,
   type Badge,
@@ -12,13 +11,13 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../api';
-import { movable } from '../lib/movable';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
-import { useLeave } from '../lib/visit';
+import type { Fault } from '../lib/undrawn';
 import type { HistoryRequest } from '../state';
-import { Composer, type Fill } from './Composer';
+import { Composer } from './Composer';
 import { useWorkColumnOpen } from './WorkColumn';
+import { Contained } from './VisualBoundary';
 import { useApp } from './common';
 import { SinceLine } from './task/SinceLine';
 import { TaskConversation } from './task/TaskConversation';
@@ -30,8 +29,10 @@ import { ThreadFrame } from './task/ThreadFrame';
 import { useAnswering } from './task/useAnswering';
 import { useBranchAndRewind } from './task/useBranchAndRewind';
 import { useEditResend } from './task/useEditResend';
+import { useFillIn } from './task/useFillIn';
 import { useGitLabItems } from './task/useGitLabItems';
 import { useKeepPlace } from './task/useKeepPlace';
+import { useMessagePlace } from './task/useMessagePlace';
 import { useStopCause } from './task/useStopCause';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
@@ -125,6 +126,7 @@ export const Task = memo(function Task({
     scrollerRef: scroller,
   });
   const liveDock = useLiveDock();
+  const [fault, setFault] = useState<Fault | null>(null);
   const history = useTaskHistory({
     session,
     compactWindow: session.representation === 'compact-v1',
@@ -150,13 +152,7 @@ export const Task = memo(function Task({
   );
   const { gitlabState, gitlabItems } = useGitLabItems(session, working);
   const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
-  // "Tell the agent why" after a Deny puts the start of a reply in the composer; `n` tells one press from the next.
-  const [fill, setFill] = useState<Fill | undefined>();
-  const explain = useCallback(
-    (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
-    [],
-  );
-  useLeave(() => fill && setFill(undefined));
+  const { fill, explain } = useFillIn();
   const { leave, expanded } = control;
   const addToMessage = useCallback(
     (text: string) => {
@@ -193,10 +189,8 @@ export const Task = memo(function Task({
   const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
   // The count line is away while the composer edits or shows a plan.
   const countsHidden = !!editing || requests.open?.kind === 'plan';
-  // While the panel covers the conversation, the message field is at its foot, in one line. It is the same field.
-  const [{ host, place }] = useState(() => movable({ focus: true }));
-  const field = useMemo(() => <div ref={place} className="min-w-0 flex-1" />, [place]);
   const oneLine = expanded && sidePanelInline && !viewed;
+  const { foot, draw } = useMessagePlace(oneLine);
   useKeepPlace(scroller);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
@@ -218,7 +212,7 @@ export const Task = memo(function Task({
         inline={sidePanelInline}
         control={control}
         column={column}
-        field={oneLine ? field : undefined}
+        field={foot}
         work={work.tab}
         sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} control={control} />}
         tabs={
@@ -243,25 +237,27 @@ export const Task = memo(function Task({
               onBack={backToThread}
             />
           ) : (
-            <TaskHeader
-              spawnerName={spawnerName}
-              spawnerBadge={spawnerBadge}
-              leading={leading}
-              session={session}
-              project={project}
-              state={state}
-              changes={changes}
-              failures={failures}
-              failureCause={stopCause.why?.cause}
-              onOpenChanges={control.openChanges}
-              onRefreshChanges={control.refreshChanges}
-              onOpenFiles={control.openFiles}
-              terminalOpen={control.panel.front === 'terminal'}
-              terminalRuns={control.commandRuns}
-              onTerminal={control.toggleTerminal}
-              evidence={!!work.links.checks}
-              column={column.columnButton}
-            />
+            <Contained what="The head of this thread" of={session.id}>
+              <TaskHeader
+                spawnerName={spawnerName}
+                spawnerBadge={spawnerBadge}
+                leading={leading}
+                session={session}
+                project={project}
+                state={state}
+                changes={changes}
+                failures={failures}
+                failureCause={stopCause.why?.cause}
+                onOpenChanges={control.openChanges}
+                onRefreshChanges={control.refreshChanges}
+                onOpenFiles={control.openFiles}
+                terminalOpen={control.panel.front === 'terminal'}
+                terminalRuns={control.commandRuns}
+                onTerminal={control.toggleTerminal}
+                evidence={!!work.links.checks}
+                column={column.columnButton}
+              />
+            </Contained>
           )}
           {!historyLoading && !viewed && <SinceLine session={session} onJump={(ids) => void history.jumpTo(ids)} />}
           <TaskConversation
@@ -292,6 +288,7 @@ export const Task = memo(function Task({
             onExplain={explain}
             secretAsked={!!requests.open?.interaction.secret}
             liveDock={liveDock}
+            onFault={setFault}
             dock={
               <TaskDock
                 session={session}
@@ -307,9 +304,9 @@ export const Task = memo(function Task({
                 onWork={workOn}
                 onThread={backToThread}
                 liveDock={liveDock}
+                fault={fault}
               >
-                {!oneLine && field}
-                {createPortal(
+                {draw(
                   <Composer
                     key={session.id}
                     session={session}
@@ -326,12 +323,10 @@ export const Task = memo(function Task({
                     spec={work.spec}
                     waiting={!active}
                     liveDock={liveDock}
-                    // In one line the tabs above it have them.
                     counts={!column.columnShown && !countsHidden && !oneLine ? work.counts : undefined}
                     onOpenSection={column.openSection}
                     oneLine={oneLine}
                   />,
-                  host,
                 )}
               </TaskDock>
             }

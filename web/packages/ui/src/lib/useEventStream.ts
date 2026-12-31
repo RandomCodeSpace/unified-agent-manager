@@ -61,7 +61,7 @@ export function useEventStream({
   checkVersion,
   markLooked,
   setAuth,
-  setNotice,
+  onGone,
   setFilter,
   FILTER_KEY,
   LOOKED_KEY,
@@ -75,7 +75,8 @@ export function useEventStream({
   checkVersion: (force: boolean) => void;
   markLooked: (id: string) => void;
   setAuth: Dispatch<SetStateAction<Auth>>;
-  setNotice: Dispatch<SetStateAction<string | null>>;
+  /** The selected thread is not on this service: a stale link, or one deleted elsewhere. */
+  onGone: () => void;
   setFilter: Dispatch<SetStateAction<string | null>>;
   FILTER_KEY: string;
   LOOKED_KEY: string;
@@ -117,7 +118,7 @@ export function useEventStream({
         recentTasks.remove(target);
         forgetArchive(target);
         dispatch({ type: 'select', id: null });
-        setNotice('That thread no longer exists.');
+        onGone();
       });
     };
     // A switch moves the open stream to the selected Thread; the workspace it carries is not sent again.
@@ -189,7 +190,7 @@ export function useEventStream({
         // A Thread chosen meanwhile stays: only the one still selected is dropped with a notice.
         if (selected() === opened) {
           dispatch({ type: 'select', id: null });
-          setNotice('That thread no longer exists.');
+          onGone();
         }
         // No snapshot came on this stream: a new one opens on the Thread selected now, or on none, with the Thread list.
         setStreamKey(increment);
@@ -371,7 +372,7 @@ export function useEventStream({
     FILTER_KEY,
     LOOKED_KEY,
     setAuth,
-    setNotice,
+    onGone,
     setFilter,
     sweptMembership,
   ]);

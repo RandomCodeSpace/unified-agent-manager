@@ -41,15 +41,15 @@ test('a choice keeps the typed answer, the last one of the two is sent, and a de
   expect(mock.received[0].body).toEqual({ answers: [['my own answer, longer']] });
 });
 
-test('a Thread that cannot be drawn is one row that still opens; the others stay', async () => {
+test('a Thread with a name of the wrong form is one row that still opens; the others stay', async () => {
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   const state = data.seed();
   state.tasks.find((t) => t.id === 't4')!.name = {} as string;
   vi.spyOn(data, 'seed').mockReturnValue(state);
   renderApp('#task=t3');
   await sidebar();
-  await waitFor(() => expect(taskRow('t4')?.textContent).toContain('This thread could not be shown'));
+  await waitFor(() => expect(taskRow('t4')?.textContent).toContain('Name not readable'));
   expect(taskRow('t3')?.textContent).toContain('Doctor');
-  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
+  expect(screen.queryByText(withUam('UAM cannot draw this page'))).toBeNull();
   quiet.mockRestore();
 });

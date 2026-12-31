@@ -1,36 +1,16 @@
 import { DiffCount, Dot as NodaicDot, Tag, Text, Tile, type TileProps, type Tone as NodaicTone } from '@nodaic/ui';
 import {
-  AppWindow,
   Archive,
   BookOpen,
-  Bot,
-  ChartColumn,
   ChartNoAxesCombined,
   CodeXml,
   Database,
-  Flame,
-  Gamepad2,
   GitBranch,
   Globe,
-  Library,
-  Lock,
-  MessageCircle,
-  Orbit,
-  Package,
-  Palette,
-  Puzzle,
-  Rocket,
-  Save,
   Server,
   ShieldCheck,
-  Smartphone,
-  Sprout,
   Terminal,
-  TestTube,
-  Turtle,
   Workflow,
-  Wrench,
-  Zap,
   CircleCheck,
   Clock,
   CornerDownLeft,
@@ -44,13 +24,15 @@ import {
   Ship as ShipIcon,
   Square,
   TriangleAlert,
-  type LucideIcon,
+  type LucideProps,
 } from 'lucide-react';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
+import { lazyAgain } from '../../lib/lazyAgain';
 import type { ShownState } from '../../lib/tasks';
+import { VisualBoundary } from '../VisualBoundary';
 import type { BlockTone } from '../ui/blocks';
 import { useSettings, useStreamLost } from './primitives';
 import { uamText } from '../ui/uam';
@@ -239,7 +221,9 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
   pink: 'text-badge-pink',
 };
 
-/** The icons of a project's badge. A badge without one gets one of the first `UNCHOSEN`, from its letter pair: keep these. */
+type ProjectGlyph = ComponentType<Pick<LucideProps, 'strokeWidth'>>;
+
+/** The first icons of a project's badge. A badge without one gets one of these, from its letter pair: keep them. */
 export const PROJECT_ICONS = [
   ['workflow', 'Workflow', Workflow],
   ['database', 'Database', Database],
@@ -251,34 +235,54 @@ export const PROJECT_ICONS = [
   ['shield', 'Shield', ShieldCheck],
   ['globe', 'Globe', Globe],
   ['code', 'Code', CodeXml],
-  ['rocket', 'Rocket', Rocket],
-  ['puzzle', 'Puzzle', Puzzle],
-  ['palette', 'Palette', Palette],
-  ['zap', 'Lightning', Zap],
-  ['flame', 'Flame', Flame],
-  ['sprout', 'Sprout', Sprout],
-  ['turtle', 'Turtle', Turtle],
-  ['test-tube', 'Test tube', TestTube],
-  ['orbit', 'Planet', Orbit],
-  ['package', 'Package', Package],
-  ['bot', 'Robot', Bot],
-  ['library', 'Books', Library],
-  ['bar-chart', 'Bar chart', ChartColumn],
-  ['lock', 'Lock', Lock],
-  ['app-window', 'App window', AppWindow],
-  ['save', 'Disk', Save],
-  ['wrench', 'Wrench', Wrench],
-  ['smartphone', 'Phone', Smartphone],
-  ['gamepad', 'Game controller', Gamepad2],
-  ['message', 'Message', MessageCircle],
 ] as const;
-const UNCHOSEN = 10;
+/** The other icons that the owner can choose. Their code comes with the first project that has one. */
+const LATE = new Map(
+  [
+    'rocket',
+    'puzzle',
+    'palette',
+    'zap',
+    'flame',
+    'sprout',
+    'turtle',
+    'test-tube',
+    'orbit',
+    'package',
+    'bot',
+    'library',
+    'bar-chart',
+    'lock',
+    'app-window',
+    'save',
+    'wrench',
+    'smartphone',
+    'gamepad',
+    'message',
+  ].map((name) => [name, lateIcon(name)]),
+);
+
+function lateIcon(name: string): ProjectGlyph {
+  const Glyph = lazyAgain(() =>
+    import('./moreIcons').then(({ MORE_ICONS }) => ({ default: MORE_ICONS.find(([key]) => key === name)![2] })),
+  );
+  // The tile is there without it.
+  return (props) => (
+    <VisualBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <Glyph {...props} />
+      </Suspense>
+    </VisualBoundary>
+  );
+}
 
 /** The icon of a badge and its glyph. An emoji of an earlier version has no glyph, and stays until the owner chooses. */
-export function projectIcon({ icon = '', text }: Badge): readonly [icon: string, Glyph?: LucideIcon] {
+export function projectIcon({ icon = '', text }: Badge): readonly [icon: string, Glyph?: ProjectGlyph] {
+  const late = LATE.get(icon);
+  if (late) return [icon, late];
   const chosen = PROJECT_ICONS.find(([key]) => key === icon);
   if (!chosen && /\p{Emoji_Presentation}/u.test(icon)) return [icon];
-  const [key, , Glyph] = chosen ?? PROJECT_ICONS[(Number.parseInt(text, 36) || 0) % UNCHOSEN];
+  const [key, , Glyph] = chosen ?? PROJECT_ICONS[(Number.parseInt(text, 36) || 0) % PROJECT_ICONS.length];
   return [key, Glyph];
 }
 

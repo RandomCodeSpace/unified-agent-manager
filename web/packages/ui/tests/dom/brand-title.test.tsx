@@ -25,10 +25,10 @@ describe('the UAM logo', () => {
 
   test('sign in names UAM accessibly and shows the standalone mark', () => {
     render(<Login onLoggedIn={() => {}} />);
-    const heading = screen.getByRole('heading', { level: 1, name: 'Sign in to UAM' });
-    expect(heading.querySelector('svg [data-arrow]')).toBeTruthy();
-    expect(heading.querySelector('[title]')?.getAttribute('title')).toBe('UAM');
-    expect(heading.textContent).toBe('Sign in');
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in to UAM' })).toBeTruthy();
+    const mark = screen.getByRole('img', { name: 'UAM' });
+    expect(mark.querySelector('svg [data-arrow]')).toBeTruthy();
+    expect(mark.getAttribute('title')).toBe('UAM');
   });
 });
 

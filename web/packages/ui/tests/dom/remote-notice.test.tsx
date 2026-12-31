@@ -1,4 +1,4 @@
-// The line that says, before UAM deletes the first merged branch on origin, that it does (components/RemoteNotice.tsx).
+// The line that says, before UAM deletes the first merged branch on origin, that it does (lib/usePageLines.ts).
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';

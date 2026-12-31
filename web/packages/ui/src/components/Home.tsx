@@ -23,6 +23,7 @@ import { ALL_ROUTINES } from '../lib/useHashRoute';
 import { LineCounts, Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, type Tone } from './common/status';
 import { relTime, useMedia, useMinuteTick } from './common/primitives';
 import { dateTime } from '../lib/clock';
+import { HomeNotices } from './app/PageNotices';
 import { Button } from './ui/button';
 import { plural } from '../lib/plural';
 import { statusLabel } from '../lib/words';
@@ -130,6 +131,7 @@ export function Home({
         >
           {firstRun ? (
             <div className="mx-auto flex max-w-[650px] flex-col gap-3">
+              <HomeNotices />
               <NdHeading level={1} size="l">
                 Start your first thread
               </NdHeading>
@@ -181,6 +183,7 @@ export function Home({
                 </NdHeading>
                 {(introduction || where) && <p className="text-caption text-muted">{introduction || where}</p>}
               </div>
+              <HomeNotices />
               <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
                 <SquarePen aria-hidden="true" />
                 New thread

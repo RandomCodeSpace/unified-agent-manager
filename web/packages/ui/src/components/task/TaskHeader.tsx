@@ -31,6 +31,7 @@ import { threadIssueName } from '../../lib/issues';
 import { plural } from '../../lib/plural';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
+import { usePane } from '../../lib/shownPane';
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
@@ -309,6 +310,8 @@ export const TaskHeader = memo(
     const actions = useTaskActions();
     const renaming = actions.renaming?.id === session.id && actions.renaming.place === 'header';
     const busy = !!actions.busy[session.id];
+    // Its last copy shows for longer than a moment, until the present one comes.
+    const refreshing = usePane((pane) => pane.refreshing);
     const name = taskName(session);
     const noGit = project?.no_git;
     // Below `sm` the title keeps the row: the state shows its glyph alone, and Terminal moves into the actions menu.
@@ -431,7 +434,9 @@ export const TaskHeader = memo(
               {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row. */}
               <HeaderState session={session} state={state} shown={shown} phone={phone} />
               {/* A Task action in flight is words: nothing in the header turns. */}
-              {busy && <output className="shrink-0">Updating…</output>}
+              {(busy || refreshing) && (
+                <output className="shrink-0">{refreshing ? 'Refreshing thread…' : 'Updating…'}</output>
+              )}
             </div>
             <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
               {renaming ? (

@@ -96,8 +96,14 @@ async function twoTabs() {
   await openWhole(user, path);
   const file = await screen.findByRole('tabpanel', { name: 'Files' });
   await within(file).findByText(/^1 of \d/);
-  // The colours of the code come later, and draw it one time more: a word of the language is then a part of its own.
-  await within(file).findAllByText('func', undefined, { timeout: 10_000 });
+  // The colours of the code come later, and draw it again. It is at rest once nothing was drawn for ten frames.
+  await import('../../src/lib/highlight');
+  for (let still = 0, was = ''; still < 10;) {
+    await frame();
+    const now = JSON.stringify(drawn.count);
+    still = now === was ? still + 1 : 0;
+    was = now;
+  }
   mock.broadcast('item', {
     session_id: 't1',
     append: true,
