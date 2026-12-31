@@ -315,7 +315,7 @@ interface StyleDraft extends OutputStyle {
 /** Copilot's own style, the built-in ones and the owner's, with the default one. */
 function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>) {
   const { settings } = useApp();
-  const { save, waits } = useRows();
+  const { save, takeBack, waits, answerOf } = useRows();
   const own = settings.output_styles ?? [];
   const [draft, setDraft] = useKept<StyleDraft | null>(ID, null);
   /** The removed ones too, while their rows offer "Undo". */
@@ -335,7 +335,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
     forget(style.name);
     // The service forgets a default that goes.
     const wasDefault = removed.some((r) => r.style.name === style.name && r.wasDefault);
-    void save(`style ${style.name}`, { output_styles: all, ...(wasDefault ? { output_style: style.name } : {}) });
+    void takeBack(`style ${style.name}`, { output_styles: all, ...(wasDefault ? { output_style: style.name } : {}) });
   }
   const isDefault = (name: string) =>
     current === name ? (
@@ -389,15 +389,16 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
           if (!style) return null;
           if (draft?.original === name)
             return (
-              <li key={name} className="col-span-full py-2">
+              <ListItem key={name} title={null}>
                 {form}
-              </li>
+              </ListItem>
             );
           return (
             <ListItem
               key={name}
               title={name}
               gone={leftOf(name, () => putBack(style))}
+              answer={answerOf(`style ${name}`)}
               cells={<ListCell width="s">{current === name ? 'Default' : ''}</ListCell>}
               actions={
                 <>
@@ -418,7 +419,6 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
               }
             >
               {firstLine(style.text)}
-              <RowAnswer id={`style ${name}`} />
             </ListItem>
           );
         })}

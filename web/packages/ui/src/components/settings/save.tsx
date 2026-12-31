@@ -38,10 +38,18 @@ export interface Rows {
    * form that stays until it is saved, so the page shows only what the service stored, and there is no Undo.
    */
   save: (id: string, patch: SettingsPatch, form?: boolean) => Promise<boolean>;
+  /** Saves `patch` as what takes the last change back: after it, the row says nothing more. */
+  takeBack: (id: string, patch: SettingsPatch) => Promise<boolean>;
 }
 
 const nothing = () => Promise.resolve(false);
-const RowsContext = createContext<Rows>({ answerOf: () => null, waits: () => false, run: nothing, save: nothing });
+const RowsContext = createContext<Rows>({
+  answerOf: () => null,
+  waits: () => false,
+  run: nothing,
+  save: nothing,
+  takeBack: nothing,
+});
 export const useRows = () => useContext(RowsContext);
 
 /** The kept state, and who shows some of it. */
@@ -195,15 +203,15 @@ export function SettingsRows({
         return false;
       }
     };
+    const takeBack: Rows['takeBack'] = (id, patch) =>
+      run(id, () => patchSettings(patch, patch as Partial<Settings>), { done: false });
     const save: Rows['save'] = (id, patch, form = false) => {
       const back = form ? null : backTo(now.current, patch);
       return run(id, () => patchSettings(patch, form ? {} : (patch as Partial<Settings>)), {
-        undo: back
-          ? () => void run(id, () => patchSettings(back, back as Partial<Settings>), { done: false })
-          : undefined,
+        undo: back ? () => void takeBack(id, back) : undefined,
       });
     };
-    return { run, save };
+    return { run, save, takeBack };
   }, [page, patchSettings]);
   const { answers } = said;
   const [store] = useState(() => newKept(kept));

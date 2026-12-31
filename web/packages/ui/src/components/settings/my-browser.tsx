@@ -1,5 +1,5 @@
 // The two browsers that agents can use: the owner's own one, and one Chrome on the server.
-import { ButtonLink, SettingGroup } from '@nodaic/ui';
+import { ButtonLink, SettingGroup, Code, Question } from '@nodaic/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type BrowserStatus, type OwnerBrowser, type PlaywrightCli } from '../../api';
@@ -7,17 +7,7 @@ import { counted } from '../../lib/worktrees';
 import { CopyRow, inspectAddresses } from '../CopyRow';
 import { Skeleton, useSettings } from '../common';
 import { Button } from '../ui/button';
-import {
-  Fault,
-  GroupQuestion,
-  NumberRow,
-  Said,
-  SettingRow,
-  SwitchRow,
-  type AddSetting,
-  type SearchSources,
-  Mono,
-} from './parts';
+import { Fault, NumberRow, Said, SettingRow, SwitchRow, type AddSetting, type SearchSources } from './parts';
 import { useRows } from './save';
 
 const DEFAULT_PORT = 9222;
@@ -150,7 +140,7 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
       size="sm"
       variant="secondary"
       loading={busy === 'disconnect'}
-      disabled={!!busy || asked}
+      disabled={!!busy}
       onClick={() => setAsked(true)}
     >
       Disconnect…
@@ -176,11 +166,10 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
         )}
         {owner && !ready && <PortFault owner={owner} />}
         {owner && !ready && !owner.cut && <StartSteps />}
-        {asked && owner && (
-          <GroupQuestion
-            name="My browser"
-            title={`${counted(owner.threads, 'thread loses', 'threads lose')} the browser at once.`}
-            text={<p>Agents can use it again after Check again.</p>}
+        {ready && !owner.cut && (
+          <Question
+            open={asked}
+            title={`${counted(owner.threads, 'thread loses', 'threads lose')} the browser at once. Agents can use it again after Check again.`}
             onCancel={() => setAsked(false)}
             actions={
               <Button
@@ -193,18 +182,18 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
                 Disconnect the browser
               </Button>
             }
-          />
-        )}
-        {ready && !owner.cut && owner.asks && (
-          <Fault tone="neutral" title="The browser asks you for each thread" action={disconnect}>
-            {uses} When a thread waits, press Allow in the browser. If an old question is open there, close it with
-            Cancel first.
-          </Fault>
-        )}
-        {ready && !owner.cut && !owner.asks && (
-          <Fault tone="warning" title="The browser connects without a question" action={disconnect}>
-            Each program on this server that can reach port {owner.port} can control it. {uses}
-          </Fault>
+          >
+            {owner.asks ? (
+              <Fault tone="neutral" title="The browser asks you for each thread" action={disconnect}>
+                {uses} When a thread waits, press Allow in the browser. If an old question is open there, close it with
+                Cancel first.
+              </Fault>
+            ) : (
+              <Fault tone="warning" title="The browser connects without a question" action={disconnect}>
+                Each program on this server that can reach port {owner.port} can control it. {uses}
+              </Fault>
+            )}
+          </Question>
         )}
       </div>
       <NumberRow
@@ -300,7 +289,7 @@ export function ServerBrowser({ browsers: { status, error, busy, run } }: Browse
           title={server.version || 'A browser'}
           help={
             <>
-              <Mono>{server.program}</Mono>
+              <Code plain>{server.program}</Code>
               {cli?.version && `, driven by playwright-cli ${cli.version}`}.{' '}
               {server.runs ? uses : 'It does not run now.'}
             </>

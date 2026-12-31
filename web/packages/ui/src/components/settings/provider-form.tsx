@@ -1,5 +1,5 @@
 // The form of a provider with its own models: an endpoint, whose models are chosen from its list or typed in.
-import { CheckboxGroup, Field, Fieldset, InlineForm, Question } from '@nodaic/ui';
+import { CheckboxGroup, Code, Field, Fieldset, InlineForm, Question } from '@nodaic/ui';
 import { useCallback, useState, type SubmitEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type CustomModel } from '../../api';
@@ -396,7 +396,7 @@ function ModelChoice({
           checked={chosen}
           onCheckedChange={(on) => change({ selected: toggled(d.selected, on) })}
         >
-          <span className="font-mono text-caption break-all">{id}</span>
+          <Code plain>{id}</Code>
         </Checkbox>
         {chosen && chats && (
           <Checkbox

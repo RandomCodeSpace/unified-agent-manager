@@ -50,7 +50,7 @@ test('a browser that is connected says who can use it; Disconnect asks, and take
   expect(page.getByText('The browser connects without a question')).toBeTruthy();
   expect(page.getByText(/2 threads use it now\./)).toBeTruthy();
   await user.click(page.getByRole('button', { name: 'Disconnect…' }));
-  const asks = within(await page.findByRole('group', { name: '2 threads lose the browser at once.' }));
+  const asks = within(await page.findByRole('group', { name: /^2 threads lose the browser at once\./ }));
   await user.click(asks.getByRole('button', { name: 'Disconnect the browser' }));
   expect(await page.findByText('You disconnected the browser')).toBeTruthy();
   expect(page.queryByRole('button', { name: /^Disconnect/ })).toBeNull();

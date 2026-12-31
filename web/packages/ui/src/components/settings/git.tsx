@@ -1,11 +1,11 @@
 // Git and pipelines: what goes back to a thread, Ship, and the texts of commits and requests.
-import { InlineForm, SettingGroup } from '@nodaic/ui';
+import { InlineForm, SettingGroup, Code } from '@nodaic/ui';
 import { useId } from 'react';
 import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../api';
 import { useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Page, SettingRow, SwitchRow, TextRow, onCount, type AddSetting, type SearchSources, Mono } from './parts';
+import { Page, SettingRow, SwitchRow, TextRow, onCount, type AddSetting, type SearchSources } from './parts';
 import { useKept, useRows } from './save';
 
 export const gitState = (s: Settings) => onCount([s.ci_fix_loop, s.review_feedback, s.gitlab_auto_investigate, s.ship]);
@@ -74,7 +74,7 @@ export function GitPage() {
           patch={(ship) => ({ ship })}
         />
         {settings.ship && (
-          <div className="pl-7">
+          <SettingGroup>
             <SwitchRow
               id="ship-review"
               title="Review by a second model"
@@ -82,7 +82,7 @@ export function GitPage() {
               on={!!settings.ship_review}
               patch={(ship_review) => ({ ship_review })}
             />
-          </div>
+          </SettingGroup>
         )}
       </SettingGroup>
       <SettingGroup
@@ -113,7 +113,7 @@ export function GitPage() {
           patch={(enabled) => ({ coauthor: { ...coauthor, enabled } })}
         />
         {coauthor.enabled && (
-          <div className="pl-7">
+          <SettingGroup>
             <TextRow
               id="git-coauthor-name"
               title="Co-author name"
@@ -123,7 +123,7 @@ export function GitPage() {
               value={coauthor.name ?? ''}
               onSave={(name) => save('git-coauthor-name', { coauthor: { enabled: true, name } })}
             />
-          </div>
+          </SettingGroup>
         )}
       </SettingGroup>
     </Page>
@@ -164,7 +164,7 @@ function Instructions({
         help={
           <>
             {saved ? (
-              <Mono>{first.length > 80 ? `${first.slice(0, 80)}…` : first}</Mono>
+              <Code plain>{first.length > 80 ? `${first.slice(0, 80)}…` : first}</Code>
             ) : (
               `Default${standard ? `: ${standard}` : ''}.`
             )}{' '}

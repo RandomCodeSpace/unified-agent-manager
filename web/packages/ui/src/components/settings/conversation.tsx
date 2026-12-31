@@ -131,7 +131,7 @@ export function ConversationPage({
           patch={(suggest_settle) => ({ suggest_settle })}
         />
         {settings.suggest_settle !== false && (
-          <div className="pl-7">
+          <SettingGroup>
             <SettingRow id="settle-check-minutes" title="Check finished threads every">
               <Segmented
                 value={String(settings.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES)}
@@ -143,7 +143,7 @@ export function ConversationPage({
                 }
               />
             </SettingRow>
-          </div>
+          </SettingGroup>
         )}
       </SettingGroup>
       <SettingGroup title="Limits and failures">
@@ -156,7 +156,7 @@ export function ConversationPage({
           patch={(on) => ({ thread_limit: on ? FIRST_THREAD_LIMIT : null })}
         />
         {!!settings.thread_limit && (
-          <div className="pl-7">
+          <SettingGroup>
             <SettingRow id="thread-limit-number" title="Threads that work at the same time">
               <Select
                 className="w-24"
@@ -165,7 +165,7 @@ export function ConversationPage({
                 onValueChange={(v) => void save('thread-limit-number', { thread_limit: Number(v) })}
               />
             </SettingRow>
-          </div>
+          </SettingGroup>
         )}
         <SwitchRow
           id="failure-retry"
@@ -190,8 +190,6 @@ export function ConversationPage({
           more="They can also use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Messages queued behind a continued turn go after it."
         >
           <Segmented
-            // Clear of the area around "More" that a finger presses.
-            className="pointer-coarse:mt-1.5"
             value={settings.resume_turns ?? 'allow_all'}
             items={RESUME_TURNS}
             onValueChange={(v) =>

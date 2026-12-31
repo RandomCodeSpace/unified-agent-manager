@@ -13,6 +13,7 @@ import {
   SettingGroup,
   Table,
   Text,
+  Code,
 } from '@nodaic/ui';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
@@ -38,7 +39,7 @@ import {
   SettingRow,
   type AddSetting,
   type SearchSources,
-  Mono,
+  ifRefused,
 } from './parts';
 import { useKept, useLeft, useRows } from './save';
 
@@ -197,7 +198,7 @@ function Runs({ runs }: Readonly<{ runs: ComputerCommand[] }>) {
     >
       {runs.map((c) => (
         <div key={c.id}>
-          <Mono>{c.command}</Mono> for {c.thread}, since {clockTime(c.at)}.
+          <Code plain>{c.command}</Code> for {c.thread}, since {clockTime(c.at)}.
         </div>
       ))}
       <div>
@@ -295,7 +296,7 @@ function Rules({
   rules,
   change,
 }: Readonly<{ rules: ComputerRule[]; change: (id: string, next: ComputerChange) => Promise<boolean> }>) {
-  const { waits } = useRows();
+  const { waits, answerOf } = useRows();
   const [draft, setDraft] = useKept<string | null>(RULES, null);
   const { rows, leave, leftOf, forget } = useLeft(rules.map(ruleKey));
   /** Also the removed ones, which keep their place for a moment. */
@@ -365,20 +366,23 @@ function Rules({
             return (
               <ListItem
                 key={key}
-                title={<Mono translate="no">{rule.text}</Mono>}
+                title={
+                  <Code plain translate="no">
+                    {rule.text}
+                  </Code>
+                }
                 gone={leftOf(key, () => {
                   forget(key);
                   void change(key, { add_rule: rule.text });
                 })}
+                answer={ifRefused(answerOf(key))}
                 cells={<ListCell>{ruleScope(rule)}</ListCell>}
                 actions={
                   <Button size="sm" variant="secondary" aria-label={`Remove ${rule.text}`} onClick={() => remove(rule)}>
                     Remove
                   </Button>
                 }
-              >
-                <RowAnswer id={key} />
-              </ListItem>
+              />
             );
           })}
         </List>
@@ -519,13 +523,9 @@ function History({ query, setQuery, list, error, download }: Readonly<ReturnType
               header: 'Command',
               // A long command is folded to three lines; the title and the download have all of it.
               cell: (c) => (
-                <code
-                  translate="no"
-                  title={c.command}
-                  className="line-clamp-3 font-mono text-caption [overflow-wrap:anywhere] whitespace-pre-wrap"
-                >
+                <Code plain translate="no" title={c.command} className="line-clamp-3 whitespace-pre-wrap">
                   {c.command}
-                </code>
+                </Code>
               ),
             },
             {

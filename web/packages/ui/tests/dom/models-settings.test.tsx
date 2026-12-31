@@ -45,7 +45,7 @@ describe('what the menus offer', () => {
     const toggle = page.getByRole('switch', { name: 'Show Kimi K3' });
     await user.click(toggle);
     const row = within(toggle.closest('li')!);
-    expect((await row.findByRole('alert')).textContent).toContain('Not saved. the settings file is read-only');
+    expect(await row.findByText(/Not saved\. the settings file is read-only/)).toBeTruthy();
     expect(checked(page.getByRole('switch', { name: 'Show Kimi K3' }))).toBe('true');
   });
 

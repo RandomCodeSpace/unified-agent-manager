@@ -1,4 +1,4 @@
-import { CheckIcon, CodeBlock, DownloadIcon, List, ListItem, RefreshIcon, SettingGroup, Text } from '@nodaic/ui';
+import { CheckIcon, CodeBlock, DownloadIcon, List, ListItem, RefreshIcon, SettingGroup, Text, Code } from '@nodaic/ui';
 import { useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type Health, type HealthCheck } from '../../api';
@@ -6,7 +6,7 @@ import { saveBlob } from '../../lib/assist';
 import { Skeleton, dateTime, timeAgo, useApp } from '../common';
 import { SETTINGS_PAGES, settingsPage } from '../SettingsNav';
 import { Button } from '../ui/button';
-import { Fault, Page, type AddSetting, Mono } from './parts';
+import { Fault, Page, type AddSetting } from './parts';
 import { UamService } from './uam-service';
 
 type Open = (page: string, setting?: string) => void;
@@ -32,7 +32,7 @@ function Finding({ check, open }: Readonly<{ check: HealthCheck; open: Open }>) 
     >
       <p>
         <span className="sr-only">{check.state === 'broken' ? 'Broken.' : 'Look at this.'} </span>
-        {check.text} {check.detail && <Mono>{check.detail}</Mono>}
+        {check.text} {check.detail && <Code plain>{check.detail}</Code>}
       </p>
       {check.fix && <p>{check.fix}</p>}
     </Fault>
@@ -167,7 +167,7 @@ export function HealthPage({
       {!health && running && <Skeleton label="Running the checks…" rows={6} />}
       {passed.length > 0 && (
         <SettingGroup title={`${passed.length} ${meta?.service ? 'more ' : ''}checks passed`}>
-          <List compact lines aria-label="Checks that passed">
+          <List compact="tight" lines aria-label="Checks that passed">
             {passed.map((check) => (
               <ListItem
                 key={check.name + check.text}
@@ -180,7 +180,7 @@ export function HealthPage({
                   <span className="grid gap-x-3 @min-[40rem]/nd-settings:grid-cols-[13.5rem_minmax(0,1fr)]">
                     <span className="font-medium">{check.name}</span>
                     <Text as="span" size="s" tone="neutral">
-                      {check.text} {check.detail && <Mono>{check.detail}</Mono>}
+                      {check.text} {check.detail && <Code plain>{check.detail}</Code>}
                     </Text>
                   </span>
                 }
