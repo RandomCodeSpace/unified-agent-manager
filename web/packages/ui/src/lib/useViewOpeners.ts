@@ -12,15 +12,15 @@ export function useViewOpeners({
   pushView,
   code: { views, dropDialogs },
   closeSidebar,
-  sidebarOpener,
+  searchOpener,
 }: {
   view: ViewState;
   /** Set by a move between views (see useHashRoute). */
   pushView: RefObject<boolean>;
   code: PageCode;
   closeSidebar: () => void;
-  /** The control that opened the New palette or the search, which is gone by the time one of their rows is chosen. */
-  sidebarOpener: RefObject<Element | null>;
+  /** The control that opened the search, whose place the search has by the time one of its rows is chosen. */
+  searchOpener: RefObject<Element | null>;
 }) {
   const { setSettingsOpen, setRoutinesFor, putSettings, putRoutines } = set;
   useLayoutEffect(() => {
@@ -92,9 +92,9 @@ export function useViewOpeners({
           putSettings({ tokenPrices: target === 'token-prices', page }, (o) => (target ? true : !o));
         });
       },
-      onRoutines: (project: Project) => showRoutines(project.id, false, sidebarOpener.current),
+      onRoutines: (project: Project) => showRoutines(project.id, false, searchOpener.current),
     }),
-    [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, sidebarOpener],
+    [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, searchOpener],
   );
   return { closeView, showSettings, openAccount, openModels, openSettingsPage, showRoutines, viewActions };
 }

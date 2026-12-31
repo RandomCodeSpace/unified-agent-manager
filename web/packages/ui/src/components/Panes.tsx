@@ -223,11 +223,13 @@ const FIRST_TRY_MS = 5000;
  */
 export function PaneView({
   view: { settingsOpen, routinesFor, newTask },
+  searchOpen,
   mismatched,
   code: { views, viewsFailed },
   children,
 }: Readonly<{
   view: ViewState;
+  searchOpen: boolean;
   mismatched: PaneFacts['mismatched'];
   code: PageCode;
   children: React.ReactNode;
@@ -249,6 +251,7 @@ export function PaneView({
       settingsOpen,
       routinesFor,
       newTask,
+      searchOpen,
       mismatched,
       codeHere,
       codeFailed: !codeHere && viewsFailed,
@@ -256,7 +259,7 @@ export function PaneView({
       loading,
       connection,
     }),
-    [settingsOpen, routinesFor, newTask, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
+    [settingsOpen, routinesFor, newTask, searchOpen, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
   );
   return <PaneContext value={pane}>{children}</PaneContext>;
 }

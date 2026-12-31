@@ -5,7 +5,7 @@ import { memo, Suspense, useContext, useMemo } from 'react';
 import type { Meta } from '../../api';
 import { lazyAgain } from '../../lib/lazyAgain';
 import { usePage } from '../../lib/page';
-import { PaneContext } from '../../lib/shownPane';
+import { PaneContext, usePane } from '../../lib/shownPane';
 import { DiskNotice } from '../DiskNotice';
 import type { SettingsPage } from '../SettingsNav';
 import { ConnectionWords } from '../sidebar/connection';
@@ -44,23 +44,35 @@ export function ConnectionBanner() {
   );
 }
 
-export const PageBars = memo(function PageBars({
-  providers: { unavailable, slowToStart },
-  noticeLine: { notice, setNotice },
-  onAccount,
-  onSettingsPage,
-}: Readonly<{
+export type PageBarsProps = Readonly<{
   providers: ReturnType<typeof useProviderBars>;
   noticeLine: ReturnType<typeof useNoticeLine>;
   /** Opens Settings on a provider's account; none while Settings is open. */
   onAccount: ((provider: string) => void) | undefined;
   onSettingsPage: (page: SettingsPage, setting?: string) => void;
-}>) {
+}>;
+
+/** `place`: at the top of a view, or in the list of threads, which has the whole page on Home and for a search. */
+export const PageBars = memo(function PageBars({
+  providers: { unavailable, slowToStart },
+  noticeLine: { notice, setNotice },
+  onAccount,
+  onSettingsPage,
+  place,
+  disk = true,
+}: PageBarsProps &
+  Readonly<{
+    place: 'view' | 'list';
+    /** Without it, something else says that the disk is full. */
+    disk?: boolean;
+  }>) {
+  const listShown = usePane((pane) => pane.listShown);
   const loaded = usePage((s) => s.loaded);
   const saveError = usePage((s) => s.saveError);
   const diskLow = usePage((s) => s.diskLow);
   const unreadable = usePage((s) => s.unreadable);
   const remoteNotice = usePage((s) => !!s.settings.remote_notice);
+  if (listShown !== (place === 'list')) return null;
   return (
     <>
       <ConnectionBanner />
@@ -93,7 +105,7 @@ export const PageBars = memo(function PageBars({
           {saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}
         </Banner>
       )}
-      <DiskNotice disk={loaded ? diskLow : undefined} onOpen={onSettingsPage} />
+      {disk && <DiskNotice disk={loaded ? diskLow : undefined} onOpen={onSettingsPage} />}
       <Suspense>
         {unreadable && <UnreadableNotice entries={unreadable} />}
         {loaded && remoteNotice && (

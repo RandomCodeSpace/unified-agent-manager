@@ -1,17 +1,10 @@
-import { ChoiceList, Popover, Row, RowGroup, RowList, SearchInput, type ChoiceHint } from '@nodaic/ui';
+import { ChoiceList, Popover, Row, RowList, SearchInput } from '@nodaic/ui';
 import { Check, ChevronDown, Clock, Layers, Settings } from 'lucide-react';
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import type { Project } from '../api';
 import { searchProjects } from '../lib/tasks';
 import { HostMark, ProjectBadge } from './common/status';
 import { Button } from './ui/button';
-
-/** The keys of Search. */
-export const KEY_HINTS: readonly ChoiceHint[] = [
-  { keys: '↑ ↓', label: 'Navigate' },
-  { keys: 'Enter', label: 'Select' },
-  { keys: 'Esc', label: 'Close' },
-];
 
 /** The row of no filter. A Project's id is never empty. */
 const ALL = 'all';
@@ -22,70 +15,72 @@ const ALL_MARK = (
   </span>
 );
 
-/** Inside Search, selecting a project scopes the sidebar and leaves the input ready for a query. */
-export function SearchProjects({
+/** The projects of the list of threads, with how many threads need the owner in each. */
+export function ProjectList({
   projects,
-  query,
-  filter,
+  chosen,
+  need,
   onPick,
   onEdit,
   onRoutines,
+  narrow,
 }: Readonly<{
   projects: Project[];
-  query: string;
-  filter: string | null;
+  /** The one that the list is filtered to. */
+  chosen: string | null;
+  /** How many threads of a project need the owner; of all of them for null. */
+  need: (id: string | null) => number;
   onPick: (id: string | null) => void;
   onEdit: (project: Project) => void;
   onRoutines: (project: Project) => void;
+  /** The names need the place at the end: the numbers stand below them. */
+  narrow: boolean;
 }>) {
-  const matches = searchProjects(projects, query);
-  if (!matches.length && query.trim()) return null;
+  const number = (id: string | null) => {
+    const n = need(id);
+    return n > 0 && <span className="text-attention tabular-nums">{n === 1 ? '1 needs you' : `${n} need you`}</span>;
+  };
+  const end = (id: string | null) => {
+    return (
+      <span className="flex items-center gap-1.5">
+        {!(narrow && id) && number(id)}
+        {chosen === id && <Check aria-hidden="true" className="size-4" />}
+      </span>
+    );
+  };
   return (
-    <RowList label="Project filter" className="mb-1">
-      <RowGroup fixed title="Projects">
-        {!query.trim() && (
-          <Row
-            data-scope=""
-            mark={ALL_MARK}
-            chosen={filter ? false : 'quiet'}
-            end={!filter && <Check aria-hidden="true" />}
-            chosenAs="pressed"
-            onClick={() => onPick(null)}
-          >
-            All projects
-          </Row>
-        )}
-        {matches.map((p) => (
-          <Row
-            key={p.id}
-            data-scope={p.id}
-            mark={<ProjectBadge badge={p.badge} size="m" />}
-            detail={p.scratch ? undefined : p.dir}
-            chosen={p.id === filter ? 'quiet' : false}
-            center
-            end={p.id === filter && <Check aria-hidden="true" />}
-            chosenAs="pressed"
-            onClick={() => onPick(p.id)}
-            actionsShow="always"
-            actions={[
-              { label: `Routines of ${p.name}`, icon: <Clock />, onClick: () => onRoutines(p) },
-              ...(p.web_url
-                ? [
-                    {
-                      label: `Open ${p.name} on the web`,
-                      icon: <HostMark href={p.web_url} branchLink={p.branch_link} />,
-                      href: p.web_url,
-                      target: '_blank' as const,
-                    },
-                  ]
-                : []),
-              { label: `Edit ${p.name}`, icon: <Settings />, onClick: () => onEdit(p) },
-            ]}
-          >
-            {p.name}
-          </Row>
-        ))}
-      </RowGroup>
+    <RowList label="Projects">
+      <Row mark={ALL_MARK} chosen={!chosen && 'quiet'} chosenAs="pressed" end={end(null)} onClick={() => onPick(null)}>
+        All projects
+      </Row>
+      {projects.map((p) => (
+        <Row
+          key={p.id}
+          mark={<ProjectBadge badge={p.badge} size="m" />}
+          detail={(narrow && number(p.id)) || (p.scratch ? undefined : p.dir)}
+          chosen={p.id === chosen && 'quiet'}
+          chosenAs="pressed"
+          end={end(p.id)}
+          onClick={() => onPick(p.id)}
+          actionsShow="always"
+          actions={[
+            { label: `Routines of ${p.name}`, icon: <Clock />, onClick: () => onRoutines(p) },
+            ...(p.web_url
+              ? [
+                  {
+                    label: `Open ${p.name} on the web`,
+                    icon: <HostMark href={p.web_url} branchLink={p.branch_link} />,
+                    href: p.web_url,
+                    target: '_blank' as const,
+                  },
+                ]
+              : []),
+            { label: `Settings of ${p.name}`, icon: <Settings />, onClick: () => onEdit(p) },
+          ]}
+        >
+          {p.name}
+        </Row>
+      ))}
     </RowList>
   );
 }

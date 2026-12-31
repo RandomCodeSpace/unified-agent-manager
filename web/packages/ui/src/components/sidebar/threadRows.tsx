@@ -3,7 +3,7 @@
 
 import { Rows, Translation, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
 import { Pin, Sparkles } from 'lucide-react';
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import { useDrafts } from '../../lib/useDrafts';
 import { useStore } from '../../lib/page';
@@ -11,7 +11,7 @@ import { childParts, type threadTree, type ThreadBranch } from '../../lib/tasks'
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { menuData, pressOf } from '../ui/actions';
 import { ThreadTip } from '../ui/late';
-import { isLost, rowMaker } from './items';
+import { isLost, rowMaker, type WideList } from './items';
 
 /** For a list that is not on screen: what the threads do now draws nothing there. */
 export const NO_DOING: Readonly<Record<string, Doing>> = {};
@@ -25,6 +25,10 @@ export interface ThreadRowsData {
   current?: string;
   /** A heading above the threads that are not pinned. */
   title?: string;
+  /** What each row says beside or below its name, on a page that is the list itself. */
+  wide?: WideList;
+  /** Only what can settle, each with the reason. */
+  settles?: boolean;
   /** Without it no card closes, and none counts its settled threads: a result of a search is only a part of them. */
   cards?: {
     closed: (id: string) => boolean;
@@ -41,6 +45,8 @@ export function useThreadSections({
   customModels,
   current,
   title = '',
+  wide,
+  settles,
   cards,
 }: ThreadRowsData): readonly RowSection[] {
   const drafts = useDrafts();
@@ -52,6 +58,11 @@ export function useThreadSections({
         doing: doing[s.id],
         draft: s.id !== current && s.stage !== 'archived' && drafts.has(s.id),
         customModels,
+        settles,
+        columns: wide?.columns,
+        // Only the words of a request depend on the room and on the code that reads it.
+        fits: wide && (s.ask ? wide.fits : 0),
+        asked: s.ask && wide?.asked,
         ...more,
       });
     const branch = ({ thread, children }: ThreadBranch): RowItem => {
@@ -67,7 +78,7 @@ export function useThreadSections({
       list.push({ id: 'pinned', title: 'Pinned', icon: <Pin />, look: 'tray', rows: pinned.map(branch) });
     list.push({ id: 'threads', title, rows: others.map(branch) });
     return list;
-  }, [make, pinned, others, projectOf, doing, customModels, current, title, cards, drafts]);
+  }, [make, pinned, others, projectOf, doing, customModels, current, title, wide, settles, cards, drafts]);
 }
 
 /** What a person can do with a thread in a list. */
@@ -75,6 +86,7 @@ function useThreadPress(
   control: RefObject<RowsControl | null>,
   projectOf: ReadonlyMap<string, Project>,
   customModels?: readonly CustomModel[],
+  onButton?: (value: string, id: string) => boolean,
 ) {
   const a = useTaskActions();
   const store = useStore();
@@ -87,8 +99,11 @@ function useThreadPress(
     return {
       onOpen: a.select,
       actions: (id: string) => menuData(items(id), 'settle'),
-      onAction: (action: string, id: string) =>
-        action === 'rename' ? void control.current?.rename(id) : pressOf(items(id), action)?.(),
+      onAction: (action: string, id: string) => {
+        if (onButton?.(action, id)) return;
+        if (action === 'rename') control.current?.rename(id);
+        else pressOf(items(id), action)?.();
+      },
       tipOf: (id: string) => {
         const s = find(id);
         return s && !isLost(s) ? <ThreadTip of={[s, projectOf.get(s.project_id), customModels]} /> : undefined;
@@ -115,7 +130,7 @@ function useThreadPress(
         },
       },
     };
-  }, [a, store, control, projectOf, customModels]);
+  }, [a, store, control, projectOf, customModels, onButton]);
 }
 
 /** The name of a card, and of the button that opens and closes it. */
@@ -127,17 +142,21 @@ type ThreadRowsProps = Readonly<
     projectOf: ReadonlyMap<string, Project>;
     customModels?: readonly CustomModel[];
     control?: RefObject<RowsControl | null>;
-  } & Pick<RowsProps, 'current' | 'fits' | 'onFold' | 'className' | 'empty' | 'memory' | 'onOpen'> &
+    /** A press on a button beside a row, or null for one that the menu of the row has too. */
+    onButton?: (value: string, id: string) => boolean;
+    /** A question that is open in the row of its thread. */
+    question?: { contentOf: (id: string) => ReactNode; opened: string | null; onOpenedChange: () => void };
+  } & Pick<
+    RowsProps,
+    'current' | 'fits' | 'onFold' | 'className' | 'empty' | 'memory' | 'onOpen' | 'wide' | 'buttonsOf' | 'marks'
+  > &
     ({ sections: readonly RowSection[]; rows?: undefined } | { rows: readonly RowItem[]; sections?: undefined })
 >;
 
 /** A list of Threads with what a person can do with each. `onOpen`: in place of opening the Thread. */
-export function ThreadRows({ projectOf, customModels, control, ...list }: ThreadRowsProps) {
+export function ThreadRows({ projectOf, customModels, control, onButton, question, ...list }: ThreadRowsProps) {
   const own = useRef<RowsControl>(null);
-  const press = useThreadPress(control ?? own, projectOf, customModels);
-  return (
-    <Translation words={WORDS}>
-      <Rows cards {...press} {...list} control={control ?? own} />
-    </Translation>
-  );
+  const press = useThreadPress(control ?? own, projectOf, customModels, onButton);
+  const given = { cards: true, ...press, ...list, control: control ?? own };
+  return <Translation words={WORDS}>{question ? <Rows {...given} {...question} /> : <Rows {...given} />}</Translation>;
 }

@@ -5,7 +5,9 @@ import { readWindows } from './ui/late';
 
 export { TryModelDialog } from './Assist';
 export { NotifyOffer } from './NotifyOffer';
-export { SearchDialog } from './sidebar/search';
+export { SettleQuestion } from './home/SettleQuestion';
+export { ProjectList } from './ProjectPicker';
+export { askedRow } from '../lib/askWords';
 export { ThreadPanes } from './ThreadPanes';
 export { NewTaskPane } from './task/NewTaskPane';
 export { SettleGuard } from './SettleGuard';

@@ -1,24 +1,7 @@
-// The search of the sidebar's head, and what New opens.
-import { useCallback, useMemo, useRef, useState } from 'react';
+// What New opens.
+import { useCallback } from 'react';
 import { useStore } from './page';
 import { newTaskProject } from './tasks';
-
-export function usePalettes() {
-  const sidebarOpener = useRef<Element | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const closePalettes = useCallback(() => setSearchOpen(false), []);
-  const searchActions = useMemo(
-    () => ({
-      searchOpen,
-      onSearchChange: (open: boolean) => {
-        if (open) sidebarOpener.current = document.activeElement;
-        setSearchOpen(open);
-      },
-    }),
-    [searchOpen],
-  );
-  return { searchOpen, searchActions, closePalettes, sidebarOpener };
-}
 
 /**
  * New: the page of a new Thread, in the Project of the open Thread, else in the one with the newest activity; from there
