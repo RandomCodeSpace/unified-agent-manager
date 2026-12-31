@@ -56,9 +56,9 @@ sessions and remove the Project there. A new name does not rename the folder.
 `.uam/icon.svg`, `favicon.ico` or `logo.svg`, of at most 512 KiB. `.uam/`
 goes first, then the usual folders such as `public`, then the other files in
 Git, but not those of tests. Without a file, UAM can ask the
-[[guide/copilot#Decision model|Decision model]] for an emoji. It sends only the
+[[guide/copilot#Decision model|Decision model]] for an icon. It sends only the
 Project name. Clear the check box when you add the Project to skip that call.
-**Choose icon** in **Edit project** sets your own symbol, emoji and colour.
+**Choose icon** in **Edit project** sets your own icon and colour.
 After you change the file, use **Regenerate** there.
 
 **No Project** is for work without a repository. Each new Thread or routine
