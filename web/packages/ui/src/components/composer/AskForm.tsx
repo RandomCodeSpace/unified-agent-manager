@@ -53,7 +53,13 @@ function copyClass({ kind, title }: RequestHead, several: boolean): string | und
   return undefined;
 }
 
-/** What to decide. Only this scrolls, and the form takes at most 45% of the window. */
+/**
+ * The form takes at most 45% of the window, but shows some of the question also in a low one, and leaves some of the
+ * conversation where bars above the pane take room too.
+ */
+const HEIGHT = '[--ask-height:min(max(var(--ask-min),45dvh-var(--ask-rest)),max(3.5rem,100cqh-var(--ask-rest)-5rem))]';
+
+/** What to decide. Only this scrolls. */
 export function AskQuestion({
   requests,
   kept,
@@ -116,19 +122,19 @@ export function AskQuestion({
       <div
         data-request=""
         className={cn(
-          'flex min-h-0 flex-col [--ask-room:max(5rem,45dvh-8.5rem)]',
-          // On a phone the wider yes or the note has a line of its own.
+          'flex max-h-(--ask-height) min-h-0 flex-col',
+          HEIGHT,
+          // What stands around it: the head, the text line and the foot, which on a phone has a line for the wider yes or the note.
           ask.field
             ? cn(
-                'max-h-[max(5rem,45dvh-7.875rem)]',
-                scope
-                  ? '@max-[30rem]/toolbar:max-h-[max(7rem,45dvh-14.25rem)]'
-                  : '@max-[30rem]/toolbar:max-h-[max(7rem,45dvh-11.25rem)]',
+                '[--ask-rest:7.875rem]',
+                scope ? '@max-[30rem]/toolbar:[--ask-rest:14.25rem]' : '@max-[30rem]/toolbar:[--ask-rest:11.25rem]',
               )
-            : '-mb-1.5 max-h-[max(5rem,45dvh-5.75rem)] @max-[30rem]/toolbar:max-h-[max(7rem,45dvh-9rem)]',
+            : '-mb-1.5 [--ask-rest:5.75rem] @max-[30rem]/toolbar:[--ask-rest:9rem]',
           // Two lines of the others and some of the question, also in a low window.
-          others.length > 0 &&
-            'max-h-[max(10rem,45dvh-7.875rem)] @max-[30rem]/toolbar:max-h-[max(10rem,45dvh-14.25rem)]',
+          others.length
+            ? '[--ask-min:10rem] @max-[30rem]/toolbar:[--ask-min:13rem]'
+            : '[--ask-min:5rem] @max-[30rem]/toolbar:[--ask-min:7rem]',
           alone,
         )}
       >
@@ -283,7 +289,7 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
         {title}
       </>
     );
-  return (
+  const words = (
     <div id={labelId} className="flex flex-col gap-1">
       {header}
       {/* Branch names, paths and the reason of an approval are data, never Markdown. */}
@@ -293,6 +299,13 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
         <AskedText text={reason ? `${reason} ${text}` : text} />
       )}
     </div>
+  );
+  if (isTitle(reason + text)) return words;
+  // Where the window is low, a long text gives way to the options below it.
+  return (
+    <ScrollArea label="Full text" fade more className="max-h-none min-h-10 !shrink">
+      {words}
+    </ScrollArea>
   );
 }
 

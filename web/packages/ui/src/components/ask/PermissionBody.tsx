@@ -194,7 +194,7 @@ function Command({
         marked={marked}
         label="Command"
         code={command}
-        className="self-start @min-[53.75rem]/toolbar:[&>pre]:max-h-(--ask-room)"
+        className="self-start @min-[53.75rem]/toolbar:[&>pre]:max-h-[calc(var(--ask-height)-0.625rem)]"
       />
     </div>
   );
