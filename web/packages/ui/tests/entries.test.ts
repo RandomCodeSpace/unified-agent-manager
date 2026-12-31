@@ -343,6 +343,28 @@ test('agents that start one after the other are one step, with the time of their
   assert.equal(again.state, undefined);
 });
 
+test('a group has no time when the end of one call in it is not known', () => {
+  const read = (id: string, minute: number, ended_at?: string): Item => ({
+    ...ran(id, minute, '', { name: 'view', input: JSON.stringify({ path: `/work/app/${id}.ts` }) }),
+    ended_at,
+  });
+  const group = (last?: string) => {
+    const items = [
+      say('u', 'user', 0, 'Go'),
+      read('a', 1, at(1, 4)),
+      read('b', 2, last),
+      say('x', 'assistant', 9, 'Ok.'),
+    ];
+    const turnTimings = [turn('t', 'u', 0, 10)];
+    const end = once(items, facts({ turnTimings })).at(-1)!;
+    const [step, next] = end.kind === 'turn' ? (end.steps as TimedStep[]) : [];
+    assert.equal(step.action, 'Read');
+    return { took: step.took, to: step.to, next: next?.id };
+  };
+  assert.deepEqual(group(at(2, 5)), { took: 65_000, to: Date.parse(at(2, 5)), next: undefined });
+  assert.deepEqual(group(), { took: undefined, to: undefined, next: undefined });
+});
+
 test('the line of a turn says how it ended', () => {
   const items = [say('u', 'user', 0, 'Go'), ran('c', 1, 'make', { status: 'failed', output: 'no rule' })];
   const line = (more: Partial<EntryFacts>) => {

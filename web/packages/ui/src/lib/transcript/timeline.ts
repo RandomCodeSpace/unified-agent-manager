@@ -252,7 +252,8 @@ export function timelineRows(
         items,
         fold: words.fold,
         start: prev.start,
-        end: Math.max(...[prev.end, end].filter(Number.isFinite)),
+        // Not a number when one of them has no recorded end: then the end of all is not known.
+        end: Math.max(prev.end, end),
       };
       continue;
     }
