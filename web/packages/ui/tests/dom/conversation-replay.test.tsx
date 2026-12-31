@@ -69,11 +69,10 @@ test('an old decision stays inspectable through reload and cannot answer the nex
   allow.focus();
   const answered: Interaction = { ...prior, state: 'answered', resolution: 'Allow once' };
   act(() => first.mock.broadcast('interaction', { session_id: task.id, interaction: answered }));
-  // A key already on its way can activate the focused button while it fades out.
-  expect(allow.closest('[data-state="closing"]')).toBeTruthy();
+  // It goes at once, so a press already on its way finds no button, and one on the old button does nothing.
+  expect(allow.isConnected).toBe(false);
   fireEvent.click(allow);
   expect(first.mock.received).toEqual([]);
-  await waitFor(() => expect(allow.isConnected).toBe(false));
   await first.user.keyboard('{Enter}');
   expect(first.mock.received).toEqual([]);
   first.unmount();

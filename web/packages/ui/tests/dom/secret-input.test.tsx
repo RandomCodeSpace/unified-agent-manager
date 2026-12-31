@@ -122,6 +122,10 @@ describe('a command that waits for a secret', () => {
       secret,
     };
     mock.broadcast('interaction', { session_id: 't1', interaction: asked });
+    // The words stay until the owner goes to the request.
+    const go = await screen.findByRole('button', { name: 'Answer it' });
+    expect(composer().value).toBe('my own words');
+    await user.click(go);
     await screen.findByLabelText('NPM_TOKEN');
     expect(screen.getByText('Draft kept: my own words')).toBeTruthy();
     mock.broadcast('interaction', { session_id: 't1', interaction: { ...asked, state: 'expired' } });

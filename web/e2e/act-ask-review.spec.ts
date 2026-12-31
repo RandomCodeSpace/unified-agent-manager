@@ -34,6 +34,8 @@ test("the agent's reason stays in the conversation, the question card shows each
   model.reply('Also list the reports', 'Listed them.');
   await startThread(page, project, 'clean the reports');
   await page.getByRole('textbox', { name: 'Message' }).fill('Also list the reports');
+  // The question leaves the field to the draft until the owner goes to it.
+  await page.getByRole('button', { name: 'Answer it' }).click();
   const answer = page.getByRole('textbox', { name: 'Your answer' });
   await expect(answer).toBeVisible();
   const form = page.locator('form').filter({ has: answer });
@@ -127,6 +129,38 @@ test('an answered question shows the text of each choice, not the key the agent 
   expect(toolResult(model, 'call_one')).toContain('A');
   await line('Which rule?').click();
   await expect(conversation(page).getByRole('listitem').filter({ hasText: 'Ten percent' })).toContainText('(chosen)');
+});
+
+test('an answered question that names code with slashes stays on one line, and its marks are small when it opens', async ({
+  page,
+  project,
+  model,
+}) => {
+  const why = 'The registry lists `vendor-name/Large-Model-V4.1-Flash` and `other-vendor/Model3.8-27B` for the build.';
+  const question = `${why} Which of them should the default input \`build/model\` name for all other projects?`;
+  model.toolRound(
+    'set the model',
+    [{ id: 'call_model', name: 'ask_user', arguments: askArgs(question, ['The first', 'The second']) }],
+    'The model is set.',
+  );
+  await startThread(page, project, 'set the model');
+  await page.getByRole('radio', { name: 'The second' }).click();
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(conversation(page).getByText('The model is set.')).toBeVisible();
+  const block = conversation(page).getByRole('region', { name: 'Question' });
+  const line = block.getByRole('button');
+  await expect(line).toContainText('The second');
+  // A break inside a name makes the text two lines high in a line for one: it lies over what follows.
+  const names = await block.locator('code').evaluateAll((all) => all.map((code) => code.getClientRects().length));
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.every((lines) => lines === 1)).toBe(true);
+  expect((await line.boundingBox())!.height).toBeLessThan(40);
+
+  await line.click();
+  const marks = block.getByRole('listitem').locator('svg');
+  await expect(marks).toHaveCount(2);
+  for (const size of await marks.evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect().width)))
+    expect(size).toBeLessThanOrEqual(16);
 });
 
 test('a question that does not say why it asks goes back to the agent once, and the owner reads the one that does', async ({

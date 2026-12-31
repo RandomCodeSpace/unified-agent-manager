@@ -295,6 +295,8 @@ test('the same Thread in two pages: both stream, a permission answered in one le
   await expect(card(page)).toHaveCount(0);
   for (const p of [page, other]) {
     await expect(conversation(p).getByText('Both done.')).toBeVisible();
+    // Only an ended turn has details to open.
+    await expect(threadState(p, 'Finished')).toBeVisible();
     // The short text before the answer is in the details now, once.
     await toggleDetails(turnDetails(p));
     await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(1);
@@ -332,6 +334,8 @@ test('a draft typed before a question comes back once it is answered, and a past
   await startThread(page, project, 'ask after a while');
   await expect(threadState(page, 'Working')).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('my kept draft');
+  // The question leaves the field to the draft until the owner goes to it.
+  await page.getByRole('button', { name: 'Answer it' }).click();
   const answer = page.getByRole('textbox', { name: 'Your answer' });
   await expect(answer).toBeVisible();
   await expect(answer).toHaveValue('');

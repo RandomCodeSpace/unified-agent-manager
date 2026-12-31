@@ -1,3 +1,4 @@
+import { Text } from '@nodaic/ui';
 import { ComposerBrowser } from '../ComposerBrowser';
 import { ComposerComputer } from '../ComposerComputer';
 import { ComposerSecret } from '../ComposerSecret';
@@ -12,7 +13,7 @@ import { useTokenNames } from './useTokens';
 
 /**
  * Answer mode (DESIGN.md Composer): the question, the plan or the secret's field is the composer's extension, above what
- * answers it. Choosing an option replaces a typed answer, as typing replaces the option.
+ * answers it. An option or a typed text answers, whichever came last, and neither deletes the other.
  */
 export function AnswerCard({
   task: { session, locked },
@@ -22,7 +23,7 @@ export function AnswerCard({
   kept,
   busy,
   cannotSubmit,
-  onClearText,
+  hasText,
 }: Readonly<{
   task: ComposerTask;
   answering: Answering;
@@ -31,23 +32,29 @@ export function AnswerCard({
   kept: KeptDraft;
   busy: string | null;
   cannotSubmit: boolean;
-  onClearText: () => void;
+  /** The message field holds more than blanks. */
+  hasText: boolean;
 }>) {
   const disabled = !!busy || locked;
   const { secret } = answer;
+  const textWaits = hasText && !picks.ownText && picks.staged.length > 0 && (
+    <Text as="p" size="s" tone="neutral">
+      Your text stays here. The choice above is sent, not the text.
+    </Text>
+  );
   if (answering.kind === 'plan')
     return (
-      <ComposerPlan
-        plan={answering.plan}
-        sessionId={session.id}
-        planVersion={session.plan_version}
-        chosen={picks.staged}
-        disabled={disabled}
-        onChoose={(choices) => {
-          picks.choose(choices);
-          if (choices.length) onClearText();
-        }}
-      />
+      <>
+        <ComposerPlan
+          plan={answering.plan}
+          sessionId={session.id}
+          planVersion={session.plan_version}
+          chosen={picks.staged}
+          disabled={disabled}
+          onChoose={picks.choose}
+        />
+        {textWaits}
+      </>
     );
   if (asksBrowser(answering) || asksComputer(answering))
     return (
@@ -80,10 +87,7 @@ export function AnswerCard({
           seen={picks.seen}
           chosen={picks.staged}
           disabled={disabled}
-          onChoose={(choices) => {
-            picks.choose(choices);
-            if (choices.length && picks.asked?.custom) onClearText();
-          }}
+          onChoose={picks.choose}
           onTab={picks.openTab}
           onPicked={picks.picked}
           onConfirm={() => {
@@ -92,6 +96,7 @@ export function AnswerCard({
           onEnter={picks.enter}
         />
       )}
+      {textWaits}
       <KeptDraftLine kept={kept} busy={busy} disabled={disabled} />
     </>
   );

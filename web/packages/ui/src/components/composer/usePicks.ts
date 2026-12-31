@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Question } from '../../api';
-import { answered, recommendedChoices, type QuestionPick } from '../../lib/answer';
+import { answered, recommendedChoices } from '../../lib/answer';
 import { LATE_CLICK_MS } from '../Interactions';
 import { COARSE, NO_CHOICES, type Answering, type ComposerTask } from './shared';
 import type { MessageBoxState } from './useMessageBox';
@@ -19,9 +19,11 @@ interface Picks {
   tab: number;
   choices: string[][];
   typed: string[];
+  /** Whether the text typed for a question is its answer; false once an option was chosen after it. The text stays. */
+  own: boolean[];
   seen: boolean[];
 }
-const NO_PICKS: Picks = { id: '', tab: 0, choices: [], typed: [], seen: [] };
+const NO_PICKS: Picks = { id: '', tab: 0, choices: [], typed: [], own: [], seen: [] };
 
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
@@ -29,13 +31,14 @@ const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) =
 function readPicks(saved: unknown): Picks {
   if (!saved || typeof saved !== 'object' || !('id' in saved) || typeof saved.id !== 'string') return NO_PICKS;
   const s = saved as Partial<Record<keyof Picks, unknown>>;
-  if (strings(s.choices)) return { id: saved.id, tab: 0, choices: [s.choices], typed: [], seen: [true] };
+  if (strings(s.choices)) return { ...NO_PICKS, id: saved.id, choices: [s.choices], seen: [true] };
   if (!Array.isArray(s.choices) || !s.choices.every(strings)) return NO_PICKS;
   return {
     id: saved.id,
     tab: typeof s.tab === 'number' && Number.isInteger(s.tab) && s.tab >= 0 ? s.tab : 0,
     choices: s.choices,
     typed: strings(s.typed) ? s.typed : [],
+    own: Array.isArray(s.own) ? s.own.map((v) => v !== false) : [],
     seen: Array.isArray(s.seen) ? s.seen.map((v) => v === true) : [],
   };
 }
@@ -47,7 +50,7 @@ function firstPicks(answering: Answering): Picks {
     const first = answering.plan.actions?.includes(answering.plan.recommended!)
       ? answering.plan.recommended
       : undefined;
-    return { id, tab: 0, choices: [first ? [first] : NO_CHOICES], typed: [], seen: [true] };
+    return { ...NO_PICKS, id, choices: [first ? [first] : NO_CHOICES], seen: [true] };
   }
   // Only the agent's own questions start on its recommendation; another MCP server's form starts empty.
   const agentAsks = !answering.interaction.elicitation?.source;
@@ -57,6 +60,7 @@ function firstPicks(answering: Answering): Picks {
     tab: 0,
     choices: qs.map((q) => (agentAsks ? recommendedChoices(q) : NO_CHOICES)),
     typed: qs.map(() => ''),
+    own: [],
     seen: qs.map((_, i) => i === 0),
   };
 }
@@ -112,7 +116,6 @@ export function usePicks({
   const questions = answering?.kind === 'question' ? answering.questions : NO_QUESTIONS;
   // The open question; the textarea holds the text typed for it, and `picks.typed` the others'.
   const tab = own ? Math.min(picks.tab, Math.max(questions.length - 1, 0)) : 0;
-  const staged = own ? (picks.choices[tab] ?? NO_CHOICES) : NO_CHOICES;
   // The open question is seen, whatever the storage kept.
   const seen = own ? put(picks.seen, tab, true, false) : NO_SEEN;
   /** The first question the owner never opened, or -1. */
@@ -126,15 +129,29 @@ export function usePicks({
       /* The picks hold until the composer leaves. */
     }
   }, [own, picks, tab, text, choicesKey]);
-  /** What question `i` holds now: for the open one, the textarea's text. */
-  const pickOf = (i: number): QuestionPick => ({
-    choices: own ? (picks.choices[i] ?? NO_CHOICES) : NO_CHOICES,
-    typed: i === tab ? text : own ? (picks.typed[i] ?? '') : '',
-  });
-  /** The options picked on the open question; choosing replaces them. */
+  /**
+   * What question `i` answers now: the text typed for it, or its picked options, whichever the owner used last. The other
+   * one stays and comes back: choosing deletes no text, and text that is deleted gives the options back.
+   */
+  const pickOf = (i: number): { choices: string[]; typed: string } => {
+    const typed = i === tab ? text : own ? (picks.typed[i] ?? '') : '';
+    const takesText = answering?.kind === 'plan' || !!questions[i]?.custom;
+    const counts = takesText && !!typed.trim() && picks.own[i] !== false;
+    return { choices: own && !counts ? (picks.choices[i] ?? NO_CHOICES) : NO_CHOICES, typed: counts ? typed : '' };
+  };
+  const open = pickOf(tab);
+  /** The options picked on the open question; choosing replaces them, and they answer in place of a typed text. */
   function choose(choices: string[]) {
     if (!answeringId) return;
-    setPicks((p) => (p.id === answeringId ? { ...p, choices: put(p.choices, tab, choices, NO_CHOICES) } : p));
+    setPicks((p) =>
+      p.id === answeringId
+        ? { ...p, choices: put(p.choices, tab, choices, NO_CHOICES), own: put(p.own, tab, !choices.length, true) }
+        : p,
+    );
+  }
+  /** The owner types: the text answers the open question. */
+  function typing() {
+    if (own && picks.own[tab] === false) setPicks((p) => ({ ...p, own: put(p.own, tab, true, true) }));
   }
   /** Changes the text typed for each question but the open one, which the textarea holds. */
   function retype(change: (text: string) => string) {
@@ -208,8 +225,11 @@ export function usePicks({
     answeringId,
     /** The request the composer answers now, for what goes on after a wait: null once none is left. */
     askedNow: () => askedId.current,
-    staged,
+    /** The options that answer the open question, and the text that does. */
+    staged: open.choices,
+    ownText: open.typed.trim(),
     choose,
+    typing,
     retype,
     tab,
     /** The question the composer shows: a form's open tab. */

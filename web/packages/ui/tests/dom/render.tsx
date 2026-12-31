@@ -27,14 +27,26 @@ export const withUam = (expected: string | RegExp) => (_: string, el: Element | 
 };
 
 /**
- * A user whose mouse has a place: each hover goes to a new point, as a real one does. happy-dom puts everything at 0,0,
- * where a tip takes the pointer for one that rests while the page moves below it.
+ * A user whose mouse has a place: each hover and each click on another control goes to a new point, as a real one does.
+ * happy-dom puts everything at 0,0, where a tip and the press guard take the pointer for one that rests while the page
+ * moves below it.
  */
 export function withMouse<U extends ReturnType<typeof userEvent.setup>>(user: U): U {
   let at = 0;
+  let on: Element | undefined;
+  const click = user.click;
+  const move = (target: Element) => {
+    on = target;
+    at += 40;
+    return user.pointer({ target, coords: { clientX: at, clientY: at } });
+  };
   return Object.assign(user, {
-    hover: (target: Element) => user.pointer({ target, coords: { clientX: ++at, clientY: at } }),
-    unhover: () => user.pointer({ target: document.body, coords: { clientX: ++at, clientY: at } }),
+    hover: move,
+    unhover: () => move(document.body),
+    click: async (target: Element) => {
+      if (at && target !== on) await move(target);
+      await click(target);
+    },
   });
 }
 

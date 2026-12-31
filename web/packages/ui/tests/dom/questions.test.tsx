@@ -204,11 +204,12 @@ describe('answering from the composer', () => {
     expect(mock.received[0].body.answers).toEqual([['Only on CI']]);
   });
 
-  test('choosing an option after typing clears the text and sends only the option', async () => {
+  test('choosing an option after typing keeps the text and sends only the option', async () => {
     const { user, mock } = await openTask('t16');
     await user.type(composer(), 'Only on CI');
     await user.click(box().getByRole('radio', { name: 'Retry up to 3 times' }));
-    expect(composer().value).toBe('');
+    expect(composer().value).toBe('Only on CI');
+    expect(box().getByText('Your text stays here. The choice above is sent, not the text.')).toBeTruthy();
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -465,19 +466,17 @@ describe('a recommended option', () => {
     expect(mock.received[0].body.answers).toEqual([['pnpm (Recommended)']]);
   });
 
-  test('cleared by typing, it is not staged again after a task switch', async () => {
+  test('a typed text answers in its place, and it is staged again once the text is deleted', async () => {
     const { user } = await openTask('t17');
     await user.type(composer(), 'x');
-    await user.keyboard('{Backspace}');
     expect(checked(recommended())).toBe('false');
     await switchTo('t4', 'Bump GitHub Actions pins');
     await switchTo('t17');
-    expect(
-      box()
-        .getAllByRole('radio')
-        .some((r) => checked(r) === 'true'),
-    ).toBe(false);
-    expect(answerButton().getAttribute('aria-disabled')).toBe('true');
+    expect(composer().value).toBe('x');
+    expect(checked(recommended())).toBe('false');
+    await user.type(composer(), '{Backspace}');
+    expect(composer().value).toBe('');
+    expect(checked(recommended())).toBe('true');
   });
 
   test('another option picked stays staged after a task switch', async () => {

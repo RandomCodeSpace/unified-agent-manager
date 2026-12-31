@@ -3,6 +3,7 @@ import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } from '../../api';
 import { kindOf } from '../../lib/attachments';
 import { leaveFiles, namesOf } from '../../lib/draftFiles';
+import { keepEdit, keptEdit } from '../../lib/editDraft';
 import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
 import {
@@ -93,8 +94,10 @@ export function useKeptDraft({
     setParked(parked ? { ...parked, id: bufferOwner } : { id: bufferOwner, text, files, uploads });
     // A side question that a question or an edit interrupts goes on after it.
     if (aside && parked?.id === aside.id) setAside({ ...aside, text });
-    // A question's buffer comes back as the open question's text, if the storage kept one.
-    box.put(answeringId ? keptText : (editing?.text ?? aside?.text ?? ''));
+    // A question's buffer comes back as the open question's text, if the storage kept one, and an edit's with the changes it was left with.
+    const changed = !answeringId && editing ? keptEdit(session.id, editing.userItemId) : undefined;
+    if (changed !== undefined) setNotice('Your changes from before are here again.');
+    box.put(answeringId ? keptText : (changed ?? editing?.text ?? aside?.text ?? ''));
     setFiles([]);
     setUploads(
       answeringId || !editing
@@ -111,13 +114,20 @@ export function useKeptDraft({
     setParked(null);
     // An answer's failure is stale once the question is gone, answered elsewhere or withdrawn.
     if (!parked.id.startsWith('edit:')) setError(null);
-    // Leaving an edit always discards its buffer: the parked draft comes back as it was.
+    else setNotice(null);
+    // Leaving an edit always takes its buffer away: the parked draft comes back as it was.
     if (parked.id.startsWith('edit:') || hasParkedDraft || !(text.trim() || files.length || uploads.length)) {
       box.put(parked.text);
       setFiles(parked.files);
       setUploads(restoreUploads(parked.uploads));
     }
   }
+
+  // The changes of an edit last until it is sent: Escape, and a question that takes the box, only leave it.
+  const edited = editing && bufferOwner === `edit:${editing.userItemId}` ? editing : null;
+  useEffect(() => {
+    if (edited) keepEdit(session.id, edited.userItemId, text.trim() && text !== edited.text ? text : null);
+  }, [edited, session.id, text]);
 
   // The draft follows the text, the picked files and the finished uploads once typing pauses;
   // leaving the Task writes it at once. An accepted send clears it (see useSend).
@@ -135,13 +145,16 @@ export function useKeptDraft({
     const timer = window.setTimeout(() => writeDraft(storageKey, draftNow), DRAFT_DELAY);
     return () => window.clearTimeout(timer);
   }, [draftNow, kept, storageKey]);
-  useEffect(
-    () => () => {
-      writeDraft(storageKey, latestDraft.current);
+  useEffect(() => {
+    // A page that goes away, by a reload for example, does not wait for the pause.
+    const write = () => writeDraft(storageKey, latestDraft.current);
+    window.addEventListener('pagehide', write);
+    return () => {
+      window.removeEventListener('pagehide', write);
+      write();
       leaveFiles(storageKey, { chips: latestChips.current, held });
-    },
-    [storageKey, held],
-  );
+    };
+  }, [storageKey, held]);
 
   // A message sent from here before a switch away and back, and refused since: it goes before what was typed meanwhile.
   const takeSent = useEffectEvent((message: Draft, why: string) => {

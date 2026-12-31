@@ -9,16 +9,10 @@ import {
   changedFile,
   changeRow,
   changesPanel,
-  git,
+  commitFixtures,
   openChanges,
   startYoloThread,
 } from './workspace-helpers';
-
-const commitFixtures = (dir: string, files: Record<string, string>) => {
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
-  git(dir, 'add', '--', ...Object.keys(files));
-  git(dir, 'commit', '-q', '-m', 'fixtures');
-};
 
 test('renamed, binary, oversized, deleted, glob-named and risky files each read as what they are', async ({
   page,

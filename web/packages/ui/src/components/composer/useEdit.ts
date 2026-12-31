@@ -8,6 +8,7 @@ import {
   type RewindPreview,
   type SessionDetail,
 } from '../../api';
+import { keepEdit } from '../../lib/editDraft';
 import type { Editing } from '../EditResend';
 import { UNCERTAIN_REWIND, rewindOutcome, rewound } from '../Rewind';
 import { BUDGET_REACHED, type ComposerTask } from './shared';
@@ -120,6 +121,7 @@ export function useSendEdited({
       if (r.submission) results.setOutcome(r.submission);
       if (r.submission?.status === 'accepted' || r.submission?.status === 'queued') {
         pending.current = null;
+        keepEdit(session.id, editing.userItemId, null);
         clearBuffer();
         setPromptSettings(null);
         editing.onDone();

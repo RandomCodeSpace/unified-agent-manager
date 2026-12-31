@@ -1,5 +1,7 @@
 // Helpers for the workspace specs (changes, rewind, worktrees, git, terminal).
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import { pickMode } from './activity-helpers';
 import { conversation, newThread, openHome, send, type Model, type Project } from './harness';
@@ -41,6 +43,13 @@ export const git = (dir: string, ...args: string[]) =>
   })
     .toString('utf8')
     .trim();
+
+/** Writes these files and commits them, so an agent's edits of them are changes. */
+export const commitFixtures = (dir: string, files: Record<string, string>) => {
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  git(dir, 'add', '--', ...Object.keys(files));
+  git(dir, 'commit', '-q', '-m', 'fixtures');
+};
 
 /**
  * Approves `count` permission requests in the order they show (Safe mode asks

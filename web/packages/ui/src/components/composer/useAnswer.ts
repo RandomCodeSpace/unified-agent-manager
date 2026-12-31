@@ -15,9 +15,9 @@ import type { ComposerRequest } from './useRequest';
 /** Answering the question or plan that waits: whether there is an answer, sending it, declining, and the value of a secret. */
 export function useAnswer({
   task: { session, answering },
-  picks: { answeringId, askedNow, staged, formPicks, stay },
+  picks: { answeringId, askedNow, staged, ownText, formPicks, stay },
   kept,
-  box: { text, textarea },
+  box: { textarea },
   attachments: { answerImages, attachmentIds },
   settings: { mode, autopilot },
   request: { busy, setBusy, setError, setNotice, giveFocusBack },
@@ -63,7 +63,7 @@ export function useAnswer({
   const empty = !answering
     ? false
     : answering.kind === 'plan'
-      ? !(text.trim() || (!answering.plan.truncated && answering.plan.actions?.some((a) => staged.includes(a))))
+      ? !(ownText || (!answering.plan.truncated && answering.plan.actions?.some((a) => staged.includes(a))))
       : secret
         ? !secretValue
         : !formAnswers(answering.questions, formPicks) && !(answerImages && attachmentIds.length);
@@ -76,9 +76,7 @@ export function useAnswer({
     const answer =
       answering.kind === 'plan'
         ? {
-            plan: text.trim()
-              ? { feedback: text.trim() }
-              : { action: answering.plan.actions?.find((a) => staged.includes(a)) },
+            plan: ownText ? { feedback: ownText } : { action: answering.plan.actions?.find((a) => staged.includes(a)) },
           }
         : secret
           ? { answers: [[secretValue]] }

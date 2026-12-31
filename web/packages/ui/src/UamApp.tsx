@@ -6,6 +6,7 @@ import { useMedia } from './components/common/primitives';
 import { Button } from './components/ui/button';
 import { VisualBoundary } from './components/VisualBoundary';
 import { applyMotion, loadMotion } from './lib/motion';
+import { guardPresses } from './lib/pressGuard';
 import { startTheme } from './lib/theme';
 import { trackViewport } from './lib/viewport';
 
@@ -16,7 +17,9 @@ export function UamApp() {
     applyMotion(loadMotion());
     const stopTheme = startTheme();
     const stopViewport = trackViewport();
+    const stopGuard = guardPresses();
     return () => {
+      stopGuard();
       stopTheme();
       stopViewport();
     };

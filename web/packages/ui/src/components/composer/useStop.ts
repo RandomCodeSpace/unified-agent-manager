@@ -9,7 +9,7 @@ import { useChildWork } from './childWork';
 /** Stop: whether something runs that it can stop (the turn, background work, Threads this one started), and the press. */
 export function useStop({
   task: { session, subagent, live },
-  request: { busy, action, setError },
+  request: { busy, action, isSecondClick, setError },
   textarea,
 }: {
   task: ComposerTask;
@@ -50,6 +50,7 @@ export function useStop({
 
   const { stop } = useStableHandlers({
     stop: () => {
+      if (isSecondClick()) return;
       if (sends) {
         if (stopping) return;
         setStopping(true);

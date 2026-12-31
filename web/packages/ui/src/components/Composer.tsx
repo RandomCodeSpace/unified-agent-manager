@@ -19,7 +19,6 @@ import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import {
   COMPOSER_FORM,
   LIMITS_TEXT,
-  NO_CHOICES,
   asksBrowser,
   asksComputer,
   asksOptions,
@@ -37,6 +36,8 @@ import { useComposerPickers } from './composer/useComposerPickers';
 import { useEditPreview, useSendEdited } from './composer/useEdit';
 import { useFailedTurn } from './composer/useFailedTurn';
 import { useKeptDraft } from './composer/useKeptDraft';
+import { HeldRequest } from './composer/HeldRequest';
+import { useHeldRequest } from './composer/useHeldRequest';
 import { useFill, useMessageBox, useQuote } from './composer/useMessageBox';
 import { useNextSettings, useSettingsChoices } from './composer/useNextSettings';
 import { usePicks } from './composer/usePicks';
@@ -77,7 +78,7 @@ function ComposerView({
   onRename,
   onSessionUpdate,
   newTask,
-  answering = null,
+  answering: asked = null,
   onCommandOutput,
   editing: editProp = null,
   subagent,
@@ -96,11 +97,12 @@ function ComposerView({
   // An archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers. A settled one has the
   // text field too: what is sent from it reopens the Thread.
   const shut = locked && (!!subagent || session.stage !== 'settled');
+  const box = useMessageBox(session, newTask);
+  const request = useRequest(box.textarea);
+  const { answering, held, take } = useHeldRequest(asked, box.text);
   const task: ComposerTask = { session, newTask, answering, subagent, live, locked, shut, waiting };
   const budget = useBudget(session, !!newTask || !!subagent);
-  const box = useMessageBox(session, newTask);
   const { text, files, setFiles, textarea } = box;
-  const request = useRequest(textarea);
   const { busy } = request;
   const settings = useNextSettings(session, newTask, box.draft?.settings);
   const tools = useRef<ToolsHandle>(null);
@@ -135,9 +137,8 @@ function ComposerView({
     box.put(next, nextCaret);
     pickers.onText(next, nextCaret);
     setFiles((f) => pruneFiles(next, f));
-    // Typing an answer replaces the open question's staged option(s): the answer is one or the other.
-    if (answering && (answering.kind === 'plan' || picks.asked?.custom) && picks.staged.length && next.trim())
-      picks.choose(NO_CHOICES);
+    // What the owner types answers the open question, in place of an option chosen before.
+    if (answering && next !== text) picks.typing();
     // Typing keeps the owner on the open question; choosing an option clears the text without that.
     if (next.trim() && next !== text) picks.stay();
   }
@@ -287,6 +288,7 @@ function ComposerView({
         canSend
         reason={undefined}
         onSend={() => void send(rules.enter)}
+        onClickCapture={request.onClickCapture}
         onKeyDownCapture={answer.guard}
         onKeyUpCapture={answer.guard}
         {...taken}
@@ -309,6 +311,15 @@ function ComposerView({
                 note={edit.note}
               />
             )}
+            {held && (
+              <HeldRequest
+                answering={held}
+                onTake={() => {
+                  take();
+                  textarea.current?.focus();
+                }}
+              />
+            )}
             {answering && (
               <AnswerCard
                 task={task}
@@ -318,7 +329,7 @@ function ComposerView({
                 kept={kept}
                 busy={busy}
                 cannotSubmit={rules.cannotSubmit}
-                onClearText={() => text && updateText('', 0)}
+                hasText={!!text.trim()}
               />
             )}
             <ComposerNotices
@@ -369,7 +380,7 @@ function ComposerView({
           <ComposerToolbar
             task={task}
             message={{
-              hasText: !!text.trim(),
+              hasText: answering ? !!picks.ownText : !!text.trim(),
               cmdName: cmd?.name ?? '',
               cmdArgs: !!cmd?.args,
               asideOK: pickers.asideOK,

@@ -51,7 +51,8 @@ export function useMessageField({
     if (pickers.takeKey(e)) return;
     // Terminal-style history: Up from the first line recalls earlier prompts, Down from the last
     // line comes back, Escape restores the draft. Only the text changes; chips and uploads stay.
-    if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    // An answer has none: Enter would send an old message to the question.
+    if (!answering && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       const step = historyKey(box.browsing, historyEntries(session.items, session.queue ?? []), text, caret, e.key);
       if (step) {
         e.preventDefault();

@@ -205,7 +205,7 @@ describe('native plan review', () => {
     await waitFor(() => expect(composer().value).toBe('next thread message'));
   });
 
-  test('an unoffered recommendation selects nothing; choosing an action clears feedback', async () => {
+  test('an unoffered recommendation selects nothing; choosing an action sends it and keeps the feedback until then', async () => {
     fixture({ actions: ['interactive', 'exit_only'], recommended: 'autopilot' });
     const { user, mock } = await openTask('t16');
     expect(
@@ -216,7 +216,8 @@ describe('native plan review', () => {
     expect(box().getByRole('button', { name: 'Approve plan' }).getAttribute('aria-disabled')).toBe('true');
     await user.type(composer(), 'Maybe revise');
     await user.click(box().getByRole('radio', { name: 'Leave planning' }));
-    expect(composer().value).toBe('');
+    expect(composer().value).toBe('Maybe revise');
+    expect(box().getByText('Your text stays here. The choice above is sent, not the text.')).toBeTruthy();
     await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(mock.received).toHaveLength(1));

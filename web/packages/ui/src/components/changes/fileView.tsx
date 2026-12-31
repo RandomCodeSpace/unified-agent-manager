@@ -107,6 +107,9 @@ function commenting(
   };
 }
 
+/** The parts of a file cannot be reverted this long after a revert. */
+const REVERT_REST_MS = 700;
+
 /** One file's diff in Changes, with what belongs to the file at its head (`aside`), the comments on its lines and Revert on each hunk. */
 export function FileView({
   path,
@@ -241,9 +244,11 @@ export function FileView({
                       : undefined,
                   onClick: () => {
                     setReverting(h);
+                    // The next part takes the place of this one, under the pointer and with the focus: a second press on the
+                    // same place reverts nothing.
                     onRevert(path, hunkText(h))
                       .catch(() => {})
-                      .finally(() => setReverting(null));
+                      .finally(() => setTimeout(() => setReverting(null), REVERT_REST_MS));
                   },
                 },
               ]

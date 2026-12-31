@@ -1,6 +1,7 @@
 // Answering an agent's question from the composer (DESIGN.md Composer, answer mode). The
 // provider takes a plain string per question, so the answer is exactly one of the staged
-// options or the typed text, never both, and nothing goes along with it. Pure rules; the
+// options or the typed text, never both, and nothing goes along with it. The composer keeps
+// the other one, and hands over here only what counts (usePicks). Pure rules; the
 // Composer owns the requests.
 
 import type { FormField, Question } from '../api';
@@ -81,7 +82,6 @@ export function fieldHint(field: FormField | undefined): string | null {
 /**
  * The answer for one question, or null when nothing can be sent: the typed text where the
  * question takes free text, else the staged options, else nothing for an optional form field.
- * The composer clears one when the other is set, so both never stand.
  */
 export function answerFromComposer(
   question: Pick<Question, 'custom' | 'field'>,

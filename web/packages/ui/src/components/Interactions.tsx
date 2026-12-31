@@ -157,7 +157,16 @@ export function InteractionCard({
       ) : (
         detail && (
           // A break after a hyphen ("rm -" / "f") would misstate what is allowed: only spaces break the lines.
-          <CodeBlock translate="no" variant="quiet" copy="none" wrap code={detail} />
+          // A long command starts in view with its title, and scrolls in its own place, next to the buttons.
+          <CodeBlock
+            translate="no"
+            variant="quiet"
+            copy="none"
+            wrap
+            height="small"
+            label={command ? 'Command' : 'Details'}
+            code={detail}
+          />
         )
       )}
       {permission && interaction.intention && (

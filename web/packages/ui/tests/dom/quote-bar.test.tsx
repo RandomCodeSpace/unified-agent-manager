@@ -189,6 +189,10 @@ test('a question that comes meanwhile leaves both: first the side question comes
     questions: [{ text: 'Which one?', custom: true }],
   };
   act(() => mock.broadcast('interaction', { session_id: 't3', interaction }));
+  // The side question stays until the owner goes to the question.
+  const go = await screen.findByRole('button', { name: 'Answer it' });
+  expect(composer().value).toBe(aside);
+  await user.click(go);
   await screen.findByText('Draft kept: My draft');
   expect(composer().value).toBe('');
   // A quote is an answer too; a side question waits until this one is answered.
