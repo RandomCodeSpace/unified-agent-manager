@@ -47,12 +47,7 @@ import { lazyAgain } from '../../lib/lazyAgain';
 
 const ForkPicker = lazyAgain(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const SubagentView = lazyAgain(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
-/** The same conversation as entries of Nodaic, with `?entries`: a trial that only the development build and the demo have. */
-const EntriesTrial =
-  (import.meta.env.DEV || import.meta.env.VITE_UAM_MOCK === '1') &&
-  new URLSearchParams(globalThis.location?.search).has('entries')
-    ? lazyAgain(() => import('../../mock/entriesTrial').then((m) => ({ default: m.EntriesTrial })))
-    : undefined;
+
 /**
  * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
  * this instead of leaving. The service checks each of these again before it rewinds anything.
@@ -300,26 +295,6 @@ function Messages({
       connected: active && connected,
     }),
   };
-  const pageOf = (direction: 'older' | 'newer', cursor: string | undefined, request: HistoryRequest | null) =>
-    cursor
-      ? {
-          state: request?.loading ? ('loading' as const) : request?.error ? ('failed' as const) : ('more' as const),
-          onLoad: () => void loadPage(direction),
-        }
-      : undefined;
-  if (EntriesTrial)
-    return (
-      <EntriesTrial
-        {...transcript}
-        items={session.items}
-        interactions={session.interactions}
-        step={step}
-        place={place}
-        dock={dock}
-        older={pageOf('older', session.history_before, older)}
-        newer={pageOf('newer', session.history_after, newer)}
-      />
-    );
 
   return (
     <Conversation
