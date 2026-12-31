@@ -346,6 +346,24 @@ test('a new snapshot keeps equal workspace fields, so a Thread switch does not w
   assert.equal(changed.settings, first.settings);
 });
 
+test('what the threads do comes in one frame, and a thread that does the same keeps its object', () => {
+  const snapshot = (seq, doing) => ({
+    type: 'snapshot',
+    data: { seq, projects: [], sessions: [], session: null, ...(doing && { doing }) },
+  });
+  const a = () => ({ kind: 'local', tool: 'bash', detail: 'npm test' });
+  let state = reducer(initialState, snapshot(10, { a: a(), b: { kind: 'model' } }));
+  const first = state.doing;
+  assert.equal(update(state, { name: 'doing', seq: 11, doing: { a: a(), b: { kind: 'model' } } }).doing, first);
+  state = update(state, { name: 'doing', seq: 12, doing: { a: a() } });
+  assert.deepEqual(Object.keys(state.doing), ['a']);
+  assert.equal(state.doing.a, first.a);
+  state = reducer(state, { type: 'connection', status: 'reconnecting' });
+  assert.deepEqual(state.doing, {});
+  // An older service says nothing of it.
+  assert.deepEqual(reducer(state, snapshot(20)).doing, {});
+});
+
 test('a failed save follows snapshots and save_status frames until one clears it', () => {
   let state = reducer(initialState, {
     type: 'snapshot',

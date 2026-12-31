@@ -538,6 +538,15 @@ export interface TurnActivity {
 }
 
 /**
+ * What a Thread does now, for its row in the list: `kind`, `tool` and `detail` as in `Phase`, `by` also `subagent` while
+ * only subagents call the model, and how far its todo list is.
+ */
+export interface Doing extends Pick<Phase, 'by' | 'tool' | 'detail'> {
+  kind?: 'model' | 'local';
+  todos?: TodoCounts;
+}
+
+/**
  * The snapshot's and the `model_calls` frame's counts across this service's Threads: those whose main agent has a
  * model call in flight (compaction included), the subagent calls in flight (in a turn or after it), the Background AI
  * calls in flight, and the Threads running a tool with no model call; live only. The lists name the Threads behind

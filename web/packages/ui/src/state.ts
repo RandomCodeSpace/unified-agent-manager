@@ -5,6 +5,7 @@ import type {
   AccountUsage,
   DiskLow,
   HistoryPage,
+  Doing,
   ModelCalls,
   NextRun,
   Interaction,
@@ -33,6 +34,7 @@ import {
   subagentsOlder,
   withAgentFrame,
 } from './state/subagents.ts';
+import { sameEntries } from './state/same.ts';
 import { textRun } from './state/textRuns.ts';
 import {
   detailLoaded,
@@ -105,6 +107,8 @@ export interface State {
   usage: AccountUsage | null;
   /** Model calls in flight across the service's Threads, from the snapshot and `model_calls` frames; null until a snapshot carries them. */
   modelCalls: ModelCalls | null;
+  /** What each Thread at work does now, by its ID; a Thread that does the same keeps its object. */
+  doing: Readonly<Record<string, Doing>>;
   /** Why the service's latest save of the Threads failed, from the snapshot and `save_status` frames; "" while saves succeed. */
   saveError: string;
   /** Saved entries this UAM version keeps but cannot use, counted for the owner, from the snapshot; "" for none. */
@@ -136,6 +140,7 @@ export const initialState: State = {
   settings: DEFAULT_SETTINGS,
   usage: null,
   modelCalls: null,
+  doing: {},
   saveError: '',
   unreadable: '',
   diskLow: null,
@@ -259,6 +264,8 @@ function update(state: State, d: UpdateData): State {
       return { ...state, usage: d.usage };
     case 'model_calls':
       return { ...state, modelCalls: d.model_calls };
+    case 'doing':
+      return { ...state, doing: sameEntries(state.doing, d.doing) };
     case 'save_status':
       return { ...state, saveError: d.save_error ?? '' };
     case 'disk_status':

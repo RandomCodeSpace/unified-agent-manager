@@ -5,7 +5,7 @@ import { initialWindow } from '../lib/historyState.ts';
 import type { Settings } from '../api';
 import type { ActionOf, Connection, State } from '../state.ts';
 import { inNameOrder } from './lists.ts';
-import { keepSame, same } from './same.ts';
+import { keepSame, same, sameEntries } from './same.ts';
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
 export const DEFAULT_SETTINGS: Settings = { send_default: 'steer' };
@@ -46,7 +46,9 @@ export function connectionChanged(state: State, status: Connection): State {
           ...(state.detail.schedules ? { schedules: null } : {}),
         }
       : state.detail;
-  return { ...state, connection: status, detail };
+  // What the threads do is not known while the link is down.
+  const doing = status === 'reconnecting' || status === 'offline' ? {} : state.doing;
+  return { ...state, connection: status, detail, doing };
 }
 
 export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): State {
@@ -58,6 +60,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     settings,
     usage,
     model_calls,
+    doing,
     save_error,
     unreadable,
     disk_low,
@@ -91,6 +94,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     settings: same(state.settings, settings ?? DEFAULT_SETTINGS),
     usage: same(state.usage, usage ?? null),
     modelCalls: same(state.modelCalls, model_calls ?? null),
+    doing: sameEntries(state.doing, doing ?? {}),
     saveError: save_error ?? '',
     unreadable: unreadable ?? '',
     diskLow: disk_low ?? null,

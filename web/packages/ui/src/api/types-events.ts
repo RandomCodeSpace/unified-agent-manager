@@ -5,6 +5,7 @@ import type {
   Item,
   ItemKind,
   LoadedSkill,
+  Doing,
   ModelCalls,
   OutlineItem,
   Representation,
@@ -66,6 +67,8 @@ export interface SnapshotData extends Representation {
   settings: Settings;
   usage: AccountUsage;
   model_calls: ModelCalls;
+  /** What each Thread at work does now, by its ID; absent from an older service. */
+  doing?: Record<string, Doing>;
   /** Why saving the Threads failed, until a save succeeds; absent while saves succeed. */
   save_error?: string;
   /** Saved entries this version keeps but cannot use, such as "1 routine and 2 custom models"; absent for none. */
@@ -111,6 +114,8 @@ export type UpdateData =
   | { name: 'settings'; seq: number; settings: Settings }
   | { name: 'usage'; seq: number; usage: AccountUsage }
   | { name: 'model_calls'; seq: number; model_calls: ModelCalls }
+  /** Every Thread at work, at most one frame in 2 seconds for all of them. */
+  | { name: 'doing'; seq: number; doing: Record<string, Doing> }
   | { name: 'save_status'; seq: number; save_error?: string }
   | { name: 'disk_status'; seq: number; disk_low?: DiskLow }
   | { name: 'next_runs'; seq: number; next_runs: NextRun[] }
@@ -157,6 +162,7 @@ export const UPDATE_EVENTS = [
   'settings',
   'usage',
   'model_calls',
+  'doing',
   'save_status',
   'disk_status',
   'next_runs',

@@ -16,7 +16,8 @@ var doingDelay = 2 * time.Second
 // the summary's Ask.
 type Doing struct {
 	// Kind, By, Tool and Detail are those of Phase; Kind is "" while the
-	// Thread has no step to name.
+	// Thread has no step to name. By is also PhaseBySubagent in a turn whose
+	// only model calls are its subagents'.
 	Kind   string           `json:"kind,omitempty"`
 	By     string           `json:"by,omitempty"`
 	Tool   string           `json:"tool,omitempty"`
@@ -33,6 +34,9 @@ func doingOf(a TurnActivity) (d Doing) {
 	d.Todos = a.Todos.Counts
 	if p := a.Phase; p != nil && p.Kind != PhaseWaiting {
 		d.Kind, d.By, d.Tool, d.Detail = p.Kind, p.By, p.Tool, p.Detail
+		if d.By == "" && p.Kind == PhaseModel && p.Calls == p.Subagents {
+			d.By = PhaseBySubagent
+		}
 	}
 	return d
 }

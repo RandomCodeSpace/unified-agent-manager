@@ -57,6 +57,11 @@ func TestDoingFramesSayWhatTheThreadsAtWorkDo(t *testing.T) {
 		t.Fatal("the snapshot of a later page has no steps")
 	}
 
+	convB.Emit(phaseEvent(&agentapi.Phase{Calls: 2, Subagents: 2, CallsSince: time.Unix(4, 0)}))
+	if got = next(); got[b.ID].By != PhaseBySubagent {
+		t.Fatalf("a Thread that waits for its subagents does %+v", got[b.ID])
+	}
+
 	convB.Emit(phaseEvent(nil))
 	convA.EmitTurn(agentapi.TurnCompleted, "")
 	if got = next(); len(got) != 0 {

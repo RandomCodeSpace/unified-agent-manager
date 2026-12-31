@@ -18,6 +18,7 @@ import {
   type Badge,
   type Interaction,
   type Item,
+  type Doing,
   type ModelCalls,
   type Project,
   type QueuedPrompt,
@@ -533,6 +534,17 @@ export function install(): {
             local_threads: [],
           },
         );
+  /** What each Thread at work does now, as the service says it in one frame for all of them. */
+  const doing = (): Record<string, Doing> =>
+    Object.fromEntries(
+      st.tasks.flatMap(({ id, state, turn_activity: a }) => {
+        if (!a || !LIVE.includes(state)) return [];
+        const { kind, by, tool, detail, calls, subagents } = a.phase ?? {};
+        const own = kind && kind !== 'waiting' ? { kind, by, tool, detail } : {};
+        const all = kind === 'model' && calls === subagents ? { by: 'subagent' as const } : {};
+        return [[id, { ...own, ...(!by && all), todos: a.todos.counts }]];
+      }),
+    );
   /**
    * One history page the way the service pages: the `held` newest items come from memory; older
    * ones from Copilot's record, as pages marked `archive` whose cursors survive a restart. Neither
@@ -999,6 +1011,7 @@ export function install(): {
             stale: false,
           },
           model_calls: modelCalls(),
+          doing: doing(),
           next_runs: routines.nextRuns(),
           sessions: st.tasks.map(summary),
           session: t ? detail(t) : null,
