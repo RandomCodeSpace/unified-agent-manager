@@ -35,11 +35,13 @@ const SEARCHES = [
 ];
 
 /**
- * The settings that match every word of `query`. Only public labels and options are looked through: reading mounted
+ * The settings that match every word of `query`, first those that have more of the words in their names. Only public labels and options are looked through: reading mounted
  * fields would miss unvisited pages and index private drafts.
  */
 export function findSettings(query: string, sources: SearchSources): SettingResult[] {
   const { results, add } = settingSearch(query);
   if (query.trim()) for (const search of SEARCHES) search(add, sources);
-  return results;
+  const words = query.toLowerCase().split(/\s+/);
+  const named = ({ label }: SettingResult) => words.filter((word) => label.toLowerCase().includes(word)).length;
+  return results.sort((a, b) => named(b) - named(a));
 }
