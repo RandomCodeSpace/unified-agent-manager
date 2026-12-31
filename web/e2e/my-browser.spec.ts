@@ -24,7 +24,7 @@ const listen = (server: http.Server) =>
     server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
   });
 
-const browserCall = (id: string) => ({ id, name: 'uam_browser', arguments: {} });
+const browserCall = (id: string, args: { browser?: 'owner' } = {}) => ({ id, name: 'uam_browser', arguments: args });
 
 test('a thread waits for Allow on a card, goes on without the browser or with it, and Disconnect ends it', async ({
   page,
@@ -39,8 +39,8 @@ test('a thread waits for Allow on a card, goes on without the browser or with it
   const restore = await keepSettings(uam, ['my_browser', 'browser_port']);
   try {
     await uam.api('PATCH', '/api/settings', { my_browser: true, browser_port: await listen(edge) });
-    model.toolRound('answer the mail', [browserCall('call_without')], 'I go on without it.');
-    model.toolRound('try it now', [browserCall('call_with')], 'I have the browser.');
+    model.toolRound('answer the mail', [browserCall('call_without', { browser: 'owner' })], 'I go on without it.');
+    model.toolRound('try it now', [browserCall('call_with', { browser: 'owner' })], 'I have the browser.');
     await startThread(page, project, 'answer the mail');
     const card = page.getByText('This thread needs your browser');
     await expect(card).toBeVisible();
@@ -93,9 +93,7 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
         `<title>Mail</title><input id=t> <button onclick="s.textContent='Sent: '+t.value">Send</button><p id=s></p>`,
       ),
   );
-  const restore = await keepSettings(uam, ['server_browser']);
   try {
-    await uam.api('PATCH', '/api/settings', { server_browser: true });
     const address = `http://127.0.0.1:${await listen(site)}/`;
     model.toolRound('try the page', [browserCall('call_ready')], 'It is ready.');
     await openHome(page);
@@ -119,6 +117,5 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
     expect((await state()).server.runs).toBe(false);
   } finally {
     site.close();
-    await restore();
   }
 });

@@ -14,7 +14,6 @@ func configurationManager(t *testing.T) *Manager {
 		homeDir:     t.TempDir(),
 		copilotHome: filepath.Join(t.TempDir(), ".copilot"),
 		projects:    map[string]*Project{"project": {ID: "project", Dir: t.TempDir()}},
-		settings:    Settings{Terminal: true},
 	}
 }
 

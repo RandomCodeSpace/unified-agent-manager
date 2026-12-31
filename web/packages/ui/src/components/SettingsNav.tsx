@@ -17,7 +17,7 @@ export const SETTINGS_GROUPS = [
         id: 'features',
         label: 'Features',
         keywords:
-          'feature features switch on off enable disable check gate command messaging message messages threads each other uam_send autopilot unattended my browser on the server edge chrome my computer powershell windows event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore major spec kit',
+          'feature features switch on off enable disable check gate command messaging message messages threads each other uam_send autopilot unattended my browser edge chrome my computer powershell windows event events trigger triggers routines issue label pipeline backup backups export import restore major spec kit',
       },
     ],
   },
@@ -34,7 +34,7 @@ export const SETTINGS_GROUPS = [
         id: 'composer',
         label: 'Conversation',
         keywords:
-          'composer enter send now after this turn queue steer suggest suggested replies provider icons brand sidebar keyboard high risk launch goal retry failed turns rate limit context full child children handoff hand-off evidence checks merge conflict conflicts thread direct requests',
+          'composer enter send now after this turn queue steer suggest suggested replies keyboard high risk launch goal retry failed turns rate limit context full thread direct requests',
       },
       {
         id: 'output-styles',

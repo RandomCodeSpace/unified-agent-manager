@@ -187,10 +187,9 @@ branch and the changed files.
   there to open it. In a narrow or hidden sidebar, only the dot with the number stays.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
-- **Provider marks.** With **Settings → Threads → Conversation → Show provider
-  icons on threads** on, a Thread ends with the marks of the 2 model providers
-  that used the most AI credits. **+N** lists the others. A card shows them only
-  while its second line has room. This is off by default.
+- **Provider marks.** A Thread ends with the marks of the 2 model providers
+  that used the most AI credits. Every Claude model counts as Claude. **+N**
+  lists the others. A card shows them only while its second line has room.
 
 **Search** finds Threads by name, title, Project or branch, also archived ones.
 From three characters, **In conversations** finds words in the conversations.

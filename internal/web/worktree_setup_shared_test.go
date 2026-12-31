@@ -437,7 +437,6 @@ func TestTerminalBehindALinkCountsAsInTheWorktree(t *testing.T) {
 		t.Fatalf("the worktree %s is not behind a link", resolved)
 	}
 	submitText(t, ts.m, sum.ID, "first", SubmissionQueued)
-	setTerminal(t, ts.m, true)
 	if res := runCommand(t, ts, project, map[string]string{"command": "cd '" + resolved + "'"}); res.done.Cwd != resolved {
 		t.Fatalf("cd = %+v", res)
 	}

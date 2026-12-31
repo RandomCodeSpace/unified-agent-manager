@@ -1,15 +1,13 @@
 import { useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import { findTokens, takeOut, tokenNames } from '../../lib/tokens';
-import { useSettings } from '../common';
 import type { ComposerTask } from './shared';
 import type { MessageBoxState } from './useMessageBox';
 import type { AnswerPicks } from './usePicks';
 
-/** The tokens in `text`, by name; '' for none, and while Settings' "Warn before you send a token" is off. */
+/** The tokens in `text`, by name; '' for none. */
 export function useTokenNames(text: string): string {
-  const on = !!useSettings().token_warning;
-  return useMemo(() => (on ? tokenNames(findTokens(text)) : ''), [on, text]);
+  return useMemo(() => tokenNames(findTokens(text)), [text]);
 }
 
 /**

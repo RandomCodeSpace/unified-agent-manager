@@ -33,9 +33,9 @@ func offered(t *testing.T, conv *agenttest.Conversation) (got devices) {
 		t.Fatal("the browser on the server is gone")
 	}
 	switch tools[i].Description {
-	case browser.Offer{Owner: true, Server: true}.Tool().Description:
+	case browser.Offer{Owner: true}.Tool().Description:
 		got.browser = true
-	case browser.Offer{Server: true}.Tool().Description:
+	case browser.Offer{}.Tool().Description:
 	default:
 		t.Fatalf("the browser is offered as %q", tools[i].Description)
 	}

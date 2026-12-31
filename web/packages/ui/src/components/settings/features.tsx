@@ -3,13 +3,11 @@ import {
   AppWindow,
   ChevronRight,
   DatabaseBackup,
-  Globe,
   Laptop,
   ListChecks,
   ListTree,
   MessagesSquare,
   Repeat2,
-  SquareTerminal,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -24,7 +22,6 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import { BACKUPS_SUBTITLE } from './backups';
-import { SERVER_BROWSER_HELP } from './my-browser';
 import {
   PendingSection,
   Section,
@@ -42,10 +39,8 @@ const FEATURE_KEYS = [
   'thread_messages',
   'autopilot',
   'my_browser',
-  'server_browser',
   'my_computer',
   'routine_events',
-  'terminal',
   'backups',
 ] as const;
 
@@ -53,11 +48,7 @@ export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE
 
 // Deep links to disabled pages open the feature switches instead.
 export function featureHidden(id: SettingsPage, settings: Settings): boolean {
-  return (
-    (id === 'backups' && !settings.backups) ||
-    (id === 'my-browser' && !settings.my_browser && !settings.server_browser) ||
-    (id === 'my-computer' && !settings.my_computer)
-  );
+  return (id === 'backups' && !settings.backups) || (id === 'my-computer' && !settings.my_computer);
 }
 
 /** One row of Features: the feature's icon, then its switch row, then its choices and a link to its settings while on. */
@@ -110,13 +101,6 @@ export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
   );
   add(
     'features',
-    'server-browser',
-    'Browser on the server',
-    'chrome chromium headless web page playwright uam_browser',
-    !!settings.server_browser,
-  );
-  add(
-    'features',
     'my-computer',
     'My computer',
     'windows powershell command script uam_powershell',
@@ -129,7 +113,6 @@ export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
     'issue label pipeline pull merge request',
     !!settings.routine_events,
   );
-  add('features', 'terminal', 'Terminal', 'shell access high risk', !!settings.terminal);
   add('features', 'backups', 'Backups', 'backup export import restore', !!settings.backups);
 }
 
@@ -251,7 +234,7 @@ function SpecKitSettings({ saving, save }: Readonly<Pick<SettingsSave, 'saving' 
   );
 }
 
-/** At the switch of a browser that agents cannot use yet, because the server has no `playwright-cli` that works. */
+/** At the switch of the owner's browser, which agents cannot use yet, because the server has no `playwright-cli` that works. */
 const NoPlaywright = () => (
   <Note tone="warn">
     This does not work yet: UAM finds no <code className="font-mono text-caption">playwright-cli</code> on this server
@@ -266,17 +249,17 @@ export function FeaturesPage({
 }: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { open: (id: SettingsPage, target?: string) => void }>) {
   const { settings, loaded } = useApp();
   const api = useApi();
-  const browsers = !!settings.my_browser || !!settings.server_browser;
+  const browser = !!settings.my_browser;
   const [noPlaywright, setNoPlaywright] = useState(false);
   useEffect(() => {
-    if (!browsers) return;
+    if (!browser) return;
     const controller = new AbortController();
     api.browserStatus(controller.signal).then(
       (s) => setNoPlaywright(s.cli.state !== 'ready'),
       () => {},
     );
     return () => controller.abort();
-  }, [api, browsers]);
+  }, [api, browser]);
   return loaded ? (
     <Section id="features" title="Features" subtitle="Turning a feature off hides its settings and keeps your choices.">
       <List compact lines>
@@ -347,28 +330,6 @@ export function FeaturesPage({
           {settings.my_browser && noPlaywright && <NoPlaywright />}
         </FeatureRow>
         <FeatureRow
-          icon={Globe}
-          more={
-            settings.server_browser && (
-              <Button size="sm" variant="link" onClick={() => open('my-browser')}>
-                See its state
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            )
-          }
-        >
-          <SwitchRow
-            id="server-browser"
-            label="Browser on the server"
-            helpVisible
-            help={SERVER_BROWSER_HELP}
-            checked={!!settings.server_browser}
-            disabled={saving}
-            onChange={(server_browser) => void save({ server_browser })}
-          />
-          {settings.server_browser && noPlaywright && <NoPlaywright />}
-        </FeatureRow>
-        <FeatureRow
           icon={Laptop}
           more={
             settings.my_computer && (
@@ -398,17 +359,6 @@ export function FeaturesPage({
             checked={!!settings.routine_events}
             disabled={saving}
             onChange={(routine_events) => void save({ routine_events })}
-          />
-        </FeatureRow>
-        <FeatureRow icon={SquareTerminal}>
-          <SwitchRow
-            id="terminal"
-            label="Terminal"
-            helpVisible
-            help="High risk: anyone signed in can run shell commands on this machine as the Linux user that runs UAM. A thread's header opens the terminal in the project folder. No command asks for permission. Turning this off ends every open shell."
-            checked={!!settings.terminal}
-            disabled={saving}
-            onChange={(terminal) => void save({ terminal })}
           />
         </FeatureRow>
         <FeatureRow

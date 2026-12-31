@@ -28,7 +28,7 @@ case "$*" in
 esac
 `
 
-// browsersOn turns both settings on. The browser of the owner asks for Allow, and
+// browsersOn turns the owner's browser on, besides the one on the server. The browser of the owner asks for Allow, and
 // nobody presses it. bin has the stub of playwright-cli.
 func browsersOn(t *testing.T, m *Manager) (bin string) {
 	t.Helper()
@@ -39,7 +39,7 @@ func browsersOn(t *testing.T, m *Manager) (bin string) {
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
 	t.Cleanup(edge.Close)
 	port := new(edge.Listener.Addr().(*net.TCPAddr).Port)
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true, "server_browser": true}, BrowserPort: &port})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true}, BrowserPort: &port})
 	noErr(t, err)
 	return bin
 }
@@ -101,15 +101,14 @@ func TestBrowserSettings(t *testing.T) {
 		}
 		return tool
 	}
-	if tool := offered(); tool.Name != "" || m.Settings().browserPort() != 9222 {
-		t.Fatal("a browser is on by default, or has a different port")
+	const server, owner = "a Chrome on this server", "the owner's own computer"
+	if tool := offered(); !tool.MainAgentOnly || !strings.Contains(tool.Description, server) || strings.Contains(tool.Description, owner) || m.Settings().browserPort() != 9222 {
+		t.Fatalf("at first: %+v, port %d", tool, m.Settings().browserPort())
 	}
-	for name, says := range map[string]string{"my_browser": "the owner's own computer", "server_browser": "a Chrome on this server"} {
-		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": name == "my_browser", "server_browser": name == "server_browser"}})
-		noErr(t, err)
-		if tool := offered(); !tool.MainAgentOnly || !strings.Contains(tool.Description, says) {
-			t.Fatalf("%s offers %+v", name, tool)
-		}
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"my_browser": true}})
+	noErr(t, err)
+	if tool := offered(); !strings.Contains(tool.Description, server) || !strings.Contains(tool.Description, owner) {
+		t.Fatalf("with my browser: %+v", tool)
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	noErr(t, err)

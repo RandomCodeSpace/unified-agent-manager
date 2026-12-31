@@ -5,7 +5,7 @@ import path from 'node:path';
 import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
-test('Conversation, New threads, Background AI and Terminal settings are saved and still there after a reload', async ({
+test('Conversation, New threads, Background AI and Features settings are saved and still there after a reload', async ({
   page,
   uam,
 }) => {
@@ -15,7 +15,6 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     'thread_messages',
     'compact_threshold',
     'utility_daily_limit',
-    'terminal',
   ]);
   try {
     const composer = page.getByRole('region', { name: 'Conversation' });
@@ -24,7 +23,6 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     const limit = page
       .getByRole('form', { name: 'Daily limit' })
       .getByRole('spinbutton', { name: 'Daily limit (calls)' });
-    const terminal = page.getByRole('switch', { name: 'Terminal' });
     const messaging = page.getByRole('switch', { name: 'Thread messaging' });
 
     await openSettings(page, 'Conversation');
@@ -45,10 +43,6 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await page.getByRole('form', { name: 'Daily limit' }).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('meter', { name: 'Background AI calls today' })).toHaveAttribute('aria-valuemax', '50');
 
-    await openSettings(page, 'Features');
-    await switchTarget(terminal).click();
-    await expect(terminal).toBeChecked();
-
     await expect
       .poll(() => readSettings(uam))
       .toMatchObject({
@@ -57,7 +51,6 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
         thread_messages: true,
         compact_threshold: 60,
         utility_daily_limit: 50,
-        terminal: true,
       });
 
     await page.reload();
@@ -70,8 +63,6 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await expect(threshold.locator('option:checked')).toHaveText('60%');
     await openSettings(page, 'Background AI');
     await expect(limit).toHaveValue('50');
-    await openSettings(page, 'Features');
-    await expect(terminal).toBeChecked();
 
     // 80% is the default: choosing it again stores nothing.
     await openSettings(page, 'New threads');

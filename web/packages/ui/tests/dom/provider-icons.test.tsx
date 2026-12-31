@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ModelUsage } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar, checked, rowAction, threadRow } from './render';
+import { renderApp, sidebar, rowAction, threadRow } from './render';
 
 // The mock's Threads with models_used (src/mock/data.ts):
 // t1 Claude 12.4 and OpenAI 2.1; t2 Claude, OpenAI and Gemini 0.9; t3 Claude only;
@@ -11,14 +11,11 @@ const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-task-
 const marks = (id: string) => [...row(id).querySelectorAll<HTMLElement>('[data-brand]')].map((m) => m.dataset.brand);
 const pill = (id: string) =>
   within(threadRow(id, document.querySelector('nav')!)).queryByRole('button', { name: /^\+\d/ });
-/** The pills of every row. */
-const pills = () => within(document.querySelector('nav')!).queryAllByRole('button', { name: /^\+\d/ });
 
-/** The app with Show provider icons on threads stored on. */
+/** The app with the marks of the providers on its rows, with one thread pinned. */
 async function withIcons(pinned?: string) {
   const state = data.seed();
   for (const task of state.tasks) if (task.id === pinned) task.pinned = true;
-  state.settings.provider_icons = true;
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
   const view = renderApp();
@@ -33,45 +30,12 @@ async function sendT1(mock: ReturnType<typeof renderApp>['mock'], models?: Model
   act(() => mock.broadcast('session', { session: { ...summary, models_used: models } }));
 }
 
-describe('Show provider icons on threads', () => {
-  test('off by default: no row shows marks', async () => {
-    renderApp();
-    await sidebar();
-    expect(row('t1')).not.toBeNull();
-    expect(document.querySelector('nav [data-providers]')).toBeNull();
-    expect(pills()).toEqual([]);
-  });
-
-  test('the switch in Conversation is off by default, saves on, and the rows show their marks at once', async () => {
-    const { user } = renderApp('#settings');
-    await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }, { timeout: 5000 }));
-    const section = within(await screen.findByRole('region', { name: 'Conversation' }));
-    const toggle = section.getByRole('switch', { name: 'Show provider icons on threads' });
-    expect(checked(toggle)).toBe('false');
-    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /2 providers whose models used the most AI credits/,
-    );
-    const fetch = vi.spyOn(window, 'fetch');
-    onTestFinished(() => fetch.mockRestore());
-    await user.click(toggle);
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(
-          ([url, init]) =>
-            url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"provider_icons":true}',
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() => expect(checked(toggle)).toBe('true'));
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    await sidebar();
-    await waitFor(() => expect(marks('t1')).toEqual(['claude', 'openai']));
-  });
-
+describe('the marks of the model providers on each thread', () => {
   test('0 to 4 brands: none, one, two marks, then +N; every Claude model is one Claude mark', async () => {
     const { mock } = await withIcons();
-    // No usage yet: nothing.
-    expect(row('t5').querySelector('[data-providers]')).toBeNull();
+    // Nothing used yet: the brand of the model that the Thread is set to.
+    expect(marks('t5')).toEqual(['copilot']);
+    expect(row('t5').querySelector('[data-providers]')?.textContent).toBe(', model GitHub Copilot');
     // One brand.
     expect(marks('t3')).toEqual(['claude']);
     expect(pill('t3')).toBeNull();
@@ -182,7 +146,8 @@ describe('Show provider icons on threads', () => {
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(pill('t1'));
     await sendT1(mock, undefined);
-    await waitFor(() => expect(row('t1').querySelector('[data-providers]')).toBeNull());
+    await waitFor(() => expect(pill('t1')).toBeNull());
+    expect(row('t1').querySelector('[data-providers]')?.textContent).toMatch(/^, model /);
     await waitFor(() => expect(document.activeElement).toBe(nav));
   });
 });

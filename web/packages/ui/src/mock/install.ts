@@ -75,7 +75,6 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'custom_models',
   'decision_model',
   'task_defaults',
-  'terminal',
   'utility_daily_limit',
   'suggest_replies',
   'suggest_settle',
@@ -582,7 +581,6 @@ export function install(): {
   });
   // A worktree Thread's commands start in its folder, any other in the Project's.
   const terminal = terminalMock(
-    () => !!st.settings.terminal,
     (projectId, taskId) =>
       st.tasks.find((t) => t.id === taskId && t.project_id === projectId)?.worktree?.path ??
       st.projects.find((p) => p.id === projectId)?.dir,
@@ -1532,11 +1530,6 @@ export function install(): {
           return fail(400, 'thread_limit must be 1 to 20, or 0 for no limit');
         const { thread_limit: _, ...rest } = st.settings;
         st.settings = n ? { ...rest, thread_limit: n } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.terminal !== undefined) {
-        if (typeof body.terminal !== 'boolean') return fail(400, 'terminal must be true or false');
-        st.settings = { ...st.settings, terminal: body.terminal };
         broadcast('settings', { settings: st.settings });
       }
       if (body.allow_all_launch !== undefined) {

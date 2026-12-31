@@ -1035,8 +1035,6 @@ export interface Settings {
   custom_models?: CustomModel[];
   /** What a new Task starts with, shared by every browser; omitted until set, and the provider's own defaults apply then. */
   task_defaults?: TaskDefaults;
-  /** Whether a Task's header offers a shell in its Project folder; off by default. Turning it off ends every open shell. */
-  terminal: boolean;
   /** `false` when replies to send next are not offered after a turn; absent while they are (the default). */
   suggest_replies?: boolean;
   /** `false` when Threads are not marked as ready to settle; absent while they are (the default). */
@@ -1067,18 +1065,12 @@ export interface Settings {
   auto_mode_recovery?: boolean;
   /** Whose turns, interrupted by the last service stop, UAM asks the agents to continue; absent for those of Threads in Allow all, the default. PATCH takes `'allow_all'` for it. */
   resume_turns?: 'never' | 'allow_all' | 'always';
-  /** Whether the owner can give a command a password or a token the agent does not see (`Interaction.secret`); absent while off, the default. It changes for conversations opened or reopened afterwards. */
-  secret_input?: boolean;
   /** Whether agents can use the browser on the owner's computer (`uam_browser`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off disconnects at once. */
   my_browser?: boolean;
-  /** Whether agents can use the Chrome that UAM runs on the server (`uam_browser` too); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off closes it at once. */
-  server_browser?: boolean;
   /** Whether that Chrome starts without its sandbox, for a server on which it cannot make one; absent while off, the default. A change ends a Chrome that runs. */
   server_browser_no_sandbox?: boolean;
   /** Whether agents can run PowerShell commands on the owner's Windows computer (`uam_powershell`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off ends the commands at once. */
   my_computer?: boolean;
-  /** Whether the composer holds a message with a token of a known form (`lib/tokens.ts`) until the owner takes it out or sends it anyway; absent while off, the default. Only the browser reads the text. */
-  token_warning?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */
   ci_fix_loop?: boolean;
   /** Whether new comments of unresolved review threads on a Thread's open pull or merge request are sent back to it as a uam turn, each comment once; absent while off, the default. */
@@ -1103,12 +1095,6 @@ export interface Settings {
   backups?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
-  /** Whether UAM sends a very small message shortly before the prompt cache of a Thread that waits for its subagents expires; absent while off, the default. */
-  keep_cache?: boolean;
-  /** Whether child Threads' end notes include outcome, failed or unverified checks, commits ahead, and a read-only merge check; absent while off, the default. */
-  handoff_evidence?: boolean;
-  /** Whether each Thread's sidebar row shows the brands of the models it used (`usage.models`); absent while off, the default. */
-  provider_icons?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;
   /** An unbudgeted Allow all Thread starts the Threads it asks for without a confirmation. */

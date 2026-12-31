@@ -1,6 +1,6 @@
 // Hidden models (issue #191): a display preference kept in Settings. Pure, so the unit tests run in node.
 
-import type { Model, ModelUsage, ProviderInfo } from '../api';
+import type { Model, ModelUsage, ProviderInfo, SessionSummary } from '../api';
 import type { Brand } from './modelMarks';
 
 /** The models a provider offers for choosing: its catalog without the IDs hidden in Settings. */
@@ -153,4 +153,13 @@ export function brandUses(
   // A model with no brand has no mark: it always counts in `more`.
   const shown = all.filter((b) => b.brand).slice(0, max);
   return { shown, more: all.filter((b) => !shown.includes(b)) };
+}
+
+/** The brands on a Thread's row: those that it used, and before its first use (`used` false) the one of its chosen model. */
+export function threadBrands({ models_used, last_model, model }: SessionSummary) {
+  const uses = brandUses(models_used);
+  if (uses) return { ...uses, used: true };
+  const chosen = last_model || model;
+  const brand = modelBrand(chosen);
+  return brand && { shown: [{ brand, model: chosen, ai_units: 0, requests: 0 }], more: [], used: false };
 }

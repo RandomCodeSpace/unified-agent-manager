@@ -8,7 +8,7 @@ import { inNameOrder } from './lists.ts';
 import { keepSame, same } from './same.ts';
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
-export const DEFAULT_SETTINGS: Settings = { send_default: 'steer', terminal: false };
+export const DEFAULT_SETTINGS: Settings = { send_default: 'steer' };
 
 export function connectionChanged(state: State, status: Connection): State {
   if (state.connection === status) return state;

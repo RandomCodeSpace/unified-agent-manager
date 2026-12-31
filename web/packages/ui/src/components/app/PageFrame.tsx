@@ -146,7 +146,6 @@ export function PageFrame({
               progressive
               SearchDialog={views?.SearchDialog}
               customModels={customModels}
-              providerIcons={!!state.settings.provider_icons}
             />
           </div>
         ),

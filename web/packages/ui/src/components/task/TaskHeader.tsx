@@ -72,7 +72,6 @@ export interface HeaderProps {
   onRefreshChanges: () => void;
   artifactsOpen: boolean;
   onToggleArtifacts: () => void;
-  terminal: boolean;
   terminalOpen: boolean;
   onTerminal: (projectId: string) => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
@@ -304,7 +303,6 @@ export const TaskHeader = memo(
     onRefreshChanges,
     artifactsOpen,
     onToggleArtifacts,
-    terminal,
     terminalOpen,
     onTerminal,
     evidence,
@@ -394,7 +392,7 @@ export const TaskHeader = memo(
       );
 
     const onPhone: ActionItem[] = [];
-    if (phone && terminal && project)
+    if (phone && project)
       onPhone.push({
         key: 'terminal',
         label: terminalOpen ? 'Close terminal' : 'Open terminal',
@@ -485,7 +483,7 @@ export const TaskHeader = memo(
               </Button>
             </Tip>
           )}
-          {terminal && project && !phone && (
+          {project && !phone && (
             <Tip label={`Terminal in ${project.name}`}>
               <Button
                 id="terminal-link"

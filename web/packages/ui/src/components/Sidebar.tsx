@@ -67,7 +67,6 @@ export const Sidebar = memo(function Sidebar({
   progressive = false,
   SearchDialog,
   customModels,
-  providerIcons = false,
 }: {
   activity: ThreadActivity;
   /** False until the first snapshot: the list is a skeleton, never "No projects yet". */
@@ -86,8 +85,6 @@ export const Sidebar = memo(function Sidebar({
   SearchDialog?: typeof Search;
   /** Settings' custom models, one array while they are unchanged so the memoized rows keep their props. */
   customModels: readonly CustomModel[];
-  /** Settings' Show provider icons on Threads: each row ends its title line with the brands of the models it used. */
-  providerIcons?: boolean;
 }) {
   const minute = useMinuteTick();
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves);
@@ -171,7 +168,6 @@ export const Sidebar = memo(function Sidebar({
         holdsSelected={fold?.holdsSelected}
         onFold={fold?.onFold}
         customModels={customModels}
-        providerIcons={providerIcons}
       />
     </VisualBoundary>
   );

@@ -1,9 +1,8 @@
-// "Keep the cache while subagents work": while the main agent waits for its subagents, UAM sends a very small message
+// The cache is kept while subagents work: while the main agent waits for its subagents, UAM sends a very small message
 // shortly before the prompt cache expires. The details have one line for it, and the thread goes on waiting.
 import type { Browser, Page } from '@playwright/test';
 import { agentRow, delegate, pickMode, script, subagentAsked } from './activity-helpers';
 import {
-  switchTarget,
   binary,
   conversation,
   expect,
@@ -17,14 +16,13 @@ import {
   type Model,
   liveLine,
 } from './harness';
-import { openSettings, threadId } from './settings-helpers';
+import { threadId } from './settings-helpers';
 import { ownService, type OwnService } from './shell-helpers';
 
 // The mock is a custom model, which reports no cache expiry. The case's own service gives every call's cache this
 // lifetime (UAM_E2E_CACHE_TTL), and the subagent works longer than that.
 const TTL = 20;
 const WORK = 35;
-const SETTING = 'Keep the cache while subagents work';
 const KEPT = 'answer to keep the cache';
 
 type Detail = {
@@ -84,12 +82,6 @@ async function startWork(browser: Browser, mockURL: string, workdir: string): Pr
   try {
     const { page } = own;
     await openHome(page);
-    await openSettings(page, 'Conversation');
-    const toggle = page.getByRole('switch', { name: SETTING });
-    await expect(toggle).not.toBeChecked();
-    await switchTarget(toggle).click();
-    await expect(toggle).toBeChecked();
-    await page.keyboard.press('Escape');
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
     await send(page, 'delegate the count');
@@ -182,7 +174,7 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     await expect(line).toBeVisible();
     await expect(line.locator('time')).toHaveAttribute('datetime', waits.notes[0].time);
 
-    // The subagent ends, and the agent goes on as it does without the setting: one turn, with one end line.
+    // The subagent ends, and the agent goes on: one turn, with one end line.
     await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: WORK * 1000 });
     await expect(threadState(page, 'Finished')).toBeVisible();
     await expect(line).toHaveCount(1);

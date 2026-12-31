@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/browser"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
@@ -43,7 +44,7 @@ func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 			onDemand = append(onDemand, tool.Name)
 		}
 	}
-	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, charts.ToolName, publishToolName}) {
+	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, secretTool.Name, browser.ToolName, charts.ToolName, publishToolName}) {
 		t.Fatalf("on demand %v of %v", onDemand, toolNames(conv.Request().Tools))
 	}
 	// The tools' own definitions are untouched for the next Thread.

@@ -23,7 +23,7 @@ Edge or Chrome, reads the page, fills in fields and presses buttons.
 For pages that do not need your sign-ins, agents can use a Chrome on the server. See
 [[#Browser on the server]].
 
-**Both are off by default. Read [[#Risks]] before you turn one on.**
+**My browser** is off by default. **Read [[#Risks]] before you turn it on.**
 
 UAM connects the browser. The agent then uses it with the command `playwright-cli` of
 Microsoft, in its shell.
@@ -174,10 +174,9 @@ do not see a window.
 1. Install `playwright-cli`. See [[#Install playwright-cli]].
 2. Install Google Chrome or Chromium on the server, if it is not there. UAM uses the one
    on `PATH`, or else the newest one that Playwright downloaded. UAM downloads nothing.
-3. Turn on **Settings → Features → Browser on the server**.
 
-There is no question to you. When both browsers are on, the agent uses this one, and yours
-only for a page that needs your sign-in.
+Each thread can then use it. There is no question to you. When **My browser** is on too, the
+agent uses this one, and yours only for a page that needs your sign-in.
 
 - **There is one Chrome for all threads.** Each thread has its own tabs, sign-ins and
   storage in it. The profile is empty at each start.
@@ -198,8 +197,8 @@ only for a page that needs your sign-in.
   company. Its shell can do this too.
 - A page can try to give the agent instructions here too.
 - Chrome opens a port on 127.0.0.1. Other users of the same server can possibly reach it,
-  use the open tabs and read files of the user that runs UAM. Do not turn it on when you
-  share the server with people that you do not trust.
+  use the open tabs and read files of the user that runs UAM. If you share the server with
+  people that you do not trust, do not install `playwright-cli`: then UAM starts no Chrome.
 - The sandbox keeps a page away from the server. With **Start Chrome without its sandbox**,
   a page that breaks out of Chrome has the rights of the user that runs UAM. UAM and the
   agents do not turn this on.

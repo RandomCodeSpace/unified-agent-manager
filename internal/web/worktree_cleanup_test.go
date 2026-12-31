@@ -407,7 +407,6 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	sum, project := worktreeThread(t, ts, repo, "")
 	path := sum.Worktree.Path
-	setTerminal(t, ts.m, true)
 	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand, "task_id": sum.ID})
 	live.pids(t)
 	assertRemovalBusy(t, ts.m, path)

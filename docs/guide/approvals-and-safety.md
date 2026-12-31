@@ -66,11 +66,9 @@ if Copilot accepts them.
 
 Give a password or a token to one command without writing it in a message.
 
-1. Turn on **Settings → Threads → Conversation → Type secrets for agents'
-   commands**. It is off by default. Threads get it when they next open.
-2. When a command needs the value, the message box becomes a masked field. It
+1. When a command needs the value, the message box becomes a masked field. It
    shows the exact command.
-3. **Read the command.** Then type the value, or choose **Decline**.
+2. **Read the command.** Then type the value, or choose **Decline**.
 
 This works for Git, SSH and sudo, and for one command that the agent proposes,
 such as `npm publish`. Only the main agent of a Thread can ask, but not in the Thread of
@@ -87,8 +85,7 @@ Use a token that ends soon and has only the rights that the command needs. A
 command that the agent proposes stops after 30 minutes, and its value needs at
 least four characters.
 
-**Warn before you send a token**, on the same page and also off by default, checks the
-text in the message box. It holds a token, a private key or a password in a URL until you
+UAM also checks the text in the message box, in your browser. It holds a token, a private key or a password in a URL until you
 choose **Take it out** or **Send anyway**. It finds known forms only, not plain passwords
 or the secret part of an AWS key. It does not check attached files, the prompt of a
 routine, a form in the conversation or a comment in **Changes**.
@@ -284,14 +281,12 @@ in Assisted the reviewer judges it. Changes there can be missing from **Changes*
 
 ## Terminal
 
-**Off by default. Enabling Terminal gives everyone signed in a shell
-as the service user, with that user's credentials and without agent
-approval checks.** Turn it on only if each person with the access token may have
-that.
+**The Terminal gives everyone signed in a shell as the service user, with
+that user's credentials and without agent approval checks.** Give the access
+token only to people who may have that.
 
-1. Turn on **Settings → Features → Terminal**.
-2. Open the Terminal from the header of a Thread, on a phone from its menu.
-3. Check the folder that it shows. Then type a command.
+1. Open the Terminal from the header of a Thread, on a phone from its menu.
+2. Check the folder that it shows. Then type a command.
 
 Each command runs in a new shell. The folder stays, but variables do not.
 Commands that ask for input do not work.
@@ -300,7 +295,7 @@ Commands that ask for input do not work.
 Terminal button of the new Thread to change to its folder.
 
 **Stop** or Ctrl+C ends a command. It also ends when you close the panel, reload
-the page, lose the connection, sign out, turn Terminal off or stop UAM. You cannot
+the page, lose the connection, sign out or stop UAM. You cannot
 get it back.
 
 A command does not see the `UAM_*` variables of the service, because they can

@@ -14,13 +14,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-func enableHandoffEvidence(t *testing.T, m *Manager) {
-	t.Helper()
-	on := true
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"handoff_evidence": on}})
-	noErr(t, err)
-}
-
+// waitChildNoteFor waits for the end note of a child with its checks, which
+// takes the place of the plain one.
 func waitChildNoteFor(t *testing.T, m *Manager, parentID, childID string) string {
 	t.Helper()
 	var note string
@@ -29,7 +24,7 @@ func waitChildNoteFor(t *testing.T, m *Manager, parentID, childID string) string
 		defer m.mu.Unlock()
 		if p := m.sessions[parentID]; p != nil {
 			for _, n := range p.family.childNotes {
-				if n.Key == childID+"/end" {
+				if n.Key == childID+"/end" && strings.Contains(n.Text, uamDataPrefix) {
 					note = n.Text
 					return true
 				}
@@ -63,57 +58,14 @@ func emitChildTurnWithChecks(t *testing.T, conv *agenttest.Conversation, items [
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 }
 
-// With Settings.HandoffEvidence off (the default), a child's end note matches
-// the legacy format byte-for-byte with no hand-off data block.
-func TestHandoffEvidenceSwitchOffMatchesLegacyNote(t *testing.T) {
-	repo := worktreeRepo(t)
-	ts := newTestServer(t, ServerConfig{})
-	useWorktreeRoot(t, ts.m)
-	project := addProject(t, ts.m, repo)
-	caller, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
-	conv := ts.prov.Last()
-
-	child, childConv := spawnOK(t, ts.m, ts.prov, conv, "child-off", fmt.Sprintf(`{"project":%q,"name":"Legacy child","prompt":"p"}`, project))
-	writeRepoFile(t, child.Workdir, "legacy.txt", "hello\n")
-	gitIn(t, child.Workdir, "add", "legacy.txt")
-	gitIn(t, child.Workdir, "commit", "-q", "-m", "legacy commit")
-
-	exit1 := 1
-	emitChildTurnWithChecks(t, childConv, []agentapi.Item{{
-		ID:   "t1",
-		Kind: agentapi.ItemTool,
-		Tool: &agentapi.ToolCall{
-			Name:     "bash",
-			Status:   agentapi.ToolFailed,
-			Input:    `{"command":"go test ./..."}`,
-			ExitCode: &exit1,
-			Output:   "--- FAIL: TestX\nFAIL\texample.com/pkg\t0.1s\n",
-		},
-	}}, "Done.")
-
-	note := waitChildNoteFor(t, ts.m, caller.ID, child.ID)
-	want := fmt.Sprintf(
-		`uam thread: Thread "Legacy child" (%s), which you started, ended its turn: completed. Its branch %s starts from yours (%s) and is not pushed: only if integration is authorized and you verified its work, run `+"`git merge %s`"+` in your folder. Its last reply:`+"\n> Done.",
-		child.ID, child.Worktree.Branch, caller.Worktree.Branch, child.Worktree.Branch,
-	)
-	if note != want {
-		t.Fatalf("switch-off note =\n%s\nwant:\n%s", note, want)
-	}
-	if strings.Contains(note, uamDataPrefix) || strings.Contains(note, "merge check") || strings.Contains(note, "commits ahead") {
-		t.Fatalf("switch-off note unexpectedly included hand-off evidence: %q", note)
-	}
-}
-
-// With Settings.HandoffEvidence on, a child's end note carries a uamDataPrefix
+// A child's end note carries a uamDataPrefix
 // data block with its outcome line, failed and unverified checks, unverified
 // claims, commits ahead of the creator's branch, and a clean merge check, and
 // still wakes the creator (including after a stalled cancelled turn).
-func TestHandoffEvidenceOnReportsOutcomeChecksCommitsAndCleanMerge(t *testing.T) {
+func TestHandoffEvidenceReportsOutcomeChecksCommitsAndCleanMerge(t *testing.T) {
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)
-	enableHandoffEvidence(t, ts.m)
 	project := addProject(t, ts.m, repo)
 	caller, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeWorktree}})
 	noErr(t, err)
@@ -207,7 +159,6 @@ func TestHandoffEvidenceMergeConflictAndSuggestedMergeOrder(t *testing.T) {
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)
-	enableHandoffEvidence(t, ts.m)
 	project := addProject(t, ts.m, repo)
 	caller, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeWorktree}})
 	noErr(t, err)
@@ -294,15 +245,14 @@ func TestHandoffEvidenceMergeConflictAndSuggestedMergeOrder(t *testing.T) {
 	}
 }
 
-// When the folder is not a git repo, a branch is unknown, or git is older than
-// 2.38 (lacking --write-tree), the note reports "merge check unavailable" and
-// never blocks the wake.
+// When a branch is unknown or git is older than 2.38 (lacking --write-tree),
+// the note reports "merge check unavailable" and never blocks the wake. A
+// child in the folder of its creator has nothing to merge.
 func TestHandoffEvidenceUnavailablePaths(t *testing.T) {
-	t.Run("non-git folder still wakes creator", func(t *testing.T) {
+	t.Run("a shared folder has nothing to merge", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		ts := newTestServer(t, ServerConfig{})
-		enableHandoffEvidence(t, ts.m)
 		project := addProject(t, ts.m, dir)
 		_, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent"})
 		noErr(t, err)
@@ -319,10 +269,10 @@ func TestHandoffEvidenceUnavailablePaths(t *testing.T) {
 		childConv := taskConv(t, ts.prov, childID)
 		emitChildTurnWithChecks(t, childConv, nil, "Drafted notes.")
 
-		waitUntil(t, "creator wake on non-git project", func() bool { return len(parentConv.Sends()) >= 1 })
+		waitUntil(t, "creator wake in a shared folder", func() bool { return len(parentConv.Sends()) >= 1 })
 		note := parentConv.Request().Hooks.Prompt(t.Context())
-		if !strings.Contains(note, uamDataPrefix) || !strings.Contains(note, "outcome: Answered") || !strings.Contains(note, "merge check unavailable") {
-			t.Fatalf("non-git note =\n%s", note)
+		if !strings.Contains(note, uamDataPrefix) || !strings.Contains(note, "outcome: Answered") || strings.Contains(note, "merge check") {
+			t.Fatalf("shared folder note =\n%s", note)
 		}
 	})
 
@@ -330,7 +280,6 @@ func TestHandoffEvidenceUnavailablePaths(t *testing.T) {
 		repo := worktreeRepo(t)
 		ts := newTestServer(t, ServerConfig{})
 		useWorktreeRoot(t, ts.m)
-		enableHandoffEvidence(t, ts.m)
 		project := addProject(t, ts.m, repo)
 		_, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeWorktree}})
 		noErr(t, err)
@@ -415,6 +364,7 @@ func TestPendingChildHandoffSavedDuringShutdown(t *testing.T) {
 	s := m.sessions[child.ID]
 	s.origin.spawnedBy = parent.ID
 	in := m.captureHandoffLocked(s, m.sessions[parent.ID], m.summaryLocked(s), "child finished", true, StateCompleted)
+	m.queueChildNoteLocked(s, in.note(in.baseText))
 	m.mu.Unlock()
 	// The check was scheduled before shutdown and returns after cancellation.
 	m.wg.Add(1)
@@ -426,5 +376,46 @@ func TestPendingChildHandoffSavedDuringShutdown(t *testing.T) {
 	rec, _ := loadRecord(t, st, prov.Name(), parent.ID)
 	if notes := rec.Web.ChildNotes; len(notes) != 1 || notes[0].Key != child.ID+"/end" || !notes[0].Wake || !strings.Contains(notes[0].Text, "child finished") {
 		t.Fatalf("saved child notes = %+v", notes)
+	}
+}
+
+// The end of a child waits for its creator, with its wake, before git has
+// checked anything, so a kill of uam loses no end. A turn of the creator that
+// takes it has heard of the end: the note with the checks wakes nothing.
+func TestAnEndWaitsBeforeItsMergeCheck(t *testing.T) {
+	t.Parallel()
+	for _, taken := range []bool{false, true} {
+		t.Run(fmt.Sprint("taken ", taken), func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			parent, _ := createSession(t, m, prov)
+			child, _ := createSession(t, m, prov)
+			end := func() (n store.WebChildNote) {
+				for _, n = range m.sessions[parent.ID].family.childNotes {
+					if n.Key == child.ID+"/end" {
+						return n
+					}
+				}
+				return store.WebChildNote{}
+			}
+			m.mu.Lock()
+			s, p := m.sessions[child.ID], m.sessions[parent.ID]
+			s.origin.spawnedBy, s.projectID, p.budget.limit.Reached = parent.ID, p.projectID, true
+			m.queueChildHandoffLocked(s, p, m.summaryLocked(s), "child finished", true, StateCompleted)
+			plain := end()
+			if taken {
+				m.takeChildNotesLocked(p)
+			}
+			m.mu.Unlock()
+			if plain.Text != "child finished" || !plain.Wake {
+				t.Fatalf("the end before the check = %+v", plain)
+			}
+			waitUntil(t, "the note with the checks", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				n := end()
+				return strings.Contains(n.Text, "merge check unavailable") && n.Wake != taken
+			})
+		})
 	}
 }

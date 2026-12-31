@@ -1,13 +1,13 @@
 // UAM keeps the prompt cache of a thread active while its subagents work: the service sends one note for each time
 // (`kept_cache`). The notes are one line in the details, and the page is as if they were not there (`?mock&keepcache`,
 // src/mock/data.ts keepCacheTask).
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Item } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as data from '../../src/mock/data';
 import { openDetails, shownText, titleOf } from './details';
-import { composer, renderApp, checked } from './render';
+import { composer, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -152,23 +152,6 @@ test('the line does not make the turn before it look at work while the next one 
   expect(words(container)).toBe(expected);
   openDetails();
   expect(lines(container)).toHaveLength(1);
-});
-
-test('Keep the cache while subagents work is off by default, saves on, and is found by a search', async () => {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-  const toggle = await screen.findByRole('switch', { name: 'Keep the cache while subagents work' });
-  expect(checked(toggle)).toBe('false');
-  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /^Before the prompt cache expires, sends a waiting thread a very small message/,
-  );
-  const fetch = vi.spyOn(window, 'fetch');
-  await user.click(toggle);
-  await waitFor(() => expect(checked(toggle)).toBe('true'));
-  const saves = fetch.mock.calls.filter(([url, init]) => url === '/api/settings' && init?.method === 'PATCH');
-  expect(saves.map(([, init]) => init!.body)).toEqual(['{"keep_cache":true}']);
-  await user.type(screen.getByRole('searchbox', { name: 'Find a setting' }), 'prompt cache');
-  expect(await screen.findByRole('option', { name: /Keep the cache while subagents work/ })).toBeTruthy();
 });
 
 test('a text the agent repeats shows once, also with a line between', () => {

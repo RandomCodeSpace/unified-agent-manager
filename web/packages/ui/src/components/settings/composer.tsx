@@ -50,13 +50,6 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
     'limit parallel concurrent waiting line start memory rate limit',
     settings.thread_limit ? String(settings.thread_limit) : 'No limit',
   );
-  add(
-    'composer',
-    'provider-icons',
-    'Show provider icons on threads',
-    'sidebar row model brand claude openai gemini',
-    !!settings.provider_icons,
-  );
   add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', settings.failure_retry !== false);
   add(
     'composer',
@@ -71,34 +64,6 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
     'Resume interrupted turns',
     'restart reboot crash never always allow all',
     RESUME_TURNS.find((r) => r.value === (settings.resume_turns ?? 'allow_all'))!.label,
-  );
-  add(
-    'composer',
-    'keep-cache',
-    'Keep the cache while subagents work',
-    'prompt cache expires expiry kept active keep alive warm cost credits subagent wait',
-    !!settings.keep_cache,
-  );
-  add(
-    'composer',
-    'handoff-evidence',
-    "Report child threads' checks and merge conflicts",
-    'handoff hand-off evidence children',
-    !!settings.handoff_evidence,
-  );
-  add(
-    'composer',
-    'secret-input',
-    "Type secrets for agents' commands",
-    'password token key credential sudo ssh git npm hidden',
-    !!settings.secret_input,
-  );
-  add(
-    'composer',
-    'token-warning',
-    'Warn before you send a token',
-    'secret password key credential leak gitlab github aws message',
-    !!settings.token_warning,
   );
   add(
     'composer',
@@ -221,14 +186,6 @@ export function ComposerPage({
           )}
         </Row>
         <SwitchRow
-          id="provider-icons"
-          label="Show provider icons on threads"
-          help="Each thread in the sidebar ends its title with the marks of the 2 providers whose models used the most AI credits, then +N for the rest. Every Claude model counts as Claude."
-          checked={!!settings.provider_icons}
-          disabled={saving}
-          onChange={(provider_icons) => void save({ provider_icons })}
-        />
-        <SwitchRow
           id="failure-retry"
           label="Retry failed turns"
           help="When a turn fails on a rate limit, UAM waits until the limit lifts, up to 24 hours, then tells the agent to continue. If Copilot gives no time, it waits 30 seconds, then 2 and 5 minutes. It tries at most 3 times in a row. When the context is full, it compacts and continues once. It never sends your message again. Your next message, Stop or settling cancels a retry that waits."
@@ -258,38 +215,6 @@ export function ComposerPage({
             onValueChange={(v) => void save({ resume_turns: v as NonNullable<Settings['resume_turns']> })}
           />
         </Row>
-        <SwitchRow
-          id="keep-cache"
-          label="Keep the cache while subagents work"
-          help="Before the prompt cache expires, sends a waiting thread a very small message, which costs less than paying for the whole context again."
-          checked={!!settings.keep_cache}
-          disabled={saving}
-          onChange={(keep_cache) => void save({ keep_cache })}
-        />
-        <SwitchRow
-          id="handoff-evidence"
-          label="Report child threads' checks and merge conflicts"
-          help="Adds a finished child thread's outcome, failed or unverified checks, commits ahead, and a read-only merge check against your branch (plus a merge order when several children finish) to the note its creator receives."
-          checked={!!settings.handoff_evidence}
-          disabled={saving}
-          onChange={(handoff_evidence) => void save({ handoff_evidence })}
-        />
-        <SwitchRow
-          id="secret-input"
-          label="Type secrets for agents' commands"
-          help="When a command needs a password or a token, the composer shows you the exact command and asks for the value. UAM gives the value to that command only, hides it in the output and does not save it. The command itself can still use or leak it, so read it first. Threads you start get this when their conversation next opens."
-          checked={!!settings.secret_input}
-          disabled={saving}
-          onChange={(secret_input) => void save({ secret_input })}
-        />
-        <SwitchRow
-          id="token-warning"
-          label="Warn before you send a token"
-          help="When the text in the message box has a token of a known form, such as a GitLab or GitHub token, a private key or a password in a URL, a note shows and Enter does not send it. You take the token out, or send it anyway. The check runs in your browser. It does not find plain passwords, and it does not read attached files, prompts of routines, forms in the conversation or comments in Changes."
-          checked={!!settings.token_warning}
-          disabled={saving}
-          onChange={(token_warning) => void save({ token_warning })}
-        />
         {repliesPaused && (
           <Note tone="warn" role="status" className="max-w-3xl">
             {`Paused until tomorrow (${resumeText(resetsAt)}) after repeated unusable answers from the Utility model. Settings → Background AI lists them in its log.`}

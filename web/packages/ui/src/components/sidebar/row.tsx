@@ -127,7 +127,6 @@ export const TaskRow = memo(function TaskRow({
   holdsSelected = false,
   onFold,
   customModels,
-  providerIcons,
 }: Readonly<{
   session: SessionSummary;
   project: Project;
@@ -149,8 +148,6 @@ export const TaskRow = memo(function TaskRow({
   onFold?: (id: string) => void;
   /** Settings' custom models: a failed turn on one names its cause in that provider's words. */
   customModels: readonly CustomModel[];
-  /** Settings' Show provider icons on Threads. */
-  providerIcons: boolean;
 }>) {
   const a = useTaskActions();
   const draft = useDraft(s.id, selected);
@@ -165,7 +162,7 @@ export const TaskRow = memo(function TaskRow({
   const name = taskName(s) || 'New thread';
   const look = compact
     ? shelfRow(s, project, selected, unread || needsYouNow(s))
-    : threadRow({ session: s, project, selected, unread, line, named, providerIcons, draft });
+    : threadRow({ session: s, project, selected, unread, line, named, draft });
   return (
     <ContextMenu
       trigger={

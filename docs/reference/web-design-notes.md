@@ -12,7 +12,7 @@ covers:
 
 [[adr/0004-web-interface#Ownership]] · [[reference/http-api]] · [[guide/threads#Older history]]
 
-## Web terminal (opt-in)
+## Web terminal
 
 [[guide/approvals-and-safety#Terminal]]
 

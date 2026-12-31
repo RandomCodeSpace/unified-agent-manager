@@ -313,14 +313,6 @@ test('the dock shows with the Thread only: Settings hides it and its command kee
   expect(d.dock.getByRole('status').textContent).toBe('Running');
 });
 
-test('turning Settings → Terminal off takes the dock and its command with it', async () => {
-  const d = await openDock();
-  await run(d, 'sleep 30', 'Running');
-  d.mock.broadcast('settings', { settings: { send_default: 'steer', terminal: false } });
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Terminal' })).toBeNull());
-  expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull();
-});
-
 test('after Log out, signing in again in the same page brings back no dock for the old terminal', async () => {
   const spies = [
     vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true }),

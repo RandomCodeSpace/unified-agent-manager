@@ -326,7 +326,7 @@ describe('routines', () => {
     expect(await create('Browser', switches, ['My browser'])).toMatchObject({ ...none, my_browser: true });
     // The switches are off again for the next routine.
     expect(await create('Both', switches, switches)).toMatchObject({ my_computer: true, my_browser: true });
-    rerender(<Routines scope="p1" on={{ my_computer: true, server_browser: true }} />);
+    rerender(<Routines scope="p1" on={{ my_computer: true }} />);
     expect(await create('Computer', ['My computer'], ['My computer'])).toMatchObject({ ...none, my_computer: true });
   });
 

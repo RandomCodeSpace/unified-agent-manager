@@ -220,7 +220,7 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 // folder of earlier worktrees stays.
 func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 	s := openTestStore(t)
-	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]},"tools_on_demand":false,"uam_tools_on_demand":true,"tool_programs":true,"repo_tool":true,"check_digest":true,"github_mcp":true,"worktrees_dir":"/old/trees"}`)
+	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]},"tools_on_demand":false,"uam_tools_on_demand":true,"tool_programs":true,"repo_tool":true,"check_digest":true,"github_mcp":true,"provider_icons":true,"server_browser":true,"terminal":true,"token_warning":true,"secret_input":true,"handoff_evidence":true,"keep_cache":true,"worktrees_dir":"/old/trees"}`)
 	_, err := s.Load()
 	ok(t, err)
 	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
@@ -229,7 +229,8 @@ func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 	if err != nil || string(settings["send_default"]) != `"queue"` || string(settings["worktrees_dir"]) != `"/old/trees"` {
 		t.Fatalf("settings after save: %s, %v", data, err)
 	}
-	for _, key := range []string{"planner", "drawio", "subagent_models", "tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp"} {
+	for _, key := range []string{"planner", "drawio", "subagent_models", "tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp",
+		"provider_icons", "server_browser", "terminal", "token_warning", "secret_input", "handoff_evidence", "keep_cache"} {
 		if _, kept := settings[key]; kept {
 			t.Errorf("the save kept %s: %s", key, data)
 		}

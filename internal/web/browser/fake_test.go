@@ -23,21 +23,20 @@ import (
 
 // testCore stands for the service.
 type testCore struct {
-	mu                       sync.Mutex
-	owner, server, noSandbox bool
-	port                     int
-	workdir                  string
-	cards                    []string
-	asked                    int                                // for a Thread, just before a call takes its session
-	open                     int                                // cards on a Thread now
-	goOn                     chan struct{}                      // presses the button of a card
-	stops                    map[string]context.CancelCauseFunc // by Thread
-	counts                   map[string]int
-	refused                  error // the owner's browser, to a Thread
+	mu               sync.Mutex
+	owner, noSandbox bool
+	port             int
+	workdir          string
+	cards            []string
+	asked            int                                // for a Thread, just before a call takes its session
+	open             int                                // cards on a Thread now
+	goOn             chan struct{}                      // presses the button of a card
+	stops            map[string]context.CancelCauseFunc // by Thread
+	counts           map[string]int
+	refused          error // the owner's browser, to a Thread
 }
 
 func (c *testCore) BrowserOn() bool         { c.mu.Lock(); defer c.mu.Unlock(); return c.owner }
-func (c *testCore) ServerBrowserOn() bool   { c.mu.Lock(); defer c.mu.Unlock(); return c.server }
 func (c *testCore) BrowserFor(string) error { c.mu.Lock(); defer c.mu.Unlock(); return c.refused }
 func (c *testCore) ServerBrowserNoSandbox() bool {
 	c.mu.Lock()
@@ -132,7 +131,7 @@ type fixture struct {
 func newFixture(t *testing.T, port int) *fixture {
 	t.Helper()
 	bin := t.TempDir()
-	core := &testCore{owner: true, server: true, port: port, workdir: t.TempDir(), goOn: make(chan struct{}), stops: map[string]context.CancelCauseFunc{}, counts: map[string]int{}}
+	core := &testCore{owner: true, port: port, workdir: t.TempDir(), goOn: make(chan struct{}), stops: map[string]context.CancelCauseFunc{}, counts: map[string]int{}}
 	f := &fixture{New(core, filepath.Join(t.TempDir(), "browser")), t, core, bin}
 	f.write(cliName, fakeCLI)
 	f.write("session", fakeSession)
@@ -188,7 +187,7 @@ const (
 
 func (f *fixture) use(id, browser string) agentapi.HostToolResult {
 	args, _ := json.Marshal(map[string]string{"browser": browser})
-	return f.Call(context.Background(), Offer{Owner: true, Server: true}, id, agentapi.HostToolCall{Name: ToolName, TaskID: id, CallID: "call", Arguments: args})
+	return f.Call(context.Background(), Offer{Owner: true}, id, agentapi.HostToolCall{Name: ToolName, TaskID: id, CallID: "call", Arguments: args})
 }
 
 // start is use in the background.

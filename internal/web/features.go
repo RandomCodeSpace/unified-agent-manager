@@ -197,10 +197,8 @@ func (c core) BrowserOn() bool { return c.m.Settings().MyBrowser }
 
 func (c core) BrowserPort() int { return c.m.Settings().browserPort() }
 
-// ServerBrowserOn is the setting of the browser on the server.
-func (c core) ServerBrowserOn() bool { return c.m.Settings().ServerBrowser }
-
-// ServerBrowserNoSandbox is the setting that starts it without its sandbox.
+// ServerBrowserNoSandbox is the setting that starts the browser on the server
+// without its sandbox.
 func (c core) ServerBrowserNoSandbox() bool { return c.m.Settings().ServerBrowserNoSandbox }
 
 // ThreadWritten ends a feature's write to the Thread id's directory. When the
@@ -216,9 +214,6 @@ func (c core) ThreadWritten(id string) error {
 	}
 	return nil
 }
-
-// TerminalOn is the Terminal's setting.
-func (c core) TerminalOn() bool { return c.m.Settings().Terminal }
 
 // Count adds one to the number name of the session stats.
 func (c core) Count(name string) { c.m.count(name) }

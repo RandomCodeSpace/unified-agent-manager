@@ -141,10 +141,7 @@ func TestSignOutOthersEndsOnlyTheirOpenStreams(t *testing.T) {
 			t.Parallel()
 			ts := newTestServer(t, ServerConfig{})
 			sum, conv := createSession(t, ts.m, ts.prov)
-			on := true
-			_, err := ts.m.UpdateSettings(SettingsPatch{Terminal: &on})
-			noErr(t, err)
-			_, err = ts.m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t)})
+			_, err := ts.m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t)})
 			noErr(t, err)
 			waitUntil(t, "a running turn", func() bool { s, _ := ts.m.Summary(sum.ID); return s.State == StateWorking })
 			httpSrv := httptest.NewServer(ts.srv)

@@ -205,7 +205,6 @@ test.describe('to a finger', () => {
     project,
     model,
   }) => {
-    await uam.api('PATCH', '/api/settings', { terminal: true });
     const restore = await keepSettings(uam, ['custom_models']);
     try {
       script(model, { userMessage: 'start a port helper' }, [
@@ -255,7 +254,6 @@ test.describe('to a finger', () => {
       await accessible(page, usage);
     } finally {
       await restore();
-      await uam.api('PATCH', '/api/settings', { terminal: false });
     }
   });
 
@@ -417,7 +415,7 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
 
     const pane = page.getByRole('region', { name: 'Conversation' });
     const on = pane.getByRole('switch', { name: 'Suggest replies' });
-    const off = pane.getByRole('switch', { name: 'Show provider icons on threads' });
+    const off = pane.getByRole('switch', { name: 'Offer Fusion when a model is rate-limited' });
     await expect(on).toBeChecked();
     await expect(off).not.toBeChecked();
     expect(await css(on, 'background-color')).toBe(highlight);

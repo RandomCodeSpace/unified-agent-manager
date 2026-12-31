@@ -34,14 +34,12 @@ hides its controls and keeps your choices.
 | Feature | At first | What it does |
 |---|---|---|
 | **My browser** | Off | Lets agents use the [[guide/my-browser|Edge or Chrome on your own computer]], with your sign-ins. **High risk.** |
-| **Browser on the server** | Off | Lets agents use [[guide/my-browser#Browser on the server|one Chrome on the server]], without your sign-ins. |
 | **My computer** | Off | Lets agents run [[guide/my-computer|PowerShell commands on your own Windows computer]]. UAM asks you before each command that is not on your list. **High risk.** |
 | **Spec Kit** | Off | Offers new Threads to [[guide/spec-tools|write a specification and a plan]] before the code. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
 | **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one with the same or fewer permissions. |
 | **Autopilot** | Off | Lets a Thread [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|continue turn after turn]]. **High risk.** |
 | **Event triggers for routines** | Off | Lets [[guide/agents-and-automation#Event routines|events of the repository]] start routines. |
-| **Terminal** | Off | Gives each person who is signed in a [[guide/approvals-and-safety#Terminal|shell]] on the server. **High risk.** |
 | **Backups** | Off | Shows the page [[guide/backups|Backups]]. |
 
 ## Threads
@@ -81,14 +79,9 @@ hides its controls and keeps your choices.
 | **Suggest replies** | On | [[guide/conversation#Suggested reply|Suggests your next message]]. |
 | **Suggest settling** | On | [[guide/threads#Settle suggestion|Marks Threads that you can settle]]. |
 | **Threads that work at the same time** | Off | Lets further Threads [[guide/threads#Threads that wait to start|wait to start]]. |
-| **Show provider icons on threads** | Off | Shows the [[guide/threads#Sidebar|model providers]] in the sidebar. |
 | **Retry failed turns** | On | [[guide/conversation#Failure recovery|Continues]] after a rate limit or a full context. |
 | **Offer Fusion when a model is rate-limited** | Off | Asks you if Fusion may [[guide/conversation#Failure recovery|finish the request]]. |
 | **Resume interrupted turns** | In Allow all | [[guide/running-the-service#Resume interrupted turns|Continues work]] that a stop of UAM cut. |
-| **Keep the cache while subagents work** | Off | [[guide/usage-and-budgets#Keep the cache|Saves the price of the whole context]] when subagents work for a long time. |
-| **Report child threads' checks and merge conflicts** | Off | Adds them to the [[guide/agents-and-automation#Threads started by an agent|note for the creator]]. |
-| **Type secrets for agents' commands** | Off | Lets you give a [[guide/approvals-and-safety#Passwords and tokens|password or token]] to one command. |
-| **Warn before you send a token** | Off | [[guide/approvals-and-safety#Passwords and tokens|Holds the text in the message box]] when it has a token, until you decide. |
 | **Start threads without confirmation in Allow all** | On | Lets an agent start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. **High risk.** |
 
 ## Models & AI
@@ -110,7 +103,7 @@ hides its controls and keeps your choices.
 
 - **UAM and access** restarts UAM, signs out browsers and
   [[guide/running-the-service#Replace the access token|makes a new access token]].
-- **My browser** checks what the [[guide/my-browser|browsers for agents]] need, and shows how many threads use them, when one of the two features is on.
+- **My browser** checks what the [[guide/my-browser|browsers for agents]] need, and shows how many threads use them.
 - **My computer** has the [[guide/my-computer|script and the key of your Windows computer]], the list of allowed commands and the history, when the feature is on.
 - **Health** shows [[guide/running-the-service#Health|what works and what does not]].
 - **Alerts to a web address** sends notices to

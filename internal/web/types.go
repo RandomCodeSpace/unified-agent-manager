@@ -215,9 +215,6 @@ type Settings struct {
 	SendDefault string `json:"send_default"`
 	// DefaultProjectDir is the initial folder for browsing on this instance; empty uses home.
 	DefaultProjectDir string `json:"default_project_dir,omitempty"`
-	// Terminal lets anyone signed in open a shell, as the service user, at a
-	// Project's directory (terminal.go). Off by default.
-	Terminal bool `json:"terminal"`
 	// HiddenModels lists, by provider, the model IDs the browser does not
 	// offer, sorted; omitted when none is hidden. IDs the provider no longer
 	// lists are kept. The agents may not use them either; the service never

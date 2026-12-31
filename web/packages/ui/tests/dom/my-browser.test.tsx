@@ -29,15 +29,16 @@ const status = (
   server: { program: '/bin/chrome', version: 'Chrome 149', runs: false, threads: 0, ...server },
 });
 
-/** Settings with the switch turned on, and the page open. */
+/** The page, with the owner's browser turned on for `name`. */
 async function openPage(first?: BrowserStatus, name = 'My browser') {
   const read = vi.spyOn(api, 'browserStatus');
   if (first) read.mockResolvedValue(first);
   const { user } = renderApp('#settings');
   const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-  expect(rail.queryByRole('button', { name: 'My browser' })).toBeNull();
-  await user.click(rail.getByRole('button', { name: 'Features' }));
-  await user.click(await screen.findByRole('switch', { name }));
+  if (name === 'My browser') {
+    await user.click(rail.getByRole('button', { name: 'Features' }));
+    await user.click(await screen.findByRole('switch', { name }));
+  }
   await user.click(await rail.findByRole('button', { name: 'My browser' }));
   const page = within(await screen.findByRole('region', { name }));
   return { user, read, page, cli: within(screen.getByRole('region', { name: 'playwright-cli' })) };
@@ -159,10 +160,9 @@ test('a call that waited for the browser stays a call in the conversation, not a
   }
 });
 
-test('the Chrome on the server has its own switch, says what it is and does, and Close it ends it', async () => {
-  const save = vi.spyOn(api, 'updateWebSettings');
+test('the Chrome on the server is there without a switch, says what it is and does, and Close it ends it', async () => {
   const { user, page } = await openPage(undefined, 'Browser on the server');
-  expect(save).toHaveBeenLastCalledWith({ server_browser: true });
+  expect(page.queryByRole('switch')).toBeNull();
   expect(screen.queryByRole('region', { name: 'My browser' })).toBeNull();
   expect(await page.findByText('Chrome 149 at /usr/bin/google-chrome')).toBeTruthy();
   expect(await page.findByText('Runs, 3 threads')).toBeTruthy();

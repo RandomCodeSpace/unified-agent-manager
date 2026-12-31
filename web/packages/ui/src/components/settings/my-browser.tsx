@@ -22,9 +22,6 @@ const INSTALL_CLI = 'npm install -g @playwright/cli@latest';
 const LOOK_MS = 2000;
 const GUIDE = 'https://github.com/RandomCodeSpace/unified-agent-manager/blob/main/docs/guide/my-browser.md';
 
-export const SERVER_BROWSER_HELP =
-  'Agents can use a Chrome on this server, without your sign-ins. UAM starts it when an agent needs it, and closes it after 10 minutes without use. It needs playwright-cli on the server. Turning this off closes it at once. A conversation that is open now gets this when it opens again. Off by default.';
-
 type Mark = 'done' | 'problem' | 'waiting' | 'open';
 
 /** One part of the setup: its mark, what is the case, and what to do. */
@@ -300,6 +297,12 @@ function ServerBrowser({
 }
 
 export function searchMyBrowser(add: AddSetting, { settings }: SearchSources) {
+  add(
+    'my-browser',
+    'server-browser-state',
+    'Browser on the server',
+    'chrome chromium headless web page playwright uam_browser',
+  );
   if (settings.my_browser) add('my-browser', 'browser-port', 'Port', 'browser forwarding ssh remote debugging 9222');
 }
 
@@ -308,7 +311,7 @@ export function MyBrowserPage(props: Readonly<Pick<SettingsSave, 'saving' | 'sav
   const api = useApi();
   const settings = useSettings();
   const { status, setStatus, error, setError } = useLook(
-    [settings.my_browser, settings.browser_port, settings.server_browser, settings.server_browser_no_sandbox].join(),
+    [settings.my_browser, settings.browser_port, settings.server_browser_no_sandbox].join(),
   );
   const [busy, setBusy] = useState<Action | null>(null);
   async function run(what: Action) {
@@ -362,16 +365,8 @@ export function MyBrowserPage(props: Readonly<Pick<SettingsSave, 'saving' | 'sav
       <Section
         id="server-browser-state"
         title="Browser on the server"
-        subtitle="Agents can use one Chrome on this server. It has none of your sign-ins, and each thread has its own tab."
+        subtitle="Agents can use one Chrome on this server. It has none of your sign-ins, and each thread has its own tab. UAM starts it when an agent needs it, and closes it after 10 minutes without use."
       >
-        <SwitchRow
-          id="server-browser-switch"
-          label="Browser on the server"
-          help={SERVER_BROWSER_HELP}
-          checked={!!settings.server_browser}
-          disabled={props.saving}
-          onChange={(server_browser) => void props.save({ server_browser })}
-        />
         <ServerBrowser server={status?.server} {...actions} />
       </Section>
     </div>

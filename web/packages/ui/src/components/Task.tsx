@@ -272,7 +272,6 @@ export const Task = memo(
                 onRefreshChanges={panels.refreshChanges}
                 artifactsOpen={panels.artifactsOpen}
                 onToggleArtifacts={panels.toggleArtifacts}
-                terminal={settings.terminal}
                 terminalOpen={terminalOpen}
                 onTerminal={onTerminal}
                 linksShown={linksReached}

@@ -31,7 +31,7 @@ func TestAutopilotSetting(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
 	if err := st.Update(func(cfg *store.Config) error {
-		return cfg.WebSettings.UnmarshalJSON([]byte(`{"terminal":true,"from_a_newer_build":{"kept":1}}`))
+		return cfg.WebSettings.UnmarshalJSON([]byte(`{"send_default":"queue","from_a_newer_build":{"kept":1}}`))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestAutopilotSetting(t *testing.T) {
 			t.Fatalf("PATCH %s = %s", body, got)
 		}
 	}
-	on := `{"send_default":"steer","terminal":true,"utility_daily_limit":400,"autopilot":true,"allow_all_launch":true}`
+	on := `{"send_default":"queue","utility_daily_limit":400,"autopilot":true,"allow_all_launch":true}`
 	if got := patch(`{"autopilot":true}`, http.StatusOK); got != on {
 		t.Fatalf("PATCH autopilot = %s", got)
 	}

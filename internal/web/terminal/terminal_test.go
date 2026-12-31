@@ -117,18 +117,11 @@ func commandBody(t *testing.T, fields map[string]string) string {
 // held, and hold, when set, runs before the claim.
 type fakeCore struct {
 	mu       sync.Mutex
-	on       bool
 	projects map[string]string
 	threads  map[string]feature.Thread
 	held     map[string]int
 	counts   map[string]int
 	hold     func()
-}
-
-func (c *fakeCore) TerminalOn() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.on
 }
 
 func (c *fakeCore) ProjectDir(id string) (string, error) {
@@ -171,21 +164,13 @@ func (c *fakeCore) of(from map[string]int, key string) int {
 	return from[key]
 }
 
-// set saves the setting and tells f, as the service does.
-func (c *fakeCore) set(f *Feature, on bool) {
-	c.mu.Lock()
-	c.on = on
-	c.mu.Unlock()
-	f.SettingsChanged(on)
-}
-
-// newTerminal is a Terminal that is on, over a service with the Project
+// newTerminal is a Terminal over a service with the Project
 // "project" in dir and its Thread "thread" in a folder of its own.
 func newTerminal(t *testing.T) (f *Feature, c *fakeCore, dir string) {
 	t.Helper()
 	dir, thread := realTempDir(t), realTempDir(t)
 	c = &fakeCore{
-		on: true, projects: map[string]string{"project": dir, "other": realTempDir(t)}, held: map[string]int{}, counts: map[string]int{},
+		projects: map[string]string{"project": dir, "other": realTempDir(t)}, held: map[string]int{}, counts: map[string]int{},
 		threads: map[string]feature.Thread{"thread": {ID: "thread", ProjectID: "project", Workdir: thread}},
 	}
 	return New(c), c, dir
@@ -303,10 +288,6 @@ func TestCommandRunRefusals(t *testing.T) {
 			t.Fatalf("%s at %s with %.80s = %d %s, want %d %q", action, project, body, w.Code, w.Body, code, msg)
 		}
 	}
-	c.set(f, false)
-	refused("project", "run", `{"command":"true"}`, http.StatusNotFound, "the terminal is turned off in Settings")
-	refused("missing", "run", `{"command":"true"}`, http.StatusNotFound, "the terminal is turned off in Settings")
-	c.set(f, true)
 	refused("project", "run", `{"command":`, http.StatusBadRequest, "invalid JSON body")
 	refused("project", "run", `{}`, http.StatusBadRequest, "command is required")
 	refused("project", "run", `{"command":" \n\t"}`, http.StatusBadRequest, "command is required")
@@ -374,25 +355,16 @@ func TestCommandHoldsItsFolder(t *testing.T) {
 	}
 }
 
-// A command that waits for its claim while the setting goes off, or the
-// service stops, does not start.
+// A command that waits for its claim while the service stops does not start.
 func TestCommandDoesNotStartAfterTheEnd(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		end  func(*Feature, *fakeCore)
-		want *feature.Error
-	}{
-		"off":     {func(f *Feature, c *fakeCore) { c.set(f, false) }, errTerminalOff},
-		"stopped": {func(f *Feature, _ *fakeCore) { f.Stop() }, feature.ErrShuttingDown},
-	} {
-		f, c, dir := newTerminal(t)
-		c.hold = func() { tc.end(f, c) }
-		if w := post(f, "project", "run", `{"command":"touch started"}`); w.Code != tc.want.Status || !strings.Contains(w.Body.String(), tc.want.Message) {
-			t.Errorf("%s: %d %s", name, w.Code, w.Body)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil || len(f.runs) != 0 {
-			t.Errorf("%s: the command ran", name)
-		}
+	f, c, dir := newTerminal(t)
+	c.hold = f.Stop
+	if w := post(f, "project", "run", `{"command":"touch started"}`); w.Code != feature.ErrShuttingDown.Status || !strings.Contains(w.Body.String(), feature.ErrShuttingDown.Message) {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "started")); err == nil || len(f.runs) != 0 {
+		t.Error("the command ran")
 	}
 }
 
@@ -571,28 +543,13 @@ func TestCommandCancelKillsTheProcessGroup(t *testing.T) {
 	})
 }
 
-// Turning the setting off and stopping the service end running commands,
-// each saying why; Wait returns only once they have ended, or with its
-// context.
-func TestCommandsEndWhenTurnedOffOrStopped(t *testing.T) {
+// Stopping the service ends running commands, which say why; Wait returns
+// only once they have ended, or with its context.
+func TestCommandsEndWhenStopped(t *testing.T) {
 	t.Parallel()
-	f, c, _ := newTerminal(t)
-	live := startLiveCommand(t, f, map[string]string{"command": jobCommand})
+	f, _, _ := newTerminal(t)
+	live := startLiveCommand(t, f, map[string]string{"command": "trap '' TERM; " + jobCommand})
 	shell, job := live.pids(t)
-	f.SettingsChanged(true) // another setting was saved
-	if !daemonruntime.ProcAlive(shell) {
-		t.Fatal("a change of another setting ended the command")
-	}
-	c.set(f, false)
-	if done := live.done(t); !done.Canceled || done.Error != "the terminal is turned off in Settings" {
-		t.Fatalf("done when turned off = %+v", done)
-	}
-	waitGone(t, shell)
-	waitGone(t, job)
-
-	c.set(f, true)
-	live = startLiveCommand(t, f, map[string]string{"command": "trap '' TERM; " + jobCommand})
-	shell, job = live.pids(t)
 	expired, cancel := context.WithCancel(context.Background())
 	cancel()
 	f.Stop()

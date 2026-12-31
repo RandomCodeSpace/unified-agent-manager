@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, openTask, readIt, renderApp, type User, checked } from './render';
+import { composer, fill, openTask, readIt, renderApp, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,10 +14,9 @@ const NPM = `npm${'_'}${'UamFake12'.repeat(4)}`;
 const TEXT = `Publish it with ${TOKEN} please`;
 const TAKEN_OUT = 'Publish it with [GitLab token] please';
 
-/** The mock with the setting on, and what `change` does to it. */
+/** The mock, and what `change` does to it. */
 function seed(change: (state: data.MockState) => void = () => {}) {
   const state = data.seed();
-  state.settings.token_warning = true;
   change(state);
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
@@ -342,16 +341,4 @@ describe('a message that waits', () => {
     expect(note()!.textContent).toMatch(/^GitLab token in your message\./);
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
   });
-});
-
-test('the switch is found in Settings, off, and saves', async () => {
-  const { user } = renderApp('#settings');
-  await user.type(await screen.findByRole('searchbox', { name: 'Find a setting' }), 'leak');
-  await user.click(await screen.findByRole('button', { name: /Warn before you send a token/ }));
-  const toggle = await screen.findByRole('switch', { name: 'Warn before you send a token' });
-  expect(checked(toggle)).toBe('false');
-  const save = vi.spyOn(api, 'updateWebSettings');
-  await user.click(toggle);
-  await waitFor(() => expect(checked(toggle)).toBe('true'));
-  expect(save).toHaveBeenCalledWith({ token_warning: true });
 });

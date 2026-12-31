@@ -7,7 +7,7 @@ import { taskName, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { formatCredits } from '../../lib/cost';
 import { MARKS } from '../../lib/modelMarks';
-import { brandUses, type BrandUse } from '../../lib/models';
+import { threadBrands, type BrandUse } from '../../lib/models';
 import { BUDGET_REACHED, needsYouNow, taskStatus, WAITING } from '../../lib/tasks';
 import { relTime } from '../common/primitives';
 import { ProjectBadge, Sep, StateGlyph, StateLabel, TaskTitle, WorkingMark } from '../common/status';
@@ -25,9 +25,9 @@ function brandUseText(use: BrandUse) {
   return `${use.requests} ${use.requests === 1 ? 'request' : 'requests'}`;
 }
 
-type Brands = NonNullable<ReturnType<typeof brandUses>>;
+type Brands = NonNullable<ReturnType<typeof threadBrands>>;
 
-/** The marks of the brands a Thread used most; a model no brand matches has none, and counts in the "+N" (`moreBrands`). */
+/** The marks of the brands a Thread used most, or of the model it is set to; a model no brand matches has none, and counts in the "+N" (`moreBrands`). */
 function ProviderMarks({ use }: Readonly<{ use: Brands }>) {
   const names = [...use.shown, ...use.more].map(brandName);
   return (
@@ -37,7 +37,9 @@ function ProviderMarks({ use }: Readonly<{ use: Brands }>) {
           <ModelIcon model={b.model} className="size-3" />
         </span>
       ))}
-      <span className="sr-only">, used {names.join(', ')}</span>
+      <span className="sr-only">
+        , {use.used ? 'used' : 'model'} {names.join(', ')}
+      </span>
     </span>
   );
 }
@@ -200,8 +202,6 @@ type RowParts = Readonly<{
   line: RowLine;
   /** The mark does not tell the Project apart: its name follows the title. */
   named?: boolean;
-  /** Settings' Show provider icons on Threads: the brands of the models the Thread used. */
-  providerIcons?: boolean;
   /** Something typed waits in the Thread, so that a row knows if its second line has something at its end. */
   draft?: boolean;
 }>;
@@ -262,8 +262,8 @@ const marks = ({ session, selected, unread, draft }: StateParts, brands: Brands 
   );
 
 function twoLines(parts: StateParts): RowLook {
-  const { session, project, state, providerIcons } = parts;
-  const brands = providerIcons ? brandUses(session.models_used) : null;
+  const { session, project, state } = parts;
+  const brands = threadBrands(session);
   return {
     mark: project && <ProjectBadge badge={project.badge} size="m" />,
     children: title(parts),
@@ -301,12 +301,12 @@ function twoLines(parts: StateParts): RowLook {
 
 /** The head of a card with the Threads that this one started. */
 function cardHead(parts: StateParts, group: NonNullable<RowLine['group']>): RowLook {
-  const { session, project, state, providerIcons } = parts;
+  const { session, project, state } = parts;
   const [working, failed] = ['w', 'e'].map((letter) => count(group.parts, letter));
   // The mark beside the arrow says that it works.
   const words = !state.rested && !state.live;
   // There is room for the brands only while the line says no more than how far the children are.
-  const brands = providerIcons && !words && !group.waiting ? brandUses(session.models_used) : null;
+  const brands = !words && !group.waiting ? threadBrands(session) : null;
   return {
     mark: project && <ProjectBadge badge={project.badge} size="m" />,
     children: title(parts),
@@ -394,9 +394,9 @@ function ChildGlyph({ state, fresh }: Readonly<{ state: RowStateOf; /** Nothing 
 
 /** One line: the Project's mark, or a child's state; the title; the state at the right edge. */
 function oneLine(parts: StateParts): RowLook {
-  const { session, project, state, selected, named, providerIcons } = parts;
+  const { session, project, state, selected, named } = parts;
   const { place, foreign } = parts.line;
-  const brands = providerIcons ? brandUses(session.models_used) : null;
+  const brands = threadBrands(session);
   const child = place === 'child';
   return {
     mark: child ? (

@@ -140,9 +140,8 @@ If the child asks you something, its question is there with **Answer**. The end 
 is in the details of the turn: its name, how it ended and the first words of its last
 reply. Select the name to open the child. Select the rest of the line to read the reply.
 
-**Settings → Threads → Conversation → Report child threads' checks and merge
-conflicts** adds failed checks, conflicting files and a merge order to that note.
-It changes no branch. It is off by default.
+The note also has failed checks, conflicting files and a merge order, from a check that
+changes no branch.
 
 ## Messages between Threads
 

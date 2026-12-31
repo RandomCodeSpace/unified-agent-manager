@@ -264,7 +264,7 @@ describe('settings', () => {
       ]),
     );
     expect(lines).toEqual({
-      features: '2 of 10 on',
+      features: '1 of 8 on',
       'new-tasks': 'Claude Haiku 4.5 · High · Safe',
       composer: 'Enter while running: Send now',
       worktrees: '64 GB free · 16%',
@@ -278,6 +278,7 @@ describe('settings', () => {
       gitlab: undefined,
       'output-styles': "Copilot's own",
       uam: 'Running dev-mock',
+      'my-browser': undefined,
       health: undefined,
       'session-stats': undefined,
       browser: 'Theme: Match system',
@@ -1327,15 +1328,10 @@ describe('settings', () => {
     expect(localStorage.getItem('uam.look')).toBe('paper');
   });
 
-  test("the terminal switch and this browser's theme and motion without an activity selector", async () => {
-    const { user, card: features } = await openSettings('Features');
-    const terminal = features.getByRole('switch', { name: 'Terminal' });
-    expect(document.getElementById(terminal.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /^High risk: anyone signed in can run shell commands on this machine/,
-    );
-    await user.click(terminal);
-    await waitFor(() => expect(checked(terminal)).toBe('false'));
-    expect(screen.queryByRole('switch', { name: 'Terminal', hidden: true })).toBe(terminal);
+  test("this browser's theme and motion without an activity selector, and no switch for the terminal", async () => {
+    const { user } = await openSettings('Features');
+    // The terminal is always there: no switch for it.
+    expect(screen.queryByRole('switch', { name: 'Terminal', hidden: true })).toBeNull();
     await user.click(page_('Appearance & notifications'));
     const browser = await section('Appearance & notifications');
     const theme = within(browser.getByRole('radiogroup', { name: 'Theme' }));

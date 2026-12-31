@@ -73,13 +73,13 @@ func TestProvidersGetTheSavedSettings(t *testing.T) {
 		{"commit prompt", SettingsPatch{CommitPrompt: new("Two lines.")}, true, false, "Two lines."},
 		{"co-author", SettingsPatch{CoAuthor: &store.WebCoAuthor{Enabled: true}}, true, true, "Two lines."},
 		{"recovery off", SettingsPatch{Switches: map[string]bool{"auto_mode_recovery": false}}, false, true, "Two lines."},
-		{"another setting", SettingsPatch{Terminal: new(true)}, false, true, "Two lines."},
+		{"another setting", SettingsPatch{BranchPrefix: new("team/")}, false, true, "Two lines."},
 	} {
 		_, err := m.UpdateSettings(step.patch)
 		noErr(t, err)
 		check(step.when, prov.take(), step.recovery, step.coAuthor, step.rule)
 	}
-	_, err := m.UpdateSettings(SettingsPatch{Terminal: new(true)})
+	_, err := m.UpdateSettings(SettingsPatch{BranchPrefix: new("team/")})
 	noErr(t, err)
 	if got := prov.take(); len(got) != 0 {
 		t.Fatalf("no change configured %d times", len(got))

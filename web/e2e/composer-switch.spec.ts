@@ -13,7 +13,6 @@ import {
   type Model,
   type Project,
 } from './harness';
-import { keepSettings } from './settings-helpers';
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 const row = (page: Page, id: string) => page.locator(`button[data-task-row="${id}"]`);
@@ -220,37 +219,30 @@ for (const fresh of [false, true])
     page,
     project,
     model,
-    uam,
   }) => {
-    const restore = await keepSettings(uam, ['secret_input']);
-    try {
-      await uam.api('PATCH', '/api/settings', { secret_input: true });
-      const stream = await frames(page);
-      const { a, b } = await twoThreads(page, project, model, false);
-      const secret = { command: 'true', name: 'NPM_TOKEN', reason: 'A publish token.' };
-      // The question comes after the owner has left the Thread.
-      model.toolRound('publish it', [{ id: 'ask', name: 'uam_run_with_secret', arguments: secret }], 'Published.', {
-        latency: 1500,
-      });
-      await send(page, 'publish it');
-      await expect(threadState(page, 'Working')).toBeVisible();
-      await row(page, a).click();
-      await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
-      await expect(row(page, b)).toContainText('Needs answer');
-      if (fresh) await page.reload();
-      await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
-      await expect(page.locator('main [data-stale]')).toHaveCount(0);
+    const stream = await frames(page);
+    const { a, b } = await twoThreads(page, project, model, false);
+    const secret = { command: 'true', name: 'NPM_TOKEN', reason: 'A publish token.' };
+    // The question comes after the owner has left the Thread.
+    model.toolRound('publish it', [{ id: 'ask', name: 'uam_run_with_secret', arguments: secret }], 'Published.', {
+      latency: 1500,
+    });
+    await send(page, 'publish it');
+    await expect(threadState(page, 'Working')).toBeVisible();
+    await row(page, a).click();
+    await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
+    await expect(row(page, b)).toContainText('Needs answer');
+    if (fresh) await page.reload();
+    await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
+    await expect(page.locator('main [data-stale]')).toHaveCount(0);
 
-      stream.hold();
-      await row(page, b).click();
-      await page.keyboard.type('Fake-Token-31x');
-      stream.letGo();
-      await expect(page.getByLabel('NPM_TOKEN', { exact: true })).toBeVisible();
-      const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-      expect(kept).not.toContain('Fake-Token');
-      await page.getByRole('button', { name: 'Decline' }).click();
-      await expect(box(page)).toHaveValue('');
-    } finally {
-      await restore();
-    }
+    stream.hold();
+    await row(page, b).click();
+    await page.keyboard.type('Fake-Token-31x');
+    stream.letGo();
+    await expect(page.getByLabel('NPM_TOKEN', { exact: true })).toBeVisible();
+    const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+    expect(kept).not.toContain('Fake-Token');
+    await page.getByRole('button', { name: 'Decline' }).click();
+    await expect(box(page)).toHaveValue('');
   });

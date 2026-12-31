@@ -20,13 +20,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 )
 
-func setTerminal(t *testing.T, m *Manager, on bool) {
-	t.Helper()
-	if _, err := m.UpdateSettings(SettingsPatch{Terminal: &on}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func waitGone(t *testing.T, pid int) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); daemonruntime.ProcAlive(pid); time.Sleep(20 * time.Millisecond) {
@@ -120,7 +113,6 @@ func commandBody(t *testing.T, fields map[string]string) string {
 func newCommandServer(t *testing.T) (*testServer, string, string) {
 	t.Helper()
 	ts := newTestServer(t, ServerConfig{})
-	setTerminal(t, ts.m, true)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	noErr(t, err)
 	return ts, addProject(t, ts.m, dir), dir
@@ -222,50 +214,6 @@ func (c *liveCommand) pids(t *testing.T) (shell, job int) {
 	return c.pid(t, "shell"), c.pid(t, "job")
 }
 
-// The terminal is off until Settings turns it on; the setting is checked,
-// stored, streamed and kept across a restart.
-func TestTerminalSetting(t *testing.T) {
-	t.Parallel()
-	st := openTestStore(t)
-	m := startManager(t, st)
-	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	noErr(t, err)
-	t.Cleanup(srv.Close)
-	ts := &testServer{srv: srv, m: m}
-	sub, _, err := m.Subscribe("")
-	noErr(t, err)
-	patch := func(body string, want int) string {
-		t.Helper()
-		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
-		if w.Code != want {
-			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
-		}
-		return strings.TrimSpace(w.Body.String())
-	}
-	for _, body := range []string{`{"terminal":null}`, `{"terminal":"true"}`, `{"terminal":1}`} {
-		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "terminal must be true or false") {
-			t.Fatalf("PATCH %s = %s", body, got)
-		}
-	}
-	if m.Settings().Terminal {
-		t.Fatal("the terminal is on by default")
-	}
-	on := `{"send_default":"steer","terminal":true,"utility_daily_limit":400,"allow_all_launch":true}`
-	if got := patch(`{"terminal":true}`, http.StatusOK); got != on {
-		t.Fatalf("PATCH terminal = %s", got)
-	}
-	if f := frameOf(t, sub, "settings"); string(f.data["settings"]) != on {
-		t.Fatalf("settings frame = %s", f.data["settings"])
-	}
-	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.Terminal {
-		t.Fatalf("stored settings = %+v, %v", cfg.WebSettings, err)
-	}
-	noErr(t, m.Shutdown(context.Background()))
-	if !startManager(t, st).Settings().Terminal {
-		t.Fatal("the terminal setting did not survive a restart")
-	}
-}
-
 // The Terminal's routes with the real core: they need the sign-in, run in the
 // folder of the Project or the Thread, and are counted.
 func TestTerminalRoutes(t *testing.T) {
@@ -284,8 +232,6 @@ func TestTerminalRoutes(t *testing.T) {
 	}
 	ts.want(t, http.StatusUnauthorized, http.MethodPost, run, `{"command":"true"}`)
 	ts.want(t, http.StatusUnauthorized, http.MethodPost, cancel, `{"run_id":"r"}`)
-	refused(run, `{"command":"true"}`, http.StatusNotFound, "turned off in Settings")
-	setTerminal(t, ts.m, true)
 	refused(run, `{"command":"true"}`, http.StatusForbidden, "cross-origin", withHeader("Sec-Fetch-Site", "cross-site"))
 	refused(run, `{"command":"true"}`, http.StatusUnsupportedMediaType, "application/json", withHeader("Content-Type", "text/plain"))
 	refused("/api/projects/missing/terminal/run", `{"command":"true"}`, http.StatusNotFound, errProjectNotFound.Message)
@@ -317,23 +263,13 @@ func TestTerminalRoutes(t *testing.T) {
 	}
 }
 
-// Turning the setting off and stopping the service end running commands,
-// each saying why; Shutdown returns only once they have ended.
-func TestCommandsEndWhenTurnedOffOrShutDown(t *testing.T) {
+// Stopping the service ends running commands, which say why; Shutdown returns
+// only once they have ended.
+func TestCommandsEndWhenShutDown(t *testing.T) {
 	t.Parallel()
 	ts, project, _ := newCommandServer(t)
 	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand})
 	shell, job := live.pids(t)
-	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"terminal":false}`, withCookie(ts))
-	if done := live.done(t); !done.Canceled || done.Error != "the terminal is turned off in Settings" {
-		t.Fatalf("done when turned off = %+v", done)
-	}
-	waitGone(t, shell)
-	waitGone(t, job)
-
-	setTerminal(t, ts.m, true)
-	live = startLiveCommand(t, ts, project, map[string]string{"command": jobCommand})
-	shell, job = live.pids(t)
 	noErr(t, ts.m.Shutdown(context.Background()))
 	if daemonruntime.ProcAlive(shell) {
 		t.Fatal("the shell outlived Shutdown")
@@ -380,7 +316,6 @@ func stopWithCommand(t *testing.T, command string) {
 		return resp
 	}
 	cookies = send(http.MethodPost, "api/login", `{"token":"`+token+`"}`).Cookies()
-	send(http.MethodPatch, "api/settings", `{"terminal":true}`)
 	var project Project
 	noErr(t, json.NewDecoder(send(http.MethodPost, "api/projects", `{"dir":"`+t.TempDir()+`"}`).Body).Decode(&project))
 	live := &liveCommand{Reader: bufio.NewReader(send(http.MethodPost, "api/projects/"+project.ID+"/terminal/run", commandBody(t, map[string]string{"command": command})).Body)}

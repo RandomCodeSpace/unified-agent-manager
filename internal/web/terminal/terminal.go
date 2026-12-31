@@ -47,12 +47,8 @@ const (
 	cwdTrap = "trap 'pwd >&3 2>/dev/null' EXIT\n"
 )
 
-var errTerminalOff = feature.Errorf(http.StatusNotFound, "the terminal is turned off in Settings")
-
 // Core is what the Terminal needs of the service.
 type Core interface {
-	// TerminalOn is the setting, as last saved.
-	TerminalOn() bool
 	// ProjectDir is the folder of a Project; any other is not found.
 	ProjectDir(id string) (string, error)
 	// Thread is a Thread uam has; any other is not found.
@@ -92,16 +88,6 @@ func New(core Core) *Feature {
 func (f *Feature) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/terminal/run", f.handleRun)
 	mux.HandleFunc("POST /api/projects/{id}/terminal/cancel", f.handleCancel)
-}
-
-// SettingsChanged ends the running commands once the Terminal is off. The
-// service calls it after each save of the settings, in the order of the saves.
-func (f *Feature) SettingsChanged(on bool) {
-	if !on {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.cancelLocked(errTerminalOff)
-	}
 }
 
 // Stop ends the running commands for the stop of the service, and starts none
@@ -145,9 +131,6 @@ type commandRun struct {
 // given, else in the folder of its Thread taskID when one is named (a
 // worktree), else in the Project's; finish must follow. The run ends with ctx.
 func (f *Feature) start(ctx context.Context, projectID, taskID, cwd, runID string) (*commandRun, error) {
-	if !f.core.TerminalOn() {
-		return nil, errTerminalOff
-	}
 	dir, err := f.core.ProjectDir(projectID)
 	if err != nil {
 		return nil, err
@@ -196,8 +179,6 @@ func (f *Feature) reserve(ctx context.Context, r *commandRun) error {
 	switch {
 	case f.stopped:
 		return feature.ErrShuttingDown
-	case !f.core.TerminalOn(): // SettingsChanged ends what is listed before the save.
-		return errTerminalOff
 	case len(f.runs) >= maxCommandRuns:
 		return feature.Errorf(http.StatusTooManyRequests, "too many commands running")
 	case f.runs[r.id] != nil:

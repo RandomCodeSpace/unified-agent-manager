@@ -269,9 +269,8 @@ export function useTerminalDock({ state }: { state: State }) {
     setTerminalTask(to ? nextTerminalTask.current : null);
     if (!to) document.getElementById('terminal-link')?.focus();
   }, []);
-  // Turning Settings → Terminal off ends every command on the service, and a removed Project takes its terminal: the dock leaves.
-  const terminalProject =
-    terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
+  // A removed Project takes its terminal: the dock leaves.
+  const terminalProject = terminalId ? state.projects.find((p) => p.id === terminalId) : undefined;
   return {
     terminalId,
     setTerminalId,
