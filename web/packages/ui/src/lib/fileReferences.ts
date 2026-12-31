@@ -29,6 +29,18 @@ export function localHints(item: Item, workdir: string): string[] {
   });
 }
 
+/** The files that a call read or wrote and that open in the preview: those a file tool names, then each recorded edit. */
+export function filesOf(item: Item, workdir: string): string[] {
+  const edited = (item.tool?.file_edits ?? []).flatMap((edit) => hintPath(edit.path, workdir) ?? []);
+  return [...new Set([...localHints(item, workdir).slice(0, 5), ...edited])];
+}
+/** The one file that a finished file tool names. A command says its words, whatever it changed. */
+export function namedFile(item: Item, workdir: string): string | undefined {
+  if (item.tool?.status !== 'completed' || !localHints(item, workdir).length) return undefined;
+  const files = filesOf(item, workdir);
+  return files.length === 1 ? files[0] : undefined;
+}
+
 /** What a path that names something is: a file or folder, by its own path or another (`target`), or one of several files. */
 export type FileAnswer = Omit<ResolvedFile, 'path' | 'exists'>;
 const A_FILE: FileAnswer = { kind: 'file' };

@@ -40,7 +40,7 @@ import {
 import type { StepContext } from '../../lib/transcript/turns';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
 import { askedFor } from '../../lib/transcript/interactions';
-import { longestWait, stepScale, waitsFrom } from '../../state/stepScale';
+import { leftOut, longestWait, stepScale, waitsFrom } from '../../state/stepScale';
 import { clockTime, useSecond } from '../common';
 import { APPROVAL_ICONS } from '../interactions/parts';
 import { SubagentTag } from '../Subagents';
@@ -360,7 +360,7 @@ export function Timeline(props: Readonly<TimelineProps>) {
   );
   if (!steps.length) return empty;
   const failed = steps.filter((row) => stepFailed(row, ctx)).length;
-  const leftOut = scale.leftOut(end);
+  const left = leftOut(scale.outBefore(end));
   const started = new Date(start).toISOString();
   return (
     <StepBars value={scale.barOf}>
@@ -377,7 +377,7 @@ export function Timeline(props: Readonly<TimelineProps>) {
                   , <Text as="span" tone="danger">{`${failed} failed`}</Text>
                 </>
               )}
-              {leftOut && <Text as="span" size="s" tone="neutral">{`, ${leftOut}`}</Text>}
+              {left && <Text as="span" size="s" tone="neutral">{`, ${left}`}</Text>}
             </>
           ),
           from: clockTime(started),

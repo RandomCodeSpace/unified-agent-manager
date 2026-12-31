@@ -47,6 +47,7 @@ import {
 import { joined, type Agents, type EntrySource, type Icons, type TimedStep, type Told } from './entryNews.ts';
 import { stepMaker } from './entrySteps.ts';
 import { keepSame } from './keepSame.ts';
+import { stepTimes, type StepTurn, type TimedSteps } from './stepScale.ts';
 
 /** What only this app can draw: a rare form of the owner's message, a plan, and what a call made for the person. */
 export interface AppEntry extends OwnEntry {
@@ -85,8 +86,8 @@ type Common = Told & Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId'
 /** The turn that runs. It has no line in the conversation: the message field says what it does now and has its steps. */
 export interface Running {
   /** The name of its line when it is over. `source` has the turn by it. */ id: string;
-  /** Its steps. They are made when somebody asks for them, thus only while they are open. */
-  steps: () => readonly TimedStep[];
+  /** Its steps at this moment, which has its place on their scale. They are made only while they are open. */
+  steps: (now: number) => TimedSteps;
 }
 
 /** The entries of one part of the conversation, and what they were made of. */
@@ -342,22 +343,19 @@ function blockEntries(
   const view = views.at(-1)!;
   views.forEach((one) => make.standing(one, one === view, agents));
   const several = turns.length + away.length > 1;
-  const partOf = (one: TurnView, i: number): TimedStep => {
+  const partOf = (one: TurnView, i: number): StepTurn => {
     const { turn, edits, early, working, noReply } = one;
     const id = `part:${turn.key}`;
     source(id, { kind: 'part', view: one });
     const reason = turn.began ? beganWords(turn.began, sessions) : turn.key === 'start' ? 'Earlier' : 'Your message';
     const [files] = filesPart(edits, turn.record?.own ?? null);
     const since = turn.timing?.started_at ?? turn.entries[0]?.item?.time;
-    return {
+    const part: TimedStep = {
       kind: 'step',
       id,
       icon: common.icons.message,
       action: reason,
-      clock: true,
       since,
-      at: since ? Date.parse(since) : undefined,
-      to: !working && turn.timing?.ended_at ? Date.parse(turn.timing.ended_at) : undefined,
       took: working ? undefined : workedMs(turn.timing),
       state: early && early.word !== 'Failed' ? 'stopped' : early && 'failed',
       result: joined([
@@ -368,14 +366,20 @@ function blockEntries(
       ]),
       tone: early?.word === 'Failed' || claims[i] > 0 ? 'danger' : undefined,
       opens: true,
-      steps: stepsOf(one, agents),
     };
+    return { ...turnOf(one), part };
   };
-  const steps = () => (several ? views.map(partOf) : stepsOf(view, agents));
+  const turnOf = (one: TurnView): StepTurn => ({
+    steps: stepsOf(one, agents),
+    timing: one.turn.timing,
+    requests: [...one.steps.approvals.values()].flat(),
+  });
+  const steps = () => (several ? views.map(partOf) : [turnOf(view)]);
   const id = `turn:${block.id}`;
   if (runs) {
     source(id, { kind: 'turn', block, views, said: view, ending });
-    return { ...make, running: { id, steps } };
+    let made: readonly StepTurn[] | undefined;
+    return { ...make, running: { id, steps: (now: number) => stepTimes((made ??= steps()), now) } };
   }
   if (!several && !hasHead(block, view)) return make;
   // The line's copy and menu are for the last reply that stands above it.
@@ -415,7 +419,7 @@ function blockEntries(
   const took = workedMs(timing);
   if (!opens && !several && !early && !asked && !parts.length && took === undefined && !turn.end) return make;
   source(id, { kind: 'turn', block, views, said, ending });
-  const listed = several || opens ? steps() : [];
+  const listed = several || opens ? stepTimes(steps()) : undefined;
   entries.push({
     kind: 'turn',
     id,
@@ -425,7 +429,7 @@ function blockEntries(
     parts: parts.length ? parts : undefined,
     time: view.turn.timing?.ended_at ?? view.turn.end?.at,
     opens: opens || undefined,
-    steps: listed.length ? listed : undefined,
+    ...(listed?.steps.length ? listed : undefined),
   });
   return make;
 }
@@ -473,7 +477,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
   let made = new Map<string, Made>();
   let last: Entries = { entries: [], source: () => undefined };
   /** The steps of the running turn as they were last asked for. */
-  let ran: readonly TimedStep[] = [];
+  let ran: TimedSteps = { steps: [] };
 
   return (items, facts) => {
     const { sessionId, agentId, replyActions, changedLine, onOpenChanges, claims = NONE, asides = NONE } = facts;
@@ -483,6 +487,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
       textOf: facts.textOf,
       whole: facts.whole,
       fileUrl: facts.fileUrl,
+      workdir: facts.workdir,
       started: read.started,
       carded: read.carded,
       sessions: namesOf(facts.sessions.map(({ id, name, title }) => ({ id, name, title }))),
@@ -505,12 +510,17 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
       const held = made.get(name);
       if (held && sameList(held.told, told)) return void next.set(name, held);
       const { entries, sources, running } = make();
-      let steps: readonly TimedStep[] | undefined;
       next.set(name, {
         told,
         sources,
         entries: keepSame(held?.entries ?? [], entries),
-        running: running && { id: running.id, steps: () => (steps ??= ran = keepSame(ran, running.steps())) },
+        running: running && {
+          id: running.id,
+          steps: (now) => {
+            const next = running.steps(now);
+            return (ran = { ...next, steps: keepSame(ran.steps, next.steps) });
+          },
+        },
       });
     };
     for (const one of parts) {

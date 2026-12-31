@@ -6,6 +6,8 @@ import { perfTask, seed, type MockTask } from '../src/mock/data.ts';
 import { conversationEntries, type ConversationEntry, type EntryFacts } from '../src/state/entries.ts';
 import type { Icons, TimedStep } from '../src/state/entryNews.ts';
 
+/** A moment after all of the turns here. */
+const NOW = Date.UTC(2026, 0, 5, 10, 30);
 /** Each picture is its own name. */
 const icons = new Proxy({}, { get: (_, name) => name }) as Icons;
 const replyActions = { active: true, generation: '' };
@@ -104,33 +106,36 @@ test('a finished turn is the message, the answer, and one line that has the step
       took: 240_000,
       time: at(4),
       opens: true,
+      scale: { length: 240_000 },
+      head: { text: '2 steps', from: '10:00 AM', to: '10:04 AM', total: '4m' },
       steps: [
         {
           kind: 'step',
           id: 'step:r',
-          clock: true,
           icon: 'thought',
           action: 'Thought',
-          subject: '· The suite is small.',
+          subject: 'The suite is small.',
+          quiet: true,
           since: at(1),
           at: Date.parse(at(1)),
           to: Date.parse(at(1, 9)),
           took: 9000,
           opens: true,
+          bar: { at: 60_000, took: 9000 },
         },
-        { kind: 'step', id: 'step:gap-r', clock: true, action: '51s model' },
         {
           kind: 'step',
           id: 'step:c',
-          clock: true,
           icon: 'command',
           action: 'Ran',
           subject: 'make test',
+          code: true,
           since: at(2),
           at: Date.parse(at(2)),
           to: Date.parse(at(2, 4)),
           took: 4000,
           opens: true,
+          bar: { at: 120_000, took: 4000 },
         },
       ],
     },
@@ -140,7 +145,7 @@ test('a finished turn is the message, the answer, and one line that has the step
 test('each entry has a name of its own, and what it opens is known', () => {
   for (const task of [...demo.tasks, perfTask('/work/app', 400)]) {
     const { entries, running, source } = conversationEntries()(task.items, factsOf(task));
-    const every = [...all([...entries, ...(running?.steps() ?? [])])];
+    const every = [...all([...entries, ...(running?.steps(NOW).steps ?? [])])];
     const names = every.map((entry) => entry.id);
     assert.equal(new Set(names).size, names.length, `${task.id}: two entries have the same name`);
     for (const entry of every)
@@ -172,7 +177,7 @@ test('a new step leaves the steps before it as they are', () => {
     ran('c2', 2, 'ls'),
   ];
   const make = conversationEntries();
-  const steps = (...told: Parameters<typeof make>) => make(...told).running!.steps();
+  const steps = (...told: Parameters<typeof make>) => make(...told).running!.steps(NOW).steps;
   const running = facts({
     live: true,
     working: true,
@@ -205,7 +210,7 @@ test('while the newest step grows, only its own object is new, so a list draws o
         subagents: agents(two),
         turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
       }),
-    ).running!.steps() as TimedStep[];
+    ).running!.steps(NOW).steps as TimedStep[];
   const isNew = (now: readonly TimedStep[], before: readonly TimedStep[]) =>
     now.filter((step) => !before.includes(step)).map((step) => step.id);
 
@@ -219,10 +224,12 @@ test('while the newest step grows, only its own object is new, so a list draws o
   }
   assert.equal(steps([thinks('The first call failed\nSo I look')]), before, 'its row has only the first line');
 
-  const call = (output: string): Item => ran('d', 5, 'make test', { status: 'running', tail: [output] });
+  const call = (output: string): Item => ran('d', 5, 'make test', { status: 'running', tail: [{ text: output }] });
   const done = thinks('The first call failed', { partial: undefined, ended_at: at(4, 9) });
   before = steps([done, call('1 of 3')]);
-  assert.equal(steps([done, call('2 of 3')]), before, 'its output is not in the row');
+  const output = steps([done, call('2 of 3')]);
+  assert.deepEqual(isNew(output, before), ['step:d'], 'the newest line of its output stands under it');
+  before = output;
 
   // An agent that ends changes its own step and the one that holds it.
   const now = steps([done, call('2 of 3')], { status: 'completed', ended_at: at(5) });
@@ -259,9 +266,9 @@ test('while a turn runs it has no line, and its steps are not in the conversatio
   const task = demoOf('t1');
   const { entries, running, source } = conversationEntries()(task.items, factsOf(task));
   assert.ok(!entries.some((entry) => entry.kind === 'turn' || entry.kind === 'step'));
-  const steps = running!.steps();
+  const steps = running!.steps(NOW).steps;
   assert.ok(steps.length > 5 && steps.some((step) => step.state === 'running'));
-  assert.equal(steps, running!.steps(), 'they are made one time');
+  assert.equal(steps, running!.steps(NOW).steps, 'they are made one time');
   assert.equal(source(running!.id)?.kind, 'turn');
 });
 
@@ -276,7 +283,7 @@ test('a step tells when its work began and how long it took, without the wait fo
     const timing = over ? turn('t', 'u', 0, 6) : { id: 't', user_item_id: 'u', started_at: at(0), state: 'working' };
     const { entries, running } = conversationEntries()(items, facts({ ...told, turnTimings: [timing as TurnTiming] }));
     const last = entries.at(-1)!;
-    return over ? last.kind === 'turn' && last.steps! : running!.steps();
+    return over ? last.kind === 'turn' && last.steps! : running!.steps(Date.parse(at(6))).steps;
   };
   const over = list(true);
   assert.deepEqual(over, list(false), 'they are the same while the turn runs and when it is over');
@@ -300,7 +307,7 @@ function asked(call: { from: number; to?: number }, asks: { from: number; to?: n
   const turnTimings = [{ id: 't', user_item_id: 'u', started_at: s(0), state: 'working' } as TurnTiming];
   const items = [say('u', 'user', 0, 'Go'), item];
   const { running } = conversationEntries()(items, facts({ live: true, working: true, interactions, turnTimings }));
-  const step = running!.steps().find((one) => one.id === 'step:c') as TimedStep;
+  const step = running!.steps(NOW).steps.find((one) => one.id === 'step:c') as TimedStep;
   const second = (ms: number | undefined) => ms !== undefined && (ms - Date.parse(s(0))) / 1000;
   return { step, at: second(step.at), to: second(step.to), since: second(Date.parse(String(step.since))) };
 }
@@ -354,7 +361,7 @@ test('agents that start one after the other are one step, with the time of their
         subagents: [agent('one', {}), agent('two', two)],
         turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
       }),
-    ).running!.steps() as TimedStep[];
+    ).running!.steps(NOW).steps as TimedStep[];
   const said = ({ action, subject, state, result, took }: TimedStep) => ({ action, subject, state, result, took });
   const [ended] = steps({ status: 'failed', error: 'It is not installed.', ended_at: at(2) });
   assert.deepEqual(said(ended), {
@@ -405,7 +412,7 @@ test('a group has no time when the end of one call in it is not known', () => {
     const turnTimings = [turn('t', 'u', 0, 10)];
     const end = once(items, facts({ turnTimings })).at(-1)!;
     const [step, next] = end.kind === 'turn' ? (end.steps as TimedStep[]) : [];
-    assert.equal(step.action, 'Read');
+    assert.deepEqual([step.action, step.subject], ['Read 2 files', 'a.ts, b.ts']);
     return { took: step.took, to: step.to, next: next?.id };
   };
   assert.deepEqual(group(at(2, 5)), { took: 65_000, to: Date.parse(at(2, 5)), next: undefined });
@@ -416,7 +423,7 @@ test('the line of a turn says how it ended', () => {
   const items = [say('u', 'user', 0, 'Go'), ran('c', 1, 'make', { status: 'failed', output: 'no rule' })];
   const line = (more: Partial<EntryFacts>) => {
     const list = plain(once(items, facts(more)));
-    const { steps: _steps, ...said } = list.at(-1)!;
+    const { steps: _steps, scale: _scale, head: _head, ...said } = list.at(-1)!;
     return { said, before: list.at(-2) };
   };
   assert.deepEqual(line({ turnTimings: [turn('t', 'u', 0, 2, { state: 'cancelled' })] }).said, {
@@ -465,7 +472,7 @@ test('the turns after a message are one line, with one step for each turn', () =
   );
   assert.deepEqual(
     line.steps[1].steps?.map((step) => step.id),
-    ['step:p', 'step:c2', 'step:gap-c2', 'step:a2'],
+    ['step:p', 'step:c2', 'step:a2'],
   );
 });
 

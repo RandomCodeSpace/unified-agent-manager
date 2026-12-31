@@ -77,6 +77,7 @@ export type Agents = ReadonlyMap<string, Subagent>;
 export interface TimedStep extends StepEntry {
   /** A row that only tells of a pause has none. */ at?: number;
   /** Nothing while it runs, or when no end was recorded. */ to?: number;
+  /** It changed files. */ wrote?: boolean;
   steps?: readonly TimedStep[];
 }
 export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: string };
@@ -84,6 +85,8 @@ export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: str
 export interface Told extends Pick<Parts, 'started' | 'carded'> {
   icons: Icons;
   sessions: readonly NamedThread[];
+  /** The folder of the Thread: a file in it opens. */
+  workdir: string;
 }
 
 const PROMPT_ICONS: Record<UamPromptTurn['kind'], EntryIcon> = {
@@ -104,7 +107,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
   const stepOf = (id: string, step: StepFacts, of?: EntrySource): TimedStep => {
     const key = `step:${id}`;
     if (of) sources.set(key, of);
-    return { kind: 'step', id: key, clock: true, at: step.since ? Date.parse(step.since) : undefined, ...step };
+    return { kind: 'step', id: key, at: step.since ? Date.parse(step.since) : undefined, ...step };
   };
   /** A step that opens words, when there are some. */
   const tells = (id: string, step: StepFacts, of: Omit<Extract<EntrySource, { kind: 'words' }>, 'kind'>): TimedStep =>
