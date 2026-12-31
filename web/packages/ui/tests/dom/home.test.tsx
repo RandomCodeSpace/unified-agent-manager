@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type SessionSummary } from '../../src/api';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
-import { rowWeight, weightOf } from './look';
+import { onScreen, rowWeight, weightOf } from './look';
 import {
   newThreadIn,
   off,
@@ -46,12 +46,45 @@ const lines = (id: string) =>
 /** The buttons of the row that everyone sees, without the name of the thread that each has for a screen reader. */
 const buttons = (id: string) =>
   [...row(id).querySelectorAll<HTMLElement>('.nd-items-slot button')].map((button) => button.textContent);
-const ids = () => [...document.querySelectorAll<HTMLElement>('nav [data-key]')].map((el) => el.dataset.key);
+const ids = () => onScreen('nav [data-key]').map((el) => el.dataset.key);
 const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 const only = async (user: User, name: RegExp) =>
   user.click(within(screen.getByRole('group', { name: 'Show only' })).getByRole('button', { name }));
 
 describe('Home', () => {
+  test('stays ready behind a thread, as the list beside it does behind Home: both have one place, and the search starts at its top', async () => {
+    const { user } = renderApp('#task=t10');
+    await openHome(user);
+    const view = () => {
+      const [list, ...more] = onScreen('nav[aria-label="Threads"] ul[aria-label]');
+      expect(more.filter((other) => !list.contains(other))).toEqual([]);
+      return list.parentElement!;
+    };
+    const home = view();
+    const scroll = (box: HTMLElement, top: number) => {
+      box.scrollTop = top;
+      fireEvent.scroll(box);
+    };
+    scroll(home, 120);
+    await user.click(taskRow('t2')!);
+    await waitFor(() => expect(home.closest('[inert][aria-hidden="true"]')).not.toBeNull());
+    const beside = view();
+    expect(beside.scrollTop).toBe(120);
+    scroll(beside, 60);
+    await openHome(user);
+    expect(view()).toBe(home);
+    expect(home.scrollTop).toBe(60);
+    const field = screen.getByRole('searchbox', { name: 'Search threads' });
+    await user.type(field, 'dot');
+    expect(view().scrollTop).toBe(0);
+    // What was typed is for one visit.
+    await user.click(taskRow('t6')!);
+    await waitFor(() => expect(field.closest('[inert]')).not.toBeNull());
+    await openHome(user);
+    expect(field).toHaveProperty('value', '');
+    expect(title()).toBe('All threads 20');
+  });
+
   test('has the threads of the sidebar in the same order, each with its reason and what can be done', async () => {
     const { user } = renderApp('#task=t10');
     const side = await sidebar();

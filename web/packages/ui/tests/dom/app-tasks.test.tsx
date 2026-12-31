@@ -18,6 +18,7 @@ import {
   taskRow,
   wide,
 } from './render';
+import { onScreen } from './look';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -529,7 +530,7 @@ test('on a phone the logo of a thread opens the list, which draws only the rows 
   onTestFinished(() => vi.restoreAllMocks());
   const { user } = renderApp('#task=t8');
   await screen.findByRole('region', { name: 'Conversation' });
-  const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-key]').length;
+  const listed = () => onScreen('ul[aria-label="Unsettled threads"] [data-key]').length;
   for (let i = 0; i < 2; i++) {
     expect(listed()).toBe(0);
     await user.click(await screen.findByRole('button', { name: /^Home, \d+ need you$/ }));

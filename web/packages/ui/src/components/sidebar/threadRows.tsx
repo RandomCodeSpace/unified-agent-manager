@@ -147,6 +147,8 @@ type ThreadRowsProps = Readonly<
     onButton?: (value: string, id: string) => boolean;
     /** A question that is open in the row of its thread. */
     question?: { contentOf: (id: string) => ReactNode; opened: string | null; onOpenedChange: () => void };
+    /** The place that this list has in common with another one (lib/rowLists.ts). */
+    place?: string;
   } & Pick<
     RowsProps,
     'current' | 'fits' | 'onFold' | 'className' | 'empty' | 'memory' | 'onOpen' | 'wide' | 'buttonsOf' | 'marks'
@@ -155,11 +157,12 @@ type ThreadRowsProps = Readonly<
 >;
 
 /** A list of Threads with what a person can do with each. `onOpen`: in place of opening the Thread. */
-export function ThreadRows({ projectOf, customModels, control, onButton, question, ...list }: ThreadRowsProps) {
+export function ThreadRows({ projectOf, customModels, control, onButton, question, place, ...list }: ThreadRowsProps) {
   const own = useRef<RowsControl>(null);
-  useRowList(control ?? own);
+  const view = useRef<HTMLDivElement>(null);
+  useRowList(control ?? own, view, place);
   const press = useThreadPress(control ?? own, projectOf, customModels, onButton);
-  const given = { ...press, ...list, control: control ?? own };
+  const given = { ...press, ...list, control: control ?? own, ref: view };
   return (
     <Translation words={WORDS}>
       {question ? <Rows cards {...given} {...question} /> : <Rows cards {...given} />}

@@ -189,10 +189,14 @@ export const ownForm = (page: Page, kind: 'Rewind' | 'Edit' | 'Branch' | 'Ask as
 /** Presses an answer of a form on the message field. One that has just come takes no press for half a second, and says so. */
 export async function pressForm(form: Locator, name: string | RegExp) {
   const early = form.getByText('This question is new. Press again to answer it.');
-  await expect(async () => {
+  let again = true;
+  while (again) {
     await form.getByRole('button', { name, exact: true }).click();
-    await expect(early).toBeHidden({ timeout: 100 });
-  }).toPass();
+    again = await early.waitFor({ timeout: 300 }).then(
+      () => true,
+      () => false,
+    );
+  }
 }
 
 /** What a rewind did, above the message field. */

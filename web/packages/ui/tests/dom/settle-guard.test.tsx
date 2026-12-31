@@ -4,6 +4,7 @@ import { api, ApiError } from '../../src/api';
 import { useUnsavedGuard, type UnsavedTarget } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
 import { renderApp, rowAction, sidebar, taskRow, wide, type User } from './render';
+import { onScreen } from './look';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -31,7 +32,7 @@ function expectAnchoredTo(dialog: HTMLElement, id: string) {
 }
 
 /** Whether the Thread is in the list of the ones that are not settled. */
-const listed = (id: string) => !!taskRow(id, document.querySelector('ul[aria-label="Unsettled threads"]')!);
+const listed = (id: string) => !!taskRow(id, onScreen('ul[aria-label="Unsettled threads"]')[0]!);
 
 // In the mock, unified-agent-manager (p1) has 4 files not committed and 1 commit not pushed, and its Thread t15 runs in
 // its own worktree with 2 not committed and 3 not pushed; notes-site (p3) is clean. The mock refuses on those counts.

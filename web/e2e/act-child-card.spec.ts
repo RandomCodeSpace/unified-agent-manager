@@ -113,7 +113,6 @@ test.describe('with a touch pointer', () => {
     await page.goto(parent);
     await expect(conv.getByText('Child finished.')).toBeVisible();
     const line = conv.locator('[data-arrival]');
-    await expect(line).toHaveCount(0);
     await expect(conv.locator('[data-turn-end]')).toHaveCount(1);
     await expect(turnDetails(page)).toHaveAccessibleName(/Port helper finished/);
     // The details were open when the owner left, so they are open again.
@@ -134,6 +133,7 @@ test.describe('with a touch pointer', () => {
     // Closed, all of the conversation is in view, and nothing offers a way to its end.
     await toggleDetails(turnDetails(page));
     await expect(card).toHaveCount(0);
+    await expect(line).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Go to the newest message' })).toHaveCount(0);
     // The agent still got the notes the transcript no longer draws.
     const woke = JSON.stringify(model.served().find((s) => s.fixture === `reply ${WAKE}`)!.request.messages);

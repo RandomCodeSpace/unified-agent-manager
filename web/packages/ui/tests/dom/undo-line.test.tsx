@@ -8,6 +8,7 @@ import * as data from '../../src/mock/data';
 import { pass, stopClock } from './clock';
 import { pageOf } from './page';
 import { renderApp, rowAction, sidebar, type User } from './render';
+import { onScreen } from './look';
 
 // The way back stands for 8 seconds.
 beforeEach(stopClock);
@@ -103,7 +104,7 @@ describe('nothing to lose', () => {
     await sidebar();
     await user.click(await rowAction(user, 't10', 'Settle'));
     const undo = await inRow();
-    expect(document.querySelector('nav')?.contains(undo)).toBe(true);
+    expect(onScreen('nav').some((nav) => nav.contains(undo))).toBe(true);
     expect(undos()).toHaveLength(1);
     await user.click(undo);
     await isBack('t10');

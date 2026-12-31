@@ -2,8 +2,9 @@ import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import * as data from '../../src/mock/data';
 import { openTask, renderApp, sidebar, wide } from './render';
+import { onScreen } from './look';
 
-const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-key="${id}"]`)!;
+const row = (id: string) => onScreen(`nav[aria-label="Threads"] [data-key="${id}"]`)[0]!;
 
 describe("a Thread's own changes", () => {
   const st = data.seed();
@@ -29,7 +30,7 @@ describe("a Thread's own changes", () => {
         `${mine} ${mine === 1 ? 'file' : 'files'} changed`,
       ),
     );
-    expect(document.querySelector('nav[aria-label="Threads"]')!.textContent).not.toMatch(/not committed|not pushed/);
+    expect(onScreen('nav[aria-label="Threads"]')[0]!.textContent).not.toMatch(/not committed|not pushed/);
   });
 
   test("the work column's Changes count is the Thread's own changed files", async () => {

@@ -9,6 +9,7 @@ import { conversation } from '../../lib/useViewFocus';
 import { Sidebar } from '../Sidebar';
 import { HomeButton, type WorkspaceActions } from '../sidebar/controls';
 import { SidebarRail } from '../sidebar/rail';
+import { Resting } from './Resting';
 
 keepOldSizes();
 
@@ -63,11 +64,13 @@ export function PageFrame({
               onOpenChange: (next, { reason }) => change(next, reason),
               // The rail mounts as the sidebar closes: open, it would do its work twice.
               rail: rail ? <SidebarRail actions={actions} /> : listShown ? undefined : <></>,
-              content: !listShown && (
-                // The closed sidebar stays mounted: index.css stops its rings.
-                <div className="contents" aria-hidden={!open || undefined}>
-                  <Sidebar actions={actions} version={meta?.version} customModels={customModels} />
-                </div>
+              content: (
+                <Resting rests={listShown} what="The list of threads" className="h-full">
+                  {/* The closed sidebar stays mounted: index.css stops its rings. */}
+                  <div className="contents" aria-hidden={!open || undefined}>
+                    <Sidebar actions={actions} version={meta?.version} customModels={customModels} />
+                  </div>
+                </Resting>
               ),
             }
       }

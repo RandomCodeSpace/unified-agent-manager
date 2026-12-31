@@ -3,6 +3,7 @@ import { FolderPlus } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { type CustomModel } from '../api';
 import { usePage } from '../lib/page';
+import { useVisit } from '../lib/visit';
 import { Skeleton } from './common/primitives';
 import { SearchButton, type WorkspaceActions } from './sidebar/controls';
 import { ListFoot, ListHead, Tally } from './sidebar/parts';
@@ -48,12 +49,13 @@ export const Sidebar = memo(function Sidebar({
     if (parentId && cards.closed(parentId)) foldCard(parentId);
   }, [reveal, parentId, cards, foldCard]);
   // Its row comes into view when the choice changes and when the list comes back on screen.
+  const visit = useVisit();
   const control = useRef<RowsControl>(null);
   useLayoutEffect(() => {
     if (!current || !shown || !loaded) return;
     // After this change of the page and before its picture.
     queueMicrotask(() => control.current?.goTo(current));
-  }, [current, shown, loaded]);
+  }, [current, shown, loaded, visit]);
 
   // Only the page's first part of the list: a skeleton before the first snapshot, or the invitation without a Project.
   let body: ReactNode;
@@ -81,6 +83,7 @@ export const Sidebar = memo(function Sidebar({
         control={control}
         onFold={foldCard}
         memory="threads"
+        place="threads"
         empty="No active threads."
       />
     );

@@ -12,7 +12,7 @@ import { clearKept } from '../../src/lib/kept';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
-import { isBehind } from './look';
+import { isBehind, onScreen } from './look';
 import '../../src/components/Task';
 
 /** Like ByText, including the original spelling inside an inline UAM mark. */
@@ -147,8 +147,7 @@ export function seedUnread() {
 export type User = ReturnType<typeof renderApp>['user'];
 
 /** A Thread's row in the sidebar or the search: the button that opens it. */
-export const taskRow = (id: string, root: ParentNode = document) =>
-  root.querySelector<HTMLElement>(`[data-key="${id}"]`);
+export const taskRow = (id: string, root: ParentNode = document) => onScreen(`[data-key="${id}"]`, root)[0] ?? null;
 
 /** The box of a Thread's row, with its button and the small ones beside it (Settle, the card's arrow). */
 export const threadRow = (id: string, root: ParentNode = document) => {
@@ -159,7 +158,7 @@ export const threadRow = (id: string, root: ParentNode = document) => {
 
 /** The small buttons of a Thread's row in the sidebar. They come with the pointer. */
 async function rowTools(user: User, id: string) {
-  const nav = document.querySelector('nav')!;
+  const nav = onScreen('nav')[0]!;
   await user.hover(taskRow(id, nav)!);
   return within(threadRow(id, nav));
 }
@@ -176,8 +175,8 @@ export const rowActions = async (user: User, id: string) =>
 export async function sidebar() {
   // Home has a list of its own, so while the page finds out what it shows, one can take the place of the other.
   return waitFor(() => {
-    const el = document.querySelector<HTMLElement>('nav[aria-label="Threads"]');
-    expect(el).not.toBeNull();
+    const [el] = onScreen('nav[aria-label="Threads"]');
+    expect(el).toBeDefined();
     const aside = within(el!);
     aside.getByRole('button', { name: /^Fix re-attach redraw regression/ });
     return aside;
@@ -194,7 +193,7 @@ export const inFront = (role: string, name: string | RegExp) => {
 /** Opens Home from the line above the list, and returns the page. */
 export async function openHome(user: User) {
   await user.click((await sidebar()).getByRole('button', { name: 'Home' }));
-  await waitFor(() => expect(document.querySelector('nav[data-view][aria-label="Threads"]')).not.toBeNull());
+  await waitFor(() => expect(onScreen('nav[data-view][aria-label="Threads"]')).toHaveLength(1));
   return sidebar();
 }
 
@@ -208,7 +207,7 @@ export async function openSearch(user: User) {
 
 /** The rows of one section of the list on Home, for example "In conversations" of a search. */
 export function sectionRows(name: string) {
-  const items = [...document.querySelectorAll('nav[data-view][aria-label="Threads"] ul[aria-label] > li')];
+  const items = onScreen('nav[data-view][aria-label="Threads"] ul[aria-label] > li');
   const from = items.findIndex(
     (li) => li.matches('.nd-items-head') && li.querySelector('.nd-items-title')?.firstChild?.textContent === name,
   );

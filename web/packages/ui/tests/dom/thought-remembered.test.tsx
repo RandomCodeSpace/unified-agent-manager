@@ -4,6 +4,7 @@ import { cleanup, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { stepName } from './details';
 import { log, openTask, type User } from './render';
+import { onScreen } from './look';
 
 const thought = () => log().getByRole('button', { name: stepName(/^Thought/) });
 
@@ -15,7 +16,7 @@ async function thoughtRow(user: User) {
   return thought();
 }
 
-const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-key="${id}"]`)!;
+const row = (id: string) => onScreen(`nav[aria-label="Threads"] [data-key="${id}"]`)[0]!;
 
 test('an open Thought row stays open after a reload', async () => {
   const { user } = await openTask('t3');

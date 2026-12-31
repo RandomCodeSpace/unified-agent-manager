@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { retryText } from '../../src/lib/failure';
 import * as data from '../../src/mock/data';
-import { toneOf } from './look';
+import { toneOf, onScreen } from './look';
 import { log, openTask, renderApp, checked, wordsOf } from './render';
 import { openPage, openSettings, setting } from './settings-page';
 
@@ -17,7 +17,7 @@ function withFailed(change: (task: ReturnType<typeof data.seed>['tasks'][number]
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
-const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-key="t4"]')!;
+const row = () => onScreen('nav[aria-label="Threads"] [data-key="t4"]')[0]!;
 /** The end line of the turn whose cause the notice above it says: its details hold what the provider said. */
 const endLine = (word = 'Failed') => {
   const cause = log().getByText(

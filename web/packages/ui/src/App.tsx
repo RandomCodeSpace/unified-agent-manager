@@ -1,5 +1,5 @@
 import { createTexts } from '@nodaic/ui';
-import { Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useApi } from './ApiContext';
 import { MainPane } from './components/app/MainPane';
 import { FootNotices, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
@@ -10,11 +10,11 @@ import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines
 import { PageFrame, useLeading } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
 import { Home } from './components/Home';
+import { Resting } from './components/app/Resting';
 import { LoadingVeil, PaneView } from './components/Panes';
 import type { Offer } from './components/NotifyOffer';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
-import { Contained } from './components/VisualBoundary';
 import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
@@ -293,20 +293,18 @@ function Views() {
                       onNotice={setNotice}
                     />
                   </div>
-                  <ListPage>
-                    <Home
-                      catalog={catalog}
-                      actions={actions}
-                      views={code.views}
-                      question={unsaved.rowGuard}
-                      rail={!sidebar.open && !phone}
-                      phone={phone}
-                      takeFocusRef={homeFocus}
-                      onStart={startTask}
-                      onRoutines={showRoutines}
-                      onNotice={setNotice}
-                    />
-                  </ListPage>
+                  <ListPage
+                    catalog={catalog}
+                    actions={actions}
+                    views={code.views}
+                    question={unsaved.rowGuard}
+                    rail={!sidebar.open && !phone}
+                    phone={phone}
+                    takeFocusRef={homeFocus}
+                    onStart={startTask}
+                    onRoutines={showRoutines}
+                    onNotice={setNotice}
+                  />
                   <LoadingVeil />
                 </div>
                 <FootNotices />
@@ -327,14 +325,12 @@ function Views() {
 }
 
 /** The list of threads in the full width: on Home, and over another view while something is searched. */
-function ListPage({ children }: Readonly<{ children: ReactNode }>) {
+function ListPage(props: Omit<ComponentProps<typeof Home>, 'shown'>) {
   const shown = usePane((pane) => pane.listShown);
   return (
-    shown && (
-      <Contained what="Home" of="home">
-        {children}
-      </Contained>
-    )
+    <Resting rests={!shown} what="Home" className="absolute inset-0">
+      <Home {...props} shown={shown} />
+    </Resting>
   );
 }
 

@@ -3,7 +3,7 @@ import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { useHashRoute } from '../../src/lib/useHashRoute';
-import { isBehind } from './look';
+import { isBehind, onScreen } from './look';
 import {
   composer,
   fill,
@@ -279,14 +279,14 @@ describe('app shell', () => {
     await user.click(fold);
     await waitFor(() => expect(fold.getAttribute('aria-expanded')).toBe('true'));
     const side = await sidebar();
-    expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain(
+    expect(onScreen('nav[aria-label="Threads"] [aria-current="true"]')[0]?.textContent).toContain(
       'Doctor: add terminal line',
     );
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Features'));
     expect(section.closest('[inert][aria-hidden="true"]')).not.toBeNull();
     // The thread list stays in view and in use, with the open thread; only the conversation is out of the way of the keys.
-    const row = document.querySelector('nav[aria-label="Threads"] [aria-current="true"]');
+    const row = onScreen('nav[aria-label="Threads"] [aria-current="true"]')[0];
     expect(row?.textContent).toContain('Doctor: add terminal line');
     expect(row?.closest('[inert], [aria-hidden="true"]')).toBeNull();
     screen.getByRole('searchbox', { name: 'Find a setting' }).focus();
@@ -302,7 +302,7 @@ describe('app shell', () => {
     await waitFor(() => expect(hasHeading('Features')).toBe(false));
     expect(screen.getByRole('region', { name: 'Conversation' })).toBe(section);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain(
+    expect(onScreen('nav[aria-label="Threads"] [aria-current="true"]')[0]?.textContent).toContain(
       'Doctor: add terminal line',
     );
   });
@@ -316,7 +316,7 @@ describe('sidebar list keyboard', () => {
         'nav[aria-label="Threads"] ul button, nav[aria-label="Threads"] #sidebar-shelf',
       ),
     );
-  const row = (id: string) => taskRow(id, document.querySelector('nav[aria-label="Threads"]')!)!;
+  const row = (id: string) => taskRow(id)!;
   /** Comes to a row by key: only then it shows its small buttons. */
   const toRow = async (user: User, id: string) => {
     row(id).focus();
@@ -475,7 +475,7 @@ describe('collapsed sidebar rail', () => {
     expect(ring.textContent).toBe('4');
     await user.click(ring);
     await waitFor(() => expect(header().textContent).toBe('4 threads work'));
-    expect(document.querySelectorAll('nav[aria-label="Threads"] [data-key]')).toHaveLength(4);
+    expect(onScreen('nav[aria-label="Threads"] [data-key]')).toHaveLength(4);
     expect(taskRow('t22')).not.toBeNull();
     await user.click(taskRow('t1')!);
     await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));

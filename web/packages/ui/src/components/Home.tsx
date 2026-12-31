@@ -3,6 +3,7 @@
 import type { RowItem, RowsControl } from '@nodaic/ui';
 import {
   memo,
+  startTransition,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -20,9 +21,11 @@ import { openAtTurn } from '../lib/turnTarget';
 import { ALL_ROUTINES } from '../lib/useHashRoute';
 import type { Only } from '../lib/useListView';
 import type { useCatalog } from '../lib/useMeta';
-import { ASKS_IN_ROW, type useUnsavedGuard } from '../lib/useUnsavedGuard';
+import type { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import type { ThreadViews } from '../lib/useThreadViews';
+import { useVisit } from '../lib/visit';
 import { HomeFoot, searchedWords } from './home/HomeFoot';
+import { HomeRows } from './home/HomeRows';
 import { HomeHead, HomeTools, NarrowHead, ProjectMenu, useMarkRead } from './home/HomeHead';
 import { NoList } from './home/NoList';
 import { useAnswers } from './home/useAnswers';
@@ -33,7 +36,7 @@ import type { WorkspaceActions } from './sidebar/controls';
 import { Button } from './ui/button';
 import type { WideList } from './sidebar/items';
 import { ListFoot, ListHead, Tally } from './sidebar/parts';
-import { ThreadRows, useThreadSections } from './sidebar/threadRows';
+import { useThreadSections } from './sidebar/threadRows';
 import { useThreadList, type ThreadList } from './sidebar/useThreadList';
 import { useTaskActions } from './taskActions';
 
@@ -72,10 +75,10 @@ function titleOf({
 /** The question about unsaved work, in the row of its thread. Another view, or a row that is gone, takes it away. */
 function useRowQuestion(
   { target, onClose, onConfirm }: ReturnType<typeof useUnsavedGuard>['rowGuard'],
-  order: readonly string[],
+  order: readonly string[] | null,
   views: ThreadViews | null,
 ) {
-  const asking = target && order.includes(target.id) ? target : null;
+  const asking = target && order?.includes(target.id) ? target : null;
   const lost = !!target && !asking;
   const close = useEffectEvent(() => {
     if (target) onClose();
@@ -89,6 +92,24 @@ function useRowQuestion(
     opened: asking && views ? asking.id : null,
     onOpenedChange: onClose,
   };
+}
+
+/** The result that Enter opens: the first one, until the arrow keys choose another one. */
+function useMarked(order: readonly string[], searches: boolean, onType: (words: string) => void) {
+  const [chose, choose] = useState<string>();
+  const type = (words: string) => {
+    onType(words);
+    choose(undefined);
+  };
+  return { marked: searches ? (chose && order.includes(chose) ? chose : order[0]) : undefined, choose, type };
+}
+
+/** What another view ends, so that the next visit starts without it. Nobody sees it, so it waits for that view. */
+function useEnd(shown: boolean, end: () => void) {
+  const ends = useEffectEvent(end);
+  useEffect(() => {
+    if (!shown) startTransition(() => ends());
+  }, [shown]);
 }
 
 /** The settled threads as the rows of the list itself. */
@@ -111,6 +132,7 @@ const SIDE = 'bg-rail shadow-[inset_-1px_0_var(--nd-line)]';
 const NO_BRANCHES = { pinned: [], others: [] };
 
 export const Home = memo(function Home({
+  shown,
   catalog: { meta, customModels },
   actions,
   views,
@@ -122,6 +144,8 @@ export const Home = memo(function Home({
   onRoutines,
   onNotice,
 }: Readonly<{
+  /** Behind another view it stays ready (components/app/Resting.tsx). */
+  shown: boolean;
   catalog: ReturnType<typeof useCatalog>;
   actions: WorkspaceActions;
   /** The code that comes after the page. */
@@ -154,26 +178,21 @@ export const Home = memo(function Home({
   const [typed, setTyped] = useState('');
   const query = typed.trim();
   const [stays, setStays] = useState<ReadonlySet<string>>();
-  const list = useThreadList({ filter, only: query ? null : only, shown: true, customModels, wide, stays });
+  const list = useThreadList({ filter, only, shown: true, customModels, wide, stays });
   const { projects, sessions, projectOf, chosen, active, settled } = list;
 
   // No thread is active: the settled ones stand in the list itself.
-  const quiet = !query && !only && !active.length && settled.length > 0;
+  const quiet = !only && !active.length && settled.length > 0;
   const rested = useRested(list, quiet, wide, customModels);
 
   const search = useSearch({ query, list, wide, views });
-  const sections = search?.sections ?? (quiet ? rested : list.sections);
+  const rows = quiet ? rested : list.sections;
+  const sections = search?.sections ?? rows;
   const order = useMemo(() => sections.flatMap((section) => idsOf(section.rows)), [sections]);
 
-  // The first hit is marked, until the arrow keys choose another one.
-  const [chose, setChose] = useState<string>();
-  const marked = search ? (chose && order.includes(chose) ? chose : order[0]) : undefined;
-  const type = (words: string) => {
-    setTyped(words);
-    setChose(undefined);
-  };
+  const { marked, choose, type } = useMarked(order, !!search, setTyped);
 
-  const rowQuestion = useRowQuestion(question, order, views);
+  const rowQuestion = useRowQuestion(question, shown ? order : null, views);
   const sessionOf = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const answers = useAnswers({
     asked,
@@ -182,11 +201,15 @@ export const Home = memo(function Home({
     settling: rowQuestion.opened,
     sessionOf,
     order,
-    view: `${only} ${filter} ${query}`,
+    view: `${useVisit()} ${only} ${filter} ${query}`,
     onNotice,
   });
   if (answers.stays !== stays) setStays(answers.stays);
   const { forget } = answers;
+  useEnd(shown, () => {
+    type('');
+    forget();
+  });
   useLayoutEffect(() => {
     if (searchOpen) field.current?.focus();
   }, [searchOpen]);
@@ -219,7 +242,7 @@ export const Home = memo(function Home({
   };
   const move = (step: 1 | -1) => {
     const next = order[Math.max(0, Math.min(order.indexOf(marked!) + step, order.length - 1))];
-    setChose(next);
+    choose(next);
     control.current?.goTo(next);
   };
   const escape = (e: KeyboardEvent) => {
@@ -241,39 +264,10 @@ export const Home = memo(function Home({
   const [title, count] = titleOf({ loaded, starts, only, query, search, list });
 
   const allRoutines = () => onRoutines(chosen?.id ?? ALL_ROUTINES);
-  const rows = (
-    <div
-      {...{ [ASKS_IN_ROW]: '' }}
-      className={cn('flex min-h-0 min-w-0', columns && 'col-span-2')}
-      onPointerLeave={(e) => e.pointerType === 'mouse' && forget()}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) forget();
-      }}
-    >
-      <ThreadRows
-        label={query ? 'Results' : quiet ? 'Settled threads' : 'Unsettled threads'}
-        className="min-w-0 flex-1"
-        sections={sections}
-        projectOf={projectOf}
-        customModels={customModels}
-        control={control}
-        wide={side}
-        current={marked}
-        marks={query ? query.split(/\s+/) : undefined}
-        buttonsOf={(id) => search?.buttonsOf(id) ?? answers.buttonsOf(id)}
-        onButton={(value, id) => search?.onButton(value, id, actions) || answers.onButton(value, id)}
-        onOpen={open}
-        question={rowQuestion}
-        onFold={search ? undefined : list.foldCard}
-        memory={query ? undefined : 'threads'}
-        empty={query ? undefined : chosen ? `No active threads in ${chosen.name}.` : 'No active threads.'}
-      />
-    </div>
-  );
   const foot = (
     <ListFoot
       actions={actions}
-      settled={quiet ? [] : settled}
+      settled={quiet && !query ? [] : settled}
       projectOf={projectOf}
       chosen={chosen}
       rail={rail}
@@ -340,19 +334,25 @@ export const Home = memo(function Home({
           )}
         </HomeHead>
       )}
-      {loaded && !starts && !nothing ? (
-        rows
-      ) : (
-        <NoList
-          side={columns ? SIDE : undefined}
-          loads={!loaded}
-          searched={nothing ? `${columns ? '' : `${title}. `}${search.note || searchedWords(list)}` : undefined}
-          projects={projects}
-          ready={!!meta}
-          onStart={onStart}
-          onAddProject={actions.onAddProject}
-        />
-      )}
+      <HomeRows
+        {...{ list, quiet, search, query, marked, columns, side, customModels, answers, actions }}
+        sections={rows}
+        found={control}
+        question={rowQuestion}
+        onOpen={open}
+      >
+        {(!loaded || starts || nothing) && (
+          <NoList
+            side={columns ? SIDE : undefined}
+            loads={!loaded}
+            searched={nothing ? `${columns ? '' : `${title}. `}${search.note || searchedWords(list)}` : undefined}
+            projects={projects}
+            ready={!!meta}
+            onStart={onStart}
+            onAddProject={actions.onAddProject}
+          />
+        )}
+      </HomeRows>
       <div className={cn('flex min-w-0 flex-col justify-end', columns && SIDE)}>
         {!columns && !nothing && search?.note && <p className="px-4.5 py-2 text-caption text-muted">{search.note}</p>}
         {foot}
