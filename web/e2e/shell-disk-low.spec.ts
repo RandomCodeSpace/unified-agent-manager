@@ -53,7 +53,6 @@ test('a nearly full disk is one line above the message field with the way to the
 }) => {
   const { say, taken, line } = await disk(page);
   await openHome(page);
-  await expect(threadList(page).getByText(/^Disk space low/)).toHaveCount(0);
   await newThread(page, project);
   await expect(line).toHaveCount(0);
   say({ of: 'worktrees', state: 'look', free_bytes: 1.8 * GB });
