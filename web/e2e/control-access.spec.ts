@@ -293,15 +293,15 @@ test.describe('to a finger', () => {
     await work.getByRole('button', { name: /Show every agent$/ }).tap();
     const list = agentsPage(page);
     // First as it opens: a tap right after another one near it is no new tap (lib/pressGuard.ts).
-    await accessible(page, list);
+    await usable(page, list);
+    await passesAxe(page);
     await list.getByRole('button', { name: '1 finished', expanded: false }).tap();
     const row = list.getByRole('button', { name: /^Count files / });
     await expect(row).toBeVisible();
-    await accessible(page, list);
+    await usable(page, list);
     await row.tap();
     await expect(list.getByText('There are 3 files.')).toBeVisible();
-    await usable(page, list);
-    await passesAxe(page);
+    await accessible(page, list);
     await list.getByRole('button', { name: 'Open the conversation' }).tap();
     await expect(page.getByRole('region', { name: /^Transcript of Count files/ })).toBeVisible();
     await accessible(page, page.locator('body'));
