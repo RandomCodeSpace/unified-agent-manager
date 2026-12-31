@@ -76,13 +76,16 @@ test('Settings pages have no frame, selects no wider than 320px, all pages in vi
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport({ ratio: 1 });
 
-  // A phone names the page once, in its head, and a switch sits at the end of its label's line.
+  // A phone names the page once, in its head, and a switch sits at the end of its row, in the middle.
   await settingsPage(page, 'Conversation').click();
   const conversationPage = page.getByRole('region', { name: 'Conversation' });
   await expect(conversationPage.getByRole('heading', { name: 'Conversation' })).toHaveCount(1);
   const label = (await conversationPage.getByText('Suggest replies', { exact: true }).boundingBox())!;
-  const toggle = (await conversationPage.getByRole('switch', { name: 'Suggest replies' }).boundingBox())!;
-  expect(Math.abs(toggle.y + toggle.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
+  const switchOf = conversationPage.getByRole('switch', { name: 'Suggest replies' });
+  const toggle = (await switchOf.boundingBox())!;
+  const row = (await conversationPage.locator('[data-setting]').filter({ has: switchOf }).boundingBox())!;
+  expect(Math.abs(toggle.y + toggle.height / 2 - (row.y + row.height / 2))).toBeLessThan(8);
+  expect(toggle.x).toBeGreaterThan(label.x + label.width);
   await page.getByRole('button', { name: 'All settings' }).click();
 
   await settingsPage(page, 'Appearance').click();
@@ -353,11 +356,7 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
 test.describe('with a finger', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('a worktree row in Settings names its Thread and the whole row reacts to a finger', async ({
-    page,
-    project,
-    model,
-  }) => {
+  test('a worktree row in Settings names its Thread, and the name takes a finger', async ({ page, project, model }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     model.reply('tree link', 'Tree reply.');
     const tree = await startWorktreeThread(page, project, 'tree link');
@@ -373,9 +372,8 @@ test.describe('with a finger', () => {
     await expect(link).not.toHaveAccessibleName(/^Remove/);
     await link.scrollIntoViewIfNeeded();
     const hit = await hitSpan(link);
-    // The button is the name; what reacts is the row around it, but for the space to the next row.
+    // The name opens the thread. The rest of the row says what removing it loses, and holds the question.
     expect(hit.height).toBeGreaterThanOrEqual(44);
-    expect(hit.height).toBeGreaterThanOrEqual((await row.boundingBox())!.height * 0.85);
     expect(hit.width).toBeGreaterThanOrEqual(44);
   });
 

@@ -250,11 +250,12 @@ test.describe('to a finger', () => {
           name: id,
           prompt: 'count another model',
         });
-      // No price for the mock's model, so the foot offers Add prices beside Estimates.
+      // No price for the mock's model, so the page offers to add one.
       await drawer.getByRole('button', { name: /^Usage/ }).tap();
-      const usage = page.getByRole('dialog', { name: 'Usage' });
-      await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
-      for (const id of pair) await expect(usage.getByRole('button', { name: `About ${id} token split` })).toBeVisible();
+      const usage = page.getByRole('region', { name: 'Usage' });
+      await expect(usage.getByRole('link', { name: 'token prices' })).toBeVisible();
+      for (const id of pair)
+        await expect(usage.getByRole('button', { name: new RegExp(`^Add prices for .*${id}`) })).toBeVisible();
       await accessible(page, usage);
     } finally {
       await restore();
@@ -528,6 +529,18 @@ test.describe('offline on a phone', () => {
     await startThread(page, project, 'say hello');
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize(PHONE);
+    // The code of Settings comes with its first opening, which needs the connection.
+    const openFromDrawer = async () => {
+      await page.getByRole('button', { name: /^Show sidebar/ }).click();
+      await page
+        .getByRole('dialog', { name: 'Threads' })
+        .getByRole('button', { name: 'Settings', exact: true })
+        .click();
+      await expect(settingsPages(page)).toBeVisible();
+    };
+    await openFromDrawer();
+    await page.keyboard.press('Escape');
+    await expect(settingsPages(page)).toBeHidden();
     await page.context().setOffline(true);
     try {
       const banner = page.getByRole('main').getByRole('status').filter({ hasText: 'Work continues' });
@@ -538,13 +551,8 @@ test.describe('offline on a phone', () => {
         bottom: el.getBoundingClientRect().bottom,
       }));
       expect(box.lines).toBe(1);
-      await page.getByRole('button', { name: /^Show sidebar/ }).click();
-      await page
-        .getByRole('dialog', { name: 'Threads' })
-        .getByRole('button', { name: 'Settings', exact: true })
-        .click();
       // Settings is a page under the same line, which keeps its place at the top.
-      await expect(settingsPages(page)).toBeVisible();
+      await openFromDrawer();
       await expect(page).toHaveURL(/#settings$/);
       await expect(short).toBeInViewport({ ratio: 1 });
       expect(await short.evaluate((el) => el.getClientRects().length)).toBe(1);

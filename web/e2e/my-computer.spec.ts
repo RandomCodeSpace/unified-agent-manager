@@ -45,7 +45,9 @@ test('a command waits for the owner, Always allow puts it on the list, and Setti
 
     await expect(request(page, 'Run this command on your computer?')).toBeVisible();
     // As it shows: "More below" is there only for a long command.
-    await expect(page.getByRole('group', { name: 'Command' })).toHaveText('Start-Process a:1', { useInnerText: true });
+    await expect(page.getByRole('group', { name: 'Command', exact: true })).toHaveText('Start-Process a:1', {
+      useInnerText: true,
+    });
     await expect(page.getByText('Always allow adds Start-Process a:*', { exact: true })).toBeVisible();
     // No key runs a command.
     await page.keyboard.press('Enter');
