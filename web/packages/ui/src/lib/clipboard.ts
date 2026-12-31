@@ -25,7 +25,7 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** `copied` is true for 1.4s after a successful copy, so a button can show a check. */
+/** `copied` is true for 1.5 s after a successful copy, so a button can show a check. */
 export function useCopied(): [boolean, (text: string) => void] {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number>(undefined);
@@ -35,7 +35,7 @@ export function useCopied(): [boolean, (text: string) => void] {
       if (!ok) return;
       setCopied(true);
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 1400);
+      timer.current = window.setTimeout(() => setCopied(false), 1500);
     });
   }, []);
   return [copied, copy];
