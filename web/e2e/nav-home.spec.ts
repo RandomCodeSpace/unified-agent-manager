@@ -4,12 +4,17 @@ import type { Page } from '@playwright/test';
 import {
   conversation,
   expect,
+  filterProject,
+  freshPointer,
   newThread,
+  newThreadPage,
   openHome,
-  openSearch,
+  openProjects,
+  projectRow,
   send,
   tally,
   test,
+  threadList,
   threadState,
   type Project,
 } from './harness';
@@ -19,7 +24,7 @@ import { ownService } from './shell-helpers';
 const MOCK_MODEL_ID = 'mock/mock-1';
 
 // Its own service: the Needs you count and Home's lists cover every Thread of the service.
-test('Home and the Needs you count: only No Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the inbox, the app badge and Alt+J / Alt+K', async ({
+test('Home from the first start to two threads that need you: in the rows with their budget and their request, in the title, the count, the app badge and Alt+J / Alt+K', async ({
   browser,
   uam,
   workdir,
@@ -36,7 +41,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     .title('needs you two', 'Waiting two')
     .toolRound(
       'needs you two',
-      [{ id: 'call_two', name: 'create', arguments: { path: path.join(workdir, 'two.txt'), file_text: 'two\n' } }],
+      [{ id: 'call_two', name: 'bash', arguments: { command: 'echo two > two.txt', description: 'Write two' } }],
       'Two written.',
     );
   const own = await ownService(browser, uam.mock.url, workdir);
@@ -64,16 +69,17 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
       });
     });
     const badge = () => page.evaluate(() => (window as unknown as { badges: number[] }).badges.at(-1) ?? 0);
-    const home = page.getByRole('region', { name: 'Home' });
-    const heading = (name: string) => home.getByRole('heading', { level: 1, name });
+    const home = threadList(page);
+    const heading = (name: string | RegExp) => home.getByRole('heading', { level: 1, name });
 
     // With just the scratch project the launcher offers both paths.
     await api('DELETE', `/api/projects/${own.project.id}`);
     await page.goto('/');
     await expect(heading('Start your first thread')).toBeVisible();
     await expect(home.getByRole('button', { name: 'Open a project' })).toBeVisible();
-    await expect(home.getByRole('button', { name: 'Start without a project' })).toBeVisible();
-    await expect(home.getByRole('region', { name: 'Needs you' })).toHaveCount(0);
+    await expect(home.getByRole('listitem').filter({ hasText: 'Work without a project' })).toBeVisible();
+    await expect(home.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
+    await expect(tally(page, 'need you')).toHaveCount(0);
 
     // A Project with a budgeted Thread, and nothing that needs you.
     const project = (await api('POST', '/api/projects', { dir: workdir })) as Project;
@@ -85,32 +91,25 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     })) as { id: string };
     await api('PATCH', `/api/sessions/${budgeted.id}`, { budget: { credits: 50 } });
     await page.reload();
-    // No hero: the page opens on Needs you, and New thread is its header button.
-    await expect(heading('Nothing needs you')).toBeVisible();
-    await expect(home.getByText('What are you working on?')).toHaveCount(0);
-    await expect(home.getByText('Threads that ask you something or finish come here.')).toBeVisible();
-    await home.getByRole('button', { name: 'New thread' }).click();
-    // With No Project there are two Projects, so New thread asks which one.
-    const palette = page.getByRole('dialog', { name: 'New thread' });
-    // No Project's row names no folder: where it keeps its folders is UAM's own.
-    const scratchRow = palette.getByRole('option', { name: /^No Project/ });
+    await expect(heading('All threads 1')).toBeVisible();
+    // What a budget has spent stands in the row of its thread.
+    await expect(home.getByRole('button', { name: /^Budgeted idle/ })).toContainText('of 50 AI credits');
+    await home.getByRole('button', { name: 'New thread', exact: true }).last().click();
+    // The page of a new thread has the projects. The row of No Project names no folder: where it keeps its folders is
+    // UAM's own.
+    const scratchRow = await projectRow(page, { name: 'No Project' });
     await expect(scratchRow).toBeVisible();
     await expect(scratchRow).not.toContainText('/');
-    await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
-    await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
-    await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+    await (await projectRow(page, project)).click();
+    await expect(newThreadPage(page, project)).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
     // The draft is in the URL like the other views: a reload keeps it, and Esc in its empty composer goes Home.
     await expect(page).toHaveURL(new RegExp(`#new=${project.id}$`));
     await page.reload();
-    await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+    await expect(newThreadPage(page, project)).toBeVisible();
     await page.getByRole('textbox', { name: 'Message' }).press('Escape');
-    await expect(heading('Needs you')).toBeVisible();
+    await expect(heading('All threads 1')).toBeVisible();
     await expect(page).not.toHaveURL(/#new=/);
-    await page.goto('/');
-    await expect(
-      home.getByRole('region', { name: 'Budgets' }).getByRole('button', { name: /Budgeted idle/ }),
-    ).toContainText('of 50 AI credits');
     await expect(page).toHaveTitle('UAM');
 
     // Two Threads that wait on a permission.
@@ -119,49 +118,38 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
       await send(page, prompt);
       await expect(threadState(page, 'Needs permission')).toBeVisible();
     }
-    // A press on the count shows only these Threads in the list, with the way to Home beside it.
+    // A press on the count shows only these Threads, here and on Home, whose door stands beside it.
     const inbox = tally(page, 'need you');
     await inbox.click();
-    await expect(
-      page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: /^Waiting / }),
-    ).toHaveCount(2);
-    await expect(
-      page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: /^Budgeted / }),
-    ).toHaveCount(0);
-    await page.getByRole('button', { name: 'Overview' }).click();
+    const waiting = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: /^Waiting / });
+    const budget = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: /^Budgeted / });
+    await expect(waiting).toHaveCount(2);
+    await expect(budget).toHaveCount(0);
+    await page.getByRole('group', { name: 'Show only' }).getByRole('button', { name: 'Home' }).click();
     await expect(page).toHaveTitle('(2) UAM');
     await expect(inbox).toHaveText('2 need you');
-    const needs = home.getByRole('region', { name: 'Needs you' });
-    await expect(heading('Needs you 2')).toBeVisible();
-    await expect(needs.getByRole('button')).toHaveCount(2);
-    // Grouped by what you owe: both wait on a permission, so Answers is not shown; the row says only the request.
-    await expect(needs.getByRole('heading', { level: 2, name: 'Permissions 2' })).toBeVisible();
-    await expect(needs.getByText('Allow or deny one action')).toBeVisible();
-    await expect(needs.getByRole('region', { name: 'Answers' })).toHaveCount(0);
-    await expect(
-      needs.getByRole('region', { name: 'Permissions' }).getByRole('button', { name: /Waiting two/ }),
-    ).toContainText('Write a file');
-    await expect(needs.getByText(/Needs permission/)).toHaveCount(0);
-    // Every Permissions row would show the same glyph, so the rows lead with their Project; the filter alone says All projects.
-    await expect(needs.getByRole('region', { name: 'Permissions' }).locator('svg.text-attention')).toHaveCount(0);
-    await expect(home.getByText('Across all projects')).toHaveCount(0);
-    await expect(heading('Nothing needs you')).toHaveCount(0);
+    await expect(heading('2 threads need you')).toBeVisible();
+    await expect(waiting).toHaveCount(2);
+    // The row says what the thread wants to do, and has the answers. A change of a file has to be looked at first.
+    await expect(waiting.first()).toHaveAccessibleName(/^Waiting two /);
+    await expect(waiting.first()).toContainText('two.txt');
+    await expect(home.getByRole('button', { name: 'Allow once: Waiting two' })).toBeVisible();
+    await expect(home.getByRole('button', { name: 'Review: Waiting one' })).toBeVisible();
+    // The count again: all threads.
+    await inbox.click();
+    await expect(heading('All threads 3')).toBeVisible();
+    await expect(budget).toBeVisible();
     await expect.poll(badge).toBe(2);
 
-    // Home follows the sidebar's Project scope and says what needs you in the Projects it hides; the count stays global.
-    const { dialog } = await openSearch(page);
-    await dialog.getByRole('button', { name: 'No Project', exact: true }).click();
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await expect(home.getByRole('combobox', { name: 'Filter by project' })).toHaveCount(0);
-    await expect(heading('Nothing needs you')).toBeVisible();
-    await expect(home.getByText('No Project', { exact: true })).toBeVisible();
-    const elsewhere = home.getByRole('region', { name: 'Needs you in other projects' });
-    await expect(elsewhere).toContainText(`2 need you in other projects · ${project.name} 2`);
+    // A filtered list says what needs you in the projects that it leaves out; the count is of all of them.
+    await filterProject(page, 'No Project');
+    await expect(waiting).toHaveCount(0);
     await expect(inbox).toHaveText('2 need you');
-    await elsewhere.getByRole('button', { name: 'Show all projects' }).click();
-    await expect(heading('Needs you 2')).toBeVisible();
-    await expect(elsewhere).toHaveCount(0);
+    await home.getByRole('button', { name: '2 need you in other projects' }).click();
+    await expect(heading('2 threads need you')).toBeVisible();
+    await expect(waiting).toHaveCount(2);
+    await expect(home.getByRole('button', { name: 'Projects: All projects' })).toBeVisible();
+    await inbox.click();
 
     // Alt+J and Alt+K walk them in list order (latest activity first) and wrap.
     await page.keyboard.press('Alt+j');
@@ -180,8 +168,20 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await expect(inbox).toHaveText('1 needs you');
     await expect.poll(badge).toBe(1);
     await openHome(page);
-    await expect(needs.getByRole('button')).toHaveCount(1);
-    await expect(needs.getByRole('button', { name: /Waiting two/ })).toBeVisible();
+    await inbox.click();
+    await expect(heading('1 thread needs you')).toBeVisible();
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toHaveAccessibleName(/^Waiting two /);
+    // Answered from its row: it says so and goes when the pointer leaves it.
+    await waiting.hover();
+    await home.getByRole('button', { name: 'Allow once: Waiting two' }).click();
+    await expect(home.getByText('Allowed once')).toBeVisible();
+    await expect(inbox).toHaveCount(0);
+    await expect.poll(badge).toBe(0);
+    await expect(waiting).toHaveCount(1);
+    await freshPointer(page);
+    await expect(waiting).toHaveCount(2);
+    await expect(heading(/^All threads/)).toBeVisible();
   } finally {
     await own.stop();
   }
@@ -199,7 +199,7 @@ const setVisible = (page: Page, visible: boolean) =>
   );
 
 // Its own service: Home's lists cover every Thread of the service.
-test('Ready for you: a Thread that finished with no page on it is listed on every device until a visible page shows it, and Mark all as read empties the list everywhere', async ({
+test('a Thread that finished with no page on it is unread in the row on every device until a visible page shows it or it is marked as read, and Home has the next routines and what works', async ({
   browser,
   uam,
   workdir,
@@ -232,11 +232,12 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
       return id;
     };
     const mobile = await phone.newPage();
-    const ready = (page: Page) => page.getByRole('region', { name: 'Ready for you' });
-    const row = (page: Page, name: string) => ready(page).getByRole('button', { name: new RegExp(name) });
+    const row = (page: Page, name: string) => threadList(page).getByRole('button', { name: new RegExp(`^${name}`) });
+    /** Each thread that ended unseen has the tone of its result, and a read one has none. */
+    const unread = (page: Page, name: string) => expect(row(page, name)).toHaveAttribute('data-tone', 'success');
+    const read = (page: Page, name: string) => expect(row(page, name)).not.toHaveAttribute('data-tone');
     await openHome(desktop);
     await openHome(mobile);
-    await expect(ready(desktop)).toHaveCount(0);
 
     model.toolRound(
       'write the night file',
@@ -251,11 +252,12 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
     );
     const first = await run('Night job', 'write the night file');
     for (const page of [desktop, mobile]) {
-      await expect(ready(page).getByRole('heading', { level: 2, name: 'Ready for you 1' })).toBeVisible();
-      await expect(row(page, 'Night job')).toContainText(own.project.name);
-      // A screen reader hears "1 file 2 added"; the screen shows "1 file +2".
-      await expect(row(page, 'Night job')).toContainText(/1 file 2 added\+2/);
+      await unread(page, 'Night job');
+      await expect(row(page, 'Night job')).toContainText('Finished');
+      await expect(row(page, 'Night job')).toContainText(/\+2.*1 file/);
     }
+    await expect(row(desktop, 'Night job')).toContainText(own.project.name);
+    await expect(desktop.getByRole('button', { name: 'Mark 1 as read' })).toBeVisible();
 
     // Open in a background tab, it is still unread everywhere.
     await setVisible(desktop, false);
@@ -263,31 +265,31 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
     await expect(conversation(desktop).getByText('Night file written.')).toBeVisible();
     model.reply('answer in the night', 'Answered in the night.');
     await run('Night answer', 'answer in the night');
-    // The later end reached the phone, so the open above was told, too: both are listed, newest first.
-    await expect(ready(mobile).getByRole('listitem')).toHaveCount(2);
-    await expect(ready(mobile).getByRole('listitem').first()).toContainText('Night answer');
-    await expect(row(mobile, 'Night job')).toBeVisible();
+    // The later end reached the phone, so the open above was told, too: both are unread, newest first.
+    await unread(mobile, 'Night answer');
+    await unread(mobile, 'Night job');
+    expect((await row(mobile, 'Night answer').boundingBox())!.y).toBeLessThan(
+      (await row(mobile, 'Night job').boundingBox())!.y,
+    );
 
     // The tab comes to the front: read, on the phone too.
     await setVisible(desktop, true);
-    await expect(row(mobile, 'Night job')).toHaveCount(0);
-    await expect(row(mobile, 'Night answer')).toBeVisible();
+    await read(mobile, 'Night job');
+    await unread(mobile, 'Night answer');
 
     await openHome(desktop);
-    await expect(ready(desktop).getByRole('listitem')).toHaveCount(1);
-    await ready(mobile).getByRole('button', { name: 'Mark all as read' }).click();
-    await expect(ready(mobile)).toHaveCount(0);
-    await expect(ready(desktop)).toHaveCount(0);
+    await expect(desktop.getByRole('button', { name: 'Mark 1 as read' })).toBeVisible();
+    const menu = await openProjects(mobile);
+    await menu.getByRole('button', { name: 'Mark 1 as read' }).click();
+    await expect(menu).toBeHidden();
+    for (const page of [mobile, desktop]) await read(page, 'Night answer');
+    await expect(desktop.getByRole('button', { name: /^Mark \d+ as read$/ })).toHaveCount(0);
     // The service keeps it: a new page starts from the same state.
     await desktop.reload();
-    await expect(desktop.getByRole('heading', { level: 1, name: 'Nothing needs you' })).toBeVisible();
-    await expect(ready(desktop)).toHaveCount(0);
+    await expect(desktop.getByRole('heading', { level: 1, name: 'All threads 2' })).toBeVisible();
+    for (const name of ['Night answer', 'Night job']) await read(desktop, name);
 
-    // With nothing to answer, Home says what ended last, what comes and what goes on, each on one row.
-    const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
-    await expect(part(desktop, 'Last finished').getByRole('listitem')).toHaveText([/^Night answer/, /^Night job/]);
-    await expect(part(desktop, 'Next routines')).toHaveCount(0);
-    await expect(part(desktop, 'In progress')).toHaveCount(0);
+    await expect(threadList(desktop).getByText('No routine has a next run.')).toBeVisible();
     await api(`/api/projects/${own.project.id}/routines`, {
       name: 'Morning report',
       prompt: 'never run',
@@ -296,22 +298,21 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
     });
     model.reply('work through the night', 'Worked through the night.', { latency: 20_000, chunkSize: 100_000 });
     const long = await run('Long job', 'work through the night');
+    // The open page is told, without a reload.
+    const routines = desktop.getByRole('list', { name: 'Next routines' }).getByRole('listitem');
+    await expect(routines).toHaveText([/Morning report/]);
     for (const page of [desktop, mobile]) {
-      // The open page is told, without a reload.
-      await expect(part(page, 'Next routines').getByRole('listitem')).toHaveText([/Morning report/]);
-      await expect(part(page, 'In progress').getByRole('listitem')).toHaveText([/Long job/]);
-      await expect(part(page, 'Last finished').getByRole('listitem')).toHaveCount(2);
+      await tally(page, 'working').click();
+      await expect(row(page, 'Long job')).toBeVisible();
+      await expect(row(page, 'Night job')).toHaveCount(0);
     }
-    await part(desktop, 'In progress')
-      .getByRole('button', { name: /Long job/ })
-      .click();
+    await expect(desktop.getByRole('heading', { level: 1, name: '1 thread works' })).toBeVisible();
+    await row(desktop, 'Long job').click();
     await expect(desktop).toHaveURL(new RegExp(long));
     await desktop.getByRole('button', { name: 'Stop turn' }).click();
     await openHome(desktop);
-    await expect(part(desktop, 'In progress')).toHaveCount(0);
-    await part(desktop, 'Next routines')
-      .getByRole('button', { name: /Morning report/ })
-      .click();
+    await expect(tally(desktop, 'working')).toHaveCount(0);
+    await routines.getByRole('button', { name: /Morning report/ }).click();
     await expect(desktop.getByRole('region', { name: 'Morning report' })).toBeVisible();
   } finally {
     await phone.close();

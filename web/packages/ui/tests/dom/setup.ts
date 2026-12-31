@@ -2,6 +2,7 @@
 // Every test starts with fresh storage, an empty URL fragment and no rendered tree.
 import { act, cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
+import { forgetShelves } from '../../src/lib/useShelves';
 
 // Under Vitest the in-browser mock drops its demo latencies, but tests that ask for `?slow=` still wait,
 // and a flow of several requests under a loaded runner can pass the default 1 s.
@@ -176,6 +177,7 @@ beforeEach(() => {
   // No pointer rests where an earlier test's press ended (ui/tooltip.tsx gives a button that appears under it no tip).
   document.dispatchEvent(new Event('pointermove'));
   localStorage.clear();
+  forgetShelves();
   sessionStorage.clear();
   history.replaceState(null, '', '/');
   window.open = noopOpen;

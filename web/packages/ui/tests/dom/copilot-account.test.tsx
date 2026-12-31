@@ -95,7 +95,7 @@ describe('GitHub Copilot sign-in', () => {
     const { user } = renderApp('?copilot=out');
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     const box = await screen.findByRole('textbox', { name: 'Message' });
     await fill(user, box, 'Add a sitemap');
@@ -464,15 +464,15 @@ describe('the app while Copilot is signed in to another account', () => {
 
   test('the block shows on open, and Tasks and New task open nothing', async () => {
     const { user } = renderApp('?mismatch=1');
-    const aside = await sidebar();
     expect(await blocked()).toBeTruthy();
+    const aside = await sidebar();
     expect(
       screen.getByText(/^GitHub Copilot is signed in as octocat, but this server is linked to monalisa\./),
     ).toBeTruthy();
     await user.click(aside.getByRole('button', { name: /Fix re-attach redraw regression/ }));
     expect(await blocked()).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Conversation' })).toBeNull();
-    await user.click(aside.getByRole('button', { name: 'New thread' }));
+    await user.click(aside.getAllByRole('button', { name: 'New thread' })[0]);
     await user.keyboard('{Alt>}n{/Alt}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();

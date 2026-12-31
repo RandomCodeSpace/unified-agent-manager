@@ -12,15 +12,15 @@ export function useViewOpeners({
   pushView: pushViewRef,
   code: { views, dropDialogs },
   closeSidebar,
-  sidebarOpener,
+  searchOpener,
 }: {
   view: ViewState;
   /** Set by a move between views (see useHashRoute). */
   pushView: RefObject<boolean>;
   code: PageCode;
   closeSidebar: () => void;
-  /** The control that opened the New palette or the search, which is gone by the time one of their rows is chosen. */
-  sidebarOpener: RefObject<Element | null>;
+  /** The control that opened the search, whose place the search has by the time one of its rows is chosen. */
+  searchOpener: RefObject<Element | null>;
 }) {
   const { setUsageOpen, setSettingsOpen, setRoutinesFor, setProjectPage, putSettings, putRoutines, putProject } = set;
   useLayoutEffect(() => {
@@ -104,18 +104,19 @@ export function useViewOpeners({
     () => ({
       showProject,
       onAddProject: () => showProject(ADD_PROJECT),
-      onEditProject: (project: Project) => showProject(project.id, sidebarOpener.current),
+      onEditProject: (project: Project) => showProject(project.id, searchOpener.current ?? undefined),
     }),
-    [showProject, sidebarOpener],
+    [showProject, searchOpener],
   );
   /** The sidebar's own: its gear opens and closes Settings, its search opens them at what it found. */
   const viewActions = useMemo(
     () => ({
       settingsOpen,
-      onSettings: (at?: SettingsPlace) => show(() => putSettings(at ?? { page: '' }, (o) => (at ? true : !o))),
-      onRoutines: (project: Project) => showRoutines(project.id, false, sidebarOpener.current),
+      onSettings: (at?: SettingsPlace) =>
+        show(() => putSettings(at ?? { page: '' }, (o) => (at ? true : !o)), searchOpener.current ?? undefined),
+      onRoutines: (project: Project) => showRoutines(project.id, false, searchOpener.current ?? undefined),
     }),
-    [settingsOpen, show, putSettings, showRoutines, sidebarOpener],
+    [settingsOpen, show, putSettings, showRoutines, searchOpener],
   );
   return {
     closeView,

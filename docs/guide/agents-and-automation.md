@@ -287,8 +287,8 @@ A routine starts a Thread with the same message at set times.
    and **Autopilot**. Set the time and limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**All routines** on [[guide/threads#Home|Home]] shows failures first and paused
-routines last. Filter by Project to start a new routine there. If you close the
+**Next routines** on [[guide/threads#Home|Home]] opens all routines: failures first,
+paused routines last. Filter by Project to start a new routine there. If you close the
 form, **New routine** with the same filter brings back the draft until you reload.
 
 Open a row to change the routine or see its runs. UAM saves a field when you

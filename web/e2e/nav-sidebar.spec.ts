@@ -7,9 +7,14 @@ import {
   conversation,
   enterOnRequest,
   expect,
+  filterProject,
+  foundIn,
+  homeButton,
+  markedWords,
   newThread,
   openHome,
   openNewThread,
+  openProjects,
   openRoutines,
   pickPlace,
   placeButton,
@@ -20,6 +25,7 @@ import {
   startThread,
   test,
   threadState,
+  toPhone,
   type Project,
   rowName,
   settleOf,
@@ -92,19 +98,23 @@ test('Threads across Projects share one list in latest activity order; the Proje
     await expect(unsettled(page).getByRole('list').filter({ hasText: title })).toHaveCount(0);
 
   // The Project filter shows one Project's Threads and is kept per browser.
-  await filterTo(page, other);
+  await filterProject(page, other.name);
   await expect(rowOf(page, 'Middle idle row')).toBeVisible();
   await expect(rowOf(page, 'Newest idle row')).toHaveCount(0);
   await page.reload();
-  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toHaveText(other.name);
+  await expect(threads(page).getByRole('button', { name: `Projects: ${other.name}` })).toBeVisible();
   await expect(rowOf(page, 'Middle idle row')).toBeVisible();
   await expect(rowOf(page, 'Lychee title oldest')).toHaveCount(0);
-  await filterTo(page, null);
+  // The list beside a thread has the same filter, and its search names it.
+  await rowOf(page, 'Middle idle row').click();
+  await expect(threads(page).getByRole('button', { name: `Search threads in ${other.name}` })).toHaveText(other.name);
+  await expect(rowOf(page, 'Lychee title oldest')).toHaveCount(0);
+  await filterProject(page, 'All projects');
   await expect(rowOf(page, 'Newest idle row')).toBeVisible();
 
   // Search: a name, a title, a Project name, a branch, and an archived Thread.
-  const { dialog, search } = await openSearch(page);
-  const found = (title: string) => dialog.getByRole('button', { name: rowName({ title }) });
+  const { list, search } = await openSearch(page);
+  const found = (title: string) => list.getByRole('button', { name: rowName({ title }) });
   await search.fill('Newest idle');
   await expect(found('Newest idle row')).toBeVisible();
   await expect(found('Middle idle row')).toHaveCount(0);
@@ -120,23 +130,13 @@ test('Threads across Projects share one list in latest activity order; the Proje
   await uam.api('POST', `/api/sessions/${newest}/archive`, {});
   await search.fill('Newest idle');
   await expect(found('Newest idle row')).toBeVisible();
-  // Closed, the search starts empty, and the list shows no archived Thread.
+  // Escape takes the words away, and the list shows no archived Thread.
   await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
+  await expect(search).toHaveValue('');
+  await expect(rowOf(page, 'Middle idle row')).toBeVisible();
   await expect(rowOf(page, 'Newest idle row')).toHaveCount(0);
   await uam.api('POST', `/api/sessions/${middle}/archive`, {});
 });
-
-async function filterTo(page: Page, project: Project | null) {
-  const { dialog, search } = await openSearch(page);
-  if (project) await search.fill(project.name);
-  // A Project's row is named by its name and its folder.
-  await dialog.getByRole('button', { name: new RegExp(`^${project?.name ?? 'All projects'}($| /)`) }).click();
-  await expect(search).toBeFocused();
-  await search.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toHaveText(project?.name ?? 'Search');
-}
 
 test('the list is one tab stop moved by arrows, End and Enter; a Thread renames from the row menu, F2, a double-click and the header menu, kept after a reload', async ({
   page,
@@ -148,7 +148,9 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
   const settled = await idleThread(uam.api, project, 'Kbd settled');
   await uam.api('POST', `/api/sessions/${settled}/settle`, {});
   await openHome(page);
-  await filterTo(page, project);
+  await filterProject(page, project.name);
+  // Beside the page of a new thread no row is the open one.
+  await openNewThread(page);
   const a = rowOf(page, 'Kbd alpha');
   const b = rowOf(page, 'Kbd beta');
   const focusedRows = unsettled(page).locator(':focus');
@@ -321,8 +323,9 @@ test('pinned threads lie in a tray of their own, over the others, and each says 
   const row = pinned.getByRole('button', { name: rowName({ title: 'Kept on top', project: project.name }) });
   await expect(row).toBeVisible();
   await expect(row).toContainText(project.name);
-  // The tray has its own tone, and the other Threads start under it.
-  await expect(pinned).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  // The tray has its own tone, on Home behind the names alone, and the other Threads start under it.
+  const tone = () => pinned.evaluate((el) => getComputedStyle(el, '::before').backgroundColor);
+  await expect.poll(tone).not.toBe('rgba(0, 0, 0, 0)');
   const [box, below] = [(await pinned.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
   expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
   // Nothing stays pinned for the next case.
@@ -385,10 +388,10 @@ test('a Thread that finishes while another is open is unread until opened, in ev
     expect((await second.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
     const elsewhere = await second.newPage();
     await openHome(elsewhere);
-    await filterTo(elsewhere, project);
+    await filterProject(elsewhere, project.name);
 
     await openHome(page);
-    await filterTo(page, project);
+    await filterProject(page, project.name);
     const url = await startThread(page, project, 'slow late prompt');
     await rowOf(page, 'Quiet bystander').click();
     await expect(page).toHaveURL(new RegExp(`#task=${other}$`));
@@ -464,7 +467,8 @@ test('Settled: settling while it is closed flashes its header; open, it lists al
   }
   await idleThread(uam.api, project, names[10]);
   await openHome(page);
-  await filterTo(page, project);
+  await filterProject(page, project.name);
+  await openNewThread(page);
   const header = threads(page).getByRole('button', { name: /^Settled \d+/ });
   const shelfRow = (name: string) =>
     page
@@ -515,7 +519,7 @@ test('Settled: settling while it is closed flashes its header; open, it lists al
   await expect(shelfRow(names[0])).toBeInViewport();
   await expect(shelfRow(names[10])).not.toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeInViewport();
+  await expect(threads(page).getByRole('button', { name: /^Search threads/ })).toBeInViewport();
 
   await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'false');
@@ -536,24 +540,26 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await uam.api('PATCH', `/api/sessions/${url.split('#task=')[1]}`, { name: 'Fruit chat' });
   await openHome(page);
 
-  const { dialog, search } = await openSearch(page);
-  const found = dialog.getByRole('list', { name: 'In conversations', exact: true });
+  const { list, search } = await openSearch(page);
+  const found = foundIn(page, 'In conversations');
   await search.fill('Fr');
-  await expect(dialog.getByRole('button', { name: rowName({ title: 'Fruit chat' }) })).toBeVisible();
+  await expect(list.getByRole('button', { name: rowName({ title: 'Fruit chat' }) })).toBeVisible();
   await expect(found).toHaveCount(0);
   await search.fill('quuxberry hills');
-  await expect(dialog.getByText('No thread names match')).toBeVisible();
+  // No name matches: the conversation is the one result.
+  await expect(list.getByRole('heading', { level: 1, name: '1 result for “quuxberry hills”' })).toBeVisible();
   const hit = found.getByRole('button', { name: /^Fruit chat/ });
   await expect(hit).toBeVisible();
-  await expect(hit.locator('mark').filter({ hasText: 'quuxberry' })).toBeVisible();
+  await expect.poll(() => markedWords(page)).toContain('quuxberry');
   // Every word must be there.
   await search.fill('quuxberry valleys');
-  await expect(found.getByText('No conversation mentions it.')).toBeVisible();
+  await expect(list.getByRole('heading', { level: 1, name: 'Nothing found for “quuxberry valleys”' })).toBeVisible();
+  await expect(found).toHaveCount(0);
   await search.fill('quuxberry hil');
   await hit.click();
   await expect(page).toHaveURL(url);
   await expect(page.getByRole('heading', { level: 1, name: 'Fruit chat' })).toBeVisible();
-  await expect(dialog).toBeHidden();
+  await expect(list).toHaveCount(0);
 });
 
 test("changing a Thread's mode, effort or model leaves its time and its place in the list; a new title moves it", async ({
@@ -564,7 +570,7 @@ test("changing a Thread's mode, effort or model leaves its time and its place in
   await idleThread(uam.api, project, 'Settings row older');
   await idleThread(uam.api, project, 'Settings row newer');
   await openHome(page);
-  await filterTo(page, project);
+  await filterProject(page, project.name);
   const rows = threads(page).locator('[data-key]').filter({ hasText: 'Settings row' });
   const older = rows.filter({ hasText: 'Settings row older' });
   await expect(rows).toHaveCount(2);
@@ -599,18 +605,18 @@ test('search names a Thread once, and its passages read as text without Markdown
   await start('name the pie', 'It is a plumquat pie.', 'Plumquat pie');
   await start('list the jams', '## Jams\n\n- **Plumquat** jam with `sugar`\n- Rose jam', 'Jam list');
   await openHome(page);
-  const { dialog, search } = await openSearch(page);
+  const { list, search } = await openSearch(page);
   await search.fill('plumquat');
-  const found = dialog.getByRole('list', { name: 'In conversations', exact: true });
+  const found = foundIn(page, 'In conversations');
   const hit = found.getByRole('button', { name: /^Jam list/ });
   await expect(hit).toContainText('Jams Plumquat jam with sugar Rose jam');
-  await expect(hit.locator('mark')).toHaveText('Plumquat');
+  await expect.poll(() => markedWords(page)).toEqual(['Plumquat', 'Plumquat']);
   // Its name is in the list above already.
-  await expect(dialog.getByRole('button', { name: rowName({ title: 'Plumquat pie' }) })).toBeVisible();
-  await expect(found.getByRole('button')).toHaveCount(1);
+  await expect(list.getByRole('button', { name: rowName({ title: 'Plumquat pie' }) })).toHaveCount(1);
+  await expect(found).toHaveCount(1);
   // When every hit is above, there is no second list.
   await search.fill('plumquat pie');
-  await expect(dialog.getByRole('button', { name: rowName({ title: 'Plumquat pie' }) })).toBeVisible();
+  await expect(list.getByRole('button', { name: rowName({ title: 'Plumquat pie' }) })).toBeVisible();
   await expect(found).toHaveCount(0);
 });
 
@@ -625,7 +631,7 @@ test("the draft picks where the Thread runs; a row's tip names the worktree's br
   // Made first, so it stays under the worktree's row: later activity there cannot move a row from under the pointer.
   await idleThread(uam.api, project, 'Folder row thread');
   await openHome(page);
-  await filterTo(page, project);
+  await filterProject(page, project.name);
   await newThread(page, project);
   await expect(placeButton(page)).toHaveAccessibleName('Place: Project folder on main');
   await pickPlace(page, /^New worktree with a new branch, from main /);
@@ -654,25 +660,18 @@ test("the draft picks where the Thread runs; a row's tip names the worktree's br
   await expect(page.getByRole('tooltip')).toContainText('main');
 });
 
-test('Search and New thread share one header row on desktop and in the phone drawer', async ({
+test('the search and New thread share one header row beside a thread, on Home and on a phone', async ({
   page,
   uam,
   project,
 }) => {
-  // An empty workspace opens on the collapsed rail: one Thread keeps the sidebar open.
   await idleThread(uam.api, project, 'Header thread');
   await openHome(page);
-  const named = (name: string) => threads(page).getByRole('button', { name, exact: true });
-  // With a project chosen, its name follows.
-  const search = threads(page).getByRole('button', { name: /^Search threads/ });
-  const create = named('New thread');
-  const check = async () => {
-    await expect(search).toHaveText('Search');
+  const create = threads(page).getByRole('button', { name: 'New thread', exact: true }).first();
+  const button = threads(page).getByRole('button', { name: /^Search threads/ });
+  const field = threads(page).getByRole('searchbox', { name: 'Search threads' });
+  const check = async (search: Locator) => {
     await expect(create).toHaveText('');
-    await expect(named('Add project')).toHaveCount(0);
-    await expect(named('Routines')).toHaveCount(0);
-    await expect(threads(page).getByRole('button', { name: /^Project filter:/ })).toHaveCount(0);
-    await expect(threads(page).getByRole('searchbox')).toHaveCount(0);
     const left = (await search.boundingBox())!;
     const right = (await create.boundingBox())!;
     const side = (await threads(page).boundingBox())!;
@@ -680,26 +679,34 @@ test('Search and New thread share one header row on desktop and in the phone dra
     expect(left.x).toBeGreaterThanOrEqual(side.x);
     expect(left.x + left.width).toBeLessThanOrEqual(right.x);
     expect(right.x + right.width).toBeLessThanOrEqual(side.x + side.width);
+    return [left.x, right.x];
   };
-  await check();
-  await search.hover();
+  const onHome = await check(field);
+  // With a project chosen, its name follows.
+  await filterProject(page, project.name);
+  await rowOf(page, 'Header thread').click();
+  await expect(button).toHaveText(project.name);
+  await button.hover();
+  await expect(page.getByRole('tooltip')).toContainText(project.name);
+  await filterProject(page, 'All projects');
+  await rowOf(page, 'Header thread').click();
+  await expect(button).toHaveText('Search');
+  // As a thread opens, New thread does not move.
+  expect((await check(button))[1]).toBe(onHome[1]);
+  await button.hover();
   await expect(page.getByRole('tooltip')).toContainText('Search');
   await create.hover();
   await expect(page.getByRole('tooltip')).toContainText('New thread');
-  await filterTo(page, project);
-  await search.hover();
-  await expect(page.getByRole('tooltip')).toContainText(project.name);
-  await filterTo(page, null);
-  // A Project's row has the name over its folder, and the keys are named below the list.
-  const { dialog: found } = await openSearch(page);
-  const scope = found.getByRole('button', { name: new RegExp(`^${project.name}($| /)`) });
-  await expect(scope).toContainText(project.dir);
-  // The laid-out height: the dialog scales in, which the box on screen follows.
-  await expect(scope).toHaveCSS('height', '52px');
-  const hints = /↑\s*↓\s*Navigate\s*Enter\s*Select\s*Esc\s*Close/;
-  await expect(found).toContainText(hints);
+  // A project's row has the name over its folder.
+  const projects = await openProjects(page);
+  await expect(projects.getByRole('button', { name: new RegExp(`^${project.name} `) })).toContainText(project.dir);
   await page.keyboard.press('Escape');
-  await expect(found).toBeHidden();
+  await expect(projects).toBeHidden();
+  // The search names its keys.
+  await field.fill('Header');
+  await expect(threads(page).getByText('Enter opens the marked one, ↑ and ↓ choose, Esc goes back')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue('');
   // The page of a new Thread has the Projects below its field, each on one line with its folder.
   await openNewThread(page);
   const row = await projectRow(page, project);
@@ -710,12 +717,12 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await page.keyboard.press('Escape');
   await openRoutines(page);
   await expect(page).toHaveURL(/#routines$/);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: /^Show sidebar/ }).click();
-  await check();
+  await toPhone(page);
+  await homeButton(page).click();
+  await check(field);
 });
 
-test('below 960px the rail stays: from 760px the sidebar opens into a column, below that over the content', async ({
+test('below 960px the rail stays beside a thread: from 760px the sidebar opens into a column, below that over the content', async ({
   page,
   uam,
   project,
@@ -723,6 +730,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   // While a Thread works, the toggle opens a list of those that do, and Esc closes that first.
   await stopThreads(uam);
   await idleThread(uam.api, project, 'Band thread');
+  await idleThread(uam.api, project, 'Band other');
   const saved = () => page.evaluate(() => localStorage.getItem('uam.sidebar'));
   const width = async () => (await page.locator('main').boundingBox())!.width;
   const show = page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Show sidebar/ });
@@ -730,6 +738,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   // 945px: the sidebar starts collapsed to the 48px rail and opens into a column, as on desktop.
   await page.setViewportSize({ width: 945, height: 1040 });
   await openHome(page);
+  await rowOf(page, 'Band other').click();
   await expect(show).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Threads' })).toHaveCount(0);
   await expect.poll(width).toBe(945 - 48);
@@ -784,6 +793,7 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
 test('opening and closing the sidebar over the content shows no tip on the toggle focus moves to; Tab still does', async ({
   page,
   uam,
+  project,
 }) => {
   // While a Thread works, the toggle opens a list of those that do in place of its tip.
   await stopThreads(uam);
@@ -796,20 +806,16 @@ test('opening and closing the sidebar over the content shows no tip on the toggl
         () => false,
       ),
     ).toBe(false);
-  for (const size of [
-    { width: 390, height: 844 },
-    { width: 700, height: 900 },
-  ]) {
-    await page.setViewportSize(size);
-    await openHome(page);
-    const show = page.getByRole('button', { name: /^Show sidebar/ }).first();
-    await show.click();
-    await expect(threads(page)).toBeInViewport();
-    await noTip();
-    await page.keyboard.press('Escape');
-    await expect(show).toBeVisible();
-    await noTip();
-  }
+  await page.setViewportSize({ width: 700, height: 900 });
+  await openHome(page);
+  await newThread(page, project);
+  const show = page.getByRole('button', { name: /^Show sidebar/ }).first();
+  await show.click();
+  await expect(threads(page)).toBeInViewport();
+  await noTip();
+  await page.keyboard.press('Escape');
+  await expect(show).toBeVisible();
+  await noTip();
   // Focus is back on the toggle: moving off it and back with the keyboard shows its tip.
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
@@ -822,8 +828,11 @@ test('a long Settled shelf lists every row, the oldest reachable at its end', as
     const id = await idleThread(uam.api, project, name);
     await uam.api('POST', `/api/sessions/${id}/settle`, {});
   }
+  // Without an active thread, Home has the settled ones in the list itself.
+  await idleThread(uam.api, project, 'Active beside');
   await openHome(page);
-  await filterTo(page, project);
+  await filterProject(page, project.name);
+  await rowOf(page, 'Active beside').click();
   const header = threads(page).getByRole('button', { name: 'Settled 55' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const shelfRow = (name: string) =>
@@ -851,7 +860,7 @@ test('a wheel scroll over the list closes the open row tip, and the rows it brin
   const names = Array.from({ length: 24 }, (_, i) => `Wheel ${String(i + 1).padStart(2, '0')}`);
   for (const name of names) await idleThread(uam.api, project, name);
   await openHome(page);
-  await filterTo(page, project);
+  await filterProject(page, project.name);
   const tip = page.getByRole('tooltip');
   await rowOf(page, names[23]).hover();
   await expect(tip).toContainText(names[23]);

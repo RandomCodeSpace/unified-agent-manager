@@ -174,14 +174,14 @@ export const rowActions = async (user: User, id: string) =>
 
 /** The sidebar landmark once the first snapshot has listed the Projects. */
 export async function sidebar() {
-  const nav = await waitFor(() => {
+  // Home has a list of its own, so while the page finds out what it shows, one can take the place of the other.
+  return waitFor(() => {
     const el = document.querySelector<HTMLElement>('nav[aria-label="Threads"]');
     expect(el).not.toBeNull();
-    return el!;
+    const aside = within(el!);
+    aside.getByRole('button', { name: /^Fix re-attach redraw regression/ });
+    return aside;
   });
-  const aside = within(nav);
-  await aside.findByRole('button', { name: /^Fix re-attach redraw regression/ });
-  return aside;
 }
 
 /** The one that is not behind a window. */
@@ -191,23 +191,37 @@ export const inFront = (role: string, name: string | RegExp) => {
   return found;
 };
 
-/** Opens Home from the line above the list: the way to it comes with the filter. */
+/** Opens Home from the line above the list, and returns the page. */
 export async function openHome(user: User) {
-  const side = await sidebar();
-  await user.click(side.getByRole('button', { name: /^\d+ needs? you$/ }));
-  await user.click(await side.findByRole('button', { name: 'Overview' }));
+  await user.click((await sidebar()).getByRole('button', { name: 'Home' }));
+  await waitFor(() => expect(document.querySelector('nav[data-view][aria-label="Threads"]')).not.toBeNull());
+  return sidebar();
 }
 
-/** Opens the Thread search from the sidebar's search icon: its box, and the dialog its results show in. */
+/** Goes to the search: from another view it opens over it; on Home its field is always there. Its results are the list of `page`. */
 export async function openSearch(user: User) {
-  await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
-  const el = await waitFor(() => {
-    const found = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Search threads"]');
-    expect(found).not.toBeNull();
-    return found!;
-  });
-  const dialog = within(el);
-  return { box: dialog.getByRole('searchbox', { name: 'Search threads' }), dialog };
+  const side = await sidebar();
+  await user.click(side.queryByRole('searchbox') ?? side.getByRole('button', { name: 'Search threads' }));
+  const box = await screen.findByRole('searchbox', { name: 'Search threads' });
+  return { box, page: within(box.closest<HTMLElement>('nav')!) };
+}
+
+/** The rows of one section of the list on Home, for example "In conversations" of a search. */
+export function sectionRows(name: string) {
+  const items = [...document.querySelectorAll('nav[data-view][aria-label="Threads"] ul[aria-label] > li')];
+  const from = items.findIndex(
+    (li) => li.matches('.nd-items-head') && li.querySelector('.nd-items-title')?.firstChild?.textContent === name,
+  );
+  if (from < 0) return [];
+  const to = items.findIndex((li, i) => i > from && li.matches('.nd-items-head'));
+  return items.slice(from + 1, to < 0 ? undefined : to).map((li) => li.querySelector<HTMLElement>('[data-key]')!);
+}
+
+/** The projects of the list, with what stands beside each: from the menu above the title of Home. */
+export async function openProjects(user: User) {
+  const button = (await openHome(user)).getByRole('button', { name: /^Projects: / });
+  await user.click(button);
+  return within(await screen.findByRole('dialog', { name: 'Projects' }));
 }
 
 /** Renders the app on one Task and waits until its conversation and its message field, or the form of a request in the place of that, are on screen. */
@@ -398,10 +412,11 @@ export async function suggestTitle(user: User) {
   await user.click(await screen.findByRole('button', { name: 'Suggest a title' }));
 }
 
-/** Opens the page of the Project `name` from the sidebar's Search. */
+/** Opens the page of the Project `name` over the view that is open, from the search. */
 export async function editProject(user: User, name: string) {
-  await user.click((await openSearch(user)).dialog.getByRole('button', { name: `Edit ${name}` }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const { box, page } = await openSearch(user);
+  await user.type(box, name);
+  await user.click(await page.findByRole('button', { name: `Settings: ${name}` }));
   return within(await screen.findByRole('region', { name: 'Edit project' }));
 }
 

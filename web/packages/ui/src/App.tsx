@@ -1,23 +1,25 @@
 import { createTexts } from '@nodaic/ui';
-import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from './ApiContext';
-import { HomePane } from './components/app/HomePane';
 import { MainPane } from './components/app/MainPane';
 import { FootNotices, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
 import { ProjectPages } from './components/app/ProjectPages';
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
-import { PageFrame, useDrawerToggle } from './components/app/PageFrame';
+import { PageFrame, useLeading } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
+import { Home } from './components/Home';
 import { LoadingVeil, PaneView } from './components/Panes';
 import type { Offer } from './components/NotifyOffer';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
+import { Contained } from './components/VisualBoundary';
 import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
 import { Page, usePage, useStore } from './lib/page';
+import { usePane } from './lib/shownPane';
 import { lazyAgain } from './lib/lazyAgain';
 import { hashSelection, restoreLastView } from './lib/useHashRoute';
 import { useLiveThreads } from './lib/useLiveThreads';
@@ -27,7 +29,8 @@ import { COARSE, useNewTask } from './lib/useNewTask';
 import { useNoticeLine } from './lib/useNoticeLine';
 import { usePageCode } from './lib/usePageCode';
 import { usePageSize } from './lib/usePageSize';
-import { useOpenNew, usePalettes } from './lib/usePalettes';
+import { useGoHome, useListView } from './lib/useListView';
+import { useOpenNew } from './lib/useOpenNew';
 import { useProjectFilter } from './lib/useProjectFilter';
 import { usePutAway } from './lib/usePutAway';
 import { useRunAgain } from './lib/useRunAgain';
@@ -79,16 +82,13 @@ export default function App() {
  * the subjects meet), and the layout. Each import above says what its file holds.
  */
 function Views() {
-  const main = useRef<HTMLDivElement>(null);
   const api = useApi();
   const store = useStore();
-  const loaded = usePage((s) => s.loaded);
-  const emptyWorkspace = usePage((s) => s.loaded && !s.sessions.length);
   const size = usePageSize();
   const { phone, narrow } = size;
   const noticeLine = useNoticeLine();
   const { setNotice, setSaid, onGone } = noticeLine;
-  const palettes = usePalettes();
+  const { searchOpen, searchOpener, listActions, closeSearch } = useListView();
   const { filter, setFilter, filterActions } = useProjectFilter();
   const view = useViewState();
   const { agentView } = view;
@@ -97,8 +97,13 @@ function Views() {
 
   const signIn = useSignIn(api);
   const { auth } = signIn;
-  const sidebar = useSidebar({ auth, size, emptyWorkspace, loaded });
-  const { closeSidebar } = sidebar;
+  const sidebar = useSidebar({ auth, size });
+  const { closeSidebar, toggleActions } = sidebar;
+  /** As another view opens, the list of threads gives its place back. */
+  const closeList = useCallback(() => {
+    closeSearch();
+    closeSidebar();
+  }, [closeSearch, closeSidebar]);
   const memory = useThreadMemory(auth);
   const { recentTasks, keepLeft } = memory;
   const catalog = useCatalog(api, auth, setNotice);
@@ -107,7 +112,7 @@ function Views() {
 
   const threadDialogs = useThreadDialogs();
   const { unsaved, askActions } = threadDialogs;
-  const code = usePageCode({ view, palettes, threadDialogs, onCodeLost: catalog.onCodeLost });
+  const code = usePageCode({ view, threadDialogs, onCodeLost: catalog.onCodeLost });
   // The Thread that was chosen, until its message box took the focus (useChosenFocus).
   const focusTask = useRef<string | null>(null);
   const { logout, onAuthLost } = useSignOut({ api, signIn, memory, view });
@@ -123,15 +128,15 @@ function Views() {
       keepLeft(id);
       store.dispatch({ type: 'select', id, cached: id ? recentTasks.get(id) : undefined, since: lookedAt(id) });
       setNotice(null);
-      closeSidebar();
+      closeList();
       leaveFor(id);
     },
-    [keepLeft, recentTasks, store, setNotice, closeSidebar, leaveFor],
+    [keepLeft, recentTasks, store, setNotice, closeList, leaveFor],
   );
   const openTask = useCallback((id: string) => select(id), [select]);
-  const goHome = useCallback(() => select(null), [select]);
+  const { goHome, homeFocus } = useGoHome(select);
   const showAgent = useSubagentPane({ view, pushView });
-  const openers = useViewOpeners({ view, pushView, code, closeSidebar, sidebarOpener: palettes.sidebarOpener });
+  const openers = useViewOpeners({ view, pushView, code, closeSidebar: closeList, searchOpener });
   const {
     closeView,
     turnSettings,
@@ -178,36 +183,26 @@ function Views() {
     }),
     [openTask, busyTasks, projectActions, titleActions, requests, putAwayActions, againActions, askActions],
   );
-  const { searchActions } = palettes;
   const actions: WorkspaceActions = useMemo(
     () => ({
-      ...searchActions,
+      ...listActions,
       ...projectActions,
       ...filterActions,
-      ...sidebar.toggleActions,
+      ...toggleActions,
       ...viewActions,
       onNewTask: openNewTask,
       onHome: goHome,
       onSuggestSettle: () => suggestSettle(api, setNotice),
     }),
-    [
-      searchActions,
-      projectActions,
-      filterActions,
-      sidebar.toggleActions,
-      viewActions,
-      openNewTask,
-      goHome,
-      api,
-      setNotice,
-    ],
+    [listActions, projectActions, filterActions, toggleActions, viewActions, openNewTask, goHome, api, setNotice],
   );
-  const leading = useDrawerToggle({ phone, sidebar, onSuggestSettle: actions.onSuggestSettle });
+  const leading = useLeading(phone, goHome);
 
   const followers = (
     <PageFollowers
       auth={auth}
       mismatched={mismatched}
+      searchOpen={searchOpen}
       markLooked={live.markLooked}
       view={view}
       openers={openers}
@@ -246,7 +241,7 @@ function Views() {
       >
         <output className="sr-only">{titleSpoken}</output>
         {code.views && <Offered views={code.views} onError={setNotice} onOffer={setOffer} />}
-        <PaneView view={view} mismatched={mismatched} code={code}>
+        <PaneView view={view} searchOpen={searchOpen} mismatched={mismatched} code={code}>
           <PageNoticesProvider
             providers={providers}
             noticeLine={noticeLine}
@@ -256,13 +251,8 @@ function Views() {
             onAccount={view.settingsOpen ? undefined : openAccount}
             onSettingsPage={openSettingsPage}
           >
-            <PageFrame phone={phone} sidebar={sidebar} actions={actions} catalog={catalog} views={code.views}>
-              <div
-                id="main"
-                ref={main}
-                tabIndex={-1}
-                className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden"
-              >
+            <PageFrame phone={phone} sidebar={sidebar} actions={actions} catalog={catalog}>
+              <div id="main" tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden">
                 {/* A container, so that what is in it can take a part of the height that the lines at the foot leave (cqh). */}
                 <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
                   <MainPane
@@ -290,28 +280,33 @@ function Views() {
                         />
                       )
                     }
-                    home={
-                      <HomePane
-                        catalog={catalog}
-                        actions={actions}
-                        onNewTask={openNewTask}
-                        onStartScratch={startTask}
-                        onRoutines={showRoutines}
-                        onSelect={select}
-                        onNotice={setNotice}
-                      />
-                    }
                   />
-                  <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
-                  <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
-                  <ProjectPages
-                    view={view}
-                    openers={openers}
-                    memory={memory}
-                    actions={actions}
-                    leading={leading}
-                    onNotice={setNotice}
-                  />
+                  <div className="contents" inert={searchOpen}>
+                    <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
+                    <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
+                    <ProjectPages
+                      view={view}
+                      openers={openers}
+                      memory={memory}
+                      actions={actions}
+                      leading={leading}
+                      onNotice={setNotice}
+                    />
+                  </div>
+                  <ListPage>
+                    <Home
+                      catalog={catalog}
+                      actions={actions}
+                      views={code.views}
+                      question={unsaved.rowGuard}
+                      rail={!sidebar.open && !phone}
+                      phone={phone}
+                      takeFocusRef={homeFocus}
+                      onStart={startTask}
+                      onRoutines={showRoutines}
+                      onNotice={setNotice}
+                    />
+                  </ListPage>
                   <LoadingVeil />
                 </div>
                 <FootNotices />
@@ -328,6 +323,18 @@ function Views() {
         />
       </PageContexts>
     </>
+  );
+}
+
+/** The list of threads in the full width: on Home, and over another view while something is searched. */
+function ListPage({ children }: Readonly<{ children: ReactNode }>) {
+  const shown = usePane((pane) => pane.listShown);
+  return (
+    shown && (
+      <Contained what="Home" of="home">
+        {children}
+      </Contained>
+    )
   );
 }
 

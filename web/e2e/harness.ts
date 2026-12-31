@@ -454,12 +454,15 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
   ],
 });
 
-/** The expanded sidebar, or the collapsed rail. */
-const sidebar = (page: Page) =>
+/** The list of threads, beside a view or on Home, or the collapsed rail. */
+export const sidebar = (page: Page) =>
   page.getByRole('navigation', { name: 'Threads' }).or(page.getByRole('navigation', { name: 'Sidebar' }));
 
 /** The expanded sidebar and the collapsed rail offer the same actions. */
 const sidebarButton = (page: Page, name: string | RegExp) => sidebar(page).getByRole('button', { name, exact: true });
+
+/** The one over the list: Home has it a second time, in words beside its title. */
+const newThreadButton = (page: Page) => sidebarButton(page, 'New thread').first();
 
 /**
  * Makes the open page a phone's. Its styles follow the window at once, but the sidebar leaves its column, and a press
@@ -467,13 +470,19 @@ const sidebarButton = (page: Page, name: string | RegExp) => sidebar(page).getBy
  */
 export async function toPhone(page: Page, size = { width: 390, height: 844 }) {
   await page.setViewportSize(size);
-  await expect(sidebar(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
+  await expect(homeButton(page).or(threadList(page))).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toHaveCount(0);
 }
+
+/** On a phone, the way from a view to the list of threads: the logo with the number of the ones that need you. */
+export const homeButton = (page: Page) => page.locator('#home');
+
+/** The list of threads in the full width: Home, and a search over another view. */
+export const threadList = (page: Page) => page.locator('nav[aria-label="Threads"][data-view]');
 
 /** Opens the page of a new Thread, in the Project last in use, and returns its list of Projects. */
 export async function openNewThread(page: Page) {
-  await sidebarButton(page, 'New thread').click();
+  await newThreadButton(page).click();
   const projects = page.getByRole('region', { name: 'Project', exact: true });
   await expect(projects).toBeVisible();
   return projects;
@@ -517,40 +526,67 @@ export async function pickPlace(page: Page, name: RegExp) {
 export async function openAddProject(page: Page) {
   const add = page.getByRole('region', { name: 'Add a project', exact: true });
   const row = page.getByRole('button', { name: /^Add a project/ });
-  await sidebarButton(page, 'New thread').click();
+  await newThreadButton(page).click();
   await expect(add.or(row)).toBeVisible();
   if (await row.isVisible()) await row.click();
   await expect(add).toBeVisible();
   return add;
 }
 
-/** The list of every Project's routines, from Home; with `project`, that Project's from Search, over the open Thread. */
+/** The list of every Project's routines, from Home; with `project`, that Project's from the search, over the open Thread. */
 export async function openRoutines(page: Page, project?: Pick<Project, 'name'>) {
   if (project) {
-    const { dialog } = await openSearch(page);
-    await dialog.getByRole('button', { name: new RegExp(`^${project.name}($| /)`) }).hover();
-    await dialog.getByRole('button', { name: `Routines of ${project.name}`, exact: true }).click();
+    const { search } = await openSearch(page);
+    await search.fill(project.name);
+    await threadList(page)
+      .getByRole('button', { name: `Routines: ${project.name}`, exact: true })
+      .click();
     return;
   }
   await openHome(page);
-  await page
-    .getByRole('region', { name: 'Home', exact: true })
-    .getByRole('button', { name: 'All routines', exact: true })
-    .click();
+  await threadList(page).getByRole('button', { name: 'Next routines', exact: true }).click();
 }
 
+/** Opens the search: the list in the full width, with the focus in its field. */
 export async function openSearch(page: Page) {
-  await sidebarButton(page, /^Search threads( in .+)?$/).click();
-  const dialog = page.getByRole('dialog', { name: 'Search threads' });
-  return { dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) };
+  const list = threadList(page);
+  const search = list.getByRole('searchbox', { name: 'Search threads' });
+  if (await list.isVisible()) await search.click();
+  else await sidebarButton(page, /^Search threads( in .+)?$/).click();
+  await expect(search).toBeFocused();
+  return { list, search };
 }
 
-/** Opens the page of the Project `name` from Search. */
+/** The rows below one heading of a search's result, for example "In conversations", the last ones of it. */
+export const foundIn = (page: Page, part: string) =>
+  threadList(page).locator('.nd-items-head').filter({ hasText: part }).locator('xpath=following-sibling::li');
+
+/** Whether the browser draws a line below words that the search looked for. No element of its own shows it. */
+export const markedWords = (page: Page) =>
+  page.evaluate(() => Array.from(CSS.highlights.get('nd-items-found') ?? [], (range) => range.toString()));
+
+/** Opens the menu of the projects on Home: to filter the list by one, and for its routines, its page and its settings. */
+export async function openProjects(page: Page) {
+  const list = threadList(page);
+  if (!(await list.isVisible())) await homeButton(page).or(sidebarButton(page, /^Home/)).click();
+  await list.getByRole('button', { name: /^Projects: / }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await expect(projects).toBeVisible();
+  return projects;
+}
+
+/** Filters the list by the project `name`, or with 'All projects' by none. */
+export async function filterProject(page: Page, name: string) {
+  const projects = await openProjects(page);
+  await projects.getByRole('button', { name: new RegExp(`^${name}($| )`) }).click();
+  await expect(projects).toBeHidden();
+}
+
+/** Opens the page of the Project `name` over the view that is open, from the search. */
 export async function editProject(page: Page, name: string) {
-  const { dialog } = await openSearch(page);
-  // The row's small buttons show under the pointer or with the keyboard's focus.
-  await dialog.getByRole('button', { name: new RegExp(`^${name}($| /)`) }).hover();
-  await dialog.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  const { list, search } = await openSearch(page);
+  await search.fill(name);
+  await list.getByRole('button', { name: `Settings: ${name}`, exact: true }).click();
   const edit = page.getByRole('region', { name: 'Edit project', exact: true });
   await expect(edit).toBeVisible();
   return edit;
@@ -590,7 +626,8 @@ export async function openHome(page: Page) {
     }
   });
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
+  await expect(threadList(page)).not.toHaveAttribute('aria-busy');
 }
 
 /** The counts above the list of Threads, "2 need you" and "1 working": a press shows only these Threads. */
@@ -649,7 +686,8 @@ export function askArgs(question: string, choices: string[] = []) {
 
 /**
  * A Thread row's accessible name: its title, its second line with the state and the Project, its marks and models, and
- * the time. What is left out matches anything. `child`: it is in the card of the Thread that started it.
+ * the time; on Home the rest of its row follows. What is left out matches anything. `child`: it is in the card of the
+ * Thread that started it.
  */
 export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+', child = false } = {}) => {
   // What asks for a look starts its line with the state, and else the Project does. A card tells of its children first.
@@ -658,7 +696,7 @@ export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+', chil
   const line = child
     ? `${state}(?:, .+)?`
     : `(?:${state}(?:, .+)?, ${project}|${project}(?:, .+)? ${state}|${project}, ${quiet}(?:: .+)?|.+ ${project}, ${state})`;
-  return new RegExp(`^${title} ${line}(?: .+)? (?:now|\\d+[mhd])$`);
+  return new RegExp(`^${title} ${line}(?: .+)? (?:now|\\d+[mhd])`);
 };
 
 /** The Settle of a Thread's row (`row`, its button): only the row under the pointer or with the focus has small buttons. */

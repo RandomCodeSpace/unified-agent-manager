@@ -69,8 +69,10 @@ export function useViewFocus({
   // After the close commits: until then the Thread is still inert under the view.
   useEffect(() => {
     if (viewOpen || restoreTo.current === undefined) return;
-    const back = restoreTo.current;
+    const was = restoreTo.current;
     restoreTo.current = undefined;
+    // Home left the screen with the view that came from it: its controls are new, with the same ids.
+    const back = was && !was.isConnected && was.id ? document.getElementById(was.id) : was;
     back?.focus();
     // An opener that cannot take focus (gone, inert, in the closed drawer) gives way to the conversation.
     if (!back || document.activeElement !== back) conversation()?.focus();

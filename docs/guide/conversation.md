@@ -397,7 +397,7 @@ the time of the next try.
 - To continue at once, send a message.
 - **Stop**, a new message, settling, archiving and a reached budget end the wait. A
   restart of UAM does not end it.
-- The Thread does not count under **Needs you** and sends no notification. Its
+- The Thread does not count as one that needs you and sends no notification. Its
   creator, or the routine that started it, waits too. The time limit of a routine
   still applies.
 - With a limit of working Threads, the try can also

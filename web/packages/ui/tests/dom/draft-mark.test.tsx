@@ -58,12 +58,12 @@ test('an archived thread that Search finds has no mark: it has no box for the dr
   // Node 24 upgrade, archived; Bump dependencies, active.
   for (const id of ['t12', 't10']) localStorage.setItem(draftKey(id), JSON.stringify({ text: 'later' }));
   const { user } = await openTask('t8');
-  const { box, dialog } = await openSearch(user);
+  const { box, page } = await openSearch(user);
   await user.type(box, 'node 24');
-  const [found] = await dialog.findAllByRole('button', { name: /Node 24/ });
+  const [found] = await page.findAllByRole('button', { name: /Node 24/ });
   expect(within(found).queryByRole('img', { name: /Draft/ })).toBeNull();
   await user.clear(box);
   await user.type(box, 'bump dep');
-  const [active] = await dialog.findAllByRole('button', { name: /Bump dependencies/ });
+  const [active] = await page.findAllByRole('button', { name: /Bump dependencies/ });
   expect(within(active).getByRole('img', { name: /Draft/ })).toBeTruthy();
 });

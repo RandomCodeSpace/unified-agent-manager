@@ -250,7 +250,7 @@ const LOOKS = [
     "the Thread header's bar is a flat 36px box",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/parts.tsx',
     /<header className=\{cn\(BAR_ROW[^>]*>\s*<div className="(?![^"]*(shadow-|bg-raised))[^"]*\bh-9\b/,
     "the sidebar's top row is flat on the rail, in the same 36px box",
   ],
@@ -289,11 +289,6 @@ const LOOKS = [
     '@nodaic/ui/css/select.css',
     /min-inline-size:10rem[^}]*max-inline-size:min\(100%,20rem\)/,
     'a select is as wide as its longest option, from 160px to at most 320px',
-  ],
-  [
-    'components/Home.tsx',
-    /<div className="flex min-w-0 flex-1 flex-col max-\[960px\]:basis-full /,
-    "Home's title and scope take a row of their own under 960px",
   ],
   [
     'components/Usage.tsx',

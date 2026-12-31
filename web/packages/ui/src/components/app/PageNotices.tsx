@@ -1,18 +1,22 @@
 // What the page has to say, as one line for each fact: above the message field of a thread, in the head of Home, and at
 // the foot of a view without a message field. Nothing lies over the work.
-import { List, ListItem, Note, type NoteProps } from '@nodaic/ui';
+import { Note, type NoteProps } from '@nodaic/ui';
 import { CircleX, TriangleAlert } from 'lucide-react';
-import { createContext, memo, useContext, useMemo, type ReactElement, type ReactNode, type Ref } from 'react';
-import { taskName, type Meta } from '../../api';
+import { createContext, memo, Suspense, useContext, useMemo, type ReactElement, type ReactNode, type Ref } from 'react';
+import type { Meta } from '../../api';
+import { lazyAgain } from '../../lib/lazyAgain';
 import { usePage } from '../../lib/page';
 import { PaneContext, usePane } from '../../lib/shownPane';
-import { PUT_AWAY, type PutAway } from '../../lib/undo';
+import type { PutAway } from '../../lib/undo';
 import { LINK_GONE, type useNoticeLine } from '../../lib/useNoticeLine';
 import { useDiskLine, useRemoteNotice, useUnreadableLine } from '../../lib/usePageLines';
 import type { Offer } from '../NotifyOffer';
 import type { SettingsPage } from '../SettingsNav';
 import { ConnectionWords } from '../sidebar/connection';
 import { Button } from '../ui/button';
+
+/** Only a thread that is put away from its own menu needs it. */
+const UndoLine = lazyAgain(() => import('./UndoLine').then((m) => ({ default: m.UndoLine })));
 
 interface Line {
   id: string;
@@ -58,7 +62,7 @@ export function NoticeLine({
   );
 }
 
-interface Undo {
+export interface Undo {
   /** The thread that was just settled or archived, and that no row says. */
   last: PutAway | null;
   undo: (away: PutAway) => void;
@@ -255,13 +259,9 @@ export const PageNotices = memo(function PageNotices({
         <NoticeLine key={line.id} line={line} />
       ))}
       {last && (
-        <List compact className="mx-2">
-          <ListItem
-            key={`${last.kind} ${last.was.id}`}
-            title={taskName(last.was) || 'New thread'}
-            gone={{ ...PUT_AWAY[last.kind], onUndo: () => undo.undo(last), onEnd: undo.end }}
-          />
-        </List>
+        <Suspense>
+          <UndoLine {...undo} last={last} />
+        </Suspense>
       )}
     </div>
   );
@@ -293,10 +293,11 @@ export function HomeNotices() {
 export function FootNotices() {
   const covered = usePane((pane) => pane.covered);
   const kind = usePane((pane) => pane.kind);
+  const listShown = usePane((pane) => pane.listShown);
   if (!covered && (kind === 'thread' || kind === 'new')) return null;
   return (
     <PageNotices
-      home={!covered && (kind === 'home' || kind === 'gone')}
+      home={listShown}
       className="flex shrink-0 flex-col gap-1.5 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6"
     />
   );

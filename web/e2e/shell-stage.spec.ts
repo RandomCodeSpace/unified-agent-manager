@@ -13,6 +13,9 @@ import {
   rowName,
   settleOf,
   freshPointer,
+  openSearch,
+  homeButton,
+  threadList,
 } from './harness';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 import type { Page } from '@playwright/test';
@@ -230,12 +233,11 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
   const turns = () => model.served().filter((s) => s.fixture.startsWith('reply ')).length;
   const served = turns();
 
-  await page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Search threads' }).click();
-  const search = page.getByRole('dialog', { name: 'Search threads' });
-  await search.getByRole('searchbox', { name: 'Search threads' }).fill('Zeta');
-  await expect(search.getByRole('button', { name: /Zeta thread/ })).toBeVisible();
+  const { list: found, search } = await openSearch(page);
+  await search.fill('Zeta');
+  await expect(found.getByRole('button', { name: /^Zeta thread/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(search).toBeHidden();
+  await expect(found.getByRole('button', { name: /^Zeta thread/ })).toHaveCount(0);
 
   const archived = async () => {
     await openSettings(page, 'Archived threads');
@@ -322,19 +324,18 @@ test('Archive and Settle with nothing unsaved ask nothing: Undo stands above the
   await expect(line).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Threads' });
-  await drawer
+  await homeButton(page).click();
+  await threadList(page)
     .getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) })
     .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
-  const undo = drawer.getByRole('button', { name: 'Undo: Away thread, Settled' });
+  const undo = threadList(page).getByRole('button', { name: 'Undo: Away thread, Settled' });
   await expect(undo).toBeInViewport({ ratio: 1 });
   const box = (await undo.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await undo.click();
   await expect(
-    drawer.getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) }),
+    threadList(page).getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) }),
   ).toBeVisible();
   await expect(undo).toHaveCount(0);
 });
@@ -362,8 +363,8 @@ test('Undo has the place of the row: it takes the focus, and no row moves while 
   await page.clock.runFor(20_000);
   await expect(undo).toBeVisible();
   expect(await place()).toBe(before);
-  // The pointer leaves the list: the row below takes the place.
-  await page.mouse.move(1000, 700);
+  // The pointer leaves the list, which has the width of the page: the row below takes the place.
+  await page.mouse.move(640, 20);
   await page.clock.runFor(1000);
   await expect(undo).toHaveCount(0);
   await expect.poll(place).toBeLessThan(before);

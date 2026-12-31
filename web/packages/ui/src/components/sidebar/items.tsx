@@ -4,16 +4,28 @@
 import type { RowItem, RowSign } from '@nodaic/ui';
 import { Pencil, Repeat } from 'lucide-react';
 import { taskName, type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
+import type { askedRow } from '../../lib/askWords';
 import { MARKS } from '../../lib/modelMarks';
 import { threadBrands, type BrandUse } from '../../lib/models';
 import { rowReason, type RowReason } from '../../lib/rowReason';
+import { rowWide, settleLines } from '../../lib/rowWide';
 import { needsYouNow, taskStatus } from '../../lib/tasks';
 import { todoParts, TODO_STATES } from '../../lib/todoBar';
 import { projectTile } from '../common/status';
 import { ModelIcon } from '../ModelIcon';
 
+/** How a list in the full width of the page shows its rows. */
+export interface WideList {
+  /** The words stand beside the names. Without it, on a narrow page, they stand below them. */
+  columns: boolean;
+  /** The words of a request, once their code is here. */
+  asked?: typeof askedRow;
+  /** How many letters of a command one line has room for. */
+  fits: number;
+}
+
 /** What a row says besides what its thread says. */
-export interface RowFacts {
+export interface RowFacts extends Partial<WideList> {
   project?: Project;
   /** Its step now (state.ts `doing`). */
   doing?: Doing;
@@ -31,6 +43,8 @@ export interface RowFacts {
   foreign?: boolean;
   /** Settings' custom models: a failure on one names its cause in the words of its provider. */
   customModels?: readonly CustomModel[];
+  /** In the list of what can settle, a row says why. */
+  settles?: boolean;
 }
 
 /** The parts of the bar of a card: the threads that this one started, by the letter of their state. */
@@ -77,15 +91,24 @@ export function childWords(parts: string): string {
 function secondLine(
   s: SessionSummary,
   reason: RowReason | null,
-  { project, parts, child }: RowFacts,
+  { project, parts, child, columns, settles }: RowFacts,
 ): Partial<Pick<RowItem, 'state' | 'detail'>> {
   const { label } = taskStatus(s, !!s.unread);
+  // Beside the name the reason stands in full, so here only its point stays, with the project.
+  const only = columns && !child ? project?.name : undefined;
+  if (settles && s.settle_suggestion && !parts)
+    return { state: { tone: 'success', label: 'Can settle', text: only ?? s.settle_suggestion } };
   if (reason && reason.tone !== 'neutral')
-    return { state: { tone: reason.tone, label, text: reason.text, more: reason.what } };
+    return {
+      state: only
+        ? { tone: reason.tone, label, text: only }
+        : { tone: reason.tone, label, text: reason.text, more: reason.what },
+    };
   if (parts) {
     const text = childWords(parts);
     return parts.includes('y') ? { state: { tone: 'attention', label: text, text } } : { detail: text };
   }
+  if (only) return { detail: only };
   const quiet = reason && [reason.text, reason.what].filter(Boolean).join(': ');
   const name = child ? undefined : project?.name;
   const detail = [name, quiet && (name ? quiet.charAt(0).toLowerCase() + quiet.slice(1) : quiet)]
@@ -95,8 +118,12 @@ function secondLine(
 }
 
 /** The bar at the end of the second line: the children of a thread, or its todos while it works. */
-function meterOf(reason: RowReason | null, { doing, parts }: RowFacts): RowItem['meter'] {
-  if (parts) return { states: CHILD_STATES, items: [...parts] };
+function meterOf(reason: RowReason | null, { doing, parts, columns }: RowFacts): RowItem['meter'] {
+  if (parts && columns && parts.length === 1) return undefined;
+  if (parts) {
+    const text = columns ? `${parts.split('d').length - 1} of ${parts.length}` : undefined;
+    return { states: CHILD_STATES, items: [...parts], text };
+  }
   const todos = reason?.tone === 'work' ? doing?.todos : undefined;
   if (!todos?.total) return undefined;
   return { states: TODO_STATES, items: [...todoParts(todos)], text: `${todos.done ?? 0} of ${todos.total}` };
@@ -124,7 +151,21 @@ function rowOr(s: SessionSummary, make: () => RowItem): RowItem {
 export const threadItem = (s: SessionSummary, facts: RowFacts = {}) => rowOr(s, () => itemOf(s, facts));
 
 function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
-  const { project, doing, draft, children, closed, child, foreign, customModels } = facts;
+  const {
+    project,
+    doing,
+    draft,
+    children,
+    closed,
+    child,
+    foreign,
+    customModels,
+    columns,
+    fits,
+    asked,
+    settles,
+    parts,
+  } = facts;
   const unread = !!s.unread;
   // A card says what its threads did, also when you read it.
   const reason = rowReason(s, unread || !!child, doing, customModels);
@@ -137,7 +178,7 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
   const status = taskStatus(s, unread).label;
   const own = !!reason && reason.tone !== 'neutral';
   const label = [
-    (own || facts.parts) && project?.name,
+    ((own && !columns) || parts) && project?.name,
     !own && !second.detail?.toLowerCase().includes(status.toLowerCase()) && status,
   ]
     .filter(Boolean)
@@ -152,6 +193,13 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
     signs,
     meter: meterOf(reason, facts),
     strong: unread || needsYouNow(s),
+    // On a narrow page only a row with buttons has more than its two lines.
+    ...((columns || (fits !== undefined && (needsYouNow(s) || settles))) && {
+      wide: rowWide(s, reason, {
+        parts,
+        asked: settles && s.settle_suggestion ? settleLines(s, parts) : asked?.(s, fits!)?.lines,
+      }),
+    }),
     ...(children && { rows: children, open: !closed }),
   };
 }

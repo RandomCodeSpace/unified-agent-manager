@@ -1,55 +1,60 @@
-// Sidebar search also finds words in the Threads' conversations (mock /api/search; the service asks the Copilot CLI's index).
-import { screen, waitFor, within } from '@testing-library/react';
+// The search also finds words in the Threads' conversations (mock /api/search; the service asks the Copilot CLI's index).
+import { screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { openSearch, renderApp } from './render';
+import { openSearch, renderApp, sectionRows, wide } from './render';
 
-test('a word only a conversation holds lists its Thread under In conversations, marked, and opens it', async () => {
+const AUDIT = 'Accessibility pass on the post template';
+const hits = () => sectionRows('In conversations').map((row) => row.textContent);
+const named = () => sectionRows('Threads').map((row) => row.textContent);
+
+test('a word only a conversation holds lists its Thread under In conversations, marked, with its project and state, and opens it', async () => {
+  wide();
   const { user } = renderApp();
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, 'contrast');
+  await waitFor(() => expect(hits()).toHaveLength(1));
   // No Thread is named for it; its conversation is.
-  expect(await dialog.findByText('No thread names match')).toBeTruthy();
-  const found = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
-  const hit = await found.findByRole('button', { name: /Accessibility pass on the post template/ });
-  expect(within(hit).getByText('contrast', { selector: 'mark' })).toBeTruthy();
+  expect(named()).toEqual([]);
+  const [hit] = sectionRows('In conversations');
+  expect(hit.querySelector('.nd-items-name')?.textContent).toBe(AUDIT);
+  expect(hit.querySelector('.nd-items-state')?.getAttribute('aria-label')).toBe('Working, notes-site');
+  expect(hit.querySelector('time')).not.toBeNull();
+  expect(hit.querySelector('.nd-items-line')?.textContent).toMatch(/contrast/i);
+  // The browser draws the line below the word (CSS.highlights), so no element of its own shows it here.
+  expect(hit.closest('.nd-items')?.hasAttribute('data-marks')).toBe(true);
   await user.click(hit);
-  await waitFor(() =>
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Accessibility pass on the post template'),
-  );
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(AUDIT));
   // Opening it closes the search.
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search threads' })).toBeNull());
 });
 
-test('a Thread the names above already list is not listed again; when all are, there is no second list', async () => {
+test('a Thread the names above already list is not listed again; when all are, there is no second section', async () => {
   const { user } = renderApp();
-  const { box, dialog } = await openSearch(user);
+  const { box, page } = await openSearch(user);
   await user.type(box, 'template');
   // Its name matches, and its conversation holds the word too.
-  const above = within(await dialog.findByRole('list', { name: 'Matching threads' }));
-  expect(await above.findByRole('button', { name: /Accessibility pass on the post template/ })).toBeTruthy();
-  const hits = () => dialog.queryAllByRole('list', { name: 'In conversations' })[0] ?? null;
-  await waitFor(() => expect(hits()?.textContent ?? '').not.toContain('Searching'));
-  expect(
-    hits() && within(hits()!).queryByRole('button', { name: /^Accessibility pass on the post template/ }),
-  ).toBeNull();
+  await waitFor(() => expect(named().some((text) => text.startsWith(AUDIT))).toBe(true));
+  await waitFor(() => expect(page.queryByText('Searching conversations…')).toBeNull());
+  expect(hits().some((text) => text.startsWith(AUDIT))).toBe(false);
   await user.clear(box);
   await user.type(box, 'post template');
-  await waitFor(() => expect(hits()).toBeNull());
+  await waitFor(() => expect(hits()).toEqual([]));
 });
 
 test('the example data shows a passage as text, as the service does', async () => {
+  wide();
   const { user } = renderApp();
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, 'independent');
-  const found = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
-  const hit = await found.findByRole('button', { name: /Accessibility pass on the post template/ });
-  expect(hit.textContent).toContain('Split the audit');
-  expect(hit.textContent).not.toMatch(/[*`#]/);
+  await waitFor(() => expect(hits()[0]).toMatch(new RegExp(`^${AUDIT}`)));
+  expect(hits()[0]).toContain('Split the audit');
+  expect(hits()[0]).not.toMatch(/[*`#]/);
 });
 
 test('short words search names only', async () => {
   const { user } = renderApp();
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, 'co');
-  expect(dialog.queryAllByRole('list', { name: 'In conversations' })[0] ?? null).toBeNull();
+  await waitFor(() => expect(named()).not.toEqual([]));
+  expect(hits()).toEqual([]);
 });

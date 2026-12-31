@@ -48,7 +48,7 @@ describe('model token prices', () => {
     expect(usage.queryByText(/missing prices/)).toBeNull();
     expect(usage.queryByRole('button', { name: /^Add prices/ })).toBeNull();
     await user.click(usage.getByRole('button', { name: 'Close usage' }));
-    await user.click(await nav.findByRole('button', { name: 'Settings', exact: true }));
+    await user.click((await sidebar()).getByRole('button', { name: 'Settings', exact: true }));
 
     const again = await toPage(user, 'Models');
     const row = await again.findByRole('button', { name: 'Price of gpt-6-luna: 2.00 in, 10.00 out', hidden: true });

@@ -3,7 +3,19 @@ import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
 import { delegate, subagentAsked } from './activity-helpers';
 import { attach, uploadsDone, modelButton } from './composer-helpers';
-import { askArgs, conversation, expect, openHome, openSearch, send, startThread, test, toPhone } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  filterProject,
+  openHome,
+  openProjects,
+  send,
+  startThread,
+  test,
+  threadList,
+  toPhone,
+} from './harness';
 import { openSettings, settingsPage, settingsPages, usageButton } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
@@ -275,31 +287,33 @@ test('a phone gives a long thread title, subagent name and file name two lines, 
   await expect.poll(() => lines(trail)).toBe(1);
 });
 
-test('a phone gives Home its title a row of its own, each line whole', async ({ page, uam, project, model }) => {
+test('a phone has Home whole: each control in the first two lines and each row inside the screen', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const other = `${project.dir}-other`;
   fs.cpSync(uam.templateRepo, other, { recursive: true });
   await uam.api('POST', '/api/projects', { dir: other });
   model.reply('home title', 'Home reply.');
   await startThread(page, project, 'home title');
   await expect(conversation(page).getByText('Home reply.')).toBeVisible();
-  // Only this Project's Threads: one of another case that waits for an answer takes the line under the title.
-  const { dialog, search } = await openSearch(page);
-  await search.fill(project.name);
-  await dialog.getByRole('button', { name: new RegExp(`^${project.name}($| /)`) }).click();
-  await search.press('Escape');
   await page.setViewportSize({ width: 375, height: 667 });
   await openHome(page);
-  const home = page.getByRole('region', { name: 'Home' });
-  const title = home.getByRole('heading', { level: 1 });
-  const lines = (l: Locator) =>
-    l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-  expect(await lines(title)).toBe(1);
-  expect(await lines(title.locator('xpath=following-sibling::p'))).toBe(1);
-  // Home has no Project filter of its own: it follows the sidebar's scope.
-  await expect(home.getByRole('combobox', { name: 'Filter by project' })).toHaveCount(0);
-  const newThread = home.getByRole('button', { name: 'New thread', exact: true });
-  const titleBottom = await title.locator('xpath=..').evaluate((el) => el.getBoundingClientRect().bottom);
-  expect((await newThread.boundingBox())!.y).toBeGreaterThanOrEqual(titleBottom);
+  const home = threadList(page);
+  const search = (await home.getByRole('searchbox', { name: 'Search threads' }).boundingBox())!;
+  const create = (await home.getByRole('button', { name: 'New thread', exact: true }).boundingBox())!;
+  expect(Math.abs(search.y + search.height / 2 - (create.y + create.height / 2))).toBeLessThanOrEqual(1);
+  // The words of the counts stay whole, with the projects at the end of their line.
+  const counts = home.getByRole('group', { name: 'Show only' });
+  const projects = (await home.getByRole('button', { name: 'Projects: All projects' }).boundingBox())!;
+  expect(projects.x + projects.width).toBeLessThanOrEqual(375);
+  expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await fits(home)).toEqual({ left: true, right: true, page: 375 });
+  await filterProject(page, project.name);
+  await expect(home.getByRole('button', { name: `Projects: ${project.name}` })).toBeVisible();
+  await filterProject(page, 'All projects');
 });
 
 test('the Usage controls are 24px tall to a pointer at 1024x600', async ({ page }) => {
@@ -335,7 +349,7 @@ test('the open Usage reader adds no page height on a short window, where its own
   }
 });
 
-test('a phone keeps Search and New thread inside the screen when a Project folder is longer than the screen', async ({
+test('a phone keeps the projects and New thread inside the screen when a Project folder is longer than the screen', async ({
   page,
   uam,
   project,
@@ -345,15 +359,13 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
   await uam.api('POST', '/api/projects', { dir: long });
   await page.setViewportSize({ width: 375, height: 667 });
   await openHome(page);
-  await page.getByRole('region', { name: 'Home' }).getByRole('button', { name: 'New thread', exact: true }).click();
+  await threadList(page).getByRole('button', { name: 'New thread', exact: true }).click();
   const rows = page.getByRole('region', { name: 'Project', exact: true });
   await expect(rows.getByText(long)).toBeAttached();
   expect(await fits(rows)).toEqual({ left: true, right: true, page: 375 });
-  await page.getByRole('button', { name: /^Show sidebar/ }).click();
-  await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
-  const search = page.getByRole('dialog', { name: 'Search threads' });
-  await expect(search.getByText(long)).toBeAttached();
-  expect(await fits(search)).toEqual({ left: true, right: true, page: 375 });
+  const projects = await openProjects(page);
+  await expect(projects.getByText(long)).toBeAttached();
+  expect(await fits(projects)).toEqual({ left: true, right: true, page: 375 });
 });
 
 test.describe('with a finger', () => {
@@ -380,18 +392,17 @@ test.describe('with a finger', () => {
     expect(hit.width).toBeGreaterThanOrEqual(44);
   });
 
-  test("Search's rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
+  test("The projects' rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
     await openHome(page);
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).tap();
-    const search = page.getByRole('dialog', { name: 'Search threads' });
+    const projects = await openProjects(page);
     // Measured once the sheet stands still.
-    const all = search.getByRole('button', { name: 'All projects' });
+    const all = projects.getByRole('button', { name: /^All projects/ });
     await expect.poll(async () => (await all.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    const icons = [`Routines of ${project.name}`, `Edit ${project.name}`];
+    const icons = [`Routines of ${project.name}`, `Settings of ${project.name}`];
     // With many projects the row can stand below the view.
-    await search.getByRole('button', { name: icons[1], exact: true }).scrollIntoViewIfNeeded();
-    const measure = () => Promise.all(icons.map((name) => hitSpan(search.getByRole('button', { name, exact: true }))));
+    await projects.getByRole('button', { name: icons[1], exact: true }).scrollIntoViewIfNeeded();
+    const measure = () =>
+      Promise.all(icons.map((name) => hitSpan(projects.getByRole('button', { name, exact: true }))));
     await expect.poll(async () => Math.min(...(await measure()).map((t) => t.width))).toBeGreaterThanOrEqual(44);
     const targets = await measure();
     for (const target of targets) {

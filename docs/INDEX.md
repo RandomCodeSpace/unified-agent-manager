@@ -29,7 +29,7 @@ Run `./scripts/docs help` for search and editing commands.
 | [[guide/scripts]] | [docs/guide/scripts.md](guide/scripts.md) | current | Start, follow and stop Threads from a shell, a cron job or a CI step with uam thread, and what its exit codes mean. | scripts, cli, cron, ci, exit-codes, threads, automation |
 | [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Find a setting, turn features on or off, and configure Threads, models, accounts and the server. | settings, preferences, output-styles, task-defaults, configuration |
 | [[guide/spec-tools]] | [docs/guide/spec-tools.md](guide/spec-tools.md) | current | Build a feature with Spec Kit from one message, with a stop before the code if you want it, and with files of your company. | spec-kit, threads, composer |
-| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, waiting to start, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, home, unread, settle, archive, history, since-you-left |
+| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, waiting to start, sidebar ordering, Search, Home, read state, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, search, home, unread, settle, archive, history, since-you-left |
 | [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
 ## Reference (`docs/reference/`, `CONTEXT.md`)

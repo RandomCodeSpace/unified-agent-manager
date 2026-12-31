@@ -13,6 +13,7 @@ import {
   rowName,
   freshPointer,
   settleOf,
+  threadList,
 } from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
@@ -72,13 +73,16 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     const second = rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Can settle' }) });
     await expect(first).toBeVisible({ timeout: 30_000 });
     await expect(second).toBeVisible();
-    // A line above Settled counts them and lists them, each with its Settle.
-    await page.getByRole('button', { name: '2 can settle', exact: true }).click();
-    const list = page.getByRole('dialog', { name: 'Can settle' });
-    await expect(list.getByRole('button', { name: 'Settle First note', exact: true })).toHaveText('Settle');
-    await expect(list.getByRole('button', { name: 'Settle Second note', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(list).toHaveCount(0);
+    // A line above Settled counts them; a press shows only them, on Home each with its reason and its Settle.
+    const ready = page.getByRole('button', { name: '2 can settle', exact: true });
+    await ready.click();
+    await page.getByRole('group', { name: 'Show only' }).getByRole('button', { name: 'Home' }).click();
+    await expect(threadList(page).getByRole('heading', { level: 1, name: '2 can settle' })).toBeVisible();
+    await expect(first).toContainText(REASON);
+    for (const name of ['First note', 'Second note'])
+      await expect(threadList(page).getByRole('button', { name: `Settle: ${name}`, exact: true })).toHaveText('Settle');
+    await ready.click();
+    await rows.getByRole('button', { name: rowName({ title: 'Second note' }) }).click();
     // The open Thread says it once, in its header's state.
     await expect(threadState(page, 'Can settle')).toBeVisible();
     await first.hover();
@@ -104,6 +108,9 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
 
     // Acting on it is the row's existing Settle.
     await suggestedSettle.click();
+    // Its place says so, with Undo, until some time after the pointer has left the list.
+    await expect(rows.getByRole('button', { name: /^Undo/ })).toBeVisible();
+    await freshPointer(page);
     await expect(rows.getByRole('button', { name: /First note/ })).toHaveCount(0);
     await expect(rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) })).toHaveCount(
       1,

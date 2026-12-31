@@ -13,7 +13,7 @@ const FOLDER = 'feat/web-project-defaults-and-sidebar-revamp';
 async function draft(project: RegExp) {
   const r = renderApp();
   const side = await sidebar();
-  await r.user.click(side.getByRole('button', { name: 'New thread' }));
+  await r.user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
   await r.user.click(await projectRow(project));
   await screen.findByRole('textbox', { name: 'Message' });
   return r;

@@ -26,6 +26,14 @@ export interface UnsavedTarget {
   openChanges?: () => void;
 }
 
+export const SETTLE_WORDS = {
+  settle: { verb: 'Settle', back: 'Reopen' },
+  archive: { verb: 'Archive', back: 'Unarchive' },
+} as const;
+
+/** Marks a list whose rows open the question in their own place (components/Home.tsx). */
+export const ASKS_IN_ROW = 'data-asks-in-row';
+
 /** What a refusal, or the read in its place, fills in. */
 export type Refused = Pick<UnsavedTarget, 'pending' | 'paths' | 'uncommitted' | 'anchor'>;
 
@@ -38,6 +46,8 @@ export function useUnsavedGuard() {
   // without `force`, naming the counts and the first files. `changesRequest` asks the Thread's view to open its Changes.
   const [unsaved, setUnsaved] = useState<UnsavedTarget | null>(null);
   const [unsavedOpen, setUnsavedOpen] = useState(false);
+  /** The row of the thread asks, and no window. */
+  const [inRow, setInRow] = useState(false);
   const [changesRequest, setChangesRequest] = useState<{ id: string; at: number } | null>(null);
   // Counts openings: a confirm whose request filled the question again with a refusal leaves it open.
   const unsavedAsked = useRef(0);
@@ -53,6 +63,8 @@ export function useUnsavedGuard() {
       waiting.current.push([t, list]);
       return;
     }
+    // A refusal while the question is open fills it in where it is.
+    if (asking.current !== t.id) setInRow(!!t.anchor?.closest(`[${ASKS_IN_ROW}]`));
     asking.current = t.id;
     unsavedAsked.current += 1;
     setUnsaved(t);
@@ -157,5 +169,28 @@ export function useUnsavedGuard() {
         });
     },
   };
-  return { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen, dropUnsaved };
+  /** The same question for the row that asks; none where it is a window. It closes without a movement. */
+  const rowGuard = {
+    target: inRow && unsavedOpen ? unsaved : null,
+    onClose: () => {
+      setUnsavedOpen(false);
+      guard.onClosed();
+    },
+    onConfirm: async () => {
+      const asked = unsavedAsked.current;
+      await guard.onConfirm();
+      if (unsavedAsked.current === asked) guard.onClosed();
+    },
+  };
+  return {
+    guard: { ...guard, open: unsavedOpen && !inRow },
+    asks: unsavedOpen,
+    rowGuard,
+    askUnsaved,
+    askPutAway,
+    changesRequest,
+    setChangesRequest,
+    setUnsavedOpen,
+    dropUnsaved,
+  };
 }

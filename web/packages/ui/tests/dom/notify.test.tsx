@@ -10,7 +10,7 @@ import {
   streamOpened,
   type Notice,
 } from '../../src/lib/notify';
-import { withUam, renderApp, sidebar, checked, off } from './render';
+import { withUam, renderApp, checked, off, openSearch } from './render';
 import { pageRow } from './settings-page';
 
 /** A browser's Notification API: permission granted (or not) on request, and every notification shown. */
@@ -198,7 +198,9 @@ describe('notifications', () => {
     FakeNotification.permission = 'granted';
     localStorage.setItem(NOTIFY_KEY, 'page');
     const { user } = renderApp('#task=t3');
-    const side = await sidebar();
+    const { box } = await openSearch(user);
+    await user.type(box, 'unified-agent');
+    const button = await screen.findByRole('button', { name: 'Routines: unified-agent-manager' });
     // The notice comes the moment Routines is drawn, before anything else runs.
     const told = new Promise<void>((resolve, reject) => {
       new MutationObserver((_, drawn) => {
@@ -207,10 +209,7 @@ describe('notifications', () => {
         handleNotice(notice({ session_id: 't3', seq: 8 })).then(resolve, reject);
       }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
-    await user.click(side.getByRole('button', { name: 'Search threads' }));
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
-    );
+    await user.click(button);
     await screen.findByRole('heading', { level: 1, name: /^Routines/ });
     await told;
     expect(shown.map((n) => n.title)).toEqual(['Fix it: Needs answer']);

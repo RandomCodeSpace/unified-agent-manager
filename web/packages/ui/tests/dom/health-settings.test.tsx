@@ -156,11 +156,12 @@ describe('the Settings icon', () => {
 
   test('marks a signed-out Copilot as broken, unless custom models run without the sign-in', async () => {
     const { user } = renderApp('?copilot=out');
-    const icon = await settings();
     // The fake server has a custom chat model.
-    await user.click(icon);
+    await user.click(await settings());
     await waitFor(async () => expect((await pageRow('Accounts')).textContent).toContain('Signed out'));
     await closeSettings(user);
+    // Home is back, with a button of its own.
+    const icon = await settings();
     expect(description(icon)).not.toContain('Signed out');
     await act(() => api.updateWebSettings({ custom_models: [] }));
     await waitFor(() => expect(description(icon)).toContain('GitHub Copilot: Signed out'));

@@ -156,19 +156,13 @@ test('Home words a custom provider failure for that provider, not as a Copilot s
     t.failure_kind = 'authentication';
     t.state_detail = '401 Unauthorized';
     title = t.name;
-    // Home lists a failed Thread under Needs you until a page shows it.
     t.unread = true;
   });
   renderApp();
-  await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-  const main = screen.getByRole('main');
-  // The Thread can be listed more than once on Home; every listing words the cause for the provider.
-  const rows = () =>
-    within(main)
-      .getAllByText(title)
-      .map((el) => el.closest('button, a, li')?.textContent ?? '');
-  await waitFor(() => expect(rows().some((text) => text.includes('Provider key refused'))).toBe(true));
-  expect(rows().some((text) => text.includes('Sign-in needed'))).toBe(false);
+  await screen.findByRole('heading', { level: 1, name: /^All threads/ });
+  const row = () => within(screen.getByRole('main')).getByText(title).closest('li')?.textContent;
+  await waitFor(() => expect(row()).toContain('Provider key refused'));
+  expect(row()).not.toContain('Sign-in needed');
 });
 
 test('a failure with no known cause uses the Error vocabulary, folds detail into Details, and keeps Resend only', async () => {

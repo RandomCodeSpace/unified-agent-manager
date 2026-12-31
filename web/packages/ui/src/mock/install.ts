@@ -71,6 +71,7 @@ import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { manyChanges } from './manyChanges';
 import { publishedPages } from './pages';
+import { ARRIVED, homeState, putHomeState } from './home';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
@@ -407,6 +408,7 @@ export function install(): {
     st.settings = { ...st.settings, spec_kit: true };
     st.tasks.push(specKit.seed(st.tasks.find((t) => t.id === 't10')!));
   }
+  putHomeState(st);
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -628,9 +630,9 @@ export function install(): {
   const reverts = revertsMock(() => st.changes);
   /** The files that are in no commit: the folder's for a Thread in its own worktree or with unsaved work, else its own. */
   const uncommittedOf = (t: MockTask): Uncommitted => {
-    const files = (st.changes[t.project_id] ?? []).filter(
-      (f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id),
-    );
+    const files = (st.changes[t.project_id] ?? [])
+      .filter((f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id))
+      .slice(0, t.git_pending?.uncommitted);
     return { total: files.length, files: files.slice(0, 200).map(({ path, status }) => ({ path, status })) };
   };
   // The commit panel's routes; a Task's files are the ones its edit tools name.
@@ -752,6 +754,12 @@ export function install(): {
         changed.add(t);
       }
   };
+  if (homeState() === 'arrives')
+    later(() => {
+      const t = st.tasks.find((one) => one.id === 't8')!;
+      t.interactions.push(ARRIVED);
+      touch(t, { pending: t.interactions.length, state: 'awaiting_permission' });
+    }, 2000);
   const pushItem = (t: MockTask, item: Item) => {
     const list = item.agent_id ? (t.agentItems[item.agent_id] ??= []) : t.items;
     const i = list.findIndex((x) => x.id === item.id);

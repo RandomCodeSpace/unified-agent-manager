@@ -7,7 +7,7 @@ import { Transcript } from '../../src/components/Transcript';
 import { openAtTurn } from '../../src/lib/turnTarget';
 import * as data from '../../src/mock/data';
 import { openDetails, shownText, titleOf } from './details';
-import { liveLines, openSearch, renderApp } from './render';
+import { liveLines, openSearch, sectionRows, renderApp } from './render';
 
 beforeEach(() => void vi.spyOn(api, 'receipts').mockResolvedValue({}));
 afterEach(() => vi.restoreAllMocks());
@@ -659,10 +659,16 @@ test('a streamed token reads neither the records of the turns nor the calls of t
 /** Searches for `words` as the owner does, goes to the hit in the thread of `?mock&talk`, and gives the row it lands on. */
 async function pick(words: string) {
   const { user } = renderApp('?talk#task=t1');
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, words);
-  const hits = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
-  await user.click(await hits.findByRole('button', { name: /Move the preview to its own port/ }));
+  const hit = await waitFor(() => {
+    const found = sectionRows('In conversations').find((row) =>
+      row.textContent.startsWith('Move the preview to its own port'),
+    );
+    expect(found).toBeTruthy();
+    return found!;
+  });
+  await user.click(hit);
   return waitFor(() => {
     const row = document.querySelector<HTMLElement>('[data-nd-flash]');
     expect(row).toBeTruthy();

@@ -12,6 +12,7 @@ import {
   toolResult,
   liveLine,
   request,
+  homeButton,
 } from './harness';
 import { settingsPages } from './settings-helpers';
 
@@ -235,10 +236,10 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(threadState(page, 'Retrying')).toBeVisible();
-  await page.getByRole('button', { name: /^Show sidebar/ }).click();
+  await homeButton(page).click();
   await expect(row).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(row).toBeHidden();
+  await row.click();
+  await expect(cause).toBeVisible();
   await page.setViewportSize({ width: 240, height: 640 });
   await expect
     .poll(() => cause.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]))

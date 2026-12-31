@@ -205,10 +205,12 @@ describe('Usage page', () => {
       // The chosen fill replaces the ghost tint instead of losing to it (css.test.ts).
     }
     expect(page.getAllByText('1.6B').length).toBeGreaterThan(0);
+    // It is a page, so the list stands beside it.
+    await user.click((await sidebar()).getByRole('button', { name: /^Hide sidebar/ }));
     await user.click(page.getByRole('button', { name: 'Close usage' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
-    await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
-    const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
+    location.hash = '#task=t3';
+    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     // The rail stacks the share left, without its sign, over the work in flight.
     expect(rail.getByRole('button', { name: /^Usage/ }).textContent).toMatch(/^Usage96%/);
     await user.click(rail.getByRole('button', { name: /^Usage/ }));

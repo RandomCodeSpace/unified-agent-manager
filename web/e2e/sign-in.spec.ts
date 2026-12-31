@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, openHome, test } from './harness';
+import { expect, openHome, test, threadList } from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
@@ -28,7 +28,7 @@ test('a wrong token is refused; the real token signs in and the session survives
 
     await token.fill(uam.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    const home = page.getByRole('region', { name: 'Home' });
+    const home = threadList(page);
     await expect(home).toBeVisible();
     await expect(signIn).toBeHidden();
     const cookies = await context.cookies();
