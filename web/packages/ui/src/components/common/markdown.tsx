@@ -43,7 +43,6 @@ export function Markdown({
       compact={size !== 'page'}
       size={size ? 'large' : 'medium'}
       {...(strong ? { strong } : { quiet })}
-      data-markdown=""
       className={className}
     />
   );

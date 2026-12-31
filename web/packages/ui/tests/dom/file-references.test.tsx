@@ -1266,7 +1266,7 @@ test('a message the owner wrote shows as typed: no rich blocks, no reordering', 
     text: '- ❌ deploy failed\n- ✅ cloned the repo',
   } as Item;
   const { container } = render(<Conversation entries={[user]} />);
-  expect(container.querySelector('[data-rich="status"]')).toBeNull();
+  expect(container.querySelector('[data-nd-form]')).toBeNull();
   expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
     '❌ deploy failed',
     '✅ cloned the repo',

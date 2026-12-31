@@ -96,6 +96,8 @@ async function twoTabs() {
   await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
   const file = await screen.findByRole('complementary', { name: 'Preview redraw_test.go' });
   await within(file).findByText(/^Change 1 of/);
+  // Its colours come after its text.
+  await waitFor(() => expect(file.querySelector('.nd-code-tokens :is([data-tone], [data-kind])')).toBeTruthy());
   mock.broadcast('item', {
     session_id: 't1',
     append: true,
