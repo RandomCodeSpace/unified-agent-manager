@@ -158,12 +158,20 @@ export function Skeleton({
   label,
   rows = 3,
   size = 'text',
+  tile = false,
   className = 'gap-3',
-}: Readonly<{ label: string; rows?: number; size?: 'text' | 'row'; className?: string }>) {
+}: Readonly<{
+  label: string;
+  rows?: number;
+  size?: 'text' | 'row';
+  /** Rows with a mark and two lines. */
+  tile?: boolean;
+  className?: string;
+}>) {
   return (
     <div className={cn('flex flex-col', className)}>
       <Loading label={label} />
-      <Lines lines={rows} size={size} />
+      {tile ? <Lines lines={rows} size="row" tile /> : <Lines lines={rows} size={size} />}
     </div>
   );
 }

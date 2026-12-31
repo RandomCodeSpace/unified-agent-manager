@@ -155,7 +155,7 @@ export function EditProject({
         </>
       }
     >
-      <div className="flex shrink-0 flex-col px-4 pt-1 pb-4 sm:px-6 [@media(max-height:40rem)]:pt-0 [@media(max-height:40rem)]:pb-1.5 @3xl/page:min-h-0 @3xl/page:overflow-x-hidden @3xl/page:overflow-y-auto">
+      <div className="flex shrink-0 flex-col px-4 pt-1 pb-4 sm:px-6 [@media(max-height:40rem)]:pt-0 [@media(max-height:40rem)]:pb-1 @3xl/page:min-h-0 @3xl/page:overflow-x-hidden @3xl/page:overflow-y-auto">
         {/* No Project keeps its name, and has no branches, remote, folders or previous sessions to offer. */}
         <Field
           row
