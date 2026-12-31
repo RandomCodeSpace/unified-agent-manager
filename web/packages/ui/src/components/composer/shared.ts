@@ -310,6 +310,8 @@ export interface ComposerProps {
   counts?: WorkCounts;
   /** Opens the work column, or its sheet, at a section. */
   onOpenSection?: (section: WorkSection) => void;
+  /** The field with Stop and Send alone, in one line: at the foot of a panel that covers the conversation. */
+  oneLine?: boolean;
 }
 
 /**
@@ -341,6 +343,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.waiting !== b.waiting ||
     a.liveDock !== b.liveDock ||
     a.onOpenSection !== b.onOpenSection ||
+    a.oneLine !== b.oneLine ||
     !sameData(a.counts, b.counts)
   )
     return false;

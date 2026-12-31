@@ -425,43 +425,42 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     // A create that says nothing of autopilot has none.
     await expect(page.getByRole('region', { name: other }).getByText('Allow all', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New routine', exact: true }).click();
-    let dialog = page.getByRole('dialog');
-    const pick = dialog.getByRole('combobox', { name: 'Project' });
-    if (await pick.count()) {
-      await pick.selectOption({ label: project.name });
-      await expect(pick.locator('option:checked')).toHaveText(project.name);
+    const form = page.getByRole('region', { name: 'New routine' });
+    const target = form.getByRole('button', { name: /^Project: / });
+    if ((await target.getAttribute('aria-label')) !== `Project: ${project.name}`) {
+      await target.click();
+      await page.getByRole('dialog', { name: 'Project' }).getByRole('button', { name: project.name }).click();
     }
     // Off until chosen, and the risk is said when it is.
-    const autopilot = dialog.getByRole('switch', { name: 'Autopilot' });
-    await expect(dialog.getByRole('radio', { name: 'Allow all' })).toBeChecked();
+    const menu = page.locator('#routine-model');
+    const autopilot = page.getByRole('switch', { name: /^Autopilot/ });
+    await expect(menu).toHaveAccessibleName(/Allow all/);
+    await expect(form.getByText(/High risk/)).toHaveCount(0);
+    await menu.click();
     await expect(autopilot).not.toBeChecked();
-    await expect(dialog).toContainText('The run is one turn');
-    await expect(dialog.getByText(/High risk/)).toHaveCount(0);
-    await dialog.getByRole('radio', { name: 'Safe' }).click();
+    await expect(page.getByText(/The run is one turn/)).toBeVisible();
+    await page.getByRole('radio', { name: /^Safe/ }).click();
     await switchTarget(autopilot).click();
     await expect(autopilot).toBeChecked();
-    await expect(dialog).toContainText(
-      'High risk. The run keeps working, turn after turn, until the thread is done or the time limit stops it. Nobody is there to stop it sooner.',
+    await page.keyboard.press('Escape');
+    await expect(form).toContainText(
+      'High risk. The run keeps working, turn after turn, until the thread is done or the time limit stops it.',
     );
-    await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
-    await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('sweep twice');
-    await dialog.getByRole('button', { name: 'Create routine' }).click();
-    await expect(dialog).toBeHidden();
+    await form.getByRole('textbox', { name: 'Name' }).fill(name);
+    await form.getByRole('textbox', { name: 'What the agent should do' }).fill('sweep twice');
+    await form.getByRole('button', { name: 'Create routine' }).click();
+    await expect(form).toBeHidden();
     const card = page.getByRole('region', { name });
     await expect(card).toContainText('Safe with autopilot');
 
-    // An edit keeps both the mode and the Autopilot choice.
-    const edit = async () => {
-      await card.getByRole('button', { name: `Actions for ${name}` }).click();
-      await page.getByRole('menuitem', { name: 'Edit' }).click();
-    };
-    await edit();
-    dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('radio', { name: 'Safe' })).toBeChecked();
-    await expect(dialog.getByRole('switch', { name: 'Autopilot' })).toBeChecked();
-    await dialog.getByRole('spinbutton', { name: 'Daily run limit' }).fill('3');
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toBeHidden();
+    // A change of the limit keeps both the mode and the Autopilot choice.
+    const prompt = page.getByRole('textbox', { name: 'What the agent should do' });
+    await card.getByRole('button', { name, exact: true }).click();
+    await expect(menu).toHaveAccessibleName(/Safe/);
+    const limit = card.getByRole('spinbutton', { name: 'Daily run limit' });
+    await limit.fill('3');
+    await limit.press('Tab');
+    await expect(card.getByText('Saved')).toBeVisible();
     const routines = async () =>
       (
         (await uam.api('GET', '/api/routines')) as {
@@ -481,30 +480,20 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
       max_runs_per_day: 3,
     });
 
-    // The form opened on another routine while the last one still closes shows that routine, never the last one's fields.
-    await edit();
-    await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toHaveValue(name);
-    await page.evaluate(async (second) => {
-      const press = (el: Element | null | undefined) => (el as HTMLElement).click();
-      const named = (selector: string, text: string) =>
-        [...document.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text);
-      press(named('[role=dialog] button', 'Cancel'));
-      press(document.querySelector(`[aria-label="Actions for ${second}"]`));
-      // At least one frame: the menu can be here at once, but nobody presses in it before it shows.
-      do await new Promise(requestAnimationFrame);
-      while (!named('[role=menuitem]', 'Edit'));
-      press(named('[role=menuitem]', 'Edit'));
-    }, other);
-    await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toHaveValue(other);
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByRole('dialog')).toBeHidden();
+    // The row that opens next has its own routine, never what the one before had.
+    await expect(prompt).toHaveValue('sweep twice');
+    const second = page.getByRole('region', { name: other });
+    await second.getByRole('button', { name: other, exact: true }).click();
+    await expect(second.getByRole('textbox', { name: 'What the agent should do' })).toHaveValue('never run');
+    await expect(second.getByRole('spinbutton', { name: 'Daily run limit' })).not.toHaveValue('3');
 
     // The setting is off: the routine's run is in Autopilot all the same, by the routine's own choice.
+    await card.hover();
     await card.getByRole('button', { name: 'Run now' }).click();
     await expect(card).toContainText('Finished');
     const run = (await routines()).find((r) => r.name === name)!.runs[0];
     await card.getByRole('button', { name, exact: true }).click();
-    await card.getByRole('button', { name: 'Open thread' }).click();
+    await card.getByRole('button', { name: /^Open thread/ }).click();
     const log = conversation(page);
     await expect(log.getByText('Both passes done.')).toBeVisible();
     const progress = log.getByText('First pass done.');

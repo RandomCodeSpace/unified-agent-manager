@@ -59,7 +59,8 @@ vi.mock('@nodaic/ui', async (original) => {
     ...actual,
     CodeFiles: (props: Parameters<typeof actual.CodeFiles>[0]) => {
       counted('lines');
-      for (const file of props.files) if ('hunks' in file) rowsOf.add(file.hunks);
+      const files = props.groups?.flatMap((group) => group.files) ?? props.files ?? [];
+      for (const file of files) if ('hunks' in file) rowsOf.add(file.hunks);
       return createElement(actual.CodeFiles, props);
     },
   };
