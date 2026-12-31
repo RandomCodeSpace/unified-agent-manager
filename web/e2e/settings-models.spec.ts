@@ -189,25 +189,23 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
     await expect(conversation(page).getByText('Tokens spent.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    const usage = page.getByRole('dialog', { name: 'Usage' });
-    // The model's line in the popover's All models view: its cost, tokens and cache hit in full.
+    const usage = page.getByRole('region', { name: 'Usage' });
+    // The model's row in the table: its cost, its tokens and their split in full.
     const costLine = async (cost: string) => {
       await page
         .getByRole('region', { name: 'Threads' })
         .getByRole('button', { name: /^Usage/ })
         .click();
-      await usage
-        .getByRole('radiogroup', { name: 'Usage view' })
-        .getByRole('radio', { name: /^All models/ })
-        .click();
+      const row = usage.getByRole('table', { name: 'Model usage' }).getByRole('row').filter({ hasText: name });
       await expect(
-        usage.getByRole('img', { name: `${name} token split: Input 1,234; Output 66; Cache 0` }),
+        row.getByRole('img', { name: `${name} token split: Input 1,234, Output 66, Cache 0` }),
       ).toBeVisible();
-      await expect(usage.getByTitle(`Estimated cost ${cost} in USD · 1,300 tokens`, { exact: false })).toBeVisible();
-      await usage.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(row.getByTitle('1,300 tokens')).toBeVisible();
+      await expect(row.getByRole('cell').last()).toContainText(cost);
+      await usage.getByRole('button', { name: 'Close usage', exact: true }).click();
       await expect(usage).toBeHidden();
     };
-    await costLine('—');
+    await costLine('No price');
 
     await openSettings(page, 'Models');
     const costs = page.getByRole('region', { name: 'Token costs' });
@@ -257,7 +255,7 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
     await pick();
     await expect(costs.getByText('Unpriced. Add input and output prices to estimate cost.')).toBeVisible();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await costLine('—');
+    await costLine('No price');
     expect(model.served()).toHaveLength(1);
   } finally {
     await uam.api('PATCH', '/api/settings', { token_prices: {} });

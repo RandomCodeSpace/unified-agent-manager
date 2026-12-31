@@ -29,7 +29,7 @@ describe('a render error', () => {
     expect(view.getByRole('button', { name: 'Load again' })).toBeTruthy();
     expect(alert.textContent).not.toMatch(/at Boom/);
     // The report has what the page leaves out, but not the address of the service.
-    await user.click(view.getByRole('button', { name: 'Copy the report' }));
+    await user.click(await view.findByRole('button', { name: 'Copy the report' }));
     const report = await navigator.clipboard.readText();
     expect(report).toContain(message);
     expect(report).toMatch(/at Boom/);

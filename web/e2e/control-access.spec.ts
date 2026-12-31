@@ -235,7 +235,7 @@ test.describe('to a finger', () => {
         drawer.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
       ).toBeVisible();
       await accessible(page, drawer);
-      // Two models with names of one length: their tips stand one above the other.
+      // Two models with names of one length: their rows stand one above the other.
       const pair = ['pair-a', 'pair-b'];
       await addMockModels(
         uam,
@@ -250,11 +250,13 @@ test.describe('to a finger', () => {
           name: id,
           prompt: 'count another model',
         });
-      // No price for the mock's model, so the foot offers Add prices beside Estimates.
+      // No price for the mock's model, so its row offers to add one.
       await drawer.getByRole('button', { name: /^Usage/ }).tap();
-      const usage = page.getByRole('dialog', { name: 'Usage' });
-      await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
-      for (const id of pair) await expect(usage.getByRole('button', { name: `About ${id} token split` })).toBeVisible();
+      const usage = page.getByRole('region', { name: 'Usage' });
+      for (const id of pair) {
+        await expect(usage.getByRole('img', { name: new RegExp(`^${id} token split: `) })).toBeVisible();
+        await expect(usage.getByRole('button', { name: `Add prices for ${id}` })).toBeVisible();
+      }
       await accessible(page, usage);
     } finally {
       await restore();
