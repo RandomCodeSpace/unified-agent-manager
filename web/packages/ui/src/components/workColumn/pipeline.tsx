@@ -15,7 +15,6 @@ import { useDisclosure } from '../Details';
 import { GitLabItemsContext, KindGlyph, pipelineNote, toneText, type GitLabItems } from '../GitLabStrip';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { uamText } from '../ui/uam';
 import { RIGHT, ROW } from './parts';
 
 type Job = NonNullable<GitLabPipelineState['jobs']>[number];
@@ -257,7 +256,7 @@ function Facts({ gl: { state, origin, sessionId } }: Readonly<{ gl: GitLabItems 
             ? ', its latest commit'
             : commit.task_id === sessionId
               ? ', from this thread'
-              : uamText(`, from the thread ${commit.task_name}`)}
+              : `, from the thread ${commit.task_name}`}
         </>
       )}
       {checked_at && (

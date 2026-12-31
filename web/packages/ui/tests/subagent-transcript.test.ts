@@ -204,6 +204,7 @@ const transcriptParts = [
   'earlyEnd',
   'turnFacts',
   'turnHead',
+  'cutLine',
   'settledTurn',
 ];
 for (const part of transcriptParts) {

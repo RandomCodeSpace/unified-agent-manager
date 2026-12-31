@@ -10,6 +10,7 @@ import {
   type RewindResult,
   type SessionSummary,
 } from '../api';
+import { cn } from '../lib/cn';
 import { plural } from '../lib/plural';
 import { LineCounts, Note } from './common';
 import type { RewindRead } from './composer/useRewind';
@@ -126,7 +127,7 @@ function FileRow({
             {stays ? 'stays as it is' : (EFFECT[kind] ?? 'goes back')}
             {outside && ', outside the project'}
           </Said>
-          <span className="min-w-20 text-end text-ui">
+          <span className={cn('min-w-20 text-end text-ui', stays && 'max-sm:hidden')}>
             {!stays && <LineCounts additions={deletions} deletions={additions} />}
           </span>
         </>

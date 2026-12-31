@@ -465,6 +465,9 @@ function ComposerView({
         className={cn(
           '[container:toolbar_nd-composer/inline-size] focus:outline-none',
           (ask || own || aside) && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          // In a narrow field a long yes goes to a line of its own, in an edit always: beside it are Attach and "More actions".
+          own && '[&>.nd-composer-foot]:gap-y-2',
+          editing && '[&_.nd-composer-yes]:@max-[26rem]/nd-composer:basis-full',
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
           '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
         )}
