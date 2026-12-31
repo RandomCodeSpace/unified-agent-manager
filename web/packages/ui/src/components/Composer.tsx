@@ -392,7 +392,7 @@ function ComposerView({
         onStop: stop.stop,
       }
     : shut
-      ? { ask: { question: above, field: false, yes: row } }
+      ? { ask: { id: session.id, question: above, field: false, yes: row } }
       : { above, bar: row };
   return (
     <ChatTranslation words={words}>

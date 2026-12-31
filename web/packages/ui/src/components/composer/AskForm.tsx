@@ -362,6 +362,7 @@ export function askOf(
   // The button of the form sends what is picked or typed; a request without an answer of its own has none.
   const sends = buttons && !buttons.yes && shape !== 'permission' && shape !== 'browser' && shape !== 'computer';
   return {
+    id,
     question: <AskQuestion key={id} {...props} />,
     field: ask.field,
     note: noteOf(props, message.hasText) || undefined,
