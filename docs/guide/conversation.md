@@ -151,8 +151,9 @@ all Threads that work now.
 ## Each turn's todo list
 
 Copilot plans longer work with a todo list. **Todos** in the work column shows
-the current one: the item in work first, then the open and the blocked items. A
-blocked item says why. **N done** opens the finished ones. Select an
+the current one. **N done** is at the top and opens the finished ones, with their
+times. Then come the items in work, with a teal dot, and then the open and the
+blocked items. A blocked item says why it waits. Select an
 item to see what it waits on, its history and the agent that wrote it. UAM adds
 an item for each subagent. If the subagent fails or is stopped, its item is
 blocked and tells the reason.

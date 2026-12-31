@@ -63,6 +63,12 @@ a finger.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
 
+## Thread header
+
+Two lines: the Project and the state, small, and under them the name of the Thread.
+The text starts where the text of the conversation starts. The buttons stand at the
+right.
+
 ## Composer
 
 [[guide/conversation#Composer layout]] · [[guide/conversation#Prompt delivery]] · [[guide/threads#Stop turn]]
@@ -85,11 +91,16 @@ button, and a press on the picture does the same.
 
 ## Work column
 
-In a list of agents, threads or commands, what failed stands first, then what runs,
-then the ended ones in a fold. All rows have their mark in one column. A subagent has
+In a list of agents, threads or commands, what waits for you stands first, then what
+failed, then what runs, then the ended ones in a fold. All rows have their mark in one column. A subagent has
 the logo of its model with a still badge: running, finished, failed, stopped or
 waiting for you. So many agents cost no more than one. Past the first minute a time
 has no seconds. A reason stands at one place only.
+
+Todos have four marks: a green check for done, the teal dot and a strong title for
+each one that runs, a crossed ring for one that waits, with the reason under it, and
+an empty ring for one that is not started. The done ones are one line, before the
+others.
 
 [[guide/conversation#Work column]] · [[guide/conversation#Each turn's todo list]] · [[guide/usage-and-budgets#Budget]]
 

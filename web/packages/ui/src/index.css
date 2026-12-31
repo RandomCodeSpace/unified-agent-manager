@@ -63,6 +63,9 @@
   --text-title: var(--nd-title-s);
   --text-title--line-height: var(--nd-title-s-line);
   --text-title--font-weight: var(--nd-weight-title);
+  --text-heading: var(--nd-title-m);
+  --text-heading--line-height: var(--nd-title-m-line);
+  --text-heading--font-weight: var(--nd-weight-title);
   --text-display-md: var(--nd-text-xl);
   --text-display-md--line-height: var(--nd-text-xl-line);
   --text-display-md--font-weight: var(--nd-weight-title);

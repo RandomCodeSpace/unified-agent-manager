@@ -38,8 +38,6 @@ import { sameOutsideTranscript } from '../../state/same';
 import { GitLabItemsContext, KindGlyph } from '../GitLabStrip';
 import { SetUpGitButton } from '../SetUpGitButton';
 import {
-  BAR_BOX,
-  BAR_ROW,
   HostMark,
   InlineName,
   ProjectBadge,
@@ -284,7 +282,7 @@ function NoGitWarning({
 }
 
 /**
- * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
+ * The Thread's header: its Project and state, small, over its name; then the work column's button, Terminal and the actions menu.
  * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
  * column is closed; published pages are in the menu only where nothing else on the screen opens them,
  * and on a phone, where the count line that does is away at times. A phone folds Terminal into the menu. The branch is
@@ -421,51 +419,65 @@ export const TaskHeader = memo(
         : 'Open the work column';
 
     return (
-      <header className={BAR_ROW}>
-        <div role="group" aria-label={`State: ${word}`} className={cn(BAR_BOX, 'max-sm:pr-0')}>
+      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2">
+        <div
+          role="group"
+          aria-label={`State: ${word}`}
+          className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}
+        >
           {leading}
-          <div className="group/title flex min-w-28 flex-1 items-center gap-1 sm:gap-1.5">
-            {session.spawned_by && (
-              <ParentCrumb id={session.spawned_by} name={spawnerName} badge={spawnerBadge} phone={phone} />
-            )}
-            {project && <ProjectBadge badge={project.badge} />}
-            {renaming ? (
-              <InlineName
-                initial={taskName(session)}
-                label="Thread name"
-                className="h-8 max-w-md text-title"
-                onSave={(v) => void actions.rename(session.id, v)}
-                onCancel={actions.cancelRename}
-                onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
-                suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
-              />
-            ) : (
-              <h1
-                className={cn('min-w-0 truncate text-title text-ink max-sm:leading-[18px]', PHONE_LINES)}
-                title={name || undefined}
-                onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
-              >
-                <TaskTitle session={session} />
-              </h1>
-            )}
-            {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
-            <HeaderState session={session} state={state} shown={shown} phone={phone} />
-            {/* A Task action in flight is words: nothing in the header turns. */}
-            {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}
-            {/* The pencil keeps its slot after the state chip and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
-            {renamable && !renaming && (
-              <Tip label="Rename">
-                <Button
-                  size="icon"
-                  aria-label="Rename thread"
-                  className="shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
-                  tone="neutral"
-                  onClick={() => actions.startRename(session.id, 'header')}
+          <div className="group/title flex min-w-28 flex-1 flex-col">
+            {/* Where it belongs and how it is, small; then its name. */}
+            <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">
+              {session.spawned_by && (
+                <ParentCrumb id={session.spawned_by} name={spawnerName} badge={spawnerBadge} phone={phone} />
+              )}
+              {project && (
+                <>
+                  <ProjectBadge badge={project.badge} size="s" />
+                  <span className="min-w-0 truncate">{project.name}</span>
+                </>
+              )}
+              {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row. */}
+              <HeaderState session={session} state={state} shown={shown} phone={phone} />
+              {/* A Task action in flight is words: nothing in the header turns. */}
+              {busy && <output className="shrink-0">Updating…</output>}
+            </div>
+            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+              {renaming ? (
+                <InlineName
+                  initial={taskName(session)}
+                  label="Thread name"
+                  className="h-8 max-w-md text-title"
+                  onSave={(v) => void actions.rename(session.id, v)}
+                  onCancel={actions.cancelRename}
+                  onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
+                  suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
+                />
+              ) : (
+                <h1
+                  className={cn('min-w-0 truncate text-heading text-ink max-sm:text-title', PHONE_LINES)}
+                  title={name || undefined}
+                  onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
                 >
-                  <Pencil />
-                </Button>
-              </Tip>
-            )}
+                  <TaskTitle session={session} />
+                </h1>
+              )}
+              {/* The pencil keeps its slot after the title and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
+              {renamable && !renaming && (
+                <Tip label="Rename">
+                  <Button
+                    size="icon"
+                    aria-label="Rename thread"
+                    className="shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
+                    tone="neutral"
+                    onClick={() => actions.startRename(session.id, 'header')}
+                  >
+                    <Pencil />
+                  </Button>
+                </Tip>
+              )}
+            </div>
           </div>
           {noGit && <NoGitWarning session={session} noGit={noGit} onDone={onRefreshChanges} />}
           {column && (
