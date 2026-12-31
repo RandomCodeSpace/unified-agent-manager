@@ -1,8 +1,18 @@
-import { CodeFiles, Menu, Tag, Text, type CodeFile, type CodeFilesControl, type CodeReverted } from '@nodaic/ui';
+import {
+  CodeFiles,
+  Menu,
+  Tag,
+  Text,
+  type CodeFile,
+  type CodeFilesControl,
+  type CodeGroup,
+  type CodeReverted,
+} from '@nodaic/ui';
 import { Copy, Ellipsis, Eye, Undo2 } from 'lucide-react';
 import { useCallback, useMemo, type Ref } from 'react';
-import type { ChangeFile } from '../../api';
+import type { ChangeFile, Changes } from '../../api';
 import { useCopied } from '../../lib/clipboard';
+import { plural } from '../../lib/plural';
 import { riskOf, type ReviewComment } from '../../lib/review';
 import { ActionItems, type ActionItem } from '../ui/actions';
 import { Button } from '../ui/button';
@@ -115,15 +125,33 @@ function FileEnd({
   );
 }
 
+/** The commits of the thread, under the title of what is committed. */
+function Commits({ commits }: Readonly<{ commits: NonNullable<Changes['commits']> }>) {
+  return (
+    <ul aria-label="Commits" className="flex flex-col gap-1">
+      {commits.map((c) => (
+        <li key={c.hash} className="flex items-baseline gap-2">
+          <code className="shrink-0 font-mono text-caption text-muted">{c.hash}</code>
+          <Text as="span" size="s" className="min-w-0 flex-1 truncate" title={c.subject}>
+            {c.subject}
+          </Text>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Every changed file in one scroll, each with its head, its parts, the comments on its lines and what was reverted. */
 export function ChangedLines({
   files,
+  commits,
   away,
   read,
   reader,
   review,
   reverts,
   hideWhitespace,
+  sideBySide,
   editable,
   prefix,
   onOpenFile,
@@ -132,6 +160,7 @@ export function ChangedLines({
   control,
 }: Readonly<{
   files: readonly ChangeFile[];
+  commits: Changes['commits'];
   /** Files that left the list and still have a comment or an Undo. */
   away: readonly string[];
   read: ReadonlyMap<string, ReadDiff>;
@@ -139,6 +168,8 @@ export function ChangedLines({
   review: ReturnType<typeof useReview>;
   reverts: ReturnType<typeof useReverts>;
   hideWhitespace: boolean;
+  /** The old lines at the left and the new ones at the right, where there is room. */
+  sideBySide: boolean;
   /** The Thread takes messages, and its files can change. */
   editable: boolean;
   /** The Thread's folder in the repository: nothing outside it opens in the viewer. */
@@ -173,11 +204,31 @@ export function ChangedLines({
   const byPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
   const { reverted, running } = reverts;
 
-  const code = useMemo((): CodeFile[] => {
+  const groups = useMemo((): CodeGroup[] => {
     const left = away.map((path) => ({ path, state: 'unchanged', message: 'It has no changes any more.' }) as const);
     // Each stands where it was in the list.
-    return [...files, ...left].sort(inOrder).map((f) => shown.get(f.path)?.code ?? (f as CodeFile));
-  }, [files, shown, away]);
+    const sorted = [...files, ...left].sort(inOrder);
+    const isDone = (f: Listed) => f.committed === 'committed';
+    const codeOf = (some: typeof sorted) => some.map((f) => shown.get(f.path)?.code ?? (f as CodeFile));
+    const [open, done] = [sorted.filter((f) => !isDone(f)), sorted.filter(isDone)];
+    return [
+      ...(open.length ? [{ id: 'open', files: codeOf(open) }] : []),
+      ...(done.length
+        ? [
+            {
+              id: 'committed',
+              title: 'Committed',
+              detail: [
+                plural(done.length, 'file'),
+                ...(commits?.length ? [plural(commits.length, 'commit')] : []),
+              ].join(', '),
+              content: commits?.length ? <Commits commits={commits} /> : undefined,
+              files: codeOf(done),
+            },
+          ]
+        : []),
+    ];
+  }, [files, shown, away, commits]);
 
   const linesOf = useCallback(
     (path: string) => {
@@ -207,7 +258,8 @@ export function ChangedLines({
       label="Changed lines"
       variant="sheet"
       className="min-h-0 flex-1"
-      files={code}
+      groups={groups}
+      sideBySide={sideBySide}
       control={control}
       memory={memory}
       onNeedLines={need}
@@ -274,7 +326,7 @@ export function ChangedLines({
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
-type Listed = Pick<ChangeFile, 'path' | 'committed'>;
+type Listed = Pick<ChangeFile, 'path'> & Partial<Pick<ChangeFile, 'committed'>>;
 
 /** What is not committed first, then by folder and name: the list reads like the tree that it came from. */
 export const inOrder = (a: Listed, b: Listed): number =>
