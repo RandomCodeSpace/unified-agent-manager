@@ -293,7 +293,9 @@ test('settling keeps a worktree that holds an ignored file, and Settings counts 
   // The question in the row names what git ignores as a whole: here the folder with the file.
   const confirm = row.getByRole('group', { name: '1 file is not committed. It will be lost:' });
   await expect(confirm).toContainText('out/ ignored');
-  await confirm.getByRole('button', { name: /^Cancel/ }).click();
+  // The safe button takes the place of the one that was pressed.
+  await freshPointer(page);
+  await row.getByRole('button', { name: /^Cancel/ }).click();
   expect(fs.existsSync(path.join(tree.path, 'out/report.csv'))).toBe(true);
 });
 
@@ -551,7 +553,7 @@ test('Settings says why a branch stays, deletes one only after it named what is 
   const confirm = rows.getByRole('group', { name: '1 commit is on no other branch. It will be lost.' });
   await expect(confirm).toBeVisible();
   await freshPointer(page);
-  await confirm.getByRole('button', { name: /^Cancel/ }).click();
+  await rows.getByRole('button', { name: /^Cancel/ }).click();
   await expect(confirm).toBeHidden();
   expect(branches()).toContain(left);
   await freshPointer(page);

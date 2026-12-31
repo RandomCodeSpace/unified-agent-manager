@@ -284,7 +284,7 @@ test('Edit keeps the saved models checked; unchecking one asks before it is remo
       'Threads that use one keep it until you change their model. The saved key is lost too.',
     );
     await freshPointer(page);
-    await all.getByRole('button', { name: /^Cancel/ }).click();
+    await saved.getByRole('button', { name: /^Cancel/ }).click();
     await expect(all).toBeHidden();
     expect(await ids()).toEqual(['a-1', 'a-2']);
     await remove.click();
