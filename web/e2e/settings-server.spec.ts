@@ -8,6 +8,7 @@ import {
   binary,
   conversation,
   expect,
+  sidebar,
   startService,
   startThread,
   stopService,
@@ -98,11 +99,7 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     expect((await context.request.post(`${url}/api/login`, { data: { token } })).status()).toBe(204);
     const page = await context.newPage();
     const row = settingsPage(page, 'Health');
-    // The open sidebar, or its rail while there is no Thread.
-    const gear = page
-      .getByRole('region', { name: 'Threads' })
-      .or(page.getByRole('navigation', { name: 'Sidebar' }))
-      .getByRole('button', { name: 'Settings', exact: true });
+    const gear = sidebar(page).getByRole('button', { name: 'Settings', exact: true });
     // The service looks at the file when Settings reads the status, at most every 5 s, and runs its `version`.
     const status = async () =>
       (await context.request.get(`${url}/api/service`)).json() as Promise<{
