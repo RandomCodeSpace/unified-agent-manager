@@ -242,13 +242,15 @@ test.describe('on a phone', () => {
       await usable(page, sheet);
       await cells.getByRole('radio', { name: 'High', exact: true }).tap();
       await expect(cells.getByRole('radio', { name: 'High', exact: true })).toBeChecked();
-      await expect(modelButton(page)).toHaveAccessibleName(works('Thinker High'));
+      // Behind the sheet the button is out of reach, so it has its words and no name.
+      await expect(modelButton(page)).toHaveText(works('Thinker High'));
       const permissions = sheet.getByRole('radiogroup', { name: 'Permissions' });
       await permissions.getByRole('radio', { name: 'Allow all' }).tap();
-      await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
+      await expect(modelButton(page)).toHaveText(permits('Allow all'));
       await permissions.getByRole('radio', { name: 'Safe' }).tap();
-      await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
+      await expect(modelButton(page)).toHaveText(permits('Safe'));
       await closeModels(page);
+      await expect(modelButton(page)).toHaveAccessibleName(works('Thinker High'));
 
       // While a turn runs with text typed, Stop, Send and its menu are on the row too.
       await send(page, 'keep it running');
