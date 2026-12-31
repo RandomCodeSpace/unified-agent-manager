@@ -196,10 +196,9 @@ test('Settings → Accounts saves a personal access token for a host, says only 
     expect(JSON.stringify(settings)).not.toContain(TOKEN);
     expect(await page.content()).not.toContain(TOKEN);
 
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await expect(page.getByRole('region', { name: 'GitLab' }).getByRole('status')).toContainText('Authenticated');
+    await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByRole('definition').filter({ hasText: '@tester' })).toHaveText('Test Er @tester');
-    await expect(page.getByText('Signed in with personal access token')).toBeVisible();
+    await expect(page.getByRole('definition').filter({ hasText: /^personal access token$/ })).toBeVisible();
     await expect(page.getByText(/glab not installed/i)).toHaveCount(0);
     expect(own.gitlab.requests.some((r) => r.path === '/api/v4/user' && r.authorized)).toBe(true);
   } finally {

@@ -41,25 +41,32 @@ export function useViewOpeners({
     },
     [views, dropDialogs, noteView],
   );
-  const openUsage = useCallback(() => {
-    noteOpener();
-    closeSidebar();
-    startTransition(() => {
-      setSettingsOpen(false);
-      setRoutinesFor(null);
-      setUsageOpen(true);
-    });
-  }, [noteOpener, closeSidebar, setSettingsOpen, setRoutinesFor, setUsageOpen]);
-  /** Opens Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
-  const openSettings = useCallback(
-    (at: SettingsPlace) => {
-      noteOpener();
-      closeSidebar();
-      // In a transition, like a Thread switch: what is on screen stays until the view (and its code, on the first open) is ready.
-      startTransition(() => putSettings(at, true));
+  /**
+   * Opens a view. In a transition, like a Thread switch: what is on screen stays until the view (and its code, on the
+   * first open) is ready. The drawer closes together with it: its step back in the history, on its own, can arrive after
+   * the new address and take the user out of the view again.
+   */
+  const show = useCallback(
+    (put: () => void, opener?: Element | null) => {
+      noteOpener(opener);
+      startTransition(() => {
+        closeSidebar();
+        put();
+      });
     },
-    [noteOpener, closeSidebar, putSettings],
+    [noteOpener, closeSidebar],
   );
+  const openUsage = useCallback(
+    () =>
+      show(() => {
+        setSettingsOpen(false);
+        setRoutinesFor(null);
+        setUsageOpen(true);
+      }),
+    [show, setSettingsOpen, setRoutinesFor, setUsageOpen],
+  );
+  /** Opens Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
+  const openSettings = useCallback((at: SettingsPlace) => show(() => putSettings(at, true)), [show, putSettings]);
   const showSettings = useCallback((page: string) => openSettings({ page }), [openSettings]);
   /** Settings at the provider's account; `providers` is the provider with models of the owner whose key is missing. */
   const openAccount = useCallback(
@@ -81,29 +88,18 @@ export function useViewOpeners({
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback(
-    (projectId: string, create = false, opener = document.activeElement) => {
-      noteOpener(opener);
-      closeSidebar();
-      startTransition(() => putRoutines(projectId, create));
-    },
-    [noteOpener, closeSidebar, putRoutines],
+    (projectId: string, create = false, opener = document.activeElement) =>
+      show(() => putRoutines(projectId, create), opener),
+    [show, putRoutines],
   );
   /** The sidebar's own: its gear opens and closes Settings, its search opens them at what it found. */
   const viewActions = useMemo(
     () => ({
       settingsOpen,
-      onSettings: (at?: SettingsPlace) => {
-        noteOpener();
-        // Close the drawer and enter Settings together. Otherwise Back from the drawer
-        // can arrive after the new address and take the user out of Settings again.
-        startTransition(() => {
-          closeSidebar();
-          putSettings(at ?? { page: '' }, (o) => (at ? true : !o));
-        });
-      },
+      onSettings: (at?: SettingsPlace) => show(() => putSettings(at ?? { page: '' }, (o) => (at ? true : !o))),
       onRoutines: (project: Project) => showRoutines(project.id, false, sidebarOpener.current),
     }),
-    [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, sidebarOpener],
+    [settingsOpen, show, putSettings, showRoutines, sidebarOpener],
   );
   return {
     closeView,

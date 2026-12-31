@@ -6,6 +6,7 @@ import { closeModels, modelButton, modelMenu, openModels, pickModel, works } fro
 import {
   conversation,
   expect,
+  freshPointer,
   lastUserMessage,
   newThread,
   newThreadPage,
@@ -252,6 +253,7 @@ test('Edit keeps the saved models checked; unchecking one asks before it is remo
     const replace = form.getByRole('group', { name: `${name}/a-3 leaves the menus.` });
     await expect(replace).toBeVisible();
     // Cancel saves nothing and keeps the form as it was.
+    await freshPointer(page);
     await replace.getByRole('button', { name: /^Cancel/ }).click();
     await expect(replace).toBeHidden();
     await expect(form).toBeVisible();
@@ -278,6 +280,7 @@ test('Edit keeps the saved models checked; unchecking one asks before it is remo
     await expect(all).toContainText(
       'Threads that use one keep it until you change their model. The saved key is lost too.',
     );
+    await freshPointer(page);
     await all.getByRole('button', { name: /^Cancel/ }).click();
     await expect(all).toBeHidden();
     expect(await ids()).toEqual(['a-1', 'a-2']);
