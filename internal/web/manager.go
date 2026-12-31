@@ -266,6 +266,11 @@ type Manager struct {
 	// pending model_calls frame (phase.go).
 	utilityLive     int
 	modelCallsTimer *time.Timer
+	// doing is the pending doing frame and when the last one went (doing.go).
+	doing struct {
+		timer *time.Timer
+		sent  time.Time
+	}
 	// saveError is why the latest flush failed, "" once one succeeds; the
 	// snapshot and save_status frames carry it to the browser.
 	saveError string

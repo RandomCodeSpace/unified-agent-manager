@@ -110,6 +110,9 @@ func (m *Manager) setTurnActivityLocked(s *webSession, a TurnActivity) {
 	if !samePhase(a.Phase, cur.Phase) {
 		m.kickModelCallsLocked()
 	}
+	if doingOf(a) != doingOf(cur) {
+		m.kickDoingLocked()
+	}
 	s.turn.activity = a
 	m.broadcastLocked("turn_activity", s.id, func(seq uint64) any {
 		return turnActivityEvent{Seq: seq, SessionID: s.id, TurnActivity: a}

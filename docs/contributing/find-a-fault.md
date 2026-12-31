@@ -293,7 +293,7 @@ cuts the turns that run. The text goes to the terminal, or with the boot service
 | A Thread and its record | `types`, `session`, `session_load`, `text`, `summary`, `persist`, `stage`, `create`, `new_thread_defaults`, `delete`, `rename`, `import`, `discover`, `export`, `scratch` |
 | Projects | `projects`, `badge`, `project_*`, `directories`, `dirs`, `recent_workdirs` |
 | Messages | `submit`, `send`, `prompt_outcome`, `sent_prompt`, `resend`, `queue*`, `send_now`, `thread_limit`, `commands`, `slash_commands`, `attachments`, `compact_first`, `plan`, `ask`, `aside` |
-| A turn | `provider_events`, `turn_activity`, `turn_changes`, `turn_timing`, `turn_todos`, `cancel`, `resume`, `failure_retry`, `phase`, `background_*`, `subagent*`, `fusion` |
+| A turn | `provider_events`, `turn_activity`, `turn_changes`, `turn_timing`, `turn_todos`, `cancel`, `resume`, `failure_retry`, `phase`, `doing`, `background_*`, `subagent*`, `fusion` |
 | The conversation with the agent | `open`, `close`, `reopen_prompt`, `model`, `mcp*`, `skills*`, the folder `skills`, `context`, `configuration*`, `memory*`, `output_style`, `task_agent` |
 | Items, history and page events | `items`, `item_*`, `tool_output`, `history*`, `archive`, `compact`, `detail_events`, `events`, `event_*`, `whole_page`, `time_split` |
 | Permissions and questions | `interactions`, `answer`, `pre_tool_use`, `mode`, `allow_all_decide`, `autopilot*`, `owner_*`, `session_grants`, `secret_run`, `trusted_domains` |
