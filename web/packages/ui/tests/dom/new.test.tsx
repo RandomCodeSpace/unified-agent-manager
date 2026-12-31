@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { rowLines } from './look';
-import { findNewThread, newThreadIn, projectRow, renderApp, sidebar } from './render';
+import { addPage, findNewThread, newThreadIn, projectRow, renderApp, sidebar } from './render';
 
 test('New thread opens the page of the only project, in the sidebar and with Alt+N', async () => {
   const state = data.seed();
@@ -21,18 +21,17 @@ test('New thread opens the page of the only project, in the sidebar and with Alt
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('Add project from the page of a new thread keeps the keyboard in the folder list, and closing it returns there', async () => {
+test('Add project from the page of a new thread has the keyboard in the folder list, and closing it returns there', async () => {
   const { user } = renderApp('#new=p3');
   await findNewThread('notes-site');
   for (let round = 0; round < 2; round++) {
     await user.click(await projectRow(/^Add a project/));
-    const dialog = await screen.findByRole('dialog', { name: 'Choose a project folder' });
-    const folders = await within(dialog).findByRole('listbox', { name: 'Folders' });
+    const folders = await (await addPage()).findByRole('listbox', { name: 'Folders' });
     await waitFor(() => expect(document.activeElement).toBe(folders));
     await new Promise((r) => setTimeout(r, 300));
     expect(document.activeElement).toBe(folders);
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Add a project' })).toBeNull());
     const row = await projectRow(/^Add a project/);
     await waitFor(() => expect(document.activeElement).toBe(row));
   }

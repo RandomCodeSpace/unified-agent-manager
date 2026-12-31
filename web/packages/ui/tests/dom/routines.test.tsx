@@ -7,7 +7,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { checked, pickOption, renderApp, sidebar } from './render';
+import { checked, editProject, pickOption, renderApp, sidebar } from './render';
 
 /** The branch that the folder of the mock's p1 is on. */
 const BRANCH = 'feat/web-project-defaults-and-sidebar-revamp';
@@ -686,11 +686,8 @@ describe('routines', () => {
 
   test('Edit project → Routines opens that project’s routines', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Search threads' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit notes-site' }));
-    const edit = within(await screen.findByRole('dialog', { name: /Edit project/ }));
-    await user.click(edit.getByRole('button', { name: /^Routines/ }));
+    const page = await editProject(user, 'notes-site');
+    await user.click(await page.findByRole('button', { name: /^Broken link check/ }));
     expect(await screen.findByRole('button', { name: 'Project: notes-site' })).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');

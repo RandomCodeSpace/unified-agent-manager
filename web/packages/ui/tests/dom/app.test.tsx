@@ -505,11 +505,11 @@ describe('collapsed sidebar rail', () => {
     expect(screen.getByRole('navigation', { name: 'Sidebar' })).toBeTruthy();
   });
 
-  test('Add project opens the Add project dialog', async () => {
+  test('Add project opens its page', async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'New thread' }));
     await user.click(await projectRow(/^Add a project/));
-    expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Add a project' })).toBeTruthy();
   });
 
   test('Settings and the connection sit at its foot', async () => {

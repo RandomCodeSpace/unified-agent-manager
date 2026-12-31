@@ -2,7 +2,7 @@
 // `Workspace`: beside the conversation, or over the page in a narrow window. The panel has four tabs above it (task/
 // ThreadTabs.tsx); the work column is the first of them while the panel has its place, and what the others show is in
 // task/ThreadPanel.tsx. Over the page there are no tabs: it shows one of them alone.
-import { Separator, Workspace } from '@nodaic/ui';
+import { PaneFoot, Separator, Workspace } from '@nodaic/ui';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   useCallback,
@@ -111,6 +111,7 @@ export function ThreadFrame({
   work,
   sections,
   tabs,
+  field,
   children,
 }: Readonly<{
   /** The panel is beside the conversation, not over the page. */
@@ -123,6 +124,8 @@ export function ThreadFrame({
   sections: ReactNode;
   /** The other tabs, of which one shows. */
   tabs: ReactNode;
+  /** The place of the message field at the foot of the panel, while that covers the conversation. */
+  field?: ReactNode;
   /** The conversation. */
   children: ReactNode;
 }>) {
@@ -163,11 +166,12 @@ export function ThreadFrame({
   const frame = useMemo(
     () => ({
       tabbed: inline,
+      field,
       end: (
         <PanelEnd close={closeLabel} closeRef={closeRef} onClose={close} expanded={expanded} onExpand={setExpanded} />
       ),
     }),
-    [inline, closeLabel, closeRef, close, expanded, setExpanded],
+    [inline, field, closeLabel, closeRef, close, expanded, setExpanded],
   );
   const header = useMemo(
     () =>
@@ -255,6 +259,8 @@ export function ThreadFrame({
             )}
             {inWork && (work ? <div ref={place} className="flex min-h-0 flex-1 flex-col" /> : <NoWork />)}
             {tabs}
+            {/* Changes has it beside its own buttons. */}
+            {field && shown !== 'changes' && <PaneFoot fills start={field} />}
           </PanelFrameContext>
         ),
       }}

@@ -19,6 +19,8 @@ export interface PanelFrame {
   tabbed: boolean;
   /** Full width and Close. */
   end: ReactNode;
+  /** The place of the message field at the foot of a tab, while the panel covers the conversation. */
+  field?: ReactNode;
 }
 export const PanelFrameContext = createContext<PanelFrame>({ tabbed: false, end: null });
 

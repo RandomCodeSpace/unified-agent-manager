@@ -24,9 +24,9 @@ import { WorkingButton } from './working';
 /** Use the same rows as the sidebar. Only build the list while the popover is open. */
 function RailThreads() {
   const { projects, sessions, openTask } = useContext(TaskList);
-  // In Routines the rail marks no thread.
-  const { routinesFor, usageOpen } = useContext(PaneContext);
-  const selectedId = usePage((s) => (routinesFor || usageOpen ? null : s.selectedId)) ?? undefined;
+  // In Routines, Usage and on the page of a project the rail marks no thread.
+  const { routinesFor, usageOpen, projectPage } = useContext(PaneContext);
+  const selectedId = usePage((s) => (routinesFor || usageOpen || projectPage ? null : s.selectedId)) ?? undefined;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   // The popover opens under the pointer, so its code has to be there when the pointer comes.

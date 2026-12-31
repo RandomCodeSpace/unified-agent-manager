@@ -155,7 +155,7 @@ describe('Default project location', () => {
     await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
     await folders.findByRole('option', { name: /^archive/ });
     await user.click(page.getByRole('button', { name: 'New folder' }));
-    await user.type(await page.findByRole('textbox', { name: 'New folder name' }), 'client-work{Enter}');
+    await user.type(await page.findByRole('textbox', { name: 'Name of the new folder' }), 'client-work{Enter}');
     expect((await folders.findByRole('option', { name: 'client-work' })).getAttribute('aria-selected')).toBe('true');
     expect(field().value).toBe('');
     await user.click(page.getByRole('button', { name: 'Use this folder' }));
@@ -165,7 +165,7 @@ describe('Default project location', () => {
     expect(document.activeElement).toBe(browse);
     await user.click(browse);
     await page.findByText('No folders here');
-    expect(page.getByRole('button', { name: 'client-work' }).getAttribute('aria-current')).toBe('location');
+    expect(page.getByRole('button', { name: 'client-work' }).getAttribute('aria-current')).toBe('true');
     await user.keyboard('{Escape}');
     expect(browse.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(browse);
@@ -186,7 +186,7 @@ describe('Default project location', () => {
     await user.click(page.getByRole('button', { name: 'Browse…' }));
     const folders = within(await page.findByRole('listbox', { name: 'Folders' }));
     await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
-    expect(await page.findByText('Showing the first 1,000. Filter folders to search them all.')).toBeTruthy();
+    expect(await page.findByText('Showing the first 1,000. Type a name to search them all.')).toBeTruthy();
     expect(folders.queryByRole('option', { name: /^archive/ })).toBeNull();
     await user.keyboard('arch');
     expect(await folders.findByRole('option', { name: /^archive/ })).toBeTruthy();

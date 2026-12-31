@@ -59,7 +59,8 @@ vi.mock('@nodaic/ui', async (original) => {
     ...actual,
     CodeFiles: (props: Parameters<typeof actual.CodeFiles>[0]) => {
       counted('lines');
-      for (const file of props.files) if ('hunks' in file) rowsOf.add(file.hunks);
+      const files = props.groups?.flatMap((group) => group.files) ?? props.files ?? [];
+      for (const file of files) if ('hunks' in file) rowsOf.add(file.hunks);
       return createElement(actual.CodeFiles, props);
     },
   };
@@ -95,8 +96,8 @@ async function twoTabs() {
   await openWhole(user, path);
   const file = await screen.findByRole('tabpanel', { name: 'Files' });
   await within(file).findByText(/^1 of \d/);
-  // The colours of the code come later, and draw it one time more.
-  await waitFor(() => expect(file.querySelector('.nd-listing-text > span[class]')).not.toBeNull());
+  // The colours of the code come later, and draw it one time more: a word of the language is then a part of its own.
+  await within(file).findAllByText('func', undefined, { timeout: 10_000 });
   mock.broadcast('item', {
     session_id: 't1',
     append: true,

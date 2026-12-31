@@ -77,12 +77,7 @@ export function StartAgent({
           </PanelSection>
         )}
         <PanelSection label="Skills">
-          <SkillChoices
-            projectId={session.project_id}
-            value={skills}
-            thread
-            onChange={(next) => onChange({ skills: next })}
-          />
+          <SkillChoices projectId={session.project_id} value={skills} onChange={(next) => onChange({ skills: next })} />
         </PanelSection>
         <Budget
           session={session}

@@ -45,6 +45,8 @@ interface ToolbarProps {
   project?: Project;
   /** A new Thread's own controls, beside the model. */
   startControls?: ReactNode;
+  /** Beside the text, in one line with it. */
+  oneLine?: boolean;
 }
 
 /** A request that waits, with what is picked and typed for it; absent while the row is the message's. */
@@ -64,6 +66,8 @@ export const ComposerToolbar = memo(
     if (props.task.newTask) return <StartRow {...props} />;
     return ask && picks && answer ? (
       <AskRow {...props} ask={ask} picks={picks} answer={answer} />
+    ) : props.oneLine && !props.task.shut ? (
+      <LineRow {...props} />
     ) : (
       <ControlRow {...props} />
     );
@@ -291,6 +295,26 @@ function ControlRow({
           !shut && <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
         )}
       </span>
+    </div>
+  );
+}
+
+/** Beside the text in one line. The ring comes with a nearly full context, and `/context` opens at the end of the line. */
+function LineRow({ task, message, rules, handlers, settings, choices, stop, tools, busy }: Readonly<ToolbarProps>) {
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {message.cmdName === ASIDE_COMMAND && message.asideOK && <Tag tone="info">Aside</Tag>}
+      {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
+      <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
+        {(trigger) => (
+          <>
+            <span ref={trigger.anchor as RefObject<HTMLElement | null>} />
+            <ToolsButton task={task} trigger={trigger} onlyFull />
+          </>
+        )}
+      </Tools>
+      <StopButton session={task.session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={task.locked} />
+      <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
     </div>
   );
 }

@@ -513,15 +513,15 @@ export async function pickPlace(page: Page, name: RegExp) {
   await expect(menu).toBeHidden();
 }
 
-/** Opens the folder picker of Add project: from the page of a new Thread, or at once where no Project is yet. */
+/** Opens the page that adds a Project: from the page of a new Thread, or at once where no Project is yet. */
 export async function openAddProject(page: Page) {
-  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
+  const add = page.getByRole('region', { name: 'Add a project', exact: true });
   const row = page.getByRole('button', { name: /^Add a project/ });
   await sidebarButton(page, 'New thread').click();
-  await expect(picker.or(row)).toBeVisible();
+  await expect(add.or(row)).toBeVisible();
   if (await row.isVisible()) await row.click();
-  await expect(picker).toBeVisible();
-  return picker;
+  await expect(add).toBeVisible();
+  return add;
 }
 
 /** The list of every Project's routines, from Home; with `project`, that Project's from Search, over the open Thread. */
@@ -545,13 +545,15 @@ export async function openSearch(page: Page) {
   return { dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) };
 }
 
-/** Opens Edit project for `name` from Search. */
+/** Opens the page of the Project `name` from Search. */
 export async function editProject(page: Page, name: string) {
   const { dialog } = await openSearch(page);
   // The row's small buttons show under the pointer or with the keyboard's focus.
   await dialog.getByRole('button', { name: new RegExp(`^${name}($| /)`) }).hover();
   await dialog.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
-  return page.getByRole('dialog', { name: /Edit project/ });
+  const edit = page.getByRole('region', { name: 'Edit project', exact: true });
+  await expect(edit).toBeVisible();
+  return edit;
 }
 
 /** Opens a new Thread draft in `project`. */

@@ -1,11 +1,5 @@
-// Path and breadcrumb logic for the folder picker (Add project → Browse). Pure, so the
+// The paths of the folder picker (components/FolderPicker.tsx). Pure, so the
 // tests in tests/folders.test.ts cover it without a DOM.
-
-export interface Crumb {
-  /** Display: `/` for the root, else the path element. */
-  name: string;
-  path: string;
-}
 
 /**
  * Turns what was typed into the clean, absolute form the server accepts: repeated and
@@ -24,16 +18,8 @@ export function cleanPath(input: string): string {
   return '/' + parts.join('/');
 }
 
-/** The clickable segments of an absolute path, root first: `/home/dev` → `/`, `home`, `dev`. */
-export function breadcrumbs(path: string): Crumb[] {
-  const out: Crumb[] = [{ name: '/', path: '/' }];
-  let acc = '';
-  for (const p of path.split('/').filter(Boolean)) {
-    acc += '/' + p;
-    out.push({ name: p, path: acc });
-  }
-  return out;
-}
+/** Starts at the root, at the home folder or at a drive: a path of its own, and not a name in the folder that shows. */
+export const isWholePath = (text: string): boolean => /^(?:[/\\~]|[a-z]:[/\\])/i.test(text);
 
 /** The parent of an absolute path, undefined at the root. Used when the server could not list a folder, so Up still works. */
 export function parentOf(path: string): string | undefined {
@@ -54,18 +40,4 @@ export function listingError(status: number, message: string): string {
     default:
       return message;
   }
-}
-
-/**
- * Type-ahead: the index of the first name after `from` (wrapping) that starts with `prefix`,
- * case-insensitively, or -1. Pass `from` one back to include the current row when extending the prefix.
- */
-export function matchFrom(names: string[], from: number, prefix: string): number {
-  const p = prefix.toLowerCase();
-  if (!p || names.length === 0) return -1;
-  for (let k = 1; k <= names.length; k++) {
-    const i = (((from + k) % names.length) + names.length) % names.length;
-    if (names[i].toLowerCase().startsWith(p)) return i;
-  }
-  return -1;
 }

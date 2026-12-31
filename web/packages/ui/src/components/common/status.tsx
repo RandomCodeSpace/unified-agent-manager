@@ -1,16 +1,36 @@
 import { DiffCount, Dot as NodaicDot, Tag, Text, Tile, type TileProps, type Tone as NodaicTone } from '@nodaic/ui';
 import {
+  AppWindow,
   Archive,
   BookOpen,
+  Bot,
+  ChartColumn,
   ChartNoAxesCombined,
   CodeXml,
   Database,
+  Flame,
+  Gamepad2,
   GitBranch,
   Globe,
+  Library,
+  Lock,
+  MessageCircle,
+  Orbit,
+  Package,
+  Palette,
+  Puzzle,
+  Rocket,
+  Save,
   Server,
   ShieldCheck,
+  Smartphone,
+  Sprout,
   Terminal,
+  TestTube,
+  Turtle,
   Workflow,
+  Wrench,
+  Zap,
   CircleCheck,
   Clock,
   CornerDownLeft,
@@ -24,6 +44,7 @@ import {
   Ship as ShipIcon,
   Square,
   TriangleAlert,
+  type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
@@ -218,7 +239,7 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
   pink: 'text-badge-pink',
 };
 
-// Keep the order stable. Existing badges use their permanent letter pair as a seed.
+/** The icons of a project's badge. A badge without one gets one of the first `UNCHOSEN`, from its letter pair: keep these. */
 export const PROJECT_ICONS = [
   ['workflow', 'Workflow', Workflow],
   ['database', 'Database', Database],
@@ -230,36 +251,35 @@ export const PROJECT_ICONS = [
   ['shield', 'Shield', ShieldCheck],
   ['globe', 'Globe', Globe],
   ['code', 'Code', CodeXml],
+  ['rocket', 'Rocket', Rocket],
+  ['puzzle', 'Puzzle', Puzzle],
+  ['palette', 'Palette', Palette],
+  ['zap', 'Lightning', Zap],
+  ['flame', 'Flame', Flame],
+  ['sprout', 'Sprout', Sprout],
+  ['turtle', 'Turtle', Turtle],
+  ['test-tube', 'Test tube', TestTube],
+  ['orbit', 'Planet', Orbit],
+  ['package', 'Package', Package],
+  ['bot', 'Robot', Bot],
+  ['library', 'Books', Library],
+  ['bar-chart', 'Bar chart', ChartColumn],
+  ['lock', 'Lock', Lock],
+  ['app-window', 'App window', AppWindow],
+  ['save', 'Disk', Save],
+  ['wrench', 'Wrench', Wrench],
+  ['smartphone', 'Phone', Smartphone],
+  ['gamepad', 'Game controller', Gamepad2],
+  ['message', 'Message', MessageCircle],
 ] as const;
-export const PROJECT_EMOJI = [
-  ['🚀', 'Rocket'],
-  ['🧩', 'Puzzle'],
-  ['🎨', 'Palette'],
-  ['⚡', 'Lightning'],
-  ['🔥', 'Fire'],
-  ['🌱', 'Seedling'],
-  ['🐙', 'Octopus'],
-  ['🧪', 'Test tube'],
-  ['🪐', 'Planet'],
-  ['📦', 'Package'],
-  ['🤖', 'Robot'],
-  ['📚', 'Books'],
-  ['📊', 'Bar chart'],
-  ['🔒', 'Lock'],
-  ['🌐', 'Web'],
-  ['💾', 'Disk'],
-  ['🔧', 'Wrench'],
-  ['📱', 'Phone'],
-  ['🎮', 'Game controller'],
-  ['💬', 'Speech bubble'],
-] as const;
+const UNCHOSEN = 10;
 
-export function projectIcon(badge: Badge) {
-  return (
-    PROJECT_ICONS.find(([key]) => key === badge.icon) ??
-    PROJECT_EMOJI.find(([key]) => key === badge.icon) ??
-    PROJECT_ICONS[(Number.parseInt(badge.text, 36) || 0) % PROJECT_ICONS.length]
-  );
+/** The icon of a badge and its glyph. An emoji of an earlier version has no glyph, and stays until the owner chooses. */
+export function projectIcon({ icon = '', text }: Badge): readonly [icon: string, Glyph?: LucideIcon] {
+  const chosen = PROJECT_ICONS.find(([key]) => key === icon);
+  if (!chosen && /\p{Emoji_Presentation}/u.test(icon)) return [icon];
+  const [key, , Glyph] = chosen ?? PROJECT_ICONS[(Number.parseInt(text, 36) || 0) % UNCHOSEN];
+  return [key, Glyph];
 }
 
 /** The mark of a Project. The adjacent project name supplies the accessible label. */
@@ -295,7 +315,7 @@ export function ProjectBadge({
     };
   }, [failed]);
   const image = badge.pinned ? undefined : badge.image?.url;
-  const [icon, , Glyph] = projectIcon(badge);
+  const [icon, Glyph] = projectIcon(badge);
   return (
     <Tile
       size={size}
@@ -312,7 +332,7 @@ export function ProjectBadge({
 
 /** A Project's badge as data, for the row of a list: its picture, and its symbol for when that does not load. */
 export function projectTile(badge: Badge): Pick<TileProps, 'src' | 'series'> & { icon?: ReactElement; text?: string } {
-  const [icon, , Glyph] = projectIcon(badge);
+  const [icon, Glyph] = projectIcon(badge);
   return {
     src: badge.pinned ? undefined : badge.image?.url,
     ...(Glyph ? { icon: <Glyph strokeWidth={2.25} /> } : { text: icon }),

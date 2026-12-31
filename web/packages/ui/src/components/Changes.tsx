@@ -11,8 +11,17 @@ import {
   useBackButton,
   type CodeFilesControl,
 } from '@nodaic/ui';
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Ellipsis, RefreshCw } from 'lucide-react';
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Ellipsis, RefreshCw, Search } from 'lucide-react';
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useApi } from '../ApiContext';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { arrive } from '../lib/arrive';
@@ -31,7 +40,7 @@ import { RevertDialog, useReverts } from './changes/useReverts';
 import { Skeleton } from './common';
 import { ShipButton } from './ShipDialog';
 import { Button } from './ui/button';
-import { PanelBar, PanelLine } from './ui/side-panel';
+import { PanelBar, PanelFrameContext, PanelLine } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
 
 /** What Changes opens on: a turn's edited files (it goes to the first one), or one file and line to comment on (Lens). */
@@ -147,6 +156,9 @@ function ChangesMenu({
         Old and new side by side
       </MenuCheckboxItem>
       <MenuSeparator />
+      <MenuItem icon={<Search />} onClick={() => lines.current?.openFind()}>
+        Find in the lines
+      </MenuItem>
       <MenuItem icon={<ChevronsDownUp />} onClick={() => lines.current?.foldAll()}>
         Fold all files
       </MenuItem>
@@ -435,7 +447,15 @@ function Foot({
 }>) {
   const n = editable ? comments.length : 0;
   const working = LIVE.includes(session.state);
-  if (!n && !sendNote && !session.ship_base && !loose) return null;
+  const { field } = useContext(PanelFrameContext);
+  if (!field && !n && !sendNote && !session.ship_base && !loose) return null;
+  const send = n > 0 && (
+    <Tip label={working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}>
+      <Button variant="secondary" loading={sending} onClick={() => sendComments()}>
+        Send {plural(n, 'comment')}
+      </Button>
+    </Tip>
+  );
   return (
     <>
       {sendNote && (
@@ -447,18 +467,8 @@ function Foot({
           {sendNote.text}
         </Note>
       )}
-      <PaneFoot
-        start={
-          n > 0 && (
-            <Tip label={working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}>
-              <Button variant="secondary" loading={sending} onClick={() => sendComments()}>
-                Send {plural(n, 'comment')}
-              </Button>
-            </Tip>
-          )
-        }
-        note={loose > 0 && `${plural(loose, 'file')} not committed`}
-      >
+      <PaneFoot fills={!!field} start={field ?? send} note={loose > 0 && `${plural(loose, 'file')} not committed`}>
+        {field && send}
         <ShipButton session={session} />
       </PaneFoot>
     </>

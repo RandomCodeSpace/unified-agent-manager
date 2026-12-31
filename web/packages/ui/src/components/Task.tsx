@@ -2,6 +2,7 @@
 // order in which their effects must run.
 
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   LIVE,
   type Badge,
@@ -11,6 +12,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../api';
+import { movable } from '../lib/movable';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
 import { useLeave } from '../lib/visit';
@@ -159,10 +161,10 @@ export const Task = memo(function Task({
   const addToMessage = useCallback(
     (text: string) => {
       explain(text, 'text');
-      // The message is under the panel.
-      if (!sidePanelInline || expanded) leave();
+      // Over the page, the message is under the panel.
+      if (!sidePanelInline) leave();
     },
-    [explain, sidePanelInline, expanded, leave],
+    [explain, sidePanelInline, leave],
   );
   const { requests, replied, workOn } = useAnswering({
     session,
@@ -191,6 +193,10 @@ export const Task = memo(function Task({
   const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
   // The count line is away while the composer edits or shows a plan.
   const countsHidden = !!editing || requests.open?.kind === 'plan';
+  // While the panel covers the conversation, the message field is at its foot, in one line. It is the same field.
+  const [{ host, place }] = useState(() => movable({ focus: true }));
+  const field = useMemo(() => <div ref={place} className="min-w-0 flex-1" />, [place]);
+  const oneLine = expanded && sidePanelInline && !viewed;
   useKeepPlace(scroller);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
@@ -212,6 +218,7 @@ export const Task = memo(function Task({
         inline={sidePanelInline}
         control={control}
         column={column}
+        field={oneLine ? field : undefined}
         work={work.tab}
         sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} control={control} />}
         tabs={
@@ -301,25 +308,31 @@ export const Task = memo(function Task({
                 onThread={backToThread}
                 liveDock={liveDock}
               >
-                <Composer
-                  key={session.id}
-                  session={session}
-                  onRename={renameInHeader}
-                  onSessionUpdate={onSessionUpdate}
-                  requests={shownRequests}
-                  onCommandOutput={control.showPrinted}
-                  editing={editing?.sessionId === session.id && !viewed ? editing : null}
-                  subagent={viewed}
-                  onThread={backToThread}
-                  project={project}
-                  onSent={onSent}
-                  fill={fill}
-                  spec={work.spec}
-                  waiting={!active}
-                  liveDock={liveDock}
-                  counts={!column.columnShown && !countsHidden ? work.counts : undefined}
-                  onOpenSection={column.openSection}
-                />
+                {!oneLine && field}
+                {createPortal(
+                  <Composer
+                    key={session.id}
+                    session={session}
+                    onRename={renameInHeader}
+                    onSessionUpdate={onSessionUpdate}
+                    requests={shownRequests}
+                    onCommandOutput={control.showPrinted}
+                    editing={editing?.sessionId === session.id && !viewed ? editing : null}
+                    subagent={viewed}
+                    onThread={backToThread}
+                    project={project}
+                    onSent={onSent}
+                    fill={fill}
+                    spec={work.spec}
+                    waiting={!active}
+                    liveDock={liveDock}
+                    // In one line the tabs above it have them.
+                    counts={!column.columnShown && !countsHidden && !oneLine ? work.counts : undefined}
+                    onOpenSection={column.openSection}
+                    oneLine={oneLine}
+                  />,
+                  host,
+                )}
               </TaskDock>
             }
           />

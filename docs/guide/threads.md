@@ -38,19 +38,25 @@ To start work:
 
 To add a Project, choose **New thread → Add a project…**.
 
-1. Select a folder, or enter its full path in **Folder path**. **New folder**
-   makes one. **Show hidden** also lists folders whose name starts with a dot.
-   If a folder holds more than 1,000 folders, use **Filter folders**.
-2. Choose **Continue**. Check the path and the name.
-3. Choose **Add project**.
+1. Select the folder. An arrow opens a folder, and a part of the path goes back
+   to it. **New folder** makes one. **Hidden folders** also lists folders whose
+   name starts with a dot.
+2. Write in the path field to find a folder: letters filter the list, and a
+   complete path opens with Enter or **Open**.
+3. Give the Project a name, or leave **Name** empty for the name of the folder.
+4. Choose **Add project**.
 
-If UAM already has the folder, it opens that Project.
+If UAM already has the folder, the list says **is a project**, and UAM shows the
+Threads of that Project. What you wrote stays there until you add the Project,
+also when you open another page.
 
 **Change a Project.** Open **Search** and choose **Edit project** beside the
 Project. On a phone, **Project settings…** in the menu of one of its Threads
-does the same. There you change the name, the icon, the branch link, the
-branch prefix, the output style and the skills. You also import previous
-sessions and remove the Project there. A new name does not rename the folder.
+does the same. The page has the name, the icon, the branch link, the branch
+prefix, the output style, the skills and the folder access. Beside them are the
+routines, the previous sessions and **Remove project**. UAM saves each change at
+once. **Undo** below the field takes it back. If UAM cannot save a value, the
+value stays in its field, with the reason. A new name does not rename the folder.
 
 **Icon.** UAM uses an icon file from the folder, for example
 `.uam/icon.svg`, `favicon.ico` or `logo.svg`, of at most 512 KiB. `.uam/`
@@ -58,8 +64,9 @@ goes first, then the usual folders such as `public`, then the other files in
 Git, but not those of tests. Without a file, UAM can ask the
 [[guide/copilot#Decision model|Decision model]] for an icon. It sends only the
 Project name. Clear the check box when you add the Project to skip that call.
-**Choose icon** in **Edit project** sets your own icon and colour.
-After you change the file, use **Regenerate** there.
+In **Edit project**, choose the icon beside the name to set your own icon and
+colour. **Pick one for me** looks for the file again, for example after you
+changed it. **Use the project’s icon file** goes back to the file.
 
 **No Project** is for work without a repository. Each new Thread or routine
 run gets an empty folder of its own. Threads that come from it, such as
@@ -323,7 +330,8 @@ Thread's branch first.
 
 **Remove project** in **Edit project** removes the Project with its archived
 Threads, uploads and routines from UAM. Archive every Thread and remove the
-Project's worktrees first. The folder and the Copilot conversations stay.
+Project's worktrees first: the page says how many Threads are not archived, and
+shows them. The folder and the Copilot conversations stay.
 
 **Automatic settlement.** Every hour UAM checks for Threads quiet for
 seven days. It skips pinned or open Threads, running or waiting work,

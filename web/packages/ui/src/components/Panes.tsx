@@ -45,7 +45,7 @@ function shut(pane: HTMLElement, box: Element | null): HTMLElement[] {
 }
 
 /**
- * The workspace, under Settings and Routines. While it still shows the Thread being left (`stale`), it takes no
+ * The workspace, under Settings, Routines and the page of a project. While it still shows the Thread being left (`stale`), it takes no
  * input, but it turns inert only when someone reaches for it: a press or focus inside it, or focus already there
  * when the switch starts. A press is dropped. Setting `inert` restyles every node in the pane, which cost a quick
  * switch more than the switch itself; the new Thread usually replaces the pane first.
@@ -222,7 +222,7 @@ const FIRST_TRY_MS = 5000;
  * banner (`connection`), and a Thread that takes long the skeleton (`lateLoad`).
  */
 export function PaneView({
-  view: { settingsOpen, usageOpen, routinesFor, newTask },
+  view: { settingsOpen, usageOpen, routinesFor, projectPage, viewOpen, newTask },
   mismatched,
   code: { views, viewsFailed },
   children,
@@ -242,13 +242,14 @@ export function PaneView({
   const loading = late && !lost;
   const connection = (late && lost) || 'connected';
   const waits = usePage((s) => !!s.selectedId && !s.detail);
-  const lateLoad = useLate(waits && !settingsOpen && !usageOpen && !routinesFor, QUIET_MS);
+  const lateLoad = useLate(waits && !viewOpen, QUIET_MS);
   const codeHere = !!views;
   const pane = useMemo<PaneFacts>(
     () => ({
       settingsOpen,
       usageOpen,
       routinesFor,
+      projectPage,
       newTask,
       mismatched,
       codeHere,
@@ -257,7 +258,19 @@ export function PaneView({
       loading,
       connection,
     }),
-    [settingsOpen, usageOpen, routinesFor, newTask, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
+    [
+      settingsOpen,
+      usageOpen,
+      routinesFor,
+      projectPage,
+      newTask,
+      mismatched,
+      codeHere,
+      viewsFailed,
+      lateLoad,
+      loading,
+      connection,
+    ],
   );
   return <PaneContext value={pane}>{children}</PaneContext>;
 }

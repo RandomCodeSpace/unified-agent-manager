@@ -400,7 +400,7 @@ export const TaskHeader = memo(
         key: 'project-settings',
         label: 'Project settings…',
         icon: <Settings />,
-        onSelect: () => editProject(project.id),
+        onSelect: () => editProject(project.id, document.getElementById(THREAD_ACTIONS)),
       });
     const items = taskMenuItems(session, actions, 'header', { work, web, phone: onPhone });
     const renamable = canRename(session, actions);
