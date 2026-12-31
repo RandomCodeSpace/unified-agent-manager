@@ -13,8 +13,8 @@ export function ActivityHeader({
       {leading}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2 text-caption text-muted">{owner}</div>
-        <div className="flex items-baseline gap-1 text-heading">
-          <h1 className="text-ink">{title}</h1>
+        <div className="flex items-baseline gap-1 text-title">
+          <h1 className="text-title text-ink">{title}</h1>
           {count !== undefined && <span className="font-normal text-muted">{count}</span>}
         </div>
       </div>

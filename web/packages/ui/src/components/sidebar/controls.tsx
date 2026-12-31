@@ -189,9 +189,9 @@ export const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
 /** The header and collapsed rail open Home without changing the sidebar width. */
 export function NeedsYouButton({ actions }: Readonly<{ actions: WorkspaceActions }>) {
   const count = useNeedsYou();
-  const { routinesFor, newTask, mismatched } = useContext(PaneContext);
+  const { routinesFor, usageOpen, newTask, mismatched } = useContext(PaneContext);
   const selected = usePage((s) => !!s.selectedId);
-  const homeOpen = !selected && !routinesFor && !newTask && !mismatched;
+  const homeOpen = !selected && !routinesFor && !usageOpen && !newTask && !mismatched;
   const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
   return (
     <Count count={count} tone="attention" label={false}>

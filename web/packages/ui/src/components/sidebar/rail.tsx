@@ -25,8 +25,8 @@ import { WorkingButton } from './working';
 function RailThreads() {
   const { projects, sessions, openTask } = useContext(TaskList);
   // In Routines the rail marks no thread.
-  const { routinesFor } = useContext(PaneContext);
-  const selectedId = usePage((s) => (routinesFor ? null : s.selectedId)) ?? undefined;
+  const { routinesFor, usageOpen } = useContext(PaneContext);
+  const selectedId = usePage((s) => (routinesFor || usageOpen ? null : s.selectedId)) ?? undefined;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   // The popover opens under the pointer, so its code has to be there when the pointer comes.

@@ -1,9 +1,10 @@
 import { Gauge } from 'lucide-react';
-import { useEffect, useId } from 'react';
+import { useContext, useEffect, useId } from 'react';
 import type { ReactNode } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
+import { PaneContext } from '../lib/shownPane';
 import { readAhead, useLateCode } from '../lib/useLateCode';
 import { useApp, useCodeLost, useSecond, useUsage } from './common/primitives';
 import { Button } from './ui/button';
@@ -54,6 +55,7 @@ export function UsageButton({
   const rail = variant === 'rail';
   const quota = accountQuota(usage?.quotas);
   const face = quota && `${allowanceName(quota)}: ${quotaFace(quota)}`;
+  const { usageOpen } = useContext(PaneContext);
   const { openUsage } = useApp();
   const now = useSecond(true, 60000);
   const descriptionId = useId();
@@ -83,6 +85,7 @@ export function UsageButton({
       <Tip label={hint} side={side}>
         <Button
           onClick={openUsage}
+          aria-current={usageOpen ? 'page' : undefined}
           size={rail ? 'sm' : 'xs'}
           data-account-usage=""
           data-pace={pace.tone}

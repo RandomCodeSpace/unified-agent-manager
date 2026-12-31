@@ -1,7 +1,7 @@
 import { ForecastMeter, Link, type Tone } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { Check, Gauge, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   describeError,
   type ApiClient,
@@ -103,6 +103,11 @@ export function UsagePanel({
   const api = useApi();
   const usage = useUsage();
   const { meta } = useApp();
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // The page can load after the reader has moved to another sidebar control.
+    if (document.activeElement?.matches('[data-account-usage]')) close.current?.focus();
+  }, []);
   const [period, setPeriod] = useState<TokenPeriodKey>('today');
   const [reading, setReading] = useState(UNREAD);
   const [retry, setRetry] = useState(0);
@@ -140,7 +145,7 @@ export function UsagePanel({
         }
         title="Usage"
       >
-        <Button size="icon-md" tone="neutral" aria-label="Close usage" onClick={onClose}>
+        <Button size="icon-md" tone="neutral" ref={close} aria-label="Close usage" onClick={onClose}>
           <X />
         </Button>
       </ActivityHeader>
@@ -198,7 +203,7 @@ export function UsagePanel({
               <p className="mt-4 text-caption text-muted [overflow-wrap:anywhere]">
                 Costs use{' '}
                 <Link
-                  className="inline-flex min-h-6 items-center"
+                  className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
                   href="#settings"
                   onClick={(e) => {
                     e.preventDefault();
