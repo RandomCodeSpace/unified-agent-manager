@@ -1,7 +1,7 @@
 // Token usage: the Usage page in the sidebar and a Thread's Tools → Usage tab, with the scripted token counts.
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { openTool, pickModel } from './composer-helpers';
+import { closePage, openUsage, pickModel } from './composer-helpers';
 import {
   addMockModels,
   keepSettings,
@@ -142,7 +142,7 @@ test("the Usage page shows a turn's exact tokens per period, adds the next turn 
   }
 });
 
-test("a Thread's Tools → Usage tab counts its turns, and still does once the Thread is settled and reopened", async ({
+test("a Thread's page Context and usage counts its turns, and still does once the Thread is settled and reopened", async ({
   page,
   uam,
   project,
@@ -158,24 +158,18 @@ test("a Thread's Tools → Usage tab counts its turns, and still does once the T
     await expect(conversation(page).getByText('Turn two counted.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    const tools = page.getByRole('dialog', { name: 'Tools' });
-    const usage = tools.getByRole('tabpanel', { name: 'Usage' }).getByRole('region', { name: 'This thread' });
+    const usage = page.getByRole('region', { name: 'This thread' });
     const expectCounts = async () => {
-      await expect(
-        usage.getByText('Tokens in').locator('xpath=following-sibling::*[1]').getByText('2,000', { exact: true }),
-      ).toBeVisible();
-      await expect(usage.getByText('Tokens out').locator('xpath=following-sibling::*[1]')).toHaveText('100');
-      await expect(usage.getByText(/^2 calls · /)).toBeVisible();
+      const value = (name: string) => usage.locator('dl > *').filter({ hasText: name }).locator('dd');
+      await expect(value('Tokens in').getByText('2,000', { exact: true })).toBeVisible();
+      await expect(value('Tokens out')).toHaveText('100');
+      await expect(usage.getByText('2 calls', { exact: true })).toBeVisible();
     };
-    const openUsage = async () => {
-      await openTool(page, 'Usage');
-    };
-    await openUsage();
+    await openUsage(page);
     await expectCounts();
-    await usage.getByRole('button', { name: 'Refresh' }).click();
+    await page.getByRole('button', { name: 'Refresh' }).click();
     await expectCounts();
-    await page.keyboard.press('Escape');
-    await expect(tools).toBeHidden();
+    await closePage(page);
 
     // Settling closes the conversation; the counts come from Copilot's record after that.
     await page.getByRole('button', { name: 'Thread actions' }).click();
@@ -183,7 +177,7 @@ test("a Thread's Tools → Usage tab counts its turns, and still does once the T
     await expect(threadState(page, 'Settled')).toBeVisible();
     await page.reload();
     await expect(threadState(page, 'Settled')).toBeVisible();
-    await openUsage();
+    await openUsage(page);
     await expectCounts();
     expect(model.served()).toHaveLength(2);
   } finally {

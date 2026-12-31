@@ -1,4 +1,4 @@
-// Subagents that need the owner, and the subagent sheet the strip opens.
+// Subagents that need the owner, and the page Agents of the work column.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -16,7 +16,17 @@ import {
   stepsSoFar,
   request,
 } from './harness';
-import { agentRow, agentsSection, delegate, script, subagentAsked, subagentEnded } from './activity-helpers';
+import {
+  agentRow,
+  agentsHead,
+  agentsPage,
+  agentsSection,
+  delegate,
+  openAgent,
+  script,
+  subagentAsked,
+  subagentEnded,
+} from './activity-helpers';
 import { pickMode } from './composer-helpers';
 
 const task = (id: string, name: string, prompt: string) => [
@@ -91,7 +101,7 @@ test('a subagent waiting on permission says so on its row and is answered from t
   expect(fs.readFileSync(path.join(workdir, 'second.txt'), 'utf8')).toBe('second');
 });
 
-test('the subagent sheet groups by reply, filters by state, and reads a subagent beside the list or in its place when narrow', async ({
+test('the page Agents groups by message, its counts filter, and a press opens an agent in its row, with its conversation one press away', async ({
   page,
   project,
   model,
@@ -111,77 +121,53 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
     model,
     subagentAsked('Sleep a while'),
     [
-      [{ id: 'call_sub_sleep', name: 'bash', arguments: { command: 'sleep 8; echo slept', description: 'Sleep' } }],
+      [{ id: 'call_sub_sleep', name: 'bash', arguments: { command: 'sleep 20; echo slept', description: 'Sleep' } }],
       'Slept well.',
     ],
     {},
     'sleeper',
   );
-  // The sheet opens at the end of the chat column. Leave room for its reader on the left.
-  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openHome(page);
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'delegate two jobs');
-  // Once the quick one is back: one runs, one is finished. The Agents head opens the sheet.
+  // Once the quick one is back: one runs, one is finished. The Agents head opens the page in the column.
   await expect(agentRow(page, 'Run sleeper', 'running')).toBeVisible();
   await expect(agentsSection(page).getByRole('button', { name: '1 finished' })).toBeVisible();
-  await agentsSection(page)
-    .getByRole('button', { name: /^Agents 1 running ?\. Show the subagents$/ })
-    .click();
-  const sheet = page.getByRole('dialog', { name: 'Agents and commands' });
-  const group = sheet.getByRole('region', { name: '“delegate two jobs”' });
-  const filters = sheet.getByRole('group', { name: 'Show by status' });
-  // It opens on Running while one runs; All shows both.
-  await expect(filters.getByRole('button', { name: /^Running / })).toHaveAttribute('aria-pressed', 'true');
-  await filters.getByRole('button', { name: 'All 2' }).click();
-  await expect(group.getByRole('button', { name: /^Run quick quick in the background / })).toBeVisible();
-  await expect(
-    group.getByRole('button', { name: /^Run sleeper sleeper in the background .*, running$/ }),
-  ).toBeVisible();
+  await agentsHead(page, '1 running').click();
+  const list = agentsPage(page);
+  const group = list.getByRole('region', { name: '“delegate two jobs”' });
+  const counts = list.getByRole('group', { name: 'Show only' }).getByRole('button');
+  const sleeper = group.getByRole('button', { name: /^Run sleeper\b.*, running$/ });
+  const quick = group.getByRole('button', { name: /^Run quick\b.*, finished$/ });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // What runs is in sight, what finished is folded; a count shows only its own, and all again.
+  await expect(sleeper).toBeVisible();
+  await expect(quick).toHaveCount(0);
+  await expect(counts).toHaveText(['1 running', '1 finished']);
+  await counts.filter({ hasText: 'finished' }).click();
+  await expect(quick).toBeVisible();
+  await expect(sleeper).toHaveCount(0);
 
-  // Running leads; All comes last.
-  await expect(filters.getByRole('button')).toHaveText(['Running 1', 'Finished 1', 'All 2']);
-  await filters.getByRole('button', { name: 'Running 1' }).click();
-  await expect(
-    group.getByRole('button', { name: /^Run sleeper sleeper in the background .*, running$/ }),
-  ).toBeVisible();
-  await expect(group.getByRole('button', { name: /^Run quick quick in the background / })).toHaveCount(0);
-  await filters.getByRole('button', { name: 'Finished 1' }).click();
-  await expect(group.getByRole('button', { name: /^Run quick quick in the background / })).toBeVisible();
-  await expect(group.getByRole('button', { name: /^Run sleeper sleeper in the background / })).toHaveCount(0);
-  await filters.getByRole('button', { name: 'All 2' }).click();
+  // In its row: what it was asked and its result. The conversation of the thread stays.
+  await quick.click();
+  await expect(group).toContainText('Quick result here.');
+  await expect(conversation(page).getByText('Both started.')).toBeVisible();
+  // Its own conversation takes the place in the middle, and the page stays beside it.
+  await group.getByRole('button', { name: 'Open the conversation' }).click();
+  await expect(page.getByRole('region', { name: 'Transcript of Run quick' })).toBeVisible();
+  await expect(quick).toBeVisible();
+  await page.getByRole('navigation', { name: 'Trail' }).getByRole('button').first().click();
 
-  // Wide: the reader stands beside the list, which stays.
-  await group.getByRole('button', { name: /^Run quick quick in the background / }).click();
-  const reader = page.getByRole('dialog', { name: 'Run quick' });
-  await expect(reader).toContainText('Quick result here.');
-  await expect(reader.getByRole('button', { name: 'Open as conversation' })).toBeVisible();
-  // The reader holds the focus, so the sheet behind it is found as a hidden dialog: still drawn, and not covered.
-  const behind = page.getByRole('dialog', { name: 'Agents and commands', includeHidden: true });
-  // Its name has what is hidden in it, too: the row's number comes first.
-  await expect(
-    behind.getByRole('button', { name: /Run sleeper sleeper in the background .*, running$/, includeHidden: true }),
-  ).toBeVisible();
-  const [list, beside] = [(await behind.boundingBox())!, (await reader.boundingBox())!];
-  expect(beside.x >= list.x + list.width || beside.x + beside.width <= list.x).toBe(true);
-  await reader.getByRole('button', { name: 'Close' }).click();
-  await expect(reader).toBeHidden();
+  // Escape closes the row, then the page; the focus goes to the head.
+  await quick.focus();
+  await page.keyboard.press('Escape');
+  await expect(quick).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(agentsHead(page)).toBeFocused();
 
-  // On smaller screens Close returns from the reader to the same list and filter.
-  for (const width of [1280, 600]) {
-    await page.setViewportSize({ width, height: 900 });
-    await group.getByRole('button', { name: /^Run quick quick in the background / }).click();
-    await expect(reader).toContainText('Quick result here.');
-    await expect(reader.getByRole('button', { name: 'Open as conversation' })).toBeVisible();
-    await expect(group).toHaveCount(0);
-    await reader.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(group.getByRole('button', { name: /^Run quick quick in the background / })).toBeVisible();
-    await expect(reader).toHaveCount(0);
-  }
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(conversation(page).getByText('Both back.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
@@ -212,7 +198,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'delegate a long sleep');
-  await agentRow(page, 'Run napper', 'running').click();
+  await openAgent(page, 'Run napper', 'running');
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   // Its live line opens the steps so far, the running call among them; closed again, the end line opens the same list.
   const live = stepsSoFar(page);
@@ -224,7 +210,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   ).toBeVisible();
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: 'Stop subagent Run napper' }).click();
+  await threadState(page, 'Running').getByRole('button', { name: 'Stop subagent Run napper' }).click();
   await page
     .getByRole('alertdialog', { name: 'Stop subagent “Run napper”?' })
     .getByRole('button', { name: 'Stop subagent' })
@@ -244,7 +230,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText('Napper is at work.')).toBeVisible();
   // Agents keeps it with the ended ones, stopped; nothing runs.
-  await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
+  await expect(agentsHead(page, '1')).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run napper', 'stopped')).toBeVisible();
 
@@ -350,7 +336,7 @@ test('a subagent runs in the background: the Thread reads Working after its turn
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(live).toHaveCount(0);
   await expect(agentRow(page, 'Run counter', 'running')).toHaveCount(0);
-  await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
+  await expect(agentsHead(page, '1')).toBeVisible();
 });
 
 test('what the main agent writes to a working subagent shows in its view at once, and waits for its next step', async ({
@@ -379,7 +365,7 @@ test('what the main agent writes to a working subagent shows in its view at once
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'delegate the count');
-  await agentRow(page, 'Run counter', 'running').click();
+  await openAgent(page, 'Run counter', 'running');
   await expect(page).toHaveURL(/&agent=/);
   const agentUrl = page.url();
   await page.goBack();
@@ -514,11 +500,11 @@ test('at 1280 px the bar of a subagent shows its whole name: the thread gives wa
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'delegate the survey');
-  await agentRow(page, name, 'running').click();
+  await openAgent(page, name, 'running');
   const trail = page.getByRole('navigation', { name: 'Trail' });
   const own = trail.locator('[aria-current="page"] .truncate');
   await expect(own).toHaveText(name);
-  await expect(page.getByRole('button', { name: `Stop subagent ${name}` })).toBeVisible();
+  await expect(threadState(page, 'Running').getByRole('button', { name: `Stop subagent ${name}` })).toBeVisible();
   // Not rounded: a fraction of a pixel too little already cuts the name.
   const cut = () =>
     own.evaluate((el) => {

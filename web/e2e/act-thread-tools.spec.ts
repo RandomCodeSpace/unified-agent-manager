@@ -1,11 +1,23 @@
 // What a Thread keeps beside its conversation: todo dependencies, compaction, its custom agent, and uam's Background AI log.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState, rowName } from './harness';
-import { agentsSection, delegate, script, subagentAsked } from './activity-helpers';
-import { openTool, systemText, useMockUtility, pickMode } from './composer-helpers';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  pageTodo,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadState,
+  todosPage,
+} from './harness';
+import { agentsHead, agentsPage, delegate, script, subagentAsked } from './activity-helpers';
+import { closePage, openSetup, systemText, useMockUtility, pickMode } from './composer-helpers';
 
-test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
+test('a todo of the page Todos says what it waits for and what then comes, each a way to that todo, and its description', async ({
   page,
   project,
   model,
@@ -33,25 +45,29 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   for (const title of ['Read code', 'Write fix', 'Test fix', 'Ship fix', 'Write notes']) {
     await expect(kept(title)).toBeVisible();
   }
-  await page.getByRole('button', { name: 'Todo history: 1 turn changed the list. Show the history' }).click();
-  const reader = page.getByRole('dialog', { name: 'Todo history' });
-  const item = (title: string) =>
-    reader.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${title}`) }) });
-  await expect(item('Test fix')).toContainText('waits on Write fix');
-  await expect(item('Ship fix')).toContainText('waits on Test fix');
-  // Ready: the one row it depends on is done, so it waits on nothing and draws no rail.
-  await expect(item('Write notes')).not.toContainText('waits on');
-  // One rail per wait between open rows, each a plain link: no row here is blocked.
-  // RowLinks combines the curves of one tone in one path. Each link starts with a move.
-  const rails = reader.locator('svg g[data-tone]');
-  await expect(rails).toHaveCount(1);
-  await expect(rails).toHaveAttribute('data-tone', 'neutral');
-  await expect(rails.locator('.nd-row-links-curve')).toHaveAttribute('d', /^M[^M]+M[^M]+$/);
-  // A row that is not blocked keeps its description in its detail, not under its title.
-  await expect(item('Write notes')).not.toContainText('Summarise what changed');
-  await reader.getByRole('button', { name: /^Write notes/ }).click();
-  await expect(item('Write notes')).toContainText('Summarise what changed');
-  await expect(item('Write notes')).toContainText(/History\s*added/);
+  // The head opens the page, where a press opens a todo in its row: what it waits for, and what then comes.
+  await todos.getByRole('button', { name: /^Todos 1 of 5/ }).click();
+  const names = (title: string, label: string) =>
+    todosPage(page)
+      .getByRole('listitem')
+      .filter({
+        has: page.getByRole('button', { name: new RegExp(`^${title}\\b.*, (?:to do|done|waits|in progress)$`) }),
+      })
+      .getByRole('list', { name: label })
+      .getByRole('button');
+  await pageTodo(page, 'Test fix').click();
+  await expect(names('Test fix', 'Waits for')).toHaveText(['Write fix, to do']);
+  await expect(names('Test fix', 'Then comes')).toHaveText(['Ship fix, to do']);
+  // A name leads to that todo.
+  await names('Test fix', 'Then comes').click();
+  await expect(pageTodo(page, 'Ship fix')).toHaveAttribute('aria-expanded', 'true');
+  await expect(names('Ship fix', 'Waits for')).toHaveText(['Test fix, to do']);
+  // Ready: the one row that it depends on is done, so it waits for nothing. Its description is in its row only.
+  await expect(todosPage(page).getByText('Summarise what changed')).toHaveCount(0);
+  await pageTodo(page, 'Write notes').click();
+  await expect(names('Write notes', 'Waits for')).toHaveCount(0);
+  await expect(todosPage(page).getByText('Summarise what changed')).toBeVisible();
+  await expect(todosPage(page).getByText(/^Added /)).toBeVisible();
   // The service sends when the agent added each row, read from the session's own clock.
   const history = (await uam.api('GET', `/api/sessions/${url.split('#task=')[1]}/todos/history`)) as {
     live: { todos: { id: string; note?: string; created_at?: string }[] };
@@ -63,7 +79,7 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   expect(created).toBeLessThan(Date.now() + 60_000);
 });
 
-test("the todo reader counts the turns that changed the list, as the strip does, and quotes each turn's prompt", async ({
+test('the page Todos has each todo once, below the message that added it, with counts that filter', async ({
   page,
   project,
   model,
@@ -96,14 +112,20 @@ test("the todo reader counts the turns that changed the list, as the strip does,
   await send(page, 'finish the reading');
   await expect(conv.getByText('Read it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // Both turns changed the list, the last one a part of it; only the first added rows, so the reader draws one turn section.
-  const todos = page.getByRole('region', { name: 'Todos' });
-  await expect(todos.getByRole('button', { name: /^Earlier turns/ })).toHaveText('Earlier turns 2 lists');
-  await todos.getByRole('button', { name: /^Not started Write fix/ }).click();
-  const reader = page.getByRole('dialog', { name: 'Todos' });
-  await expect(reader.getByRole('region', { name: /^Turn 1/ })).toContainText('“plan two rows”');
-  await expect(reader.getByText('1 done of 2', { exact: true })).toBeVisible();
-  await expect(reader.getByText(/^As the last turn left it, .+ · 2 turns$/)).toBeVisible();
+  // The head opens every todo by the message that added it.
+  await page
+    .getByRole('region', { name: 'Todos' })
+    .getByRole('button', { name: /^Todos 1 of 2/ })
+    .click();
+  const todos = todosPage(page);
+  const counts = todos.getByRole('group', { name: 'Show only' }).getByRole('button');
+  await expect(counts).toHaveText(['1 to do', '1 done']);
+  await expect(todos.getByRole('region', { name: '“plan two rows”' }).getByRole('listitem')).toHaveCount(2);
+  await expect(todos.getByRole('region', { name: '“finish the reading”' })).toHaveCount(0);
+  await expect(todos.getByText(/^As the last turn left it, /)).toBeVisible();
+  await counts.first().click();
+  await expect(pageTodo(page, 'Write fix')).toBeVisible();
+  await expect(pageTodo(page, 'Read code')).toHaveCount(0);
 });
 
 test('/compact reads Compacting the conversation on the status line of a working Thread, then leaves a quiet note', async ({
@@ -209,21 +231,20 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   model.reply('review this please', 'Reviewed.');
   await startThread(page, project, 'slow turn first');
   await expect(conversation(page).getByText('agent line 1', { exact: true })).toBeVisible();
-  const tools = await openTool(page, 'Agent');
-  const agents = tools.getByRole('radiogroup', { name: 'Agent' });
+  const agents = (await openSetup(page)).getByRole('radiogroup', { name: 'Agent' });
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeChecked();
   const reviewer = agents.getByRole('radio', { name: 'reviewer Reviews code carefully' });
   // While the turn runs the choice cannot change.
   await expect(reviewer).toBeDisabled();
-  await tools.getByRole('button', { name: 'Close', exact: true }).click();
+  await closePage(page);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
-  await openTool(page, 'Agent');
+  await openSetup(page);
   await expect(reviewer).toBeEnabled();
   await reviewer.click();
   await expect(reviewer).toBeChecked();
-  await tools.getByRole('button', { name: 'Close', exact: true }).click();
+  await closePage(page);
   await send(page, 'review this please');
   await expect(conversation(page).getByText('Reviewed.')).toBeVisible();
   const served = model.served();
@@ -282,14 +303,12 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await expect(conversation(page).getByText('Tally back.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     // What the agent said it does names it.
-    await agentsSection(page)
-      .getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })
+    await agentsHead(page, '1').click();
+    await agentsPage(page).getByRole('button', { name: '1 finished', expanded: false }).click();
+    await agentsPage(page)
+      .getByRole('button', { name: /^Count files / })
       .click();
-    await expect(
-      page
-        .getByRole('dialog', { name: 'Agents and commands' })
-        .getByRole('button', { name: /^Count files counter in the background / }),
-    ).toContainText('There are 3 files.');
+    await expect(agentsPage(page).getByText('There are 3 files.')).toBeVisible();
     const id = page.url().split('#task=')[1];
 
     await page.goto('/#settings');

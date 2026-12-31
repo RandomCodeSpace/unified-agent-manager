@@ -14,7 +14,7 @@ import {
   type Model,
   type Project,
 } from './harness';
-import { commandsSection, script, spawn } from './activity-helpers';
+import { commandRow, commandsHead, commandsSection, script, spawn } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 
 type Uam = Parameters<typeof keepSettings>[0] & { url: string };
@@ -419,15 +419,9 @@ test('Stop ends a background shell after the foreground turn finishes', async ({
   await page.goto(uam.url + '/#task=' + id);
   await expect(threadState(page, 'Finished')).toBeVisible();
   const commands = commandsSection(page);
-  await expect(
-    commands.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
-  ).toBeVisible();
+  await expect(commandRow(page, 'Sleeper')).toBeVisible();
   await page.getByRole('button', { name: 'Stop thread' }).click();
-  await expect(commands.getByRole('button', { name: /^Commands 1 ?\. Show the commands$/ })).toBeVisible();
+  await expect(commandsHead(page, '1')).toBeVisible();
   await commands.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
-  await expect(
-    commands.getByRole('button', {
-      name: /^Sleeper .*background command, (stopped|failed|finished)\. Show its output$/,
-    }),
-  ).toBeVisible();
+  await expect(commandRow(page, 'Sleeper', 'stopped|failed|finished')).toBeVisible();
 });

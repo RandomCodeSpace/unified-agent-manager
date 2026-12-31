@@ -1,7 +1,7 @@
 // A Thread the owner stopped stays stopped: a detached shell that outlives the stopped turn cannot
 // wake it, and uam says plainly that it cannot stop that shell. A call the stop cut reads as stopped.
 import { conversation, expect, send, test, threadState, liveLine } from './harness';
-import { commandsSection } from './activity-helpers';
+import { commandRow, commandsSection } from './activity-helpers';
 import { startYoloThread } from './workspace-helpers';
 
 const slow = (word: string) => Array.from({ length: 60 }, (_, i) => `${word} line ${i + 1}`).join('\n\n');
@@ -41,9 +41,7 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
   await startYoloThread(page, project, 'start a detached shell');
   await expect(conversation(page).getByText('essay line 1', { exact: true })).toBeVisible();
   const commands = commandsSection(page);
-  const shell = commands.getByRole('button', {
-    name: /^Wait detached .*background command, running\. Show its output$/,
-  });
+  const shell = commandRow(page, 'Wait detached');
   await expect(shell).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
@@ -57,8 +55,9 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
     ),
   ).toBeVisible();
   // Its row in Commands says so, and offers no Stop.
-  await expect(shell).toHaveAccessibleDescription('UAM cannot stop it. It runs until it ends.');
-  await expect(commands.getByText('cannot stop it. It runs until it ends.')).toBeVisible();
+  await expect(shell).toContainText('UAM cannot stop it. It runs until it ends.');
+  await shell.click();
+  await expect(commands.getByRole('button', { name: 'Show the output' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop thread' })).toBeHidden();
   await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
 

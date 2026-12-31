@@ -3,8 +3,8 @@
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
-import { delegate, script, spawn, startLaunched, subagentAsked } from './activity-helpers';
-import { attach, sendBy, toolsButton, uploadsDone } from './composer-helpers';
+import { agentsPage, delegate, script, spawn, startLaunched, subagentAsked } from './activity-helpers';
+import { attach, sendBy, uploadsDone } from './composer-helpers';
 import {
   MOCK_MODEL,
   askArgs,
@@ -289,22 +289,18 @@ test.describe('to a finger', () => {
     const work = page.getByRole('dialog', { name: 'Work' });
     await usable(page, work);
     await passesAxe(page);
-    await work.getByRole('button', { name: /Show the subagents$/ }).tap();
-    const sheet = page.getByRole('dialog', { name: 'Agents and commands' });
-    const row = sheet.getByRole('button', { name: /^Count files / });
+    // On a phone the page fills the window, and an agent opens in its row.
+    await work.getByRole('button', { name: /Show every agent$/ }).tap();
+    const list = agentsPage(page);
+    await list.getByRole('button', { name: /^1 (finished|ended)$/, expanded: false }).tap();
+    const row = list.getByRole('button', { name: /^Count files / });
     await expect(row).toBeVisible();
-    await accessible(page, sheet);
+    await accessible(page, list);
     await row.tap();
-    const reader = page.getByRole('dialog', { name: 'Count files' });
-    await expect(reader.getByText('There are 3 files.')).toBeVisible();
-    await usable(page, reader);
+    await expect(list.getByText('There are 3 files.')).toBeVisible();
+    await usable(page, list);
     await passesAxe(page);
-    // On a phone the reader is a separate sheet. Closing it returns to the list.
-    await reader.getByRole('button', { name: 'Close', exact: true }).tap();
-    await expect(reader).toBeHidden();
-    await expect(row).toBeVisible();
-    await row.tap();
-    await reader.getByRole('button', { name: 'Open as conversation' }).tap();
+    await list.getByRole('button', { name: 'Open the conversation' }).tap();
     await expect(page.getByRole('region', { name: /^Transcript of Count files/ })).toBeVisible();
     await accessible(page, page.locator('body'));
   });
@@ -465,9 +461,9 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
     const gray = await system('GrayText');
     expect(await css(sendButton, 'color', 'border-top-color', 'opacity')).toBe(`${gray} ${gray} 1`);
 
-    // A panel's tabs: the open one's line shows, the others' does not.
-    await toolsButton(page).click();
-    const tabs = page.getByRole('dialog', { name: 'Tools' }).getByRole('tab');
+    // The tabs of the panel: the open one's line shows, the others' does not.
+    await page.getByRole('button', { name: 'Terminal' }).first().click();
+    const tabs = page.getByRole('tablist').getByRole('tab');
     await expect(tabs.first()).toBeVisible();
     const lines = await tabs.evaluateAll((els) =>
       els.map((el) => [el.getAttribute('aria-selected'), getComputedStyle(el).borderBottomColor]),

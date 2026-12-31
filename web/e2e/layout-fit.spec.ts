@@ -1,7 +1,7 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { delegate, subagentAsked } from './activity-helpers';
+import { agentsPage, delegate, subagentAsked } from './activity-helpers';
 import { attach, uploadsDone, modelButton } from './composer-helpers';
 import { askArgs, conversation, expect, openHome, openSearch, send, startThread, test, toPhone } from './harness';
 import { openSettings, usageButton } from './settings-helpers';
@@ -176,7 +176,7 @@ test("the composer's branch takes the room the row leaves, and gives way before 
   await toPhone(page, { width: 360, height: 740 });
   const button = form.getByRole('button', { name: `Branch ${branch}` });
   await expect(button).toBeVisible();
-  const ring = (await form.locator('#composer-tools').boundingBox())!;
+  const ring = (await form.locator('#composer-context').boundingBox())!;
   const at = (await button.boundingBox())!;
   expect(ring.x + ring.width).toBeLessThanOrEqual(at.x);
   expect(at.x + at.width).toBeLessThanOrEqual(
@@ -288,13 +288,13 @@ test('a phone gives a long thread title, subagent name and file name two lines, 
   await page.getByRole('button', { name: /^1 agent\. Show them$/ }).click();
   await page
     .getByRole('dialog', { name: 'Work' })
-    .getByRole('button', { name: /Show the subagents$/ })
+    .getByRole('button', { name: /Show every agent$/ })
     .click();
-  await page
-    .getByRole('dialog', { name: 'Agents and commands' })
+  await agentsPage(page).getByRole('button', { name: '1 finished', expanded: false }).click();
+  await agentsPage(page)
     .getByRole('button', { name: new RegExp(`^${agent} `) })
     .click();
-  await page.getByRole('button', { name: 'Open as conversation' }).click();
+  await page.getByRole('button', { name: 'Open the conversation' }).click();
   const trail = page.getByRole('navigation', { name: 'Trail' }).getByText(agent, { exact: true });
   await expect.poll(() => lines(trail)).toBe(2);
   await page.setViewportSize({ width: 1280, height: 900 });

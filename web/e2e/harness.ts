@@ -671,6 +671,14 @@ export async function settleOf(row: Locator) {
 export const todoRow = (todos: Locator, title: string, state: 'Running' | 'Waiting' | 'Not started' | 'Done') =>
   todos.getByRole('button', { name: new RegExp(`^${state} ${title}\\b`) });
 
+/** The page Todos of the work column, and one of its rows by title. */
+export const todosPage = (page: Page) =>
+  page.getByRole('region', { name: 'Todos', exact: true }).and(page.locator('.nd-pane-page'));
+export const pageTodo = (page: Page, title: string) =>
+  todosPage(page).getByRole('button', {
+    name: new RegExp(`^${title}\\b.*, (?:in progress|waits|to do|done|taken off)$`),
+  });
+
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
 

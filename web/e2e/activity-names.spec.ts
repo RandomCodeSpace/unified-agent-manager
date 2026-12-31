@@ -1,7 +1,7 @@
 // What a subagent is called and what it does: its own name stays readable in its view, and its step has one wording everywhere.
 import { pickMode } from './composer-helpers';
 import { expect, newThread, openHome, send, test, liveLine } from './harness';
-import { agentRow, agentsSection, delegate, script, subagentAsked } from './activity-helpers';
+import { agentRow, agentsHead, agentsPage, delegate, openAgent, script, subagentAsked } from './activity-helpers';
 
 test("a subagent's view keeps its own name readable, and its step reads the same in the work column, the Agents list and its live line", async ({
   page,
@@ -54,15 +54,12 @@ test("a subagent's view keeps its own name readable, and its step reads the same
   await uam.api('PATCH', `/api/sessions/${page.url().split('#task=')[1]}`, { name: title });
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
-  await agentsSection(page)
-    .getByRole('button', { name: /Show the subagents$/ })
-    .click();
-  const list = page.getByRole('dialog', { name: /Agents|Subagents/ });
-  await expect(list.getByText(step, { exact: true })).toBeVisible();
+  await agentsHead(page).click();
+  await expect(agentsPage(page).getByText(step, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(list).toHaveCount(0);
+  await expect(agentsPage(page)).toHaveCount(0);
 
-  await row.click();
+  await openAgent(page, name, 'running');
   await expect(page.getByRole('region', { name: /^Transcript of / })).toBeVisible();
   await expect(liveLine(page)).toHaveText(/^Running\s*sleep 12; echo pages/);
   // The Thread's crumb gives way first, down to its badge: the subagent's own name shows whole.

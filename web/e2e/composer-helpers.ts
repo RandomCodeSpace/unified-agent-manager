@@ -179,16 +179,39 @@ export function aside(uam: Service, question: string, answer: string) {
   uam.apply();
 }
 
-/** What opens the composer's Tools panel: the context ring, or "…" while no context is reported. */
-export const toolsButton = (page: Page) => page.locator('#composer-tools');
+/** The two buttons of the message field that open a page of the work column: the context ring and "…". */
+export const contextRing = (page: Page) => page.locator('#composer-context');
+export const setupButton = (page: Page) => page.locator('#composer-setup');
+/** The one of the two that a phone shows: "…" until the context has figures. */
+export const pagesButton = (page: Page) => contextRing(page).or(setupButton(page)).filter({ visible: true });
 
-/** Opens the composer's Tools panel on the tab named `tab` ("Usage", "Agent"). */
-export async function openTool(page: Page, tab: string) {
-  await toolsButton(page).click();
-  const tools = page.getByRole('dialog', { name: 'Tools' });
-  await tools.getByRole('tab', { name: tab, exact: true }).click();
-  await expect(tools.getByRole('tabpanel', { name: tab })).toBeVisible();
-  return tools;
+/** The pages that they open. */
+export const usagePage = (page: Page) => page.getByRole('region', { name: 'Context and usage' });
+export const setupPage = (page: Page) => page.getByRole('region', { name: 'Agent and MCP servers' });
+
+/** Opens "Context and usage" from the ring. */
+export async function openUsage(page: Page) {
+  await contextRing(page).click();
+  await expect(usagePage(page).getByRole('region', { name: 'This thread' })).toBeVisible();
+  return usagePage(page);
+}
+
+/** Opens "Agent and MCP servers" from "…", or on a phone, where the ring has its room, from the thread's menu. */
+export async function openSetup(page: Page) {
+  if (await setupButton(page).isVisible()) await setupButton(page).click();
+  else {
+    await page.getByRole('button', { name: 'Thread actions' }).click();
+    await page.getByRole('menuitem', { name: 'Agent and MCP servers' }).click();
+  }
+  await expect(setupPage(page)).toBeVisible();
+  return setupPage(page);
+}
+
+/** Escape goes back from a page of the work column. */
+export async function closePage(page: Page) {
+  await page.keyboard.press('Escape');
+  await expect(usagePage(page)).toHaveCount(0);
+  await expect(setupPage(page)).toHaveCount(0);
 }
 
 /** While a turn runs, sends what is typed by one of the two ways in Send's menu. */
