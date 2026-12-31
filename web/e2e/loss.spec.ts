@@ -15,6 +15,7 @@ import {
   threadState,
   toolResult,
   pause,
+  request,
 } from './harness';
 import { chain, changedFile, changesPanel, commitFixtures, openChanges, startYoloThread } from './workspace-helpers';
 
@@ -103,16 +104,16 @@ for (const size of [
         'Wrote them.',
       );
       await startThread(page, project, 'write three files');
-      const allow = conversation(page).getByRole('button', { name: 'Allow once' });
-      await expect(allow).toHaveCount(3);
+      const field = request(page, 'Write a file');
+      const allow = field.getByRole('button', { name: 'Allow once' });
+      await expect(field.getByText('1 of 3')).toBeVisible();
       await pause(700);
-      const last = allow.last();
-      await last.scrollIntoViewIfNeeded();
-      await clicks(page, last, [150, 200, 250]);
-      await expect(allow).toHaveCount(2);
+      // The next request comes to the same place.
+      await clicks(page, allow, [150, 200, 250]);
+      await expect(field.getByText('1 of 2')).toBeVisible();
       // A request that was allowed runs at once.
       await pause(500);
-      await expect(allow).toHaveCount(2);
+      await expect(field.getByText('1 of 2')).toBeVisible();
       expect(names.filter((name) => fs.existsSync(path.join(workdir, name)))).toHaveLength(1);
     });
 
@@ -128,9 +129,9 @@ for (const size of [
         'Said them.',
       );
       await startThread(page, project, 'run the long command');
-      const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+      const card = request(page, 'Run a shell command');
       await expect(card.getByRole('button', { name: 'Allow once' })).toBeInViewport({ ratio: 1 });
-      await expect(card.getByText('Run shell command', { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(card.getByText('Run a shell command', { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(card.getByText('echo step-1-of-the-long-command')).toBeInViewport();
       // The keyboard reaches the end of it.
       const code = card.getByRole('group', { name: 'Command' });

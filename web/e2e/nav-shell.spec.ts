@@ -53,7 +53,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
     long,
   );
   await startThread(page, project, 'write and talk long');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('scroll line 120', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 

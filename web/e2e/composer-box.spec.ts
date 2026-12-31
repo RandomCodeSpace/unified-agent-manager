@@ -177,16 +177,16 @@ test('with the send default After this turn, Enter queues and Ctrl+Enter sends n
     model.reply('steer this in', 'Steered in.');
     model.reply('queued by enter', 'Queued one ran.');
     await startThread(page, project, 'hold job');
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
 
     const box = page.getByRole('textbox', { name: 'Message' });
     // One Send for the setting's default, which Enter does; Send's menu names the other way and its key.
+    await box.fill('queued by enter');
     await expect(page.getByRole('button', { name: 'After this turn', exact: true })).toHaveAttribute(
       'aria-keyshortcuts',
       'Enter',
     );
-    await box.fill('queued by enter');
     await box.press('Enter');
     await expect(box).toHaveValue('');
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();

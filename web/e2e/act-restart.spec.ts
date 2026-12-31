@@ -17,6 +17,7 @@ import {
   turnDetails,
   liveLine,
   freshPointer,
+  request,
 } from './harness';
 import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { sendBy } from './composer-helpers';
@@ -75,7 +76,7 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await newThread(page, own.project);
     await send(page, 'now wait on permission');
     const conv = conversation(page);
-    await expect(conv.getByRole('group', { name: 'Run shell command' })).toBeVisible();
+    await expect(request(page, 'Run a shell command')).toBeVisible();
     const waitingUrl = page.url();
 
     await newThread(page, own.project);
@@ -116,7 +117,7 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await freshPointer(page);
     await cut.getByRole('button', { name: 'Ask again' }).click();
     // The request is sent at once, and the permission prompt comes back as usual.
-    const card = conv.getByRole('group', { name: 'Run shell command' });
+    const card = request(page, 'Run a shell command');
     await expect(card).toContainText('printf asked > asked.txt');
     expect(fs.existsSync(path.join(workdir, 'asked.txt'))).toBe(false);
     await card.getByRole('button', { name: 'Allow once' }).click();
@@ -367,7 +368,7 @@ test('two messages given with Send now and a crash before the agent has them: bo
     await openHome(page);
     await newThread(page, own.project);
     await send(page, 'hold the turn');
-    await expect(conv.getByRole('group', { name: 'Write file' })).toBeVisible();
+    await expect(request(page, 'Write a file')).toBeVisible();
     for (const text of ['what waits behind', 'the first given', 'the second given']) {
       await page.getByRole('textbox', { name: 'Message' }).fill(text);
       await sendBy(page, 'After this turn');

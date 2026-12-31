@@ -49,7 +49,7 @@ test('After this turn queues two prompts; they run one turn each, oldest first',
   model.reply('queued one', 'Reply to queued one.');
   model.reply('queued two', 'Reply to queued two.');
   await startThread(page, project, 'first job');
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
 
   const box = page.getByRole('textbox', { name: 'Message' });
@@ -156,7 +156,7 @@ test('Enter during a turn steers it: the message reaches the model within the sa
   // The steer arrives as a user message after the tool result, so it is the last user message of the next request.
   model.reply('also mention bananas', 'Bananas mentioned, both steps done.');
   await startThread(page, project, 'do two steps');
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
 
   const box = page.getByRole('textbox', { name: 'Message' });
@@ -317,7 +317,7 @@ test('a message queued while the service cannot save stays in the box and queues
   try {
     const { page } = own;
     await startThread(page, own.project, 'hold for the save');
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
 
     const box = page.getByRole('textbox', { name: 'Message' });
@@ -362,7 +362,7 @@ test('a queue left by a service restart is Paused; Resume sends the next and Cle
   try {
     const { page } = own;
     await startThread(page, own.project, 'hold before the restart');
-    await expect(conversation(page).getByRole('button', { name: 'Allow once' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
     const box = page.getByRole('textbox', { name: 'Message' });
     for (const q of ['waiting one', 'waiting two', 'waiting three']) {
       await box.fill(q);
@@ -385,7 +385,7 @@ test('a queue left by a service restart is Paused; Resume sends the next and Cle
     expect(sent()).toEqual(['tools for hold before the restart']);
 
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
     await expect(conversation(page).getByText('waiting one', { exact: true })).toBeVisible();
     await expect(page.getByText('2 waiting', { exact: true })).toBeVisible();
@@ -437,7 +437,7 @@ test('Branch from here copies the conversation through that reply into a new Thr
   await expect(conversation(page).getByText('First source answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'second of the source');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Second source answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   // uam refuses a branch while the Thread still changes ("the thread changed while reading its record; choose the

@@ -1,6 +1,6 @@
 // A question on a low window: the composer's block takes the free height, so the options show, and the conversation and the answer row stay.
 import type { Page } from '@playwright/test';
-import { askArgs, conversation, expect, startThread, test } from './harness';
+import { askArgs, conversation, expect, request, startThread, test } from './harness';
 
 const part =
   'The importer reads three kinds of record and each one can fail in its own way. A record without a date is kept today with the date of the file. A record with two owners is written two times, one for each owner. A record that names a project we do not know stops the whole run, and the owner sees only the last line of the log.';
@@ -76,34 +76,24 @@ test('a long question shows its options on a low laptop screen and on a phone he
   await expect(conversation(page)).toBeVisible();
 });
 
-test('a tab that reads as its question says it alone; one that cuts it leaves it whole under the tabs', async ({
-  page,
-  project,
-  model,
-}) => {
-  const long = 'Which of the settings pages should the first release of the new importer change?';
+test('the head says a short question alone; one that it cuts is whole below it', async ({ page, project, model }) => {
+  const long = 'Which of the settings pages should the first release of the new importer change now?';
   model.on(
-    { userMessage: 'ask two things' },
-    ask('call_two', 'ask_user', {
-      message: 'Two things to settle.',
+    { userMessage: 'ask one thing' },
+    ask('call_one', 'ask_user', {
+      message: long,
       requestedSchema: {
-        properties: {
-          when: { type: 'string', title: 'When?', oneOf: [{ const: 'now', title: 'Now' }] },
-          where: { type: 'string', title: long, oneOf: [{ const: 'all', title: 'All of them' }] },
-        },
+        properties: { where: { type: 'string', title: long, oneOf: [{ const: 'all', title: 'All' }] } },
       },
     }),
   );
-  await startThread(page, project, 'ask two things');
-  const tab = (name: RegExp) => page.getByRole('tab', { name });
-  const panel = page.getByRole('tabpanel');
-  await expect(tab(/^When\?/)).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.getByRole('radiogroup', { name: 'When?' })).toBeVisible();
-  // Said to a screen reader only: a box of one pixel.
-  const height = (text: string) =>
-    panel.getByText(text, { exact: true }).evaluate((el) => el.parentElement!.closest('[id]')!.clientHeight);
-  expect(await height('When?')).toBeLessThanOrEqual(1);
-  await tab(/^Which of the settings/).click();
-  await expect(panel.getByText(long, { exact: true })).toBeInViewport({ ratio: 1 });
-  expect(await height(long)).toBeGreaterThan(15);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await startThread(page, project, 'ask one thing');
+  const form = request(page, `Question: ${long}`);
+  const said = form.getByText(long, { exact: true }).filter({ visible: true });
+  await expect(form.getByRole('radiogroup', { name: long })).toBeVisible();
+  await expect(said).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(said).toHaveCount(2);
+  await expect(said.last()).toBeInViewport({ ratio: 1 });
 });

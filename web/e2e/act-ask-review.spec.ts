@@ -1,7 +1,19 @@
-// What the owner reads when the agent waits on them (UI review 2026-12-13, question and permission mocks): the question
-// card with the agent's reason and each option's consequence, Allow all with a waiting
-// request, the session grants, and a turn a Deny ended.
-import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, toolResult } from './harness';
+// What the owner reads when the agent waits on them: the question with the agent's reason and each option's consequence,
+// Allow all with a waiting request, the session grants, and a turn a Deny ended.
+import {
+  askArgs,
+  conversation,
+  expect,
+  freshPointer,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  request,
+  openPermissions,
+} from './harness';
 import { row, script } from './activity-helpers';
 
 const ask = (id: string, question: string, choices: string[]) => ({
@@ -10,7 +22,7 @@ const ask = (id: string, question: string, choices: string[]) => ({
   arguments: JSON.stringify(askArgs(question, choices)),
 });
 
-test("the agent's reason stays in the conversation, the question card shows each option's consequence, stages nothing, and keeps a draft typed before it", async ({
+test("the agent's reason stays in the conversation, the question shows each option's consequence, stages nothing, and keeps a draft typed before it", async ({
   page,
   project,
   model,
@@ -40,7 +52,7 @@ test("the agent's reason stays in the conversation, the question card shows each
   await expect(answer).toBeVisible();
   const form = page.locator('form').filter({ has: answer });
 
-  // The agent's text before the question shows in the conversation, and the card does not repeat it.
+  // The agent's text before the question shows in the conversation, and the question does not repeat it.
   await expect(conversation(page).getByText('Nothing reads it any more.')).toBeVisible();
   await expect(form.getByText('Nothing reads it any more.')).toHaveCount(0);
   const remove = form.getByRole('radio', { name: 'Yes, delete it Destructive. The 12 Dec snapshot is gone.' });
@@ -189,7 +201,7 @@ test('a question that does not say why it asks goes back to the agent once, and 
   expect(toolResult(model, 'call_why')).toContain('CSV');
 });
 
-test('on a phone Decline is a word and Stop leaves the answer row', async ({ page, project, model }) => {
+test('on a phone Decline is a word, and Stop stays at the other end of the row', async ({ page, project, model }) => {
   model.toolRound(
     'ask on a phone',
     [
@@ -205,7 +217,11 @@ test('on a phone Decline is a word and Stop leaves the answer row', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   const decline = page.getByRole('button', { name: 'Decline' });
   await expect(decline).toHaveText('Decline');
-  await expect(page.getByRole('button', { name: 'Stop turn' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Answer', exact: true })).toBeInViewport({ ratio: 1 });
+  const [stop, no] = await Promise.all(
+    [page.getByRole('button', { name: 'Stop turn' }), decline].map(async (one) => (await one.boundingBox())!),
+  );
+  expect(no.x - (stop.x + stop.width)).toBeGreaterThan(24);
   await page.getByRole('radio', { name: 'Small' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Size noted.')).toBeVisible();
@@ -229,19 +245,13 @@ test('Allow all names the request it also allows; session grants are listed in t
     shell('call_switch', 'printf switched > switched.txt'),
     'All done.',
   ]);
-  // Keep the session grant count on the toolbar while a request waits.
-  await page.setViewportSize({ width: 1600, height: 900 });
   await startThread(page, project, 'grant and clear');
   const conv = conversation(page);
-  await conv
-    .getByRole('group', { name: 'Write file' })
-    .getByRole('button', { name: 'Allow all writing of files in this session' })
-    .click();
+  await request(page, 'Write a file').getByRole('button', { name: 'Allow in this session' }).click();
   // The second write runs on the grant; the shell request waits.
-  const held = conv.getByRole('group', { name: 'Run shell command' });
+  const held = request(page, 'Run a shell command');
   await expect(held).toBeVisible();
-  const chip = page.getByRole('button', { name: /^Permissions: (.+ · )?Safe.* · 1 allowed$/ });
-  await chip.click();
+  await openPermissions(page);
   const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
   await expect(allowAll).toContainText('Also allows 1 waiting request');
   await expect(allowAll).toContainText('printf held > held.txt');
@@ -250,21 +260,23 @@ test('Allow all names the request it also allows; session grants are listed in t
   await grants.getByRole('button', { name: 'Revoke', exact: true }).click();
   await expect(grants).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await held.getByRole('button', { name: 'Allow once' }).click();
 
   // Copilot dropped the grant: the next write asks again.
-  const again = conv.getByRole('group', { name: 'Write file' });
+  const again = request(page, 'Write a file');
   await expect(again).toBeVisible();
+  await freshPointer(page);
   await again.getByRole('button', { name: 'Allow once' }).click();
 
   // A request waiting when the owner switches to Allow all is allowed by the switch, and its row says so.
-  const shown = conv.getByRole('group', { name: 'Run shell command' });
+  const shown = request(page, 'Run a shell command');
   await expect(shown).toBeVisible();
   const asked = Date.now();
   // The owner takes a moment over the request, so its wait is long enough to be named.
   await expect.poll(async () => Date.now() - asked > 1500 && (await shown.isVisible())).toBe(true);
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
+  await openPermissions(page);
   await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
   await expect(conv.getByText('All done.')).toBeVisible();
   await conv
@@ -300,7 +312,7 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   model.title('check the tree', 'Tree check');
   model.reply('it is slow here', 'Understood.');
   await startThread(page, project, 'check the tree');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card).toBeVisible();
   const thread = page.url();
 

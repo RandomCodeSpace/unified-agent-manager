@@ -100,7 +100,7 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
       'queued on second',
     );
     await startThread(page, project, 'hold on the mock');
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send now', exact: true })).toBeVisible();
 
@@ -188,7 +188,7 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
   await send(page, 'write freely');
   await expect(conv.getByText('Wrote it without asking.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
   expect(fs.readFileSync(path.join(workdir, 'yolo.txt'), 'utf8')).toBe('call_yolo\n');
 
   // The riskiest pair is asked about; Cancel leaves the Thread as it was.
@@ -220,7 +220,7 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
   await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
   await expect(confirm).toHaveCount(0);
   await send(page, 'write carefully');
-  const allow = conv.getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'safe.txt'))).toBe(false);
   await allow.click();

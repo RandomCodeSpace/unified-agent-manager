@@ -549,6 +549,15 @@ export async function startThread(page: Page, project: Project, prompt: string) 
   return page.url();
 }
 
+/** The form of the request that waits, on the message field, by words of its head: "Run a shell command", or "Permission". */
+export const request = (page: Page, words: string | RegExp) => page.getByRole('form', { name: words });
+
+/** What the agent may do, in the menu of a permission that waits. */
+export async function openPermissions(page: Page) {
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Permissions' }).click();
+}
+
 /** The tool result the model received for call `id` in the requests a script answered. */
 export function toolResult(model: Model, id: string): string | undefined {
   for (const { request } of model.served()) {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { script, subagentAsked, subagentEnded } from './activity-helpers';
 import { sendBy } from './composer-helpers';
-import { conversation, expect, send, startThread, test, threadState, type Model } from './harness';
+import { conversation, expect, send, startThread, test, threadState, type Model, request } from './harness';
 
 /**
  * A turn that waits on the permission card of a file write: it stays open for as long as the case
@@ -29,8 +29,7 @@ function heldTurn(model: Model, workdir: string, prompt: string, id: string, the
   );
 }
 
-const allow = (page: Page) =>
-  conversation(page).getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow once' });
+const allow = (page: Page) => request(page, 'Write a file').getByRole('button', { name: 'Allow once' });
 
 /** Sends `text` for after this turn from Send's menu, which names both ways. */
 async function sendAfterThisTurn(page: Page, text: string) {
@@ -173,7 +172,7 @@ test('a Deny that ends the turn pauses the queue as Stop does; Resume sends the 
   await sendAfterThisTurn(page, 'queued behind a deny');
   await expect(page.getByText('1 waiting')).toBeVisible();
 
-  await conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Deny' }).click();
+  await request(page, 'Write a file').getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();
   await expect(page.getByText('1 waiting')).toBeVisible();
@@ -241,7 +240,7 @@ test('Send now takes a waiting message into the running turn, whose background s
   );
   await startThread(page, project, 'delegate and write');
   const conv = conversation(page);
-  await conv.getByRole('group', { name: 'Run shell command' }).getByRole('button', { name: 'Allow once' }).click();
+  await request(page, 'Run a shell command').getByRole('button', { name: 'Allow once' }).click();
   await expect(allow(page)).toBeVisible();
   await sendAfterThisTurn(page, 'then the changelog');
   await sendAfterThisTurn(page, 'use tabs instead');

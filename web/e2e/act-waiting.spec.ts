@@ -1,7 +1,18 @@
 // A request that waits on the owner: it stays in sight in every view, and a key already on its way cannot answer it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, rowName, send, startThread, test, threadState, toolResult } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  request,
+} from './harness';
 import { agentRow, delegate, script, subagentAsked } from './activity-helpers';
 import { lines } from './transcript-helpers';
 
@@ -47,10 +58,10 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'delegate the write');
-  const card = conv.getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card).toBeVisible();
   const line = page.getByRole('region', { name: 'Waiting on you' });
-  // The card is in view at the conversation's foot: it is the one place that says so.
+  // The message field has the request: it is the one place that says so.
   await expect(card).toBeInViewport();
   await expect(line).toHaveCount(0);
   // The sidebar row says it too, whatever the open view shows.
@@ -60,17 +71,12 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
       .getByRole('button', { name: rowName({ project: project.name, state: 'Needs permission' }) }),
   ).toBeVisible();
 
-  // Scrolled away from the foot, the card is out of view: the line names the request, and Show brings it back.
+  // A reader further up still has it in view.
   await conv.evaluate((el) => el.scrollTo({ top: 0 }));
-  await expect(card).not.toBeInViewport();
-  await expect(line).toContainText('1 request');
-  await expect(line).toContainText('Permission');
-  await expect(line).toContainText('printf sub > sub.txt');
-  await line.getByRole('button', { name: 'Show' }).click();
-  await expect(card).toBeInViewport();
+  await expect(card).toBeInViewport({ ratio: 1 });
   await expect(line).toHaveCount(0);
 
-  // A subagent filling the pane covers the Thread's cards: the line stays above the composer and says who asked.
+  // While a subagent has the pane, the request is a line above the message field, which says who asked.
   const writer = agentRow(page, 'Run writer', 'running');
   await expect(writer).toHaveAccessibleName(/ Needs permission/);
   await writer.click();

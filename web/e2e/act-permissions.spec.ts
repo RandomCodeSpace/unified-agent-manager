@@ -1,8 +1,19 @@
-// Permission requests: what the card shows, session approval, yolo.
+// Permission requests: what the form shows, session approval, yolo.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, toolResult, freshPointer } from './harness';
+import {
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  freshPointer,
+  request,
+  openPermissions,
+} from './harness';
 import { pickMode, script } from './activity-helpers';
 
 test('a file write asks with its diff and the path once; a long reason is cut', async ({
@@ -28,7 +39,7 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   ]);
   await startThread(page, project, 'write then run');
   // Regression: the CLI's patch starts with a blank line, and the card showed it raw, headers and all.
-  const card = conversation(page).getByRole('group', { name: 'Write file' });
+  const card = request(page, 'Write a file');
   const change = card.getByRole('region', { name: 'Proposed change' });
   await expect(change.getByRole('row', { name: /added first proposed line$/ })).toBeVisible();
   await expect(change.getByRole('row', { name: /added second proposed line$/ })).toBeVisible();
@@ -39,16 +50,15 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   expect(fs.existsSync(path.join(workdir, 'proposed.txt'))).toBe(false);
   await card.getByRole('button', { name: 'Allow once' }).click();
 
-  const shell = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const shell = request(page, 'Run a shell command');
   const shown = shell.getByText(/^Because the marker must exist/);
   await expect(shown).toBeVisible();
   const text = (await shown.textContent()) ?? '';
   expect(text).not.toContain('END-OF-REASON');
   expect(text.length).toBeGreaterThan(250);
   expect(text.length).toBeLessThanOrEqual(310);
-  // Grey: muted against the card's own text.
-  const color = (el: Element) => getComputedStyle(el).color;
-  expect(await shown.evaluate(color)).not.toBe(await shell.evaluate(color));
+  // The button is where the last one was.
+  await freshPointer(page);
   await shell.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Wrote and ran.')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'proposed.txt'), 'utf8')).toBe(
@@ -80,16 +90,18 @@ test('a grant for the session, where Copilot offers it, names what it allows, st
   await startThread(page, project, 'fetch a page');
   const conv = conversation(page);
   // Copilot offers no session approval for a URL, and uam adds none.
-  const fetch = conv.getByRole('group', { name: 'Fetch URL' });
+  const fetch = request(page, 'Fetch a web page');
   await expect(fetch.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(fetch.getByRole('button', { name: /in this session$/ })).toHaveCount(0);
   await fetch.getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
 
   await send(page, 'four writes');
-  const card = (n: number) => conv.getByRole('group', { name: 'Write file' }).filter({ hasText: `s${n}.txt` });
+  const card = (n: number) => request(page, 'Write a file').filter({ hasText: `s${n}.txt` });
   for (const n of [1, 2]) {
-    await expect(card(n).getByRole('button', { name: 'Allow all writing of files in this session' })).toBeVisible();
+    await expect(card(n).getByRole('button', { name: 'Allow in this session' })).toHaveAccessibleDescription(
+      'In this session: every file write',
+    );
     // The main button stands last, at the right.
     await expect(card(n).getByRole('button').last()).toHaveText('Allow once');
     // The next request comes to the place of this one.
@@ -98,7 +110,7 @@ test('a grant for the session, where Copilot offers it, names what it allows, st
   }
   await expect(card(3).getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(card(3).getByRole('button').last()).toHaveText('Allow once');
-  await card(3).getByRole('button', { name: 'Allow all writing of files in this session' }).click();
+  await card(3).getByRole('button', { name: 'Allow in this session' }).click();
   // The session approval covers the fourth write: no card.
   await expect(conv.getByText('Four written.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -124,40 +136,39 @@ test('a destructive shell request says why and has no main button; a harmless on
     ],
   ]);
   await startThread(page, project, 'touch then clean');
-  const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const cards = request(page, 'Run a shell command');
   const background = (el: Element) => getComputedStyle(el).backgroundColor;
 
   const harmless = cards.filter({ hasText: 'touch harmless.txt' });
   await expect(harmless.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(harmless.getByText('Deletes files')).toHaveCount(0);
-  await expect(harmless.getByText('Outside the project')).toHaveCount(0);
+  await expect(harmless).not.toHaveAccessibleName(/outside the project/);
   // Allow once is the filled main button; Deny is neutral, not red.
   const deny = harmless.getByRole('button', { name: 'Deny' });
   expect(await harmless.getByRole('button', { name: 'Allow once' }).evaluate(background)).not.toBe(
     await deny.evaluate(background),
   );
   // The session option says what it allows and until when.
-  await harmless.getByRole('button', { name: 'Allow all touch commands in this session' }).hover();
-  await expect(page.getByRole('tooltip')).toHaveText(
-    'Allows every touch command without asking until this Copilot session ends.',
+  const wider = harmless.getByRole('button', { name: 'Allow in this session' });
+  await expect(wider).toHaveAccessibleDescription('In this session: every touch command');
+  await expect(harmless.getByText('In this session: every touch command')).toBeVisible();
+  // No stands apart from the two that allow it.
+  const [no, more, yes] = await Promise.all(
+    [deny, wider, harmless.getByRole('button', { name: 'Allow once' })].map(async (one) => (await one.boundingBox())!),
   );
+  expect(more.x - (no.x + no.width)).toBeGreaterThanOrEqual(24);
+  expect(yes.x).toBeGreaterThan(more.x + more.width);
   await harmless.getByRole('button', { name: 'Allow once' }).click();
 
   const risky = cards.filter({ hasText: 'rm -f' });
-  await expect(risky.getByText('Outside the project · Deletes files · Changes file permissions')).toBeVisible();
-  // The command wraps only at spaces, so no line break splits "rm -f"; the card spans the column, Deny at its left and Allow once at its right.
+  await expect(risky).toHaveAccessibleName('Permission: Run a shell command outside the project');
+  await expect(risky.getByText('Deletes files · Changes file permissions')).toBeVisible();
+  // The command wraps only at spaces, so no line break splits "rm -f".
   const flag = risky.locator('pre span', { hasText: /^-f$/ });
   // `pre` is the word that the code block keeps whole: it breaks no line inside it.
   expect(await flag.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('pre');
-  const box = (await risky.boundingBox())!;
-  const column = (await risky.evaluate((el) => el.parentElement!.getBoundingClientRect().width))!;
-  expect(Math.abs(box.width - column)).toBeLessThan(2);
-  const denyBox = (await risky.getByRole('button', { name: 'Deny' }).boundingBox())!;
-  const onceBox = (await risky.getByRole('button', { name: 'Allow once' }).boundingBox())!;
-  expect(denyBox.x - box.x).toBeLessThan(box.width / 4);
-  expect(box.x + box.width - (onceBox.x + onceBox.width)).toBeLessThan(box.width / 4);
   // No option is the main button: Allow once looks like Deny, and stays last.
-  // The previous approval leaves the pointer over this card. Compare both buttons at rest.
+  // The previous approval leaves the pointer over this button. Compare both buttons at rest.
   await page.mouse.move(0, 0);
   const once = risky.getByRole('button', { name: 'Allow once' });
   expect(await once.evaluate(background)).toBe(await risky.getByRole('button', { name: 'Deny' }).evaluate(background));
@@ -197,11 +208,10 @@ test('switching to yolo allows the waiting request; later requests run with no c
     'Two written.',
   );
   await startThread(page, project, 'wait for yolo');
-  const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const cards = request(page, 'Run a shell command');
   await expect(cards).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  // With a pending request, the settings chip holds the permission controls.
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
+  await openPermissions(page);
   const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
   await expect(allowAll).toContainText('Also allows 1 waiting request');
   await expect(allowAll).toContainText('printf one > one.txt');
@@ -256,18 +266,14 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeVisible();
 
   await send(page, 'still asks me');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await card.getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'assisted.txt'))).toBe(false);
 });
 
-test('a command that uses UAM waits on a card that says why; Allow all holds none', async ({
-  page,
-  project,
-  model,
-}) => {
+test('a command that uses UAM waits and its form says why; Allow all holds none', async ({ page, project, model }) => {
   // The text names UAM's command, and the command itself only prints it.
   const uses = (id: string) => [
     { id, name: 'bash', arguments: { command: 'echo "uam web" MARKER', description: 'Name UAM' } },
@@ -281,10 +287,10 @@ test('a command that uses UAM waits on a card that says why; Allow all holds non
 
   // uam makes the CLI ask, and holds the request.
   await send(page, 'name uam');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'MARKER' });
+  const card = request(page, 'Run a shell command').filter({ hasText: 'MARKER' });
   await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  // The card says why uam asks; it once read "No reason provided".
+  // It says why uam asks; it once read "No reason provided".
   const why =
     "It names UAM's own command, port or address. UAM works with the owner's rights, so only the owner can allow this.";
   await expect(card).toContainText(why);

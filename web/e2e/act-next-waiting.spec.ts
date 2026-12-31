@@ -55,7 +55,7 @@ for (const [what, size, touch] of [
       await page.setViewportSize(size);
       const conv = conversation(page);
       await expect(line(page)).toHaveCount(0);
-      await conv.getByRole('button', { name: 'Allow once' }).click();
+      await page.getByRole('button', { name: 'Allow once' }).click();
       const next = line(page);
       await expect(next).toHaveText(/^Next: The (first|second) question · 2 wait$/);
       await expect(threadState(page, 'Finished')).toBeVisible();
@@ -73,8 +73,8 @@ for (const [what, size, touch] of [
           height: el.scrollHeight,
           foot: el.getBoundingClientRect().bottom,
         }));
-      // The answered card can leave a moment after the header says Finished, and it takes its height with it.
-      await expect(conv.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
+      // The form can leave a moment after the header says Finished, and it takes its height with it.
+      await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
       // Steady: two equal reads in a row.
       let before = { top: 0, height: 0, foot: 0 };
       await expect

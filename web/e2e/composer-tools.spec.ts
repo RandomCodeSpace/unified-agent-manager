@@ -511,7 +511,7 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
 
   // While a turn runs the choice is locked, with the reason.
   await send(page, 'hold the agent');
-  const allow = conv.getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
   await openTools(page, 'Agent');
   await expect(reviewer).toBeChecked();

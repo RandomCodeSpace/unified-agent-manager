@@ -426,7 +426,7 @@ test('a row counts only the files its own Thread changed, at page load and when 
   );
   model.reply('nothing more to change', 'Nothing changed.');
   await startThread(page, project, 'make the counted file');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Counted file made.')).toBeVisible();
   const row = rowOf(page, 'Counted thread');
   await expect(row).not.toContainText('changed');
