@@ -219,7 +219,7 @@ describe('the live line', () => {
     expect(document.querySelector('[aria-label^="Time in this thread"]')).toBeNull();
     expect(document.querySelector('[data-phase]')).toBeNull();
     const foot = document.querySelector('[data-composer-foot]')!;
-    expect(foot.closest('[class*="@container/toolbar"]')!.querySelector('[aria-label="Stop turn"]')).not.toBeNull();
+    expect(foot.closest('form')!.querySelector('[aria-label="Stop turn"]')).not.toBeNull();
     expect(foot.textContent).not.toContain('Current branch');
     expect(foot.textContent).not.toContain('Local');
     expect(foot.textContent).not.toContain('Files');
