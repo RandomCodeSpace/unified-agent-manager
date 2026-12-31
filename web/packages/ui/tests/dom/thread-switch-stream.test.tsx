@@ -239,6 +239,21 @@ test('a stream opened on a deleted Thread is dropped with a notice and reopens a
   expect(view.state.connection).toBe('connected');
 });
 
+test('a Thread chosen while the service looks for the one before stays: the late 404 opens the stream on it', async () => {
+  let gone!: (reason: unknown) => void;
+  const { view, select, setNotice } = setup(
+    async () => {},
+    () => new Promise((_, reject) => (gone = reject)),
+  );
+  FakeSource.opened[0].fail();
+  select('t2');
+  await act(async () => gone(new ApiError(404, 'session not found')));
+  expect(view.state.selectedId).toBe('t2');
+  expect(setNotice).not.toHaveBeenCalled();
+  expect(FakeSource.opened).toHaveLength(2);
+  expect(FakeSource.opened[1].session).toBe('t2');
+});
+
 test("a deleted Thread's draft and review marks leave this browser with it, not at the next snapshot", async () => {
   setup(async () => {});
   const stream = FakeSource.opened[0];

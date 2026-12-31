@@ -186,9 +186,12 @@ export function useEventStream({
         if (!isStatus(err, 404)) return reconnect();
         recentTasks.remove(opened);
         forgetArchive(opened);
-        dispatch({ type: 'select', id: null });
-        setNotice('That thread no longer exists.');
-        // No snapshot came on this stream: a new one opens on no Thread, with the Thread list.
+        // A Thread chosen meanwhile stays: only the one still selected is dropped with a notice.
+        if (selected() === opened) {
+          dispatch({ type: 'select', id: null });
+          setNotice('That thread no longer exists.');
+        }
+        // No snapshot came on this stream: a new one opens on the Thread selected now, or on none, with the Thread list.
         setStreamKey(increment);
       });
     };
