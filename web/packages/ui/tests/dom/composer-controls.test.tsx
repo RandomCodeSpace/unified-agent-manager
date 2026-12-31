@@ -12,6 +12,7 @@ import {
   fill,
   log,
   openMenu,
+  openSubmenu,
   openTask,
   openTool,
   openWork,
@@ -915,7 +916,9 @@ describe('the permissions picker and the requests it bypasses', () => {
     const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t6');
-    const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · .*2 allowed$/);
+    // While a request waits, the permissions are in the menu of its foot.
+    await openMenu(user, 'More actions');
+    const menu = await openSubmenu(user, 'Permissions');
     const allowAll = menu.getByRole('menuitemradio', { name: /^Allow all/ });
     expect(allowAll.textContent).toContain('Also allows 1 waiting request');
     expect(allowAll.textContent).toContain('chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*');
@@ -929,7 +932,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     expect(grants.textContent).toContain('Copilot cannot drop one alone.');
     expect(within(grants).getAllByRole('button')).toHaveLength(1);
     await user.click(within(grants).getByRole('button', { name: 'Revoke all' }));
-    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: /^Allowed for this session/ })).toBeNull());
   });
 
   test("a grant names a file in the Thread's folder relative to it, a file outside by its whole path and a command as written", async () => {

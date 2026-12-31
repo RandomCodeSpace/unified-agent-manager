@@ -34,6 +34,7 @@ export function FieldsBody({
   picks,
   tried,
   disabled,
+  onConfirm,
 }: Readonly<{
   id: string;
   questions: readonly Question[];
@@ -41,6 +42,8 @@ export function FieldsBody({
   /** A field that is empty and must not be says so. */
   tried: boolean;
   disabled: boolean;
+  /** A double click on a choice sends the form. */
+  onConfirm: () => void;
 }>) {
   return (
     <div className="grid items-start gap-x-5 gap-y-3 @min-[36.25rem]/toolbar:grid-cols-2 @min-[56.25rem]/toolbar:grid-cols-3">
@@ -140,6 +143,7 @@ export function FieldsBody({
               multiple={multiple}
               chosen={pick.choices}
               onChoose={choose}
+              onConfirm={onConfirm}
               disabled={disabled}
               // Short ones stand in one line, as far as it goes.
               className={cn(inLine && 'flex flex-wrap gap-x-4')}

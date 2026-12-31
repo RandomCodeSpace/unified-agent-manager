@@ -125,9 +125,9 @@ test('on a phone a thread whose project is gone has no project settings', async 
 });
 
 test('beside a question, whose row has no place for the ring, More actions opens the Tools', async () => {
-  const { user } = await openTask('t2').catch(() => ({ user: userEvent.setup() }));
+  const { user } = await openTask('t2');
   const more = await openMenu(user, 'More actions');
-  expect(rows(more)).toEqual(['Tools', 'Stop turn']);
+  expect(rows(more)).toEqual(['Tools']);
   await user.click(more.getByRole('menuitem', { name: 'Tools' }));
   const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await user.click(tools.getByRole('button', { name: 'MCP servers…' }));

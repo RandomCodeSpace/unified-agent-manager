@@ -21,7 +21,7 @@ const stored = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]
 describe('a command that waits for a secret', () => {
   test('shows the exact command, masks the value, and sends it to the command only', async () => {
     const { user, mock, box, send } = await openSecret('token');
-    expect(box.getByText('npm publish --access public')).toBeTruthy();
+    expect(box.getByRole('group', { name: 'Command' }).textContent).toBe('npm publish --access public');
     expect(box.getByText('The agent asks')).toBeTruthy();
     expect(composer()).toBeNull(); // no message box for the value to end up in
     expect(send.getAttribute('aria-disabled')).toBe('true');
@@ -68,7 +68,8 @@ describe('a command that waits for a secret', () => {
   test('a host key check is a yes or a decline, with nothing to type', async () => {
     const { user, mock, box, send } = await openSecret('host');
     expect(box.queryByRole('textbox')).toBeNull();
-    expect(box.getByText(/ED25519 key fingerprint/)).toBeTruthy();
+    expect(box.getByText('ED25519 key')).toBeTruthy();
+    expect(box.getByText('Trust this server?', { ignore: '[data-request] *' })).toBeTruthy();
     await user.click(send);
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ answers: [['yes']] });

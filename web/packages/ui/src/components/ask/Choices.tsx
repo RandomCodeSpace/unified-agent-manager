@@ -82,7 +82,7 @@ export function Choices({
   agent?: boolean;
   disabled?: boolean;
   className?: string;
-  onConfirm?: (choice: string) => void;
+  onConfirm?: () => void;
   'aria-label'?: string;
   'aria-labelledby'?: string;
 }>) {
@@ -113,7 +113,7 @@ export function Choices({
       }}
       onDoubleClick={(event: MouseEvent<HTMLElement>) => {
         const radio = (event.target as Element).closest('label')?.querySelector('input');
-        if (radio && !radio.disabled) onConfirm?.(radio.value);
+        if (radio && !radio.disabled && chosen.includes(radio.value)) onConfirm?.();
       }}
     />
   );

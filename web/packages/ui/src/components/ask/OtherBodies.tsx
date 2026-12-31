@@ -3,7 +3,7 @@ import { Card, CodeBlock, DescriptionList, InputGroup, Link, ScrollArea, Text, T
 import { Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
 import type { Interaction, PlanReview, SecretRequest } from '../../api';
-import { hostKey } from '../../lib/requests';
+import { hostKey, isTitle } from '../../lib/requests';
 import { Markdown, Note } from '../common';
 import { PLAN_ACTION_LABEL, ReadPlan } from '../Plan';
 import { Button } from '../ui/button';
@@ -30,8 +30,12 @@ export function PlanBody({
   const reader = <ReadPlan key={plan.request_id} plan={plan} sessionId={sessionId} planVersion={planVersion} />;
   return (
     <>
-      {/* The head has its first line. */}
-      {summary?.trim().includes('\n') && <Text className="whitespace-pre-line">{summary}</Text>}
+      {/* The head has its first line. A long one scrolls by itself, so that the actions below it stay near. */}
+      {!!summary && !isTitle(summary) && (
+        <ScrollArea label="Summary" fade more className="max-h-24">
+          <Text className="whitespace-pre-line">{summary}</Text>
+        </ScrollArea>
+      )}
       {content ? (
         <Card title="The plan" aside={reader}>
           <ScrollArea label="The plan" fade more className="max-h-40">

@@ -3,7 +3,7 @@
 
 import type { ComposerLive } from '@nodaic/chat';
 import { useMemo } from 'react';
-import type { Option, SessionDetail } from '../../api';
+import type { Option, PlanAction, SessionDetail } from '../../api';
 import { answered, fieldHint } from '../../lib/answer';
 import {
   computerRule,
@@ -18,6 +18,7 @@ import {
   type RequestShape,
 } from '../../lib/requests';
 import { subagentName } from '../../lib/subagents';
+import { PLAN_ACTION_LABEL } from '../Plan';
 import type { Asking, ComposerTask, Requests } from './shared';
 import type { ComposerAnswer } from './useAnswer';
 import type { AnswerPicks } from './usePicks';
@@ -107,13 +108,16 @@ export interface FormProps {
   busy: string | null;
 }
 
+/** The scope beside the words of its own button, which say that it is for this session. */
+export const scopeAlone = (scope: string) => scope.replace(/^In this session: /, '');
+
 /** What a permission's wider yes, or a rule for the owner's computer, allows from now on. */
 export function scopeOf({ shape, asking: { interaction } }: Ask): string {
   if (shape === 'computer') return computerRule(interaction.questions?.[0]?.text ?? '');
   if (shape !== 'permission') return '';
-  return permissionButtons(interaction.options ?? [], true)
-    .wider.flatMap((b) => b.scope ?? [])
-    .join('. ');
+  const wider = permissionButtons(interaction.options ?? [], true).wider.filter((b) => b.scope);
+  // One of some names its button, so that nobody reads it as the scope of another.
+  return wider.map((b) => (wider.length > 1 ? `${b.words}: ${scopeAlone(b.scope!)}` : b.scope)).join('. ');
 }
 
 /** The quiet words before the buttons. */
@@ -127,6 +131,8 @@ export function noteOf({ ask, picks }: FormProps, hasText: boolean): string {
   if (shape === 'secret') return secretNote(interaction.secret!, interaction.questions?.[0]?.text ?? '');
   if (ask.field && asking.kind !== 'permission' && hasText && !picks.ownText && picks.staged.length)
     return 'Your text stays here. The choice above is sent, not the text.';
+  // The plan can be so long that nobody sees which action the button takes.
+  if (asking.kind === 'plan') return picks.staged[0] ? PLAN_ACTION_LABEL[picks.staged[0] as PlanAction] : '';
   if (asking.kind !== 'question') return '';
   const { questions } = asking;
   if (questions.length > 1)

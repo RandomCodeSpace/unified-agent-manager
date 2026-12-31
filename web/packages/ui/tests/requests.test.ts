@@ -148,3 +148,9 @@ test("ssh's question about an unknown server reads as the server and its key", (
   });
   assert.equal(hostKey('Password:'), null);
 });
+
+test('an approval of UAM has names and paths, never Markdown', () => {
+  const text = 'Delete [branch](https://example.test)?';
+  const approval = { ...asks({ text, choices: ['Allow once'] }), id: 'uam-approval-1' };
+  assert.deepEqual(requestHead(approval, {}), { kind: 'Question', title: text, whole: true });
+});

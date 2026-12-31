@@ -6,7 +6,7 @@ import { CodeBlock, Menu, MenuSubmenu, Row, RowList, ScrollArea, Separator, Text
 import { CircleX, Ellipsis, Paperclip, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import type { RequestHead } from '../../lib/requests';
+import { isTitle, type RequestHead } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
 import { FieldsBody } from '../ask/FieldsBody';
 import { LinkBody, PlanBody, SecretBody } from '../ask/OtherBodies';
@@ -27,6 +27,7 @@ import {
   buttonsOf,
   noteOf,
   readAsk,
+  scopeAlone,
   scopeOf,
   type Ask,
   type AnswerWith,
@@ -85,28 +86,34 @@ export function AskQuestion({
     !question.header &&
     !interaction.detail &&
     !others.length &&
-    stripInlineMarkdown(question.text.trim()) === ask.head.title
+    ask.head.whole
       ? copyClass(ask.head, false)
       : undefined;
 
-  // No key sends a form whose end nobody saw, with a choice there that the agent recommends: Enter first goes on in it.
+  // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
+  // goes on in the form.
   const sawEnd = useRef(false);
   const below = () => {
     const { scrollHeight = 0, clientHeight = 0, scrollTop = 0 } = area.current ?? {};
     return scrollHeight - clientHeight - scrollTop > 8;
   };
+  function goOn(): boolean {
+    if ((shape !== 'several' && shape !== 'fields') || sawEnd.current || !below()) return false;
+    area.current?.scrollBy({ top: area.current.clientHeight * 0.8 });
+    return true;
+  }
   function onKeyDownCapture(e: KeyboardEvent<HTMLElement>) {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing || (shape !== 'several' && shape !== 'fields')) return;
-    if (!(e.target instanceof HTMLInputElement) || sawEnd.current || !below()) return;
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement) || !goOn()) return;
     e.preventDefault();
     e.stopPropagation();
-    area.current?.scrollBy({ top: area.current.clientHeight * 0.8 });
   }
+  const confirm = () => {
+    if (!goOn()) onConfirm();
+  };
 
   return (
     <>
       <div
-        key={interaction.id}
         data-request=""
         className={cn(
           'flex min-h-0 flex-col [--ask-room:max(5rem,45dvh-8.5rem)]',
@@ -139,7 +146,7 @@ export function AskQuestion({
           <Title ask={ask} labelId={labelId} several={others.length > 0} />
           {body()}
           {scope.length > NOTE_MAX && (
-            <Text id={`${NOTE_ID}`} size="s" tone="neutral" className="[overflow-wrap:anywhere]">
+            <Text id={NOTE_ID} size="s" tone="neutral" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {scope}
             </Text>
           )}
@@ -198,11 +205,19 @@ export function AskQuestion({
             picks={picks}
             tried={answer.tried}
             disabled={disabled}
+            onConfirm={confirm}
           />
         );
       case 'several':
         return (
-          <SeveralBody id={interaction.id} questions={questions} picks={picks} labelId={labelId} disabled={disabled} />
+          <SeveralBody
+            id={interaction.id}
+            questions={questions}
+            picks={picks}
+            labelId={labelId}
+            disabled={disabled}
+            onConfirm={confirm}
+          />
         );
       default:
         return (
@@ -213,7 +228,7 @@ export function AskQuestion({
               picks={picks}
               labelId={labelId}
               disabled={disabled}
-              onConfirm={onConfirm}
+              onConfirm={confirm}
             />
           )
         );
@@ -240,6 +255,8 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
     if (said === head.title) return title;
     return said && <Text className="whitespace-pre-wrap [overflow-wrap:anywhere]">{interaction.detail}</Text>;
   }
+  // PlanBody has a summary that is no title.
+  if (shape === 'plan' && !isTitle(asking.kind === 'plan' ? (asking.plan.summary ?? '') : '')) return null;
   if (shape !== 'choice' && shape !== 'several') return title;
   const question = asking.kind === 'question' ? asking.questions[0] : undefined;
   const text = question?.text ?? '';
@@ -258,7 +275,7 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
       {question.header}
     </Text>
   );
-  if (stripInlineMarkdown(text.trim()) === head.title)
+  if (head.whole)
     return (
       <>
         {header}
@@ -406,9 +423,9 @@ export function AskFoot({
             <span>{button.words}</span>
             <span
               aria-hidden="true"
-              className="text-caption font-normal whitespace-normal text-muted [overflow-wrap:anywhere] @min-[30rem]/toolbar:hidden"
+              className="text-caption font-normal whitespace-pre-wrap text-muted [overflow-wrap:anywhere] @min-[30rem]/toolbar:hidden"
             >
-              {button.scope.replace(/^In this session: /, '')}
+              {scopeAlone(button.scope)}
             </span>
           </span>
         ) : (
@@ -477,8 +494,9 @@ export function AskFoot({
         size="s"
         tone="neutral"
         aria-live="polite"
+        // A rule keeps each of its spaces.
         className={cn(
-          'min-w-0 flex-1 px-1 [overflow-wrap:anywhere]',
+          'min-w-0 flex-1 px-1 whitespace-pre-wrap [overflow-wrap:anywhere]',
           wider.length > 0
             ? '@max-[30rem]/toolbar:hidden'
             : '@max-[30rem]/toolbar:order-first @max-[30rem]/toolbar:basis-full @max-[30rem]/toolbar:px-2 @max-[30rem]/toolbar:not-empty:pb-1',

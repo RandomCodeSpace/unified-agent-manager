@@ -47,7 +47,7 @@ describe('since you left', () => {
     await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
   });
 
-  test('deciding a card in the conversation clears it too', async () => {
+  test('deciding a permission clears it too', async () => {
     seen(69.5);
     const state = data.seed();
     state.tasks
@@ -68,8 +68,7 @@ describe('since you left', () => {
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t20');
     await screen.findByText(/^Since you left/);
-    const card = within(screen.getByRole('group', { name: 'Run shell command' }));
-    await user.click(card.getByRole('button', { name: 'Allow once' }));
+    await user.click(screen.getByRole('button', { name: 'Allow once' }));
     await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
   });
 

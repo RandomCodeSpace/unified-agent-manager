@@ -94,6 +94,8 @@ export function permissionFacts(ix: Interaction, roots: string[]): PermissionFac
 export interface RequestHead {
   kind: string;
   title: string;
+  /** The title is the complete question, so the body does not need it a second time. */
+  whole?: boolean;
 }
 
 /** What a permission would do, as an order: "Run a shell command outside the project". */
@@ -132,21 +134,23 @@ export function requestHead(
     case 'choice': {
       const { header } = ix.questions?.[0] ?? {};
       const only = shapeOf(ix) === 'choice';
+      // What UAM asks an approval for has names and paths: data, never Markdown.
+      const plain = ix.id.startsWith('uam-approval-') ? (words: string) => words : stripInlineMarkdown;
       // A title that names nobody new says less than the question itself.
       const named = ix.title && ix.title !== 'Question from Copilot' ? ix.title : '';
-      const asked = text.trim().includes('\n') || text.length > HEAD_MAX ? '' : stripInlineMarkdown(text.trim());
-      return {
-        kind: `Question${from}`,
-        title: only
-          ? asked || header || named || stripInlineMarkdown(line(text))
-          : named || line(ix.detail) || header || asked,
-      };
+      const asked = text.trim().includes('\n') || text.length > HEAD_MAX ? '' : plain(text.trim());
+      const title = only ? asked || header || named || plain(line(text)) : named || line(ix.detail) || header || asked;
+      const whole = only && isTitle(text) && title === plain(text.trim());
+      return { kind: `Question${from}`, title, ...(whole && { whole }) };
     }
   }
 }
 
 /** The head has one line: about so many letters fit on a wide page. */
-export const HEAD_MAX = 80;
+const HEAD_MAX = 80;
+
+/** A short text of one line reads as a title. A longer one would be a wall of heavy text. */
+export const isTitle = (text: string): boolean => text.length <= 240 && !text.trim().includes('\n');
 
 /** The server and the key in ssh's question about a server that it does not know, and what else it says; null for any other text. */
 export function hostKey(text: string): { server: string; kind: string; key: string; more: string } | null {

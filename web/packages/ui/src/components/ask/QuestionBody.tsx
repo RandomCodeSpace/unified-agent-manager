@@ -5,19 +5,17 @@ import type { Interaction, Question } from '../../api';
 import { fieldHint } from '../../lib/answer';
 import { cn } from '../../lib/cn';
 import { splitBlocks } from '../../lib/markdown';
+import { isTitle } from '../../lib/requests';
 import type { AnswerPicks } from '../composer/usePicks';
 import { Markdown } from '../common';
 import { ApprovalDetails } from '../interactions/parts';
 import { Input } from '../ui/input';
 import { Choices } from './Choices';
 
-/** Up to so many characters, a first paragraph reads as a title. */
-const TITLE_MAX = 240;
-
 /** The question with the weight of a title. What it explains in more paragraphs, or in one long one, reads as text. */
 export function AskedText({ text }: Readonly<{ text: string }>) {
   const [title, ...rest] = splitBlocks(text);
-  if (title.length > TITLE_MAX) return <Markdown uam text={text} />;
+  if (!isTitle(title)) return <Markdown uam text={text} />;
   return (
     <div className="flex flex-col gap-1">
       <Markdown strong size="reading" uam text={title} />
@@ -58,9 +56,7 @@ export function ChoiceBody({
           agent
           disabled={disabled}
           aria-labelledby={labelId}
-          onConfirm={(choice) => {
-            if (picks.staged.includes(choice)) onConfirm();
-          }}
+          onConfirm={onConfirm}
         />
       )}
     </>
@@ -74,12 +70,15 @@ export function SeveralBody({
   picks,
   labelId,
   disabled,
+  onConfirm,
 }: Readonly<{
   id: string;
   questions: readonly Question[];
   picks: AnswerPicks;
   labelId: string;
   disabled: boolean;
+  /** A double click on a choice answers all of them. */
+  onConfirm: () => void;
 }>) {
   return questions.map((question, i) => {
     const label = `${labelId}-${i}`;
@@ -111,6 +110,7 @@ export function SeveralBody({
             agent
             disabled={disabled}
             aria-labelledby={label}
+            onConfirm={onConfirm}
           />
         )}
         {question.custom && (

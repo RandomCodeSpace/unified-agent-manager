@@ -337,6 +337,7 @@ function ComposerView({
             )}
             {ask && (
               <AskQuestion
+                key={ask.asking.interaction.id}
                 ask={ask}
                 requests={requests}
                 task={task}
