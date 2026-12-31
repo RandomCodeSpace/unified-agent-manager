@@ -27,7 +27,7 @@ test('a Thread the service suggests settling says "can settle" beside its Projec
 
   // Tooltip: the row's own tip gives the reason.
   await user.hover(side.getByRole('button', { name: /^Sign the release archives.*can settle/ }));
-  expect((await screen.findByRole('tooltip')).textContent).toContain(`Can settle: ${REASON}`);
+  await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain(`Can settle: ${REASON}`));
   await user.unhover(row());
 
   // Acting on it is the row's own Settle, which comes with the pointer.

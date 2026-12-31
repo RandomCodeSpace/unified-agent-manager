@@ -48,7 +48,7 @@ const head = () => askForm().querySelector('.nd-live')!.textContent;
 
 test('a write request shows its change as a diff: no git headers, and the path once', async () => {
   await openAsk(write);
-  const table = await ask().findByRole('table');
+  const table = await ask().findByRole('group', { name: /^Changes of/ });
   expect(table.textContent).toContain('hi');
   const change = ask().getByRole('region', { name: 'Proposed change' });
   // The parts of a path that is cut to its place are for the eye alone.
@@ -86,7 +86,7 @@ test('a command breaks only at its spaces, so no line break splits a flag', asyn
 
 test('paths in the Thread folder read relative to it, and a path outside it stays whole', async () => {
   const { unmount } = await openAsk(write, (thread) => (thread.workdir = '/tmp'));
-  await ask().findByRole('table');
+  await ask().findByRole('group', { name: /^Changes of/ });
   const change = () => ask().getByRole('region', { name: 'Proposed change' }).textContent;
   expect(change()).toContain('uam-fixture-probe.txt');
   expect(change()).not.toContain(PATH);

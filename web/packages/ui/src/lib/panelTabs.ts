@@ -1,4 +1,3 @@
-import type { DiffPosition } from '@nodaic/ui';
 import { createContext } from 'react';
 import type { CommandOutput } from '../components/CommandOutput';
 import { keptMap } from './kept';
@@ -9,9 +8,10 @@ export interface PanelPlace {
   top: number;
   /** The place comes from an earlier visit of the Thread: nothing scrolls away from it until the reader does. */
   held?: boolean;
-  /** Changes: the file it had open, and the line of its diff that the reader had reached. */
+  /** The name of a view that keeps its own place, for example the lines of a file. */
+  name?: string;
+  /** Changes: the file it had open. */
   file?: string;
-  diff?: DiffPosition;
   /** Changes: the ask of a turn that it followed, which is followed once. */
   turn?: number;
 }
@@ -23,6 +23,10 @@ export const PlaceContext = createContext<PanelPlace | null>(null);
 export function markPlace(place: PanelPlace | null, at: Partial<PanelPlace>) {
   if (place) Object.assign(place, at);
 }
+
+let names = 0;
+/** The name of this place for a view that keeps the place itself. A tab that comes back has the same one. */
+export const placeName = (place: PanelPlace): string => (place.name ??= `place ${++names}`);
 
 /** One thing open at the right of a Thread. */
 export type PanelTab = { key: string; place: PanelPlace } & (

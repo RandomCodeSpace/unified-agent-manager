@@ -84,6 +84,7 @@ export function useAskHead(
       code: false,
       tone: 'attention',
       since: interaction.time,
+      time: undefined,
       progress:
         list.length > 1
           ? {

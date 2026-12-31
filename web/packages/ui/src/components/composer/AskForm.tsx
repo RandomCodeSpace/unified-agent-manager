@@ -34,7 +34,6 @@ import {
 import type { Asking, Requests } from './shared';
 import type { KeptDraft } from './useKeptDraft';
 import type { SendRules } from './useSendRules';
-import type { ComposerStop } from './useStop';
 
 /**
  * The head has one line. Where that is too short for its title, the title stands in the body too: the width of the field
@@ -336,7 +335,7 @@ export function askOf(
   const scoped = longScope(ask) ? SCOPE_ID : undefined;
   // New buttons for each request: the page lets no press on the one before count for the next one (lib/pressGuard).
   const draw = (button: AnswerWith) => (
-    <AskButton key={`${id} ${button.key}`} {...props} button={button} describedBy={button.scope && scoped} />
+    <AskButton key={`${id} ${button.key}`} {...props} button={button} describedBy={button.scope ? scoped : undefined} />
   );
   // The button of the form sends what is picked or typed; a request without an answer of its own has none.
   const sends = buttons && !buttons.yes && shape !== 'permission' && shape !== 'browser' && shape !== 'computer';
@@ -444,9 +443,11 @@ export function AskStart({
         </Menu>
       )}
       {(busy === 'stop' || stopping) && (
-        <Text as="output" size="s" tone="neutral">
-          Stopping…
-        </Text>
+        <output>
+          <Text as="span" size="s" tone="neutral">
+            Stopping…
+          </Text>
+        </output>
       )}
       {extra}
       {permission && !rules.empty && (

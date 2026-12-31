@@ -4,7 +4,7 @@ import { Copy, Ellipsis, Eye, ShieldAlert, Undo2 } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import { describeError, type ChangeFile, type FileDiff as FileDiffData } from '../../api';
 import { useCopied } from '../../lib/clipboard';
-import { PlaceContext, markPlace } from '../../lib/panelTabs';
+import { PlaceContext, placeName } from '../../lib/panelTabs';
 import { fileDigest, riskOf, type ReviewComment } from '../../lib/review';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
@@ -153,8 +153,8 @@ export function OpenFile({
         draftLine={draftLine}
         quiet={quiet}
         onAsked={onAsked}
-        position={place?.diff}
-        onPosition={(at) => markPlace(place, { diff: at })}
+        onAgain={() => setDiff((d) => d && { ...d, key: '' })}
+        memory={place ? `${placeName(place)} ${f.path}` : undefined}
         aside={
           <span className="flex flex-wrap items-center gap-2 pointer-coarse:mr-0.5 pointer-coarse:gap-5">
             {risk && (

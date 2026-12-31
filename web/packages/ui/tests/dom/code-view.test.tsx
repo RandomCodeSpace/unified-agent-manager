@@ -10,19 +10,20 @@ vi.mock('../../src/lib/highlight', async (load) => {
   return { ...real, highlight: vi.fn(real.highlight) };
 });
 
-test('a long file previews whole and plain at once, then highlights a slice per frame down to its last line', async () => {
+test('a long file is there at once, and each part of it gets its colours a slice per frame', async () => {
   const lines = 1000;
   const text =
     Array.from({ length: lines }, (_, i) => `export const value${i + 1} = compute("line ${i + 1}");`).join('\n') + '\n';
-  const { container } = render(<CodeView path="src/big.ts" text={text} />);
-  const shown = () => [...container.querySelectorAll('.nd-code-tokens [data-nd-line], [data-nd-line]')];
-  // Every line is in the page from the first render, highlighted or not.
-  expect(shown()).toHaveLength(lines);
-  expect(shown().at(-1)!.textContent).toContain(`line ${lines}`);
+  const { container } = render(<CodeView path="src/big.ts" text={text} line={lines} />);
+  const shown = () => [...container.querySelectorAll('.nd-listing-line')];
+  await waitFor(() => expect(shown().at(-1)!.textContent).toContain(`line ${lines}`));
+  expect(shown().at(-1)!.getAttribute('aria-current')).toBe('location');
   // The highlighter loads, then the slices light up in turn until the last line has its colours.
   await waitFor(() =>
     expect(shown().at(-1)!.querySelector('[data-kind="string"]')?.textContent).toBe(`"line ${lines}"`),
   );
+  const slices = vi.mocked(highlighter.highlight).mock.calls.map(([, code]) => code.split('\n').length);
+  expect(Math.max(...slices)).toBe(150);
 });
 
 test('opening the removed lines of a change makes it the change in view, and closing them does not', async () => {

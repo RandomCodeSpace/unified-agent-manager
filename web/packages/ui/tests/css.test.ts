@@ -36,9 +36,12 @@ test('a pane that holds much has an opaque background and nothing in it that com
   // Without a background of its own the browser draws the whole page again for each step of a scroll: 18 pictures a
   // second in place of 59 on a machine without a graphics card.
   assert.match(source('@nodaic/ui/css/rows.css'), /\.nd-items\{[^}]*background:var\(--nd-surface\)/);
-  // The diff of an open file scrolls in Nodaic's Diff, on a ground of its own.
-  assert.match(source('components/changes/fileView.tsx'), /scroll="box"/);
-  assert.match(source('@nodaic/ui/css/diff.css'), /\.nd-diff-view\{[^}]*background:var\(--nd-surface\)/);
+  // The changed lines scroll in Nodaic's CodeFiles, on a ground of its own.
+  assert.match(source('components/changes/fileView.tsx'), /<CodeFiles\b/);
+  assert.match(
+    source('@nodaic/ui/css/code-files.css'),
+    /\.nd-listing(?![\w-])[^{}]*\{[^}]*background:var\(--nd-surface\)/,
+  );
   assert.match(
     source('@nodaic/chat/css/conversation.css'),
     /\.nd-conversation-view\{[^}]*background:var\(--nd-surface\)/,
@@ -193,7 +196,12 @@ const LOOKS = [
     /\.nd-items-row\[data-current\]\{[^}]*background:var\(--nd-over\)/,
     'the open Thread row, or the card that hides it, has the selected ground',
   ],
-  ['@nodaic/ui/css/rows.css', /box-shadow/, 'a Thread row is flat on the rail: no shadow and no ring', false],
+  [
+    '@nodaic/ui/css/rows.css',
+    /(?:^|\})(?![^{}]*\[data-opened)[^{}]*\{[^}]*box-shadow/,
+    'a Thread row is flat on the rail, unless its content is open in it: no shadow and no ring',
+    false,
+  ],
   ['components/sidebar/threadRows.tsx', /<Rows cards\b/, 'a Thread and those it started are one card'],
   [
     'components/sidebar/threadRows.tsx',
@@ -206,9 +214,9 @@ const LOOKS = [
     'the row the work is at is marked "now" in the activity blue',
   ],
   [
-    '@nodaic/ui/css/diff.css',
-    /\.nd-diff-path\[data-full\]\{[^}]*overflow-wrap:anywhere/,
-    'the open file shows its whole path, wrapping rather than clipping',
+    '@nodaic/ui/css/code-files.css',
+    /\.nd-listing-path\[data-full\]\{[^}]*overflow-wrap:anywhere/,
+    'a file with a new name shows both paths whole, wrapping rather than clipping',
   ],
   [
     'components/Subagents.tsx',
@@ -325,7 +333,7 @@ const LOOKS = [
   ],
   [
     '@nodaic/ui/css/row.css',
-    /\.nd-row\[data-look=quiet\] \.nd-row-title\{color:var\(--nd-dim\)/,
+    /\.nd-row\[data-look=quiet\][^{}]* \.nd-row-title\{color:var\(--nd-dim\)/,
     'a quiet row is quiet by colour',
   ],
   [
@@ -410,12 +418,12 @@ const LOOKS = [
   ],
   [
     'components/changes/fileView.tsx',
-    /<Diff\s+path=\{path\}/,
-    "a file's change is Nodaic's Diff, with its comment buttons and marked words",
+    /<CodeFiles\s+label=\{`Changes of \$\{path\}`\}/,
+    "a file's change is Nodaic's CodeFiles, with its comment buttons and marked words",
   ],
   [
-    '@nodaic/ui/css/diff.css',
-    /\.nd-diff-word\{[^}]*text-decoration:underline 1\.5px var\(--nd-diff-sign\)/,
+    '@nodaic/ui/css/code-files.css',
+    /\.nd-listing-word\{[^}]*text-decoration:underline 1\.5px var\(--nd-listing-sign\)/,
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
   ],
   [

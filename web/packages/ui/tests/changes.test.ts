@@ -117,7 +117,9 @@ async function components(api, environment = {}) {
     'Tip',
     'ConfirmDialog',
     'ActionItems',
-    'Diff',
+    'CodeFiles',
+    'LineRemark',
+    'LineRemarkField',
     'MenuCheckboxItem',
     'MenuSeparator',
     'Tag',
@@ -138,6 +140,7 @@ async function components(api, environment = {}) {
       lineCountsText,
       restoreScroll,
       markPlace: Object.assign,
+      placeName: () => 'place',
       TakesFocus: 'TakesFocus',
       useKeptScroll: () => () => {},
       useContext: () => true,
@@ -749,8 +752,9 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
       hunks.push([path, hunk]);
     },
   });
-  const diff = find(await view.flush(), (node) => node.type === 'Diff');
-  const revert = diff.props.hunkActions(diff.props.hunks[0]).find((action) => action.label === 'Revert');
+  const lines = find(await view.flush(), (node) => node.type === 'CodeFiles');
+  const [shown] = lines.props.files;
+  const revert = lines.props.hunkActions(shown.hunks[0], shown).find((action) => action.label === 'Revert');
   assert.ok(revert, 'each hunk has a Revert');
   revert.onClick();
   assert.deepEqual(hunks, [['a.txt', '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n']]);
