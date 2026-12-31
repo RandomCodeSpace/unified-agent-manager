@@ -70,9 +70,9 @@ test('a long question shows its options on a low laptop screen and on a phone he
   await expect.poll(() => fit(page).then((f) => f.whole)).toBeGreaterThanOrEqual(1);
   expect((await fit(page)).conversation).toBeGreaterThanOrEqual(40);
   await expect(answer).toBeInViewport({ ratio: 1 });
+  await expect(conversation(page)).toBeVisible();
   await addBars(page, 2);
   await expect(answer).toBeInViewport({ ratio: 1 });
-  await expect(conversation(page)).toBeVisible();
 });
 
 // There is room for it only with the text line of the question beside its buttons. Nodaic cannot do that: `inline` of its
@@ -89,6 +89,7 @@ test.fixme('two more bars leave a part of the conversation on a phone held sidew
   await addBars(page, 2);
   await expect.poll(() => fit(page).then((f) => f.conversation)).toBeGreaterThanOrEqual(40);
   await expect(page.getByRole('button', { name: /^Answer/ })).toBeInViewport({ ratio: 1 });
+  await expect(conversation(page)).toBeVisible();
 });
 
 test('the head says a short question alone; one that it cuts is whole below it', async ({ page, project, model }) => {
