@@ -551,12 +551,13 @@ test.describe('offline on a phone', () => {
         bottom: el.getBoundingClientRect().bottom,
       }));
       expect(box.lines).toBe(1);
-      // Settings is a page under the same line, which keeps its place at the top.
+      // Settings is a page above the same line, which stands at the foot.
       await openFromDrawer();
       await expect(page).toHaveURL(/#settings$/);
       await expect(short).toBeInViewport({ ratio: 1 });
       expect(await short.evaluate((el) => el.getClientRects().length)).toBe(1);
-      expect(await short.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(28);
+      const list = (await settingsPages(page).boundingBox())!;
+      expect(await short.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(list.y + list.height);
       // A wider window keeps the whole sentence.
       await page.keyboard.press('Escape');
       await expect(settingsPages(page)).toBeHidden();

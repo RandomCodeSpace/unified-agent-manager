@@ -260,7 +260,10 @@ test('Edit keeps the saved models checked; unchecking one asks before it is remo
     await expect(offered.getByRole('checkbox', { name: 'a-3', exact: true })).not.toBeChecked();
     expect(await ids()).toEqual(['a-1', 'a-2', 'a-3']);
 
+    await freshPointer(page);
     await form.getByRole('button', { name: 'Save provider' }).click();
+    await expect(replace).toBeVisible();
+    await freshPointer(page);
     await replace.getByRole('button', { name: 'Save and remove the model' }).click();
     await expect(form).toBeHidden();
     await expect(saved.getByRole('switch', { name: 'Show a-3' })).toHaveCount(0);

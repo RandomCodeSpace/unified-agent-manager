@@ -83,7 +83,10 @@ test('Settings pages have no frame, selects no wider than 320px, all pages in vi
   const label = (await conversationPage.getByText('Suggest replies', { exact: true }).boundingBox())!;
   const switchOf = conversationPage.getByRole('switch', { name: 'Suggest replies' });
   const toggle = (await switchOf.boundingBox())!;
-  const row = (await conversationPage.locator('[data-setting]').filter({ has: switchOf }).boundingBox())!;
+  const row = (await conversationPage
+    .locator('[data-setting]')
+    .filter({ has: page.getByRole('switch', { name: 'Suggest replies' }) })
+    .boundingBox())!;
   expect(Math.abs(toggle.y + toggle.height / 2 - (row.y + row.height / 2))).toBeLessThan(8);
   expect(toggle.x).toBeGreaterThan(label.x + label.width);
   await page.getByRole('button', { name: 'All settings' }).click();
