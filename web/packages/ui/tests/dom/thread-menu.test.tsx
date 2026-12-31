@@ -101,7 +101,7 @@ test('on a phone the menu has Terminal and the project settings, which have no b
     'Archive',
   ]);
   await user.click(menu.getByRole('menuitem', { name: 'Project settings…' }));
-  expect(await screen.findByRole('dialog', { name: /Edit project/ })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: 'Edit project' })).toBeTruthy();
 });
 
 test('on a phone the menu always has what the work column holds: the row above the message box can be away', async () => {

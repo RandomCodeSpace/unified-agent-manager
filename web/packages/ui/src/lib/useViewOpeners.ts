@@ -1,8 +1,9 @@
-// What opens Settings and Routines (the gear, a link to one setting, a project's routines), what closes them, and where
-// the focus goes back to then.
+// What opens Settings, Routines and the page of a project (the gear, a link to one setting, a project's routines), what
+// closes them, and where the focus goes back to then.
 import { startTransition, useCallback, useLayoutEffect, useMemo, type RefObject } from 'react';
 import type { Project } from '../api';
 import type { SettingsPage } from '../components/SettingsNav';
+import { ADD_PROJECT } from './useHashRoute';
 import type { PageCode } from './usePageCode';
 import { useViewFocus } from './useViewFocus';
 import type { ViewState } from './useViewState';
@@ -22,7 +23,7 @@ export function useViewOpeners({
   /** The control that opened the New palette or the search, which is gone by the time one of their rows is chosen. */
   sidebarOpener: RefObject<Element | null>;
 }) {
-  const { setUsageOpen, setSettingsOpen, setRoutinesFor, putSettings, putRoutines } = set;
+  const { setUsageOpen, setSettingsOpen, setRoutinesFor, setProjectPage, putSettings, putRoutines, putProject } = set;
   useLayoutEffect(() => {
     viewShownRef.current = viewOpen;
   });
@@ -33,6 +34,7 @@ export function useViewOpeners({
     setUsageOpen,
     setSettingsOpen,
     setRoutinesFor,
+    setProjectPage,
   });
   // The view itself may come later, with its own code: a dialog that waits is dropped at the press.
   const noteOpener = useCallback(
@@ -48,9 +50,10 @@ export function useViewOpeners({
     startTransition(() => {
       setSettingsOpen(false);
       setRoutinesFor(null);
+      setProjectPage(null);
       setUsageOpen(true);
     });
-  }, [noteOpener, closeSidebar, setSettingsOpen, setRoutinesFor, setUsageOpen]);
+  }, [noteOpener, closeSidebar, setSettingsOpen, setRoutinesFor, setProjectPage, setUsageOpen]);
   /** Open Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
   const showSettings = useCallback(() => {
     noteOpener();
@@ -88,6 +91,23 @@ export function useViewOpeners({
     },
     [noteOpener, closeSidebar, putRoutines],
   );
+  /** The page of a Project, or the one that adds a Project (`ADD_PROJECT`). */
+  const showProject = useCallback(
+    (page: string, opener = document.activeElement) => {
+      noteOpener(opener);
+      closeSidebar();
+      startTransition(() => putProject(page));
+    },
+    [noteOpener, closeSidebar, putProject],
+  );
+  const projectActions = useMemo(
+    () => ({
+      showProject,
+      onAddProject: () => showProject(ADD_PROJECT),
+      onEditProject: (project: Project) => showProject(project.id, sidebarOpener.current),
+    }),
+    [showProject, sidebarOpener],
+  );
   /** The sidebar's own: its gear opens and closes Settings, its search opens them at what it found. */
   const viewActions = useMemo(
     () => ({
@@ -106,7 +126,18 @@ export function useViewOpeners({
     }),
     [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, sidebarOpener],
   );
-  return { closeView, openUsage, showSettings, openAccount, openModels, openSettingsPage, showRoutines, viewActions };
+  return {
+    closeView,
+    openUsage,
+    showSettings,
+    openAccount,
+    openModels,
+    openSettingsPage,
+    showRoutines,
+    showProject,
+    projectActions,
+    viewActions,
+  };
 }
 
 export type ViewOpeners = ReturnType<typeof useViewOpeners>;

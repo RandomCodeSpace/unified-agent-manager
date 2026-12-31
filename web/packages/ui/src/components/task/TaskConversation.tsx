@@ -22,7 +22,7 @@ import { type HistoryRequest } from '../../state';
 import type { Fill } from '../Composer';
 import { HandoffCard, InterruptedCard } from '../Handoff';
 import { HistoryAnchor } from '../HistoryAnchor';
-import { HistoryStatus } from '../PreviousSessions';
+import { HistoryStatus } from '../HistoryStatus';
 import { QuoteBar } from '../QuoteBar';
 import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';

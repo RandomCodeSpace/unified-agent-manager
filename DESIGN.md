@@ -145,6 +145,22 @@ Settings, what signs out, unlinks, removes or deletes has no fill.
 
 [[guide/approvals-and-safety#Approvals and questions]] · [[guide/approvals-and-safety#Commands that use UAM]]
 
+## Pages of a Project
+
+Edit project and Add project are pages in the frame of a Thread, not windows. The
+sheet has what you change; the quiet column has what belongs to it. In a narrow place
+the column stands below the sheet. The Thread stays behind the page as it was.
+
+Edit project has no Save. Each change is saved at once, and one line under each control
+is always free for the answer: "Saved" with Undo, or the reason why not. So nothing
+moves. What a person wrote is never lost: a refused value stays in its field, also when
+the page closes.
+
+What is in the way of a removal stands there before the press. The question opens in the
+place of the button, with the safe answer where the press was.
+
+[[guide/threads#Projects]]
+
 ## Settings view
 
 Labels and help write UAM in letters. The mark is for the logo and for what

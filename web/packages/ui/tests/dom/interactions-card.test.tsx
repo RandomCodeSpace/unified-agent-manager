@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
-import { DirectoryAccess } from '../../src/components/DirectoryAccess';
+import { ProjectFolders } from '../../src/components/project/ProjectFolders';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { answers, ask, askForm, describedBy, openAsk } from './ask';
 import { composer, off, openTask, said, wide } from './render';
@@ -477,22 +477,25 @@ test('a project folder selected by browsing survives a failed grant and reports 
   };
   render(
     <ApiContext value={api as never}>
-      <DirectoryAccess id="p" project />
+      <ProjectFolders
+        project={{ id: 'p', name: 'p', dir: '/p', created_at: '', badge: { text: 'P', color: 'blue' } }}
+        onTyped={vi.fn()}
+      />
     </ApiContext>,
   );
-  const input = await screen.findByRole('textbox', { name: 'Additional folder' });
-  expect(screen.queryByText('Allow for this thread')).toBeNull();
+  const input = await screen.findByRole('textbox', { name: 'Path of one more folder' });
+  await waitFor(() => expect(input).toHaveProperty('disabled', false));
   fireEvent.click(screen.getByText('Browse'));
-  await screen.findByTitle('/shared');
-  fireEvent.click(screen.getByText('Use this folder'));
+  const use = await screen.findByRole('button', { name: 'Use this folder' });
+  await waitFor(() => expect(use).toHaveProperty('disabled', false));
+  fireEvent.click(use);
   expect((input as HTMLInputElement).value).toBe('/shared');
-  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
-  fireEvent.click(screen.getByText('Allow for this Project'));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Thread busy');
   expect((input as HTMLInputElement).value).toBe('/shared');
-  fireEvent.click(screen.getByText('Allow for this Project'));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
   await screen.findByText(/Reopen affected threads/);
   expect(api.changeDirectory).toHaveBeenCalledWith('projects', 'p', 'grant', '/shared');
-  expect(screen.getByRole('button', { name: 'Revoke project access to /shared' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Revoke access to /shared' })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });

@@ -171,7 +171,7 @@ See [[guide/copilot#GitHub Copilot sign-in]] for a token or a problem.
 A Project is one folder on the Linux machine.
 
 1. Close Settings. On the first page, choose **Open a project**.
-2. Select the folder of your repository. Choose **Continue**.
+2. Select the folder of your repository.
 3. Check the name. Choose **Add project**.
 
 To try UAM without a repository, choose **Start without a project**. UAM then

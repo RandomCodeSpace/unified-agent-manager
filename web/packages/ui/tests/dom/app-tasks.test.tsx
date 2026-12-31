@@ -239,7 +239,7 @@ describe('new task', () => {
   test('Add a project is the last row of the projects', async () => {
     const { user } = renderApp('#new=p3');
     await user.click(await projectRow(/^Add a project/));
-    expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Add a project' })).toBeTruthy();
   });
 
   test('Alt+N in the terminal stays with the shell', async () => {

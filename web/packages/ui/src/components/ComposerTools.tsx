@@ -225,7 +225,7 @@ export function ComposerTools({
         />
       )}
       {tab === 'skills' && (
-        <SkillChoices projectId={session.project_id} value={session.skills} thread reason={FIXED} onChange={nothing} />
+        <SkillChoices projectId={session.project_id} value={session.skills} reason={FIXED} onChange={nothing} />
       )}
     </>
   );

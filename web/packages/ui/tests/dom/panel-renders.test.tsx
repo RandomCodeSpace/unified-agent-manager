@@ -96,8 +96,8 @@ async function twoTabs() {
   await openWhole(user, path);
   const file = await screen.findByRole('tabpanel', { name: 'Files' });
   await within(file).findByText(/^1 of \d/);
-  // The colours of the code come later, and draw it one time more.
-  await waitFor(() => expect(file.querySelector('.nd-listing-text > span[class]')).not.toBeNull());
+  // The colours of the code come later, and draw it one time more: a word of the language is then a part of its own.
+  await within(file).findAllByText('func', undefined, { timeout: 10_000 });
   mock.broadcast('item', {
     session_id: 't1',
     append: true,

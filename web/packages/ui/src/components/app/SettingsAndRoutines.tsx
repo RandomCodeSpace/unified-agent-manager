@@ -70,7 +70,7 @@ function Routines(shown: Readonly<Omit<Parameters<typeof RoutinesView>[0], 'proj
 }
 
 export function RoutinesOver({
-  view: { settingsOpen, usageOpen, routinesFor, newRoutineRequest, set },
+  view: { usageOpen, routinesFor, newRoutineRequest, set },
   leading,
   onOpenTask,
   onClose,
@@ -82,7 +82,7 @@ export function RoutinesOver({
 }>) {
   const [drafts] = useState(() => new Map<string, NewRoutine>());
   const [unsaved] = useState(() => new Map<string, Partial<RoutineDraft>>());
-  const covered = usePane((pane) => pane.covered);
+  const shown = usePane((pane) => pane.pageShown && !pane.projectShown);
   const lost = usePane((pane) => pane.routinesLost);
   const { setRoutinesFor } = set;
   useLayoutEffect(() => {
@@ -96,7 +96,7 @@ export function RoutinesOver({
         </div>
       }
     >
-      {covered && !settingsOpen && (
+      {shown && (
         <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
           <Contained what="This view" of={routinesFor}>
             {usageOpen ? (

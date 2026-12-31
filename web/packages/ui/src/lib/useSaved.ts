@@ -1,0 +1,121 @@
+// A value that is saved as soon as it changes, without a button for it: what was there before comes back with Undo, and
+// what the service refuses stays with its reason, also while its page is not on the screen.
+import type { Answer } from '@nodaic/ui';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { describeError, isStatus } from '../api';
+
+/** A short save says nothing until it is done. */
+const QUIET_MS = 500;
+
+interface Change<T> {
+  value: T;
+  /** What Undo puts back; without it, there is no Undo. */
+  back?: { value: T };
+  /** The words in the place of "Saved". */
+  said?: string;
+}
+
+export function useSaved<T>({
+  saved,
+  save,
+  clean = (value) => value,
+  wrong,
+  onLost,
+}: {
+  /** The value of the service. */
+  saved: T;
+  save: (value: T) => Promise<unknown>;
+  /** The value as it is saved, for example without the spaces around it. */
+  clean?: (value: T) => T;
+  /** Why a value cannot be saved, or nothing. */
+  wrong?: (value: T) => string | false;
+  /** The value was refused after its page went away. */
+  onLost: (reason: string) => void;
+}) {
+  // What is not saved yet, or was refused.
+  const [draft, setDraft] = useState<{ value: T } | null>(null);
+  const [answer, setAnswer] = useState<{ is: Answer; at: number } | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const running = useRef(false);
+  /** The last change that came while another one was on its way. */
+  const next = useRef<Change<T> | null>(null);
+  const shown = useRef(true);
+  /** What was sent last: a value that was refused is not sent again before it changes. */
+  const sent = useRef<{ value: T } | null>(null);
+
+  const say = (is: Answer) => setAnswer({ is, at: performance.now() });
+  const refuse = (reason: string, onRetry?: () => void) => {
+    setInvalid(!onRetry);
+    say({ kind: 'refused', text: `Not saved: ${reason}`, onRetry });
+    if (!shown.current) onLost(reason);
+  };
+  const send = async (change: Change<T>) => {
+    const { value, back, said } = change;
+    /** Nothing was written after it, so its answer is that of the value on the screen. */
+    const newest = () => sent.current === change;
+    running.current = true;
+    const slow = window.setTimeout(() => say({ kind: 'saving' }), QUIET_MS);
+    try {
+      await save(value);
+      setDraft((now) => (now && clean(now.value) !== value ? now : null));
+      if (newest())
+        say({ kind: 'saved', text: said, onUndo: back && (() => put({ value: back.value, said: 'Undone' })) });
+    } catch (e) {
+      // A wrong value has to be corrected; anything else can be tried again.
+      const again = !isStatus(e, 400) && !isStatus(e, 422);
+      if (newest()) refuse(describeError(e), again ? () => put(change) : undefined);
+    } finally {
+      window.clearTimeout(slow);
+      running.current = false;
+    }
+    const then = next.current;
+    next.current = null;
+    if (then) await send(then);
+  };
+  /** Saves a value at once. */
+  function put(change: Change<T>) {
+    sent.current = change;
+    setDraft({ value: change.value });
+    setInvalid(false);
+    if (running.current) next.current = change;
+    else void send(change);
+  }
+  /** Saves what is written. */
+  const commit = () => {
+    if (!draft) return;
+    const value = clean(draft.value);
+    if (sent.current && clean(sent.current.value) === value) return;
+    if (value === saved) return setDraft(null);
+    const reason = wrong?.(value);
+    if (reason) return refuse(reason);
+    put({ value, back: { value: saved } });
+  };
+  const leave = useEffectEvent(commit);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      leave();
+    };
+  }, []);
+  return {
+    value: draft ? draft.value : saved,
+    /** It is not saved, or not yet. */
+    open: draft !== null,
+    invalid,
+    answer: answer?.is ?? null,
+    /** When the answer came, for the newest one of two values in one row. */
+    answeredAt: answer?.at ?? 0,
+    write: (value: T) => {
+      sent.current = null;
+      setDraft({ value });
+      setAnswer(null);
+      setInvalid(false);
+    },
+    commit,
+    put,
+    refuse,
+  };
+}
+
+export type Saved<T> = ReturnType<typeof useSaved<T>>;
