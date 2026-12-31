@@ -65,7 +65,7 @@ export function Login({ onLoggedIn, logoutError }: Readonly<{ onLoggedIn: () => 
       text={name ? 'UAM needs the access token of this computer.' : 'UAM needs its access token.'}
     >
       <form className="mt-4 flex flex-col items-start gap-2" onSubmit={submit} noValidate>
-        {logoutError && <NoticeLine line={{ tone: 'danger', title: 'Sign out failed:', text: logoutError }} />}
+        {logoutError && <NoticeLine line={{ tone: 'danger', text: logoutError }} />}
         <Translation words={WORDS}>
           <Field
             label="Access token"
