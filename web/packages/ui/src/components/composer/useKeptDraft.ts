@@ -8,7 +8,9 @@ import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
 import {
   NO_DRAFT,
+  hasFile,
   joinDrafts,
+  keepDraft,
   sentOf,
   sentWith,
   takeBack,
@@ -137,17 +139,36 @@ export function useKeptDraft({
     [parked, buffer, restoreUploads],
   );
   const draftNow = useMemo(() => draftOf(kept, promptSettings, specKit, sent), [kept, promptSettings, specKit, sent]);
+  /** `first` goes before what the composer has. */
+  const putBefore = (first: Draft) => {
+    const back = joinDrafts(first, { ...NO_DRAFT, text: kept.text, files: kept.files });
+    const files = [
+      ...first.attachments.filter((a) => !hasFile(kept.uploads, a.id)).map((a) => storedUpload(api, session.id, a)),
+      ...kept.uploads,
+    ];
+    if (parked) return setParked({ ...parked, text: back.text, files: back.files, uploads: files });
+    box.put(back.text);
+    setFiles(back.files);
+    setUploads(files);
+  };
+  const takeOther = useEffectEvent((other: Draft) => {
+    putBefore(other);
+    setNotice('What you wrote in another window is here too, before this text.');
+  });
   const latestDraft = useRef(draftNow);
   const latestChips = useRef(kept.uploads);
   useEffect(() => {
     latestDraft.current = draftNow;
     latestChips.current = kept.uploads;
-    const timer = window.setTimeout(() => writeDraft(storageKey, draftNow), DRAFT_DELAY);
+    const timer = window.setTimeout(() => {
+      const other = keepDraft(storageKey, draftNow);
+      if (other) takeOther(other);
+    }, DRAFT_DELAY);
     return () => window.clearTimeout(timer);
   }, [draftNow, kept, storageKey]);
   useEffect(() => {
     // A page that goes away, by a reload for example, does not wait for the pause.
-    const write = () => writeDraft(storageKey, latestDraft.current);
+    const write = () => void keepDraft(storageKey, latestDraft.current);
     window.addEventListener('pagehide', write);
     return () => {
       window.removeEventListener('pagehide', write);
@@ -158,19 +179,12 @@ export function useKeptDraft({
 
   // A message sent from here before a switch away and back, and refused since: it goes before what was typed meanwhile.
   const takeSent = useEffectEvent((message: Draft, why: string) => {
-    const back = joinDrafts(message, { ...NO_DRAFT, text: kept.text, files: kept.files });
-    const files = [...message.attachments.map((a) => storedUpload(api, session.id, a)), ...kept.uploads];
     // With nothing beside it, it is the same message: the one that may have arrived, with its settings.
     if (!kept.text.trim() && !kept.files.length && !kept.uploads.length) {
       box.setSent(sentOf(message));
       if (message.settings) setPromptSettings(message.settings);
     }
-    if (parked) setParked({ ...parked, text: back.text, files: back.files, uploads: files });
-    else {
-      box.put(back.text);
-      setFiles(back.files);
-      setUploads(files);
-    }
+    putBefore(message);
     setError(`Your last message was not sent: ${why}`);
   });
   useEffect(() => takeBack(storageKey, (message, why) => takeSent(message, why)), [storageKey]);

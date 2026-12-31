@@ -126,24 +126,36 @@ const sending = new Map<string, Draft>();
 /** Takes back a message that did not go, by draft key: the composer open there, which did not send it itself. */
 const takers = new Map<string, (sent: Draft, why: string) => void>();
 
-/** The stored draft, unless its text is `sent`. Storage may be unavailable (private mode, quota): there is none then. */
-function stored(key: string, sent?: string): Draft | null {
+/** What the storage has. It may be unavailable (private mode, quota): there is nothing then. */
+function rawOf(key: string): string | null {
   try {
-    const draft = parseDraft(localStorage.getItem(key));
-    return draft?.text === sent ? null : draft;
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export const readDraft = (key: string): Draft | null => stored(key, sending.get(key)?.text);
+/** The stored draft, unless its text is `sent`. */
+function stored(key: string, sent = sending.get(key)?.text): Draft | null {
+  const draft = parseDraft(rawOf(key));
+  return draft?.text === sent ? null : draft;
+}
+
+/** The stored drafts as this window last read or wrote them: one that is different now is from another window. */
+const seen = new Map<string, string | null>();
+
+/** The draft for a composer that opens on it. */
+export function readDraft(key: string): Draft | null {
+  seen.set(key, rawOf(key));
+  return stored(key);
+}
 
 /** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
 const unsent = new Map<string, boolean>();
 const watchers = new Set<() => void>();
-const holds = (d: Draft | null) => !!d && !draftEmpty({ ...d, settings: undefined });
+const holds = (d: Draft | null): d is Draft => !!d && !draftEmpty({ ...d, settings: undefined });
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
-function note(key: string, has = holds(readDraft(key))) {
+function note(key: string, has = holds(stored(key))) {
   // Without a watcher nobody hears of another tab's writes either.
   if (!watchers.size || unsent.get(key) === has) return;
   unsent.set(key, has);
@@ -155,7 +167,7 @@ export function hasDraft(taskId: string): boolean {
   const key = draftKey(taskId);
   const kept = unsent.get(key);
   if (kept !== undefined) return kept;
-  const has = holds(readDraft(key));
+  const has = holds(stored(key));
   if (watchers.size) unsent.set(key, has);
   return has;
 }
@@ -178,33 +190,68 @@ function otherTab({ key }: StorageEvent) {
   else if (key.startsWith(DRAFT_PREFIX)) note(key);
 }
 
+/** What another window stored since this one last read or wrote the draft, if it holds text or files. */
+function fromOther(key: string): Draft | null {
+  const raw = rawOf(key);
+  const draft = raw === (seen.get(key) ?? null) ? null : parseDraft(raw);
+  return holds(draft) ? draft : null;
+}
+
+/** Stores the draft. What another window stored meanwhile stays instead: only `keepDraft` puts the two together. */
 export function writeDraft(key: string, draft: Draft): void {
-  if (draftForgotten(key)) return;
+  if (draftForgotten(key) || fromOther(key)) return;
   const raw = serializeDraft(draft);
   // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
   if (!raw && sending.has(key)) return;
   try {
     if (raw) localStorage.setItem(key, raw);
     else localStorage.removeItem(key);
+    seen.set(key, raw);
     note(key, holds(draft) && draft.text !== sending.get(key)?.text);
   } catch {
     /* The draft lives in state until the next write. */
   }
 }
 
-/** A message that did not go and what was typed since, as one draft: the message first. Without anything typed it stays the message it was. */
+/** Whether the finished upload `id` is among the files. */
+export const hasFile = (files: readonly { id?: string }[], id: string | undefined) =>
+  !!id && files.some((file) => file.id === id);
+
+/**
+ * A message that did not go and what was typed since, as one draft: the message first. Without anything typed it stays
+ * the message it was. The same for the drafts of two windows.
+ */
 export const joinDrafts = (sent: Draft, typed: Draft | null): Draft =>
   typed
     ? {
         ...asNew(typed),
-        text: typed.text.trim() ? `${sent.text}\n\n${typed.text}` : sent.text,
+        text: [sent.text, typed.text].filter((text) => text.trim()).join('\n\n'),
         files: [...new Set([...sent.files, ...typed.files])],
-        attachments: [...sent.attachments, ...typed.attachments],
+        attachments: [...sent.attachments, ...typed.attachments.filter((a) => !hasFile(sent.attachments, a.id))],
         ...((sent.notStored || typed.notStored) && {
           notStored: [...(sent.notStored ?? []), ...(typed.notStored ?? [])],
         }),
       }
     : sent;
+
+/** What a stored form says, whatever wrote it. */
+const read = (raw: string | null) => JSON.stringify(parseDraft(raw));
+
+/**
+ * Keeps what the composer of this window has, if it changed here since the draft was read or written: a window that
+ * only shows a draft writes nothing. What another window stored meanwhile goes first in the draft, and is returned
+ * for the box.
+ */
+export function keepDraft(key: string, draft: Draft): Draft | null {
+  const raw = serializeDraft(draft);
+  if (draftForgotten(key) || read(raw) === read(seen.get(key) ?? null)) return null;
+  const other = fromOther(key);
+  // An empty box takes nothing away from the other window, and what this one sends goes without it.
+  if (other && (!raw || sending.has(key))) return null;
+  if (other) readDraft(key);
+  writeDraft(key, other ? joinDrafts(other, draft) : draft);
+  return other;
+}
 
 /**
  * `sent` is on its way to the service. The returned call says how that ended: the message went and leaves `left`, or
@@ -225,8 +272,9 @@ export function draftSent(key: string, sent: Draft) {
     if (!gone) return note(key);
     const back = end.refused ? asNew(sent) : sent;
     const take = takers.get(key);
-    if (take) take(back, end.why);
-    else writeDraft(key, joinDrafts(back, typed));
+    if (take) return take(back, end.why);
+    readDraft(key);
+    writeDraft(key, joinDrafts(back, typed));
   };
 }
 

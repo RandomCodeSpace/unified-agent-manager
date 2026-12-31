@@ -3,7 +3,7 @@ import type { Project } from '../api';
 import { BAR_BOX, BAR_ROW } from './common/status';
 import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
 import { Spinner } from './ui/spinner';
-import { NO_DRAFT, draftKey, readDraft, writeDraft } from '../lib/drafts';
+import { NO_DRAFT, draftKey, keepDraft, readDraft } from '../lib/drafts';
 import { lostConnection, usePage, useStore } from '../lib/page';
 import { PaneContext, usePane, type PaneView as PaneFacts } from '../lib/shownPane';
 import type { PageCode } from '../lib/usePageCode';
@@ -125,11 +125,13 @@ export function WorkspacePane({
 export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: RefObject<string | null> }>) {
   const box = useRef<HTMLTextAreaElement>(null);
   const key = draftKey(id);
+  const draft = useRef(NO_DRAFT);
   // Read once the composer that left with this change has written its draft (an unmount's effects run first).
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    el.value = readDraft(key)?.text ?? '';
+    draft.current = readDraft(key) ?? NO_DRAFT;
+    el.value = draft.current.text;
     if (focusTask.current === id) el.focus({ preventScroll: true });
   }, [key, id, focusTask]);
   return (
@@ -138,7 +140,11 @@ export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: R
       id={EARLY_ID}
       aria-label="Type while the thread loads"
       className="sr-only"
-      onChange={(e) => writeDraft(key, { ...NO_DRAFT, ...readDraft(key), text: e.target.value })}
+      onChange={(e) => {
+        if (!keepDraft(key, { ...draft.current, text: e.target.value })) return;
+        draft.current = readDraft(key) ?? NO_DRAFT;
+        e.target.value = draft.current.text;
+      }}
       onKeyDown={(e) => {
         // Nothing is sent from here, and a key meant to send adds no line.
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) e.preventDefault();
