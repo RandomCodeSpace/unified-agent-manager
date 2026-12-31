@@ -20,11 +20,24 @@ covers:
 
 Part of [[guide/index]].
 
-Open **Settings** with the gear at the foot of the sidebar. Type what you look for
-into **Find a setting** and press Enter to go there. This changes nothing.
+Open **Settings** with the gear at the foot of the sidebar. It opens beside your
+Threads, on the page that you looked at last. The list has 16 pages, always in the same
+order. The gear, the cross, Escape and the Back button of the browser bring you back to
+your Thread, at the same place. On a phone you see the list first, then a page.
 
-UAM saves a change at once. It applies to the server, so to all your browsers. Only
-the page under **This browser** applies to one browser.
+Type what you look for into **Find a setting** and press Enter to go there. This changes
+nothing. **Search threads** finds settings too.
+
+UAM saves a change at once and says so at its row, with **Undo** for a moment. If the
+server refuses the change, the row tells you why, and **Try again** sends it once more. The
+page applies to the server, so to all your browsers. Only **Appearance**, and the first
+switch of **Alerts**, apply to one browser.
+
+If you type a text and open another page or a Thread before you save, the text is still
+there when you come back in the same window. A key, a token or a passphrase is not kept.
+
+A word at the end of a page in the list tells you that the page needs you, or that its
+feature is **Off**.
 
 ## Features
 
@@ -33,98 +46,107 @@ hides its controls and keeps your choices.
 
 | Feature | At first | What it does |
 |---|---|---|
-| **My browser** | Off | Lets agents use the [[guide/my-browser|Edge or Chrome on your own computer]], with your sign-ins. **High risk.** |
-| **My computer** | Off | Lets agents run [[guide/my-computer|PowerShell commands on your own Windows computer]]. UAM asks you before each command that is not on your list. **High risk.** |
 | **Spec Kit** | Off | Offers new Threads to [[guide/spec-tools|write a specification and a plan]] before the code. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
 | **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one with the same or fewer permissions. |
-| **Autopilot** | Off | Lets a Thread [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|continue turn after turn]]. **High risk.** |
 | **Event triggers for routines** | Off | Lets [[guide/agents-and-automation#Event routines|events of the repository]] start routines. |
-| **Backups** | Off | Shows the page [[guide/backups|Backups]]. |
+| **Backups** | Off | Turns on the page [[guide/backups|Backups]]. |
 
-## Threads
+**High risk** has all switches that let an agent act without your word, or with your
+rights. One that is on has a warning colour.
 
-- **New threads** sets the model, the effort, the context size and the mode with which
-  a Thread starts, and when Copilot [[guide/usage-and-budgets#Compacting|compacts]].
-  **Open issues on the new thread page**, off by default, lets you start
-  [[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
-- **Conversation** has the settings in the [[#Conversation|table below]].
-- **Output styles** has instructions for how the agent answers, for example short
-  or in simple English. A new Thread uses its own choice, else the one of its
-  Project, else the default. A started Thread keeps its style.
-- **Projects & worktrees** has the first folder for **Add project**, the branch
-  prefix, whether new Threads start in a
-  [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or in the Project
-  folder, the [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project,
-  the disk space, and all worktrees and branches that UAM made.
-  **Clean up merged** removes the ones that are
-  [[guide/git-and-gitlab#Cleanup and recovery|merged]]. **Delete merged branches on
-  the remote too** is on by default.
-- **Archived** lists the [[guide/threads#Archived|archived Threads]].
-- **Commits & pull requests** has your
-  [[guide/copilot#Copilot configuration|rules for commits and pull requests]], for
-  all Projects.
-- **Pipelines & reviews** has what UAM does by itself with a Thread's branch:
-  send failed pipelines or review comments back, merge when green, and
-  investigate failed GitLab pipelines. **Ship** adds a button that takes a Thread's work
-  to a merged request. While it is on, **Review by a second model** has another model look
-  for real faults before the merge. Each switch is off by default. See
-  [[guide/agents-and-automation#Failed pipelines]] and [[guide/git-and-gitlab#Ship]].
+| Feature | At first | What it does |
+|---|---|---|
+| **Start threads without confirmation** | On | Lets an agent in Allow all start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. |
+| **Autopilot** | Off | Lets a Thread [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|continue turn after turn]]. |
+| **Merge when green** | Off | Lets UAM [[guide/agents-and-automation#Review comments and merging|merge a request]] when its checks pass. |
+| **My browser** | Off | Lets agents use the [[guide/my-browser|Edge or Chrome on your own computer]], with your sign-ins. |
+| **My computer** | Off | Lets agents run [[guide/my-computer|PowerShell commands on your own Windows computer]]. UAM asks you before each command that is not on your list. |
 
-### Conversation
+## New threads
+
+**Start with** sets the approval mode, the model, the effort and the context size with
+which a Thread starts, and when Copilot
+[[guide/usage-and-budgets#Compacting|compacts]]. **Open issues on the new thread page**,
+off by default, lets you start
+[[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
+
+**Output styles** has instructions for how the agent answers, for example short or in
+simple English. A new Thread uses its own choice, else the one of its Project, else the
+default. A started Thread keeps its style.
+
+## Conversation
 
 | Setting | At first | What it does |
 |---|---|---|
 | **Enter while a thread is running** | Send now | [[guide/conversation#Messages while a turn runs|Adds your message to the running turn]], or queues it. |
 | **Suggest replies** | On | [[guide/conversation#Suggested reply|Suggests your next message]]. |
 | **Suggest settling** | On | [[guide/threads#Settle suggestion|Marks Threads that you can settle]]. |
-| **Threads that work at the same time** | Off | Lets further Threads [[guide/threads#Threads that wait to start|wait to start]]. |
+| **Limit the threads that work at the same time** | Off | Lets further Threads [[guide/threads#Threads that wait to start|wait to start]]. |
 | **Retry failed turns** | On | [[guide/conversation#Failure recovery|Continues]] after a rate limit or a full context. |
 | **Offer Fusion when a model is rate-limited** | Off | Asks you if Fusion may [[guide/conversation#Failure recovery|finish the request]]. |
 | **Resume interrupted turns** | In Allow all | [[guide/running-the-service#Resume interrupted turns|Continues work]] that a stop of UAM cut. |
-| **Start threads without confirmation in Allow all** | On | Lets an agent start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. **High risk.** |
 
-## Models & AI
+## Projects and Git
 
-- **Models** hides models from the menus and has the token prices.
+- **Projects and worktrees** has the disk space, and all worktrees and branches that UAM
+  made, the largest first. **Clean up merged** removes the ones that are
+  [[guide/git-and-gitlab#Cleanup and recovery|merged]]. Below them are the choices for new
+  Threads: a [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or the Project
+  folder, the branch prefix, the first folder for **Add project** and the
+  [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project.
+  **Delete merged branches on the remote too** is on by default.
+- **Archived threads** lists the [[guide/threads#Archived|archived Threads]].
+- **Git and pipelines** has what UAM does by itself with a Thread's branch: send
+  failed pipelines or review comments back, and investigate failed GitLab pipelines.
+  **Ship** adds a button that takes a Thread's work to a merged request. While it is on,
+  **Review by a second model** has another model look for real faults before the merge.
+  Each switch is off by default. See [[guide/agents-and-automation#Failed pipelines]] and
+  [[guide/git-and-gitlab#Ship]]. **Texts** has your
+  [[guide/copilot#Copilot configuration|rules for commits and pull requests]], for all
+  Projects.
+
+## Models and accounts
+
+- **Models** hides models from the menus, has the token price of each model, and
+  adds providers with [[guide/copilot#Custom models (bring your own model)|your own
+  models]].
 - **Background AI** has the two models that UAM uses itself, their daily limit and
   their log. See [[guide/usage-and-budgets#Background AI]].
-- **Custom providers** adds
-  [[guide/copilot#Custom models (bring your own model)|your own models]].
-
-## Accounts
-
-- **GitHub Copilot** has the [[guide/copilot#GitHub Copilot sign-in|sign-in]], the
-  update of the Copilot CLI and the restart of Copilot.
-- **GitLab** has the [[guide/git-and-gitlab#GitLab authentication and settings|sign-in
-  for each host]].
+- **Accounts** has the [[guide/copilot#GitHub Copilot sign-in|sign-in to GitHub Copilot]],
+  the update of the Copilot CLI, the restart of Copilot, and the
+  [[guide/git-and-gitlab#GitLab authentication and settings|sign-in for each GitLab
+  host]].
+- **Browser and computer** checks what the [[guide/my-browser|browsers for agents]] need
+  and shows how many threads use them. It has the
+  [[guide/my-computer|script and the key of your Windows computer]], the list of allowed
+  commands and what ran.
 
 ## Server
 
-- **UAM and access** restarts UAM, signs out browsers and
+- **Health** shows [[guide/running-the-service#Health|what works and what does not]], and
+  the version of UAM with its restart.
+- **Access** signs out browsers and
   [[guide/running-the-service#Replace the access token|makes a new access token]].
-- **My browser** checks what the [[guide/my-browser|browsers for agents]] need, and shows how many threads use them.
-- **My computer** has the [[guide/my-computer|script and the key of your Windows computer]], the list of allowed commands and the history, when the feature is on.
-- **Health** shows [[guide/running-the-service#Health|what works and what does not]].
-- **Alerts to a web address** sends notices to
-  [[guide/running-the-service#Alerts to a web address|ntfy, Slack, Teams or a script]].
+- **Alerts** has the [[guide/running-the-service#Notifications|notifications]] of this
+  browser and the [[guide/running-the-service#Alerts to a web address|web address]] that
+  gets the same notices, for example ntfy, Slack, Teams or a script.
 - **Backups** makes and restores [[guide/backups|backups]].
 - **Session stats** shows [[guide/usage-and-budgets#Session stats|counts over all
   sessions]].
 
-**Trusted domains**, on the page **UAM and access**, lets published pages and opened HTML
+**Trusted domains**, on the page **Access**, lets published pages and opened HTML
 files load from other hosts. Add a host such as `grafana.example.com`, a
 wildcard such as `*.example.com`, or an IPv4 address, with a port if necessary.
 **These pages can also send data to the hosts you add.** UAM refuses a wildcard such as
 `*.com` or `*.github.io`, because it covers sites of anybody. Reopen a page to use a
 change.
 
-## This browser
+## Appearance
 
-**Appearance & notifications** has the
-[[guide/running-the-service#Notifications|notifications]], the look, the theme and the
-motion of this browser. **Look** is **Paper**, which is warm and quiet, or **Transit**,
-which has strong lines and signal colours. Each look has a light and a dark theme. If
-Windows High Contrast is on, the page uses its colours. Only one thing moves on the page:
-the dot of the running step in the open Thread. **Motion** follows your system, which can
-ask for less movement. **Off** holds the dot still, and **On** always moves it.
+This page has the look, the theme and the motion of this browser. **Look** is **Paper**,
+which is warm and quiet, or **Transit**, which has strong lines and signal colours. Each
+look has a light and a dark theme. If Windows High Contrast is on, the page uses its
+colours. Only one thing moves on the page: the dot of the running step in the open Thread.
+**Motion** follows your system, which can ask for less movement. **Off** holds the dot
+still, and **On** always moves it.

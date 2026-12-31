@@ -50,9 +50,9 @@ starts at boot. See [[guide/getting-started#Boot service]].
 
 ## Health
 
-Open **Settings → Server → Health** when something does not work. Each line is one
-check: **OK**, **Look at this** or **Broken**. If a line is not OK, it tells the
-next step. The checks run when you open the page and when you choose **Check
+Open **Settings → Health** when something does not work. It shows first what is broken,
+then what needs a look, each with the next step. Below are UAM itself and the checks that
+passed. The checks run when you open the page and when you choose **Check
 again**. They only read.
 
 They cover UAM, the Copilot CLI and its sign-in, Git, the GitHub CLI, each GitLab
@@ -81,7 +81,7 @@ keys. You see the whole text before you save it.
 Your browser can tell you when a Thread needs an answer or a permission, has a
 [[guide/git-and-gitlab#Ship|stuck Ship]], failed or finished.
 
-1. Open **Settings → This browser → Appearance & notifications**.
+1. Open **Settings → Alerts**.
 2. Turn on **Notify me when a thread needs me or finishes**.
 3. Allow notifications when the browser asks.
 
@@ -102,14 +102,14 @@ UAM can also send its notices to one web address: an ntfy topic, a Slack or Team
 webhook, or a script. Use this when browser notifications do not reach you. It is
 off by default and applies to the whole server.
 
-1. Open **Settings → Server → Alerts to a web address**. Enter the **Address** and
+1. Open **Settings → Alerts**. Enter the **Address** and
    choose **Save**.
    It must start with `https://`. `http://` works only for the machine of UAM, such
    as `http://localhost:9000/`.
 2. Choose the **Format**: **Plain JSON**, **Slack/Teams text** (JSON with one field,
    `text`) or **ntfy**.
 3. Choose **Send a test**. The page tells if the address took it.
-4. Turn on **Send alerts to a web address**. Under **Send when**, choose the notices.
+4. Turn on **Send alerts**. Under **Send when**, choose the notices.
    All are on at first.
 
 UAM sends an alert also while a page shows the Thread. An alert has the Thread's title,
@@ -158,7 +158,7 @@ minutes.
 
 | Free space | What happens |
 |---|---|
-| Less than 10% and less than 10 GB | A line at the top of each page tells which disk it is and how much is left. **Remove old worktrees** opens **Settings → Threads → Projects & worktrees**. |
+| Less than 10% and less than 10 GB | A line at the top of each page tells which disk it is and how much is left. **Remove old worktrees** opens **Settings → Projects and worktrees**. |
 | Less than 100 MB | The line is red. You get one [[#Notifications|notification]], if no page of UAM is open on a screen of yours. The [[#Alerts to a web address|web address for alerts]] gets one also while a page is open. |
 
 There is no second notice until the disk has space again. UAM does not stop anything by
@@ -230,8 +230,8 @@ it]] after step 4: it brings back these too.
 
 UAM can also start with a damaged database, when the damage does not reach the Threads.
 Uploads, published pages, turn details or usage can then be missing. UAM checks the
-database at each start. If it finds damage, **Last error** in **Settings → Server →
-Health** shows `the database with the saved data is damaged`. Stop UAM, keep a copy of
+database at each start. If it finds damage, **Last error** in **Settings → Health**
+shows `the database with the saved data is damaged`. Stop UAM, keep a copy of
 the config folder, check the disk and do the steps above.
 
 **One broken Thread.** If UAM cannot read one Thread, it keeps the original
@@ -272,7 +272,7 @@ read [[guide/limitations]].
 ## Resume interrupted turns
 
 After a start, UAM can continue the work that a stop, a crash or a reboot cut. Choose
-in **Settings → Threads → Conversation → Resume interrupted turns** for which Threads:
+in **Settings → Conversation → Resume interrupted turns** for which Threads:
 
 | Choice | Which Threads continue |
 |---|---|
@@ -313,7 +313,7 @@ Later shells change nothing.
 A restart keeps the address, the flags and all sign-ins. Use it after you installed a
 new version.
 
-1. Choose **Restart UAM** in **Settings → Server → UAM and access**, or in the menu
+1. Choose **Restart UAM** in **Settings → Health**, or in the menu
    of the UAM logo (right-click or long-press). After an update, the button reads
    **Restart onto \<version\>**.
 2. If Threads work, choose how to continue:
@@ -383,21 +383,21 @@ If `uam web status` reports a service without authentication, run `uam web stop`
 
 ### Log out
 
-**Settings → Server → UAM and access → Log out** ends the sign-in of this browser. Its
+**Settings → Access → Log out** ends the sign-in of this browser. Its
 open pages stop, and its [[guide/approvals-and-safety#Terminal|Terminal]] commands
 end. Agents continue to work.
 
 ### Sign out all other browsers
 
 **If you lose a device, do this at once.** On the same page, choose **Sign out all
-other browsers**. It ends all other sign-ins with their pages, file links,
+others**. It ends all other sign-ins with their pages, file links,
 notifications and Terminal commands. This browser stays signed in, and the Threads
 continue. The others can sign in again with the token.
 
 ### Replace the access token
 
 **If somebody else knows the token, replace it at once.** On the same page, choose
-**Make a new access token**. The old token stops, and all other browsers are signed
+**Make a new token**. The old token stops, and all other browsers are signed
 out. The page shows the new token once.
 
 If you cannot sign in, or want a token of your own, use the server. This signs out
