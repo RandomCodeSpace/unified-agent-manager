@@ -26,8 +26,8 @@ importers:
         specifier: 1.59.2
         version: 1.59.2(vitest@5.1.2)
       '@nodaic/ui':
-        specifier: 0.1.0
-        version: 0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.1
+        version: 0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -95,17 +95,17 @@ importers:
   packages/ui:
     dependencies:
       '@nodaic/chat':
-        specifier: 0.1.0
-        version: 0.1.0(@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.1
+        version: 0.1.1(@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nodaic/graph':
-        specifier: 0.1.0
-        version: 0.1.0(@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+        specifier: 0.1.1
+        version: 0.1.1(@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       '@nodaic/table':
-        specifier: 0.1.0
-        version: 0.1.0(@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.1
+        version: 0.1.1(@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nodaic/ui':
-        specifier: 0.1.0
-        version: 0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.1
+        version: 0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -271,17 +271,17 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@nodaic/chat@0.1.0':
-    resolution: {integrity: sha512-ByGJKg0jxemhA+mySMjFQzpgQTQCcSc4iZqssvCqpYFauDUXI9ddn8S12dwA1YLXf4UxmDudCVSmJtCNpK+qOQ==}
+  '@nodaic/chat@0.1.1':
+    resolution: {integrity: sha512-j7YX/XOD25lJ6JXgR4TLHMzkbhhTbyrRBLlAytHrQ0gk3KFa/j8rHXbNTxK39/I8iTVtFJV64sB201x3+KYK9g==}
     peerDependencies:
-      '@nodaic/ui': ^0.1.0
+      '@nodaic/ui': ^0.1.1
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
 
-  '@nodaic/graph@0.1.0':
-    resolution: {integrity: sha512-oKgDY2PAW/vlJ6MUsI8ytRH+oWVv/sBGelugX4LjxoDtV5qAaV8Ou1pXq3g5Tf5j1YcdIELaIpfdQcOB9Mqp4g==}
+  '@nodaic/graph@0.1.1':
+    resolution: {integrity: sha512-t385IJSHfdc6nDvs2wQQuDeIqJrmURlE9O9+7LhY0mYFR6m7zJ3l+HMMdLk2lQnY3eYXI0clCrRPzqDFrUXcHQ==}
     peerDependencies:
-      '@nodaic/ui': ^0.1.0
+      '@nodaic/ui': ^0.1.1
       echarts: ^6.1.0
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
@@ -289,15 +289,15 @@ packages:
       echarts:
         optional: true
 
-  '@nodaic/table@0.1.0':
-    resolution: {integrity: sha512-s/0Rg5OxMPug8K/hvDeQzDJnoRKosHl447wSwBzAv0WXOuvHpuYZxUiD+2Bjn6l05Wad1BiGEZtDjlyeugdyQw==}
+  '@nodaic/table@0.1.1':
+    resolution: {integrity: sha512-7ETTmp+ga1WhA0RgQubD6CA8uvL3K1tYreniR+pJ9Hb9D9LRaZnNZUGvTR7ZHpXISOVGfwSQXaAFb3ade7BiqQ==}
     peerDependencies:
-      '@nodaic/ui': ^0.1.0
+      '@nodaic/ui': ^0.1.1
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
 
-  '@nodaic/ui@0.1.0':
-    resolution: {integrity: sha512-Dqkn1Eap7r+1/1USHUiQGFdEWoFQMVqbNWk11ua0s7tNs5joQY90cbi8LqYsAcXu4yAvMOIOeUgQK6osAPS/ew==}
+  '@nodaic/ui@0.1.1':
+    resolution: {integrity: sha512-FpwY2JKeRTlfDhct+xLZxKrCCBFbAZOqlmqkXy8Mwr2Mmg0h06Nv3wFPeE/Xi7EMEucY0cpcnf1U93mlN1Jjjg==}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
@@ -2083,16 +2083,16 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@nodaic/chat@0.1.0(@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nodaic/chat@0.1.1(@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@nodaic/ui': 0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/ui': 0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@nodaic/graph@0.1.0(@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))':
+  '@nodaic/graph@0.1.1(@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))':
     dependencies:
       '@dagrejs/dagre': 3.1.5
-      '@nodaic/ui': 0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/ui': 0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@xyflow/react': 13.1.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       pele: 1.13.0
       react: 19.3.1
@@ -2105,10 +2105,10 @@ snapshots:
       - immer
       - use-sync-external-store
 
-  '@nodaic/table@0.1.0(@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nodaic/table@0.1.1(@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@nodaic/ui': 0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/ui': 0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 9.3.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual': 3.15.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
@@ -2118,7 +2118,7 @@ snapshots:
       - '@types/react'
       - date-fns
 
-  '@nodaic/ui@0.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nodaic/ui@0.1.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1

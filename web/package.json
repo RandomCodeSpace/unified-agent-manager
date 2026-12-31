@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@copilotkit/aimock": "1.59.2",
-    "@nodaic/ui": "0.1.0",
+    "@nodaic/ui": "0.1.1",
     "@playwright/test": "1.66.0",
     "@tailwindcss/node": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
