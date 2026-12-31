@@ -108,8 +108,9 @@ export function Page({
         )}
         <CloseButton onClose={onClose} />
       </header>
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 pb-8 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1 max-[820px]:pb-6">
-        <div className="flex max-w-[96rem] flex-col gap-3">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1">
+        {/* The space at the end is in the content, so that the foot of a long form stands on the lower edge. */}
+        <div className="flex max-w-[96rem] flex-col gap-3 pb-8 max-[820px]:pb-6">
           {onList && tools && <div className="flex flex-wrap items-center gap-2 pt-2">{tools}</div>}
           {loaded && ready !== false ? (
             children

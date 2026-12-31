@@ -335,7 +335,7 @@ function TokenRow({
             }
           >
             <Input
-              className="w-96 max-w-full"
+              className="w-full max-w-96"
               type="password"
               autoComplete="off"
               autoCapitalize="off"

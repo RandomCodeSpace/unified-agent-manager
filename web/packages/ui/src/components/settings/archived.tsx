@@ -34,7 +34,7 @@ export function ArchivedPage() {
             <SearchInput
               label="Filter archived threads"
               placeholder="Filter by thread, project or branch"
-              className="w-full @min-[40rem]/nd-settings:w-72"
+              className="order-1 w-full @min-[40rem]/nd-settings:w-72"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />

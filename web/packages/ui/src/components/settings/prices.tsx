@@ -170,7 +170,7 @@ export function PriceForm({
         <p className="text-caption text-muted">
           {SOURCE[source]} For the estimates in Usage only.{billed && ` Copilot bills: ${billed}.`}
         </p>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-4">
           {FIELDS.map(({ key: field, label, required }) => (
             <Field key={field} label={label} hint={required ? undefined : 'Empty: the input price. 0 is free.'}>
               <Input

@@ -185,7 +185,7 @@ export function ProviderForm({
       }
     >
       <div className="@container">
-        <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
           <Field label="Provider name">{text('name', 'my-provider')}</Field>
           <Field label="Base URL">{text('base_url', 'https://api.example.com/v1')}</Field>
           <Field label="Chat API">
