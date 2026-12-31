@@ -30,6 +30,8 @@ test('a harmless command is allowed from the list, as in the thread', () => {
 test('a risky command has no blue button', () => {
   assert.equal(says(row({ detail: 'rm -r /work/project/a' }))?.at(-1), 'Allow once: secondary');
   assert.equal(says(row({ detail: 'ls', warned: true }))?.at(-1), 'Allow once: secondary');
+  for (const detail of ['git clean -fdx', 'git -C . reset --hard', 'git nuke', '$TOOL a', 'echo "a'])
+    assert.equal(says(row({ detail }))?.at(-1), 'Allow once: secondary', detail);
   assert.equal(
     row({ title: 'Fetch URL', detail: 'https://example.com', unsandboxed: true })?.risk,
     'Runs outside the sandbox',
