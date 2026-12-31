@@ -379,7 +379,7 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   ).toEqual(['reply My request: add a draft script']);
 });
 
-test('/btw asks an aside: in a form that says the agent never gets it, answered in a reader over the composer, nothing added to the conversation', async ({
+test('/btw asks an aside: in a form that says the agent never gets it, answered on the page Asides beside the conversation, nothing added to it', async ({
   page,
   uam,
   project,
@@ -395,28 +395,20 @@ test('/btw asks an aside: in a form that says the agent never gets it, answered 
   const box = messageBox(page);
   const form = ownForm(page, 'Ask aside');
   await expect(form).toHaveCount(0);
-  const composer = (await page.locator('form').filter({ has: box }).boundingBox())!;
   await box.fill('/btw what was the topic?');
   await expect(form).toHaveAccessibleName('Ask aside: never sent to the agent');
   await pressForm(form, 'Ask aside');
 
-  const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
-  await expect(reader.getByText('The topic was the main one.')).toBeVisible();
-  await expect(reader.getByText('what was the topic?')).toBeVisible();
-  await expect(reader.getByText('after the turn ended')).toBeVisible();
-  await expect(reader).toContainText('Never sent to the agent.');
-  // The reader stays in the composer's column and close to its top edge.
-  const r = (await reader.boundingBox())!;
-  const view = page.viewportSize()!;
-  expect(r.x).toBeGreaterThanOrEqual(composer.x - 1);
-  expect(r.x + r.width).toBeLessThanOrEqual(composer.x + composer.width + 1);
-  expect(r.y + r.height).toBeLessThanOrEqual(composer.y + composer.height);
-  expect(r.y + r.height).toBeGreaterThan(composer.y - 120);
-  expect(r.x).toBeGreaterThanOrEqual(0);
-  expect(r.x + r.width).toBeLessThanOrEqual(view.width);
-  expect(r.y + r.height).toBeLessThanOrEqual(view.height);
+  const asides = page.getByRole('region', { name: 'Asides', exact: true });
+  await expect(asides.getByText('The topic was the main one.')).toBeVisible();
+  await expect(asides.getByRole('button', { name: 'what was the topic?', expanded: true })).toBeVisible();
+  await expect(asides.getByText(/after the turn ended$/)).toBeVisible();
+  await expect(asides).toContainText('Never sent to the agent.');
+  // The field stays in view beside it, and the way back leads there.
+  await expect(box).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
-  await expect(reader).toBeHidden();
+  await expect(asides).toBeHidden();
+  await expect(box).toBeFocused();
   await expect(box).toHaveValue('');
   await expect(form).toHaveCount(0);
 
@@ -434,7 +426,7 @@ test('/btw asks an aside: in a form that says the agent never gets it, answered 
   await expect(conv.getByText('The main answer.')).toBeVisible();
   await box.fill('/btw');
   await page.getByRole('button', { name: 'Show asides', exact: true }).click();
-  await expect(reader.getByText('The topic was the main one.')).toBeVisible();
+  await expect(asides.getByText('The topic was the main one.')).toBeVisible();
   await page.keyboard.press('Escape');
   model.reply('next question', 'The next answer.');
   await send(page, 'next question');
@@ -481,10 +473,10 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   const box = messageBox(page);
   await box.fill('/btw asked under the budget');
   await pressForm(ownForm(page, 'Ask aside'), 'Ask aside');
-  const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
-  await expect(reader.getByText('Answered under the budget.')).toBeVisible();
+  const asides = page.getByRole('region', { name: 'Asides', exact: true });
+  await expect(asides.getByText('Answered under the budget.')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(reader).toBeHidden();
+  await expect(asides).toBeHidden();
 
   const asked: string[] = [];
   page.on('request', (r) => {
@@ -507,13 +499,13 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   await ask.click({ force: true });
   await box.press('Enter');
   await expect(box).toHaveValue('/btw what is left?');
-  await expect(reader).toBeHidden();
+  await expect(asides).toBeHidden();
   expect(asked).toEqual([]);
 
   // A bare /btw asks nothing: it lists the asides kept so far.
   await box.fill('/btw');
   await page.getByRole('button', { name: 'Show asides', exact: true }).click();
-  await expect(reader.getByText('Answered under the budget.')).toBeVisible();
+  await expect(asides.getByText('Answered under the budget.')).toBeVisible();
   expect(asked).toEqual([]);
   expect(model.served().map((s) => s.fixture)).toEqual(['reply main topic', 'aside asked under the budget']);
 });

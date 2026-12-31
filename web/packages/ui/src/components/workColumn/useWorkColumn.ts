@@ -57,11 +57,11 @@ export function useWorkColumn(
   /** What opened with the page and closes with it. */
   const opened = useRef<'column' | 'tab' | 'panel'>(undefined);
   /** Shows a page in the place of the sections, where the column is or, if it is hidden, where it opens. */
-  function openPage(to: WorkPage) {
+  function openPage(to: WorkPage, from?: HTMLElement | null) {
     const shown = columnShown || inWork;
     // A page that leads to another one keeps the way back.
     if (!shown || !pages.now()) {
-      opener.current = document.activeElement as HTMLElement | null;
+      opener.current = from ?? (document.activeElement as HTMLElement | null);
       opened.current = shown ? undefined : !inline ? 'panel' : anyOpen ? 'tab' : 'column';
     }
     pages.set(to);

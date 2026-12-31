@@ -8,8 +8,8 @@ import { askedAside } from '../lib/aside';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
 import { useVisit } from '../lib/visit';
+import { useAsides } from './AskAside';
 import { useApp } from './common';
-import { AsideCard, useAsideCard } from './composer/AsideCard';
 import { askOf } from './composer/AskForm';
 import { AttachedFiles } from './composer/AttachedFiles';
 import { CommandResultStrip } from './composer/CommandResultStrip';
@@ -128,7 +128,7 @@ function ComposerView({
   const results = useCommandResults({ session, onCommandOutput, onRename, request });
   const risk = useRiskConfirm();
   const confirmRisk = (run: () => void) => risk.ask({ run });
-  const asides = useAsideCard(session, live);
+  const asides = useAsides(session, live);
 
   const attachments = useComposerAttachments({ task, box, settings, setNotice: request.setNotice });
   const pickers = useComposerPickers({ task, box, request, autopilotOffered: settings.autopilotOffered });
@@ -196,7 +196,7 @@ function ComposerView({
     selectionChanged: settings.selectionChanged,
     answerEmpty: answer.empty,
     atBudget: budget.reached,
-    asidePending: asides.asides.pending,
+    asidePending: asides.pending,
     tokens: tokens.names,
   });
   const issues = newTask?.issues ?? 0;
@@ -211,7 +211,11 @@ function ComposerView({
     specKit: specKit.choice,
     editing: !!editing,
     sendEdited,
-    asides,
+    onAside: (question: string) => {
+      asides.ask(question);
+      // The way back leads to the field: the button that asked goes away with the question.
+      pages?.open({ kind: 'asides' }, textarea.current);
+    },
     refuseAtBudget,
     confirmRisk,
     clearBuffer,
@@ -420,7 +424,6 @@ function ComposerView({
           : { above, bar: row };
   return (
     <ChatTranslation words={words}>
-      {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
       {pickers.list}
       {risk.target && <RiskDialog confirm={risk} />}
       {onCommandOutput && (

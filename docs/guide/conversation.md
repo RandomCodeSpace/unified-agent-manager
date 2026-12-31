@@ -314,9 +314,9 @@ sees the question or the answer. While you write it, the message box says **Ask 
 and has **Cancel**. Escape cancels too. A question that you cancel, or leave when you
 open another Thread, stays above the message box: **Put it back** gives it back to you.
 
-`/btw` alone opens the last answers of the Thread. The page **Asides** in the work column
-has all of them, by message. The **btw** mark below a reply opens it at the asides of that
-message. Ask one question at a time.
+The answer comes on the page **Asides** in the work column, which has all questions by
+message, the newest first. `/btw` alone opens it too, and the **btw** mark below a reply
+opens it at the asides of that message. Ask one question at a time.
 Copilot reports no usage for them, so the Thread's
 [[guide/usage-and-budgets#Budget|budget]] does not count them.
 

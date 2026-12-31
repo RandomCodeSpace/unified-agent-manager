@@ -13,7 +13,6 @@ import { entersRiskiest } from '../../lib/composer';
 import { NO_DRAFT, draftSent, sentWith, writeDraft } from '../../lib/drafts';
 import { ASIDE_COMMAND } from '../AskAside';
 import { useApp } from '../common';
-import type { ComposerAsides } from './AsideCard';
 import { BUDGET_REACHED, type ComposerTask } from './shared';
 import type { ComposerAnswer } from './useAnswer';
 import type { CommandResults } from './useCommandResults';
@@ -45,7 +44,8 @@ export function useSend(parts: {
   specKit: SpecKitChoice | null;
   editing: boolean;
   sendEdited: (cannotSubmit: boolean) => Promise<void>;
-  asides: ComposerAsides;
+  /** Asks aside, or with no question shows what was asked. */
+  onAside: (question: string) => void;
   results: CommandResults;
   request: ComposerRequest;
   refuseAtBudget: () => void;
@@ -122,7 +122,7 @@ export function useSend(parts: {
     if (cannotSubmit) return;
     if (!cmd && promptMode === 'send' && live) return;
     if (cmd?.name === ASIDE_COMMAND && pickers.asideOK) {
-      parts.asides.ask(cmd.args);
+      parts.onAside(cmd.args);
       kept.asideAsked();
       pickers.reopen();
       return;
