@@ -5,24 +5,25 @@ import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
 import { ASIDE_COMMAND } from '../AskAside';
-import { WITHOUT_BROWSER } from '../ComposerBrowser';
-import { ComputerRuleLine } from '../ComposerComputer';
 import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
 import { Button } from '../ui/button';
-import { Tip } from '../ui/tooltip';
+import { AskFoot } from './AskForm';
 import { AttachButton } from './AttachButton';
 import { ModelPicker, ModelValue } from './ModelPicker';
-import { AnswerButton, NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
-import { PermissionMenu } from './PermissionMenu';
+import { NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
+import { PermissionChoices, PermissionMenu } from './PermissionMenu';
 import { ReadOnlyValues } from './ReadOnlyValues';
-import { StopButton, StopMenu } from './StopButton';
+import type { Ask } from './openRequest';
+import { StopButton } from './StopButton';
 import { ToolsButton } from './ToolsButton';
-import { asksBrowser, asksComputer, secretOf, type ComposerTask } from './shared';
+import type { ComposerTask } from './shared';
+import type { ComposerAnswer } from './useAnswer';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
+import type { AnswerPicks } from './usePicks';
 import type { ComposerReopen } from './useReopen';
 import type { SendRules } from './useSendRules';
 import type { ComposerStop } from './useStop';
@@ -44,16 +45,28 @@ interface ToolbarProps {
   project?: Project;
 }
 
+/** A request that waits, with what is picked and typed for it; absent while the row is the message's. */
+interface AskParts {
+  ask: Ask;
+  picks: AnswerPicks;
+  answer: ComposerAnswer;
+}
+
 /**
  * The control row. Memoized: a keystroke changes only the text box, and every fact here stays the same (each group's
  * functions keep their identity, useStableHandlers).
  */
 export const ComposerToolbar = memo(
-  function ComposerToolbar(props: Readonly<ToolbarProps>) {
-    return props.task.answering ? <AnswerRow {...props} /> : <ControlRow {...props} />;
+  function ComposerToolbar(props: Readonly<ToolbarProps & Partial<AskParts>>) {
+    const { ask, picks, answer } = props;
+    return ask && picks && answer ? (
+      <AskRow {...props} ask={ask} picks={picks} answer={answer} />
+    ) : (
+      <ControlRow {...props} />
+    );
   },
   (a, b) =>
-    sameProps<ToolbarProps>(a, b, {
+    sameProps<ToolbarProps & Partial<AskParts>>(a, b, {
       task: sameFacts,
       message: sameFacts,
       rules: sameFacts,
@@ -65,8 +78,11 @@ export const ComposerToolbar = memo(
     }),
 );
 
-/** A question, a plan or a secret: its buttons sit at the right of the answer's text field (the composer's row). */
-function AnswerRow({
+/** The foot of a request that waits: its buttons, with what else the owner can need meanwhile. */
+function AskRow({
+  ask,
+  picks,
+  answer,
   task,
   message,
   rules,
@@ -78,109 +94,34 @@ function AnswerRow({
   stop,
   tools,
   busy,
-}: Readonly<ToolbarProps>) {
-  const { session, locked } = task;
-  const answering = task.answering!;
-  const question = answering.kind === 'question';
-  const secret = secretOf(answering);
-  const browser = asksBrowser(answering);
-  const computer = asksComputer(answering);
-  // Run once is the first choice, and the last button.
-  const answers =
-    computer && answering.kind === 'question' ? [...(answering.questions[0]?.choices ?? [])].reverse() : [];
-  const decline = browser ? WITHOUT_BROWSER : computer ? 'Do not run' : 'Decline';
+}: Readonly<ToolbarProps & AskParts>) {
+  const permission = { task, settings, choices, execution, busy: !!busy };
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-      {computer && answering.kind === 'question' && (
-        <ComputerRuleLine key={answering.interaction.id} interaction={answering.interaction} />
-      )}
-      {!locked && !computer && <AttachButton task={task} attach={attach} />}
-      {/* The risk stays in sight while the owner answers: the permission and the ring come onto this row when they have
-          one to say. The Tools panel opens without them too ("Change budget"). */}
-      <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
-        {(trigger) => (
-          <>
-            <PermissionMenu
-              task={task}
-              settings={settings}
-              choices={choices}
-              execution={execution}
-              busy={!!busy}
-              onlyRisk
-              anchor={trigger.anchor}
-            />
-            <ToolsButton task={task} trigger={trigger} onlyFull />
-            {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu, with the Tools
-                panel, whose ring the row has no room for. */}
-            <StopMenu
-              session={session}
-              stop={stop}
-              autopilot={settings.autopilot}
-              busy={busy}
-              locked={locked}
-              tools={trigger}
-            />
-          </>
-        )}
-      </Tools>
-      {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
-      {question && answering.interaction.elicitation && (
-        <Tip label="Dismiss this form without declining it">
-          <Button
-            size="md"
-            variant="ghost"
-            aria-label="Cancel"
-            loading={busy === 'cancel'}
-            disabled={!!busy || locked}
-            onClick={() => handlers.onDecline('cancel')}
-          >
-            Cancel
-          </Button>
-        </Tip>
-      )}
-      {question && (
-        // Neutral and in words: declining is an answer, not an alarm, and an X would read as closing the card.
-        <Tip
-          label={
-            secret
-              ? 'Give no value: the command fails'
-              : browser
-                ? 'The agent goes on without your browser'
-                : computer
-                  ? 'The agent goes on without this command'
-                  : 'Decline to answer this question'
+    <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
+      {(trigger) => (
+        <AskFoot
+          ask={ask}
+          task={task}
+          picks={picks}
+          answer={answer}
+          busy={busy}
+          message={message}
+          rules={rules}
+          handlers={handlers}
+          attach={attach}
+          stop={stop}
+          autopilot={settings.autopilot}
+          tools={trigger}
+          permissions={<PermissionChoices {...permission} />}
+          extra={
+            <>
+              <PermissionMenu {...permission} onlyRisk />
+              <ToolsButton task={task} trigger={trigger} onlyFull />
+            </>
           }
-        >
-          <Button
-            size="md"
-            variant="secondary"
-            aria-label={decline}
-            loading={busy === 'decline'}
-            disabled={!!busy || locked}
-            onClick={() => handlers.onDecline()}
-          >
-            {decline}
-          </Button>
-        </Tip>
+        />
       )}
-      {
-        // No key answers it: a command runs only after a press on its button.
-        answers.map((choice, i) => (
-          <Button
-            key={choice}
-            size="md"
-            variant={i === answers.length - 1 ? 'primary' : 'secondary'}
-            disabled={!!busy || locked}
-            onClick={() => handlers.onChoice(choice)}
-          >
-            {choice}
-          </Button>
-        ))
-      }
-      {!browser && !computer && (
-        <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
-      )}
-    </div>
+    </Tools>
   );
 }
 

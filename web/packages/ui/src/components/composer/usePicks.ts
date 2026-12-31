@@ -1,67 +1,62 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Question } from '../../api';
-import { answered, recommendedChoices } from '../../lib/answer';
-import { LATE_CLICK_MS } from '../Interactions';
-import { COARSE, NO_CHOICES, type Answering, type ComposerTask } from './shared';
+import { recommendedChoices, type QuestionPick } from '../../lib/answer';
+import { usesMessageField } from '../../lib/requests';
+import { sameData } from '../../lib/sameProps';
+import { NO_CHOICES, type Asking, type ComposerTask } from './shared';
 import type { MessageBoxState } from './useMessageBox';
 
-/** A click's pick waits this long before the next question opens, so a double click can confirm it instead. */
-export const ADVANCE_MS = 350;
 const NO_QUESTIONS: Question[] = [];
-const NO_SEEN: boolean[] = [];
 
-/**
- * A request's picks as the composer holds them: the open question, the options picked on each question, the text
- * typed for each but the open one (the textarea holds that), and the questions the owner has opened.
- */
+/** What the owner has picked and typed on each question of one request. */
 interface Picks {
-  id: string;
-  tab: number;
   choices: string[][];
   typed: string[];
   /** Whether the text typed for a question is its answer; false once an option was chosen after it. The text stays. */
   own: boolean[];
-  seen: boolean[];
 }
-const NO_PICKS: Picks = { id: '', tab: 0, choices: [], typed: [], own: [], seen: [] };
+const NO_PICKS: Picks = { choices: [], typed: [], own: [] };
 
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
-/** Picks kept in the tab's storage, or none. A pick kept before forms had tabs is one question's options. */
-function readPicks(saved: unknown): Picks {
-  if (!saved || typeof saved !== 'object' || !('id' in saved) || typeof saved.id !== 'string') return NO_PICKS;
-  const s = saved as Partial<Record<keyof Picks, unknown>>;
-  if (strings(s.choices)) return { ...NO_PICKS, id: saved.id, choices: [s.choices], seen: [true] };
-  if (!Array.isArray(s.choices) || !s.choices.every(strings)) return NO_PICKS;
-  return {
-    id: saved.id,
-    tab: typeof s.tab === 'number' && Number.isInteger(s.tab) && s.tab >= 0 ? s.tab : 0,
-    choices: s.choices,
-    typed: strings(s.typed) ? s.typed : [],
-    own: Array.isArray(s.own) ? s.own.map((v) => v !== false) : [],
-    seen: Array.isArray(s.seen) ? s.seen.map((v) => v === true) : [],
-  };
+/** The picks kept in the tab's storage, by the ID of their request. A version before this one kept those of one request. */
+function readPicks(saved: unknown): Record<string, Picks> {
+  if (!saved || typeof saved !== 'object') return {};
+  const all = 'id' in saved && typeof saved.id === 'string' ? { [saved.id]: saved } : saved;
+  return Object.fromEntries(
+    Object.entries(all).flatMap(([id, kept]: [string, Partial<Record<keyof Picks, unknown>>]) =>
+      Array.isArray(kept?.choices) && kept.choices.every(strings)
+        ? [
+            [
+              id,
+              {
+                choices: kept.choices,
+                typed: strings(kept.typed) ? kept.typed : [],
+                own: Array.isArray(kept.own) ? kept.own.map((v) => v !== false) : [],
+              },
+            ],
+          ]
+        : [],
+    ),
+  );
 }
 
-/** A request's first picks: the options the agent recommends, on its first question. */
-function firstPicks(answering: Answering): Picks {
-  const { id } = answering.interaction;
-  if (answering.kind === 'plan') {
-    const first = answering.plan.actions?.includes(answering.plan.recommended!)
-      ? answering.plan.recommended
-      : undefined;
-    return { ...NO_PICKS, id, choices: [first ? [first] : NO_CHOICES], seen: [true] };
+/** A request's first picks: the options that the agent recommends, and the answers that a form starts with. */
+function firstPicks(asking: Asking): Picks {
+  if (asking.kind === 'permission') return NO_PICKS;
+  if (asking.kind === 'plan') {
+    const { actions, recommended } = asking.plan;
+    return { ...NO_PICKS, choices: [recommended && actions?.includes(recommended) ? [recommended] : NO_CHOICES] };
   }
   // Only the agent's own questions start on its recommendation; another MCP server's form starts empty.
-  const agentAsks = !answering.interaction.elicitation?.source;
-  const qs = answering.questions;
+  const agentAsks = !asking.interaction.elicitation?.source;
+  const starts = asking.questions.map((q) => q.field?.default ?? NO_CHOICES);
   return {
-    id,
-    tab: 0,
-    choices: qs.map((q) => (agentAsks ? recommendedChoices(q) : NO_CHOICES)),
-    typed: qs.map(() => ''),
+    choices: asking.questions.map((q, i) =>
+      q.custom && !q.choices?.length ? NO_CHOICES : starts[i].length || !agentAsks ? starts[i] : recommendedChoices(q),
+    ),
+    typed: asking.questions.map((q, i) => (q.custom && !q.choices?.length ? (starts[i][0] ?? '') : '')),
     own: [],
-    seen: qs.map((_, i) => i === 0),
   };
 }
 
@@ -74,178 +69,122 @@ function put<T>(list: readonly T[], i: number, v: T, empty: T): T[] {
 }
 
 /**
- * What the owner has picked and typed on the request the composer answers, and the question of its form that is open:
- * each question starts with the options the agent recommends picked, and the owner opens the questions of a form one
- * tab at a time (owner, 2026-12-17); a plan stages its recommended action.
+ * What the owner has picked and typed on each request that waits: the one on the message field, and those that wait beside
+ * it. Each question starts with the options that the agent recommends, and a plan with its recommended action. The tab's
+ * storage keeps them, so leaving the Thread, opening another request or loading the page again loses nothing.
  */
 export function usePicks({
-  task: { session, answering },
-  box: { text, put: putText, textarea },
-  busy,
+  task: { session, asking, answering },
+  waits,
+  box: { text },
 }: {
   task: ComposerTask;
+  /** The requests that wait, by their ID. */
+  waits: readonly string[];
   box: MessageBoxState;
-  busy: string | null;
 }) {
+  const id = asking?.interaction.id ?? null;
   const answeringId = answering?.interaction.id ?? null;
-  // The first picks are staged once per request, so a pick the owner changes or clears stays that way: the tab's
-  // storage keeps it per Task (one request at a time), so leaving the Task or reloading restores it.
-  const choicesKey = `uam:question-choices:${session.id}`;
-  const [picks, setPicks] = useState<Picks>(() => {
+  const key = `uam:question-choices:${session.id}`;
+  const [all, setAll] = useState<Record<string, Picks>>(() => {
     try {
-      return readPicks(JSON.parse(sessionStorage.getItem(choicesKey) ?? 'null'));
+      return readPicks(JSON.parse(sessionStorage.getItem(key) ?? 'null'));
     } catch {
-      /* Nothing kept: the request stages as it arrives. */
+      /* Nothing kept: each request starts as it arrives. */
+      return {};
     }
-    return NO_PICKS;
   });
-  // Resolved here, the request's picks go with it.
-  const askedId = useRef(answeringId);
-  useEffect(() => {
-    if (askedId.current && !answeringId) {
-      try {
-        sessionStorage.removeItem(choicesKey);
-      } catch {
-        /* Overwritten by the next request. */
-      }
-    }
-    askedId.current = answeringId;
-  }, [answeringId, choicesKey]);
-  if (answering && picks.id !== answering.interaction.id) setPicks(firstPicks(answering));
-  const own = !!answeringId && picks.id === answeringId;
   const questions = answering?.kind === 'question' ? answering.questions : NO_QUESTIONS;
-  // The open question; the textarea holds the text typed for it, and `picks.typed` the others'.
-  const tab = own ? Math.min(picks.tab, Math.max(questions.length - 1, 0)) : 0;
-  // The open question is seen, whatever the storage kept.
-  const seen = own ? put(picks.seen, tab, true, false) : NO_SEEN;
-  /** The first question the owner never opened, or -1. */
-  const unseen = own ? questions.findIndex((_, i) => !seen[i]) : -1;
-  // The storage keeps the open question's text too, so leaving the Task or reloading restores it.
+  /** The question whose text the message field holds: 0, or -1 when the field holds none. */
+  const inField = answering && usesMessageField(answering.interaction) ? 0 : -1;
+  const kept = id ? all[id] : undefined;
+  if (asking && id && !kept) setAll((a) => ({ ...a, [id]: firstPicks(asking) }));
+  const picks = kept ?? (asking ? firstPicks(asking) : NO_PICKS);
+  // The composer itself marks the text in the message field as unsent.
+  const answersOf = (p: Picks) => ({ choices: p.choices, typed: inField < 0 ? p.typed : [] });
+
+  // The field goes over to another request: the text in it stays with the one before while that one waits.
+  const [last, setLast] = useState({ id, inField });
+  if (last.id !== id) {
+    setLast({ id, inField });
+    if (last.id && last.inField >= 0 && waits.includes(last.id)) {
+      const before = last.id;
+      setAll((a) => (a[before] ? { ...a, [before]: { ...a[before], typed: put(a[before].typed, 0, text, '') } } : a));
+    }
+  }
+  // A request that waits no more takes its picks with it. Only one that this page saw waiting: the page can be behind.
+  const [seen, setSeen] = useState(waits);
+  if (!sameData(seen, waits)) {
+    setSeen(waits);
+    const gone = seen.filter((one) => !waits.includes(one));
+    if (gone.length) setAll((a) => Object.fromEntries(Object.entries(a).filter(([one]) => !gone.includes(one))));
+  }
   useEffect(() => {
-    if (!own) return;
+    // The first drawing of another request still has the text of the one before.
+    if (last.id !== id) return;
+    const now =
+      id && inField >= 0 && all[id] ? { ...all, [id]: { ...all[id], typed: put(all[id].typed, 0, text, '') } } : all;
     try {
-      sessionStorage.setItem(choicesKey, JSON.stringify({ ...picks, typed: put(picks.typed, tab, text, '') }));
+      if (Object.keys(now).length) sessionStorage.setItem(key, JSON.stringify(now));
+      else sessionStorage.removeItem(key);
     } catch {
       /* The picks hold until the composer leaves. */
     }
-  }, [own, picks, tab, text, choicesKey]);
+  }, [all, id, inField, last.id, text, key]);
+
+  // The request that the composer answers now, for what goes on after a wait: null once none is left.
+  const askedId = useRef(answeringId);
+  useEffect(() => {
+    askedId.current = answeringId;
+  }, [answeringId]);
+
+  const change = (next: (p: Picks) => Picks) => {
+    if (id && asking) setAll((a) => ({ ...a, [id]: next(a[id] ?? firstPicks(asking)) }));
+  };
+  const typedOn = (i: number) => (i === inField ? text : (picks.typed[i] ?? ''));
   /**
    * What question `i` answers now: the text typed for it, or its picked options, whichever the owner used last. The other
    * one stays and comes back: choosing deletes no text, and text that is deleted gives the options back.
    */
-  const pickOf = (i: number): { choices: string[]; typed: string } => {
-    const typed = i === tab ? text : own ? (picks.typed[i] ?? '') : '';
+  const pickOf = (i: number): QuestionPick => {
+    const typed = typedOn(i);
     const takesText = answering?.kind === 'plan' || !!questions[i]?.custom;
     const counts = takesText && !!typed.trim() && picks.own[i] !== false;
-    return { choices: own && !counts ? (picks.choices[i] ?? NO_CHOICES) : NO_CHOICES, typed: counts ? typed : '' };
+    return { choices: counts ? NO_CHOICES : (picks.choices[i] ?? NO_CHOICES), typed: counts ? typed : '' };
   };
-  const open = pickOf(tab);
-  /** The options picked on the open question; choosing replaces them, and they answer in place of a typed text. */
-  function choose(choices: string[]) {
-    if (!answeringId) return;
-    setPicks((p) =>
-      p.id === answeringId
-        ? { ...p, choices: put(p.choices, tab, choices, NO_CHOICES), own: put(p.own, tab, !choices.length, true) }
-        : p,
-    );
-  }
-  /** The owner types: the text answers the open question. */
-  function typing() {
-    if (own && picks.own[tab] === false) setPicks((p) => ({ ...p, own: put(p.own, tab, true, true) }));
-  }
-  /** Changes the text typed for each question but the open one, which the textarea holds. */
-  function retype(change: (text: string) => string) {
-    if (own) setPicks((p) => ({ ...p, typed: p.typed.map(change) }));
-  }
-  /** When the open question opened: an Enter right after it was not meant for it. */
-  const openedAt = useRef(-Infinity);
-  /** Opens question `i`: the textarea gives up the open question's text and takes `i`'s. */
-  function openTab(i: number) {
-    if (!own || i === tab || i < 0 || i >= questions.length) return;
-    setAdvancing(null);
-    openedAt.current = performance.now();
-    setPicks((p) => ({ ...p, tab: i, typed: put(p.typed, tab, text, ''), seen: put(p.seen, i, true, false) }));
-    putText(picks.typed[i] ?? '');
-  }
-  /** The next question after the open one, wrapping, still to answer: never opened, or opened and left empty. */
-  function nextToAnswer(): number {
-    for (let k = 1; k < questions.length; k++) {
-      const j = (tab + k) % questions.length;
-      if (!seen[j] || !answered(questions[j], pickOf(j))) return j;
-    }
-    return -1;
-  }
-  // A click on a single-choice option opens the next question to answer, a moment later: a double click on it is a
-  // confirmation instead, and the moment shows the pick taking.
-  const [advancing, setAdvancing] = useState<{ id: string; tab: number } | null>(null);
-  /** Opens question `i` for a pick or a confirmation; focus the clicked option took goes to the textarea. */
-  function moveOn(i: number) {
-    openTab(i);
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body && !window.matchMedia(COARSE).matches) textarea.current?.focus();
-    });
-  }
-  const advance = useEffectEvent(() => moveOn(nextToAnswer()));
-  useEffect(() => {
-    if (!advancing || advancing.id !== answeringId || advancing.tab !== tab || busy) return;
-    const timer = window.setTimeout(() => {
-      setAdvancing(null);
-      advance();
-    }, ADVANCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [advancing, answeringId, tab, busy]);
-  /** A pointer picked a single-choice option on the open question. */
-  function picked() {
-    if (answeringId && questions.length > 1) setAdvancing({ id: answeringId, tab });
-  }
-  /** Typing, sending or declining keeps the owner on the open question. */
-  function stay() {
-    if (advancing) setAdvancing(null);
-  }
-  /**
-   * A double click confirmed the open question's option: the next question never opened opens at once, and once
-   * every question has been opened it returns false, for the caller to send the form.
-   */
-  function confirm(): boolean {
-    setAdvancing(null);
-    if (unseen < 0) return false;
-    moveOn(unseen);
-    return true;
-  }
-  /**
-   * Enter in a form of several questions does what a double click does (owner, 2026-12-22): it opens a question never
-   * opened, so no key sends a recommendation nobody saw. True when the key is spent; false when it sends. A held key,
-   * or a second press right after a question opened, does neither.
-   */
-  function enter(held: boolean): boolean {
-    if (questions.length < 2) return false;
-    return held || performance.now() - openedAt.current < LATE_CLICK_MS || confirm();
-  }
+  const field = pickOf(0);
   return {
     answeringId,
-    /** The request the composer answers now, for what goes on after a wait: null once none is left. */
     askedNow: () => askedId.current,
-    /** The options that answer the open question, and the text that does. */
-    staged: open.choices,
-    ownText: open.typed.trim(),
-    choose,
-    typing,
-    retype,
-    tab,
-    /** The question the composer shows: a form's open tab. */
-    asked: answering?.kind === 'question' ? answering.questions[tab] : undefined,
-    /** The text kept for the open question, before the textarea has it. */
-    keptText: own ? (picks.typed[tab] ?? '') : '',
-    /** Something is typed on the form, on the open question as it was kept. */
-    hasTyped: own && picks.typed.some((t) => t.trim()),
-    seen,
-    unopened: unseen >= 0,
+    /** The options that answer a request with one question, or the action of a plan, and the text that does. */
+    staged: field.choices as string[],
+    ownText: field.typed.trim(),
+    /** What each question of a form answers now. */
     formPicks: questions.map((_, i) => pickOf(i)),
-    openTab,
-    picked,
-    stay,
-    confirm,
-    enter,
+    /** The text in the own field of question `i`, also while an option answers it. */
+    typedOn,
+    /** The options picked on question `i`: choosing replaces them, and they answer in place of a typed text. */
+    choose: (i: number, choices: string[]) =>
+      change((p) => ({
+        ...p,
+        choices: put(p.choices, i, choices, NO_CHOICES),
+        own: put(p.own, i, !choices.length, true),
+      })),
+    /** The text typed in the own field of question `i`, which answers it. */
+    type: (i: number, typed: string) =>
+      change((p) => ({ ...p, typed: put(p.typed, i, typed, ''), own: put(p.own, i, true, true) })),
+    /** The owner types in the message field: that text answers. */
+    typing: () => {
+      if (picks.own[0] === false) change((p) => ({ ...p, own: put(p.own, 0, true, true) }));
+    },
+    /** Changes each text that is typed in an own field. */
+    retype: (next: (text: string) => string) => {
+      if (inField < 0) change((p) => ({ ...p, typed: p.typed.map(next) }));
+    },
+    /** The text kept for the message field, before the field has it. */
+    keptText: inField < 0 ? '' : (picks.typed[0] ?? ''),
+    /** Whether the open request has picks or texts that it did not start with. */
+    changed: !!asking && !sameData(answersOf(picks), answersOf(firstPicks(asking))),
   };
 }
 

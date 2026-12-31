@@ -1,11 +1,12 @@
-// The question or plan that the composer shows and answers, and what an answer leads to: "Since you left" goes and the
-// way to the next thread that waits shows.
+// The requests that wait for the owner, one of which has the message field, and what an answer leads to: "Since you left"
+// goes and the way to the next thread that waits shows.
 
 import { useCallback, useMemo, useState } from 'react';
 import type { Interaction, SessionDetail } from '../../api';
 import { autopilotAction } from '../../lib/composer';
+import { sameData } from '../../lib/sameProps';
 import { awaitsUser } from '../../lib/transcript';
-import type { Answering } from '../Composer';
+import type { Asking, Requests } from '../Composer';
 
 export function useAnswering({
   session,
@@ -19,21 +20,10 @@ export function useAnswering({
   setSinceMark: (mark: undefined) => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
 }) {
-  // A pending question is the composer's extension (DESIGN.md Composer, answer mode), never a card: the
-  // composer shows it, one tab per question when it has several, holds the text and files, and answers or
-  // declines it. A form with actions of its own is always its card.
-  const question = session.capabilities.questions
-    ? session.interactions.find(
-        (i) => awaitsUser(i) && i.kind === 'question' && !!i.questions?.length && !i.options?.length,
-      )
-    : undefined;
-  const plan = session.capabilities.plan
-    ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'plan_review' && i.plan)
-    : undefined;
   // The owner's last reply from here, until they work on in this Thread: then the way to the next one that waits shows.
   const [replied, setReplied] = useState(false);
   const workOn = useCallback(() => setReplied(false), []);
-  // Answering from the composer starts a new turn: "Since you left" is about the visit before it.
+  // An answer starts a new turn: "Since you left" is about the visit before it.
   const onAnswered = useCallback(
     (i: Interaction) => {
       setSinceMark(undefined);
@@ -42,30 +32,39 @@ export function useAnswering({
     },
     [onInteractionUpdate, session.id, setSinceMark],
   );
-  // So does deciding a card in the conversation (a permission, a form).
-  const onCardDecided = useCallback(
-    (id: string, i: Interaction) => {
-      setSinceMark(undefined);
-      setReplied(true);
-      onInteractionUpdate(id, i);
-    },
-    [onInteractionUpdate, setSinceMark],
-  );
-  const answering = useMemo<Answering | null>(
+  const { permissions, questions, plan: plans } = session.capabilities;
+  // The same list while each request in it is the same one, so a frame that changes something else draws no form again.
+  const next = session.interactions.filter((i) => awaitsUser(i) && (i.kind !== 'plan_review' || (plans && i.plan)));
+  const [waiting, setWaiting] = useState(next);
+  if (!sameData(waiting, next)) setWaiting(next);
+  const list = useMemo(
     () =>
-      plan
-        ? {
-            kind: 'plan',
-            interaction: plan,
-            plan: autopilotOffered
-              ? plan.plan!
-              : { ...plan.plan!, actions: plan.plan!.actions?.filter((a) => !autopilotAction(a)) },
+      waiting.map((interaction): Asking => {
+        if (interaction.kind === 'permission')
+          return { kind: 'permission', interaction, permitted: !!permissions, onAnswered };
+        if (interaction.kind === 'question')
+          return {
+            kind: 'question',
+            interaction,
+            questions: interaction.questions ?? [],
+            permitted: !!questions,
             onAnswered,
-          }
-        : question
-          ? { kind: 'question', interaction: question, questions: question.questions!, onAnswered }
-          : null,
-    [question, plan, onAnswered, autopilotOffered],
+          };
+        const plan = interaction.plan!;
+        return {
+          kind: 'plan',
+          interaction,
+          plan: autopilotOffered ? plan : { ...plan, actions: plan.actions?.filter((a) => !autopilotAction(a)) },
+          permitted: true,
+          onAnswered,
+        };
+      }),
+    [waiting, permissions, questions, autopilotOffered, onAnswered],
   );
-  return { question, answering, replied, workOn, onCardDecided };
+  // One request is open until it is answered or the owner opens another one: a new one never takes its place.
+  const [shown, setShown] = useState<string | null>(null);
+  const open = list.find((one) => one.interaction.id === shown) ?? list.at(0) ?? null;
+  if (shown !== (open?.interaction.id ?? null)) setShown(open?.interaction.id ?? null);
+  const requests = useMemo<Requests>(() => ({ list, open, show: setShown }), [list, open]);
+  return { requests, replied, workOn };
 }

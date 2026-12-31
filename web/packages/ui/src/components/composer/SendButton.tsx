@@ -3,10 +3,10 @@ import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { PromptMode } from '../../api';
 import { ASIDE_COMMAND } from '../AskAside';
-import { secretAction } from '../ComposerSecret';
 import { useMedia } from '../common';
 import { Button } from '../ui/button';
 import { PHONE } from '../../lib/phone';
+import { secretAction, shapeOf } from '../../lib/requests';
 import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 import {
@@ -31,10 +31,10 @@ export interface HeldMessage {
   asideOK: boolean;
   /** A past prompt is edited. */
   editing: boolean;
+  /** The text box answers the open request, and no option does. */
+  ownText: boolean;
   /** The options picked on the open question, or the plan's action. */
   staged: string[];
-  /** A question of the form was never opened: Enter opens it, and only the button sends. */
-  unopened: boolean;
 }
 
 /** What the buttons of the control row do. */
@@ -45,8 +45,6 @@ export interface SendHandlers {
   /** Any press of Send, also while it cannot send: a command list a close held back loads again. */
   onSendPress: () => void;
   onDecline: (how?: 'decline' | 'cancel') => void;
-  /** Answers a question of one choice with this choice at once. */
-  onChoice: (choice: string) => void;
 }
 
 interface SendProps {
@@ -60,7 +58,7 @@ interface SendProps {
 /** The send button's name: what Enter does now. */
 function describeSend({
   task: { newTask, answering, live },
-  message: { hasText, cmdName, cmdArgs, editing, staged },
+  message: { ownText, cmdName, cmdArgs, editing, staged },
   rules,
   busy,
 }: SendProps): string {
@@ -68,8 +66,9 @@ function describeSend({
     if (busy === 'answer') return 'Submitting…';
     const secret = secretOf(answering);
     if (secret) return secretAction(secret);
-    if (answering.kind === 'question') return 'Answer';
-    if (hasText) return 'Send plan feedback';
+    const { options, elicitation } = answering.interaction;
+    if (answering.kind === 'question') return options?.[0]?.label ?? (elicitation?.mode === 'url' ? 'Done' : 'Answer');
+    if (ownText) return 'Send feedback';
     return staged.includes('exit_only') ? 'Leave planning' : 'Approve plan';
   }
   if (editing) return busy === 'send' ? 'Submitting…' : 'Rewind and send';
@@ -89,7 +88,7 @@ const tokenReason = (tokens: string) => `${tokens} in the text: choose in the no
 
 /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
 function describeTip(
-  { task: { session, newTask, answering }, message: { cmdName, cmdArgs, unopened }, rules }: SendProps,
+  { task: { session, newTask, answering }, message: { cmdName, cmdArgs }, rules }: SendProps,
   label: string,
 ): ReactNode {
   const secret = secretOf(answering);
@@ -118,9 +117,7 @@ function describeTip(
   return (
     <>
       {answering
-        ? unopened
-          ? 'Send every answer. Enter opens the next question first'
-          : 'Answer (Enter)'
+        ? 'Answer (Enter)'
         : cmdName === ASIDE_COMMAND
           ? cmdArgs
             ? 'Ask aside (Enter): never sent to the agent'
@@ -174,6 +171,7 @@ function Submit({
   size,
   className,
   enterSends = true,
+  pressSays = false,
   children,
   ...props
 }: Readonly<
@@ -184,6 +182,8 @@ function Submit({
     size: 'md' | 'icon-md';
     className?: string;
     enterSends?: boolean;
+    /** A press while it cannot send goes on all the same: a form then says at each field what is missing. */
+    pressSays?: boolean;
     children: ReactNode;
   }
 >) {
@@ -203,7 +203,7 @@ function Submit({
         aria-disabled={rules.sendOff || undefined}
         onClick={(e) => {
           handlers.onSendPress();
-          if (rules.sendOff) e.preventDefault();
+          if (rules.sendOff && !pressSays) e.preventDefault();
         }}
       >
         {children}
@@ -259,10 +259,18 @@ export function SendButton(props: Readonly<SendProps>) {
 export function AnswerButton(props: Readonly<SendProps>) {
   const phone = useMedia(PHONE);
   const label = describeSend(props);
-  // Enter is its key once no question is unopened.
-  const enterSends = !props.message.unopened && secretOf(props.task.answering)?.input !== 'confirm';
+  const { answering } = props.task;
+  // A yes to a program, and a link that was opened, have no field to press Enter in.
+  const enterSends = secretOf(answering)?.input !== 'confirm' && answering?.interaction.elicitation?.mode !== 'url';
   return (
-    <Submit {...props} label={label} loadingFor="answer" size="md" className="px-3" enterSends={enterSends}>
+    <Submit
+      {...props}
+      label={label}
+      loadingFor="answer"
+      size="md"
+      enterSends={enterSends}
+      pressSays={!!answering && shapeOf(answering.interaction) === 'fields'}
+    >
       <span>{label}</span>
       {!phone && enterSends && (
         <span aria-hidden="true" className="text-caption">

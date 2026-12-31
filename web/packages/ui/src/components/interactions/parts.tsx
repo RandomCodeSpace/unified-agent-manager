@@ -1,14 +1,11 @@
-// What the cards of a request share: its outcome as a quiet row, who asks, and the command behind an approval.
+// The outcome of a request as a quiet row, and the command behind an approval of UAM.
 import { Notice } from '@nodaic/chat';
 import { CodeBlock, Disclosure } from '@nodaic/ui';
 import { MessageCircleQuestion, Shield, ShieldCheck, ShieldX, type LucideIcon } from 'lucide-react';
 import type { Interaction } from '../../api';
-import { cn } from '../../lib/cn';
-import { subagentName } from '../../lib/subagents';
 import { approvalMark } from '../../lib/transcript';
 import { askedFor } from '../../lib/transcript/interactions';
 import { ToolText, uamText } from '../ui/uam';
-import { SubagentTag, useScope } from '../Subagents';
 
 /** The shield for a decided permission: crossed when denied, plain when it lapsed, checked otherwise. */
 export const APPROVAL_ICONS: Record<'ok' | 'denied' | 'gone', LucideIcon> = {
@@ -36,22 +33,6 @@ export function DecidedRow({ interaction, className }: Readonly<{ interaction: I
       )}
       <span className="sr-only">: {full}</span>
     </Notice>
-  );
-}
-
-/** The subagent that asks, as its row names it: its dot and its name. */
-export function AskedBy({ agentId, className }: Readonly<{ agentId: string; className?: string }>) {
-  const agent = useScope((d) => d.subagents.find((s) => s.id === agentId));
-  return (
-    <span className={cn('flex min-w-0 items-center gap-1 text-caption text-muted', className)}>
-      Asked by
-      <SubagentTag
-        id={agentId}
-        name={agent ? subagentName(agent) : 'a subagent'}
-        still
-        className="min-w-0 truncate text-accent"
-      />
-    </span>
   );
 }
 

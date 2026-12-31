@@ -5,8 +5,24 @@ import { describeError } from '../../api';
 const SECOND_CLICK_MS = 1000;
 const SECOND_CLICK_PX = 24;
 
+/**
+ * Puts the focus where the owner goes on: the text field, or the first field of a form that stands in its place, or else
+ * the form itself, where no key answers anything.
+ */
+export function focusField(form: HTMLFormElement | null) {
+  if (!form) return;
+  const first = form.dataset.hide
+    ? form.querySelector<HTMLInputElement>('[data-request] :is(input, textarea, select):not(:disabled)')
+    : form.querySelector<HTMLElement>('#composer-text');
+  const chosen =
+    first instanceof HTMLInputElement && first.type === 'radio'
+      ? form.querySelector<HTMLElement>(`input[type=radio][name="${CSS.escape(first.name)}"]:checked`)
+      : null;
+  (chosen ?? first ?? form).focus({ preventScroll: true });
+}
+
 /** The one request of the composer that runs now, and what the last one said. */
-export function useRequest(textarea: RefObject<HTMLTextAreaElement | null>) {
+export function useRequest(form: RefObject<HTMLFormElement | null>) {
   /** What runs, by the word a screen reader hears ("send", "stop"); null when nothing does. */
   const [busy, setLabel] = useState<string | null>(null);
   /** When the last request but a stop began. */
@@ -37,7 +53,7 @@ export function useRequest(textarea: RefObject<HTMLTextAreaElement | null>) {
   const [notice, setNotice] = useState<string | null>(null);
   const refocus = useRef(false);
   const startedAt = useRef<Element | null>(null);
-  /** The textarea is disabled while a request runs, which drops focus: the one that starts gives it back at its end. */
+  /** The fields are off while a request runs, which drops focus: the one that starts gives it back at its end. */
   function giveFocusBack(yes = true) {
     refocus.current = yes;
     startedAt.current = document.activeElement;
@@ -49,9 +65,8 @@ export function useRequest(textarea: RefObject<HTMLTextAreaElement | null>) {
     // has the focus until the menu takes it, loses it.
     const active = document.activeElement;
     if (active && active !== document.body && active !== startedAt.current && !active.matches(':disabled')) return;
-    // A secret has its own field in the text's place, which is hidden and not away.
-    (document.getElementById('composer-secret') ?? textarea.current)?.focus();
-  }, [busy, textarea]);
+    focusField(form.current);
+  }, [busy, form]);
 
   async function action(label: string, op: () => Promise<unknown>) {
     if (busy) return;

@@ -1,15 +1,33 @@
-// A question's choices, on a card and on the composer.
+// The choices of a question or of a field, beside each other while they are short.
 import { CheckboxGroup, RadioGroup, Text } from '@nodaic/ui';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { choiceParts } from '../../lib/answer';
+import { cn } from '../../lib/cn';
 import { CodeText } from '../transcript/question';
 
-/** Enter in a radio button sends its form through the form's default button, as the browser does. */
+/** Enter on a choice sends the form through its button for that, as the browser does from a radio button. */
 function submitForm(event: KeyboardEvent<HTMLElement>) {
   const form = event.currentTarget.closest('form');
   const button = form?.querySelector<HTMLButtonElement>('[type="submit"]');
   if (button) button.click();
   else form?.requestSubmit();
+}
+
+/** The width of a column, by the letters of the longest choice. A longer one than these has the whole line. */
+const COLUMNS = [
+  [19, 'grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))]'],
+  [28, 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]'],
+  [40, 'grid-cols-[repeat(auto-fill,minmax(19rem,1fr))]'],
+] as const;
+
+function columnsOf(choices: readonly string[]): string {
+  const longest = Math.max(
+    ...choices.map((choice) => {
+      const { label, consequence, recommended, destructive } = choiceParts(choice);
+      return label.length + consequence.length + (recommended ? 12 : 0) + (destructive ? 13 : 0);
+    }),
+  );
+  return COLUMNS.find(([letters]) => longest <= letters)?.[1] ?? '';
 }
 
 /** An agent's choice reads as its label, then what the agent recommends, what destroys something, and what picking it changes. */
@@ -36,9 +54,9 @@ function AgentChoice({ choice }: Readonly<{ choice: string }>) {
 }
 
 /**
- * The choices of a question as rows: radio buttons, or check boxes with `multiple`. A click only chooses. On the
- * composer a row of one choice also reports a pointer's press (`onPress`) and a double click (`onConfirm`), which
- * confirms the choice as Answer does (owner, 2026-12-17). The names come from a `Field` around it, or `aria-labelledby`.
+ * Radio buttons, or check boxes with `multiple`. A click only chooses; a double click on a radio button confirms it
+ * (`onConfirm`), which does what Answer does (owner, 2026-12-17). The names come from a `Field` around it, or
+ * `aria-labelledby`.
  */
 export function Choices({
   name,
@@ -50,10 +68,7 @@ export function Choices({
   agent = false,
   disabled,
   className,
-  onEnter,
-  onPress,
   onConfirm,
-  ignoreClick,
   ...named
 }: Readonly<{
   name: string;
@@ -67,37 +82,23 @@ export function Choices({
   agent?: boolean;
   disabled?: boolean;
   className?: string;
-  /** Enter on a choice, before the form gets it: true when that was all. */
-  onEnter?: (event: KeyboardEvent<HTMLElement>) => boolean;
-  /** A pointer's click on a radio row (never a key's). */
-  onPress?: () => void;
   onConfirm?: (choice: string) => void;
-  /** While true, a pointer's click chooses nothing; keys still choose. */
-  ignoreClick?: () => boolean;
   'aria-label'?: string;
   'aria-labelledby'?: string;
 }>) {
   const group = {
     ...named,
     name,
-    variant: 'rows',
     disabled,
-    className,
+    className: cn('gap-x-2', columnsOf(choices.map((choice) => labels?.[choice] ?? choice)), className),
     options: choices.map((choice) => ({
       value: choice,
       label: agent ? <AgentChoice choice={choice} /> : (labels?.[choice] ?? choice),
     })),
-    onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.defaultPrevented) return;
       event.preventDefault();
-      event.stopPropagation();
-      if (!onEnter?.(event)) submitForm(event);
-    },
-    onClickCapture: (event: MouseEvent<HTMLElement>) => {
-      // A key's click (Space, an arrow) has no count: only a pointer's is ignored.
-      if (event.detail === 0 || !ignoreClick?.()) return;
-      event.preventDefault();
-      event.stopPropagation();
+      submitForm(event);
     },
   } as const;
   if (multiple) return <CheckboxGroup {...group} value={chosen} onValueChange={onChoose} />;
@@ -106,14 +107,14 @@ export function Choices({
       {...group}
       value={chosen[0] ?? ''}
       onValueChange={(choice) => onChoose([choice])}
-      onClick={(event) => {
-        if (!disabled && event.detail === 1 && (event.target as Element).closest('label')) onPress?.();
-      }}
       // A double click confirms; its second press selects no words.
-      onMouseDown={(event) => {
+      onMouseDown={(event: MouseEvent) => {
         if (onConfirm && event.detail > 1) event.preventDefault();
       }}
-      onConfirm={onConfirm}
+      onDoubleClick={(event: MouseEvent<HTMLElement>) => {
+        const radio = (event.target as Element).closest('label')?.querySelector('input');
+        if (radio && !radio.disabled) onConfirm?.(radio.value);
+      }}
     />
   );
 }

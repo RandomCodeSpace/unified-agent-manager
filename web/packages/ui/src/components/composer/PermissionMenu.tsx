@@ -36,13 +36,10 @@ export function PermissionMenu({
   /** Where the Tools panel opens from while the ring is not on the row. */
   anchor?: RefObject<HTMLButtonElement | null>;
 }>) {
-  const { session, newTask, subagent, locked } = task;
+  const { subagent, locked } = task;
   const { mode, autopilot } = settings;
   const [open, setOpen] = useState(false);
-  // Session grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
-  const grants =
-    newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
-  const face = permissionFace(task, settings, grants.length);
+  const face = permissionFace(task, settings, grantsOf(task, mode).length);
   const firstRisk = face.words.find((p) => p.tone);
   // Beside a risky permission a narrow row has a glyph for Autopilot, since both words rarely fit.
   const glyph = face.words[0].tone ? face.words.find((p) => p.autopilot) : undefined;
@@ -110,6 +107,44 @@ export function PermissionMenu({
       }}
       trigger={trigger}
     >
+      <PermissionChoices
+        task={task}
+        settings={settings}
+        choices={choices}
+        execution={execution}
+        busy={busy}
+        onAsk={() => setOpen(false)}
+      />
+    </Menu>
+  );
+}
+
+// Session grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
+const grantsOf = ({ session, newTask, subagent }: ComposerTask, mode: NextSettings['mode']) =>
+  newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
+
+/** The items that change the permission and Autopilot: of the menu above, and of the one beside a permission that waits. */
+export function PermissionChoices({
+  task,
+  settings,
+  choices,
+  execution,
+  busy,
+  onAsk,
+}: Readonly<{
+  task: ComposerTask;
+  settings: NextSettings;
+  choices: SettingsChoices;
+  execution: ExecutionControl;
+  busy: boolean;
+  /** A question about the riskiest pair comes: the menu closes for it. */
+  onAsk?: () => void;
+}>) {
+  const { session } = task;
+  const { mode, autopilot } = settings;
+  const grants = grantsOf(task, mode);
+  return (
+    <>
       <PermissionItems
         session={session}
         settings={settings}
@@ -117,7 +152,7 @@ export function PermissionMenu({
         busy={busy}
         onChooseMode={choices.onChooseMode}
       />
-      {face.executionChoice && (
+      {permissionFace(task, settings, grants.length).executionChoice && (
         <>
           <MenuSeparator />
           <AutopilotItems
@@ -127,13 +162,12 @@ export function PermissionMenu({
             control={execution}
             busy={busy}
             onChange={(next) => {
-              // Allow all with Autopilot asks first: the menu closes for the question.
-              if (mode === 'yolo' && !autopilot) setOpen(false);
+              if (mode === 'yolo' && !autopilot) onAsk?.();
               choices.onChooseExecution(next);
             }}
           />
         </>
       )}
-    </Menu>
+    </>
   );
 }

@@ -17,6 +17,8 @@ export interface CommandOutput {
   markdown: boolean;
   /** A background shell: the panel reads its output itself, in chunks, and `text` stays empty. */
   shell?: { sessionId: string; taskId: string };
+  /** The lines to mark: the text is then a command to read, with line numbers, and no output. */
+  marked?: number[];
 }
 
 export const outputHeading = (output: CommandOutput): string => output.title ?? `/${output.name}`;
@@ -56,7 +58,7 @@ export function CommandOutputPanel({ output }: Readonly<{ output: CommandOutput 
   const scroller = useKeptScroll();
   const heading = outputHeading(output);
   const Icon = output.title ? SquareTerminal : SquareSlash;
-  const label = `Output of ${heading}`;
+  const label = output.marked ? heading : `Output of ${heading}`;
   return (
     // Marks the panel's content, so a close returns focus only when focus was in here.
     <div data-command-output="" className="contents">
@@ -86,7 +88,17 @@ export function CommandOutputPanel({ output }: Readonly<{ output: CommandOutput 
           <Markdown text={output.text} />
         ) : (
           // The box takes back most of the panel's edge, so a printed table keeps its columns.
-          <CodeBlock translate="no" variant="quiet" copy="none" wrap="anywhere" code={output.text} className="-mx-2" />
+          <CodeBlock
+            translate="no"
+            variant="quiet"
+            copy="none"
+            // A break after a hyphen would misstate what a command does.
+            wrap={output.marked ? true : 'anywhere'}
+            lineNumbers={!!output.marked}
+            marked={output.marked}
+            code={output.text}
+            className="-mx-2"
+          />
         )}
       </div>
     </div>

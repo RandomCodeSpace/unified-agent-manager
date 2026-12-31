@@ -176,7 +176,7 @@ export function cycleTask(ids: readonly string[], current: string | null, step: 
 }
 
 /** What a permission asks for, as the end of "Wants your OK to …". */
-const PERMISSION_WORDS: Record<string, string> = {
+export const PERMISSION_WORDS: Record<string, string> = {
   'Run shell command': 'run a shell command',
   'Write file': 'write a file',
   'Read file': 'read a file',

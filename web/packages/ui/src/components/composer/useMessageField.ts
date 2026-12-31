@@ -6,10 +6,9 @@ import { historyEntries, historyKey } from '../../lib/history';
 import { uamMentions } from '../../lib/markdown';
 import { useSuggestion } from '../Assist';
 import type { Editing } from '../EditResend';
-import { CARD_FIRST, type ComposerTask } from './shared';
+import type { ComposerTask } from './shared';
 import type { ComposerPickers } from './useComposerPickers';
 import type { MessageBoxState } from './useMessageBox';
-import type { AnswerPicks } from './usePicks';
 import type { SendRules } from './useSendRules';
 
 /** The names of UAM in the text, which the agent reads as a call for its skill. */
@@ -21,8 +20,7 @@ export function useMessageField({
   task: { session, newTask, answering, live, locked, shut },
   box,
   pickers,
-  picks,
-  rules: { enter, modified, cardWaits, settingUp },
+  rules: { enter, modified, settingUp },
   editing,
   busy,
   hasUploads,
@@ -32,7 +30,6 @@ export function useMessageField({
   task: ComposerTask;
   box: MessageBoxState;
   pickers: ComposerPickers;
-  picks: AnswerPicks;
   rules: SendRules;
   editing: Editing | null;
   busy: string | null;
@@ -75,7 +72,6 @@ export function useMessageField({
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (picks.enter(e.repeat)) return;
       onSend(e.ctrlKey || e.metaKey ? modified : enter);
     }
   }
@@ -85,13 +81,8 @@ export function useMessageField({
     if (shut) return '';
     if (locked) return 'Write to reopen this thread';
     if (answering?.kind === 'plan') return 'Type feedback to revise this plan…';
-    if (answering) {
-      const asked = picks.asked!;
-      // A question with options and a free answer: the options are above, the text field is the other way.
-      return asked.custom && asked.choices?.length ? 'Or type your own answer…' : answerPlaceholder(asked, false);
-    }
+    if (answering) return answering.questions[0] ? answerPlaceholder(answering.questions[0]) : '';
     if (editing) return 'Edit your prompt';
-    if (cardWaits) return `${CARD_FIRST}…`;
     if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
     if (live && !settingUp) return 'Guide this turn…';
     // Said once, where a thread begins; No Project has no files to add.
