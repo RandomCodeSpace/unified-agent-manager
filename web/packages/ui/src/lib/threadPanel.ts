@@ -100,9 +100,18 @@ export const beforeWork = (p: ThreadPanel): PanelTab | undefined => p.drawn.filt
 
 export const closePanel = (p: ThreadPanel): ThreadPanel => (p.front === null ? p : { ...p, front: null });
 
+const held = (place: PanelPlace): PanelPlace => ({ ...place, held: place.top > 0 });
+/** What is drawn again later, each part held at the place where the reader left it. */
+const holdPlaces = (p: ThreadPanel): ThreadPanel => ({
+  ...p,
+  changes: held(p.changes),
+  files: { ...p.files, docs: p.files.docs.map((file) => ({ ...file, place: held(file.place) })) },
+  outputs: { ...p.outputs, docs: p.outputs.docs.map((doc) => ({ ...doc, place: held(doc.place) })) },
+});
+
 /** A closed panel is out of view. What was open is there again when its tab is. */
 export const leavePanel = (p: ThreadPanel): ThreadPanel =>
-  p.front === null && p.drawn.length ? { ...p, drawn: [] } : p;
+  p.front === null && p.drawn.length ? { ...holdPlaces(p), drawn: [] } : p;
 
 /** Shows one of what is open in a tab, or (null) the start of the tab. */
 export function showOpened<Doc extends { key: string }>(opened: Opened<Doc>, key: string | null): Opened<Doc> {
@@ -189,19 +198,15 @@ export function rememberPanel(sessionId: string, p: ThreadPanel) {
   rememberedPanels.set(sessionId, { ...p, files });
 }
 
-const held = (place: PanelPlace): PanelPlace => ({ ...place, held: place.top > 0 });
-
 /** The panel of a Thread that comes back, each part held at the place where the reader left it. */
 export function recallPanel(sessionId: string, open: boolean): ThreadPanel {
-  const was = rememberedPanels.get(sessionId) ?? newPanel();
+  const was = holdPlaces(rememberedPanels.get(sessionId) ?? newPanel());
   return {
+    ...was,
     // Only the tab in front is drawn, and none where the panel would cover the Thread.
     front: open ? was.front : null,
     drawn: open && was.front ? [was.front] : [],
-    changes: held(was.changes),
-    files: { ...was.files, docs: was.files.docs.map((file) => ({ ...file, place: held(file.place) })) },
-    folder: was.folder,
-    outputs: { ...was.outputs, docs: was.outputs.docs.map((doc) => ({ ...doc, place: held(doc.place) })) },
+    focus: undefined,
   };
 }
 

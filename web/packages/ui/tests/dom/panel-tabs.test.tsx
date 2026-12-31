@@ -719,6 +719,9 @@ test('a closed panel shows until it is out of view, and keeps what was open for 
   const gone = leavePanel(shut);
   expect(gone).toMatchObject({ front: null, drawn: [] });
   expect(leavePanel(gone)).toBe(gone);
+  // Each part is held at its place.
+  open.files.docs[0].place.top = 40;
+  expect(leavePanel(shut).files.docs[0].place).toMatchObject({ top: 40, held: true });
   expect(showTab(gone, 'files')).toMatchObject({ drawn: ['files'], files: { shown: 'file:a.go' } });
   expect(beforeWork(showTab(open, 'work'))).toBe('files');
   expect(beforeWork(showTab(gone, 'work'))).toBeUndefined();
