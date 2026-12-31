@@ -58,6 +58,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, row: Row, item: 
   await user.click(row.getByRole('button', { name: /^Actions for / }));
   await user.click(await screen.findByRole('menuitem', { name: item }));
 }
+const rowOfFilter = async () => within(await screen.findByRole('dialog', { name: 'Project filter' }));
 const rowOf = async (name: string) => within(await screen.findByRole('region', { name }));
 async function modelMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(document.getElementById('routine-model')!);
@@ -125,6 +126,30 @@ describe('routines', () => {
     await user.click(name());
     expect(name().getAttribute('aria-expanded')).toBe('false');
     expect(row.queryByRole('list')).toBeNull();
+  });
+
+  test('a failed prompt save blocks a run and keeps the words until the retry succeeds', async () => {
+    const { user } = renderRoutines('p1');
+    const row = await rowOf('Dependency check');
+    await user.click(row.getByRole('button', { name: 'Dependency check' }));
+    const write = vi.spyOn(api, 'updateRoutine').mockRejectedValueOnce(new Error('offline'));
+    const run = vi.spyOn(api, 'runRoutine');
+    onTestFinished(() => {
+      write.mockRestore();
+      run.mockRestore();
+    });
+    const prompt = row.getByLabelText<HTMLTextAreaElement>('What the agent should do');
+    fireEvent.change(prompt, { target: { value: 'Keep these words.' } });
+    fireEvent.blur(prompt);
+    expect(await row.findByRole('alert')).toHaveProperty('textContent', 'offline');
+    await user.click(row.getByRole('button', { name: 'Run now' }));
+    await row.findByText(/Save your changes before/);
+    expect(run).not.toHaveBeenCalled();
+    expect(prompt.value).toBe('Keep these words.');
+    await user.click(row.getByRole('button', { name: 'Save changes' }));
+    await row.findByText('Saved');
+    expect(write).toHaveBeenLastCalledWith('r1', { prompt: 'Keep these words.' });
+    expect(row.queryByText('Unsaved changes')).toBeNull();
   });
 
   test('the row menu has Pause or Resume, Edit, History and Delete; History opens the runs and goes to them', async () => {
@@ -477,12 +502,12 @@ describe('routines', () => {
     const filter = screen.getByRole('button', { name: 'Project: All projects' });
     expect(within(filter).getByText('All projects').className).not.toMatch(/hidden|sr-only/);
     await user.click(filter);
-    await user.click(await screen.findByRole('button', { name: /notes-site/ }));
+    await user.click((await rowOfFilter()).getByRole('button', { name: /notes-site/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Dependency check' })).toBeNull());
     expect(screen.getByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');
     await user.click(screen.getByRole('button', { name: 'Project: notes-site' }));
-    await user.click(await screen.findByRole('button', { name: /^All projects/ }));
+    await user.click((await rowOfFilter()).getByRole('button', { name: /^All projects/ }));
     expect(await screen.findByRole('region', { name: 'Dependency check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
   });

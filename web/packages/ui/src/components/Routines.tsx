@@ -87,6 +87,7 @@ function order(a: Routine, b: Routine) {
   );
 }
 
+type Unsaved = Map<string, Partial<RoutineDraft>>;
 type Removal = { routine: Routine; undo: () => void; finish: () => void };
 
 export function RoutinesView({
@@ -100,6 +101,7 @@ export function RoutinesView({
   onClose,
   onBackups,
   drafts,
+  unsaved,
 }: Readonly<{
   leading?: ReactNode;
   newRoutineRequest?: number;
@@ -111,8 +113,10 @@ export function RoutinesView({
   onClose: () => void;
   onBackups?: () => void;
   drafts?: Map<string, Draft>;
+  unsaved?: Unsaved;
 }>) {
   const api = useApi();
+  const [changes] = useState(() => unsaved ?? new Map<string, Partial<RoutineDraft>>());
   const [memory] = useState(() => drafts ?? new Map<string, Draft>());
   const [routines, setRoutines] = useState<Routine[] | null>(null);
   const [deleteError, setDeleteError] = useState('');
@@ -165,33 +169,39 @@ export function RoutinesView({
 
   // Delete has no inverse on the server. Stop launches immediately. Only discard the record
   // when Undo goes away, so Undo keeps the ID, run history and daily counters.
-  async function remove(r: Routine) {
+  function remove(r: Routine) {
     setDeleteError('');
-    if (r.enabled) await api.updateRoutine(r.id, { enabled: false });
     revision.current++;
     let done = false;
+    const clear = () => setRemoved((all) => all.filter((x) => x.routine.id !== r.id));
+    const fail = (e: unknown) => {
+      done = true;
+      clear();
+      setDeleteError(describeError(e));
+      load();
+    };
+    // Mount the Undo row before the pause returns. Leaving the page also ends its timer.
+    const stopped = r.enabled ? api.updateRoutine(r.id, { enabled: false }) : Promise.resolve(r);
+    void stopped.catch(fail);
     function end(undo: boolean) {
       if (done) return;
       done = true;
-      const clear = () => setRemoved((all) => all.filter((x) => x.routine.id !== r.id));
-      const fail = (e: unknown) => {
-        clear();
-        setDeleteError(describeError(e));
-        load();
-      };
-      if (undo) {
-        if (r.enabled)
-          void api.updateRoutine(r.id, { enabled: true }).then((next) => {
-            put(next);
+      void stopped
+        .then(
+          async () => {
+            if (undo) {
+              if (r.enabled) put(await api.updateRoutine(r.id, { enabled: true }));
+            } else {
+              await api.deleteRoutine(r.id);
+              changes.delete(r.id);
+              revision.current++;
+              setRoutines((list) => list?.filter((x) => x.id !== r.id) ?? null);
+            }
             clear();
-          }, fail);
-        else clear();
-      } else
-        void api.deleteRoutine(r.id).then(() => {
-          revision.current++;
-          setRoutines((list) => list?.filter((x) => x.id !== r.id) ?? null);
-          clear();
-        }, fail);
+          },
+          () => {},
+        )
+        .catch(fail);
     }
     setRemoved((all) => [...all, { routine: r, undo: () => end(true), finish: () => end(false) }]);
     if (open === r.id) setOpen('');
@@ -244,9 +254,8 @@ export function RoutinesView({
             }}
           />
         }
-        title={
-          <> Routines {routines && <span className="font-normal text-muted">{counts.get(scope ?? 'all') ?? 0}</span>}</>
-        }
+        title="Routines"
+        count={routines ? (counts.get(scope ?? 'all') ?? 0) : undefined}
       >
         {routines && (
           <Button variant="primary" aria-label="New routine" onClick={() => setAdding(true)}>
@@ -298,6 +307,7 @@ export function RoutinesView({
                   ) : (
                     <RoutineRow
                       r={r}
+                      changes={changes}
                       project={byProject.get(r.project_id)!}
                       open={open === r.id}
                       onOpen={(next) => setOpen(next ? r.id : '')}
@@ -354,6 +364,7 @@ type HistoryProps = { sessions: SessionSummary[]; onOpenTask: (id: string) => vo
 
 function RoutineRow({
   r,
+  changes,
   project,
   open,
   onOpen,
@@ -364,18 +375,36 @@ function RoutineRow({
 }: Readonly<
   HistoryProps & {
     r: Routine;
+    changes: Unsaved;
     project: Project;
     open: boolean;
     onOpen: (open: boolean) => void;
     onChange: (r: Routine) => void;
-    onDelete: (r: Routine) => Promise<void>;
+    onDelete: (r: Routine) => void;
   }
 >) {
   const api = useApi();
   const { meta, settings } = useApp();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [edits, setEdits] = useState<Partial<RoutineDraft>>({});
+  const [restored] = useState(() => changes.has(r.id));
+  const [edits, setEdits] = useState<Partial<RoutineDraft>>(() => changes.get(r.id) ?? {});
+  function keep(patch: Partial<RoutineDraft>) {
+    if (Object.keys(patch).length) changes.set(r.id, patch);
+    else changes.delete(r.id);
+    setEdits(patch);
+  }
+  function clearField(key: DraftKey, value: RoutineDraft) {
+    const rest = { ...changes.get(r.id) };
+    for (const name of Object.keys(rest) as DraftKey[]) {
+      if (
+        (name === key || (changeOf(value, key).schedule && changeOf(value, name).schedule)) &&
+        rest[name] === value[name]
+      )
+        delete rest[name];
+    }
+    keep(rest);
+  }
   const [saved, setSaved] = useState<{ key: DraftKey; undo: Partial<RoutineInput> } | null>(null);
   const [saving, setSaving] = useState(0);
   const queue = useRef(Promise.resolve());
@@ -411,7 +440,11 @@ function RoutineRow({
       setError(invalid);
       return;
     }
-    if (!undo && !saving && JSON.stringify(patch) === JSON.stringify(before)) return;
+    if (!undo && !saving && JSON.stringify(patch) === JSON.stringify(before)) {
+      clearField(key, value);
+      setError('');
+      return;
+    }
     setSaved(null);
     setError('');
     setSaving((n) => n + 1);
@@ -419,14 +452,7 @@ function RoutineRow({
       try {
         const result = await api.updateRoutine(r.id, patch);
         onChange(result);
-        setEdits((current) => {
-          const rest = { ...current };
-          for (const name of Object.keys(rest) as DraftKey[]) {
-            if ((name === key || (patch.schedule && changeOf(value, name).schedule)) && current[name] === value[name])
-              delete rest[name];
-          }
-          return rest;
-        });
+        if (!undo) clearField(key, value);
         setSaved(undo ? null : { key, undo: before });
       } catch (e) {
         setError(describeError(e));
@@ -444,7 +470,8 @@ function RoutineRow({
       if (edits[key] !== undefined) save(key);
     },
     change: (key, patch, send) => {
-      setEdits((current) => ({ ...current, ...patch }));
+      keep({ ...changes.get(r.id), ...patch });
+      setSaved(null);
       if (send) save(key, { ...draft, ...patch });
     },
   };
@@ -454,6 +481,11 @@ function RoutineRow({
     setError('');
     try {
       await queue.current;
+      if (kind === 'run' && changes.has(r.id)) {
+        setError('Save your changes before you start a run.');
+        onOpen(true);
+        return;
+      }
       const result = await call();
       if (result) onChange(result);
     } catch (e) {
@@ -503,7 +535,7 @@ function RoutineRow({
       separator: true,
       danger: true,
       disabled: !!busy || !!saving,
-      onSelect: () => void act('delete', () => onDelete(r)),
+      onSelect: () => onDelete(r),
     },
   ];
   const head = (
@@ -653,6 +685,26 @@ function RoutineRow({
         </Card>
       ) : (
         head
+      )}
+      {!saving && Object.keys(edits).length > 0 && (error || !open || restored) && (
+        <div className="flex items-center gap-2 px-3 text-caption">
+          Unsaved changes
+          <Button
+            variant="link"
+            quiet
+            onClick={() => {
+              onOpen(true);
+              const fields = new Set<string>();
+              for (const key of Object.keys(edits) as DraftKey[]) {
+                const part = changeOf(draft, key).schedule ? 'schedule' : key;
+                if (!fields.has(part)) save(key);
+                fields.add(part);
+              }
+            }}
+          >
+            Save changes
+          </Button>
+        </div>
       )}
       {error && (
         <Note tone="error" role="alert">

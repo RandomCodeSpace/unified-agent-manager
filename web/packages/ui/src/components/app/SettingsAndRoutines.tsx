@@ -1,6 +1,6 @@
 // Settings (a dialog) and Routines (a page), drawn over the thread, which stays mounted behind them.
 import { Suspense, useLayoutEffect, useState } from 'react';
-import type { NewRoutine } from '../routineFields';
+import type { NewRoutine, RoutineDraft } from '../routineFields';
 import { usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
@@ -80,6 +80,7 @@ export function RoutinesOver({
   onClose: () => void;
 }>) {
   const [drafts] = useState(() => new Map<string, NewRoutine>());
+  const [unsaved] = useState(() => new Map<string, Partial<RoutineDraft>>());
   const covered = usePane((pane) => pane.covered);
   const lost = usePane((pane) => pane.routinesLost);
   const { setRoutinesFor } = set;
@@ -100,6 +101,7 @@ export function RoutinesOver({
             <Routines
               leading={leading}
               drafts={drafts}
+              unsaved={unsaved}
               onBackups={() => set.putSettings({ page: { page: 'backups' } }, true)}
               newRoutineRequest={newRoutineRequest}
               scope={routinesFor === ALL_ROUTINES ? null : routinesFor}

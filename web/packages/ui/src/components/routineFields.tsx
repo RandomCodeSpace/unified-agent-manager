@@ -64,7 +64,9 @@ export type DraftKey = Exclude<keyof RoutineDraft, 'provider'>;
 export type NewRoutine = { projectId: string; draft: RoutineDraft };
 
 export function firstWords(prompt: string) {
-  return Array.from(prompt.trim().replace(/\s+/g, ' '))
+  const letters = Array.from(prompt.trim().replace(/\s+/g, ' '));
+  if (letters.length <= 60) return letters.join('');
+  return letters
     .slice(0, 60)
     .join('')
     .replace(/\s+\S*$/, (last, i) => (i >= 40 ? '' : last));
@@ -205,18 +207,20 @@ function RoutineModel({ draft: d, change }: Readonly<Fields>) {
   );
 }
 
-export function RoutinePrompt({
-  fields,
-  action,
-  onCreate,
-  canCreate,
-}: Readonly<{ fields: Fields; action?: ReactNode; onCreate?: () => void; canCreate?: boolean }>) {
+export function RoutinePrompt({ fields, action }: Readonly<{ fields: Fields; action?: ReactNode }>) {
   const { draft: d, target, change, edit, save } = fields;
   const tree = target && !target.no_git && !target.scratch && offers(target, 'worktree');
   return (
     <>
       <Composer
         id="routine-form"
+        rows={edit ? 2 : 4}
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) {
+            event.preventDefault();
+            event.currentTarget.querySelector('textarea')?.focus();
+          }
+        }}
         size="large"
         className={
           edit ? 'min-h-32 content-between' : 'h-56 content-between @4xl:h-[clamp(14rem,calc(100cqh-9.5rem),38rem)]'
@@ -226,9 +230,9 @@ export function RoutinePrompt({
         value={d.prompt}
         onValueChange={(prompt) => change('prompt', { prompt })}
         textArea={{ id: 'routine-prompt', autoFocus: !edit, onBlur: () => save?.('prompt') }}
-        canSend={!!canCreate}
+        canSend={false}
         sendOnEnter={false}
-        onSend={() => onCreate?.()}
+        onSend={() => {}}
         bar={
           <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
             <RoutineModel {...fields} />
@@ -281,7 +285,7 @@ function Preview({ draft: d }: Readonly<{ draft: RoutineDraft }>) {
     <div>
       Next run (estimate): {runTime(date.toISOString())}
       <Note>
-        Time of the server.{' '}
+        The schedule uses server time. This estimate uses your time zone.{' '}
         {d.kind === 'once' && 'If UAM is off then, it runs at the next start, up to 12 hours later.'}
       </Note>
     </div>

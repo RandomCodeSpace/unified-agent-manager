@@ -70,7 +70,14 @@ export function NewRoutine({
     if (!valid || busy) return;
     setBusy(true);
     try {
-      const saved = await api.createRoutine(projectId, inputOf(draft));
+      const saved = await api.createRoutine(
+        projectId,
+        inputOf({
+          ...draft,
+          my_computer: !!settings.my_computer && draft.my_computer,
+          my_browser: !!settings.my_browser && draft.my_browser,
+        }),
+      );
       if (drafts.get(key) === value) drafts.delete(key);
       onSaved(saved);
     } catch (e) {
@@ -116,7 +123,7 @@ export function NewRoutine({
                 }}
               />
             }
-            title={<> New routine</>}
+            title="New routine"
           >
             {submit(true)}
             <Button size="icon-md" tone="neutral" aria-label="Close new routine" onClick={onClose}>
@@ -125,12 +132,7 @@ export function NewRoutine({
           </ActivityHeader>
           <div className="min-h-0 px-4 py-4 @4xl:overflow-y-auto @4xl:px-6">
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-              <RoutinePrompt
-                fields={fields}
-                onCreate={() => void create()}
-                canCreate={valid && !busy}
-                action={submit(false)}
-              />
+              <RoutinePrompt fields={fields} action={submit(false)} />
               {error && (
                 <Note tone="error" role="alert">
                   {error}
