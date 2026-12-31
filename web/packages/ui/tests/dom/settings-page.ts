@@ -30,6 +30,8 @@ export async function toPage(user: User, name: string) {
 
 /** The app with Settings open on the page `name`; `query` is for the mock. */
 export async function openSettings(name = 'Features', query = '') {
+  // Its code loads with the first open: on a busy machine that takes longer than a test waits for a part of the page.
+  await import('../../src/components/Settings');
   const app = renderApp(`${query}#settings`);
   const page = await toPage(app.user, name);
   return { ...app, page };

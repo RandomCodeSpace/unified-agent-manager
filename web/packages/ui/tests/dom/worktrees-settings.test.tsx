@@ -149,7 +149,10 @@ describe('Settings → Projects and worktrees', () => {
     expect(page.getByText('1 branch goes, here and on origin:')).toBeTruthy();
     await user.click(page.getByRole('button', { name: 'Delete 1 branch' }));
     expect(await page.findByText('Removed 1 branch. 3 stay. Now deleting 2 branches on origin.')).toBeTruthy();
-    expect(rowOf(branches, /Speed up the replay test/).getByText('Merged and deleted')).toBeTruthy();
+    // The list is read again after the clean-up.
+    await waitFor(() =>
+      expect(rowOf(branches, /Speed up the replay test/).getByText('Merged and deleted')).toBeTruthy(),
+    );
     expect(branches.getByText('Try a shorter status line')).toBeTruthy();
     vi.spyOn(api, 'cleanMerged').mockRejectedValue(new Error('no connection'));
     await user.click(clean());
