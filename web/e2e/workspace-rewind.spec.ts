@@ -63,6 +63,8 @@ test('rewinding the last turn with its files restores the disk and shortens the 
   await expect(conv.getByText('second rewind prompt')).toHaveCount(0);
   await expect(conv.getByText('first rewind prompt')).toBeVisible();
   await expect(conv.getByText('First turn kept.')).toBeVisible();
+  // Nothing is changed any more, so the work column goes, and the message field has its width.
+  await expect(page.locator('[data-work-column]').getByText('README.md')).toHaveCount(0);
   await send(page, 'third rewind prompt');
   await expect(conv.getByText('Third turn after the rewind.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
