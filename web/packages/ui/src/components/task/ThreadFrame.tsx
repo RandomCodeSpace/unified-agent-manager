@@ -305,7 +305,8 @@ export function ThreadFrame({
     // The frame may have put it on the panel itself, which is no place to stay.
     const onPanel = !!here && here !== closeButton.current && here.contains(closeButton.current);
     if (!takes && !onPanel && !focusLost(here)) return;
-    const at = ((focus === 'tab' || gone) && frontTab(row.current)) || closeButton.current;
+    // Of several, the tab of what was opened, not "Close all tabs": Enter there would close them all.
+    const at = ((focus === 'tab' || gone || tabs.length > 1) && frontTab(row.current)) || closeButton.current;
     focusWaits.current = !at;
     at?.focus({ preventScroll: true });
   });

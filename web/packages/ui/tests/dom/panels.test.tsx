@@ -457,7 +457,7 @@ describe('changes', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
   });
 
-  test("inline, Changes stays open for presses on the composer and the conversation's controls; a press on empty canvas closes it", async () => {
+  test("inline, Changes stays open for presses on the composer, the conversation's controls and its empty canvas", async () => {
     const width = window.innerWidth;
     onTestFinished(() => {
       window.innerWidth = width;
@@ -471,15 +471,9 @@ describe('changes', () => {
     const conversation = screen.getByRole('region', { name: 'Conversation' });
     await user.click(conversation.querySelector('button[aria-expanded="false"]')!);
     expect(panel()).not.toBeNull();
-    // A press on the rail of the owner's messages (Nodaic's `MessageRail`, a slider in the conversation) is for it.
-    const rail = document.createElement('div');
-    rail.setAttribute('role', 'slider');
-    conversation.append(rail);
-    await user.click(rail);
-    expect(panel()).not.toBeNull();
-    rail.remove();
+    // Nothing brings the closed tabs back, so a press on no control closes none.
     await user.click(conversation);
-    await waitFor(() => expect(panel()).toBeNull());
+    expect(panel()).not.toBeNull();
   });
 
   test('a Viewed mark made while comments send survives the send', async () => {
@@ -748,18 +742,16 @@ describe('changes', () => {
     expect(await screen.findByText(/is not in a Git repository/)).toBeTruthy();
   });
 
-  test('inline, a panel replaced by another leaves at once; with the work column closed a plain close still slides it out first', async () => {
+  test('inline, a panel leaves at once, also when another one takes its place', async () => {
     wide();
     localStorage.setItem('uam.workColumn', 'false');
-    // With less motion (UAM's default) a panel goes at once.
-    localStorage.setItem('uam.motion', 'on');
     // One behind another is still there, not drawn.
     const aside = (label: string) =>
       document.querySelector(`aside[aria-label="${label}"]:not([style*="display: none"])`);
     const { user } = await openTask('t3');
     const menuItem = async (name: RegExp | string) =>
       user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name }));
-    // A lazy panel's first opening lets the outgoing one slide out while it loads: Changes has opened once first.
+    // A lazy panel's first opening keeps the outgoing one while it loads: Changes has opened once first.
     await menuItem('Changes');
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
@@ -773,8 +765,7 @@ describe('changes', () => {
     expect(aside('Command output')).toBeNull();
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close all tabs' }));
-    expect(aside('Changes')).toBeTruthy();
-    await waitFor(() => expect(aside('Changes')).toBeNull());
+    expect(aside('Changes')).toBeNull();
   });
 
   test('inline, a panel takes the focus that its opener loses, and gives it back as it closes', async () => {
@@ -836,9 +827,10 @@ describe('changes', () => {
 });
 
 describe('one working ring per place', () => {
-  const rings = (root: ParentNode) => [...root.querySelectorAll('.nd-spinner:not([data-kind="dots"])')];
-  /** The step dots: UAM's mark, and the dots of a Nodaic line. */
-  const DOTS = '[data-step-mark], .nd-spinner[data-kind="dots"]';
+  const DOTS = '.nd-spinner';
+  /** The marks that move, without the one of the live line and those of a running step. */
+  const rings = (root: ParentNode) =>
+    [...root.querySelectorAll(DOTS)].filter((mark) => !mark.closest('[data-live-line], [data-state="running"]'));
   // A subagent opens from the strip's sheet (the live rows left the transcript for the work column).
   const openSubagent = async (user: User, name: RegExp) => {
     const index = await openSubagentIndex(user);
@@ -878,9 +870,9 @@ describe('one working ring per place', () => {
     const bar = screen.getByRole('group', { name: /^State: / });
     expect(bar.getAttribute('aria-label')).toBe('State: Running');
     expect(within(bar).getByText('Running')).toBeTruthy();
-    // First its bash call is the step: the step dots, never a ring (the strip's live line has the one ring).
+    // First its bash call is the step: its mark is the one of the live line. The bar has the one of the state.
     expect(rings(transcript)).toHaveLength(0);
-    expect(rings(bar)).toHaveLength(0);
+    expect(rings(bar)).toHaveLength(1);
     expect(transcript.querySelectorAll(DOTS).length).toBeLessThanOrEqual(1);
     // Its live line ("Working") is the one mark at its foot, through its calls and the thought the mock streams: no
     // "Thinking…" label, no second mark.

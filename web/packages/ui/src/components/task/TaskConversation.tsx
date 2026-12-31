@@ -165,7 +165,7 @@ function Messages({
   compacting,
   noGit,
   answering,
-  panels: { onConversationPointerDown, onConversationClick, openTurnChanges, openChanges },
+  panels: { openTurnChanges, openChanges },
   branching: { fork, chooseFork, closeFork, rewindAt, chooseRewind, closeRewind },
   editResend: { chooseEdit, editError },
   requests: { cards, carded, removeCard },
@@ -241,11 +241,7 @@ function Messages({
         // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
         viewed && <SubagentView session={session} subagent={viewed} />
       }
-      onPointerDownCapture={(e) => {
-        toward(null);
-        onConversationPointerDown(e);
-      }}
-      onClickCapture={onConversationClick}
+      onPointerDownCapture={() => toward(null)}
       {...scrollHandlers}
     >
       {seeking && (

@@ -9,8 +9,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type MouseEvent,
-  type PointerEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -39,7 +37,7 @@ import {
 import type { OpenPreview, PreviewTarget } from '../../lib/previewContext';
 import { sameFacts, sameProps } from '../../lib/sameProps';
 import { completedChanges } from '../../lib/transcript';
-import { inPanels, KEYS_POPUP } from '../../lib/overlays';
+import { inPanels } from '../../lib/overlays';
 import { useChangesSheet } from '../../lib/useChangesSheet';
 import type { ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, outputHeading, type CommandOutput } from '../CommandOutput';
@@ -290,34 +288,6 @@ export function useTaskSidePanels({
       ),
     [],
   );
-  // A primary press on the conversation's empty canvas, outside any popup (a hover tooltip does not count),
-  // closes the inline side panels; a control in it, the dock and a press that selects text leave them open.
-  // It is judged on pointerdown, before the press can open a popup, and applied on
-  // click (capture): closing mid-press would widen the column under the pointer and lose the click, and
-  // a click that opens a panel batches after it.
-  const conversationPress = useRef(false);
-  const onConversationPointerDown = useCallback(
-    (e: PointerEvent) => {
-      conversationPress.current =
-        sidePanelInline &&
-        e.button === 0 &&
-        e.currentTarget.contains(e.target as Node) &&
-        !(e.target as Element).closest(
-          'button, a, input, textarea, select, label, [role=button], [role=slider], [aria-expanded]',
-        ) &&
-        !document.querySelector(KEYS_POPUP);
-    },
-    [sidePanelInline],
-  );
-  const onConversationClick = useCallback(
-    (e: MouseEvent) => {
-      if (!conversationPress.current || e.detail === 0) return;
-      conversationPress.current = false;
-      if (!getSelection()?.toString()) closeSidePanels();
-    },
-    [closeSidePanels],
-  );
-
   // Stable, so the memoized header can take it (Set up git here reads Changes again).
   const refreshChanges = useCallback(() => setChangesTick((t) => t + 1), []);
   const isDefaultPending = useCallback(() => fetching.current, []);
@@ -368,8 +338,6 @@ export function useTaskSidePanels({
     openChangedFile,
     toggleArtifacts,
     showOutput,
-    onConversationPointerDown,
-    onConversationClick,
   };
 }
 

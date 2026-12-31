@@ -217,8 +217,10 @@ test('what opens from the work column stands beside what was open; its button go
   await screen.findByRole('complementary', { name: 'Command output' });
   expect(tabs()).toEqual(['Work', 'Changes', OUTPUT]);
   expect(front()).toBe(OUTPUT);
-  // What opened it is behind the panel: the panel has the focus, not the × of a tab.
-  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close all tabs'));
+  // What opened it is behind the panel: its tab has the focus, not a button that closes something on Enter.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { selected: true })));
+  await user.keyboard('{Enter}');
+  expect(tabs()).toEqual(['Work', 'Changes', OUTPUT]);
 
   await user.click(button);
   expect(columnShown()).toBe(true);
