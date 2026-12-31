@@ -10,10 +10,14 @@ import {
   askArgs,
   conversation,
   expect,
+  homeButton,
   openHome,
+  openProjects,
   send,
   startThread,
+  tally,
   test,
+  threadList,
   threadState,
   toPhone,
   type Model,
@@ -134,7 +138,7 @@ async function threadWithChanges(
 test.describe('to a finger', () => {
   test.use({ hasTouch: true });
 
-  test('Home, the sidebar and a Thread with a question react on 44x44, keep an edge in forced colours and pass axe-core', async ({
+  test('Home, its projects and a Thread with a question react on 44x44, keep an edge in forced colours and pass axe-core', async ({
     page,
     project,
     model,
@@ -146,13 +150,15 @@ test.describe('to a finger', () => {
     await accessible(page, page.locator('body'));
 
     await openHome(page);
-    await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible();
-    await accessible(page, page.locator('body'));
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    const drawer = page.getByRole('dialog', { name: 'Threads' });
     // Other cases of the worker may have left Threads that wait, too.
-    await expect(drawer.getByRole('button', { name: /^[1-9]\d* needs? you$/ })).toBeVisible();
-    await usable(page, drawer);
+    await expect(tally(page, 'need you')).toBeVisible();
+    await expect(
+      threadList(page)
+        .getByRole('button', { name: /^Answer: / })
+        .first(),
+    ).toBeVisible();
+    await accessible(page, page.locator('body'));
+    await usable(page, await openProjects(page));
   });
 
   test('a Thread with changes, its actions, its diff and its queue react on 44x44, keep an edge in forced colours and pass axe-core', async ({
@@ -227,12 +233,12 @@ test.describe('to a finger', () => {
       await dock.getByRole('button', { name: 'Close terminal' }).tap();
       await expect(dock).toBeHidden();
 
-      await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-      const drawer = page.getByRole('dialog', { name: 'Threads' });
+      await homeButton(page).tap();
+      const list = threadList(page);
       await expect(
-        drawer.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
+        list.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
       ).toBeVisible();
-      await accessible(page, drawer);
+      await accessible(page, list);
       // Two models with names of one length: their tips stand one above the other.
       const pair = ['pair-a', 'pair-b'];
       await addMockModels(
@@ -249,7 +255,7 @@ test.describe('to a finger', () => {
           prompt: 'count another model',
         });
       // No price for the mock's model, so the foot offers Add prices beside Estimates.
-      await drawer.getByRole('button', { name: /^Usage/ }).tap();
+      await list.getByRole('button', { name: /^Usage/ }).tap();
       const usage = page.getByRole('dialog', { name: 'Usage' });
       await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
       for (const id of pair) await expect(usage.getByRole('button', { name: `About ${id} token split` })).toBeVisible();
@@ -536,11 +542,8 @@ test.describe('offline on a phone', () => {
         bottom: el.getBoundingClientRect().bottom,
       }));
       expect(box.lines).toBe(1);
-      await page.getByRole('button', { name: /^Show sidebar/ }).click();
-      await page
-        .getByRole('dialog', { name: 'Threads' })
-        .getByRole('button', { name: 'Settings', exact: true })
-        .click();
+      await homeButton(page).click();
+      await threadList(page).getByRole('button', { name: 'Settings', exact: true }).click();
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       await expect(sheet).toBeVisible();
       const warning = sheet.getByRole('status').getByText(/^(Reconnecting|Offline, retrying)\. Work continues\.$/);

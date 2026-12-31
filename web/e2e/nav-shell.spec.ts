@@ -124,10 +124,11 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await expect(rail.getByRole('button')).toHaveCount(7);
   await expect(rail.getByRole('button', { name: 'All threads', exact: true })).toHaveText('');
   await rail.getByRole('button', { name: 'Search threads', exact: true }).click();
-  const search = page.getByRole('dialog', { name: 'Search threads' });
-  await expect(search.getByRole('searchbox', { name: 'Search threads' })).toBeFocused();
+  // The list comes in the full width beside the rail, and Esc goes back to the button.
+  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(search).toBeHidden();
+  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Search threads', exact: true })).toBeFocused();
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
   await page.keyboard.press('Escape');

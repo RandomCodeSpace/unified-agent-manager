@@ -1,8 +1,8 @@
-import { askArgs, expect, openHome, startThread, test, threadState, rowName } from './harness';
+import { askArgs, expect, openHome, startThread, tally, test, threadList, threadState, rowName } from './harness';
 
 const MOCK_MODEL_ID = 'mock/mock-1';
 
-test('Home Needs you lists a question under Answers with inline Markdown stripped', async ({
+test('Home has the whole question of a thread in its row, without the marks of Markdown, and Answer opens it', async ({
   page,
   project,
   model,
@@ -25,20 +25,16 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
   await openHome(page);
-  const needs = page.getByRole('region', { name: 'Needs you' });
+  await tally(page, 'need you').click();
   // Other cases of the worker may have left Threads that wait: only this Thread's row is this case's.
-  await expect(needs.getByRole('heading', { level: 2, name: /^Answers [1-9]\d*$/ })).toBeVisible();
-  await expect(needs.getByText('The agent asked you something')).toBeVisible();
-  const mine = { name: /Release matrix|ask with markdown/ };
-  const row = needs.getByRole('region', { name: 'Answers' }).getByRole('button', mine);
-  await expect(row).toBeVisible();
-  await expect(needs.getByRole('region', { name: 'Permissions' }).getByRole('button', mine)).toHaveCount(0);
-  await expect(row).not.toContainText('Needs answer');
+  const row = threadList(page).getByRole('button', { name: /^(Release matrix|ask with markdown)/ });
   await expect(row).toContainText('Pick darwin if signing is not ready — see the docs.');
-  await expect(row).not.toContainText('**');
-  await expect(row).not.toContainText('__');
-  await expect(row).not.toContainText('`');
-  await expect(row).not.toContainText('](');
+  await expect(row).not.toContainText(/\*\*|__|`|\]\(/);
+  await threadList(page)
+    .getByRole('button', { name: /^Answer: (Release matrix|ask with markdown)$/ })
+    .click();
+  await expect(page.getByRole('radio', { name: 'linux/amd64' })).toBeVisible();
+  await expect(threadState(page, 'Needs answer')).toBeVisible();
 });
 
 test('the Settings dialog keeps the selected Thread and takes the sidebar out of navigation', async ({

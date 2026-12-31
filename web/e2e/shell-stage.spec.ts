@@ -12,6 +12,9 @@ import {
   rowName,
   settleOf,
   freshPointer,
+  openSearch,
+  homeButton,
+  threadList,
 } from './harness';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 import type { Page } from '@playwright/test';
@@ -228,12 +231,11 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
   const turns = () => model.served().filter((s) => s.fixture.startsWith('reply ')).length;
   const served = turns();
 
-  await page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Search threads' }).click();
-  const search = page.getByRole('dialog', { name: 'Search threads' });
-  await search.getByRole('searchbox', { name: 'Search threads' }).fill('Zeta');
-  await expect(search.getByRole('button', { name: /Zeta thread/ })).toBeVisible();
+  const { list: found, search } = await openSearch(page);
+  await search.fill('Zeta');
+  await expect(found.getByRole('button', { name: /^Zeta thread/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(search).toBeHidden();
+  await expect(found.getByRole('button', { name: /^Zeta thread/ })).toHaveCount(0);
 
   const archived = async () => {
     await page.goto('/#settings');
@@ -305,7 +307,7 @@ test('Rename opens with the generated title, and saving it unchanged leaves it a
   expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ name: '', title: 'Generated name' });
 });
 
-test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, also on a phone, where it waits under the open drawer', async ({
+test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, also on a phone, and it waits under the open sidebar of a narrow window', async ({
   page,
   project,
   model,
@@ -327,19 +329,11 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
   await expect(line).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Threads' });
-  await drawer
+  await homeButton(page).click();
+  await threadList(page)
     .getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) })
     .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
-  await expect(line).toBeAttached();
-  // Longer than the line stays by itself: under the drawer nobody has seen it yet.
-  await page.clock.install();
-  await page.clock.fastForward('00:20');
-  await expect(line).toBeAttached();
-  await page.keyboard.press('Escape');
-  await expect(drawer).toBeHidden();
   await expect(line).toBeInViewport();
   const undo = line.getByRole('button', { name: 'Undo' });
   const box = (await undo.boundingBox())!;
@@ -347,6 +341,7 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
   await undo.click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
 
+  await page.clock.install();
   // Between a phone and 760 px the opened sidebar lies over the page, and part of the line.
   await page.setViewportSize({ width: 700, height: 844 });
   await page.getByRole('button', { name: 'Show sidebar' }).click();

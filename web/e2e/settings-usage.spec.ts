@@ -1,6 +1,18 @@
 // Token usage: the Usage popover in the sidebar and a Thread's Tools → Usage tab, with the scripted token counts.
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, opened, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  opened,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  homeButton,
+  threadList,
+} from './harness';
 import { openTool, pickModel } from './composer-helpers';
 import {
   addMockModels,
@@ -133,10 +145,9 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    // On a phone the sidebar is a drawer.
-    await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await page
-      .getByRole('dialog', { name: 'Threads' })
+    // On a phone the list of threads is a page.
+    await homeButton(page).click();
+    await threadList(page)
       .getByRole('button', { name: /^Usage/ })
       .click();
     await expect(dialog.getByText('Total tokens')).toBeVisible();

@@ -14,6 +14,7 @@ import {
   toolResult,
   request,
   openPermissions,
+  threadList,
 } from './harness';
 import { row, script } from './activity-helpers';
 
@@ -294,7 +295,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   await expect(conv.getByText(/waited \d+s for you$/).first()).toBeVisible();
 });
 
-test('a turn a Deny ended says Stopped by you, names the command under the turn and in Needs you, and Tell the agent why starts the reply', async ({
+test('a turn a Deny ended says Stopped by you, names the command under the turn and in its row on Home, and Tell the agent why starts the reply', async ({
   page,
   project,
   model,
@@ -320,10 +321,9 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   await expect(card).toBeVisible();
   const thread = page.url();
 
-  // Needs you names the command under the request.
+  // Its row on Home names the command.
   await openHome(page);
-  const permissions = page.getByRole('region', { name: 'Needs you' }).getByRole('region', { name: 'Permissions' });
-  await expect(permissions.getByRole('button', { name: /Tree check|check the tree/ })).toContainText(
+  await expect(threadList(page).getByRole('button', { name: /^(Tree check|check the tree)/ })).toContainText(
     'git status --short',
   );
   await page.goto(thread);

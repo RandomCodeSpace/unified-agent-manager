@@ -8,6 +8,7 @@ import path from 'node:path';
 import {
   conversation,
   expect,
+  foundIn,
   openSearch,
   send,
   startThread,
@@ -445,10 +446,9 @@ test('a hit of the conversation search opens its Thread at that turn, older page
   model.reply('something else', 'Else it is.');
   await startThread(page, project, 'something else');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const { dialog, search } = await openSearch(page);
+  const { search } = await openSearch(page);
   await search.fill('zebra');
-  const hits = dialog.getByRole('list', { name: 'In conversations', exact: true });
-  await hits.getByRole('button').first().click();
+  await foundIn(page, 'In conversations').getByRole('button').first().click();
   await expect(page).toHaveURL(long);
   const reply = conversation(page).getByText('A zebra crosses here.', { exact: true });
   await expect(reply).toBeInViewport();

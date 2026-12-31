@@ -3,7 +3,17 @@
 // first-thread.spec.ts, the MCP servers in settings-mcp.spec.ts and Close conversation in nav-shell.spec.ts.
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, openHome, rowName, startThread, test, threadState, type Project } from './harness';
+import {
+  expect,
+  openHome,
+  rowName,
+  startThread,
+  test,
+  threadState,
+  type Project,
+  homeButton,
+  threadList,
+} from './harness';
 import { git } from './workspace-helpers';
 
 const actions = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Thread actions' });
@@ -161,11 +171,10 @@ test.describe('on a phone', () => {
       await route.continue();
     });
     await openHome(page);
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    const row = page
-      .getByRole('dialog', { name: 'Threads' })
-      .getByRole('button', { name: rowName({ title: 'First press', project: project.name }) });
-    // The drawer slides in: measured once it stands still.
+    const row = threadList(page).getByRole('button', {
+      name: rowName({ title: 'First press', project: project.name }),
+    });
+    // Measured once it can take a press.
     await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
     const finger = { x: Math.round(box.x + 60), y: Math.round(box.y + box.height / 2) };
@@ -194,7 +203,7 @@ test.describe('on a phone', () => {
     await startThread(page, project, 'a phone menu');
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
+    await expect(homeButton(page)).toBeVisible();
 
     const inside = async (menu: Locator) => {
       // It grows in: measured once it stands still.

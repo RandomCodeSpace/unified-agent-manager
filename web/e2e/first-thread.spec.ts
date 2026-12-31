@@ -10,6 +10,7 @@ import {
   send,
   startThread,
   test,
+  threadList,
   threadState,
 } from './harness';
 
@@ -28,7 +29,7 @@ test('a Project picked before the provider list has loaded opens its draft once 
   await openHome(page);
   await page.goto(`/#new=${project.id}`);
   const draft = newThreadPage(page, project);
-  await expect(page.getByRole('region', { name: 'Home', exact: true })).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
   await expect(draft).toHaveCount(0);
   answer();
   await expect(draft).toBeVisible();

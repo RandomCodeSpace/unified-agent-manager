@@ -1,4 +1,15 @@
-import { conversation, expect, newThread, openHome, send, startThread, test, rowName } from './harness';
+import {
+  conversation,
+  expect,
+  homeButton,
+  newThread,
+  openHome,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadList,
+} from './harness';
 
 test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({
   page,
@@ -63,11 +74,11 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
   await expect(conversation(page).getByText('Reply in history one.')).toBeVisible();
 
   await page.goto('/#nope');
-  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
   await expect(page).not.toHaveURL(/#nope/);
 });
 
-test('on a phone the sidebar is a drawer: Esc closes it every time and a tap opens a Thread', async ({
+test('on a phone Home is the list: the logo goes to it from a Thread, and a tap on a row or on a hit of the search opens one', async ({
   browser,
   page: desktop,
   uam,
@@ -88,29 +99,26 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
 
     const page = await context.newPage();
     await openHome(page);
-    const toggle = page.getByRole('button', { name: /^Show sidebar/ });
-    const sheet = page.getByRole('dialog', { name: 'Threads' });
-    const drawer = sheet.getByRole('navigation', { name: 'Threads' });
-    const rows = drawer.getByRole('list', { name: 'Unsettled threads' });
-    for (let i = 0; i < 3; i++) {
-      await toggle.tap();
-      await expect(drawer).toBeVisible();
-      await expect(rows.getByRole('button', { name: rowName({ title: 'Drawer alpha' }) })).toBeVisible();
-      await expect(rows.getByRole('button', { name: rowName({ title: 'Drawer beta' }) })).toBeVisible();
-      await expect(sheet).toBeFocused();
-      await page.keyboard.press('Escape');
-      await expect(drawer).toBeHidden();
-      await expect(toggle).toBeFocused();
-    }
+    const list = threadList(page);
+    const row = (name: string) => list.getByRole('button', { name: rowName({ title: name }) });
+    await expect(row('Drawer beta')).toBeVisible();
+    await row('Drawer alpha').tap();
+    await expect(conversation(page).getByText('Drawer alpha reply.')).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await homeButton(page).tap();
+    await row('Drawer beta').tap();
+    await expect(conversation(page).getByText('Drawer beta reply.')).toBeVisible();
 
-    // Search opens over the drawer; picking a match opens it and closes both.
-    await toggle.tap();
-    await drawer.getByRole('button', { name: 'Search threads' }).tap();
-    const search = page.getByRole('dialog', { name: 'Search threads' });
-    await search.getByRole('searchbox', { name: 'Search threads' }).fill('Drawer');
-    await search.getByRole('button', { name: rowName({ title: 'Drawer alpha' }) }).tap();
-    await expect(search).toBeHidden();
-    await expect(drawer).toBeHidden();
+    // The field of the search is on Home, and Esc takes its words away.
+    await homeButton(page).tap();
+    const search = list.getByRole('searchbox', { name: 'Search threads' });
+    await search.fill('Drawer alpha');
+    await expect(row('Drawer beta')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(row('Drawer beta')).toBeVisible();
+    await search.fill('Drawer');
+    await row('Drawer alpha').tap();
+    await expect(list).toHaveCount(0);
     await expect(page).toHaveURL(alpha);
     await expect(conversation(page).getByText('Drawer alpha reply.')).toBeVisible();
   } finally {
@@ -134,12 +142,10 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
 
     const page = await context.newPage();
     await openHome(page);
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    const drawer = page.getByRole('dialog', { name: 'Threads' }).getByRole('navigation', { name: 'Threads' });
-    const row = drawer
+    const row = threadList(page)
       .getByRole('list', { name: 'Unsettled threads' })
       .getByRole('button', { name: rowName({ title: 'Long press' }) });
-    // The drawer slides in: measure the row once it stops moving.
+    // Measured once the row can take a press.
     await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
     // Near the row's end the window's edge moves the menu in, so that it can sit under the finger.
@@ -196,7 +202,7 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
     await expect(page).not.toHaveURL(/#task=/);
     await pin.tap();
     await expect(menu).toBeHidden();
-    const pinned = drawer.getByRole('list', { name: 'Pinned', exact: true });
+    const pinned = threadList(page).getByRole('list', { name: 'Pinned', exact: true });
     await expect(pinned.getByRole('button', { name: rowName({ title: 'Long press' }) })).toBeVisible();
     // The worker's next cases share this service and its Pinned section.
     await uam.api('POST', `/api/sessions/${thread}/unpin`, {});

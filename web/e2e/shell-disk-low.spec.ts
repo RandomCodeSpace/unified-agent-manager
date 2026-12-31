@@ -1,6 +1,6 @@
 // The line over every page while a disk UAM writes to is nearly full (DiskNotice.tsx, internal/web/disk_low.go).
 import type { Page } from '@playwright/test';
-import { expect, openHome, test } from './harness';
+import { expect, openHome, test, newThread, threadList } from './harness';
 
 type DiskLow = { of: string; state: 'look' | 'broken'; free_bytes: number };
 
@@ -49,11 +49,16 @@ const GB = 1024 ** 3;
 
 test('a nearly full disk is one line over every page with the way to the worktrees: closed it stays closed until it gets worse, and it goes when there is space', async ({
   page,
+  project,
 }) => {
   const { say, taken, line } = await disk(page);
   await openHome(page);
-  await expect(line).toHaveCount(0);
+  await expect(threadList(page).getByText(/^Disk space low/)).toHaveCount(0);
   say({ of: 'worktrees', state: 'look', free_bytes: 1.8 * GB });
+  // Home has it in the line of its title, and each other page over it.
+  await expect(threadList(page).getByText(/^Disk space low: 1\.8\sGB free/)).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await newThread(page, project);
   await expect(line).toHaveText(/^The disk of the worktrees has 1\.8\sGB left\./);
   // One 28px control, 6px above and below, and the banner's 1px bottom edge.
   const height = (await line.boundingBox())!.height;
