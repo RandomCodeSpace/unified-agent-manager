@@ -1,13 +1,15 @@
 import { useLayoutEffect } from 'react';
-import { BackProvider, Heading } from '@nodaic/ui';
+import { BackProvider, CopyButton } from '@nodaic/ui';
 import { LucideProvider } from 'lucide-react';
 import App from './App';
 import { useMedia } from './components/common/primitives';
+import { PlainPage } from './components/PlainPage';
 import { Button } from './components/ui/button';
 import { VisualBoundary } from './components/VisualBoundary';
 import { applyMotion, loadMotion } from './lib/motion';
 import { guardPresses } from './lib/pressGuard';
 import { startTheme } from './lib/theme';
+import { reportOf, type Fault } from './lib/undrawn';
 import { trackViewport } from './lib/viewport';
 
 /** The full-page UAM application, with the same setup in every host. */
@@ -29,7 +31,7 @@ export function UamApp() {
   return (
     // Every lucide icon draws at a 1.5 stroke; an explicit strokeWidth still wins.
     <LucideProvider strokeWidth={1.5}>
-      <VisualBoundary fallback={(error) => <AppFailed error={error} />}>
+      <VisualBoundary fallback={(fault) => <AppFailed fault={fault} />}>
         {/* On a phone and in a window as narrow, Back closes what is open before it leaves the view. */}
         <BackProvider always={touch}>
           <App />
@@ -39,19 +41,27 @@ export function UamApp() {
   );
 }
 
-/** A render error anywhere in the app: one calm full-page message with what was thrown (never its stack) and Reload. */
-export function AppFailed({ error }: Readonly<{ error: unknown }>) {
+/** What was thrown in words that help, without the address that React puts in place of its message. */
+function reason({ error }: Fault): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return /^Minified React error|^Objects are not valid/.test(message) ? 'A value has the wrong form.' : message;
+}
+
+/** The last resort, when the list of threads itself cannot be drawn: every smaller part fails alone (VisualBoundary.tsx). */
+export function AppFailed({ fault }: Readonly<{ fault: Fault }>) {
   return (
-    <div role="alert" className="flex h-dvh flex-col items-center justify-center gap-3 px-6 pb-16 text-center">
-      <Heading level={1} size="l">
-        UAM could not show this page
-      </Heading>
-      <p className="max-w-prose text-ui text-muted [overflow-wrap:anywhere]">
-        {error instanceof Error ? error.message : String(error)}
-      </p>
-      <Button variant="primary" onClick={() => window.location.reload()}>
-        Reload
-      </Button>
-    </div>
+    <PlainPage
+      alert
+      title="UAM cannot draw this page"
+      text="The agents go on, and nothing is lost. Only this window has the fault."
+    >
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => window.location.reload()}>
+          Load again
+        </Button>
+        <CopyButton showLabel variant="secondary" label="Copy the report" text={() => reportOf('This page', fault)} />
+      </div>
+      <p className="mt-2.5 font-mono text-caption text-muted [overflow-wrap:anywhere]">{reason(fault)}</p>
+    </PlainPage>
   );
 }
