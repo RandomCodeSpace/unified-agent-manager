@@ -1,7 +1,14 @@
 // Settings as a place: the list of its pages and its search, a phone's list, "More", this browser's look, theme and motion.
 import { type Locator, type Page } from '@playwright/test';
 import { switchTarget, expect, test } from './harness';
-import { keepSettings, openSettings, readSettings, settingsPage, settingsPages } from './settings-helpers';
+import {
+  closeSettings,
+  keepSettings,
+  openSettings,
+  readSettings,
+  settingsPage,
+  settingsPages,
+} from './settings-helpers';
 
 const find = (page: Page) => settingsPages(page).getByLabel('Find a setting', { exact: true });
 const results = (page: Page) => settingsPages(page).getByRole('listbox', { name: 'Matching settings' });
@@ -39,9 +46,9 @@ test('the list has all pages in one order, the address names the open one; Find 
   await expect(settingsPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Features' })).toBeVisible();
 
-  // Every word must match.
+  // Every word must match: the setting, then the page.
   await find(page).fill('byom key');
-  await expect(results(page).getByRole('option')).toHaveText([/^Models/]);
+  await expect(results(page).getByRole('option')).toHaveText([/^Add provider/, /^Models/]);
   await find(page).fill('suggest replies');
   await expect(results(page).getByRole('option').first()).toHaveAccessibleName('Conversation Suggest replies Now: On');
   await find(page).press('Enter');
@@ -86,6 +93,7 @@ test('the addresses that the pages had before go to the page that has their sett
   // The address without a page opens the last one.
   await page.goto('/#settings/alerts');
   await expect(page.getByRole('region', { name: 'Alerts' })).toBeVisible();
+  await closeSettings(page);
   await page.goto('/#settings');
   await expect(page).toHaveURL(/#settings\/alerts$/);
 });
@@ -178,7 +186,7 @@ test.describe('More', () => {
   }) => {
     await openSettings(page, 'Conversation');
     const toggle = page.getByRole('switch', { name: 'Suggest replies' });
-    const more = page.getByRole('button', { name: 'More Suggest replies' });
+    const more = page.getByRole('button', { name: /^(More|Less) Suggest replies$/ });
     const rule = page.getByText('It writes none when no reply is clearly likely.');
     await expect(toggle).toBeChecked();
     await expect(page.getByText('The Utility model writes the reply that you would likely send next.')).toBeVisible();

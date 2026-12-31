@@ -21,7 +21,8 @@ test('Health says what needs a look and opens the page for it; Check again reads
     /\d+\.\d+\.\d+ is installed\. UAM needs \d+\.\d+\.\d+ or newer\./,
   );
   await expect(row('GitHub Copilot runtime')).toContainText('Running.');
-  await expect(row('Disk (settings and worktrees)')).toContainText(/ GB of \d+ GB free\./);
+  // A computer with little room left has it above, as something to look at.
+  await expect(health.getByText(/ GB of \d+ GB free\./)).toBeVisible();
 
   // A Project on GitLab without a sign-in there is a line of its own on the next run.
   const gitlab = health.getByText('gitlab.pack.invalid');

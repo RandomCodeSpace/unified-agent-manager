@@ -54,6 +54,8 @@ test('Find a setting takes the old words of a moved setting to it', async ({ pag
     ['automatic investigation', page.getByRole('switch', { name: 'Investigate failed GitLab pipelines' })],
     ['github copilot merge when green', page.getByRole('switch', { name: 'Merge when green' })],
     ['models decision model', page.getByRole('combobox', { name: 'Decision model' })],
+    // It stands in the head of its page.
+    ['byom key', page.getByRole('button', { name: 'Add provider' })],
   ] as [string, Locator][]) {
     await find.fill(words);
     await find.press('Enter');
@@ -112,9 +114,8 @@ test.describe('on a phone', () => {
     await page.goto('/#settings');
     const top = (name: string) =>
       page.getByRole('region', { name }).evaluate((el) => {
-        let part = el;
-        while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
-        return part.scrollTop;
+        const scrolls = [...el.children].find((part) => getComputedStyle(part).overflowY === 'auto')!;
+        return scrolls.scrollTop;
       });
     await settingsPage(page, 'Features').tap();
     await page.getByRole('switch', { name: 'My computer' }).scrollIntoViewIfNeeded();
