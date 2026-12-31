@@ -164,20 +164,33 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
   });
   await startThread(page, project, 'slow under settings');
   await expect(threadState(page, 'Working')).toBeVisible();
-  // The live line's step dots: Settings hides the Thread pane from readers, and the dots under it stop.
-  const dots = page.locator('[data-live-line] [data-kind="dots"] > span');
-  await expect(dots).toHaveCount(3);
-  const play = () => dots.evaluateAll((els) => els.map((el) => getComputedStyle(el).animationPlayState));
-  await expect.poll(play).toEqual(['running', 'running', 'running']);
+  // The mark of the live line: Settings makes the Thread pane inert, and the mark under it stands still.
+  const mark = page.locator('[data-live-line] .nd-spinner');
+  await expect(mark).toHaveCount(1);
+  /** How many steps the mark takes in a second. */
+  const steps = () =>
+    mark.evaluate(
+      (el) =>
+        new Promise<number>((resolve) => {
+          let count = 0;
+          const seen = new MutationObserver((changes) => (count += changes.length));
+          seen.observe(el, { attributeFilter: ['data-step'] });
+          setTimeout(() => {
+            seen.disconnect();
+            resolve(count);
+          }, 1000);
+        }),
+    );
+  await expect.poll(steps).toBeGreaterThan(1);
   await page
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
-  await expect.poll(play).toEqual(['paused', 'paused', 'paused']);
+  await expect.poll(steps).toBe(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
-  await expect.poll(play).toEqual(['running', 'running', 'running']);
+  await expect.poll(steps).toBeGreaterThan(1);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 });

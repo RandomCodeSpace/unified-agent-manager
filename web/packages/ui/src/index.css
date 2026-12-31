@@ -125,21 +125,11 @@
   pre {
     font-variant-ligatures: none;
   }
-  /* The scroll bar has the color of Nodaic; it is thin on each part that scrolls. */
-  * {
-    scrollbar-width: thin;
-  }
 }
 @layer components {
   /* Isolate each turn's layout & style recalc while the transcript scrolls. */
   [data-reply] {
     contain: layout style;
-  }
-  /* Marks that nobody sees stand still: in the closed sidebar, under Settings and behind a modal window. Named, so
-     a toggle restyles them and not every node under it. */
-  [aria-hidden='true'] [data-row-mark],
-  [aria-hidden='true'] [data-step-mark] {
-    --nd-marks: paused;
   }
   /* Settled historical turns skip off-screen layout and paint while remembering their measured height. */
   [role='log'] [data-reply]:not(:last-child) {

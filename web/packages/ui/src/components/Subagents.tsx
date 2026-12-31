@@ -31,7 +31,6 @@ import { fusionRoute, fusionStep, phaseCaption, phaseStatus } from '../lib/fusio
 import { cn } from '../lib/cn';
 import { isRealUserTurn } from '../lib/turnState';
 import { formatCount } from '../lib/cost';
-import { useStillMarks } from '../lib/motion';
 import {
   RUNS_KEPT,
   backgroundCommands,
@@ -527,11 +526,6 @@ export function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNo
   );
 }
 
-/** The dots of a running step. `data-step-mark`: index.css stops them under a covered pane. */
-function StepDots() {
-  return <Spinner kind="dots" tone="info" data-step-mark="" data-nd-marks={useStillMarks()} />;
-}
-
 /**
  * A subagent's state as a glyph (AgentChip's, without the word): the step dots while it runs
  * (the running tool step's mark), a check, a cross, the idle glyph, a dash.
@@ -539,7 +533,7 @@ function StepDots() {
 export function SubagentMark({ status }: Readonly<{ status: SubagentStatus }>) {
   switch (status) {
     case 'running':
-      return <StepDots />;
+      return <Spinner tone="info" size="small" />;
     case 'completed':
       return <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" strokeWidth={2.5} />;
     case 'failed':

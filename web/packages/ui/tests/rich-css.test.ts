@@ -25,6 +25,6 @@ test('a column of sentences keeps 16 characters a line; a long table folds, but 
   // Only past 12 rows, and only with a mouse.
   assert.match(
     prose,
-    /@media not \(pointer:coarse\)\{\.nd-prose-table:is\([^{]*nth-child\(13\)\)\)\{max-block-size:31\.875rem;/,
+    /@media not \(pointer:coarse\)\{\.nd-prose-table:is\([^{]*nth-child\(13\)\)\)\{[^}]*max-block-size:31\.875rem;/,
   );
 });

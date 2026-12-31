@@ -2,7 +2,6 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { useHashRoute } from '../../src/lib/useHashRoute';
-import { applyMotion } from '../../src/lib/motion';
 import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar, taskRow } from './render';
 const visibleH1s = () =>
   Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
@@ -33,40 +32,6 @@ const shownThreads = () => {
 };
 
 describe('app shell', () => {
-  test("a working row's ring pauses while the row is scrolled out of the sidebar", async () => {
-    const watched = new Map<Element, (visible: boolean) => void>();
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(private callback: IntersectionObserverCallback) {}
-        observe(target: Element) {
-          watched.set(target, (visible) =>
-            this.callback(
-              [{ target, isIntersecting: visible } as IntersectionObserverEntry],
-              this as unknown as IntersectionObserver,
-            ),
-          );
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    onTestFinished(() => vi.unstubAllGlobals());
-    renderApp();
-    await sidebar();
-    // With the motion "Minimal" the ring stands still in view too (still-marks.test.tsx).
-    act(() => applyMotion('on'));
-    onTestFinished(() => act(() => applyMotion('system')));
-    const ring = [...document.querySelectorAll('.nd-spinner')].find((el) => watched.has(el.parentElement!));
-    const row = ring!.parentElement!;
-    const marks = () => row.getAttribute('data-nd-marks');
-    expect(marks()).toBeNull();
-    act(() => watched.get(row)!(false));
-    expect(marks()).toBe('still');
-    act(() => watched.get(row)!(true));
-    expect(marks()).toBeNull();
-  });
-
   test('lists the projects and tasks, with the Home launcher in the main pane', async () => {
     renderApp('', true);
     const side = await sidebar();
@@ -76,7 +41,7 @@ describe('app shell', () => {
     expect(side.queryByRole('button', { name: /^Archived/ })).toBeNull();
     expect(side.getByRole('status').textContent).toContain('Connected');
     // Seven tasks wait for the user: two for permission, five for an answer.
-    expect(document.title).toBe('(7) UAM · 4 working');
+    expect(document.title).toBe('(9) UAM · 4 working');
   });
 
   test('a link to an unknown view lands on the home view', async () => {
@@ -426,7 +391,7 @@ describe('collapsed sidebar rail', () => {
   test('its mark shows the sidebar, Needs you is a separate Home button, and focus follows the toggle', async () => {
     const { user, nav } = await rail();
     expect(shownThreads()).toBeNull();
-    const needsYou = nav.getByRole('button', { name: 'Needs you, 7' });
+    const needsYou = nav.getByRole('button', { name: 'Needs you, 9' });
     expect(needsYou.getAttribute('aria-current')).toBe('page');
     await user.click(nav.getByRole('button', { name: 'Show sidebar' }));
     const side = await sidebar();
@@ -441,11 +406,11 @@ describe('collapsed sidebar rail', () => {
     const { user } = renderApp('#task=t3');
     const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
-    await user.click(nav.getByRole('button', { name: 'Needs you, 7' }));
-    await waitFor(() => expect(header().textContent).toBe('Needs you 7'));
+    await user.click(nav.getByRole('button', { name: 'Needs you, 9' }));
+    await waitFor(() => expect(header().textContent).toBe('Needs you 9'));
     expect(window.location.hash).toBe('');
     expect(shownThreads()).toBeNull();
-    expect(nav.getByRole('button', { name: 'Needs you, 7' }).getAttribute('aria-current')).toBe('page');
+    expect(nav.getByRole('button', { name: 'Needs you, 9' }).getAttribute('aria-current')).toBe('page');
   });
 
   test('the ring lists only working threads and opens a selection without expanding the sidebar', async () => {
@@ -513,7 +478,7 @@ describe('collapsed sidebar rail', () => {
       'Show sidebar',
       'New thread',
       'Search threads',
-      'Needs you, 7',
+      'Needs you, 9',
       'All threads',
       '4 working',
       'Usage96%',

@@ -32,21 +32,6 @@ test('no movement of UAM is its own: each endless one is a mark of Nodaic', () =
   assert.doesNotMatch(source('index.css'), /\binfinite\b|@keyframes|\banimation:/);
 });
 
-test('under minimal motion the ring steps at most 8 times a second; full motion keeps it smooth', () => {
-  // The ring is Nodaic's Spinner; `data-nd-motion` (lib/motion.ts) says how it moves: steps for Minimal, none for Off.
-  const spinner = source('@nodaic/ui/css/spinner.css');
-  const turn = Number(
-    spinner.match(/:where\([^)]*\[data-nd-motion=steps\][^)]*\) \.nd-spinner\{animation-duration:([\d.]+)s\}/)?.[1],
-  );
-  const steps = Number(
-    spinner.match(/\[data-nd-motion=steps\] \.nd-spinner\{animation-timing-function:steps\((\d+)/)?.[1],
-  );
-  assert.ok(steps > 0 && turn > 0, 'the ring steps');
-  assert.ok(steps / turn <= 8, `the ring changes ${steps / turn} times a second`);
-  assert.match(spinner, /\.nd-spinner\{[^}]*animation:var\(--nd-marks-name,nd-turn\) \.8s linear infinite/);
-  assert.match(source('components/ui/spinner.tsx'), /<NodaicSpinner tone=/);
-});
-
 test('a pane that holds much has an opaque background and nothing in it that comes into view unpainted', () => {
   // Without a background of its own the browser draws the whole page again for each step of a scroll: 18 pictures a
   // second in place of 59 on a machine without a graphics card.
@@ -62,37 +47,13 @@ test('a pane that holds much has an opaque background and nothing in it that com
   assert.doesNotMatch(source('components/sidebar/row.tsx'), /content-visibility/);
 });
 
-test('a collapsed sidebar stops the rings of its rows', () => {
-  assert.match(source('components/sidebar/rowContent.tsx'), /<span\s+ref=\{setEl\}\s+data-row-mark=""/);
-  // PageFrame marks the closed sidebar aria-hidden; the rule pauses the rings under it.
-  assert.match(source('components/app/PageFrame.tsx'), /aria-hidden=\{!open \|\| undefined\}/);
-  assert.match(source('index.css'), /\[aria-hidden='true'\] \[data-row-mark\],/);
-});
-
-test('the marks paused under [aria-hidden] are named, so a toggle restyles them and not every node under it', () => {
-  const css = source('index.css');
-  // A modal reader sets aria-hidden across the page on open and close; a bare * after it restyled every node.
-  assert.doesNotMatch(css, /\[aria-hidden='true'\][^{,]*\*\s*[,{]/);
-  // Settings marks the Thread pane aria-hidden: the running step dots under it stop with the rings.
-  assert.match(css, /\[aria-hidden='true'\] \[data-step-mark\] \{\s*--nd-marks: paused;/);
-  assert.match(source('components/Subagents.tsx'), /<Spinner kind="dots" tone="info" data-step-mark="" /);
-});
-
-test('a system that asks for reduced motion slows the ring; Off keeps the live marks still', () => {
+test('the mark of work that runs is no animation, so it costs a picture for each step and not for each frame', () => {
   const spinner = source('@nodaic/ui/css/spinner.css');
-  assert.match(
-    spinner,
-    /@media \(prefers-reduced-motion:reduce\)\{\.nd-spinner:where\(:not\(\[data-nd-motion=full\][^{]*\{animation-duration:4s\}/,
-  );
-  assert.match(spinner, /\[data-nd-motion=none\] \.nd-spinner\{animation:none\}/);
-  assert.match(spinner, /\[data-nd-motion=none\] \.nd-spinner-dot\{animation:none\}/);
-  assert.match(source('@nodaic/ui/css/dot.css'), /\[data-nd-motion=none\] \.nd-dot\[data-busy\]\{animation:none\}/);
-});
-
-test('the busy pause names the marks, so toggling it on <html> restyles them and not the whole page', () => {
-  // Under load lib/motion.ts sets `data-nd-motion="none"` (tests/motion.test.ts). No rule of UAM's hangs on that.
-  assert.doesNotMatch(source('index.css'), /data-nd-motion/);
-  assert.doesNotMatch(source('@nodaic/ui/css/spinner.css'), /\[data-nd-motion=none\] [^{,]*\*\s*[,{]/);
+  // The one animation shows a late mark after a moment, one time.
+  assert.deepEqual(spinner.match(/animation:[^;}]*/g), ['animation:0s .3s both nd-spinner-late']);
+  assert.match(source('components/ui/spinner.tsx'), /<NodaicSpinner tone=/);
+  // The movement setting is Nodaic's to follow (lib/motion.ts): no rule of UAM's hangs on it.
+  assert.doesNotMatch(source('index.css'), /data-nd-motion|--nd-marks/);
 });
 
 test('a table cell never breaks inside a word, so an identifier stays whole and a wide table scrolls in its box', () => {

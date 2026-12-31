@@ -827,7 +827,7 @@ export function WorktreesPage({
         </div>
       </Field>
       {projectPicker.mounted && (
-        <Collapse open={projectBrowsing} appear onClosed={projectPicker.onClosed}>
+        <Collapse open={projectBrowsing} onClosed={projectPicker.onClosed}>
           <Suspense fallback={null}>
             <FolderPicker
               id="default-project-dir-picker"

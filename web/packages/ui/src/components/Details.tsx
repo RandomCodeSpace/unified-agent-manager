@@ -25,7 +25,6 @@ import { describeError } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { EditDiffCache } from '../lib/edit-diff-cache';
 import { openEventStream } from '../lib/eventStream';
-import { EXIT_MS } from './ui/collapse';
 
 class DetailStore {
   value: DetailState;
@@ -469,12 +468,7 @@ export function useItemBody(item: Item, open: boolean) {
   const body = useSyncExternalStore(context?.store.subscribe ?? NO_SUBSCRIBE, get, get);
   useEffect(() => {
     if (!deferred || !open) return;
-    const win = element.current?.ownerDocument.defaultView ?? window;
-    const release = context!.register({ agentId: item.agent_id ?? '', itemId: item.id }, element.current);
-    // A closing disclosure shows its body through its fade (Collapse), so the body goes only once it has stepped away.
-    return () => {
-      win.setTimeout(release, EXIT_MS);
-    };
+    return context!.register({ agentId: item.agent_id ?? '', itemId: item.id }, element.current);
   }, [context, deferred, open, item.agent_id, item.id]);
   return {
     item: deferred ? body.item : item,

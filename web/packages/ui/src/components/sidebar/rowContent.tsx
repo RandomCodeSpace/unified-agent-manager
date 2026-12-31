@@ -2,15 +2,14 @@
 
 import { Dot, GroupMeter, Text, type RowMore, type RowProps } from '@nodaic/ui';
 import { Check, CircleCheck, Pause, Repeat } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { taskName, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { formatCredits } from '../../lib/cost';
 import { MARKS } from '../../lib/modelMarks';
 import { brandUses, type BrandUse } from '../../lib/models';
-import { useStillMarks } from '../../lib/motion';
 import { BUDGET_REACHED, needsYouNow, taskStatus, WAITING } from '../../lib/tasks';
-import { relTime, useOffScreen } from '../common/primitives';
+import { relTime } from '../common/primitives';
 import { ProjectBadge, Sep, StateGlyph, StateLabel, TaskTitle, WorkingMark } from '../common/status';
 import type { StatusWord } from '../common/status';
 import { ModelIcon } from '../ModelIcon';
@@ -85,18 +84,6 @@ const SHORT: Partial<Record<StatusWord, string>> = { 'Needs answer': 'Answer', '
 /** The states with nothing left to do: a read row with one is quiet. */
 const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
 
-/** A working row's ring, paused while the row is scrolled out of the sidebar or the sidebar is collapsed (index.css). */
-function RowWorkingMark() {
-  const [el, setEl] = useState<HTMLSpanElement | null>(null);
-  const off = useOffScreen(el);
-  const still = useStillMarks();
-  return (
-    <span ref={setEl} data-row-mark="" data-nd-marks={off ? 'still' : still} className="inline-flex shrink-0">
-      <WorkingMark />
-    </span>
-  );
-}
-
 /** What a row says of its Thread's state. `rested`: nothing but its time; `live`: it works, and its ring turns. */
 function rowState(session: SessionSummary, unread: boolean) {
   const { label } = taskStatus(session, unread);
@@ -141,7 +128,7 @@ const RestedWord = ({ state }: Readonly<{ state: RowStateOf }>) => (
 
 /** The glyph of a state that stands in place of the state's own, on a row that shows glyphs. */
 function stateIcon({ live, paused, held }: RowStateOf): ReactNode {
-  if (live) return <RowWorkingMark />;
+  if (live) return <WorkingMark />;
   if (paused) return <Pause aria-hidden="true" className="size-3.5 shrink-0" />;
   if (held) return <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />;
   return undefined;
@@ -302,7 +289,7 @@ function twoLines(parts: StateParts): RowLook {
         ) : (
           <>
             {project && <Middot />}
-            <StateWord state={state} icon={state.live && <RowWorkingMark />} />
+            <StateWord state={state} icon={state.live && <WorkingMark />} />
           </>
         )}
       </span>
@@ -331,7 +318,7 @@ function cardHead(parts: StateParts, group: NonNullable<RowLine['group']>): RowL
         {(state.live || (group.closed && working > 0)) && (
           // Not hidden from screen readers as a whole: rings under an [aria-hidden] stand still (index.css).
           <span data-rung="live" className="flex">
-            <RowWorkingMark />
+            <WorkingMark />
           </span>
         )}
       </>

@@ -26,7 +26,6 @@ import { isRealUserTurn } from '../../lib/turnState';
 import { findTurn, foundIn, onTurnTarget, takeTurnTarget, turnPage, turnTarget } from '../../lib/turnTarget';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
-import { EXIT_MS } from '../ui/collapse';
 import { keptMap } from '../../lib/kept';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
@@ -514,9 +513,8 @@ export function useTaskHistory({
     };
   }, [session.id, scrollerRef]);
 
-  /** Resolves after `wait` ms (a fold opening) and, on iOS WebKit, once no finger is down and the view has stopped moving: a scroll write then cannot make it jump. */
-  async function settle(wait: number) {
-    if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
+  /** On iOS WebKit, resolves once no finger is down and the view has stopped moving: a scroll write then cannot make it jump. */
+  async function settle() {
     if (TOUCH_WEBKIT) await waitScrollSettled();
   }
 
@@ -591,8 +589,7 @@ export function useTaskHistory({
       );
       flushSync(() => lines?.forEach((line) => line.click()));
     }
-    // The folds open over EXIT_MS; the row lands where it ends up.
-    await settle(EXIT_MS);
+    await settle();
     const el = own() ?? (fold?.isConnected ? fold : null);
     if (!el || !wanted()) return;
     // A quarter of the view down, so the rows above it (the one that spawned it) stay in sight.
@@ -626,7 +623,7 @@ export function useTaskHistory({
       : ((turn?.firstElementChild as HTMLElement | null) ?? find('reply') ?? find('history-anchor', id));
     if (!row) return;
     atBottom.current = false;
-    await settle(line ? EXIT_MS : 0);
+    await settle();
     land(row);
   }
 
@@ -640,7 +637,7 @@ export function useTaskHistory({
     const found = await bring(id, wanted);
     if (found === false) setLocateError('That message is not in the retained history.');
     if (!found) return false;
-    await settle(0);
+    await settle();
     if (!wanted()) return false;
     const row = log.current && historyRow(log.current, id);
     if (!row) return false;
@@ -678,7 +675,7 @@ export function useTaskHistory({
   useEffect(() => {
     if (!target || !ready) return;
     let current = true;
-    void settle(0).then(() => (current ? goToTurn(() => current) : undefined));
+    void settle().then(() => (current ? goToTurn(() => current) : undefined));
     return () => {
       current = false;
     };
@@ -707,7 +704,7 @@ export function useTaskHistory({
     if (!root) return;
     const target = ids.map((id) => historyRow(root, id)).find(Boolean);
     if (!target) return;
-    await settle(0);
+    await settle();
     land(target, 0);
   }
 

@@ -61,7 +61,7 @@ test('subagents that outlive the turn have a live line of their own at the end',
   await openTask('t20');
   const conversation = await screen.findByRole('region', { name: 'Conversation' });
   const line = (await within(conversation).findByText('In the background: 2 subagents')).closest('[data-live-line]')!;
-  expect(line.querySelector('[data-kind="dots"]')).not.toBeNull();
+  expect(line.querySelector('.nd-spinner')).not.toBeNull();
   expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
   const end = within(conversation)
     .getAllByRole('button', { name: /this turn's details$/ })

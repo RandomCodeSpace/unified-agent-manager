@@ -1,64 +1,26 @@
-import { act, render } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { render } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
 import { Collapse } from '../../src/components/ui/collapse';
 
-afterEach(() => vi.restoreAllMocks());
-
-/** The fade of a close: the test DOM runs no animations, so this one ends when the test says. */
-function fade() {
-  let end!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    end = resolve;
-  });
-  vi.spyOn(HTMLElement.prototype, 'getAnimations').mockReturnValue([{ finished } as unknown as Animation]);
-  return () => act(async () => end());
-}
-
-const box = (container: HTMLElement) => container.firstElementChild as HTMLElement;
-
-test('a close keeps the content while it fades, then hides it once and reports', async () => {
-  const end = fade();
+test('a close hides the content at once, keeps it mounted and reports one time; it opens again with the same content', () => {
   const onClosed = vi.fn();
-  const { container, rerender } = render(
-    <Collapse open onClosed={onClosed}>
-      Body
-    </Collapse>,
+  const draw = (open: boolean) => (
+    <Collapse open={open} onClosed={onClosed}>
+      <input aria-label="Kept" defaultValue="" />
+    </Collapse>
   );
-  rerender(
-    <Collapse open={false} onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  expect(box(container).dataset.state).toBe('closing');
-  expect(box(container).getAttribute('aria-hidden')).toBe('true');
-  expect(box(container).inert).toBe(true);
-  expect(box(container).hidden).toBe(false);
+  const { container, rerender } = render(draw(true));
+  const box = container.firstElementChild as HTMLElement;
+  const field = box.querySelector('input')!;
+  field.value = 'typed';
   expect(onClosed).not.toHaveBeenCalled();
-  await end();
-  expect(box(container).dataset.state).toBe('closed');
-  expect(box(container).hidden).toBe(true);
+  rerender(draw(false));
+  expect(box.dataset.state).toBe('closed');
+  expect([box.hidden, box.inert, box.getAttribute('aria-hidden')]).toEqual([true, true, 'true']);
   expect(onClosed).toHaveBeenCalledTimes(1);
-});
-
-test('reopening during the fade keeps the content and never reports closed', async () => {
-  const end = fade();
-  const onClosed = vi.fn();
-  const { container, rerender } = render(
-    <Collapse open onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  rerender(
-    <Collapse open={false} onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  rerender(
-    <Collapse open onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  await end();
-  expect(box(container).dataset.state).toBe('open');
-  expect(onClosed).not.toHaveBeenCalled();
+  rerender(draw(true));
+  expect([box.dataset.state, box.hidden, box.inert]).toEqual(['open', false, false]);
+  expect(box.querySelector('input')).toBe(field);
+  expect(field.value).toBe('typed');
+  expect(onClosed).toHaveBeenCalledTimes(1);
 });

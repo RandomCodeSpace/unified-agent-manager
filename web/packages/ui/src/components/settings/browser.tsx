@@ -9,12 +9,11 @@ import { Segmented } from '../ui/segmented';
 import { Section, SwitchRow, type AddSetting, type SearchSources } from './parts';
 
 const motionLabels: Record<Motion, string> = {
-  minimal: 'Minimal',
+  on: 'On',
   off: 'Off',
-  on: 'Always on',
   system: 'Match system',
 };
-// Four segments share a phone's width, so Match system reads System there; its name stays Match system.
+// The segments share a phone's width, so Match system reads System there; its name stays Match system.
 const motionItems = Object.entries(motionLabels).map(([value, label]) => ({
   value,
   label:
@@ -170,7 +169,7 @@ export function BrowserPage({
       <Row
         id="motion"
         label="Motion"
-        help="Minimal animates only the live status, even with system motion reduced. It pauses under load. Match system follows your device. Always on enables all effects. Off disables animation."
+        help="Only the mark of work that runs moves, three steps a second. Match system follows your device. Off holds the mark still."
       >
         <Segmented
           aria-labelledby="motion-label"

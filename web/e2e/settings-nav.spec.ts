@@ -290,7 +290,7 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(root).toHaveAttribute('data-theme', 'light');
 
-  await motion.getByRole('radio', { name: 'Always on' }).click();
+  await motion.getByRole('radio', { name: 'On', exact: true }).click();
   await expect(root).toHaveAttribute('data-nd-motion', 'full');
   expect(await stored('uam.motion')).toBe('on');
 });

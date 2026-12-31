@@ -2,7 +2,6 @@ import { Row, RowList, Text } from '@nodaic/ui';
 import { useContext, useId, useState } from 'react';
 import { taskName, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
-import { useStillMarks } from '../../lib/motion';
 import { plural } from '../../lib/plural';
 import type { ThreadActivity } from '../../lib/tasks';
 import { ProjectBadge, WorkingMark } from '../common/status';
@@ -88,7 +87,6 @@ const RingCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; class
 export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadActivity; rail?: boolean }>) {
   const [open, setOpen] = useState(false);
   const countId = useId();
-  const still = useStillMarks();
   const n = activity.working.length;
   // Closed with the last one, so the list does not come back by itself with the next.
   if (n === 0 && open) setOpen(false);
@@ -117,8 +115,7 @@ export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadAct
             className={cn('tabular-nums', !rail && 'h-8')}
             tone="info"
           >
-            {/* index.css stops the ring while the sidebar is hidden under the rail. */}
-            <span data-row-mark="" data-nd-marks={still} className="inline-flex">
+            <span className="inline-flex">
               {rail ? (
                 <RingCount n={n} />
               ) : (

@@ -1844,7 +1844,7 @@ describe('activity', () => {
         name: /^Running tests\s+go test \.\/internal\/attach\s*\. Show the steps so far$/,
       });
       // The mark that moves says that it runs.
-      expect(line.querySelector('[data-kind="dots"]')).toBeTruthy();
+      expect(line.querySelector('.nd-spinner')).toBeTruthy();
       expect(within(line).getByText('go test ./internal/attach').className).toContain('font-mono');
       // Above it only the words the agent wrote.
       expect(
@@ -1921,7 +1921,7 @@ describe('activity', () => {
         liveCard
       />
     );
-    const ring = () => view.container.querySelector('[data-kind="dots"]');
+    const ring = () => view.container.querySelector('.nd-spinner');
     const view = render(draw([stopped], false));
     expect(ring()).toBeNull();
     // The Task works before the next turn's timing comes, then before its message lands.
@@ -1994,7 +1994,7 @@ describe('activity', () => {
       tool: { name: 'bash', status: 'pending', input: JSON.stringify({ command: 'ls' }) },
     };
     const row = render(<ToolRow item={item} live sessionId="s" />);
-    expect(row.container.querySelector('[data-kind="dots"]')).toBeNull();
+    expect(row.container.querySelector('.nd-spinner')).toBeNull();
     expect(row.container.querySelector('[data-state="waiting"]')).not.toBeNull();
     expect(row.getByText('Waiting')).toBeTruthy();
     row.unmount();
@@ -2014,11 +2014,11 @@ describe('activity', () => {
       />,
     );
     // Only the live line's mark moves; the pending call is in the steps it opens, still.
-    expect(view.container.querySelectorAll('[data-kind="dots"]')).toHaveLength(1);
-    expect(view.container.querySelector('[data-live-line] [data-kind="dots"]')).toBeTruthy();
+    expect(view.container.querySelectorAll('.nd-spinner')).toHaveLength(1);
+    expect(view.container.querySelector('[data-live-line] .nd-spinner')).toBeTruthy();
     expect(view.container.querySelector('[data-state="waiting"]')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: /the steps so far$/ }));
-    expect(view.container.querySelectorAll('[data-kind="dots"]')).toHaveLength(1);
+    expect(view.container.querySelectorAll('.nd-spinner')).toHaveLength(1);
     expect(view.container.querySelector('li[data-state="waiting"]')).not.toBeNull();
   });
 
@@ -2144,7 +2144,7 @@ describe('activity', () => {
         liveCard
       />
     );
-    const ring = () => view.container.querySelector('[data-kind="dots"]');
+    const ring = () => view.container.querySelector('.nd-spinner');
     const view = render(draw([cut], false));
     expect(ring()).toBeNull();
     // You reopen the Task with a message: it works before the next turn's timing comes, then before its message lands.
@@ -2986,8 +2986,8 @@ describe('turn card', () => {
     const line = view.getByRole('button', { name: /the steps so far$/ });
     expect(view.container.textContent).not.toMatch(/Working|tokens|tok\/s|go test|failed/);
     // One mark that moves: the live line's dots.
-    expect(view.container.querySelectorAll('[data-kind="dots"]')).toHaveLength(1);
-    expect(line.querySelector('[data-kind="dots"]')).toBeTruthy();
+    expect(view.container.querySelectorAll('.nd-spinner')).toHaveLength(1);
+    expect(line.querySelector('.nd-spinner')).toBeTruthy();
     fireEvent.click(line);
     const details = line.closest('[data-reply]')!.querySelector('[data-turn-details]') as HTMLElement;
     expect(within(details).getByText('1 failed').className).toContain('text-error');

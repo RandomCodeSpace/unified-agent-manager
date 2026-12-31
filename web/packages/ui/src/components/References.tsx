@@ -9,7 +9,7 @@ import { useDisclosure } from './Details';
 import { held, put, useHeld } from './ReferenceCite';
 import { useLocateItem } from './Subagents';
 import { Blocks, type Block, type BlockTone } from './ui/blocks';
-import { Collapse, EXIT_MS } from './ui/collapse';
+import { Collapse } from './ui/collapse';
 
 // References ledger (DESIGN.md turn outcome): the numbered items the reply that ends a turn cites
 // ("issues 4, 8 and 17"), each resolved by the service to where the Thread itself defined it.
@@ -82,15 +82,10 @@ export function useReferenceLedger({
     setLit(pick);
   }
   useEffect(() => {
-    if (!lit) return;
-    // The list may be opening: the row lands where it ends up.
-    const timer = window.setTimeout(() => {
-      const row = document.getElementById(`${listId}-${lit.index}`);
-      if (!row) return;
-      row.scrollIntoView({ block: 'nearest' });
-      flash(row);
-    }, EXIT_MS);
-    return () => window.clearTimeout(timer);
+    const row = lit && document.getElementById(`${listId}-${lit.index}`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    flash(row);
   }, [lit, listId]);
 
   const toggle = () => {
@@ -98,7 +93,7 @@ export function useReferenceLedger({
     setOpen((o) => !o);
   };
   const list = opened && refs.length > 0 && (
-    <Collapse open={open} appear className="-mt-3" inner="pt-3">
+    <Collapse open={open} className="-mt-3" inner="pt-3">
       <Separator />
       <ul id={listId} aria-label="References this reply cites" className="flex flex-col py-1 text-caption">
         {refs.map((r, i) => (

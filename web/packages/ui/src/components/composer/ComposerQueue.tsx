@@ -163,7 +163,6 @@ function ComposerQueueView({
   const queueStrip = usePresence(queue.length > 0);
   const [shownQueue, setShownQueue] = useState(queue);
   if (queue.length > 0 && queue !== shownQueue) setShownQueue(queue);
-  const [queueAtMount] = useState(queue.length > 0);
   // The pause does not hold a message that waits to start before the rest of its queue.
   const waiting = session.waiting?.retry ? undefined : session.waiting;
   const paused = !!session.queue_paused && !waiting;
@@ -188,7 +187,7 @@ function ComposerQueueView({
   return (
     <>
       {!subagent && queueStrip.mounted && (
-        <Collapse open={queue.length > 0} appear={!queueAtMount} onClosed={queueStrip.onClosed}>
+        <Collapse open={queue.length > 0} onClosed={queueStrip.onClosed}>
           <QueueStrip
             count={shownQueue.length}
             first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
