@@ -29,10 +29,7 @@ test("the turn's details list the numbered issues a reply cites and each jumps t
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // One disclosure in the turn's details: 7 cited; 4, 5, 8, 9 and 17 recorded Open, 6 Closed; 31 is nowhere in the Thread.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await conversation(page).locator('.nd-talk-open').last().click();
   const ledger = conversation(page).getByRole('button', {
     name: /^7 issues, 5 open, 1 closed, 1 unknown\. Show the references this reply cites$/,
   });
@@ -58,11 +55,12 @@ test("the turn's details list the numbered issues a reply cites and each jumps t
   await expect(rows.nth(6)).toContainText('no definition in this thread');
 
   // A row jumps to the reply that defined the issue.
-  await rows.nth(0).getByRole('button').click();
+  await rows.nth(0).getByRole('button').press('Enter');
+  await expect(conversation(page).getByRole('heading', { name: 'Issues found' })).toBeInViewport();
   await expect(page.locator(':focus')).toContainText('Issues found');
 
   // A cited number's definition is a tip on keyboard focus (a native title never shows there, nor on a phone).
-  const cite = conversation(page).getByRole('button', { name: /^#5: / });
+  const cite = conversation(page).getByRole('button', { name: '5', exact: true });
   await expect(cite).not.toHaveAttribute('title');
   // Keyboard navigation onto it: a tip opens on Tab, never on focus set from code.
   await cite.focus();
@@ -74,9 +72,7 @@ test("the turn's details list the numbered issues a reply cites and each jumps t
   // A cited number in the prose opens the list again on its row.
   await ledger.click();
   await expect(ledger).toHaveAttribute('aria-expanded', 'false');
-  await conversation(page)
-    .getByRole('button', { name: /^#31: no definition in this thread/ })
-    .click();
+  await conversation(page).getByRole('button', { name: '31', exact: true }).click();
   await expect(ledger).toHaveAttribute('aria-expanded', 'true');
   await expect(rows.nth(6)).toBeVisible();
 });

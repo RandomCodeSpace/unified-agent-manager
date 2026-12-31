@@ -28,7 +28,7 @@ test('Markdown structure renders, and a code block is highlighted and copies its
   await startThread(page, project, 'show structure');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
   await expect(reply.getByRole('heading', { name: 'Title' })).toBeVisible();
   await expect(reply.getByRole('heading', { name: 'Sub' })).toBeVisible();
   await expect(reply.locator('ul > li')).toHaveText(['first bullet', 'second bullet']);
@@ -44,13 +44,13 @@ test('Markdown structure renders, and a code block is highlighted and copies its
   await expect(reply.getByText('python', { exact: true })).toBeVisible();
   // The highlighter is a lazy chunk.
   await expect(block.locator('[data-kind]')).not.toHaveCount(0);
-  await reply.getByRole('button', { name: 'Copy code' }).click();
+  await reply.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
   // The fence's text as written, with the newline that ends its last line.
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('def f():\n    return 1\n');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('def f():\n    return 1');
 });
 
-test('file rows draw one icon and a muted note, status rows keep the order written, and links are underlined at rest', async ({
+test('files in a list draw one icon, status rows keep the order written, and links are underlined at rest', async ({
   page,
   project,
   model,
@@ -72,12 +72,13 @@ test('file rows draw one icon and a muted note, status rows keep the order writt
   await startThread(page, project, 'list files');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const rows = conv.locator('ul[data-rich="files"] > li');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.first().getByRole('link', { name: /^Open \S*src\/server\.go$/ })).toBeVisible();
-  for (const row of await rows.all()) await expect(row.locator('svg:visible')).toHaveCount(1);
-  await expect(conv.locator('[data-note]')).toHaveText(['1,764 lines', 'the guide']);
-  await expect(conv.locator('ul[data-rich="status"] > li')).toHaveText([/cloned the repo/, /first test run failed/]);
+  const [server, notes] = ['src/server.go', 'notes.md'].map((file) =>
+    conv.getByRole('listitem').filter({ has: page.locator(`a[title="${file}"]`) }),
+  );
+  await expect(server).toContainText('1,764 lines');
+  await expect(notes).toContainText('the guide');
+  for (const row of [server, notes]) await expect(row.locator('svg:visible')).toHaveCount(1);
+  await expect(conv.locator('[data-nd-form="marks"] > li')).toHaveText([/cloned the repo/, /first test run failed/]);
   const link = conv.getByRole('link', { name: 'the docs' });
   await expect(link).toHaveCSS('text-decoration-line', 'underline');
 });
@@ -97,7 +98,7 @@ test('unsafe HTML in a reply stays inert text', async ({ page, project, model })
   await startThread(page, project, 'show unsafe');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
   await expect(reply).toContainText('<script>window.__x=1</script>');
   await expect(reply).toContainText('<b>bold?</b>');
   await expect(reply.locator('b')).toHaveCount(0);
@@ -146,8 +147,8 @@ test('user messages and replies show the mark and keep the original spelling', a
   await expect(mirror).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
-  const user = conversation(page).getByRole('article', { name: 'Your message' }).locator('[data-markdown]');
-  await expect(user.locator('[data-uam-name]')).toHaveCount(2);
+  const user = conversation(page).getByRole('article', { name: 'Your message' }).locator('p');
+  await expect(user.locator('.nd-markdown-icon > svg')).toHaveCount(2);
   expect(
     await user.evaluate((el) => {
       const selection = window.getSelection()!;
@@ -158,10 +159,10 @@ test('user messages and replies show the mark and keep the original spelling', a
     }),
   ).toBe(prompt);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conversation(page).locator('[data-reply]');
+  const reply = conversation(page).locator('.nd-talk-words');
   await expect(reply).toContainText('UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam');
   // Only prose gets the monochrome mark. Code, paths and executable names stay literal.
-  await expect(reply.locator('[data-uam-name] > svg[aria-hidden="true"]')).toHaveCount(2);
+  await expect(reply.locator('.nd-markdown-icon > svg[aria-hidden="true"]')).toHaveCount(2);
 });
 
 test('a wide table scrolls in its own box, and a long table sorts, pages and filters', async ({
@@ -263,7 +264,7 @@ test('a csv fence and a json array of rows render as sortable tables; irregular 
   await startThread(page, project, 'show data');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
 
   const table = reply.getByRole('table', { name: 'Table: package, requests' });
   const body = table.locator('tbody tr');

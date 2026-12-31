@@ -15,6 +15,7 @@ import {
   turnDetails,
   type Model,
   liveLine,
+  stepsIn,
 } from './harness';
 import { threadId } from './settings-helpers';
 import { ownService, type OwnService } from './shell-helpers';
@@ -118,7 +119,7 @@ const watchPage = (page: Page) =>
     const look = () => {
       add(seen.states, document.querySelector('[role="group"][aria-label^="State: "]')?.getAttribute('aria-label'));
       add(seen.lines, document.querySelector('.nd-live-line')?.textContent?.replace(/\s*(?:\d+m )?\d+s$/, ''));
-      for (const p of document.querySelectorAll('[role="log"] p')) add(seen.texts, p.textContent);
+      for (const p of document.querySelectorAll('.nd-conversation-view p')) add(seen.texts, p.textContent);
       for (const b of document.querySelectorAll('form button[aria-label^="Stop "]'))
         add(seen.states, b.getAttribute('aria-label'));
     };
@@ -167,7 +168,7 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     expect(seen.states.toSorted()).toEqual(['State: Working', 'Stop thread']);
     expect(seen.lines).toEqual(['In the background: 1 subagent Run counter']);
     expect(seen.texts).toEqual(['delegate the count', 'Counter is at work.']);
-    const line = conv.locator('.nd-work').filter({ hasText: /kept the cache active/ });
+    const line = stepsIn(page).filter({ hasText: /kept the cache active/ });
     await expect(line).toHaveCount(0);
     await toggleDetails(turnDetails(page));
     await expect(line).toHaveCount(1);
@@ -180,7 +181,7 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     await expect(threadState(page, 'Finished')).toBeVisible();
     await expect(line).toHaveCount(1);
     await expect(conv.getByText('ok', { exact: true })).toHaveCount(0);
-    await expect(conv.locator('[data-turn-end]')).toHaveCount(1);
+    await expect(conv.locator('.nd-talk-turn')).toHaveCount(1);
     // The line says how often, which is how often the model was asked.
     const ended = await thread(own);
     outlived(ended);

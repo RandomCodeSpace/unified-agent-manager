@@ -1,7 +1,7 @@
 // What Changes attributes to a Thread, and a turn's own changes (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, turnMenus } from './harness';
 import {
   allowEach,
   bash,
@@ -43,7 +43,7 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await capturedTurn(page, 1);
   await expect(conv.getByRole('button', { name: /^2 files\b/ })).toBeVisible();
   const first = conv.getByRole('button', { name: /^1 file\b/ });
-  await expect(first).toHaveAccessibleName(/^1 file\b.*\b1 added/);
+  await expect(first).toHaveText(/^1 file\s*\+1$/);
   await first.click();
   const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
@@ -61,7 +61,7 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt /);
   expect(fs.readFileSync(one, 'utf8')).toBe('uno\n');
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await turnMenus(page).first().click();
   await expect(page.getByRole('menuitem', { name: "This turn's changes", exact: true })).toBeVisible();
 });
 
@@ -83,7 +83,7 @@ test("a file the agent names through a link to the folder counts among the turn'
   await expect(conv.getByText('Written through the link.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await capturedTurn(page, 0);
-  await conv.getByRole('button', { name: /^1 file\b.*\b2 added/ }).click();
+  await conv.locator('[data-act="files"]', { hasText: /^1 file.*2/ }).click();
   const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByTitle(path.join(fs.realpathSync(workdir), 'linked.txt'))).toHaveText('linked.txt');

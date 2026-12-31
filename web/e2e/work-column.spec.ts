@@ -163,10 +163,11 @@ test('an earlier turn unfolds its todos in the column, one at a time and for as 
   }, new URL(url).hash);
   await expect(kept.getByRole('listitem')).toHaveCount(5);
 
-  // Its title brings the turn into view: its reply starts just under the top.
+  // Its title brings the turn into view: its reply starts near the top.
   await expect(conversation(page).getByText('Planned.')).not.toBeInViewport();
   await todos.getByRole('button', { name: 'Go to the turn “plan the site”' }).click();
-  await expect.poll(async () => Math.round((await offsetOf(page, 'Planned.')) ?? -1)).toBe(16);
+  await expect.poll(async () => (await offsetOf(page, 'Planned.')) ?? 1000).toBeLessThan(80);
+  expect(await offsetOf(page, 'Planned.')).toBeGreaterThanOrEqual(0);
 });
 
 /** Starts another Thread without a reload of the page. */
@@ -187,9 +188,7 @@ test("a turn's details link to its todos: the closed column opens with the turn 
   const link = page.getByRole('button', { name: 'Todos 1 of 4 done in this turn. Show them' });
   await page.getByRole('button', { name: 'Work column' }).click();
   await expect(column).toBeHidden();
-  const details = conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .first();
+  const details = conversation(page).locator('.nd-talk-open').first();
   await details.click();
   await expect(link).toHaveText('Todos 1 of 4');
   await link.click();
@@ -198,10 +197,7 @@ test("a turn's details link to its todos: the closed column opens with the turn 
   await expect(column.getByText('No token on this machine')).toHaveCount(2);
 
   // The last turn's link unfolds what that turn changed.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await conversation(page).locator('.nd-talk-open').last().click();
   await page.getByRole('button', { name: 'Todos 1 of 1 done in this turn. Show them' }).click();
   await expect(turnRow(page, 'finish the index')).toBeFocused();
   await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');

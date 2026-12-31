@@ -16,6 +16,7 @@ import {
   toPhone,
 } from './harness';
 import { openSettings, usageButton } from './settings-helpers';
+import { bring } from './transcript-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
 const fits = (area: Locator) =>
@@ -243,7 +244,7 @@ test('the Thread actions menu opens under its button with its right edge on it, 
   for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const line of [80, 1]) {
-      await conversation(page).getByText(`Line ${line} of the reply.`, { exact: true }).scrollIntoViewIfNeeded();
+      await bring(page, conversation(page).getByText(`Line ${line} of the reply.`, { exact: true }));
       await button.click();
       await expect(menu).toBeVisible();
       await expect
@@ -505,20 +506,27 @@ test('on a phone each fact stands below its label with the full width, and a lon
   const owner = 'the web team with a long name that must wrap without pushing the page sideways';
   model.reply('facts on a phone', '- **Branch:** `main`\n- **Owner:** ' + owner + '\n- **SDK:** v1.0.26 → v1.0.28');
   await startThread(page, project, 'facts on a phone');
-  const facts = conversation(page).locator('[data-reply] dl');
-  await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
-  await expect(facts.locator('dd')).toHaveText(['main', owner, 'v1.0.26 → v1.0.28']);
+  const facts = conversation(page).locator('ul[data-nd-form="facts"]');
+  await expect(facts.getByRole('listitem')).toHaveText([
+    /^Branch:\s*main$/,
+    new RegExp(`^Owner:\\s*${owner}$`),
+    /^SDK:\s*v1\.0\.26 → v1\.0\.28$/,
+  ]);
   await toPhone(page, { width: 375, height: 667 });
-  const rows = await facts.locator('dd').evaluateAll((values) =>
-    values.map((value) => {
-      const label = value.previousElementSibling!.getBoundingClientRect();
+  const rows = await facts.locator('li').evaluateAll((all) =>
+    all.map((row) => {
+      const name = row.querySelector('strong')!;
+      const label = name.getBoundingClientRect();
+      const value = document.createRange();
+      value.selectNodeContents(row);
+      value.setStartAfter(name);
       const box = value.getBoundingClientRect();
       return {
-        width: box.width,
+        width: row.getBoundingClientRect().width,
         right: box.right,
         below: box.top >= label.bottom - 1,
-        edge: box.left - label.left,
-        overflow: value.scrollWidth - value.clientWidth,
+        edge: Math.round(box.left - label.left),
+        overflow: row.scrollWidth - row.clientWidth,
         height: box.height,
       };
     }),

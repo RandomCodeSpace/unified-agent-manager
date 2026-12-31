@@ -1,7 +1,7 @@
 // In a shared folder, Rewind with files is refused and Revert file is refused for a file another Thread also edited; worktrees keep both working.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, test, threadState } from './harness';
+import { conversation, expect, send, test, threadState, turnMenus } from './harness';
 import { capturedTurn, changedFile, changesPanel, startWorktreeThread, startYoloThread } from './workspace-helpers';
 
 test('shared folder refuses Rewind with files and whole-file Revert of a file another Thread edited, while a worktree Thread keeps both working', async ({
@@ -53,7 +53,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   // Back in Thread A, Rewind disables "Conversation and files" and explains why.
   await page.goto(threadA);
   await expect(conv.getByText('Shared folder edited.')).toBeVisible();
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await turnMenus(page).first().click();
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   const rewindPanel = page.getByRole('dialog', { name: 'Undo this turn?' });
   await expect(rewindPanel).toContainText('Another active thread shares this folder');
@@ -103,7 +103,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await capturedTurn(page, 0);
 
   // Rewind with files is offered and restores the worktree file without touching the shared folder.
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
+  await turnMenus(page).nth(1).click();
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   const wtRewind = page.getByRole('dialog', { name: 'Undo this turn?' });
   await expect(wtRewind.getByRole('radio', { name: 'Conversation and files' })).toBeChecked();

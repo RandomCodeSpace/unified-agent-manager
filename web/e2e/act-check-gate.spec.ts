@@ -1,7 +1,17 @@
 // The check gate (check_gate.go): after a turn that edited files, UAM runs the Project's check command; a failure goes
 // back to the agent as a UAM prompt, and the fixed turn's check passes.
 import path from 'node:path';
-import { conversation, expect, test, threadState, toggleDetails, turnDetails } from './harness';
+import {
+  conversation,
+  expect,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+  stepsIn,
+  openStep,
+  countsOf,
+} from './harness';
 import { keepSettings } from './settings-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -39,19 +49,21 @@ test('a failing check is sent back to the agent once, and its fix passes', async
     await expect(chat.getByText('Fixed the off-by-one.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     // The checks are in the details of the one line under both answers.
-    const failed = chat.getByText('sent the failures back (1 of 2)');
+    const failed = stepsIn(page).filter({ hasText: 'sent the failures back (1 of 2)' });
     await expect(failed).toHaveCount(0);
-    await expect(chat.locator('[data-turn-end]')).toHaveCount(1);
+    await expect(chat.locator('.nd-talk-turn')).toHaveCount(1);
     await toggleDetails(turnDetails(page));
+    await expect(countsOf(page)).toContainText('1 failed');
+    // Each of the two turns is a step with its own steps.
+    for (const part of (await stepsIn(page).all()).reverse()) await openStep(part);
     await expect(failed).toBeVisible();
-    await expect(chat.getByText('1 failed', { exact: true })).toBeVisible();
     await expect(chat.getByText('passed', { exact: true })).toBeVisible();
     // The prompt UAM sent has no bubble; the agent got the failing lines.
     await expect(chat.getByText(/\[uam\] check gate/)).toHaveCount(0);
     const sent = model.served().find((s) => s.fixture === 'tools for check gate:')!.request;
     expect(JSON.stringify(sent.messages)).toContain('--- FAIL: TestDrainRetry');
     // The failure's output is one click away.
-    await chat.getByRole('button', { name: /sent the failures back \(1 of 2\)/ }).click();
+    await openStep(failed);
     const output = chat.locator('pre').filter({ hasText: /--- FAIL: TestDrainRetry/ });
     await expect(output).toBeVisible();
     const column = chat.getByRole('figure', { name: /^output\b/ }).filter({ hasText: '--- FAIL: TestDrainRetry' });

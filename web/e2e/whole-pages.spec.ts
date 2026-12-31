@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { FrameLocator, Page } from '@playwright/test';
-import { conversation, expect, startThread, test, threadState, type Project } from './harness';
+import { conversation, expect, startThread, test, threadState, type Project, fileLink } from './harness';
 
 /**
  * A sign-in proxy before `target`: a request without its cookie goes to a login page on another host, and is listed in
@@ -158,7 +158,7 @@ for (const way of ['directly', 'behind a sign-in proxy'] as const)
     await card.getByRole('button', { name: 'Open Test times' }).click();
     await readsOn(view.getByRole('complementary', { name: 'Preview Test times' }));
     await view.getByRole('button', { name: 'Close preview' }).click();
-    await conv.getByRole('link', { name: 'Open report/index.html' }).click();
+    await fileLink(conv, 'report/index.html').click();
     await readsOn(view.getByRole('complementary', { name: 'Preview index.html' }));
 
     if (proxy) {

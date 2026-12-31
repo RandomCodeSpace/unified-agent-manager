@@ -13,6 +13,11 @@ import {
   turnDetails,
   type Model,
   type Project,
+  openerOf,
+  openStep,
+  arrivals,
+  turnLine,
+  fromMenu,
 } from './harness';
 import { commandsSection, script, spawn } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
@@ -21,12 +26,6 @@ type Uam = Parameters<typeof keepSettings>[0] & { url: string };
 
 /** Opens the details of the newest turns: what other Threads said stands only there. */
 const openDetails = (page: Page) => toggleDetails(turnDetails(page));
-
-/** The lines of other Threads in the open details, by the name each starts with. */
-const arrivals = (page: Page, name?: string) => {
-  const lines = conversation(page).locator('[data-arrival]');
-  return name ? lines.filter({ has: page.getByRole('button', { name: `Open ${name}`, exact: true }) }) : lines;
-};
 
 const top = async (el: Locator) => (await el.boundingBox())!.y;
 
@@ -92,44 +91,39 @@ test('a message and its answer are one line each in the details; a thread with m
     const answered = arrivals(page, 'Receiver');
     const log = conversation(page);
     await expect(log.getByText('Thanks.')).toBeVisible();
-    await expect(log.locator('[data-turn-end]')).toHaveCount(1);
-    await expect(turnDetails(page)).toHaveAccessibleName(/Receiver answered/);
+    await expect(log.locator('.nd-talk-turn')).toHaveCount(1);
+    await expect(turnLine(page)).toContainText('Receiver answered');
     await expect(answered).toHaveCount(0);
     await openDetails(page);
-    await expect(answered.locator('.nd-work-title')).toHaveText(
+    await expect(answered.locator('.nd-talk-title')).toHaveText(
       /^Receiver\s*answered: “My folder is the project root\.”$/,
     );
     await expect(log.getByText('I keep it.')).toHaveCount(0);
-    const rest = answered.getByRole('button', { name: /Receiver answered: / });
+    const rest = openerOf(answered);
     await rest.click();
     await expect(rest).toHaveAttribute('aria-expanded', 'true');
     await expect(log.getByText('I keep it.')).toBeVisible();
 
-    // On a phone the line stays one line, and both of its controls take a finger.
+    // On a phone the line stays one line, with its menu.
     await page.setViewportSize({ width: 390, height: 844 });
     await rest.click();
     await expect(rest).toHaveAttribute('aria-expanded', 'false');
     await expect(log.getByText('I keep it.')).toHaveCount(0);
-    // The step also contains the turn's usage details below the reply. The two controls must fit on one line.
-    const reply = (await rest.boundingBox())!;
-    const open = (await answered.getByRole('button', { name: 'Open Receiver', exact: true }).boundingBox())!;
-    const topEdge = Math.min(reply.y, open.y);
-    expect(Math.max(reply.y + reply.height, open.y + open.height) - topEdge).toBeLessThanOrEqual(48);
+    expect((await answered.boundingBox())!.height).toBeLessThanOrEqual(48);
     expect(await log.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 720 });
 
-    // The receiver's side: the name opens it, and the whole exchange is in its details.
-    await answered.hover();
-    await answered.getByRole('button', { name: 'Open Receiver', exact: true }).click();
+    // The receiver's side: the menu of the line opens it, and the whole exchange is in its details.
+    await fromMenu(answered, 'Open the thread');
     await expect(page).toHaveURL(`${uam.url}/#task=${receiver}`);
     const asked = arrivals(page, 'Sender');
     for (const again of [false, true]) {
       if (again) await page.reload();
-      await expect(turnDetails(page)).toHaveAccessibleName(/Sender asked/);
+      await expect(turnLine(page)).toContainText('Sender asked');
       await expect(log.getByText('Waiting.')).toBeVisible();
       await expect(log.getByText('I keep it.')).toHaveCount(0);
       await openDetails(page);
-      await expect(asked.locator('.nd-work-title')).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
+      await expect(asked.locator('.nd-talk-title')).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
       await expect(log.getByText('I keep it.')).toBeVisible();
     }
 
@@ -179,15 +173,16 @@ test('a child asks the thread that started it: the details have one line for the
     const lines = arrivals(page, 'Writer');
     const inPlace = async () => {
       // The owner reads one line for all that followed the message, and not the answer to the child.
-      await expect(turnDetails(page)).toHaveAccessibleName(/Writer finished/);
-      await expect(log.locator('[data-turn-end]')).toHaveCount(2);
+      await expect(turnLine(page)).toContainText('Writer finished');
+      await expect(log.locator('.nd-talk-turn')).toHaveCount(2);
       await expect(log.getByText('Use port 8080.', { exact: true })).toHaveCount(0);
       await openDetails(page);
-      await expect(lines.locator('.nd-work-title')).toHaveText([
+      await expect(lines.locator('.nd-talk-title')).toHaveText([
         /^Writer\s*asked: “Which port do I use\?”/,
         /^Writer\s*finished: Draft with port 8080\./,
       ]);
-      // The answer stands under the question, in the turn before the one that the end of the child began.
+      // The answer stands under the question, whose step is the whole turn that it began.
+      await openStep(lines.first());
       const answer = await top(log.getByText('Use port 8080.', { exact: true }));
       expect(await top(lines.first())).toBeLessThan(answer);
       expect(await top(lines.last())).toBeGreaterThan(answer);
@@ -225,7 +220,7 @@ test("a started thread's end is one line also when its words are on an older pag
   await expect(log.getByText('I read the draft.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await openDetails(page);
-  await expect(arrivals(page).locator('.nd-work-title')).toHaveText([
+  await expect(arrivals(page).locator('.nd-talk-title')).toHaveText([
     /^Writer\s*finished: The draft is in the folder\./,
   ]);
 
@@ -238,13 +233,13 @@ test("a started thread's end is one line also when its words are on an older pag
   await page.reload();
   await expect(log.getByText('I read the draft.')).toBeVisible();
   await openDetails(page);
-  await expect(arrivals(page).locator('.nd-work-title')).toHaveText([/^Writer\s*finished$/]);
+  await expect(arrivals(page).locator('.nd-talk-title')).toHaveText([/^Writer\s*finished$/]);
   await expect(log.getByText('Drafting started.')).toHaveCount(0);
   older();
   await log.hover();
   await page.mouse.wheel(0, -2000);
   await expect(log.getByText('Drafting started.')).toBeVisible();
-  await expect(arrivals(page).locator('.nd-work-title')).toHaveText([
+  await expect(arrivals(page).locator('.nd-talk-title')).toHaveText([
     /^Writer\s*finished: The draft is in the folder\./,
   ]);
 });
@@ -291,7 +286,7 @@ test('a child request cannot launch a sibling without owner confirmation in Allo
     await expect(threadState(page, 'Finished')).toBeVisible();
     await openDetails(page);
     await expect(conversation(page).getByText('Review started.', { exact: true })).toBeVisible();
-    await expect(arrivals(page, 'Writer').first().locator('.nd-work-title')).toHaveText(
+    await expect(arrivals(page, 'Writer').first().locator('.nd-talk-title')).toHaveText(
       /^Writer\s*asked: “Please start a separate review/,
     );
   });
@@ -340,19 +335,18 @@ test('the closed line above the composer names the sender; its turn then starts 
     model.reply('Good to know.', 'It was read.');
     const { sender } = await waitingMessage({ page, model, uam, project }, 'The checks finished.');
     await decide(page);
-    await expect(turnDetails(page)).toHaveAccessibleName(/Sender asked/);
+    await expect(turnLine(page)).toContainText('Sender asked');
     await openDetails(page);
     await expect(conversation(page).getByText('Good to know.')).toBeVisible();
     const line = arrivals(page, 'Sender');
-    await expect(line.locator('.nd-work-title')).toHaveText(/^Sender\s*asked: “The checks finished\.”/);
+    await expect(line.locator('.nd-talk-title')).toHaveText(/^Sender\s*asked: “The checks finished\.”/);
     await page.reload();
     await openDetails(page);
-    await line.hover();
-    await line.getByRole('button', { name: 'Open Sender', exact: true }).click();
+    await fromMenu(line, 'Open the thread');
     await expect(page).toHaveURL(`${uam.url}/#task=${sender}`);
     await expect(conversation(page).getByText('It was read.')).toBeVisible();
     await openDetails(page);
-    await expect(arrivals(page).locator('.nd-work-title')).toHaveText([/^Receiver\s*answered: “Good to know\.”/]);
+    await expect(arrivals(page).locator('.nd-talk-title')).toHaveText([/^Receiver\s*answered: “Good to know\.”/]);
   });
 });
 
@@ -373,7 +367,7 @@ test('a message is judged again when it is delivered: no longer allowed, the sen
     await page.goto(`${uam.url}/#task=${sender}`);
     await expect(conversation(page).getByText('I go on without it.')).toBeVisible();
     await openDetails(page);
-    await expect(arrivals(page, 'Receiver').locator('.nd-work-title')).toHaveText(
+    await expect(arrivals(page, 'Receiver').locator('.nd-talk-title')).toHaveText(
       /^Receiver\s*did not answer: thread "Receiver" has more permissions/,
     );
   });

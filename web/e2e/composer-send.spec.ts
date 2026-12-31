@@ -2,7 +2,7 @@ import { refuseThreadWrites } from './state';
 // Sending while idle and while a turn runs: Enter, Shift+Enter, After this turn, Send now and Stop.
 import path from 'node:path';
 import { sendBy, sidebarRow } from './composer-helpers';
-import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
+import { conversation, expect, lastUserText, send, startThread, test, threadState, turnMenus } from './harness';
 import { ownService } from './shell-helpers';
 import { capturedTurn } from './workspace-helpers';
 
@@ -447,7 +447,7 @@ test('Branch from here copies the conversation through that reply into a new Thr
   const source = page.url();
   const calls = model.served().length;
 
-  await conversation(page).getByRole('button', { name: 'Turn actions' }).first().click();
+  await turnMenus(page).first().click();
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
   const picker = page.getByRole('dialog', { name: 'Branch from here' });
   await expect(picker).toContainText('Copies the conversation through this reply into a new thread.');

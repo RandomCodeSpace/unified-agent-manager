@@ -11,6 +11,10 @@ import {
   threadState,
   toolResult,
   liveLine,
+  stepCalled,
+  contentOf,
+  askedLines,
+  openStep,
 } from './harness';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
@@ -38,15 +42,11 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   expect(fs.readFileSync(path.join(workdir, 'ran.txt'), 'utf8')).toBe('ran');
   expect(toolResult(model, 'call_allow')).toContain('wrote-marker');
 
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .click();
-  // The step opens onto the output. Its own label names the command, and so does the answered card while it closes.
-  const step = conversation(page)
-    .getByRole('listitem')
-    .filter({ has: page.getByRole('button', { name: /\bRan printf ran/ }) });
-  await step.getByRole('button', { name: /\bRan printf ran/ }).click();
-  await expect(step.getByText(/^wrote-marker\b/)).toBeVisible();
+  await conversation(page).locator('.nd-talk-open').click();
+  // The step opens onto the output.
+  const step = stepCalled(page, /^Ran\s*printf ran/);
+  await openStep(step);
+  await expect((await contentOf(step)).getByText(/^wrote-marker\b/)).toBeVisible();
 });
 
 test('Deny refuses the shell command and the turn ends cleanly', async ({ page, project, model, workdir }) => {
@@ -130,7 +130,7 @@ test('the live line under an answered question keeps its words and its gap', asy
 
   await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
-  const question = conversation(page).getByRole('region', { name: 'Question' });
+  const question = askedLines(page);
   // The settled question is one quiet line: the question, then the answer.
   await expect(question).toContainText('Spaces (Recommended)');
   // The turn goes on: it ends in its live line again, one row, its words never cut to an ellipsis.
@@ -219,8 +219,8 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   await startThread(page, project, 'break please');
   // UAM goes on by itself, so nothing reads as an error: not the head, the row, the turn's line or the composer.
   await expect(threadState(page, 'Retrying')).toBeVisible({ timeout: 45_000 });
-  const cause = conversation(page).getByText('Rate limit reached.', { exact: true }).locator('..');
-  await expect(cause).toHaveText(/^Rate limit reached\. Retrying in \d+s \(1 of 3\)\.$/);
+  const cause = conversation(page).getByText(/^Rate limit reached\./);
+  await expect(cause).toHaveText(/^Rate limit reached\. Retrying at \d+:\d\d [AP]M \(1 of 3\)\.$/);
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Resend last prompt' })).toHaveCount(0);
   const row = page
@@ -243,10 +243,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   expect((await cause.boundingBox())!.height).toBeGreaterThan(30);
   await page.setViewportSize(desktop);
   // The full text is in the turn's details.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await conversation(page).locator('.nd-talk-open').last().click();
   await expect(
     conversation(page)
       .getByText(/429 mock rate limit/)

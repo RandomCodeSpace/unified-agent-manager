@@ -1,7 +1,7 @@
 // The tabs of what is open at the right of the conversation (docs/guide/conversation.md, "Side panels").
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
-import { conversation, expect, newThread, send, test, threadState, toPhone } from './harness';
+import { conversation, expect, newThread, send, test, threadState, toPhone, fileLink } from './harness';
 import { changeRow, changedFile, changesPanel, openChanges, startYoloThread } from './workspace-helpers';
 
 const lines = (word: string) => Array.from({ length: 200 }, (_, i) => `${word} ${i + 1}\n`).join('');
@@ -58,7 +58,7 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   // One thing open is a tab beside Work.
   await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes/]);
   const inChanges = await scroll(long);
-  const link = conv.getByRole('link', { name: 'Open notes.txt', exact: true });
+  const link = fileLink(conv, 'notes.txt');
   const beside = await link.boundingBox();
 
   await link.click();
@@ -203,7 +203,7 @@ test('a page behind another tab rests, and comes back as the reader left it', as
   await expect(threadState(page, 'Finished')).toBeVisible();
   await openChanges(page);
   const changes = await changesPanel(page);
-  await conversation(page).getByRole('link', { name: 'Open busy.html', exact: true }).click();
+  await fileLink(conversation(page), 'busy.html').click();
   // Found also while its tab is behind the other one.
   const frame = page.getByTitle('Preview busy.html');
   const view = frame.contentFrame();
@@ -269,7 +269,7 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   const tab = (name: string | RegExp) => page.getByRole('tab', { name });
   const file = (name: string) => page.getByRole('complementary', { name: `Preview ${name}` });
   for (const name of names) {
-    await conv.getByRole('link', { name: `Open ${name}`, exact: true }).click();
+    await fileLink(conv, name).click();
     await expect(file(name)).toContainText(`${name} 200`);
   }
   await expect(tab('Changes')).toHaveCount(0);
@@ -333,7 +333,7 @@ test.describe('on a touch screen', () => {
     const conv = conversation(page);
     await expect(conv.getByText(/^Wrote/)).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    const link = (name: string) => conv.getByRole('link', { name: `Open ${name}`, exact: true });
+    const link = (name: string) => fileLink(conv, name);
     /** How much wider than the window the page is. */
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -347,7 +347,7 @@ test.describe('on a touch screen', () => {
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
     // A link to a line of the file behind brings its tab to the front, at that line.
-    await link(`${names[0]} at line 150`).tap();
+    await link(`${names[0]}:150`).tap();
     await expect(tab).toHaveCount(3);
     await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(names[0]);
     const cited = page.getByRole('row').and(page.locator('[aria-current="location"]')).filter({ visible: true });
@@ -359,7 +359,7 @@ test.describe('on a touch screen', () => {
     await expect(tab).toHaveCount(0);
 
     await toPhone(page);
-    for (const name of [names[1], `${names[0]} at line 150`]) {
+    for (const name of [names[1], `${names[0]}:150`]) {
       await link(name).tap();
       const sheet = page.getByRole('dialog', { name: `Preview ${name.split(' ')[0]}` });
       await expect(sheet).toContainText(`${name.split(' ')[0]} 200`);

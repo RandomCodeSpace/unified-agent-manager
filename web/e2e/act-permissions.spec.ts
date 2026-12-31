@@ -2,7 +2,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, toolResult, freshPointer } from './harness';
+import {
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  freshPointer,
+  stepCalled,
+} from './harness';
 import { pickMode, script } from './activity-helpers';
 
 test('a file write asks with its diff and the path once; a long reason is cut', async ({
@@ -216,13 +226,8 @@ test('switching to yolo allows the waiting request; later requests run with no c
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'two.txt'), 'utf8')).toBe('two');
   expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
-  await expect(
-    conversation(page).getByRole('button', { name: /Ran printf two > two\.txt Done ok, auto-approved/ }),
-  ).toBeVisible();
+  await conversation(page).locator('.nd-talk-open').last().click();
+  await expect(stepCalled(page, /^Ran\s*printf two > two\.txt/)).toContainText('ok · auto-approved');
 });
 
 test('Assisted is refused with the reason while its reviewer model is not offered; the Thread stays in Safe and still asks', async ({

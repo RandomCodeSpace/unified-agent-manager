@@ -1,7 +1,19 @@
 // A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState, toggleDetails, liveLine } from './harness';
+import {
+  conversation,
+  expect,
+  liveLine,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnMenus,
+  fileLink,
+  turnLine,
+  turnDetails,
+} from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -34,11 +46,11 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(working).toHaveCount(0);
   // The time alone, without "Took"; the line opens the turn's details.
-  const took = conv.getByRole('button', { name: /^\d+s\. (?:Show|Hide) this turn's details$/ });
+  const took = conv.locator('.nd-talk-turn').getByRole('button', { name: /^\d+s$/ });
   await expect(took).toHaveCount(1);
   // The end line is the turn's last row, under the reply's last words, on screen and in the DOM.
   const last = conv.getByText('end line 20', { exact: true });
-  const line = conv.locator('[data-turn-end]');
+  const line = conv.locator('.nd-talk-turn');
   const [lastBox, lineBox] = [await last.boundingBox(), await line.boundingBox()];
   expect(lineBox!.y).toBeGreaterThanOrEqual(lastBox!.y + lastBox!.height - 1);
   // One row: never wrapped.
@@ -52,7 +64,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
 
   await line.hover();
   await expect(conv.getByRole('button', { name: 'Copy message' }).last()).toBeVisible();
-  await expect(conv.getByRole('button', { name: 'Turn actions' })).toBeVisible();
+  await expect(turnMenus(page)).toBeVisible();
   await took.click();
   await expect(took).toHaveAttribute('aria-expanded', 'true');
   await expect(conv.getByLabel("This turn's waybill")).toBeVisible();
@@ -87,9 +99,8 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   expect(fs.readFileSync(path.join(workdir, 'a.py'), 'utf8')).toBe('x=1\n');
 
   // The line counts the contradicted claims in the error tone; the stamps are in the details it opens.
-  const line = conv.getByRole('button', { name: /2 claims contradicted\. (?:Show|Hide) this turn's details$/ });
-  await expect(conv.getByText('2 claims contradicted')).toBeVisible();
-  await toggleDetails(line);
+  await expect(turnLine(page)).toContainText('2 claims contradicted');
+  await toggleDetails(turnDetails(page));
   // The failed test run is said once, by its stamp, which opens it; no test-result button repeats it.
   await expect(conv.getByRole('button', { name: 'npm test failed · exit 1. Show the command' })).toHaveCount(0);
   const stamps = conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem');
@@ -103,7 +114,7 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await expect(conv.getByRole('list', { name: 'Claims with no record in this turn' })).toContainText('b.py');
 
   // A stamp opens the call that is its evidence: the npm run lint row of the turn's steps.
-  const call = conv.locator('[id^="item-"]', { hasText: 'npm run lint' });
+  const call = conv.locator('.nd-talk-step', { hasText: 'npm run lint' }).last();
   // Why a stamp is red is a tip on keyboard focus, not a native title.
   const stamp = stamps.filter({ hasText: 'npm run lint' }).getByRole('button');
   await expect(stamp).not.toHaveAttribute('title');
@@ -140,12 +151,12 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await startThread(page, project, 'cite a file');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const tag = conv.getByRole('link', { name: /^Open \S*src\/app\.go at line 12$/ });
+  const tag = fileLink(conv, 'src/app.go:12');
   await expect(tag).toContainText('app.go');
   await expect(tag).toContainText('12');
   // A line range and a route folder name link too.
-  await expect(conv.getByRole('link', { name: /^Open \S*src\/app\.go at line 20$/ })).toBeVisible();
-  await expect(conv.getByRole('link', { name: /^Open \S*app\/\[id\]\/page\.tsx$/ })).toBeVisible();
+  await expect(fileLink(conv, 'src/app.go:20-25')).toBeVisible();
+  await expect(fileLink(conv, 'app/[id]/page.tsx')).toBeVisible();
   await tag.click();
   const preview = page.getByRole('complementary', { name: 'Preview app.go' });
   await expect(preview).toBeVisible();
@@ -158,7 +169,7 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await expect(preview).toHaveCount(0);
   await expect(tag).toBeFocused();
 
-  await conv.getByRole('link', { name: /README\.md/ }).click();
+  await fileLink(conv, 'README.md').click();
   const readme = page.getByRole('complementary', { name: 'Preview README.md' });
   await expect(readme).toBeVisible();
   await expect(page.getByRole('complementary', { name: /^Preview / })).toHaveCount(1);

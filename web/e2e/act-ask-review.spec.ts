@@ -1,7 +1,21 @@
 // What the owner reads when the agent waits on them (UI review 2026-12-13, question and permission mocks): the question
 // card with the agent's reason and each option's consequence, Allow all with a waiting
 // request, the session grants, and a turn a Deny ended.
-import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, toolResult } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  stepCalled,
+  contentOf,
+  askedLines,
+  openStep,
+} from './harness';
 import { row, script } from './activity-helpers';
 
 const ask = (id: string, question: string, choices: string[]) => ({
@@ -108,26 +122,26 @@ test('an answered question shows the text of each choice, not the key the agent 
   ]);
   await startThread(page, project, 'plan the discount');
   const answer = page.getByRole('button', { name: 'Answer', exact: true });
-  const line = (question: string) => conversation(page).getByRole('button', { name: question });
+  const line = (question: string) => askedLines(page).filter({ hasText: question });
 
   await page.getByRole('radio', { name: 'Ten percent' }).click();
   await answer.click();
-  await expect(line('Which rule?')).toContainText('You choseTen percent');
+  await expect(line('Which rule?')).toContainText('Ten percent');
   await page.getByRole('checkbox', { name: 'Linux' }).click();
   await page.getByRole('checkbox', { name: 'Windows' }).click();
   await answer.click();
-  await expect(line('Which systems?')).toContainText('You choseLinux, Windows');
+  await expect(line('Which systems?')).toContainText('Linux, Windows');
   await page.getByRole('radio', { name: 'Yes' }).click();
   await answer.click();
-  await expect(line('Ship it?')).toContainText('You choseYes');
+  await expect(line('Ship it?').locator('.nd-talk-result')).toHaveText('Yes');
   await page.getByRole('radio', { name: 'Flat list' }).click();
   await answer.click();
   await expect(conversation(page).getByText('All settled.')).toBeVisible();
-  await expect(line('2 questions')).toContainText('You answeredShape: Flat list');
+  await expect(line('2 questions')).toContainText('Shape: Flat list');
 
   // The agent gets its own keys, and the opened question marks the choice.
   expect(toolResult(model, 'call_one')).toContain('A');
-  await line('Which rule?').click();
+  await openStep(line('Which rule?'));
   await expect(conversation(page).getByRole('listitem').filter({ hasText: 'Ten percent' })).toContainText('(chosen)');
 });
 
@@ -147,16 +161,16 @@ test('an answered question that names code with slashes stays on one line, and i
   await page.getByRole('radio', { name: 'The second' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('The model is set.')).toBeVisible();
-  const block = conversation(page).getByRole('region', { name: 'Question' });
-  const line = block.getByRole('button');
+  const line = askedLines(page);
   await expect(line).toContainText('The second');
-  // A break inside a name makes the text two lines high in a line for one: it lies over what follows.
+  // A break inside a name would make the line two lines high.
+  expect((await line.boundingBox())!.height).toBeLessThan(40);
+
+  await openStep(line);
+  const block = await contentOf(line);
   const names = await block.locator('code').evaluateAll((all) => all.map((code) => code.getClientRects().length));
   expect(names.length).toBeGreaterThan(0);
   expect(names.every((lines) => lines === 1)).toBe(true);
-  expect((await line.boundingBox())!.height).toBeLessThan(40);
-
-  await line.click();
   const marks = block.getByRole('listitem').locator('svg');
   await expect(marks).toHaveCount(2);
   for (const size of await marks.evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect().width)))
@@ -267,10 +281,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   await page.getByRole('button', { name: /^Permissions:/ }).click();
   await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
   await expect(conv.getByText('All done.')).toBeVisible();
-  await conv
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await conv.locator('.nd-talk-open').last().click();
   // The turn's details keep the wait apart from its time.
   await expect(conv.getByText(/waiting on you \d+s/).last()).toBeVisible();
   await expect(conv.getByText('allowed when you switched to Allow all')).toBeVisible();
@@ -319,13 +330,8 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
   const conv = conversation(page);
   await expect(conv.getByText('Stopped: you denied')).toBeVisible();
   // The denied call is a decided request, not a failure: the turn's details count it.
-  await conv
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
-  await expect(
-    conv.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /^Ran git status/ }),
-  ).toContainText('denied');
+  await conv.locator('.nd-talk-open').last().click();
+  await expect(stepCalled(page, /^Ran\s*git status/)).toContainText('denied');
   await expect(conv).not.toContainText(/\b1 failed\b/);
   await conv.getByRole('button', { name: 'Tell the agent why' }).click();
   const message = page.getByRole('textbox', { name: 'Message' });

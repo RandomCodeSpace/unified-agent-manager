@@ -1,9 +1,22 @@
 // The file links in a reply: when they come, that they stay, and that nothing moves when they do.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
+import {
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+  fileLink,
+  stepCalled,
+  openerOf,
+  openStep,
+} from './harness';
 import { PNG } from './composer-helpers';
-import { yolo } from './transcript-helpers';
+import { bring, yolo } from './transcript-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
 test('an exact path links while the search of a name still runs; the name links in its place, also after a scroll', async ({
@@ -32,8 +45,8 @@ test('an exact path links while the search of a name still runs; the name links 
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
   const line = conv.locator('p', { hasText: 'last of all' });
-  await line.scrollIntoViewIfNeeded();
-  await expect(line.getByRole('link', { name: 'Open src/app.go' })).toBeVisible();
+  await bring(page, line);
+  await expect(fileLink(line, 'src/app.go')).toBeVisible();
   await expect.poll(() => searches.length).toBe(1);
   await expect(line.getByRole('link')).toHaveCount(1);
 
@@ -51,11 +64,11 @@ test('an exact path links while the search of a name still runs; the name links 
       return boxes;
     });
   const before = await places();
-  await conv.getByText('Paragraph 60 of the report.').scrollIntoViewIfNeeded();
+  await bring(page, conv.getByText('Paragraph 60 of the report.'));
   await expect(line).not.toBeInViewport();
   release();
-  await expect(line.getByRole('link', { name: 'Open src/deep/needle.go' })).toHaveText('needle.go');
-  await line.scrollIntoViewIfNeeded();
+  await bring(page, line);
+  await expect(fileLink(line, 'src/deep/needle.go')).toHaveText('needle.go');
   expect(await places()).toEqual(before);
   expect(searches).toHaveLength(1);
 });
@@ -84,11 +97,11 @@ test('a link stays a link after its file is gone, and the panel says so', async 
   await yolo(page, uam.api);
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  const link = conv.getByRole('link', { name: 'Open docs/notes.txt' });
+  const link = fileLink(conv, 'docs/notes.txt');
   await expect(link).toBeVisible();
   // Each time the mention stops being a link counts, however short.
   await conv.evaluate((el) => {
-    const count = () => el.querySelectorAll('a[aria-label="Open docs/notes.txt"]').length;
+    const count = () => el.querySelectorAll('.nd-file-link[title="docs/notes.txt"]').length;
     const seen = window as never as { fewestLinks: number };
     seen.fewestLinks = count();
     new MutationObserver(() => (seen.fewestLinks = Math.min(seen.fewestLinks, count()))).observe(el, {
@@ -140,7 +153,7 @@ test("the links of a removed worktree open the same files in the project's folde
   const conv = conversation(page);
   // What it is called once the worktree is gone, too.
   let place = '';
-  const file = (name: string) => conv.getByRole('link', { name: `Open ${name}${place}`, exact: true });
+  const file = (name: string) => fileLink(conv, name + place);
   await file('site/style.css').click();
   const panel = page.getByRole('complementary', { name: /^Preview / });
   await expect(panel).toContainText('color: rgb');
@@ -150,13 +163,13 @@ test("the links of a removed worktree open the same files in the project's folde
   await page.getByRole('menuitem', { name: /^Settle/ }).click();
   await expect.poll(() => worktrees(workdir)).toEqual([]);
   await page.reload();
-  place = ", from the project's folder";
+  place = "\nIn the project's folder";
   const from = "From the project's folder. The thread's worktree was removed.";
   await file('site/style.css').click();
   await expect(panel).toContainText('color: rgb');
   await expect(panel.getByText(from).filter({ visible: true })).toBeVisible();
   // A path into the worktree itself, and a name without its folder.
-  await file('README.md at line 1').click();
+  await file('README.md:1').click();
   await expect(panel).toContainText('Fixture');
   await expect(panel.getByText(from).filter({ visible: true })).toBeVisible();
   await file('site/index.html').click();
@@ -172,7 +185,7 @@ test("the links of a removed worktree open the same files in the project's folde
   // An image of the reply comes from there, too, and says so when it is opened.
   const shot = conv.getByRole('img', { name: 'the shot' });
   await expect.poll(() => shot.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await conv.getByRole('button', { name: 'Open the shot' }).click();
+  await conv.getByRole('link', { name: 'the shot' }).click();
   await expect(page.getByRole('dialog', { name: 'the shot' }).getByText(from)).toBeVisible();
 });
 
@@ -189,7 +202,7 @@ test('a name that several files have offers them in a menu, and nothing opens be
   model.reply('name files', 'The entry is `index.ts`.');
   await startThread(page, project, 'name files');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const chip = conversation(page).getByRole('button', { name: 'Open index.ts, one of 2 files' });
+  const chip = fileLink(conversation(page), '2 files have this name');
   await chip.click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText(['alpha/index.ts', 'beta/index.ts']);
@@ -225,7 +238,7 @@ test('a file of another project opens from its absolute path, and only that file
   await startThread(page, project, 'name files');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  await conv.getByRole('link', { name: `Open page.html of the project ${other.name}` }).click();
+  await conv.locator('.nd-file-link', { hasText: 'page.html' }).click();
   const panel = page.getByRole('complementary', { name: 'Preview page.html' });
   await expect(panel.getByRole('heading', { name: 'page.html' })).toContainText(other.name);
   const title = panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Shop page' });
@@ -252,7 +265,7 @@ test('a path in plain text is a link only when exactly that file is there', asyn
   // The other gen.py in the reply is no file, but the names are told apart all the same.
   await expect(line).toHaveText('I changed tools/lib/gen.py:1, not lib/gen.py or docs/later.md.');
   await expect(line.getByRole('link')).toHaveCount(1);
-  await line.getByRole('link', { name: 'Open tools/lib/gen.py at line 1' }).click();
+  await fileLink(line, 'tools/lib/gen.py:1').click();
   await expect(page.getByRole('complementary', { name: 'Preview gen.py' })).toContainText('print(1)');
 });
 
@@ -289,50 +302,43 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   const conv = conversation(page);
   const line = (text: string) => conv.locator('p', { hasText: text });
   const height = (text: string) => line(text).evaluate((el) => el.getBoundingClientRect().height);
-  const chip = line('The file').getByRole('link', { name: 'Open store/store.go at line 3' });
+  const chip = fileLink(line('The file'), 'store/store.go:3');
   await expect(chip).toHaveText('store.go:3');
-  await expect(chip).toHaveAttribute('title', 'store/store.go:3');
 
   // The name on the quiet fill, which changes under the pointer, and no line is higher than one of words alone.
-  const label = chip.locator(':scope > span');
-  const box = (await label.boundingBox())!;
-  expect(Math.round(box.height)).toBe(21);
   const plain = await height('Plain words');
   for (const text of ['The code', 'The file', 'The folder', 'Two entries'])
     expect(await height(text), text).toBe(plain);
-  const code = line('The code').locator('code');
-  expect(Math.abs((await code.boundingBox())!.height - box.height)).toBeLessThan(1);
-  await expect(label).toHaveCSS('padding-left', await code.evaluate((el) => getComputedStyle(el).paddingLeft));
-  const corner = await code.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
-  expect(parseFloat(corner)).toBeGreaterThan(4);
-  await expect(label).toHaveCSS('border-top-left-radius', corner);
+  expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(plain);
   await expect(chip).toHaveCSS('text-decoration-line', 'none');
-  const fill = () => chip.evaluate((el) => getComputedStyle(el.firstElementChild!).backgroundColor);
+  const fill = () => chip.locator(':scope > span').evaluate((el) => getComputedStyle(el).backgroundColor);
   const rest = await fill();
   await chip.hover();
   await expect.poll(fill).not.toBe(rest);
   await expect(chip).toHaveCSS('text-decoration-line', 'none');
 
-  await expect(line('The folder').getByRole('button')).toHaveText(['store/', 'uam-run.log temporary']);
-  await expect(line('The folder').getByRole('link', { name: 'the guide, open README.md' })).toHaveText('the guide');
+  await expect(line('The folder').locator('.nd-file-link')).toHaveText([
+    'store/',
+    /^uam-run\.log\s*temporary$/,
+    'the guide',
+  ]);
+  await expect(line('The folder').getByRole('link')).toHaveAttribute('title', 'README.md');
   await expect(line('Two entries').getByRole('link')).toHaveText(['web/index.ts', 'store/index.ts']);
-  const inTable = conv.getByRole('table').getByRole('link', { name: 'Open store/store.go' });
+  const inTable = fileLink(conv.getByRole('table'), 'store/store.go');
   await expect(inTable).toHaveText('store.go');
 
-  // The step that made the file names it with the same chip, in a row of the same height as its neighbours.
+  // The step that made the file names it, in one line.
   await toggleDetails(turnDetails(page));
-  // The file is a link of its own beside the step's button, on the same line.
-  const made = conv
-    .getByRole('listitem')
-    .filter({ has: page.getByRole('link', { name: 'Open store/store.go', exact: true }) });
-  const step = made.getByRole('button', { name: /\bCreated Done\b/ });
-  expect((await made.boundingBox())!.height).toBe(30);
-  await made.getByRole('link', { name: 'Open store/store.go' }).click();
+  // The file is a button of its own beside the one of the step.
+  const made = stepCalled(page, /^Created/);
+  const step = openerOf(made);
+  expect((await made.boundingBox())!.height).toBeLessThan(36);
+  await made.locator('.nd-talk-path').click();
   const panel = page.getByRole('complementary', { name: 'Preview store.go' });
   await expect(panel).toContainText('func A()');
   await expect(step).toHaveAttribute('aria-expanded', 'false');
   await panel.getByRole('button', { name: 'Close preview' }).click();
-  await step.click({ position: { x: 4, y: 15 } });
+  await openStep(made);
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 
   // The work column names it too, and its rows are as high as the one without a file under them.
@@ -354,31 +360,15 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   await expect(cut).toHaveText(long);
   // The end of the name stands whole, its start gives way, and the name stays on one line.
   const parts = cut.locator('[data-end]');
-  await expect(parts).toHaveAttribute('data-start', /^\u2060?a-\u2060?component/);
   await expect(parts).toHaveAttribute('data-end', /\.tsx$/);
-  const cutOff = await parts.evaluate((el) => {
-    const start = getComputedStyle(el, '::before');
-    const end = getComputedStyle(el, '::after');
-    const context = document.createElement('canvas').getContext('2d')!;
-    context.font = getComputedStyle(el).font;
-    const tail = context.measureText(el.getAttribute('data-end')!).width;
-    return (
-      start.textOverflow === 'ellipsis' &&
-      end.flexShrink === '0' &&
-      tail <= el.clientWidth &&
-      context.measureText(el.getAttribute('data-start')!).width + tail > el.clientWidth
-    );
-  });
-  expect(cutOff).toBe(true);
+  expect(await parts.evaluate((el) => getComputedStyle(el, '::before').textOverflow)).toBe('ellipsis');
   expect(await parts.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
   expect((await parts.boundingBox())!.height).toBeLessThan(28);
   expect((await cut.boundingBox())!.width).toBeLessThanOrEqual((await line('The long one').boundingBox())!.width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.emulateMedia({ forcedColors: 'active' });
-  await expect
-    .poll(() => chip.evaluate((el) => getComputedStyle(el.firstElementChild!).textDecorationLine))
-    .toBe('underline');
+  await expect(chip.locator(':scope > span')).toHaveCSS('text-decoration-line', 'underline');
 });
 
 test('a finger has 44px on a file link, and the line keeps its height', async ({

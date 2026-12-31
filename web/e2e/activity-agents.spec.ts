@@ -16,6 +16,12 @@ import {
   todoRow,
   toggleDetails,
   turnDetails,
+  stepCalled,
+  contentOf,
+  arrivals,
+  turnLine,
+  openStep,
+  fromMenu,
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
@@ -91,8 +97,8 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   // The reply itself: while it streams, the live line says its words too.
   await expect(transcript.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toBeVisible();
   // Its own turn's details hold its command.
-  await transcript.getByRole('button', { name: /this turn's details$/ }).click();
-  await expect(transcript.getByRole('button', { name: /\bRan sleep 4; echo 3 Done ok/ })).toBeVisible();
+  await transcript.locator('.nd-talk-open').click();
+  await expect(stepCalled(page, /^Ran\s*sleep 4; echo 3$/)).toContainText('ok');
   const subUrl = page.url();
 
   await page.goBack();
@@ -102,24 +108,23 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(threadState(page, 'Finished')).toBeVisible();
   // Its end is one step of the details, before the words that follow from it; its reply opens there, and nothing else of
   // it shows.
-  const line = conv.locator('[data-arrival]');
+  const line = arrivals(page);
   await expect(line).toHaveCount(0);
-  await expect(turnDetails(page)).toHaveAccessibleName(/· 1 subagent\b/);
+  await expect(turnLine(page)).toContainText('1 subagent');
   await toggleDetails(turnDetails(page));
-  await expect(line).toHaveText(/\bCount files\s*finished: There are 3 files\.\s*Done\s*\d/);
+  await expect(line.locator('.nd-talk-title')).toHaveText(/^Count files\s*finished: There are 3 files\.$/);
   await expect(conv.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toHaveCount(0);
-  await line.getByRole('button', { name: /\bCount files finished: / }).click();
-  await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
-  await line.getByRole('button', { name: /\bCount files finished: / }).click();
-  await expect(conv.getByRole('button', { name: /sleep 4; echo 3/ })).toHaveCount(0);
+  await openStep(line);
+  await expect((await contentOf(line)).getByRole('paragraph')).toHaveText('There are 3 files.');
+  await openStep(line);
+  await expect(conv.getByText('sleep 4; echo 3')).toHaveCount(0);
   await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
   // A background subagent that finished its work waits idle.
   await expect(agentRow(page, 'Count files', /^(finished|idle)$/)).toBeVisible();
 
-  // The action beside the name opens the subagent's view.
-  await line.hover();
-  await line.getByRole('button', { name: 'Open Count files', exact: true }).click();
+  // Its menu opens the subagent's view.
+  await fromMenu(line, 'Open the subagent');
   await expect(page).toHaveURL(subUrl);
   await page.goto(subUrl);
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();
@@ -432,10 +437,7 @@ test('autopilot keeps working without a new message until the agent marks the ta
   // A fast continuation can finish before the browser sees the first step on its own.
   const progress = log.getByText('Step one done.', { exact: true });
   await expect(progress).toBeHidden();
-  await log
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await log.locator('.nd-talk-open').last().click();
   await expect(progress).toBeVisible();
   // One continuation ran without a message from the user, and completing the task ended the run.
   expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);

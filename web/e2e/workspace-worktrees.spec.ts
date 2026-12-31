@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState, turnMenus } from './harness';
 import { useMockUtility } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
 import { allowEach, bash, capturedTurn, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
@@ -359,7 +359,7 @@ test('Branch from here on a worktree Thread makes a new worktree on a new branch
   // Branching while uam still reads the finished turn is refused ("the thread changed while reading its record").
   await capturedTurn(page, 0);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await turnMenus(page).first().click();
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
   const fork = page.getByRole('dialog', { name: 'Branch from here' });
   await fork.getByRole('button', { name: 'Branch thread' }).click();

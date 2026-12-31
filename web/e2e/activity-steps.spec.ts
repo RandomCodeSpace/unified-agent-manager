@@ -11,6 +11,10 @@ import {
   threadState,
   liveLine,
   stepsSoFar,
+  stepsIn,
+  stepCalled,
+  contentOf,
+  openStep,
 } from './harness';
 import { commandsSection, pickMode, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
@@ -40,26 +44,27 @@ test('a command runs as the live line, which opens its output, then shows as a f
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
   // The newest output arrives while the command still runs.
-  await expect(liveLine(page).getByRole('figure', { name: 'Live output, last lines' })).toContainText('line2');
+  await expect(stepCalled(page, /^Running/)).toContainText(/line[2-6]/);
   await expect(live).toBeVisible();
   // They stand over the message field, and not a second time in the conversation.
   await expect(liveLine(page).getByRole('list', { name: 'Steps' })).toBeVisible();
-  await expect(conv.getByRole('list', { name: 'Steps' })).toHaveCount(0);
+  await expect(conv.locator('.nd-talk-step')).toHaveCount(0);
 
   await expect(conv.getByText('Counted and failed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByRole('button', { name: /\bRunning\b/ })).toHaveCount(0);
+  await expect(stepCalled(page, /\bRunning\b/)).toHaveCount(0);
   // The command that exited 3 counts as failed, as its step reads. The end line opens them.
-  const details = conv.getByRole('button', { name: /this turn's details$/ });
+  const details = conv.locator('.nd-talk-open');
   if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
-  const steps = conv.getByRole('list', { name: 'Steps' });
-  await expect(steps.getByRole('button', { name: `Ran ${COUNT} Done ok` })).toBeVisible();
-  const failed = steps.getByRole('button', { name: /\bRan echo boom >&2; exit 3 Failed exit 3/ });
-  await expect(failed).not.toHaveAccessibleName(/\bDone ok\b/);
-  await failed.click();
-  await expect(steps).toContainText('boom');
-  await steps.getByRole('button', { name: `Ran ${COUNT} Done ok` }).click();
-  await expect(steps).toContainText('line6');
+  const counted = stepsIn(page).filter({ hasText: COUNT });
+  await expect(counted.locator('.nd-talk-result')).toHaveText(/^ok\b/);
+  const failed = stepCalled(page, /^Ran\s*echo boom >&2; exit 3/);
+  await expect(failed).toHaveAttribute('data-state', 'failed');
+  await expect(failed.locator('.nd-talk-result')).toHaveText(/^exit 3\b/);
+  await openStep(failed);
+  await expect(await contentOf(failed)).toContainText('boom');
+  await openStep(counted);
+  await expect(await contentOf(counted)).toContainText('line6');
 });
 
 test('the sidebar and the live line tell the model phase from a local tool, and go idle after the turn', async ({
