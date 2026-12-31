@@ -110,8 +110,7 @@ export function CodeView({
     sought.current = { asked, place, changes };
     if (press || !asked) return;
     const stays = was?.place === place ? (was.changes === changes ? was.asked === asked : place.top > 0) : !!place.held;
-    // The view draws its first lines before it can go to others.
-    if (!stays) queueMicrotask(go);
+    if (!stays) go();
   }, [asked, place, changes]);
   return (
     <CodeFiles
@@ -122,7 +121,8 @@ export function CodeView({
       files={files}
       colors={colors}
       selected={selected}
-      onGoneOpen={(_, before) => {
+      onGoneOpenChange={(isOpen, _, before) => {
+        if (!isOpen) return;
         const at = changes?.findIndex((c) => c.removed.length && Math.min(c.line, last) === before) ?? -1;
         if (at < 0 || at === focus) return;
         pressed.current = true;

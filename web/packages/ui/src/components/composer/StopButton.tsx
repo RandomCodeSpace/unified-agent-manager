@@ -13,6 +13,7 @@ interface StopProps {
   locked: boolean;
 }
 
+export const NO_CANCEL = 'This provider cannot cancel a turn';
 export const stopLabel = (stop: ComposerStop, autopilot: boolean) =>
   stop.backgroundOnly ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn';
 
@@ -27,7 +28,7 @@ export function StopButton({ session, stop, autopilot, busy, locked }: Readonly<
       <Tip
         label={
           !cancel
-            ? 'This provider cannot cancel a turn'
+            ? NO_CANCEL
             : stop.backgroundOnly
               ? 'Stop this thread’s background work and the threads it started'
               : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'

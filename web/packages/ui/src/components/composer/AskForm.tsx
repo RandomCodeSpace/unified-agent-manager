@@ -5,15 +5,7 @@
 import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
 import { CircleX, Cpu, Ellipsis, SlidersHorizontal } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
 import { isTitle, type RequestHead } from '../../lib/requests';
@@ -94,12 +86,6 @@ function AskQuestion({
     !interaction.detail &&
     !others.length &&
     ask.head.whole;
-
-  // The box stays when the next request comes, which starts at its top.
-  useLayoutEffect(() => {
-    const box = scrollBox(part.current);
-    if (box) box.scrollTop = 0;
-  }, []);
 
   // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
   // goes on in the form.

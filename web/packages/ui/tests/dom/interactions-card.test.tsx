@@ -168,8 +168,11 @@ test('an approval of UAM shows its words literally, the command folded, and noth
   expect(ask().getByRole('radio', { name: 'Allow once', checked: false })).toBeTruthy();
   const summary = ask().getByText('View command and affected work');
   expect(summary.closest('details')!.open).toBe(false);
-  fireEvent.click(summary);
-  expect(summary.closest('details')!.open).toBe(true);
+  // A request that has just come takes no press for half a second.
+  await waitFor(() => {
+    fireEvent.click(summary);
+    expect(summary.closest('details')!.open).toBe(true);
+  });
   expect(summary.closest('details')!.querySelector('pre')!.textContent).toBe(asked.detail);
   expect(off(ask().getByRole('button', { name: /^Answer/ }))).toBe(true);
   expect(ask().getAllByText('Decline')).toHaveLength(1);

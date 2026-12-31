@@ -1,6 +1,6 @@
 import { useApi } from '../ApiContext';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
-import { memo, useMemo, useRef, type DragEvent } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { askedAside } from '../lib/aside';
@@ -48,7 +48,7 @@ import { useReopen } from './composer/useReopen';
 import { focusField, useRequest } from './composer/useRequest';
 import { useSend } from './composer/useSend';
 import { AnswerButton } from './composer/SendButton';
-import { stopLabel } from './composer/StopButton';
+import { NO_CANCEL, stopLabel } from './composer/StopButton';
 import { useSendRules } from './composer/useSendRules';
 import { useStop } from './composer/useStop';
 import { useComposerTokens } from './composer/useTokens';
@@ -72,13 +72,6 @@ export {
 
 const NO_QUEUE: QueuedPrompt[] = [];
 const NO_REQUESTS: Requests = { list: [], open: null, show: () => {} };
-
-/** A browser opens a file that is dropped where nothing takes it, in place of UAM. */
-function refuseFiles(event: DragEvent) {
-  if (!event.dataTransfer.types.includes('Files')) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = 'none';
-}
 
 export const Composer = memo(function Composer(props: ComposerProps) {
   // The field starts anew with each visit of its thread: what is in it then comes from what the page kept (useKeptDraft).
@@ -265,10 +258,11 @@ function ComposerView({
     onSend: handlers.onSend,
   });
   const { gateNote, attach } = attachments;
-  // Attach stands where a file can go with the text of the field, or could after the answer.
+  // Attach stands where a file can go with the text of the field, or could after the answer. Elsewhere a drop says why not.
+  const noFiles = shut ? 'No file goes to this thread.' : 'No file goes with this answer.';
   const taken =
     shut || (ask && !ask.field) || (own && !editing)
-      ? { onFiles: undefined, onDragOverCapture: refuseFiles }
+      ? { filesOff: noFiles }
       : {
           onFiles: attach.addFiles,
           filesOff: attach.reason || undefined,
@@ -288,10 +282,9 @@ function ComposerView({
         />
       )
     );
-  const stopWords = stopLabel(stop, settings.autopilot);
   const words = useMemo(
-    () => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}`, addFiles: 'Attach files', stop: stopWords }),
-    [gateNote, stopWords],
+    () => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}`, addFiles: 'Attach files' }),
+    [gateNote],
   );
   const above = (
     <>
@@ -381,7 +374,7 @@ function ComposerView({
   );
   // A request has the places of the field. One without a field for a message has them too: a subagent, and an archived Thread.
   const submit = <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />;
-  const running = stop.shown && !locked && session.capabilities.cancel;
+  const running = stop.shown && !locked;
   const foot = ask
     ? {
         above,
@@ -426,7 +419,7 @@ function ComposerView({
             onStop: stop.stop,
           }
         : shut
-          ? { ask: { id: session.id, question: above, field: false, yes: row } }
+          ? { field: false as const, above, bar: row }
           : { above, bar: row };
   return (
     <ChatTranslation words={words}>
@@ -459,21 +452,23 @@ function ComposerView({
             ? ''
             : undefined
         }
-        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel. The second
-        // name is the one that the form of a request has in Nodaic. What to decide takes 60% of the "view" of Nodaic: with
-        // this one, at most 45% of the window, and a low pane keeps a part of the conversation.
+        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel.
         className={cn(
-          '[container:toolbar_nd-composer/inline-size] focus:outline-none',
-          (ask || own || aside) && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          '@container/toolbar focus:outline-none',
           // In a narrow field a long yes goes to a line of its own, in an edit always: beside it are Attach and "More actions".
           own && '[&>.nd-composer-foot]:gap-y-2',
           // Its words get longer once the preview is read: Cancel must not stand where yes comes then.
           own && own.kind !== 'branch' && '[&_.nd-composer-yes]:min-w-54',
-          editing && '[&_.nd-composer-yes]:@max-[26rem]/nd-composer:basis-full',
+          editing && '[&_.nd-composer-yes]:@max-[26rem]/toolbar:basis-full',
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
           '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
         )}
         raised={!oneLine}
+        stop={{
+          label: stopLabel(stop, settings.autopilot),
+          busy: busy === 'stop' || stop.stopping,
+          reason: session.capabilities.cancel ? undefined : NO_CANCEL,
+        }}
         inline={oneLine}
         live={head}
         value={subagent ? '' : text}
