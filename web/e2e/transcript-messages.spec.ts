@@ -61,6 +61,71 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await opened.close();
 });
 
+test('the actions of my message have no box and stand on its last line, and no scroll bar shows at rest', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('show the actions', Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n'));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await startThread(page, project, 'show the actions');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const mine = conversation(page).getByRole('article', { name: 'Your message' });
+  await mine.scrollIntoViewIfNeeded();
+  await mine.getByText('show the actions').hover();
+  const copy = mine.getByRole('button', { name: 'Copy message' });
+  await expect(copy).toBeVisible();
+  await expect(mine.locator('time')).toBeVisible();
+  const { middles, grounds } = await mine.evaluate((message) => {
+    const middle = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    const parts = [...message.querySelectorAll('time, button')];
+    const text = document.createRange();
+    text.selectNodeContents(message.querySelector('p')!);
+    const last = [...text.getClientRects()].at(-1)!;
+    const row = parts[0].parentElement!;
+    return {
+      middles: [last.top + last.height / 2, ...parts.map(middle)],
+      grounds: [row, row.parentElement!].map((el) => getComputedStyle(el).backgroundColor),
+    };
+  });
+  expect(middles.length).toBeGreaterThan(2);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
+  expect(grounds).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+
+  // The design system draws the bar: one of the browser's own properties here would bring its native bar back.
+  const bars = await conversation(page).evaluate((el) => {
+    let box: Element = el.querySelector('[role=log]') ?? el;
+    while (!(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight))
+      box = box.parentElement!;
+    const own = getComputedStyle(box);
+    return [own.scrollbarWidth, own.scrollbarColor, getComputedStyle(box, '::-webkit-scrollbar').width];
+  });
+  expect(bars).toEqual(['auto', 'auto', '8px']);
+});
+
+test('a long name in one of two lists of facts stays on one line while the line has room', async ({
+  page,
+  project,
+  model,
+}) => {
+  const names = ['Changed', 'Checked', 'Branches other than main', 'TestListenersRunInParallel'];
+  const facts = [
+    `- **${names[0]}:** the root file\n- **${names[1]}:** one real run`,
+    `- **Branches other than \`main\`:** only when a file changed\n- **\`${names[3]}\`:** two listeners at the same time`,
+  ];
+  model.reply('two lists of facts', facts.join('\n\nNow in force:\n\n'));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await startThread(page, project, 'two lists of facts');
+  const labels = conversation(page).locator('[data-reply] dt');
+  await expect(labels).toHaveText(names);
+  // One line of the small text is 16 px high.
+  const heights = await labels.evaluateAll((all) => all.map((label) => label.getBoundingClientRect().height));
+  for (const height of heights) expect(height).toBeLessThan(26);
+});
+
 test('rich blocks render from exact Markdown shapes, and a list that breaks its shape stays a list', async ({
   page,
   project,

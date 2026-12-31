@@ -300,7 +300,7 @@ export function Copyable({
               <time
                 dateTime={at}
                 title={dateTime(at)}
-                className="hidden px-1 text-meta whitespace-nowrap text-muted tabular-nums @4xl:inline pointer-coarse:hidden"
+                className="hidden px-1 whitespace-nowrap text-muted @4xl:inline pointer-coarse:hidden"
               >
                 {clockTime(at)}
               </time>
