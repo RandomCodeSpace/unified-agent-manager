@@ -191,7 +191,7 @@ describe('a thread', () => {
     );
     await waitFor(() => expect(composer().value).toBe(TEXT));
     await waitFor(() => expect(button('Send anyway').disabled).toBe(false));
-    await trySending(user, /^Rewind and send\. /);
+    await trySending(user, /^Rewind 1 message, then send\. /);
     expect(resend).not.toHaveBeenCalled();
     await user.click(button('Send anyway'));
     await waitFor(() => expect(resend).toHaveBeenCalledOnce());

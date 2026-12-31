@@ -3,12 +3,12 @@ import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
 import { memo, useMemo, useRef, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
+import { askedAside } from '../lib/aside';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
 import { useVisit } from '../lib/visit';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
-import { EditStrip } from './EditResend';
 import { AsideCard, useAsideCard } from './composer/AsideCard';
 import { askOf } from './composer/AskForm';
 import { AttachedFiles } from './composer/AttachedFiles';
@@ -34,7 +34,8 @@ import { useBudget } from './composer/useBudget';
 import { useCommandResults } from './composer/useCommandResults';
 import { useComposerAttachments } from './composer/useComposerAttachments';
 import { useComposerPickers } from './composer/useComposerPickers';
-import { useEditPreview, useSendEdited } from './composer/useEdit';
+import { asideAsk, editWords, LeftAside, ownAsk, useOwn, useOwnHead } from './composer/own';
+import { useSendEdited } from './composer/useEdit';
 import { useFailedTurn } from './composer/useFailedTurn';
 import { useKeptDraft } from './composer/useKeptDraft';
 import { useLiveHead } from './composer/live';
@@ -46,6 +47,7 @@ import { usePicks } from './composer/usePicks';
 import { useReopen } from './composer/useReopen';
 import { focusField, useRequest } from './composer/useRequest';
 import { useSend } from './composer/useSend';
+import { AnswerButton } from './composer/SendButton';
 import { stopLabel } from './composer/StopButton';
 import { useSendRules } from './composer/useSendRules';
 import { useStop } from './composer/useStop';
@@ -53,6 +55,7 @@ import { useComposerTokens } from './composer/useTokens';
 import { ChildWorkScope } from './composer/childWork';
 import { useSpecKit } from './composer/useSpecKit';
 import { BUILD_IT } from '../lib/specKit';
+import { RewindDone } from './Rewind';
 import { BuildRow, SpecKitRow } from './SpecKit';
 
 export {
@@ -95,7 +98,7 @@ function ComposerView({
   startControls,
   requests = NO_REQUESTS,
   onCommandOutput,
-  editing: editProp = null,
+  own: started = null,
   subagent,
   onThread,
   project,
@@ -145,11 +148,21 @@ function ComposerView({
     pickers.reopen();
   }
 
-  const head = useAskHead(ask, requests, useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection }));
+  // A request of the agent takes the field first; what the owner started comes back after it.
+  const form = useOwn({
+    session,
+    own: ask || newTask || started?.sessionId !== session.id ? null : started,
+    box,
+    request,
+    onSessionUpdate,
+  });
+  const { own, read: rewind } = form;
+  const editing = own?.kind === 'edit' ? own : null;
+  const liveHead = useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection });
+  const aside = !ask && !own && pickers.asideOK && askedAside(text) !== undefined;
+  const head = useOwnHead(own ?? (aside ? 'aside' : null), useAskHead(ask, requests, liveHead));
   const picks = usePicks({ task, waits, box });
   const specKit = useSpecKit(task, { project, spec, kept: box.draft?.specKit });
-  const edit = useEditPreview(session, answering || newTask || editProp?.sessionId !== session.id ? null : editProp);
-  const { editing } = edit;
   /** What nearly every action of the composer works on. */
   const parts = { task, box, request, settings, attachments, pickers, results };
   const kept = useKeptDraft({ ...parts, picks, waits, specKit: specKit.choice, editing });
@@ -175,7 +188,7 @@ function ComposerView({
     aside: kept.askAside,
   });
 
-  const failed = useFailedTurn({ ...parts, editing: !!editing, updateText });
+  const failed = useFailedTurn({ ...parts, editing: !!own, updateText });
   const stop = useStop({ task, request, textarea });
   const reopen = useReopen(task, textarea);
   const command = typedCommand(task, text, pickers.commands, !!editing);
@@ -184,7 +197,8 @@ function ComposerView({
   const rules = useSendRules({
     ...parts,
     command,
-    edit,
+    editing,
+    rewind,
     busy,
     selectionChanged: settings.selectionChanged,
     answerEmpty: answer.empty,
@@ -194,7 +208,7 @@ function ComposerView({
   });
   const issues = newTask?.issues ?? 0;
   const refuseAtBudget = budget.refuse;
-  const sendEdited = useSendEdited({ ...parts, edit, refuseAtBudget, clearBuffer });
+  const sendEdited = useSendEdited({ ...parts, editing, rewind, refuseAtBudget, clearBuffer });
   const send = useSend({
     ...parts,
     command,
@@ -253,7 +267,7 @@ function ComposerView({
   const { gateNote, attach } = attachments;
   // Attach stands where a file can go with the text of the field, or could after the answer.
   const taken =
-    shut || (ask && !ask.field)
+    shut || (ask && !ask.field) || (own && !editing)
       ? { onFiles: undefined, onDragOverCapture: refuseFiles }
       : {
           onFiles: attach.addFiles,
@@ -265,7 +279,8 @@ function ComposerView({
       <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
     ) : (
       specKit.build &&
-      !editing && (
+      !own &&
+      !aside && (
         <BuildRow
           feature={specKit.build}
           onBuild={() => void request.action('build', () => api.prompt(session.id, BUILD_IT, newRequestId()))}
@@ -280,19 +295,12 @@ function ComposerView({
   );
   const above = (
     <>
-      {specRow}
-      {editing && (
-        <EditStrip
-          workdir={session.workdir}
-          editing={editing}
-          preview={edit.preview}
-          error={edit.error}
-          mode={edit.mode}
-          onMode={edit.setMode}
-          disabled={!!busy}
-          note={edit.note}
-        />
+      {/* The conversation says it while it holds the thread for it (RewindHold). */}
+      {form.rewind.receipt && !(form.rewind.receipt.state === 'uncertain' && session.rewind) && (
+        <RewindDone receipt={form.rewind.receipt} onClose={form.rewind.dismiss} />
       )}
+      {kept.left && !own && !aside && !ask && <LeftAside kept={kept} />}
+      {specRow}
       {held && (
         <HeldRequest
           asking={held}
@@ -346,14 +354,14 @@ function ComposerView({
     hasText: !!text.trim(),
     cmdName: cmd?.name ?? '',
     cmdArgs: !!cmd?.args,
-    asideOK: pickers.asideOK,
-    editing: !!editing,
+    editing: editing ? editWords(rewind) : '',
     ownText: !!picks.ownText,
     staged: picks.staged,
   };
   const row = (
     <ComposerToolbar
-      {...(ask && { ask, picks, answer })}
+      ask={ask ?? undefined}
+      asks={!!(ask || editing || aside)}
       task={task}
       message={message}
       rules={rules}
@@ -372,6 +380,8 @@ function ComposerView({
     />
   );
   // A request has the places of the field. One without a field for a message has them too: a subagent, and an archived Thread.
+  const submit = <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />;
+  const running = stop.shown && !locked && session.capabilities.cancel;
   const foot = ask
     ? {
         above,
@@ -390,12 +400,34 @@ function ComposerView({
           onConfirm: () => void answer.send(rules.cannotSubmit),
         }),
         start: row,
-        running: stop.shown && !locked && session.capabilities.cancel,
+        running,
         onStop: stop.stop,
       }
-    : shut
-      ? { ask: { id: session.id, question: above, field: false, yes: row } }
-      : { above, bar: row };
+    : own
+      ? {
+          above,
+          ask: ownAsk({
+            form: { ...form, own },
+            workdir: session.workdir,
+            busy,
+            draftWaits: kept.hasParkedDraft,
+            send: submit,
+          }),
+          start: editing && row,
+          running,
+          onStop: stop.stop,
+        }
+      : aside
+        ? {
+            above,
+            ask: asideAsk({ kept, files: !!(files.length || attachments.uploads.length), busy, send: submit }),
+            start: row,
+            running,
+            onStop: stop.stop,
+          }
+        : shut
+          ? { ask: { id: session.id, question: above, field: false, yes: row } }
+          : { above, bar: row };
   return (
     <ChatTranslation words={words}>
       {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
@@ -432,7 +464,12 @@ function ComposerView({
         // this one, at most 45% of the window, and a low pane keeps a part of the conversation.
         className={cn(
           '[container:toolbar_nd-composer/inline-size] focus:outline-none',
-          ask && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          (ask || own || aside) && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          // In a narrow field a long yes goes to a line of its own, in an edit always: beside it are Attach and "More actions".
+          own && '[&>.nd-composer-foot]:gap-y-2',
+          // Its words get longer once the preview is read: Cancel must not stand where yes comes then.
+          own && own.kind !== 'branch' && '[&_.nd-composer-yes]:min-w-54',
+          editing && '[&_.nd-composer-yes]:@max-[26rem]/nd-composer:basis-full',
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
           '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
         )}
@@ -453,13 +490,22 @@ function ComposerView({
         onKeyDownCapture={answer.guard}
         onKeyUpCapture={answer.guard}
         {...taken}
-        {...(ask && {
+        {...((ask || own || aside) && {
           // Its name and its focus, for a form that has no field; the service checks each answer, with words of its own.
-          'aria-label': `${ask.head.kind}: ${ask.head.title}`,
+          'aria-label': `${head?.state}: ${head?.text}`,
           tabIndex: -1,
           noValidate: true,
         })}
+        onKeyDown={(e) => {
+          // Not from a menu of the form, which is elsewhere on the page.
+          const leave = own?.cancel ?? (aside && kept.leaveAside);
+          if (!leave || busy || e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+          if (!e.currentTarget.contains(e.target as Node)) return;
+          e.preventDefault();
+          leave();
+        }}
         attachments={
+          (!own || editing) &&
           (attachments.uploads.length > 0 || files.length > 0) && (
             <AttachedFiles box={box} attachments={attachments} onText={updateText} />
           )

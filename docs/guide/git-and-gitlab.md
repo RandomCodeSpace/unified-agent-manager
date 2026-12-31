@@ -501,10 +501,12 @@ this:
 ## GitLab links and pipelines
 
 When `origin` is on GitLab, the work column shows the Thread's merge request
-and pipeline. Open the pipeline to see its jobs, read the **Log** of a failed
-job, or choose **Investigate** to start a Thread that looks for the cause.
-Check the commit before you act: the pipeline can belong to a commit that the
-Thread did not make. **No pipeline** tells why none shows.
+and pipeline. Select the pipeline: it opens in its place and shows its jobs, the failed ones
+first. Read the **Log** of a failed job, or choose **Investigate** to start a Thread that
+looks for the cause. **Open in GitLab** shows the pipeline there. Check the branch and
+the commit below the buttons before you act: the pipeline can belong to a commit that the
+Thread did not make. **No pipeline** names the repository and the branch, and says why
+none shows.
 
 Two switches in **Settings → Git and pipelines** act on a failure
 by themselves. Both are off by default and cost credits.

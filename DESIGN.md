@@ -95,6 +95,12 @@ wider yes is short, and the note says all that it allows. More requests have one
 each, and the next one opens at the same place after an answer. In the conversation, a
 request has a line only after its answer.
 
+A question that you start yourself has the same form: Rewind, Edit, Branch and Ask aside.
+Its head is quiet and has no dot, because nothing works and nobody waits. Yes says how
+much changes, for example "Rewind 1 message and 3 files", and it is red only if something
+is lost. In the conversation, a red line shows where it is cut, and all below it is pale.
+Cancel and Escape change nothing, and the draft of before comes back.
+
 [[guide/conversation#Composer layout]] · [[guide/conversation#Prompt delivery]] · [[guide/threads#Stop turn]]
 
 ## Transcript
@@ -140,6 +146,10 @@ failed, then what runs, then the ended ones in a fold. All rows have their mark 
 the logo of its model with a still badge: running, finished, failed, stopped or
 waiting for you. So many agents cost no more than one. Past the first minute a time
 has no seconds. A reason stands at one place only.
+
+The pipeline opens in its row, as a light card: the job that failed first, then those
+that did not end, then the others. The buttons stand below the jobs, and what comes later
+stands below the buttons, so that they do not move.
 
 Todos have four marks: a green check for done, the teal dot and a strong title for
 each one that runs, a crossed ring for one that waits, with the reason under it, and

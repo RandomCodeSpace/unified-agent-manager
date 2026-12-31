@@ -30,20 +30,25 @@ function fixture() {
   return { state, source, forked };
 }
 
+const branchForm = async () => within(await screen.findByRole('form', { name: /^Branch: after / }));
+
 describe('native task branching', () => {
-  test('reply foot opens an undimmed picker; cancel creates nothing and returns focus', async () => {
+  test('the menu of an answer opens the form on the message field; Cancel creates nothing and returns focus', async () => {
     fixture();
     const fork = vi.spyOn(api, 'fork');
     const { user, mock } = await openTask('t3');
     const trigger = screen.getAllByRole('button', { name: 'Turn actions' })[0];
     await user.click(trigger);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
-    const picker = await screen.findByRole('dialog', { name: 'Branch from here' });
-    expect(picker.getAttribute('aria-modal')).not.toBe('true');
+    const form = await branchForm();
+    // On the message field: no window over the page.
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(false);
-    expect(within(picker).getByText(/same project and current files/)).toBeTruthy();
-    await user.click(within(picker).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Branch from here' })).toBeNull());
+    expect(form.getByText(/same project and files/)).toBeTruthy();
+    // Nothing of the conversation goes away.
+    expect(document.querySelector('[data-cut]')).toBeNull();
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Branch: / })).toBeNull());
     expect(fork).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -57,8 +62,8 @@ describe('native task branching', () => {
     const trigger = screen.getAllByRole('button', { name: 'Turn actions' })[0];
     await user.click(trigger);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
-    const picker = within(await screen.findByRole('dialog', { name: 'Branch from here' }));
-    await user.click(picker.getByRole('button', { name: 'Branch thread' }));
+    const form = await branchForm();
+    await user.click(form.getByRole('button', { name: 'Branch thread' }));
     const heading = await screen.findByRole('heading', { level: 1, name: 'Native branch' });
     expect(fork).toHaveBeenCalledTimes(1);
     // A new branch is Idle, never Closed, in its header and its row.
@@ -111,12 +116,11 @@ describe('native task branching', () => {
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
-    let picker = within(await screen.findByRole('dialog', { name: 'Branch from here' }));
-    await pickOption(user, picker.getByRole('combobox', { name: 'Branch model' }), 'Default');
-    await user.click(picker.getByRole('button', { name: 'Branch thread' }));
-    await picker.findByRole('alert');
-    picker = within(screen.getByRole('dialog', { name: 'Branch from here' }));
-    await user.click(picker.getByRole('button', { name: 'Branch thread' }));
+    const form = await branchForm();
+    await pickOption(user, form.getByRole('combobox', { name: 'Model' }), 'Default');
+    await user.click(form.getByRole('button', { name: 'Branch thread' }));
+    await form.findByRole('alert');
+    await user.click(form.getByRole('button', { name: 'Branch thread' }));
     await screen.findByRole('heading', { level: 1, name: 'Native branch' });
     expect(fork).toHaveBeenCalledTimes(2);
     expect(fork.mock.calls[0][1]).toEqual(fork.mock.calls[1][1]);
@@ -132,15 +136,15 @@ describe('native task branching', () => {
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
-    const picker = within(await screen.findByRole('dialog', { name: 'Branch from here' }));
-    await user.click(picker.getByRole('button', { name: 'Branch thread' }));
-    await picker.findByText('Branch outcome is unknown');
-    const confirm = picker.getByRole('button', { name: 'Branch thread' }) as HTMLButtonElement;
+    const form = await branchForm();
+    await user.click(form.getByRole('button', { name: 'Branch thread' }));
+    await form.findByText('Branch outcome is unknown');
+    const confirm = form.getByRole('button', { name: 'Branch thread' }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     await user.click(confirm);
     expect(fork).toHaveBeenCalledTimes(1);
-    await user.click(picker.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Branch from here' })).toBeNull());
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Branch: / })).toBeNull());
   });
 
   test('Dismiss clears only the unresolved request for this reply and model, never reforking', async () => {
@@ -155,14 +159,14 @@ describe('native task branching', () => {
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
-    const picker = within(await screen.findByRole('dialog', { name: 'Branch from here' }));
-    expect(picker.queryByRole('button', { name: 'Dismiss' })).toBeNull();
-    await user.click(picker.getByRole('button', { name: 'Branch thread' }));
-    await picker.findByText(/A Copilot session may still exist/);
-    await user.click(picker.getByRole('button', { name: 'Dismiss' }));
-    await picker.findByText('Connection lost');
-    await user.click(picker.getByRole('button', { name: 'Dismiss' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Branch from here' })).toBeNull());
+    const form = await branchForm();
+    expect(form.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    await user.click(form.getByRole('button', { name: 'Branch thread' }));
+    await form.findByText(/A Copilot session may still exist/);
+    await user.click(form.getByRole('button', { name: 'Dismiss' }));
+    await form.findByText('Connection lost');
+    await user.click(form.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Branch: / })).toBeNull());
     expect(dismiss).toHaveBeenCalledTimes(2);
     const request = fork.mock.calls[0][1];
     expect(dismiss.mock.calls[1]).toEqual(['t3', { user_item_id: request.user_item_id, model: request.model }]);
@@ -181,13 +185,13 @@ describe('native task branching', () => {
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
-    const picker = within(await screen.findByRole('dialog', { name: 'Branch from here' }));
-    await user.click(picker.getByRole('button', { name: 'Branch thread' }));
-    await picker.findByText(/The Copilot session for this branch exists/);
-    expect(picker.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
-    await user.click(picker.getByRole('button', { name: 'Add the existing branch' }));
-    await picker.findByText(/could not add the existing branch/);
-    await user.click(picker.getByRole('button', { name: 'Add the existing branch' }));
+    const form = await branchForm();
+    await user.click(form.getByRole('button', { name: 'Branch thread' }));
+    await form.findByText(/The Copilot session for this branch exists/);
+    expect(form.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    await user.click(form.getByRole('button', { name: 'Add the existing branch' }));
+    await form.findByText(/could not add the existing branch/);
+    await user.click(form.getByRole('button', { name: 'Add the existing branch' }));
     await screen.findByRole('heading', { level: 1, name: 'Native branch' });
     expect(fork).toHaveBeenCalledTimes(3);
     expect(new Set(fork.mock.calls.map((call) => JSON.stringify(call[1]))).size).toBe(1);

@@ -27,12 +27,11 @@ import { TaskLinks } from './task/TaskLinks';
 import { OpenImage, ThreadPanel } from './task/ThreadPanel';
 import { ThreadFrame } from './task/ThreadFrame';
 import { useAnswering } from './task/useAnswering';
-import { useBranchAndRewind } from './task/useBranchAndRewind';
-import { useEditResend } from './task/useEditResend';
 import { useFillIn } from './task/useFillIn';
 import { useGitLabItems } from './task/useGitLabItems';
 import { useKeepPlace } from './task/useKeepPlace';
 import { useMessagePlace } from './task/useMessagePlace';
+import { useOwnQuestion } from './task/useOwnQuestion';
 import { useStopCause } from './task/useStopCause';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
@@ -102,9 +101,7 @@ export const Task = memo(function Task({
 }: Readonly<Props>) {
   const { dispatch, settings } = useApp();
   const { startRename } = useTaskActions();
-  const branching = useBranchAndRewind();
-  const editResend = useEditResend(session);
-  const { editing } = editResend;
+  const question = useOwnQuestion(session);
 
   const live = LIVE.includes(session.state);
   const working = turnBusy(session.state);
@@ -187,8 +184,8 @@ export const Task = memo(function Task({
   const work = useWorkContent({ session, live, changes, noGit, turnEvidence, gitlabState });
   const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control);
   const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
-  // The count line is away while the composer edits or shows a plan.
-  const countsHidden = !!editing || requests.open?.kind === 'plan';
+  // The count line is away while the composer has a question of the owner's or shows a plan.
+  const countsHidden = !!question.own || requests.open?.kind === 'plan';
   const oneLine = expanded && sidePanelInline && !viewed;
   const { foot, draw } = useMessagePlace(oneLine);
   useKeepPlace(scroller);
@@ -281,10 +278,8 @@ export const Task = memo(function Task({
             noGit={noGit}
             answering={!!requests.open}
             control={control}
-            branching={branching}
-            editResend={editResend}
+            question={question}
             stopCause={stopCause}
-            onSessionUpdate={onSessionUpdate}
             onExplain={explain}
             secretAsked={!!requests.open?.interaction.secret}
             liveDock={liveDock}
@@ -314,7 +309,7 @@ export const Task = memo(function Task({
                     onSessionUpdate={onSessionUpdate}
                     requests={shownRequests}
                     onCommandOutput={control.showPrinted}
-                    editing={editing?.sessionId === session.id && !viewed ? editing : null}
+                    own={viewed ? null : question.own}
                     subagent={viewed}
                     onThread={backToThread}
                     project={project}

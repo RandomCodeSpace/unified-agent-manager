@@ -2,7 +2,7 @@
 // A message of only attachments is in composer-attachment-only.spec.ts.
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import type { Locator, Page } from '@playwright/test';
-import { attach, uploadsDone, PNG, useVisionMock, type Upload } from './composer-helpers';
+import { attach, ownForm, pressForm, uploadsDone, PNG, useVisionMock, type Upload } from './composer-helpers';
 import { conversation, expect, startThread, test, threadState, freshPointer } from './harness';
 
 const text = (name: string, body = `${name} body\n`): Upload => ({
@@ -280,18 +280,16 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   const second = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'second question' });
   await second.hover();
   await second.getByRole('button', { name: 'Edit message', exact: true }).click();
-  const strip = page.getByRole('group', { name: 'Editing a past prompt' });
-  await expect(strip).toContainText('Editing your prompt from');
-  await expect(strip).toContainText('Removes this prompt and its reply');
-  await expect(strip).toContainText(
-    'Nothing changes until you send. Your other draft comes back when you finish editing.',
-  );
+  const form = ownForm(page, 'Edit');
+  await expect(form).toHaveAccessibleName(/^Edit: your message from /);
+  await expect(form.getByRole('button', { name: 'Rewind 1 message, then send' })).toBeVisible();
+  await expect(form).toContainText('Your other draft comes back after this');
   await expect(box).toHaveValue('second question');
   await expect(chip(page, 'context.txt')).toBeVisible();
 
-  // Stopping changes nothing and brings the draft back.
-  await strip.getByRole('button', { name: 'Stop editing' }).click();
-  await expect(strip).toHaveCount(0);
+  // Cancel changes nothing and brings the draft back.
+  await pressForm(form, 'Cancel');
+  await expect(form).toHaveCount(0);
   await expect(box).toHaveValue('a draft set aside');
   await expect(chip(page, 'context.txt')).toHaveCount(0);
   await expect(conv.getByText('Second answer.')).toBeVisible();
@@ -300,12 +298,12 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await second.getByRole('button', { name: 'Edit message', exact: true }).click();
   await expect(box).toHaveValue('second question');
   await box.fill('second question, revised');
-  await page.getByRole('button', { name: 'Rewind and send' }).click();
+  await pressForm(form, 'Rewind 1 message, then send');
   await expect(conv.getByText('Revised answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText('Second answer.')).toHaveCount(0);
   await expect(conv.getByText('Opening answer.')).toBeVisible();
-  await expect(strip).toHaveCount(0);
+  await expect(form).toHaveCount(0);
   await expect(box).toHaveValue('a draft set aside');
 
   expect(model.served().map((s) => s.fixture)).toEqual([

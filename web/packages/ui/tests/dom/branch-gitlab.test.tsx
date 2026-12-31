@@ -1,5 +1,5 @@
 // The branch's GitLab work in the work column's checks and links (DESIGN.md Work column): its merge requests link to
-// GitLab, and its pipeline row opens the jobs, a failed job's log and Investigate.
+// GitLab, and its pipeline row opens in its place: the jobs, a failed job's log and Investigate.
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -59,11 +59,13 @@ const failedPipeline = (extra: Partial<GitLabPipelineState> = {}) =>
   });
 
 const noop = () => {};
-function show(state: GitLabPipelineState, update = vi.fn(), select = vi.fn()) {
-  render(
+function show(state: GitLabPipelineState, { branch }: { branch?: string } = {}) {
+  const update = vi.fn();
+  const select = vi.fn();
+  const view = (now: GitLabPipelineState) => (
     <ApiContext.Provider value={api}>
       <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
-        <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update }}>
+        <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state: now, branch, update }}>
           <LinksSection
             sessionId="thread"
             links={{ pages: 0 }}
@@ -71,16 +73,20 @@ function show(state: GitLabPipelineState, update = vi.fn(), select = vi.fn()) {
           />
         </GitLabItemsContext.Provider>
       </TaskActionsContext.Provider>
-    </ApiContext.Provider>,
+    </ApiContext.Provider>
   );
-  return { update, select };
+  const { rerender } = render(view(state));
+  return { update, select, next: (now: GitLabPipelineState) => rerender(view(now)) };
 }
 
 const mrLinks = () => screen.queryAllByRole('link', { name: /^Merge request !/ });
+const pipelineRow = () => screen.getByRole('button', { name: /^Pipeline #91/ });
+/** What is in the card that the row becomes. */
+const card = () => pipelineRow().parentElement!;
 async function openPipeline() {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /^Pipeline #91/ }));
-  return { user, panel: within(await screen.findByRole('dialog', { name: 'Pipeline #91' })) };
+  await user.click(pipelineRow());
+  return { user, panel: within(card()) };
 }
 
 test('no merge request and no pipeline: no row', () => {
@@ -116,22 +122,66 @@ test('the pipeline opens its jobs: each links to GitLab, a failed one shows its 
     .mockResolvedValue({ text: 'ok line\n--- FAIL: TestWidget\nFAIL\n', truncated: false });
   show(failedPipeline());
   const { user, panel } = await openPipeline();
-  const pipelineLink = panel.getByRole('link', { name: 'Pipeline #91' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const pipelineLink = panel.getByRole('link', { name: 'Open in GitLab' });
   expect(pipelineLink.getAttribute('href')).toBe(`${P}/pipelines/91`);
   expect(pipelineLink.getAttribute('target')).toBe('_blank');
-  expect(panel.getByText(/^Latest commit on/)).toBeTruthy();
-  expect(panel.queryByText(withUam(/UAM commit/))).toBeNull();
+  expect(panel.getByRole('link', { name: 'demo' }).closest('p')!.textContent).toBe(
+    `demo at ${SHA.slice(0, 8)}, its latest commit`,
+  );
   const unit = panel.getByRole('link', { name: 'unit' });
   expect(unit.getAttribute('href')).toBe(`${P}/jobs/7`);
   expect(unit.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(panel.getByText('Tests failed · 2 tests')).toBeTruthy();
+  expect(panel.getByText('Tests failed, 2 tests')).toBeTruthy();
   expect(panel.queryByRole('button', { name: 'lint log' })).toBeNull();
-  await user.click(panel.getByRole('button', { name: 'unit log' }));
+  const log = panel.getByRole('button', { name: 'unit log' });
+  expect(log.getAttribute('aria-expanded')).toBe('false');
+  await user.click(log);
   // Go's "--- FAIL:" reads as the error it is; a passing line does not.
   expect((await panel.findByText('--- FAIL: TestWidget')).getAttribute('data-tone')).toBe('danger');
   expect(panel.getByText('ok line').getAttribute('data-tone')).toBeNull();
-  expect(within(panel.getByRole('region', { name: 'unit log' })).getByText('last 3 lines')).toBeTruthy();
+  expect(panel.getByRole('group', { name: 'unit log, last 3 lines' })).toBeTruthy();
   expect(trace).toHaveBeenCalledWith('thread', 7, SHA, 91, expect.any(AbortSignal));
+  await user.click(log);
+  expect(panel.queryByText('ok line')).toBeNull();
+});
+
+test('the pipeline opens and closes in its row, by a press and by Escape, and a refresh keeps it open', async () => {
+  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(failedPipeline());
+  const { next } = show(failedPipeline());
+  expect(pipelineRow().getAttribute('aria-expanded')).toBe('false');
+  const { user, panel } = await openPipeline();
+  expect(pipelineRow().getAttribute('aria-expanded')).toBe('true');
+  next(failedPipeline({ pipeline: { ...failedPipeline().pipeline!, id: 910, status: 'running' } }));
+  expect(panel.getByRole('button', { name: 'Refresh pipeline' })).toBeTruthy();
+  panel.getByRole('button', { name: 'Refresh pipeline' }).focus();
+  await user.keyboard('{Escape}');
+  expect(pipelineRow().getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(pipelineRow());
+  await user.click(pipelineRow());
+  await user.click(pipelineRow());
+  expect(screen.queryByRole('button', { name: 'Refresh pipeline' })).toBeNull();
+});
+
+test('over the page a press in the pipeline keeps the panel open', async () => {
+  const press = vi.fn();
+  const state = failedPipeline();
+  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(state);
+  vi.spyOn(api, 'refreshGitlabPipeline').mockResolvedValue(state);
+  render(
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- The column, which hears each press in it.
+    <div onClick={press}>
+      <ApiContext.Provider value={api}>
+        <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update: noop }}>
+          <LinksSection sessionId="thread" links={{ pages: 0 }} actions={{ openChanges: noop } as never} />
+        </GitLabItemsContext.Provider>
+      </ApiContext.Provider>
+    </div>,
+  );
+  const { user, panel } = await openPipeline();
+  press.mockClear();
+  await user.click(panel.getByRole('button', { name: 'Refresh pipeline' }));
+  expect(press).not.toHaveBeenCalled();
 });
 
 test("a runner's timestamp and stream mark leave the log, so its failures read as errors", async () => {
@@ -150,20 +200,42 @@ test("a runner's timestamp and stream mark leave the log, so its failures read a
   expect(panel.getByText('FAIL').getAttribute('data-tone')).toBe('danger');
   expect(panel.getByText('ok line').getAttribute('data-tone')).toBeNull();
   expect(panel.getByText('2026-12-15 is a date, not a stamp')).toBeTruthy();
-  expect(panel.getByRole('region', { name: 'unit log' }).textContent).not.toContain('05:13:32');
+  expect(panel.getByRole('group', { name: /^unit log/ }).textContent).not.toContain('05:13:32');
 });
 
-test("a job's row is its name, then one line of stage, state and failure", async () => {
-  show(failedPipeline());
-  const { panel } = await openPipeline();
-  const row = panel.getByRole('link', { name: 'unit' }).closest('li')!;
-  expect(row.querySelector('p')?.textContent).toBe('test · failed · Tests failed · 2 tests');
-  expect(panel.getByRole('link', { name: 'lint' }).closest('li')!.querySelector('p')?.textContent).toBe(
-    'test · success',
+test("a job's row is its name, then why it failed or its state; its stage is the tip of the name", async () => {
+  const job = (id: number, status: string, extra = {}) => ({
+    id,
+    name: `job ${id}`,
+    stage: 'deploy',
+    status,
+    allow_failure: false,
+    web_url: `${P}/jobs/${id}`,
+    ...extra,
+  });
+  show(
+    failedPipeline({
+      jobs: [
+        ...failedPipeline().jobs!,
+        job(1, 'failed', { allow_failure: true }),
+        job(2, 'manual', { allow_failure: true }),
+        job(3, 'waiting_for_resource'),
+      ],
+    }),
   );
+  const { panel } = await openPipeline();
+  const row = (name: string) => words(panel.getByRole('link', { name }).closest('li')!);
+  expect(row('unit')).toContain('Tests failed, 2 tests');
+  expect(row('lint')).toContain('Passed');
+  expect(row('job 1')).toContain('Failed, allowed to fail');
+  expect(row('job 2')).toContain('Waits for a start by hand');
+  expect(row('job 3')).toContain('Waiting for resource');
+  // Only a job that holds the pipeline up needs a person.
+  expect(panel.getByText('Waits for a start by hand').className).toBe('text-muted');
+  expect(panel.getByRole('link', { name: 'job 2' }).getAttribute('title')).toBe('Stage deploy');
 });
 
-test('failed jobs list first, those that fail the pipeline before allowed failures, each group in GitLab order', async () => {
+test('failed jobs list first, those that fail the pipeline before allowed failures, then what did not end, each group in GitLab order', async () => {
   const job = (id: number, status: string, allow_failure = false) => ({
     id,
     name: `job ${id}`,
@@ -189,8 +261,37 @@ test('failed jobs list first, those that fail the pipeline before allowed failur
     .getAllByRole('link')
     .map((link) => link.textContent)
     .filter((name) => name?.startsWith('job '));
-  expect(names).toEqual(['job 4', 'job 6', 'job 2', 'job 1', 'job 3', 'job 5']);
-  expect(panel.getByText('6 jobs · 2 failed')).toBeTruthy();
+  expect(names).toEqual(['job 4', 'job 6', 'job 2', 'job 5', 'job 1', 'job 3']);
+  expect(words(pipelineRow())).toBe('Pipeline #91 2 of 6 jobs failed');
+});
+
+test('of many jobs the first six show, and the others at a press', async () => {
+  const jobs = Array.from({ length: 9 }, (_, i) => ({
+    id: i,
+    name: `job ${i}`,
+    stage: 'test',
+    status: 'success',
+    allow_failure: false,
+    web_url: `${P}/jobs/${i}`,
+  }));
+  show(failedPipeline({ jobs }));
+  const { user, panel } = await openPipeline();
+  expect(panel.getAllByRole('link', { name: /^job / })).toHaveLength(6);
+  await user.click(panel.getByRole('button', { name: '3 more jobs' }));
+  expect(panel.getAllByRole('link', { name: /^job / })).toHaveLength(9);
+  await user.click(panel.getByRole('button', { name: 'Show fewer jobs' }));
+  expect(panel.getAllByRole('link', { name: /^job / })).toHaveLength(6);
+});
+
+test('the pipeline says whose commit it has, and that the thread went to another branch', async () => {
+  const commit = { ...failedPipeline().commit!, source: undefined };
+  const { next } = show(failedPipeline({ commit }), { branch: 'other' });
+  const { panel } = await openPipeline();
+  const facts = () => panel.getByRole('link', { name: 'demo' }).closest('p')!.textContent;
+  expect(facts()).toBe(`demo at ${SHA.slice(0, 8)}, from this thread`);
+  expect(panel.getByText(/^The thread is on another branch now/).textContent).toContain('other');
+  next(failedPipeline({ commit: { ...commit, task_id: 'x', task_name: 'Fix the build' } }));
+  expect(facts()).toBe(`demo at ${SHA.slice(0, 8)}, from the thread Fix the build`);
 });
 
 test("the service's error and message show in the pipeline", async () => {
@@ -216,16 +317,20 @@ test('with no tracked commit the pipeline says its logs and Investigate are unav
 });
 
 test.each([
-  ['running', 'text-activity', 'work'],
-  ['pending', 'text-warning', 'warning'],
-  ['manual', 'text-attention', 'attention'],
-  ['success', 'text-success', 'success'],
-  ['failed', 'text-error', 'danger'],
-])('a %s pipeline uses %s in its header and detail', async (status, tone, detail) => {
+  ['running', 'text-activity', 'Running'],
+  ['pending', 'text-warning', 'Pending'],
+  ['manual', 'text-attention', 'Manual'],
+  ['success', 'text-success', 'Passed'],
+  ['failed', 'text-error', 'Failed'],
+])('a %s pipeline has the mark and the words of its state in %s', (status, tone, state) => {
   show(base({ pipeline: { id: 91, status, sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` } }));
-  expect(document.querySelector('#branch-pipeline svg')?.classList.contains(tone)).toBe(true);
-  const { panel } = await openPipeline();
-  expect(panel.getByText(new RegExp('^' + status + '$', 'i')).getAttribute('data-tone')).toBe(detail);
+  expect(pipelineRow().querySelector('svg')?.classList.contains(tone)).toBe(true);
+  expect(screen.getByText(state).className).toBe(tone);
+});
+
+test('a pipeline that runs says so, with the jobs that failed until now', () => {
+  show(failedPipeline({ pipeline: { ...failedPipeline().pipeline!, status: 'running' } }));
+  expect(words(pipelineRow())).toBe('Pipeline #91 Running, 1 of 2 jobs failed');
 });
 
 test('Refresh reads the pipeline again and hands the new state up', async () => {
@@ -249,7 +354,7 @@ test('the pipeline says when it was checked, and until when UAM asks nothing by 
   const waits_until = '2026-12-23T15:04:00';
   const { update } = show(checked(62, { waits_until }));
   const { panel } = await openPipeline();
-  expect(panel.getByText(/^Checked/).textContent).toBe(`Checked 1h ago · waits until ${clockTime(waits_until)}`);
+  expect(panel.getByText(/, read /).textContent).toContain(`, read 1h ago, waits until ${clockTime(waits_until)}`);
   // The service may have checked it since the page heard of a change.
   await waitFor(() => expect(update).toHaveBeenCalledWith(later));
   expect(read).toHaveBeenCalledTimes(1);
@@ -314,13 +419,15 @@ test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is
     wide();
     vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ message }));
     // A Thread with no todos, agents, changes or checks: the note alone opens the column.
-    const { user } = await openTask('t17');
-    const note = await screen.findByRole('button', { name: 'No pipeline' });
+    await openTask('t17');
+    const note = await screen.findByText('No pipeline');
     const column = document.querySelector<HTMLElement>('[data-work-column]')!;
     expect(column.contains(note)).toBe(true);
     expect(within(column).queryByRole('link', { name: /^Merge request/ })).toBeNull();
-    await user.click(note);
-    expect((await screen.findByRole('dialog', { name: 'No pipeline' })).textContent).toContain(message);
+    // One line, which nobody has to open.
+    expect(note.closest('button')).toBeNull();
+    expect(words(note.closest('li')!)).toMatch(/^No pipeline group\/repo/);
+    expect(words(note.closest('li')!)).toContain(message);
   },
 );
 
@@ -337,7 +444,7 @@ test.each([
   await openTask('t20');
   await waitFor(() => expect(read).toHaveBeenCalled());
   await screen.findByRole('button', { name: /^Changes .*Show them$/ });
-  expect(screen.queryByRole('button', { name: 'No pipeline' })).toBeNull();
+  expect(screen.queryByText('No pipeline')).toBeNull();
 });
 
 test("the Thread's GitLab project is read once also while a turn runs, again when a turn ends, never when one starts", async () => {

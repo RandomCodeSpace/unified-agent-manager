@@ -291,7 +291,9 @@ in the queue, and only some of them run during a turn.
 
 Ask a question without disturbing the work: `/btw What does that error mean?`
 The current model answers from the conversation, without tools. The agent never
-sees the question or the answer.
+sees the question or the answer. While you write it, the message box says **Ask aside**
+and has **Cancel**. Escape cancels too. A question that you cancel, or leave when you
+open another Thread, stays above the message box: **Put it back** gives it back to you.
 
 `/btw` alone opens the saved answers of the Thread. Ask one question at a time.
 Copilot reports no usage for them, so the Thread's
@@ -433,8 +435,9 @@ Read the tests and the failed commands in the details of the turn's line.
 
 Continue from an earlier reply in a new Thread. The first Thread does not change.
 
-1. Open the menu of a finished reply. Choose **Branch from here**.
-2. Select a model.
+1. Open the menu of a finished reply. Choose **Branch from here**. The message box asks,
+   and names the reply that the new Thread starts after.
+2. Select a model, then **Branch thread**. **Cancel** or Escape changes nothing.
 3. Write in the new Thread. It waits for your first message.
 
 **The files are those of now, not of that reply.** Both Threads normally use the
@@ -446,13 +449,17 @@ branch**. **Dismiss** lets you start again. A Copilot session can remain.
 ## Rewind to before this prompt
 
 A rewind removes a message and everything after it. The Thread must be idle,
-with an empty queue. Choose it in the menu of the reply. UAM shows how many
-messages you lose.
+with an empty queue. Choose it in the menu of the reply.
 
+In the conversation, a red line shows where it is cut, and all that goes away is pale. The
+message box asks, and its red button says how much goes away, for example **Rewind 1
+message and 3 files**. Nothing changes until you press it. **Cancel** or Escape leaves all
+as it is, and the text that you wrote before is still in the message box.
+
+- **Conversation and files** also takes the files back. The list says for each file if it
+  goes back, comes back, or is new and goes away. A file that somebody changed after
+  Copilot stays. You cannot choose it when another active Thread uses the folder.
 - **Conversation only** does not change files.
-- **Conversation and files** also restores the files in the list. It does not
-  touch a file that somebody changed after Copilot. It is not available when
-  another active Thread uses the folder.
 
 **UAM can restore files before the conversation changes.** Look at the result of
 each file if a rewind stops in the middle. When UAM does not know the result, it
@@ -464,8 +471,10 @@ Credits that you spent stay spent.
 
 **Edit** on a message that started a turn puts it back into the message box.
 Change it and send. UAM first rewinds to before that message, then sends the new
-one. **Conversation only** is the default. You can also restore the files, as in
-[[#Rewind to before this prompt]]. Cancel brings back your draft.
+one. The button says how much goes away, for example **Rewind 1 message, then send**.
+**Conversation only** is the default. You can also restore the files, as in
+[[#Rewind to before this prompt]]. **Cancel** or Escape brings back your draft. If you
+changed the text, the change is there when you edit the message again.
 
 If sending fails after the rewind, the conversation is already shorter. Read the
 reason before you try again.

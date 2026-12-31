@@ -1,4 +1,4 @@
-import { ButtonLink, CodeBlock, Link, Popover, Row, Tag } from '@nodaic/ui';
+import { ButtonLink } from '@nodaic/ui';
 import {
   CircleCheck,
   CircleDashed,
@@ -10,8 +10,6 @@ import {
   GitPullRequest,
   GitPullRequestDraft,
   Layers,
-  RefreshCw,
-  Search,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -19,7 +17,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,8 +28,6 @@ import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import { same } from '../state/same';
 import {
-  gitLabCommitUrl,
-  gitLabTreeUrl,
   gitLabUrl,
   needsBody,
   refKey,
@@ -43,19 +38,14 @@ import {
   type GitLabOwnPipeline,
   type GitLabRef,
 } from '../lib/gitlabRefs';
-import { Note, Skeleton, timeAgo } from './common/primitives';
-import { clockTime, dateTime } from '../lib/clock';
 import { useBodyRead } from './Details';
-import { useTaskActions } from './taskActions';
 import { Button } from './ui/button';
-import { PanelSection } from './ui/panel';
 import { Tip } from './ui/tooltip';
-import { uamText } from './ui/uam';
 import { statusLabel } from '../lib/words';
 
 // GitLab from the conversation (DESIGN.md outcome bar): each reply that ended a turn which touched
-// GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The Thread
-// header's pipeline chip opens the branch's pipeline: its jobs, a failed job's log and Investigate.
+// GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The branch's pipeline is in
+// the work column (workColumn/pipeline.tsx).
 
 export function statusTone(status: string) {
   if (status === 'failed') return 'error';
@@ -72,6 +62,8 @@ export interface GitLabItems {
   origin: GitLabOrigin;
   own?: GitLabOwnPipeline;
   state: GitLabPipelineState;
+  /** The branch the thread is on now, when known. */
+  branch?: string;
   /** Takes the state a Refresh read. */
   update: (state: GitLabPipelineState) => void;
 }
@@ -127,14 +119,6 @@ const TONE_TEXT = {
 } as const;
 /** The state word's colour; the word itself carries the state. */
 export const toneText = (status: string) => TONE_TEXT[statusTone(status)];
-const TONE_TAG = {
-  success: 'success',
-  error: 'danger',
-  activity: 'work',
-  muted: 'neutral',
-  warning: 'warning',
-  attention: 'attention',
-} as const;
 
 /** A pipeline's or a job's state as a shape of its own, so the glyph alone tells running from waiting from canceled; any other state is the dashed circle. */
 const STATE_GLYPH: Record<string, LucideIcon> = {
@@ -155,12 +139,13 @@ export function KindGlyph({
   r,
   state,
   draft,
+  tone = toneText(state ?? ''),
   className = 'size-3.5',
-}: Readonly<{ r: GitLabRef; state?: string; draft?: boolean; className?: string }>) {
+}: Readonly<{ r: GitLabRef; state?: string; draft?: boolean; tone?: string; className?: string }>) {
   const c = cn('shrink-0', className);
   if (r.kind === 'pipeline' || r.kind === 'job') {
     const Glyph = STATE_GLYPH[state ?? ''] ?? CircleDashed;
-    return <Glyph aria-hidden="true" className={cn(c, toneText(state ?? ''))} />;
+    return <Glyph aria-hidden="true" className={cn(c, tone)} />;
   }
   if (r.kind === 'mr')
     return draft ? (
@@ -333,8 +318,6 @@ export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
 
 /* ---------- the branch's pipeline ---------- */
 
-const external = { target: '_blank' } as const;
-
 /**
  * The service's notes on why a GitLab Thread has no pipeline to show that the owner can act on (gitLabSelection in
  * internal/web/gitlab_monitor.go). A Thread without GitLab and a branch with no commit yet get no note.
@@ -344,7 +327,7 @@ const PIPELINE_NOTES = new Set([
   'The tracked commit is no longer on the current branch.',
 ]);
 
-/** The header's note when a GitLab Thread has no pipeline or merge request: it opens why. */
+/** Why a GitLab Thread has no pipeline or merge request to show. */
 export function pipelineNote(state: GitLabPipelineState | null | undefined): string | undefined {
   const note = state?.supported && !state.pipeline && !state.merge_requests?.length ? state.message : undefined;
   return note && PIPELINE_NOTES.has(note) ? note : undefined;
@@ -353,290 +336,3 @@ export function pipelineNote(state: GitLabPipelineState | null | undefined): str
 /** Whether the branch has something of GitLab's to show: a merge request, a pipeline, or why there is none to follow. */
 export const hasGitLab = (state: GitLabPipelineState | null | undefined): boolean =>
   !!(state?.merge_requests?.length || state?.pipeline || pipelineNote(state));
-
-/** The `pipelineNote` as a row of the work column (`className`), which opens it in words. */
-export function PipelineNote({ className }: Readonly<{ className?: string }>) {
-  const note = pipelineNote(useContext(GitLabItemsContext)?.state);
-  if (!note) return null;
-  return (
-    <Popover
-      side="left"
-      className="w-80"
-      title="No pipeline"
-      description={note}
-      trigger={
-        <Row
-          id="branch-pipeline-note"
-          size="small"
-          className={className}
-          mark={<KindGlyph r={{ kind: 'pipeline', id: 0 }} className="size-3.5" />}
-        >
-          No pipeline
-        </Row>
-      }
-    />
-  );
-}
-
-export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
-  const api = useApi();
-  const tasks = useTaskActions();
-  const { state, sessionId, origin, update } = gl;
-  // The page hears of changes only, so what the service checked since is read as this opens. It asks GitLab nothing.
-  useEffect(() => {
-    const controller = new AbortController();
-    api.gitlabPipeline(sessionId, controller.signal).then(update, () => {});
-    return () => controller.abort();
-  }, [api, sessionId, update]);
-  const p = state.pipeline!;
-  const commit = state.commit;
-  // Failed jobs first, as the pipeline tool does. Failures that fail the pipeline come before allowed failures, and a stable sort keeps GitLab's order in each group.
-  const rank = (job: { status: string; allow_failure: boolean }) =>
-    job.status !== 'failed' ? 2 : job.allow_failure ? 1 : 0;
-  const jobs = [...(state.jobs ?? [])].sort((a, b) => rank(a) - rank(b));
-  const failed = jobs.filter((job) => job.status === 'failed' && !job.allow_failure).length;
-  const [logId, setLogId] = useState<number>();
-  const shown = jobs.find((job) => job.id === logId);
-  const [busy, setBusy] = useState<'refresh' | 'investigate'>();
-  const [error, setError] = useState<string>();
-  const act = async (what: 'refresh' | 'investigate', run: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(what);
-    setError(undefined);
-    try {
-      await run();
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(undefined);
-    }
-  };
-  const investigation =
-    state.investigation_task_id && state.investigation_task_id !== sessionId ? state.investigation_task_id : undefined;
-  // Why a failed pipeline offers no Investigate (and, with no commit, no job log): the service's reason, else what the state itself shows.
-  const why =
-    state.reason ||
-    (!commit
-      ? 'No commit is tracked for this pipeline, so job logs and Investigate are unavailable.'
-      : state.auto_investigate
-        ? 'UAM investigates this failure by itself; its thread opens from here once it starts.'
-        : '');
-  return (
-    <>
-      <div className="flex min-w-0 items-center gap-2">
-        <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} />
-        <Link href={p.web_url} {...external} className="min-w-0 truncate text-ui font-medium">
-          Pipeline #{p.id}
-        </Link>
-        <Tag tone={TONE_TAG[statusTone(p.status)]}>{statusLabel(p.status)}</Tag>
-        <span className="flex-1" />
-        <Button
-          size="icon"
-          aria-label="Refresh pipeline"
-          tone="neutral"
-          loading={busy === 'refresh'}
-          onClick={() =>
-            void act('refresh', async () => {
-              const next = await api.refreshGitlabPipeline(sessionId);
-              if (next.error && !next.pipeline) {
-                setError(`Showing the previous pipeline. ${next.error}`);
-                return;
-              }
-              update(next);
-            })
-          }
-        >
-          <RefreshCw />
-        </Button>
-      </div>
-      {commit && (
-        <p className="text-caption text-muted [overflow-wrap:anywhere]">
-          {commit.source === 'head' ? 'Latest commit on ' : uamText(`UAM commit by ${commit.task_name} on `)}
-          <Link href={gitLabTreeUrl(origin, commit.branch)} {...external} className="font-mono">
-            {commit.branch}
-          </Link>
-          {' · '}
-          <Link href={gitLabCommitUrl(origin, commit.sha)} {...external} className="font-mono">
-            {commit.sha.slice(0, 8)}
-          </Link>
-        </p>
-      )}
-      {state.checked_at && (
-        <p className="text-caption text-muted">
-          Checked{' '}
-          <time dateTime={state.checked_at} title={dateTime(state.checked_at)}>
-            {timeAgo(state.checked_at)}
-          </time>
-          {state.waits_until && ` · waits until ${clockTime(state.waits_until)}`}
-        </p>
-      )}
-      {investigation ? (
-        <div>
-          <Button size="sm" variant="secondary" onClick={() => tasks.select(investigation)}>
-            Open investigation
-          </Button>
-        </div>
-      ) : (
-        p.status === 'failed' &&
-        (commit && state.can_investigate && !state.auto_investigate ? (
-          <div>
-            <Button
-              size="sm"
-              variant="primary"
-              loading={busy === 'investigate'}
-              onClick={() =>
-                void act('investigate', async () =>
-                  tasks.select((await api.investigateGitlabPipeline(sessionId, commit.sha, p.id)).task_id),
-                )
-              }
-            >
-              <Search />
-              Investigate
-            </Button>
-          </div>
-        ) : (
-          why && <Note>{why}</Note>
-        ))
-      )}
-      {state.message && <Note>{state.message}</Note>}
-      {state.error && (
-        <Note tone="error" role="alert">
-          {state.error}
-        </Note>
-      )}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      <PanelSection label="Jobs" meta={`${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${failed} failed`}>
-        {jobs.length ? (
-          <ul className="-mr-1 flex max-h-64 flex-col overflow-y-auto pr-1">
-            {jobs.map((job) => (
-              <li key={job.id} className="flex min-w-0 shrink-0 items-start gap-2 py-1 text-ui">
-                <KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} className="mt-0.5 size-3.5" />
-                {/* Two lines: the name, cut when long; then the stage, the state and why it failed, wrapping as text. */}
-                <div className="min-w-0 flex-1">
-                  <Link
-                    href={job.web_url}
-                    {...external}
-                    title={job.name}
-                    className="block truncate font-mono text-caption"
-                  >
-                    {job.name}
-                  </Link>
-                  <p className="text-caption text-muted [overflow-wrap:anywhere]">
-                    {job.stage}
-                    {' · '}
-                    <span className={toneText(job.status)}>
-                      {statusLabel(job.status).toLowerCase()}
-                      {job.allow_failure && job.status === 'failed' && ' · allowed'}
-                    </span>
-                    {job.failure_kind && (
-                      <>
-                        {' · '}
-                        <span>
-                          {job.failure_detail ? `${job.failure_kind} · ${job.failure_detail}` : job.failure_kind}
-                        </span>
-                      </>
-                    )}
-                  </p>
-                </div>
-                {job.status === 'failed' && commit && (
-                  <Button
-                    size="xs"
-                    aria-pressed={logId === job.id}
-                    aria-label={`${job.name} log`}
-                    onClick={() => setLogId(logId === job.id ? undefined : job.id)}
-                  >
-                    Log
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Note>No jobs were returned for this pipeline.</Note>
-        )}
-      </PanelSection>
-      {shown && commit && (
-        <JobLog key={shown.id} sessionId={sessionId} sha={commit.sha} pipelineId={p.id} job={shown} />
-      )}
-    </>
-  );
-}
-
-/** Error lines of a job log, picked out without colour alone: they also read as errors. */
-const ERROR_LINE = /\berror\b|\bfailed\b|^\s*(?:--- )?FAIL\b|\.go:\d+:\d+:|\bpanic:/i;
-/** The timestamp and stream mark a runner may put before each log line ("2026-12-15T04:37:35.635651Z 01O "). */
-const RUNNER_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z [0-9a-f]{2}[OE][+ ]?/;
-const LOG_LINES = 60;
-
-function JobLog({
-  sessionId,
-  sha,
-  pipelineId,
-  job,
-}: Readonly<{
-  sessionId: string;
-  sha: string;
-  pipelineId: number;
-  job: NonNullable<GitLabPipelineState['jobs']>[number];
-}>) {
-  const api = useApi();
-  const [trace, setTrace] = useState<{ text?: string; error?: string }>();
-  useEffect(() => {
-    const controller = new AbortController();
-    api.gitlabJobTrace(sessionId, job.id, sha, pipelineId, controller.signal).then(
-      (value) => setTrace({ text: value.text }),
-      (e: unknown) => {
-        if (!controller.signal.aborted) setTrace({ error: describeError(e) });
-      },
-    );
-    return () => controller.abort();
-  }, [api, sessionId, job.id, sha, pipelineId]);
-  // Each line as the job printed it.
-  const lines = (trace?.text ?? '')
-    .replace(/\n$/, '')
-    .split('\n')
-    .slice(-LOG_LINES)
-    .map((line) => line.replace(RUNNER_STAMP, ''));
-  // The failure is at the end: the log opens there.
-  const box = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const scroller = box.current?.querySelector('pre');
-    if (!scroller) return;
-    scroller.scrollTop = scroller.scrollHeight;
-    // Below a long job list the log may open out of sight.
-    box.current!.scrollIntoView?.({ block: 'nearest' });
-  }, [trace?.text]);
-  return (
-    // A long job name truncates in the head instead of pushing it out of the popover; the line count keeps its room.
-    <PanelSection
-      label={`${job.name} log`}
-      meta={trace?.text && `last ${lines.length} lines`}
-      className="[&_h3]:min-w-0 [&_h3]:shrink [&_h3]:truncate [&_h3+span]:shrink-0"
-    >
-      {trace?.error ? (
-        <Note tone="error" role="alert">
-          {trace.error}
-        </Note>
-      ) : !trace ? (
-        <Skeleton label={`Loading the ${job.name} log…`} rows={3} />
-      ) : !trace.text ? (
-        <Note>No log is available for this job yet.</Note>
-      ) : (
-        <CodeBlock
-          ref={box}
-          label={`${job.name} log`}
-          variant="quiet"
-          copy="hover"
-          copyLabel={`Copy the ${job.name} log`}
-          height="medium"
-          wrap="anywhere"
-          code={lines.map((text) => [{ text, tone: ERROR_LINE.test(text) ? ('danger' as const) : undefined }])}
-        />
-      )}
-    </PanelSection>
-  );
-}

@@ -1,4 +1,4 @@
-import { Popover, Row } from '@nodaic/ui';
+import { Row } from '@nodaic/ui';
 import { AppWindow, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
 import { memo, useContext, type ReactNode } from 'react';
 import type { EvidenceCheck, IssueRef, Ship } from '../../api';
@@ -9,8 +9,9 @@ import { shipStuck, shipWords } from '../../lib/ship';
 import { ArtifactsRevisionContext, usePreview } from '../../lib/previewContext';
 import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
 import { clockTime } from '../common';
-import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
+import { GitLabItemsContext, KindGlyph, hasGitLab, pipelineNote } from '../GitLabStrip';
 import { SECTION, ROW, RIGHT, GLYPH } from './parts';
+import { NoPipeline, PipelineRow } from './pipeline';
 import { statusLabel } from '../../lib/words';
 
 /** The rows of the checks and links section, each only when the Thread has it. */
@@ -88,7 +89,6 @@ export const LinksSection = memo(function LinksSection({
   const mrs = (gl?.state.merge_requests ?? [])
     .filter((mr) => mr.web_url !== links.ship?.url)
     .sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
-  const pipeline = gl?.state.pipeline;
   if (!hasLinks(links, hasGitLab(gl?.state))) return null;
   const { checks, pages, issue, ship } = links;
   // The Ship's request leads, with its state in place of the host's word for it.
@@ -187,33 +187,14 @@ export const LinksSection = memo(function LinksSection({
               mr.title,
             ),
           )}
-        {pipeline && gl && (
+        {gl?.state.pipeline && (
           <li>
-            <Popover
-              aria-label={`Pipeline #${pipeline.id}`}
-              side="left"
-              className="w-md max-w-md"
-              trigger={
-                <Row
-                  id="branch-pipeline"
-                  size="small"
-                  className={ROW}
-                  mark={
-                    <KindGlyph r={{ kind: 'pipeline', id: pipeline.id }} state={pipeline.status} className="size-3.5" />
-                  }
-                  end={statusLabel(pipeline.status)}
-                >
-                  {`Pipeline #${pipeline.id} `}
-                </Row>
-              }
-            >
-              <PipelineView gl={gl} />
-            </Popover>
+            <PipelineRow key={sessionId} gl={gl} />
           </li>
         )}
         {pipelineNote(gl?.state) && (
           <li>
-            <PipelineNote className={ROW} />
+            <NoPipeline />
           </li>
         )}
         {issue &&

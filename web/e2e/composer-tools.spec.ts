@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { after, delegate, script, subagentAsked } from './activity-helpers';
-import { openTool as openTools, systemText, toolsButton, modelButton, permits } from './composer-helpers';
+import { openTool as openTools, ownForm, systemText, toolsButton, modelButton, permits } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -449,11 +449,14 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   // A budget change while a sent message is being edited leaves the edit open and its turn in place.
   await conversation(page).getByRole('article', { name: 'Your message' }).filter({ hasText: 'keep this turn' }).hover();
   await conversation(page).getByRole('button', { name: 'Edit message', exact: true }).click();
-  const strip = page.getByRole('group', { name: 'Editing a past prompt' });
-  // The preview is read: from here a submit of the composer would rewind and resend.
-  await expect(strip.getByRole('status')).toHaveText('Removes this prompt and its reply');
+  const form = ownForm(page, 'Edit');
+  // What goes away is read: from here a submit of the composer would rewind and resend.
+  await expect(form.getByRole('button', { name: 'Rewind 1 message, then send' })).toBeVisible();
   await box.fill('replace this turn');
-  await openTools(page, 'Usage');
+  // The form has Tools in the menu of its foot.
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await panel(page).getByRole('tab', { name: 'Usage', exact: true }).click();
   const own = panel(page).getByRole('region', { name: 'Budget' });
   await own.getByRole('button', { name: 'Change' }).click();
   await own.getByRole('textbox', { name: 'Stop after' }).fill('20');
@@ -461,7 +464,7 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   await expect(own).toContainText('stops at 20');
   await closeTools(page);
   expect(sent).toHaveLength(2);
-  await expect(strip).toBeVisible();
+  await expect(form).toBeVisible();
   await expect(box).toHaveValue('replace this turn');
   await expect(conversation(page).getByText('Kept.')).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['reply keep this turn']);

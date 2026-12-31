@@ -17,6 +17,7 @@ import {
   pause,
   request,
 } from './harness';
+import { attach, ownForm, uploadsDone } from './composer-helpers';
 import { chain, changedFile, changesPanel, commitFixtures, openChanges, startYoloThread } from './workspace-helpers';
 
 /** The middle of a control, for a click that does not follow it when the page changes. */
@@ -286,6 +287,61 @@ test('Escape leaves the edit of a sent message, and its changed text is there wh
   await edit();
   await expect(field(page)).toHaveValue('count the files');
   await expect(page.getByText('Your changes from before are here again.')).toHaveCount(0);
+});
+
+test('a draft with a file is there again after Rewind, Branch and Ask aside, also after another thread and a reload', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('count the files', 'Twelve files.');
+  model.reply('another thread', 'Yes.');
+  const other = await startThread(page, project, 'another thread');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const url = await startThread(page, project, 'count the files');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await attach(page, [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') }]);
+  await uploadsDone(page);
+  await field(page).fill('Then the folders.');
+  const kept = async () => {
+    await expect(field(page)).toHaveValue('Then the folders.');
+    await expect(page.locator('#composer-form')).toContainText('notes.txt');
+  };
+  const ask = async (item: string, kind: 'Rewind' | 'Branch') => {
+    await conversation(page).getByRole('button', { name: 'Turn actions' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+    await expect(ownForm(page, kind)).toBeVisible();
+  };
+  for (const [item, kind] of [
+    ['Rewind to before this prompt…', 'Rewind'],
+    ['Branch from here', 'Branch'],
+  ] as const) {
+    await ask(item, kind);
+    await page.keyboard.press('Escape');
+    await kept();
+    // Left without an answer, it is not open again.
+    await ask(item, kind);
+    await page.goto(other);
+    await expect(conversation(page).getByText('Yes.')).toBeVisible();
+    await page.goto(url);
+    await kept();
+    await ask(item, kind);
+    await page.reload();
+    await kept();
+  }
+
+  // Beside a question aside the draft waits, and a question that was left can come back.
+  await conversation(page).getByText('Twelve files.', { exact: true }).click({ clickCount: 3 });
+  const bar = page.getByRole('toolbar', { name: 'Actions for the selected text' });
+  await bar.getByRole('button', { name: 'Ask aside' }).click();
+  await page.keyboard.type('Which?');
+  await expect(ownForm(page, 'Ask aside')).toBeVisible();
+  await page.reload();
+  await kept();
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(field(page)).toHaveValue(/^\/btw > Twelve files\.\n\nWhich\?$/);
+  await field(page).press('Escape');
+  await kept();
 });
 
 test('in an answer ArrowUp brings no old message, and a choice and a typed text do not delete each other', async ({

@@ -27,10 +27,8 @@ export interface HeldMessage {
   /** The command the text starts with, and whether it has arguments. */
   cmdName: string;
   cmdArgs: boolean;
-  /** `/btw` asks aside here. */
-  asideOK: boolean;
-  /** A past prompt is edited. */
-  editing: boolean;
+  /** What the button does while a past prompt is edited; '' without one. */
+  editing: string;
   /** The text box answers the open request, and no option does. */
   ownText: boolean;
   /** The options picked on the open question, or the plan's action. */
@@ -71,7 +69,7 @@ function describeSend({
     if (ownText) return 'Send feedback';
     return staged.includes('exit_only') ? 'Leave planning' : 'Approve plan';
   }
-  if (editing) return busy === 'send' ? 'Submitting…' : 'Rewind and send';
+  if (editing) return busy === 'send' ? 'Submitting…' : editing;
   if (busy === rules.enter) return 'Submitting…';
   // The ticked open issues, which Send starts a Thread from each.
   const issues = newTask?.issues;
@@ -88,7 +86,7 @@ const tokenReason = (tokens: string) => `${tokens} in the text: choose in the no
 
 /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
 function describeTip(
-  { task: { session, newTask, answering }, message: { cmdName, cmdArgs }, rules }: SendProps,
+  { task: { session, newTask, answering }, message: { cmdName, cmdArgs, editing }, rules }: SendProps,
   label: string,
 ): ReactNode {
   const secret = secretOf(answering);
@@ -126,7 +124,7 @@ function describeTip(
             ? `Run /${cmdName} (Enter)`
             : rules.compactOffered
               ? 'Compact the conversation, then send (Enter)'
-              : newTask?.issues
+              : newTask?.issues || editing
                 ? `${label} (Enter)`
                 : 'Send (Enter)'}
       <span className="block text-muted">Shift+Enter adds a line</span>
@@ -172,6 +170,7 @@ function Submit({
   className,
   enterSends = true,
   pressSays = false,
+  typedBefore = false,
   children,
   ...props
 }: Readonly<
@@ -184,6 +183,8 @@ function Submit({
     enterSends?: boolean;
     /** A press while it cannot send goes on all the same: a form then says at each field what is missing. */
     pressSays?: boolean;
+    /** The text was in the field before its form came, as in an edit. The form takes that for the draft of the one before, and refuses the first submit. */
+    typedBefore?: boolean;
     children: ReactNode;
   }
 >) {
@@ -192,7 +193,7 @@ function Submit({
   return (
     <Tip label={describeTip(props, label)}>
       <Button
-        type="submit"
+        type={typedBefore ? 'button' : 'submit'}
         size={size}
         round={size === 'icon-md'}
         variant="primary"
@@ -204,6 +205,7 @@ function Submit({
         onClick={(e) => {
           handlers.onSendPress();
           if (rules.sendOff && !pressSays) e.preventDefault();
+          else if (typedBefore) handlers.onSend(rules.enter);
         }}
       >
         {children}
@@ -255,7 +257,7 @@ export function SendButton(props: Readonly<SendProps>) {
   );
 }
 
-/** The answer's own Send: its name in words, so Answer never reads as another Send. */
+/** The Send of an answer and of an edit: its name in words, so that neither reads as another Send. */
 export function AnswerButton(props: Readonly<SendProps>) {
   const phone = useMedia(PHONE);
   const label = describeSend(props);
@@ -266,10 +268,11 @@ export function AnswerButton(props: Readonly<SendProps>) {
     <Submit
       {...props}
       label={label}
-      loadingFor="answer"
+      loadingFor={answering ? 'answer' : 'send'}
       size="md"
       enterSends={enterSends}
       pressSays={!!answering && shapeOf(answering.interaction) === 'fields'}
+      typedBefore={!answering}
     >
       <span>{label}</span>
       {!phone && enterSends && (

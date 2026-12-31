@@ -14,7 +14,7 @@ import {
   openPlaces,
   placeButton,
 } from './harness';
-import { useMockUtility } from './composer-helpers';
+import { ownForm, pressForm, useMockUtility } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
 import {
   allowEach,
@@ -377,8 +377,7 @@ test('Branch from here on a worktree Thread makes a new worktree on a new branch
 
   await conv.getByRole('button', { name: 'Turn actions' }).first().click();
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
-  const fork = page.getByRole('dialog', { name: 'Branch from here' });
-  await fork.getByRole('button', { name: 'Branch thread' }).click();
+  await pressForm(ownForm(page, 'Branch'), 'Branch thread');
   await expect(page).not.toHaveURL(url);
   await expect.poll(() => worktrees(project.dir).length).toBe(2);
   const branched = worktrees(project.dir).find((w) => w.path !== source.path)!;

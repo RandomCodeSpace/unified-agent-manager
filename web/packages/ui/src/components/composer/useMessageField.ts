@@ -4,8 +4,8 @@ import type { PromptMode } from '../../api';
 import { answerPlaceholder } from '../../lib/answer';
 import { historyEntries, historyKey } from '../../lib/history';
 import { uamMentions } from '../../lib/markdown';
+import type { Editing } from '../../lib/ownQuestion';
 import { useSuggestion } from '../Assist';
-import type { Editing } from '../EditResend';
 import type { ComposerTask } from './shared';
 import type { ComposerPickers } from './useComposerPickers';
 import type { MessageBoxState } from './useMessageBox';
@@ -58,11 +58,6 @@ export function useMessageField({
         box.put(step.text);
         return;
       }
-    }
-    if (e.key === 'Escape' && editing && !busy) {
-      e.preventDefault();
-      editing.onDone();
-      return;
     }
     // Esc in an empty new-Thread draft goes back Home; typed text, a held file or a ticked issue keeps it open.
     if (e.key === 'Escape' && newTask?.onLeave && !issues && !text.trim() && !hasUploads) {
