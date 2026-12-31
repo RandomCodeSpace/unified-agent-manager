@@ -2,7 +2,17 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { checked, composer, openStartAgent, openTool, projectRow, renderApp, sidebar, type User } from './render';
+import {
+  checked,
+  composer,
+  modelButton,
+  openStartAgent,
+  openTool,
+  projectRow,
+  renderApp,
+  sidebar,
+  type User,
+} from './render';
 
 async function close(user: User) {
   await user.keyboard('{Escape}');
@@ -68,7 +78,7 @@ describe('custom agent', () => {
     const { user } = renderApp('#task=t4');
     await screen.findByRole('region', { name: 'Conversation' });
     // t4 offers none of the tools: no context report, native usage, custom agents, MCP servers or open conversation.
-    await screen.findByRole('button', { name: /^Permissions:/ });
+    await modelButton();
     expect(document.getElementById('composer-tools')).toBeNull();
     history.pushState(null, '', '/#task=t7');
     window.dispatchEvent(new HashChangeEvent('hashchange'));

@@ -1,43 +1,16 @@
-// What a permission card says and offers: the patch in its detail, the order of its buttons, and why an assisted Task still asks.
+// The buttons of a permission in one row, and why an assisted Thread still asks for it.
 import { modelDisplayName, type Interaction, type Meta, type Option } from '../../api.ts';
+import { permissionButtons as placed } from '../../lib/requests.ts';
 
-/** A write request's detail is the path, a blank line and the CLI's git patch (CLI 1.0.113 starts it with a blank line of its own): those two parts, or null for any other detail. */
-export function writePatch(detail?: string): { path: string; patch: string } | null {
-  const cut = detail?.indexOf('\n\n') ?? -1;
-  const patch = !detail || cut < 0 ? '' : detail.slice(cut + 2).replace(/^\n+/, '');
-  if (!detail || !patch.startsWith('diff --git ')) return null;
-  return { path: detail.slice(0, cut), patch };
-}
-
-// Managed requests omit the automatic approval flag. Only known one-time choices can be primary.
-export function oneTimeOption(options: readonly Option[]): Option | undefined {
-  return (
-    options.find((o) => !o.reject && o.allow_once) ??
-    options.find((o) => !o.reject && !o.hint && (o.id === 'approve_once' || o.id === 'once'))
-  );
-}
-
-/** Keep the one-time choice last regardless of provider order. Risky requests have no primary action. */
+/** The buttons of the form on the message field, in their order and their weight, for a list that offers them (lib/ask.ts). */
 export function permissionButtons(
   options: readonly Option[],
   risky: boolean,
 ): { option: Option; variant: 'primary' | 'warning' | 'secondary' }[] {
-  const once = oneTimeOption(options);
-  const ordered = [
-    ...options.filter((o) => o.reject),
-    ...options.filter((o) => !o.reject && o.hint && o !== once),
-    ...options.filter((o) => !o.reject && !o.hint && o !== once),
-    ...(once ? [once] : []),
-  ];
-  return ordered.map((option) => ({
+  const { no, wider, yes } = placed(options, risky);
+  return [...no, ...wider, ...(yes ? [yes] : [])].map(({ option, scope, primary }) => ({
     option,
-    variant: option.reject
-      ? 'secondary'
-      : option.hint && option !== once
-        ? 'warning'
-        : option === once && !risky
-          ? 'primary'
-          : 'secondary',
+    variant: primary ? 'primary' : scope && !option.reject ? 'warning' : 'secondary',
   }));
 }
 

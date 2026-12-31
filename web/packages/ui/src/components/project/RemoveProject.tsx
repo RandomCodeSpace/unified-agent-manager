@@ -49,8 +49,8 @@ export function RemoveProject({
         // A thread that was not archived in the meantime is in the way again.
         open={asks && !open}
         title={`Remove ${project.name}${its} from UAM? Its folder and the conversations of Copilot stay.`}
-        keep="Keep it"
-        onKeep={stop}
+        cancelLabel="Keep it"
+        onCancel={stop}
         actions={
           <Button variant="danger" loading={busy} onClick={() => void remove()}>
             Remove project

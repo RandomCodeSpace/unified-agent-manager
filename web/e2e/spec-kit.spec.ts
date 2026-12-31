@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { pickMode } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 import {
   conversation,
   expect,

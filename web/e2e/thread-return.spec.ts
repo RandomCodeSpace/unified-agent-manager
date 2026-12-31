@@ -1,12 +1,14 @@
 // A thread that was on screen before stays ready: it comes back at once as it was, and what belonged to that visit only
 // (an open menu, a question that asks to be sure) does not. transcript-place.spec.ts has the place in older history,
 // composer-switch.spec.ts what is typed at the change.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
+  askArgs,
   closePanel,
   conversation,
   expect,
   panel,
+  request,
   send,
   startThread,
   test,
@@ -93,6 +95,97 @@ test('what another window wrote for it is in the message field', async ({ page, 
 
   await go(page, first);
   await expect(box(page)).toHaveValue('Written in the other window.');
+});
+
+test('a request has what was picked and typed for it', async ({ page, project, model }) => {
+  const requestedSchema = {
+    properties: {
+      size: {
+        type: 'string',
+        title: 'Which size?',
+        oneOf: ['Small', 'Large'].map((title) => ({ const: title, title })),
+      },
+      note: { type: 'string', title: 'What else?' },
+    },
+  };
+  const ask = { id: 'call_form', name: 'ask_user', arguments: { message: 'Two things are open.', requestedSchema } };
+  model.toolRound('ask for a size', [ask], 'It is noted.');
+  await startThread(page, project, 'ask for a size');
+  const form = request(page, /^Question/);
+  await form.getByRole('radio', { name: 'Large' }).check();
+  await form.getByRole('textbox', { name: 'What else?' }).fill('With a red edge.');
+  const first = threadId(page);
+  const other = await another(page, project, model);
+  await expect(form).toHaveCount(0);
+
+  await go(page, first);
+  await expect(form.getByRole('radio', { name: 'Large' })).toBeChecked();
+  await expect(form.getByRole('textbox', { name: 'What else?' })).toHaveValue('With a red edge.');
+  // Its first field has the focus, as the message field has it otherwise.
+  await expect(form.getByRole('textbox', { name: 'What else?' })).toBeFocused();
+  // Kept in the page too, and not only for the first way back.
+  await form.getByRole('textbox', { name: 'What else?' }).fill('With a blue edge.');
+  await go(page, other);
+  await go(page, first);
+  await expect(form.getByRole('textbox', { name: 'What else?' })).toHaveValue('With a blue edge.');
+  await expect(form.getByRole('radio', { name: 'Large' })).toBeChecked();
+  await form.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(conversation(page).getByText('It is noted.')).toBeVisible();
+});
+
+test('a request that was answered in another window is gone, and the next one is there', async ({
+  page,
+  project,
+  model,
+  context,
+}) => {
+  const ask = (id: string, question: string) => ({
+    id,
+    name: 'ask_user',
+    arguments: askArgs(question, ['Yes', 'No']),
+  });
+  chain(
+    model,
+    'ask two times',
+    [
+      [ask('call_one', 'The first one is ready. Is it right?')],
+      [ask('call_two', 'The second one is ready. Is that one right?')],
+    ],
+    'Both are right.',
+  );
+  await startThread(page, project, 'ask two times');
+  const one = request(page, 'Question: Is it right?');
+  const two = request(page, 'Question: Is that one right?');
+  await one.getByRole('radio', { name: 'No' }).check();
+  const first = threadId(page);
+  const other = await another(page, project, model);
+
+  const second = await context.newPage();
+  await second.goto(page.url());
+  await go(second, first);
+  const answer = async (form: (page: Page) => Locator) => {
+    await form(second).getByRole('radio', { name: 'Yes' }).check();
+    await form(second).getByRole('button', { name: 'Answer', exact: true }).click();
+    await expect(form(second)).toHaveCount(0);
+  };
+  await answer((at) => request(at, 'Question: Is it right?'));
+  await expect(request(second, 'Question: Is that one right?')).toBeVisible();
+
+  await go(page, first);
+  await expect(two).toBeVisible();
+  await expect(one).toHaveCount(0);
+  // Nothing is picked: what was picked was for the one before.
+  await expect(two.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(two.getByRole('textbox')).toBeFocused();
+
+  await go(page, other);
+  await answer((at) => request(at, 'Question: Is that one right?'));
+  await expect(conversation(second).getByText('Both are right.')).toBeVisible();
+  await go(page, first);
+  await expect(two).toHaveCount(0);
+  await expect(conversation(page).getByText('Both are right.')).toBeVisible();
+  await expect(box(page)).toHaveValue('');
+  await expect(box(page)).toBeFocused();
 });
 
 test('its panel is open where it was, and the message field has the focus', async ({ page, project, model }) => {

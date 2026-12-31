@@ -121,16 +121,6 @@ export async function addMockModels(
   });
 }
 
-/** Picks `item` of the composer's model menu, under the provider group `provider` when given. */
-export async function pickModel(page: Page, item: string, provider?: string) {
-  await page.getByRole('button', { name: /^Model:/ }).click();
-  const menu = page.getByRole('menu');
-  await (provider ? menu.getByRole('group', { name: provider }) : menu)
-    .getByRole('menuitemradio', { name: item })
-    .click();
-  await expect(page.getByRole('button', { name: `Model: ${item}` })).toBeVisible();
-}
-
 /** Opens Settings on the page named `label` in its rail. */
 export async function openSettings(page: Page, label: string) {
   if (!page.url().endsWith('#settings')) await page.goto('/#settings');

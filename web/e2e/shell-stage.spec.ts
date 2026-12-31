@@ -58,7 +58,7 @@ test('the sidebar row follows the turn through a permission request, and Settle 
   await expect(items).toBeHidden();
   await expect(await settleOf(row(page, project, 'Held thread'))).toHaveCount(0);
 
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Held file made.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(row(page, project, 'Held thread', 'Finished')).toBeVisible();
@@ -78,7 +78,7 @@ test("Settle with the Thread's own unsaved file asks once beside the row; Settle
     'Notes created.',
   );
   await startThread(page, project, 'write the notes file');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const own = row(page, project, 'Notes thread', 'Finished');
   await own.hover();
@@ -123,7 +123,7 @@ test("Archive counts only the Thread's own files in a shared folder", async ({ p
   await expect(threadState(page, 'Finished')).toBeVisible();
   await newThread(page, project);
   await send(page, 'write the b file');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('B written.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const writer = page.url();

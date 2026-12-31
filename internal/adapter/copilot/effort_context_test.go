@@ -21,10 +21,11 @@ func TestWebEffortContextCatalogAndCreate(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{models: []rpc.Model{
 		{ID: "auto", SupportedReasoningEfforts: []string{"high"}},
-		{ID: "tiered", SupportedReasoningEfforts: []string{"low", "high"},
+		{ID: "tiered", SupportedReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: option("high"),
 			Capabilities: rpc.ModelCapabilities{Limits: &rpc.ModelCapabilitiesLimits{MaxPromptTokens: option(int64(999))}},
 			Billing:      &rpc.ModelBilling{TokenPrices: &rpc.ModelBillingTokenPrices{MaxPromptTokens: option(int64(272)), LongContext: &rpc.ModelBillingTokenPricesLongContext{MaxPromptTokens: option(int64(922))}}}},
-		{ID: "unknown", SupportedContextTiers: []string{"long_context"}},
+		// A default that is not one of its efforts is none.
+		{ID: "unknown", SupportedContextTiers: []string{"long_context"}, DefaultReasoningEffort: option("medium")},
 	}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -38,6 +39,9 @@ func TestWebEffortContextCatalogAndCreate(t *testing.T) {
 	mo := models[1]
 	if strings.Join(mo.Efforts, ",") != "low,high" || len(mo.ContextSizes) != 2 || mo.ContextSizes[0].Tokens != 272 || mo.ContextSizes[1].Tokens != 922 {
 		t.Fatalf("tiered = %+v", mo)
+	}
+	if mo.DefaultEffort != "high" || models[0].DefaultEffort != "" || models[2].DefaultEffort != "" {
+		t.Fatalf("default efforts = %q, %q, %q", models[0].DefaultEffort, mo.DefaultEffort, models[2].DefaultEffort)
 	}
 	ctx := context.Background()
 	if _, err := p.Open(ctx, agentapi.OpenRequest{SessionID: "new", Model: "tiered", Effort: "high", ContextSize: "long_context", Events: &recSink{}}); err != nil {

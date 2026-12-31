@@ -91,13 +91,8 @@ test('a question starts with the options its agent recommends', () => {
 });
 
 test('the placeholder invites a typed answer, which replaces a staged option', () => {
-  assert.equal(answerPlaceholder(both, false), 'Type your answer…');
-  assert.equal(answerPlaceholder(both, true), 'Or type your own answer…');
-  assert.equal(answerPlaceholder(optionsOnly, false), 'Choose an option above…');
-  assert.equal(
-    answerPlaceholder({ custom: true, choices: ['CSV', 'Markdown'] }, false),
-    'Choose an option above, or type your answer…',
-  );
+  assert.equal(answerPlaceholder({}), 'Type your answer…');
+  assert.equal(answerPlaceholder({ choices: ['CSV', 'Markdown'] }), 'Or type your own answer…');
 });
 
 test('a choice splits into its label and what picking it changes; "(Recommended)" is a mark, not words', () => {
@@ -147,14 +142,18 @@ test('an optional form field may be sent empty; a required one may not', () => {
 });
 
 test('a form field says what it takes', () => {
-  assert.equal(answerPlaceholder(optionalCount, false), 'Type a number, or leave it empty…');
-  assert.equal(answerPlaceholder(requiredName, false), 'Type your answer…');
-  assert.equal(fieldHint(optionalCount.field), 'Optional · whole number · 1 to 5');
-  assert.equal(fieldHint(requiredName.field), 'Required · at least 2 characters');
+  assert.equal(answerPlaceholder(optionalCount), 'Type a number, or leave it empty…');
+  assert.equal(answerPlaceholder(requiredName), 'Type your answer…');
+  assert.equal(fieldHint(optionalCount.field), '1 to 5');
+  assert.equal(fieldHint(requiredName.field), 'required, at least 2 characters');
+  assert.equal(fieldHint({ name: 'n', type: 'integer' }), 'whole number');
   assert.equal(
     fieldHint({ name: 'e', type: 'string', format: 'email', max_length: 80 }),
-    'Optional · email address · at most 80 characters',
+    'at most 80 characters',
+    'the browser has a field of its own for an address, a link and a date',
   );
-  assert.equal(fieldHint({ name: 't', type: 'array', required: true, max_items: 2 }), 'Required · at most 2 choices');
-  assert.equal(fieldHint(undefined), null);
+  assert.equal(fieldHint({ name: 'd', type: 'string', format: 'date-time' }), 'date and time (RFC 3339)');
+  assert.equal(fieldHint({ name: 't', type: 'array', required: true, max_items: 2 }), 'required, at most 2 choices');
+  assert.equal(fieldHint({ name: 'c', type: 'string', min_length: 6, max_length: 6 }), '6 characters');
+  assert.equal(fieldHint(undefined), '');
 });

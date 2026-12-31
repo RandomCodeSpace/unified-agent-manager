@@ -108,7 +108,11 @@ export function TerminalTab({
         />
       ) : (
         <Fragment key={doc.key}>
-          <OutputBar {...{ session, names }} output={doc.output} text={doc.output.markdown ? doc.output.text : ''} />
+          <OutputBar
+            {...{ session, names }}
+            output={doc.output}
+            text={doc.output.markdown || doc.output.reasons ? doc.output.text : ''}
+          />
           <CommandRead output={doc.output} />
         </Fragment>
       )}
@@ -216,7 +220,9 @@ function OutputBar({ session, output, command, names, text }: Readonly<OutputPro
             {stop.error}
           </Text>
         )}
-        {text && <CopyButton text={text} label="Copy the output" size="small" />}
+        {text && (
+          <CopyButton text={text} label={output.reasons ? 'Copy the command' : 'Copy the output'} size="small" />
+        )}
         {running && !readOnly(session) && !command.stop_refused && (
           <Button
             size="sm"

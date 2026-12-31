@@ -7,7 +7,6 @@ import {
   LIVE,
   newRequestId,
   readOnly,
-  type Interaction,
   type Item,
   type Project,
   type SessionDetail,
@@ -23,7 +22,6 @@ import { type HistoryRequest } from '../../state';
 import type { Fill } from '../Composer';
 import { HandoffCard, InterruptedCard } from '../Handoff';
 import { HistoryAnchor } from '../HistoryAnchor';
-import { InteractionCard } from '../Interactions';
 import { HistoryStatus } from '../HistoryStatus';
 import { QuoteBar } from '../QuoteBar';
 import { RewindHold, RewindPanel } from '../Rewind';
@@ -42,12 +40,10 @@ import {
 import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Collapse } from '../ui/collapse';
 import type { ThreadPanelControl } from './useThreadPanel';
 import { OwnMessagesRail } from './OwnMessagesRail';
 import type { useBranchAndRewind } from './useBranchAndRewind';
 import type { useEditResend } from './useEditResend';
-import type { useRequestCards } from './useRequestCards';
 import type { useStopCause } from './useStopCause';
 import type { TaskHistory } from './useTaskHistory';
 import { lazyAgain } from '../../lib/lazyAgain';
@@ -108,10 +104,8 @@ interface TaskConversationProps {
   control: ThreadPanelControl;
   branching: ReturnType<typeof useBranchAndRewind>;
   editResend: ReturnType<typeof useEditResend>;
-  requests: ReturnType<typeof useRequestCards>;
   stopCause: ReturnType<typeof useStopCause>;
   onSessionUpdate: (s: SessionSummary) => void;
-  onInteractionUpdate: (sessionId: string, i: Interaction) => void;
   /** Puts the start of a reply in the composer: why the owner denied the request that ended the turn, or a quote. */
   onExplain: (text: string, how?: Fill['how']) => void;
   /** The composer asks for a secret: no quote goes there. */
@@ -179,10 +173,8 @@ function Messages({
   control: { openTurnChanges, openChanges },
   branching: { fork, chooseFork, closeFork, rewindAt, chooseRewind, closeRewind },
   editResend: { chooseEdit, editError },
-  requests: { cards, carded, removeCard },
   stopCause: { cutCall, why, failureDetail, transcriptItems },
   onSessionUpdate,
-  onInteractionUpdate,
   onExplain,
   dock,
   liveDock,
@@ -441,19 +433,6 @@ function Messages({
               ))}
           </output>
         )}
-        {cards.map((i) => {
-          const active = session.interactions.some((x) => x.id === i.id && carded(x));
-          return (
-            <Collapse key={i.id} open={active} className="-mt-4" inner="pt-4" onClosed={() => removeCard(i.id)}>
-              <InteractionCard
-                active={active}
-                session={session}
-                interaction={i}
-                onUpdate={(next) => onInteractionUpdate(session.id, next)}
-              />
-            </Collapse>
-          );
-        })}
         {session.denied && session.state === 'completed' && !session.history_after && !viewed && (
           <DeniedLine denied={session.denied} onExplain={onExplain} />
         )}

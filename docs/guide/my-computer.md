@@ -8,7 +8,7 @@ covers:
   - internal/web/computer/
   - internal/web/my_computer_test.go
   - web/e2e/my-computer.spec.ts
-  - web/packages/ui/src/components/ComposerComputer.tsx
+  - web/packages/ui/src/components/ask/OtherBodies.tsx
   - web/packages/ui/src/components/settings/my-computer.tsx
   - web/packages/ui/src/components/workColumn/computer.tsx
 ---

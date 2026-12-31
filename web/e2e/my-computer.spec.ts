@@ -3,7 +3,7 @@
 // the script behind the tunnel; the script itself has its own test (internal/web/computer/testdata).
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { conversation, expect, send, startThread, test, toolResult } from './harness';
+import { conversation, expect, request, send, startThread, test, toolResult } from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
 
 const KEY = '0a'.repeat(32);
@@ -43,9 +43,9 @@ test('a command waits for the owner, Always allow puts it on the list, and Setti
     model.toolRound('clean up', [call('call_three', 'Remove-Item a:2')], 'I left it there.');
     await startThread(page, project, 'open the page');
 
-    await expect(page.getByRole('main').getByText('Run this command on your computer?', { exact: true })).toBeVisible();
+    await expect(request(page, 'Run this command on your computer?')).toBeVisible();
     // As it shows: "More below" is there only for a long command.
-    await expect(page.getByRole('region', { name: 'Command' })).toHaveText('Start-Process a:1', { useInnerText: true });
+    await expect(page.getByRole('group', { name: 'Command' })).toHaveText('Start-Process a:1', { useInnerText: true });
     await expect(page.getByText('Always allow adds Start-Process a:*', { exact: true })).toBeVisible();
     // No key runs a command.
     await page.keyboard.press('Enter');

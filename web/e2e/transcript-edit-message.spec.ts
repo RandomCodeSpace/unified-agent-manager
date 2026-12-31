@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sendBy } from './composer-helpers';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, request } from './harness';
 import { lines, perLine } from './transcript-helpers';
 import { capturedTurn, startYoloThread } from './workspace-helpers';
 
@@ -32,7 +32,7 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   model.reply('stream slowly', lines(40), perLine(250));
   await startThread(page, project, 'hold this turn open');
   const conv = conversation(page);
-  const allow = conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow once' });
+  const allow = request(page, 'Write a file').getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
   const original = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'hold this turn open' });
   const edit = original.getByRole('button', { name: 'Edit message' });

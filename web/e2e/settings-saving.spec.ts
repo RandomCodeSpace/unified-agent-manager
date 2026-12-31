@@ -2,6 +2,7 @@ import { sealedSettings } from './state';
 // Service settings: saved at once, still there after a reload, refused with the reason.
 import fs from 'node:fs';
 import path from 'node:path';
+import { modelButton, permits, works, pickModel } from './composer-helpers';
 import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
@@ -97,9 +98,9 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
 
     await openSettings(page, 'New threads');
     const threads = page.getByRole('region', { name: 'New threads' });
-    const pickModel = threads.getByRole('combobox', { name: 'Model', exact: true });
-    await pickModel.selectOption({ label: 'Mock Two' });
-    await expect(pickModel.locator('option:checked')).toHaveText('Mock Two');
+    const modelField = threads.getByRole('combobox', { name: 'Model', exact: true });
+    await modelField.selectOption({ label: 'Mock Two' });
+    await expect(modelField.locator('option:checked')).toHaveText('Mock Two');
     const pickMode = threads.getByRole('combobox', { name: 'Mode', exact: true });
     await pickMode.selectOption({ label: 'Allow all' });
     await expect(pickMode.locator('option:checked')).toHaveText('Allow all');
@@ -110,8 +111,8 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
     await page.reload();
     await openHome(page);
     await newThread(page, project);
-    await expect(page.getByRole('button', { name: 'Model: Mock Two' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Allow all/ })).toBeVisible();
+    await expect(modelButton(page)).toHaveAccessibleName(works('Mock Two'));
+    await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
     await send(page, 'run on the default model');
     await expect(conversation(page).getByText('Reply from the default model.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -158,7 +159,7 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
     await page.reload();
     await openHome(page);
     await newThread(page, project);
-    await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe/ })).toBeVisible();
+    await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
     await expect(
       page.getByText(
         'Assisted is unavailable (GitHub Copilot is signed out; sign in to use the gpt-6-luna reviewer model), so this thread starts in Safe.',
@@ -211,8 +212,7 @@ test('a typed API key is never shown or returned again, is not stored in plain t
 
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await newThread(page, project);
-    await page.getByRole('button', { name: /^Model:/ }).click();
-    await page.getByRole('menu').getByRole('group', { name }).getByRole('menuitemradio', { name: 'keyed-1' }).click();
+    await pickModel(page, 'keyed-1', name);
     await send(page, 'answer with the kept key');
     await expect(conversation(page).getByText('Answered with the kept key.')).toBeVisible();
     // aimock's journal redacts the Authorization header, so the key itself is not compared.

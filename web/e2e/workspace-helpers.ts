@@ -3,8 +3,18 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
-import { pickMode } from './activity-helpers';
-import { conversation, newThread, openHome, openPlaces, placeButton, send, type Model, type Project } from './harness';
+import { pickMode } from './composer-helpers';
+import {
+  conversation,
+  freshPointer,
+  newThread,
+  openHome,
+  openPlaces,
+  placeButton,
+  send,
+  type Model,
+  type Project,
+} from './harness';
 
 /** Starts a Thread in Yolo mode, so a shell round asks for no permission, and returns its URL. */
 export async function startYoloThread(page: Page, project: Project, prompt: string) {
@@ -61,15 +71,15 @@ export const commitFixtures = (dir: string, files: Record<string, string>) => {
 
 /**
  * Approves `count` permission requests in the order they show (Safe mode asks
- * for create, edit and bash). Each answered card must leave before the next
- * click: a round's requests show at once, and the next round's can show while
- * the answered card is still leaving.
+ * for create, edit and bash). The next request comes to the place of the
+ * answered one, with new buttons, so each click is one of its own.
  */
 export async function allowEach(page: Page, count: number) {
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' }).first();
+  const allow = page.getByRole('button', { name: 'Allow once' }).first();
   for (let i = 0; i < count; i++) {
     let button: ElementHandle | null = null;
-    // A card can be drawn again just after it shows, which detaches the button held here; the click has not happened then.
+    await freshPointer(page);
+    // The form can be drawn again just after it shows, which detaches the button held here; the click has not happened then.
     await expect(async () => {
       await expect(allow).toBeVisible();
       button = await allow.elementHandle();

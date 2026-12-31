@@ -87,7 +87,8 @@ test('an old decision stays inspectable through reload and cannot answer the nex
     // Even a new frame repeating the old pending state cannot reopen a terminal request.
     mock.broadcast('interaction', { session_id: task.id, interaction: prior });
   });
-  const card = within(await screen.findByRole('group', { name: next.title }));
+  const card = within(await screen.findByRole('form', { name: /^Permission: / }));
+  expect(card.getByText(next.detail)).toBeTruthy();
   const deny = card.getByRole('button', { name: 'Deny' });
   await user.click(log().getByRole('button', { name: /this turn's details$/ }));
   expect(await log().findByText(/Answered .*Allow once/i)).toBeTruthy();

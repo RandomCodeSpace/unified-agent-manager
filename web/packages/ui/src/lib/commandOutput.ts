@@ -1,4 +1,5 @@
 import type { CommandResult } from '../api';
+import type { RiskReason } from './shellRisk';
 import type { BackgroundCommand } from './subagents';
 
 /** What a command printed, read in Terminal: an agent's shell, a check of the last turn, or a `/command` of Copilot (`/context`, `/env`, `/skills`…). */
@@ -14,6 +15,8 @@ export interface CommandOutput {
   markdown: boolean;
   /** A background shell: its output is read from the service, in chunks, and `text` stays empty. */
   shell?: { sessionId: string; taskId: string };
+  /** What the text can do, with its lines: it is then a command to read, and nothing that one printed. */
+  reasons?: RiskReason[];
 }
 
 export const outputHeading = (output: CommandOutput): string => output.title ?? `/${output.name}`;

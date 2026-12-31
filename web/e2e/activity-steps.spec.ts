@@ -1,4 +1,5 @@
 // What the agent is doing: live tool steps, model and local phases, background shells, retries.
+import { pickMode } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -12,7 +13,7 @@ import {
   liveLine,
   stepsSoFar,
 } from './harness';
-import { commandsSection, pickMode, script } from './activity-helpers';
+import { commandsSection, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';
@@ -99,7 +100,7 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
   // A thread that waits on the owner does not work: the count goes, and the list has all Threads again.
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   await expect(working).toHaveCount(0);
-  await expect(now).toContainText('Run a shell command');
+  await expect(now).toContainText('Allow printf x > phase.txt');
   await page.getByRole('button', { name: 'Allow once' }).click();
 
   await expect(live).toContainText('Running');

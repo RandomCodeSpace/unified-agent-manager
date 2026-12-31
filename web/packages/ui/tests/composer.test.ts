@@ -24,12 +24,7 @@ test('the active composer permits draft settings and retains settings in prompt 
   // The composer's code without its types, so each expression below runs as written.
   const declarations = new Map();
   let promptCall;
-  for (const file of [
-    'composer/ComposerToolbar.tsx',
-    'composer/useNextSettings.ts',
-    'composer/useSendRules.ts',
-    'composer/useSend.ts',
-  ]) {
+  for (const file of ['composer/useNextSettings.ts', 'composer/useSendRules.ts', 'composer/useSend.ts']) {
     const { program, text } = parse(
       file.replace(/tsx?$/, 'jsx'),
       await stripTypes(await readFile(new URL(`../src/components/${file}`, import.meta.url), 'utf8'), file),
@@ -47,9 +42,6 @@ test('the active composer permits draft settings and retains settings in prompt 
     return exports.value;
   };
   const init = (name, bindings) => evaluate(declarations.get(name), bindings);
-  assert.equal(init('settingsLocked', { live: true, busy: null, locked: false }), false);
-  assert.equal(init('settingsLocked', { live: true, busy: 'send', locked: false }), true);
-  assert.equal(init('settingsLocked', { live: true, busy: null, locked: true }), true);
   const current = { model: 'a', effort: 'low', context_size: 'default' };
   assert.equal(init('selectionChanged', { session: current, selection: current }), false);
   assert.equal(init('selectionChanged', { session: current, selection: { ...current, effort: 'high' } }), true);

@@ -1,6 +1,7 @@
 // The reader's place in each Thread: leaving one and coming back shows it where it was left, and at its end only if it was left there.
 import type { Page } from '@playwright/test';
-import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
+import { agentRow, agentsSection, delegate, script, subagentAsked } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 import {
   conversation,
   expect,

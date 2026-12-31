@@ -117,13 +117,26 @@ describe('add project', () => {
     expect(page.getByRole('textbox', { name: 'Name' })).toHaveProperty('placeholder', 'scratch');
   });
 
-  test('a path that is not there keeps Add project off and says why', async () => {
-    const { user, page, folders } = await addAlone();
-    await user.type(pathField(page), '/home/user/nowhere{Enter}');
-    expect(await page.findByText('This folder does not exist')).toBeTruthy();
+  test('a path that is not there stays to be corrected, with the reason, and cannot be added', async () => {
+    const { user, page, list, folders } = await addAlone();
+    await user.type(pathField(page), '/home/user/project{Enter}');
+    expect((await page.findByRole('alert')).textContent).toBe('This folder does not exist');
+    expect(pathField(page)).toHaveProperty('value', '/home/user/project');
     expect(addButton(page)).toHaveProperty('disabled', true);
-    await user.click(page.getByRole('button', { name: 'user' }));
-    expect(await folders.findByRole('option', { name: /^projects/ })).toBeTruthy();
+    expect(folders.getByRole('option', { name: /^projects/ })).toBeTruthy();
+    await user.type(pathField(page), 's');
+    expect(page.queryByRole('alert')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(await folders.findByRole('option', { name: /^archive/ })).toBeTruthy();
+    expect(chosen(page)?.textContent).toBe('projects');
+    expect(pathField(page)).toHaveProperty('value', '');
+    expect(document.activeElement).toBe(list);
+    await waitFor(() => expect(addButton(page)).toHaveProperty('disabled', false));
+    // The next written path starts from the folder that shows now.
+    await user.type(pathField(page), 'nowhere/at/all{Enter}');
+    await page.findByRole('alert');
+    expect(chosen(page)?.textContent).toBe('projects');
+    await user.type(pathField(page), '{Escape}');
     await waitFor(() => expect(addButton(page)).toHaveProperty('disabled', false));
   });
 

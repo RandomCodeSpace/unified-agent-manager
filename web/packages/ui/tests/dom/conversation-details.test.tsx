@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask, readIt } from './render';
+import { composer, log, modelButton, openModels, openTask, readIt, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -49,15 +49,22 @@ test('a file alone keeps both ways to send while a turn runs', async () => {
 
 test('each permission says what it lets through, in one line', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Permissions:/);
-  expect(menu.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
-    'Safe Asks before risky actions',
-    'Assisted A small model approves; the rest ask you',
-    'Allow all Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
-  ]);
+  const menu = await openModels(user);
+  const said: Record<string, string> = {
+    Safe: 'Asks before risky actions.',
+    Assisted: 'A small model approves; the rest ask you.',
+    'Allow all':
+      'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads.',
+  };
+  const names = menu.getAllByRole('radio').map((radio) => wordsOf(radio));
+  expect(names).toEqual(Object.keys(said));
+  for (const [name, words] of Object.entries(said)) {
+    await user.click(menu.getByRole('radio', { name }));
+    expect(await menu.findByText(words)).toBeTruthy();
+  }
 });
 
-test('beside a question a Safe Thread has no permission button, and its budget still opens', async () => {
+test('beside a question a Safe Thread has no button of the model menu, and its budget still opens', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't17')!;
   task.capabilities = { ...task.capabilities, usage: true };
@@ -65,7 +72,7 @@ test('beside a question a Safe Thread has no permission button, and its budget s
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull();
+  expect(document.getElementById('composer-model')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
 });
@@ -76,7 +83,7 @@ test('Assisted stays in sight beside a question', async () => {
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.getByRole('button', { name: /^Permissions: .*Assisted/ })).toBeTruthy();
+  expect(await modelButton(/, Permissions: Assisted$/)).toBeTruthy();
 });
 
 test('Decline gives the focus back to the message box', async () => {

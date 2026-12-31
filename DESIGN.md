@@ -30,8 +30,8 @@ Each ground has one job, so a reader sees at once what a part is:
 - **Paper**, the page: text, lists and notes, without a box.
 - **Well**, a little lower than the page: what a machine writes, such as code,
   commands and output.
-- **Card**, raised: only an object with its own actions, such as a question, an
-  approval, a chart, a table or a file.
+- **Card**, raised: only an object with its own actions, such as a chart, a table or a
+  file.
 - **Tint**, a quiet blue: the words of the owner.
 
 Menus and the message field float above the page, and windows are above both. In
@@ -77,6 +77,23 @@ The text starts where the text of the conversation starts. The buttons stand at 
 right.
 
 ## Composer
+
+Each request of the agent has one form, on the message field: a permission, a choice, a
+form, a password, a link and a plan. From the top:
+
+- The head in orange says what it is and who asks, what it asks, and "1 of 3".
+- Then comes what to decide. Only this part scrolls, and it is never higher than 45% of
+  the window. A long command has beside it what is dangerous, with its lines. A form
+  has its fields in 3, 2 or 1 columns.
+- The text line is there while a text can answer or guide the turn.
+- The foot has **⋯**, **Attach** and **Stop**, one quiet note, no, 24 px of room, the
+  wider yes, and yes at the place of Send. On a phone, the wider yes has a line of its
+  own.
+
+Yes is blue, but not for a command that deletes, changes rights or goes outside. The
+wider yes is short, and the note says all that it allows. More requests have one line
+each, and the next one opens at the same place after an answer. In the conversation, a
+request has a line only after its answer.
 
 [[guide/conversation#Composer layout]] · [[guide/conversation#Prompt delivery]] · [[guide/threads#Stop turn]]
 

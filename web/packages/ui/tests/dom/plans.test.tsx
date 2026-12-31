@@ -5,7 +5,7 @@ import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask, readIt, checked, off } from './render';
+import { composer, log, openTask, readIt, checked, off } from './render';
 
 function fixture(overrides: Partial<PlanReview> = {}) {
   const state = data.seed();
@@ -40,7 +40,7 @@ function fixture(overrides: Partial<PlanReview> = {}) {
 const box = () => within(composer().form!);
 
 describe('native plan review', () => {
-  test('a question that waits while the plan holds the composer is a card, not hidden', async () => {
+  test('a question that waits while the plan has the field is one line below it, and a press opens it', async () => {
     const { task } = fixture();
     task.capabilities.questions = true;
     task.interactions.push({
@@ -52,11 +52,15 @@ describe('native plan review', () => {
       questions: [{ text: 'Which database?', custom: true, choices: ['Postgres', 'SQLite'] }],
     });
     task.pending = 2;
-    await openTask('t16');
+    const { user } = await openTask('t16');
     await box().findByText('Plan ready');
-    const card = within(log().getAllByRole('group', { name: 'Which database?' })[0]);
-    expect(card.getByRole('button', { name: 'Answer' })).toBeTruthy();
-    expect(card.getByRole('button', { name: 'Decline' })).toBeTruthy();
+    const others = within(box().getByRole('list', { name: 'Other requests' }));
+    await user.click(others.getByRole('button', { name: /^Question: Which database\?/ }));
+    expect(box().getByRole('radio', { name: 'Postgres' })).toBeTruthy();
+    expect(box().getByRole('button', { name: 'Decline' })).toBeTruthy();
+    expect(within(box().getByRole('list', { name: 'Other requests' })).getByRole('button').textContent).toContain(
+      'Plan ready',
+    );
   });
 
   test('a closed Task keeps the reviewed snapshot while its current draft is honestly unavailable', async () => {
@@ -151,12 +155,13 @@ describe('native plan review', () => {
     window.innerHeight = 844;
     fixture({ summary: 'Create the fixture file and its nested plan, then verify both markers. '.repeat(20) });
     await openTask('t16');
-    const summary = box().getByText(/Create the fixture file/);
-    const scroller = summary.closest('.overflow-y-auto');
-    expect(scroller).toBeTruthy();
+    const scroller = box().getByRole('region', { name: 'Summary' });
+    expect(scroller.textContent).toContain('Create the fixture file');
+    // What Approve does stands beside it, also while the actions are out of sight.
+    expect(box().getAllByText('Implement interactively')).toHaveLength(2);
     const actions = box().getAllByRole('radio');
     expect(actions).toHaveLength(4);
-    for (const radio of actions) expect(scroller!.contains(radio)).toBe(false);
+    for (const radio of actions) expect(scroller.contains(radio)).toBe(false);
   });
   test('a summary written as a list keeps its line breaks, as plain text', async () => {
     fixture({ summary: '- Add `PLAN.md`\n- Verify it' });
@@ -249,8 +254,7 @@ describe('native plan review', () => {
     const { user, mock } = await openTask('t16');
     expect(off(box().getByRole('radio', { name: 'Implement interactively' }))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
-    const menu = await openMenu(user, 'More actions');
-    await user.click(menu.getByRole('menuitem', { name: 'Stop turn' }));
+    await user.click(box().getByRole('button', { name: 'Stop turn' }));
     await waitFor(() => expect(box().queryByText('Plan ready')).toBeNull());
     expect(mock.received).toEqual([]);
   });

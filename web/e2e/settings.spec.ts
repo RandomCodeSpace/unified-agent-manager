@@ -1,3 +1,4 @@
+import { pickModel } from './composer-helpers';
 import { conversation, expect, newThread, send, test, threadState } from './harness';
 
 test('a custom provider added in Settings with Load models runs a Thread and survives a reload', async ({
@@ -37,9 +38,7 @@ test('a custom provider added in Settings with Load models runs a Thread and sur
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   await newThread(page, project);
-  await page.getByRole('button', { name: /^Model:/ }).click();
-  await page.getByRole('menu').getByRole('group', { name }).getByRole('menuitemradio', { name: 'gpt-4o' }).click();
-  await expect(page.getByRole('button', { name: 'Model: gpt-4o' })).toBeVisible();
+  await pickModel(page, 'gpt-4o', name);
   await send(page, 'use the new provider');
   await expect(conversation(page).getByText('Reply from the provider added in Settings.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

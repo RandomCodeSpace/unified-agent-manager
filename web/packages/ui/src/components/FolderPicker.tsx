@@ -23,6 +23,8 @@ interface Want {
   fallback?: boolean;
   /** The letters of the path field, sent once the folder holds more than one listing shows: the server filters before its cap. */
   filter?: string;
+  /** The path is written by a person: this folder keeps its place until the other one is there, and the words stay. */
+  from?: Want;
 }
 
 interface Listing extends DirList {
@@ -37,7 +39,7 @@ const FILTER_MS = 250;
 /**
  * The choice of a folder: the one that shows, or the row in it that is selected, is the target. In the path field a
  * press on a part opens that folder, letters filter the folders that show, and a complete path opens with Enter or Open;
- * until then nothing is the target.
+ * until then nothing is the target. A path that cannot open stays in the field, with the reason.
  */
 export function useFolderChoice({ start, fallback = false }: { start: string; fallback?: boolean }) {
   const api = useApi();
@@ -50,6 +52,8 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   const [text, setText] = useState('');
   // The field keeps its letters itself: another number is a new field, without any.
   const [field, setField] = useState(0);
+  /** Why the written path did not open. */
+  const [refused, setRefused] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
@@ -62,17 +66,32 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
     () => (listing?.entries ?? []).filter((entry) => entry.name.toLowerCase().includes(filter.toLowerCase())),
     [listing, filter],
   );
-  const shownPath = want.path ?? listing?.path ?? '';
+  /** What the folders on the screen are of: a written path that is not there yet has not taken their place. */
+  const here = (loading && want.from) || want;
+  const shownPath = here.path ?? listing?.path ?? '';
   const ready = !loading && !listing.error && !creating && !createBusy && !typedPath && (!filter || !!selected);
   // A path, not an index: a folder just created is the target before the re-list shows it.
   const target = ready ? (selected ?? listing.path) : null;
 
+  const focusList = () => root.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+  const clearText = () => {
+    setText('');
+    setRefused('');
+    setField((n) => n + 1);
+  };
   useEffect(() => {
     latest.current = want;
     let live = true;
     api
       .listDirs(want.path, want.hidden, want.filter)
-      .then((l) => live && setListing({ ...l, for: want }))
+      .then((l) => {
+        if (!live) return;
+        setListing({ ...l, for: want });
+        if (!want.from) return;
+        // The keyboard goes from the written path to its folders.
+        if (root.current?.contains(document.activeElement)) focusList();
+        clearText();
+      })
       .catch((e: unknown) => {
         if (!live) return;
         const status = e instanceof ApiError ? e.status : 0;
@@ -84,6 +103,11 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
         const path = want.path ?? '';
         const error =
           path && !path.startsWith('/') ? 'Enter an absolute folder path' : listingError(status, describeError(e));
+        if (want.from) {
+          setRefused(error);
+          setWant(want.from);
+          return;
+        }
         setListing({ path, parent: parentOf(path), entries: [], truncated: false, for: want, error });
       });
     return () => {
@@ -94,20 +118,14 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   // A folder past the listing's cap is found by the server: the letters go to it once typing rests.
   const serverFilter = listing?.truncated || want.filter ? filter : '';
   useEffect(() => {
-    if ((want.filter ?? '') === serverFilter) return;
+    if (want.from || (want.filter ?? '') === serverFilter) return;
     const timer = window.setTimeout(
       () => setWant((w) => ({ path: w.path, hidden: w.hidden, ...(serverFilter && { filter: serverFilter }) })),
       FILTER_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [serverFilter, want.filter]);
+  }, [serverFilter, want.from, want.filter]);
 
-  const focusList = () => root.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
-  const clearText = () => {
-    if (!text) return;
-    setText('');
-    setField((n) => n + 1);
-  };
   const endCreate = () => {
     setCreating(false);
     setCreateError(null);
@@ -115,23 +133,28 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   function open(path: string) {
     setWant({ path: cleanPath(path), hidden: want.hidden });
     setSelected(null);
-    clearText();
+    if (text) clearText();
     endCreate();
     focusList();
+  }
+  /** Opens what is written in the path field, or the pressed part of it. */
+  function openWritten(path: string) {
+    setWant({ path: cleanPath(path), hidden: want.hidden, from: here });
+    setSelected(null);
+    setRefused('');
+    endCreate();
   }
   function select(path: string | null) {
     setSelected(path);
     if (path && typedPath) clearText();
   }
-  /** Enter after some letters: the folder with this name, else the first one that shows, else what is written. */
-  function take() {
-    const name = filter.toLowerCase();
-    const hit = entries.find((entry) => entry.name.toLowerCase() === name) ?? entries.at(0);
-    open(hit?.path ?? `${shownPath}/${filter}`);
-  }
+  /** The folder that Enter opens after some letters: the one with this name, else the first one that shows. */
+  const hit = filter
+    ? (entries.find((entry) => entry.name.toLowerCase() === filter.toLowerCase()) ?? entries.at(0))
+    : undefined;
   function showHidden(hidden: boolean) {
     if (!hidden && entries.find((entry) => entry.path === selected)?.hidden) setSelected(null);
-    setWant({ ...want, hidden, fallback: false });
+    setWant({ ...here, hidden, fallback: false, from: undefined });
   }
   async function create() {
     const name = newName.trim();
@@ -183,11 +206,16 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
     createBusy,
     createError,
     hidden: want.hidden,
-    setText,
+    refused,
+    hit,
+    setText: (next: string) => {
+      setText(next);
+      setRefused('');
+    },
     setNewName,
     open,
+    openWritten,
     select,
-    take,
     showHidden,
     focusList,
     startCreate: () => {
@@ -263,7 +291,7 @@ export function FolderBrowser({
     if (key === 'ArrowDown') {
       if (!c.selected && entries.length) select(entries[0].path);
       c.focusList();
-    } else if (key === 'Enter' && c.filter) c.take();
+    } else if (key === 'Enter' && c.hit) open(c.hit.path);
     else return;
     e.preventDefault();
   };
@@ -297,7 +325,7 @@ export function FolderBrowser({
           className="min-w-0 flex-1 basis-56"
           value={c.path}
           placeholder={phone ? 'Name or path' : 'Type a folder name, or paste a path'}
-          onValueChange={open}
+          onValueChange={c.openWritten}
           onTextChange={c.setText}
           onBeforeInput={letGo}
           onPaste={letGo}
@@ -308,6 +336,11 @@ export function FolderBrowser({
           Hidden folders
         </Checkbox>
       </div>
+      {c.refused && (
+        <Note tone="error" role="alert" className={page ? 'px-4.5 pb-1 sm:px-6' : 'pt-1'}>
+          {c.refused}
+        </Note>
+      )}
       {children}
       <div className={cn('flex min-h-0 flex-1 flex-col', page ? 'px-2 pb-2 sm:px-3.5 sm:pb-3' : 'mt-2')}>
         {creating ? (

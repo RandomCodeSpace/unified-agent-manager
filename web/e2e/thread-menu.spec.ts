@@ -3,7 +3,7 @@
 // first-thread.spec.ts, the MCP servers in settings-mcp.spec.ts and Close conversation in nav-shell.spec.ts.
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { conversation, expect, openHome, rowName, startThread, test, threadState, type Project } from './harness';
+import { expect, openHome, rowName, startThread, test, threadState, type Project } from './harness';
 import { git } from './workspace-helpers';
 
 const actions = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Thread actions' });
@@ -56,7 +56,7 @@ test('the menu has the same rows in the same order in every state, and its subme
 
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   await expectRows(['Pin', 'Rename', 'Changes', ...middle, 'Settle | answer first', 'Archive']);
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const finished = ['Pin', 'Rename', 'Changes | 1 file', ...middle, 'Settle', 'Archive'];
   await expectRows(finished);

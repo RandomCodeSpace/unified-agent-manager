@@ -10,6 +10,9 @@ import {
   suggest,
   useMockUtility,
   useSecondModel,
+  modelButton,
+  permits,
+  works,
 } from './composer-helpers';
 import {
   conversation,
@@ -293,23 +296,23 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
     await expect(sidebarRow(page, 'Renamed by command')).toBeVisible();
 
     await runCommand(page, `/model mock/${SECOND_MODEL.modelId}`);
-    await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
+    await expect(modelButton(page)).toHaveAccessibleName(works(SECOND_MODEL.displayName));
 
-    const mode = page.getByRole('button', { name: /^Permissions: / });
+    const mode = modelButton(page);
     await runCommand(page, '/yolo on', '/allow-all');
-    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
+    await expect(mode).toHaveAccessibleName(permits('Allow all'));
     expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({
       name: 'Renamed by command',
       model: `mock/${SECOND_MODEL.modelId}`,
       mode: 'yolo',
     });
     await runCommand(page, '/yolo off', '/allow-all');
-    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
+    await expect(mode).toHaveAccessibleName(permits('Safe'));
 
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renamed by command');
-    await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
-    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
+    await expect(modelButton(page)).toHaveAccessibleName(works(SECOND_MODEL.displayName));
+    await expect(mode).toHaveAccessibleName(permits('Safe'));
     // No command asked the model anything.
     expect(
       model
@@ -331,8 +334,8 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await openHome(page);
   await newThread(page, project);
   const box = messageBox(page);
-  const mode = page.getByRole('button', { name: /^Permissions: / });
-  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
+  const mode = modelButton(page);
+  await expect(mode).toHaveAccessibleName(permits('Safe'));
 
   // Another command the draft cannot run is refused with the reason and kept; nothing starts and the mode stays.
   await box.fill('/allow-all on');
@@ -344,13 +347,13 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await box.press('Enter');
   await expect(box).toHaveValue('/allow-all on');
   await expect(newThreadPage(page, project)).toBeVisible();
-  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
+  await expect(mode).toHaveAccessibleName(permits('Safe'));
 
   await box.fill('/plan add a draft script');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   await expect(conversation(page).getByText('Planning the draft script.')).toBeVisible();
-  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Plan$/);
+  await expect(mode).toHaveAccessibleName(permits('Safe, Plan'));
   expect(
     model
       .served()

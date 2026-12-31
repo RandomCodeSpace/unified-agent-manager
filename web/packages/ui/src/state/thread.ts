@@ -29,6 +29,7 @@ export function threadSelected(state: State, action: ActionOf<'select'>): State 
   return {
     ...state,
     selectedId: action.id,
+    chosen: state.chosen + 1,
     detail: null,
     previous,
     previousCached: !!cached,

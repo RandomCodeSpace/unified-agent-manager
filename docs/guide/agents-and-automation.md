@@ -72,12 +72,12 @@ The main agent can also change these things in UAM. Subagents can only read.
 - **Its own Thread:** the name. It can add a budget or make it smaller. Only you can
   raise or remove one. In Allow all, it can ask you for more before the
   limit, but not in the Thread of a routine or of an automatic investigation. You decide
-  on the card.
+  on its question.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
-  change, pause, start and delete them. In Allow all this needs no card, except where
+  change, pause, start and delete them. In Allow all this needs no question, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
   example when the Thread has a budget, because the runs spend outside it. To pause or
-  delete never needs one there. In Safe and Assisted, one card shows the time, the mode,
+  delete never needs one there. In Safe and Assisted, one question shows the time, the mode,
   the model and the message. A routine never gets a higher mode than the Thread that
   writes it.
 - **The Threads that it started:** settle and archive them. If unsaved Git work blocks
@@ -95,9 +95,9 @@ If you say "delegate" or "in parallel", or if the work is in another Project, th
 does not start a Thread for this reason. It uses [[#Subagents]] or works there itself.
 
 In **Allow all**, the main agent of a Thread that you started starts Threads without a
-card. "Make a Thread for each of these four" starts all four. The agent can also start
+question. "Make a Thread for each of these four" starts all four. The agent can also start
 one by itself when work needs its own conversation.
-[[guide/approvals-and-safety#Launch confirmations]] tells when a card still shows.
+[[guide/approvals-and-safety#Launch confirmations]] tells when UAM still asks.
 
 In **Safe** and **Assisted**, you review every requested launch. On **Start a new
 thread**, check the Project, the folder, the model, the mode and the first
@@ -233,10 +233,11 @@ green for success.
 
 ## Forms
 
-When the agent needs several decisions, it can ask them in one form. Each field
-has a tab above the message box. **Answer** sends all fields. **Decline** tells
-the agent that you do not answer. Do not type passwords in a form. UAM removes
-the form when you stop the turn or UAM restarts.
+When the agent needs several decisions, it can ask them in one form. The form takes
+the place of the message box and shows all its fields. **Answer** sends all fields.
+**Decline** tells the agent that you do not answer. **Cancel** in **⋯** closes the form
+of a server without an answer. Do not type passwords in a form. UAM removes the form
+when you stop the turn or UAM restarts.
 
 Agents cannot draw cards with buttons since 24 December 2026. In an older Thread, such
 a card is a line in the details of its turn. Your press of a button stays readable.

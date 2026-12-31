@@ -35,6 +35,8 @@ interface Press {
 /** Guards all controls of the page. Returns how to stop. */
 export function guardPresses(): () => void {
   let last: Press | undefined;
+  /** The click that just came did nothing. */
+  let stopped = false;
 
   const far = (e: MouseEvent, press: Press) =>
     Math.hypot(e.clientX - press.x, e.clientY - press.y) > (press.touch ? NEAR_TOUCH : NEAR);
@@ -56,6 +58,7 @@ export function guardPresses(): () => void {
   }
 
   const click = (e: MouseEvent) => {
+    stopped = false;
     // The keyboard, a screen reader and a script press a control that they name, not a place.
     if (!e.detail || (!e.clientX && !e.clientY)) return;
     const control = controlOf(e.target);
@@ -71,6 +74,7 @@ export function guardPresses(): () => void {
       // Two controls beside each other: the first one still stands where it was pressed.
       controlOf(document.elementFromPoint(last.x, last.y)) !== last.control
     ) {
+      stopped = true;
       e.preventDefault();
       e.stopImmediatePropagation();
       return;
@@ -83,10 +87,15 @@ export function guardPresses(): () => void {
     for (const other of OTHER_ACTS) document.addEventListener(other, forget, { capture: true, passive: true });
   };
 
+  /** Its second click did nothing, so the double click does nothing: on a choice it would answer. */
+  const doubled = (e: MouseEvent) => stopped && e.stopImmediatePropagation();
+
   // On the window, so before each handler of the page.
   window.addEventListener('click', click, true);
+  window.addEventListener('dblclick', doubled, true);
   return () => {
     forget();
     window.removeEventListener('click', click, true);
+    window.removeEventListener('dblclick', doubled, true);
   };
 }

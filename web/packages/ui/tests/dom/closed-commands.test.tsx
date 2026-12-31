@@ -1,9 +1,10 @@
 // A closed conversation stays closed while a slash draft waits in the composer: listing the commands would open it
-// again. The list loads again on the next focus or keystroke in the composer, a Send, or the execution menu.
+// again. The list loads again on the next focus or keystroke in the composer, a Send, or the model menu with its switch of Autopilot.
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { closeConversation, composer, openMenu, openTask } from './render';
+import * as data from '../../src/mock/data';
+import { closeConversation, composer, openModels, openTask } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -50,11 +51,25 @@ test('after a close the commands load again on Send', async () => {
   await waitFor(() => expect(commands).toHaveBeenCalledTimes(2));
 });
 
-test('after a close the commands load again when the execution menu opens', async () => {
+test('after a close the model menu loads the commands again for the switch of Autopilot, and reads none without it', async () => {
+  const state = data.seed();
+  state.settings.autopilot = true;
+  const task = state.tasks.find((t) => t.id === 't3')!;
+  task.capabilities = { ...task.capabilities, execution_modes: true };
+  vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user, commands } = await slashDraft();
   await closeConversation(user);
   await shownClosed();
   expect(commands).toHaveBeenCalledTimes(1);
-  await openMenu(user, /^Permissions:/);
+  await openModels(user);
   await waitFor(() => expect(commands).toHaveBeenCalledTimes(2));
+});
+
+test('without Autopilot the model menu leaves a closed conversation closed', async () => {
+  const { user, commands } = await slashDraft();
+  await closeConversation(user);
+  await shownClosed();
+  await openModels(user);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(commands).toHaveBeenCalledTimes(1);
 });

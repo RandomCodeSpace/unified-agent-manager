@@ -1,6 +1,7 @@
 // What the agent organises: subagents, the todo list, plan review and autopilot.
 import fs from 'node:fs';
 import path from 'node:path';
+import { modelButton, permits, pickMode } from './composer-helpers';
 import {
   conversation,
   enterOnRequest,
@@ -18,7 +19,7 @@ import {
   turnDetails,
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
-import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
+import { agentRow, agentsSection, delegate, script, subagentAsked } from './activity-helpers';
 import { autopilotOn } from './settings-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -361,7 +362,7 @@ test('plan review: Plan ready asks for an answer, feedback revises the plan, and
   await page.getByRole('textbox', { name: 'Your answer' }).fill('also add a test');
   const revised = conversation(page).getByText('Plan revision requested · - Add hello.sh also add a test');
   await enterOnRequest(page, (timeout) => expect(revised).toBeVisible({ timeout }));
-  await expect(composer.getByText('- Add hello.sh and a test')).toBeVisible();
+  await expect(composer.getByText('- Add hello.sh and a test').filter({ visible: true })).toHaveCount(1);
   await composer.getByRole('button', { name: 'Read plan' }).click();
   await expect(reader.getByText('Revision 2')).toBeVisible();
   await reader.getByRole('button', { name: 'Show changes' }).click();
@@ -402,7 +403,7 @@ test('Leave planning ends plan mode without implementing it', async ({ page, pro
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conversation(page).getByText(/^Left planning/)).toBeVisible();
   await expect(conversation(page).getByText(/Plan not implemented/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
   expect(fs.existsSync(path.join(workdir, 'bye.sh'))).toBe(false);
 });
 
@@ -424,7 +425,7 @@ test('autopilot keeps working without a new message until the agent marks the ta
   await startThread(page, project, 'warm the pilot');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
   await send(page, 'two steps please');
   const log = conversation(page);
   await expect(log.getByText('Both steps done.', { exact: true })).toBeVisible();
@@ -471,7 +472,7 @@ test("autopilot's nudge reads as a note, and a completion summary shows whole un
   await startThread(page, project, 'warm the nudge');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
   await send(page, 'write both parts');
   await expect(
     conversation(page).getByText('Autopilot stopped: the agent said it is done', { exact: true }),
@@ -510,12 +511,12 @@ test('Stop between autopilot turns ends the run and turns continuation off', asy
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
   // The label follows the runtime: a message sent before the CLI reports autopilot runs as an interactive turn.
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
   await send(page, 'loop forever');
   await expect.poll(continuations).toBeGreaterThanOrEqual(1);
   await page.getByRole('button', { name: 'Stop autopilot' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
 
   const stoppedAt = continuations();
   await send(page, 'after the loop');
