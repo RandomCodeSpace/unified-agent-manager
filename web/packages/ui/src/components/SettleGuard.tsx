@@ -32,6 +32,9 @@ export function SettleGuard({
   if (!target) return null;
   const { kind, pending: p, ships, paths, openChanges, anchor } = target;
   const more = (p?.uncommitted ?? 0) - paths.length;
+  const incomplete = !!target.uncommitted?.incomplete;
+  const least = incomplete ? 'at least ' : '';
+  const count = `${incomplete ? 'At least ' : ''}${p?.uncommitted}`;
   // One question: a request refused while it asks plainly fills this one in place, never a second.
   return (
     <ConfirmDialog
@@ -42,7 +45,7 @@ export function SettleGuard({
       // Room for the three answers in one line beside the row.
       className={openChanges ? 'min-[40rem]:w-96' : undefined}
       title={`${VERB[kind]} ${p ? 'with unsaved work' : 'this thread'}?`}
-      description={`${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
+      description={`${incomplete ? `UAM could not read ${p?.uncommitted ? 'all that' : 'what'} is not committed here. ` : ''}${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
         ships ? ` This ends its Ship. ${BACK[kind]} does not start it again.` : ''
       }`}
       confirmLabel={`${VERB[kind]} ${p ? 'anyway' : 'thread'}`}
@@ -60,8 +63,8 @@ export function SettleGuard({
                     key: 'uncommitted',
                     tone: 'warning' as const,
                     Icon: FilePen,
-                    label: `${p.uncommitted} not committed`,
-                    title: `${p.uncommitted} ${p.uncommitted === 1 ? 'file' : 'files'} not committed`,
+                    label: `${count} not committed`,
+                    title: `${count} ${p.uncommitted === 1 ? 'file' : 'files'} not committed`,
                   },
                 ]
               : []),
@@ -92,7 +95,7 @@ export function SettleGuard({
               </li>
             );
           })}
-          {more > 0 && <li className="h-6 text-caption text-muted">and {more} more</li>}
+          {more > 0 && <li className="h-6 text-caption text-muted">and {least + more} more</li>}
         </ul>
       )}
     </ConfirmDialog>

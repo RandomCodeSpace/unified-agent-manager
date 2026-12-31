@@ -75,6 +75,20 @@ describe('Settings → Projects and worktrees', () => {
     expect(await list.findByText('Removed, 1.9 GB freed. The branch stays.')).toBeTruthy();
   });
 
+  test('a worktree whose files UAM could not read says so, and goes only after the question says it too', async () => {
+    const { user, list } = await openWorktrees('?worktree=unread');
+    const remove = vi.spyOn(api, 'removeWorktree');
+    const row = () => rowOf(list, /Doctor/);
+    expect(row().getByText('Its files could not be read')).toBeTruthy();
+    expect(row().queryByText('All saved')).toBeNull();
+    await user.click(row().getByRole('button', { name: 'Remove worktree uam/doctor-terminal-line' }));
+    expect(await row().findByText(/^UAM could not read which files are not committed\. They will be lost\./)).toBeTruthy();
+    expect(remove.mock.calls.map(([, force]) => force)).toEqual([false]);
+    await user.click(row().getByRole('button', { name: 'Remove' }));
+    expect(await list.findByText(/^Removed, .* freed\. The branch stays\.$/)).toBeTruthy();
+    expect(remove.mock.calls.map(([, force]) => force)).toEqual([false, true]);
+  });
+
   test('files that the service could not read all are "at least" so many; with none read, the question says that', async () => {
     const remove = vi.spyOn(api, 'removeWorktree');
     const { user, list } = await openWorktrees();

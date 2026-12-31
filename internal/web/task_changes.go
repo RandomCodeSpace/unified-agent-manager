@@ -56,9 +56,13 @@ type threadChangedFiles struct {
 	// transcript. editsKnown is set once the whole record passed through it.
 	edits      map[string]time.Time
 	editsKnown bool
+	// editsCut is set once the record was read that is too long to be read
+	// whole: only its newest part passed through edits.
+	editsCut bool
 	// created are the paths among edits that a call of the Task created,
-	// as the tool gave them: the only files a revert may remove.
-	created map[string]bool
+	// as the tool gave them, with when it last did: the only files a revert
+	// may remove.
+	created map[string]time.Time
 	// diff is the cached task-scope total; diffRunning and diffDirty schedule
 	// its recount.
 	diff                   *DiffStat
@@ -199,9 +203,9 @@ func (s *webSession) note(n itemNote) bool {
 	for _, p := range n.created {
 		if !s.isPlanPath(p) {
 			if s.files.created == nil {
-				s.files.created = map[string]bool{}
+				s.files.created = map[string]time.Time{}
 			}
-			s.files.created[p] = true
+			s.files.created[p] = n.at
 		}
 	}
 	return projectEdit
@@ -215,8 +219,9 @@ func (m *Manager) noteHistoryLocked(s *webSession, h agentapi.History, notes []i
 	for _, n := range notes {
 		changed = s.note(n) || changed
 	}
-	if whole && !h.Truncated {
-		s.files.editsKnown = true
+	if whole {
+		s.files.editsKnown = s.files.editsKnown || !h.Truncated
+		s.files.editsCut = h.Truncated
 	}
 	if changed {
 		m.kickDiffLocked(s)
@@ -566,7 +571,7 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 		worktree, branch = s.folder.place.Worktree, s.folder.place.Branch
 	}
 	stage := s.stage
-	created := slices.Collect(maps.Keys(s.files.created))
+	created := maps.Clone(s.files.created)
 	m.mu.Unlock()
 	l, err := listTaskChanges(ctx, workdir, edits, tracked, start, since)
 	out := l.all
@@ -602,17 +607,16 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 		// As RevertChange decides: a file is reverted from the session base
 		// when committed since, else from HEAD, which lacks a file of these
 		// statuses; without either, only one the Thread created reverts.
+		// And one behind a link that is newer than the edit can be another file.
 		names := newRepoPaths(l.repo.top, workdir)
-		mine := map[string]bool{}
-		for _, p := range created {
-			for _, rel := range names.of(p) {
-				mine[rel] = true
-			}
-		}
+		mine, edited := names.created(created), names.edited(edits)
 		for i, f := range out.Files {
 			switch f.Status {
 			case "untracked", "added", "renamed", "copied":
 				out.Files[i].NoRevert = f.Committed == "" && !mine[f.Path]
+			}
+			if sure, ok := edited[f.Path]; ok && !sure {
+				out.Files[i].NoRevert = true
 			}
 		}
 		var committed []string
@@ -777,32 +781,20 @@ func (r *gitRepo) baseFileDiff(ctx context.Context, base, path string) (agentapi
 	return diff, nil
 }
 
-// digestFiles sets each file's Digest from its size and modification time,
-// read without following a final symlink: cheap enough for every listing,
-// and it changes whenever the content does. A file that is gone gets "gone".
-// It also marks the files whose revert can be undone.
+// digestFiles sets each file's Digest (fileDigest), read without following a
+// final symlink. A file that is gone gets "gone". It also marks the files whose
+// revert can be undone.
 func digestFiles(top string, files []ChangedFile) {
 	root, err := os.OpenRoot(top)
 	if err != nil {
 		return
 	}
 	defer func() { _ = root.Close() }()
+	left := int64(maxDigestBytes)
 	for i := range files {
-		files[i].Digest = fileDigest(root, files[i].Path)
+		files[i].Digest = fileDigest(root, files[i].Path, &left)
 		files[i].Undoable = !files[i].NoRevert && undoable(root, files[i].Path)
 	}
-}
-
-// fileDigest is path's digest in root, "" when it cannot be read.
-func fileDigest(root *os.Root, path string) string {
-	info, err := root.Lstat(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "gone"
-	case err != nil:
-		return ""
-	}
-	return strconv.FormatInt(info.Size(), 36) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
 }
 
 func joinReasons(a, b string) string {

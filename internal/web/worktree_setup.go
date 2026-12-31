@@ -683,8 +683,8 @@ func unpreparedFiles(ctx context.Context, top string, prepared map[store.WebPrep
 	if err != nil {
 		return nil
 	}
-	paths, cut, err := ignoredPaths(ctx, git, top)
-	if err != nil || cut {
+	paths, err := ignoredPaths(ctx, git, top)
+	if err != nil {
 		return nil
 	}
 	root, err := os.OpenRoot(top)

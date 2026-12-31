@@ -3,6 +3,7 @@
 import type { Answer, Ask, SessionSummary } from '../api';
 import { permissionButtons } from '../components/interactions/permission.ts';
 import { choiceParts, type ChoiceParts } from './answer.ts';
+import { ROW_TEXT } from './rowReason.ts';
 import { commandRisk } from './shellRisk.ts';
 
 export interface RowRequest {
@@ -10,13 +11,13 @@ export interface RowRequest {
   id: string;
   /** Why the command is risky, in the words of the thread view; '' when nothing marks it. */
   risk: string;
-  /** A permission's buttons, in the order and the tone of the thread view; only the ones that deny while `review`. */
+  /** A permission's buttons, in the order and the tone of the thread view; none while `review`. */
   buttons: ReturnType<typeof permissionButtons>;
   /** The choices of a question, `choice` as the answer gives it. */
   choices: (ChoiceParts & { choice: string })[];
   multiple: boolean;
   custom: boolean;
-  /** The list does not have all of the request: a part of its text, some of its choices, a form or a password. The thread does. */
+  /** The row does not show all of the request: a part of its text, some of its choices, a form or a password. It only opens the thread, which does. */
   review: boolean;
 }
 
@@ -28,8 +29,11 @@ export const threadRoots = (s: Pick<SessionSummary, 'workdir' | 'real_workdir'>)
 
 const isShell = (ask: Ask) => ask.kind === 'permission' && ask.title === 'Run shell command';
 
-/** What a row may offer for the request it waits on; null when there is none that it can answer (an older service names none). */
-export function rowRequest(s: Row): RowRequest | null {
+/**
+ * What a row may offer for the request it waits on; null when there is none that it can answer (an older service names
+ * none). `fits`: how many characters of the text the row shows, in its one line.
+ */
+export function rowRequest(s: Row, fits = ROW_TEXT): RowRequest | null {
   const { ask } = s;
   if (!ask?.id) return null;
   const permission = ask.kind === 'permission';
@@ -40,18 +44,20 @@ export function rowRequest(s: Row): RowRequest | null {
       ? 'Runs outside the sandbox'
       : '';
   const choices = (ask.choices ?? []).map((choice) => ({ ...choiceParts(choice), choice }));
+  const text = ((permission && ask.detail) || ask.title).trim();
   const review =
     !takes ||
+    text.length > fits ||
+    /[\n\r]/.test(text) ||
     !!ask.cut ||
     !!ask.more_choices ||
     !!ask.fields ||
     (permission ? !ask.options?.length : !choices.length && !ask.custom);
-  const buttons = permission && takes ? permissionButtons(ask.options ?? [], !!risk) : [];
   return {
     id: ask.id,
     risk,
-    buttons: review ? buttons.filter((b) => b.option.reject) : buttons,
-    choices: takes ? choices : [],
+    buttons: permission && !review ? permissionButtons(ask.options ?? [], !!risk) : [],
+    choices: review ? [] : choices,
     multiple: !!ask.multiple,
     custom: !!ask.custom,
     review,

@@ -451,8 +451,10 @@ function useEntryText(entry: Entry) {
 /** What removing it loses, a line for each kind, in words. */
 function losses(entry: Entry): string[] {
   if (!isWorktree(entry)) return entry.commits ? [`${counted(entry.commits, 'commit')} only here`] : [];
+  const { uncommitted, incomplete } = entry;
   return [
-    entry.uncommitted && `${counted(entry.uncommitted, 'file')} not committed`,
+    incomplete && !uncommitted && 'Its files could not be read',
+    uncommitted && `${incomplete ? 'At least ' : ''}${counted(uncommitted, 'file')} not committed`,
     entry.unpushed && `${counted(entry.unpushed, 'commit')} not pushed`,
   ].filter((line): line is string => !!line);
 }

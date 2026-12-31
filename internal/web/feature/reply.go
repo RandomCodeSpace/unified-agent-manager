@@ -48,10 +48,12 @@ type GitPending struct {
 }
 
 // Uncommitted names files that are in no commit: how many there are, new ones
-// included, and the first of them.
+// included, and the first of them. Incomplete says that not all could be read,
+// so there can be more than Total.
 type Uncommitted struct {
-	Total int               `json:"total"`
-	Files []UncommittedFile `json:"files"`
+	Total      int               `json:"total"`
+	Files      []UncommittedFile `json:"files"`
+	Incomplete bool              `json:"incomplete,omitempty"`
 }
 
 // UncommittedFile is one of them. Status is as in the list of changes, or

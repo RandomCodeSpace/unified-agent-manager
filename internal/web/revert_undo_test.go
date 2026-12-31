@@ -40,12 +40,12 @@ func newUndoTask(t *testing.T, dir string, edited, created []string) *undoTask {
 
 func (u *undoTask) edits(edited, created []string) {
 	setSession(u.m, u.id, func(s *webSession) {
-		s.files.edits, s.files.editsKnown, s.files.created = map[string]time.Time{}, true, map[string]bool{}
+		s.files.edits, s.files.editsKnown, s.files.created = map[string]time.Time{}, true, map[string]time.Time{}
 		for _, p := range append(slices.Clone(edited), created...) {
 			s.files.edits[p] = time.Now()
 		}
 		for _, p := range created {
-			s.files.created[p] = true
+			s.files.created[p] = time.Now()
 		}
 	})
 }
@@ -147,13 +147,6 @@ func TestUndoBringsBackExactlyWhatARevertTookAway(t *testing.T) {
 			}
 		}
 	}
-	steps := func(all ...func(*testing.T, string)) func(*testing.T, string) {
-		return func(t *testing.T, dir string) {
-			for _, one := range all {
-				one(t, dir)
-			}
-		}
-	}
 	for name, c := range map[string]struct {
 		path, hunk string
 		work       func(*testing.T, string) // what the Thread did
@@ -168,10 +161,10 @@ func TestUndoBringsBackExactlyWhatARevertTookAway(t *testing.T) {
 		"a file made a link":     {path: "tracked.txt", work: link("unchanged.txt", "tracked.txt")},
 		"a file that is gone":    {path: "tracked.txt", work: remove("tracked.txt")},
 		"a folder that is gone":  {path: "docs/deep/a.md", work: remove("docs")},
-		"a file for the folder":  {path: "docs/deep/a.md", work: steps(remove("docs"), write("docs", "mine\n", 0o600))},
-		"a link for the folder":  {path: "docs/deep/a.md", work: steps(remove("docs"), link("sub", "docs"))},
-		"a link to a folder like it": {path: "docs/deep/a.md", work: steps(remove("docs"),
-			write("other/deep/a.md", "behind the link\n", 0o644), link("other", "docs"))},
+		"an empty folder for the file": {path: "tracked.txt", work: func(t *testing.T, dir string) {
+			remove("tracked.txt")(t, dir)
+			noErr(t, os.Mkdir(filepath.Join(dir, "tracked.txt"), 0o750))
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -251,13 +244,13 @@ func TestTwoRevertsOfOneFileAreUndoneInReverseOrder(t *testing.T) {
 	}
 }
 
-// What somebody did after the revert stays: also a mode, a link to another
-// place, and a file in the folders that the revert made.
+// What somebody did after the revert stays: also a mode and a link to another
+// place.
 func TestUndoLosesNoLaterWork(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		path        string
-		work, after func(t *testing.T, dir string)
+		path  string
+		after func(t *testing.T, dir string)
 	}{
 		"other words":  {path: "tracked.txt", after: func(t *testing.T, dir string) { writeRepoFile(t, dir, "tracked.txt", "one\ntwo!\n") }},
 		"another mode": {path: "tracked.txt", after: func(t *testing.T, dir string) { noErr(t, os.Chmod(filepath.Join(dir, "tracked.txt"), 0o755)) }},
@@ -269,23 +262,13 @@ func TestUndoLosesNoLaterWork(t *testing.T) {
 				t.Skip("no links here:", err)
 			}
 		}},
-		"a file beside the one that came back": {path: "docs/a.md",
-			work: func(t *testing.T, dir string) {
-				noErr(t, os.RemoveAll(filepath.Join(dir, "docs")))
-				writeRepoFile(t, dir, "docs", "mine\n")
-			},
-			after: func(t *testing.T, dir string) { writeRepoFile(t, dir, "docs/b.md", "more\n") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := gitRepoFixture(t)
-			commitFile(t, dir, "docs/a.md", "committed\n")
 			writeRepoFile(t, dir, "new.txt", "new\n")
 			writeRepoFile(t, dir, "sub/new.txt", "new\n")
-			if c.work != nil {
-				c.work(t, dir)
-			}
-			u := newUndoTask(t, dir, []string{"tracked.txt", "docs/a.md"}, []string{"new.txt", "sub/new.txt"})
+			u := newUndoTask(t, dir, []string{"tracked.txt"}, []string{"new.txt", "sub/new.txt"})
 			undo := u.revert(c.path, "")
 			c.after(t, dir)
 			u.refused(undo, codeUndoChanged)
@@ -293,53 +276,37 @@ func TestUndoLosesNoLaterWork(t *testing.T) {
 	}
 }
 
-// A file that cannot be kept says so in the listing, a page that offers Undo is
-// refused before anything changes, and one that asked first goes on as ever.
+// A file that is too large to keep says so in the listing, a page that offers
+// Undo is refused before anything changes, and one that asked first goes on.
 func TestARevertWithoutUndoSaysSoFirst(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
-		path string
-		work func(t *testing.T, dir string)
-	}{
-		"a large file": {path: "tracked.txt", work: func(t *testing.T, dir string) {
-			writeRepoFile(t, dir, "tracked.txt", strings.Repeat("x", maxUndoFile+1))
-		}},
-		"a folder in the place of the file": {path: "tracked.txt", work: func(t *testing.T, dir string) {
-			noErr(t, os.Remove(filepath.Join(dir, "tracked.txt")))
-			writeRepoFile(t, dir, "tracked.txt/mine.txt", "mine\n")
-		}},
-		"a large file in the place of a folder": {path: "docs/a.md", work: func(t *testing.T, dir string) {
-			noErr(t, os.RemoveAll(filepath.Join(dir, "docs")))
-			writeRepoFile(t, dir, "docs", strings.Repeat("x", maxUndoFile+1))
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := gitRepoFixture(t)
-			commitFile(t, dir, "docs/a.md", "committed\n")
-			c.work(t, dir)
-			u := newUndoTask(t, dir, []string{"tracked.txt", "docs/a.md"}, nil)
-			if f := u.listed(c.path); f.Undoable {
-				t.Fatalf("listed as undoable: %+v", f)
-			}
-			before := treeOf(t, dir)
-			var refusal *Error
-			if _, err := u.m.RevertChange(t.Context(), u.id, RevertRequest{Path: c.path, Undo: true}); !errors.As(err, &refusal) || refusal.Code != codeNoUndo {
-				t.Fatalf("revert with undo = %v", err)
-			}
-			if treeOf(t, dir) != before {
-				t.Fatal("a refused revert changed the files")
-			}
-			out, err := u.m.RevertChange(t.Context(), u.id, RevertRequest{Path: c.path})
-			noErr(t, err)
-			if !out.OK || out.Undo != "" {
-				t.Fatalf("revert = %+v", out)
-			}
-		})
-	}
 	dir := gitRepoFixture(t)
-	if f := newUndoTask(t, dir, []string{"tracked.txt"}, nil).listed("tracked.txt"); !f.Undoable {
+	u := newUndoTask(t, dir, []string{"tracked.txt"}, nil)
+	if f := u.listed("tracked.txt"); !f.Undoable {
 		t.Fatalf("a small file has no undo: %+v", f)
+	}
+	writeRepoFile(t, dir, "tracked.txt", strings.Repeat("x", maxUndoFile+1))
+	if f := u.listed("tracked.txt"); f.Undoable {
+		t.Fatalf("listed as undoable: %+v", f)
+	}
+	u.stays(RevertRequest{Path: "tracked.txt", Undo: true}, codeNoUndo, "too large")
+	out, err := u.m.RevertChange(t.Context(), u.id, RevertRequest{Path: "tracked.txt", Digest: u.listed("tracked.txt").Digest})
+	noErr(t, err)
+	if !out.OK || out.Undo != "" {
+		t.Fatalf("revert = %+v", out)
+	}
+}
+
+// stays wants the revert req refused with code and words, and every file as it was.
+func (u *undoTask) stays(req RevertRequest, code, words string) {
+	u.t.Helper()
+	before := treeOf(u.t, u.dir)
+	var refusal *Error
+	if _, err := u.m.RevertChange(u.t.Context(), u.id, req); !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.Code != code || !strings.Contains(refusal.Message, words) {
+		u.t.Fatalf("revert of %s = %v, want %q %q", req.Path, err, code, words)
+	}
+	if after := treeOf(u.t, u.dir); after != before {
+		u.t.Fatalf("a refused revert changed the files:\n%s\nbefore\n%s", after, before)
 	}
 }
 

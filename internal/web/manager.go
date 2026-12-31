@@ -253,6 +253,8 @@ type Manager struct {
 	// repository, closed when it ends (git_actions.go). A turn starting there
 	// waits for it.
 	gitWrites map[string]chan struct{}
+	// undoSeq counts the reverts that can be undone (revertUndo.seq).
+	undoSeq uint64
 	// pendingTop is the real path of the repository holding each Task
 	// directory read, "" outside one; gitPending is each repository's
 	// unsaved work as last read (git_pending.go).
