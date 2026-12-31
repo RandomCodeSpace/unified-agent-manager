@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type Badge } from '../../src/api';
 import { AppProvider, ProjectBadge, type AppContextValue } from '../../src/components/common';
+import * as data from '../../src/mock/data';
 import type { Connection } from '../../src/state';
 import { RemoveProject } from '../../src/components/project/RemoveProject';
 import {
@@ -607,6 +609,33 @@ describe('edit project', () => {
     }
   });
 
+  test('No Project keeps its name, and has only what it can use', async () => {
+    const state = data.seed();
+    state.projects.push({
+      id: 'none',
+      name: 'No Project',
+      dir: '/home/user/.config/uam/scratch',
+      created_at: '',
+      badge: { text: 'NP', color: 'blue' },
+      scratch: true,
+    });
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = renderApp('#project=none');
+    const page = within(await screen.findByRole('region', { name: 'Edit project' }));
+    expect(page.getByRole('textbox', { name: 'Name' })).toHaveProperty('disabled', true);
+    expect(page.getByText('Each thread has a folder of its own')).toBeTruthy();
+    expect(page.queryByText(state.projects.at(-1)!.dir)).toBeNull();
+    for (const name of ['Branch link', 'Branch prefix']) expect(page.queryByRole('textbox', { name }), name).toBeNull();
+    for (const name of ['Folder access', 'Previous sessions', 'Remove project'])
+      expect(page.queryByRole('region', { name }), name).toBeNull();
+    expect(page.getByRole('switch', { name: /^Every skill/ })).toBeTruthy();
+    await user.click(page.getByRole('button', { name: 'Icon and color' }));
+    const icons = within(await screen.findByRole('dialog', { name: 'Icon and color' }));
+    expect(icons.getByRole('button', { name: 'Pick one for me' })).toBeTruthy();
+    expect(icons.queryByRole('button', { name: 'Use the project’s icon file' })).toBeNull();
+  });
+
   test('previous sessions import one as a task and open it', async () => {
     const { user } = renderApp();
     const page = await editProject(user, 'dotfiles');
@@ -636,6 +665,47 @@ describe('edit project', () => {
     expect(previous.queryByRole('button', { name: 'Import Explain the vterm replay order' })).toBeNull();
     await user.click(previous.getByRole('button', { name: 'Refresh' }));
     expect(await previous.findByRole('button', { name: 'Import Sketch the web attach flow' })).toBeTruthy();
+  });
+
+  test('Cancel stops Import all after the session that runs', async () => {
+    const { user } = renderApp();
+    const page = await editProject(user, 'unified-agent-manager');
+    const previous = within(page.getByRole('region', { name: 'Previous sessions' }));
+    await user.click(await previous.findByRole('button', { name: 'Import all 5' }));
+    await user.click(await previous.findByRole('button', { name: 'Cancel' }));
+    // One came over, or two when the second one had started: the others are still there.
+    const left = await previous.findByRole('button', { name: /^Import all [34]$/ }, { timeout: 4000 });
+    expect(left).toBeTruthy();
+    expect(previous.queryByRole('alert')).toBeNull();
+  });
+
+  test('the skills of new threads are all of them or the checked ones, also one that is not installed', async () => {
+    const state = data.seed();
+    state.projects.find((p) => p.id === 'p3')!.skills = ['gone', 'tdd'];
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    renderApp('#project=p3');
+    const user = userEvent.setup();
+    const page = within(await screen.findByRole('region', { name: 'Edit project' }));
+    expect(await page.findByText('1 of 3 offered')).toBeTruthy();
+    expect(page.getByText('(not installed)').parentElement!.textContent).toBe('gone (not installed)');
+    await user.click(page.getByRole('checkbox', { name: /^research/ }));
+    await waitFor(async () => expect((await savedProject()).skills).toEqual(['gone', 'research', 'tdd']));
+    await user.click(page.getByRole('switch', { name: /^Every skill/ }));
+    await waitFor(async () => expect((await savedProject()).skills).toBeUndefined());
+    expect(page.queryByRole('list', { name: 'Skills' })).toBeNull();
+    await user.click(page.getByRole('button', { name: 'Undo' }));
+    await waitFor(async () => expect((await savedProject()).skills).toEqual(['gone', 'research', 'tdd']));
+  });
+
+  test('an icon that UAM picked by itself says so', async () => {
+    const { user } = renderApp();
+    const page = await editProject(user, 'notes-site');
+    const suggest = vi.spyOn(api, 'suggestProjectIcon').mockResolvedValue({ icon: 'book', local: true });
+    onTestFinished(() => suggest.mockRestore());
+    await user.click(page.getByRole('button', { name: 'Icon and color' }));
+    await user.click(await screen.findByRole('button', { name: 'Pick one for me' }));
+    expect(await page.findByText('Saved. Picked locally.')).toBeTruthy();
   });
 
   test('a revoked folder of the project comes back with Undo', async () => {

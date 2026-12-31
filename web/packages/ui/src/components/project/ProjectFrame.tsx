@@ -2,7 +2,7 @@
 // quiet column with what belongs to it. In a narrow place the column stands below the sheet.
 import { Heading, Pane, Separator } from '@nodaic/ui';
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { editing, keysTaken } from '../../lib/overlays';
 import { Button } from '../ui/button';
@@ -35,11 +35,18 @@ export function ProjectFrame({
   fixed?: boolean;
   children: ReactNode;
 }>) {
+  const page = useRef<HTMLElement>(null);
+  // The keyboard and the screen reader are on the page that opened, also as it comes back.
+  useEffect(() => {
+    if (!page.current?.contains(document.activeElement)) page.current?.focus({ preventScroll: true });
+  }, []);
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape in one of its fields closes the page, as it does everywhere else on it.
     <section
+      ref={page}
       aria-label={label}
-      className="@container/page flex min-h-0 flex-1 flex-col bg-canvas"
+      tabIndex={-1}
+      className="@container/page flex min-h-0 flex-1 flex-col bg-canvas outline-none"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || keysTaken() || !editing()) return;
         e.preventDefault();

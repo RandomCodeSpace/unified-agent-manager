@@ -45,7 +45,7 @@ test.each<[string, string, () => void, string | RegExp, string?]>([
   const button = id === 't2' ? 'More actions' : 'Thread actions';
   const menu = await openMenu(user, button);
   await user.click((submenu ? await openSubmenu(user, submenu) : menu).getByRole('menuitem', { name: item }));
-  const opened = '[role="dialog"], [role="alertdialog"], aside[aria-label]';
+  const opened = '[role="dialog"], [role="alertdialog"], aside[aria-label], section[aria-label="Edit project"]';
   await waitFor(() => expect(document.activeElement?.closest(opened)).toBeTruthy());
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(button));
