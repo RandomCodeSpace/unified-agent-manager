@@ -174,14 +174,14 @@ export const rowActions = async (user: User, id: string) =>
 
 /** The sidebar landmark once the first snapshot has listed the Projects. */
 export async function sidebar() {
-  const nav = await waitFor(() => {
+  // Home has a list of its own, so while the page finds out what it shows, one can take the place of the other.
+  return waitFor(() => {
     const el = document.querySelector<HTMLElement>('nav[aria-label="Threads"]');
     expect(el).not.toBeNull();
-    return el!;
+    const aside = within(el!);
+    aside.getByRole('button', { name: /^Fix re-attach redraw regression/ });
+    return aside;
   });
-  const aside = within(nav);
-  await aside.findByRole('button', { name: /^Fix re-attach redraw regression/ });
-  return aside;
 }
 
 /** The one that is not behind a window. */
@@ -412,10 +412,11 @@ export async function suggestTitle(user: User) {
   await user.click(await screen.findByRole('button', { name: 'Suggest a title' }));
 }
 
-/** Opens the page of the Project `name` from the projects of Home. */
+/** Opens the page of the Project `name` over the view that is open, from the search. */
 export async function editProject(user: User, name: string) {
-  await user.click((await openProjects(user)).getByRole('button', { name: `Settings of ${name}` }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const { box, page } = await openSearch(user);
+  await user.type(box, name);
+  await user.click(await page.findByRole('button', { name: `Settings: ${name}` }));
   return within(await screen.findByRole('region', { name: 'Edit project' }));
 }
 

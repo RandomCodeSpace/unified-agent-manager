@@ -282,7 +282,7 @@ describe('Home', () => {
     const { user } = renderApp();
     // Nothing can need you before the first Thread: the page says what to do instead.
     expect(await screen.findByRole('heading', { level: 1, name: 'Start your first thread' })).toBeTruthy();
-    expect(screen.getByText('An agent works in the project that you choose.')).toBeTruthy();
+    expect(await screen.findByText('An agent works in the project that you choose.')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Unsettled threads' })).toBeNull();
     const start = screen.getByRole('button', { name: 'New thread in notes-site' });
     expect(off(start)).toBe(true);

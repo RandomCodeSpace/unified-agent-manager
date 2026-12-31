@@ -7,7 +7,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { checked, editProject, openProjects, pickOption, renderApp, sidebar } from './render';
+import { checked, openProjects, pickOption, renderApp, sidebar } from './render';
 
 /** The branch that the folder of the mock's p1 is on. */
 const BRANCH = 'feat/web-project-defaults-and-sidebar-revamp';
@@ -682,7 +682,8 @@ describe('routines', () => {
 
   test('Edit project → Routines opens that project’s routines', async () => {
     const { user } = renderApp();
-    const page = await editProject(user, 'notes-site');
+    await user.click((await openProjects(user)).getByRole('button', { name: 'Settings of notes-site' }));
+    const page = within(await screen.findByRole('region', { name: 'Edit project' }));
     await user.click(await page.findByRole('button', { name: /^Broken link check/ }));
     expect(await screen.findByRole('button', { name: 'Project: notes-site' })).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();

@@ -83,8 +83,8 @@ test('the foot has Usage and the version, the count of the threads at work is ab
   await user.click(foot.getByRole('button', { name: /^Usage/ }));
   await screen.findByRole('region', { name: 'Allowance' });
   expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
-  await user.keyboard('{Escape}');
-  await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
+  // It is a page, so the list stands beside it.
+  await user.click((await sidebar()).getByRole('button', { name: /^Hide sidebar/ }));
   const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
   expect(within(rail.getByRole('button', { name: /^Usage/ })).getByText('96%')).toBeTruthy();
   // The count opens the list with only these, each with what it does now.

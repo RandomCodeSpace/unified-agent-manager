@@ -459,7 +459,7 @@ describe('edit project', () => {
     expect(button.textContent).toBe('🐙');
   });
 
-  test('a new name is saved as its field is left, shows in the sidebar, and Undo takes it back', async () => {
+  test('a new name is saved as its field is left, shows in the search, and Undo takes it back', async () => {
     const { user } = renderApp();
     const page = await editProject(user, 'notes-site');
     const input = page.getByRole('textbox', { name: 'Name' });
@@ -469,9 +469,9 @@ describe('edit project', () => {
     await user.tab();
     expect(await page.findByRole('heading', { level: 1, name: 'blog' })).toBeTruthy();
     expect(input).toHaveProperty('value', 'blog');
-    expect((await openProjects(user)).getByRole('button', { name: 'Settings of blog' })).toBeTruthy();
+    await user.type((await openSearch(user)).box, 'blog');
+    await waitFor(() => expect(sectionRows('Projects')).toHaveLength(1));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(page.getByRole('button', { name: 'Undo' }));
     expect(await page.findByRole('heading', { level: 1, name: 'notes-site' })).toBeTruthy();
     expect((await savedProject()).name).toBe('notes-site');

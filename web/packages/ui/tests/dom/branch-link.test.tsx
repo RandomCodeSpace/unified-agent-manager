@@ -1,7 +1,7 @@
 import { waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { editProject, follow, openMenu, openProjects, openSubmenu, openTask, taskRow, type User } from './render';
+import { editProject, follow, openMenu, openProjects, openSubmenu, openTask, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -55,7 +55,6 @@ test('a self-hosted GitLab project keeps its mark in the projects and the Thread
   expect(link.getAttribute('href')).toBe(url);
   expect(mark(link)).toMatch(new RegExp(`^${GITLAB_PATH}`));
   await user.keyboard('{Escape}');
-  await user.click(taskRow('t8')!);
   await openMenu(user, 'Thread actions');
   const web = await openSubmenu(user, 'Open on the web');
   expect(mark(web.getByRole('menuitem', { name: 'Project' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
@@ -90,7 +89,6 @@ test('Edit project detects, refuses and saves the branch link, and the Thread me
   );
   await page.findByText('Saved');
   await user.click(page.getByRole('button', { name: 'Close' }));
-  await user.click(taskRow('t8')!);
   const plain = await branchItem(user, 'Branch main');
   expect(plain.href).toBe('https://code.example.com/notes/tree/main');
   expect(plain.svg.classList.contains('lucide-external-link')).toBe(true);
@@ -105,7 +103,6 @@ test('Edit project detects, refuses and saves the branch link, and the Thread me
   await user.clear(page.getByRole('textbox', { name: 'Branch link' }));
   await user.click(page.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(patches().at(-1)).toEqual({ branch_link: '' }));
-  await user.click(taskRow('t8')!);
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.queryByRole('menuitem', { name: 'Open on the web' })).toBeNull();
   expect(menu.getByRole('menuitem', { name: 'Open project on the web' })).toBeTruthy();

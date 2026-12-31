@@ -73,5 +73,5 @@ test('a link to a thread that is not there opens Home, whose head says so in one
   const line = await screen.findByText('The thread of this link was deleted, or it is on another computer.');
   expect(line.closest('[role=status]')).toBeTruthy();
   expect(screen.getAllByText(/^The thread of this link/)).toHaveLength(1);
-  expect(screen.getByText('Answers')).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
 });

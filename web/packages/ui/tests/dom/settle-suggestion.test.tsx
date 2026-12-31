@@ -60,6 +60,10 @@ test('the suggestion leaves the row when the service drops it, and the open Thre
 });
 
 test('"1 can settle" is a line above Settled, not a mark on New thread; a press shows only these, and all again when the last one is settled', async () => {
+  // Nothing of it is unsaved, so Settle asks nothing.
+  const state = seed();
+  state.tasks.find((t) => t.id === ID)!.git_pending = undefined;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user, mock } = renderApp('#task=t10');
   const side = await sidebar();
   const summary = (await api.sessions()).find((s) => s.id === ID)!;
