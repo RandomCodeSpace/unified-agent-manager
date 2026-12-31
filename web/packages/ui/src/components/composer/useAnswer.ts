@@ -66,7 +66,10 @@ export function useAnswer({
     if (!id || window.matchMedia(COARSE).matches) return;
     const active = document.activeElement;
     const gone = active?.id === 'composer-text' && !!form.current && 'hide' in form.current.dataset;
-    if (!active || active === document.body || gone) focusField(form.current);
+    // Nodaic gives the focus of an answer that went to the answer in its place. The next key there would answer a request
+    // that nobody read.
+    const answers = !!active?.closest('.nd-composer-answers') && !!form.current?.contains(active);
+    if (!active || active === document.body || gone || answers) focusField(form.current);
   }, [id, form]);
 
   /**

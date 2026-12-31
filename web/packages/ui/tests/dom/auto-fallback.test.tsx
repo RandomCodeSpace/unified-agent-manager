@@ -2,7 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Answer, Interaction, SnapshotData } from '../../src/api';
 import { ask } from './ask';
-import { composer, readIt, renderApp, checked } from './render';
+import { composer, renderApp, checked } from './render';
 
 const warning = 'Switch to Fusion for this request? Copilot will choose the models; usage and cost may differ.';
 
@@ -78,7 +78,6 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false');
   expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
   // Nothing is staged, so Enter sends nothing.
-  await readIt();
   await user.keyboard('{Enter}');
   expect(replies).toEqual([]);
   await user.click(box().getByRole('radio', { name: 'Yes' }));
@@ -89,7 +88,6 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   await waitFor(() => expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false'));
   expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
   await user.click(box().getByRole('radio', { name: 'No' }));
-  await readIt();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }, { answers: [['No']] }]));
 });

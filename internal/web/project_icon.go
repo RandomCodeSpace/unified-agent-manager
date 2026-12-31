@@ -11,46 +11,35 @@ type badgePatch struct {
 	Pinned *bool  `json:"pinned"`
 }
 
-var projectIcons = []DecisionOption{
-	{ID: "workflow", Description: "Automation, orchestration or pipelines"},
-	{ID: "database", Description: "Storage, databases or data tools"},
-	{ID: "book", Description: "Documentation, guides or learning"},
-	{ID: "git-branch", Description: "Source control or collaboration"},
-	{ID: "terminal", Description: "Command line or developer tools"},
-	{ID: "server", Description: "Backends, infrastructure or services"},
-	{ID: "chart", Description: "Reporting, analytics or monitoring"},
-	{ID: "shield", Description: "Security, identity or access"},
-	{ID: "globe", Description: "Websites, web apps or networking"},
-	{ID: "code", Description: "Software, libraries or general programming"},
+// projectIcons names every line icon a badge may show, in the order the icon
+// picker offers them.
+var projectIcons = []string{
+	"workflow", "database", "book", "git-branch", "terminal", "server", "chart", "shield", "globe", "code",
+	"rocket", "puzzle", "palette", "zap", "flame", "sprout", "turtle", "test-tube", "orbit", "package",
+	"bot", "library", "bar-chart", "lock", "app-window", "save", "wrench", "smartphone", "gamepad", "message",
 }
 
-// projectEmoji lists every emoji a badge may show, in the order the icon
-// picker offers them.
+// projectEmoji lists the emoji of older badges. They stay until the owner
+// chooses again.
 var projectEmoji = []string{"🚀", "🧩", "🎨", "⚡", "🔥", "🌱", "🐙", "🧪", "🪐", "📦", "🤖", "📚", "📊", "🔒", "🌐", "💾", "🔧", "📱", "🎮", "💬"}
 
-// suggestedEmoji are the emoji the decision model chooses a new badge from,
-// by an ASCII option ID (decision option IDs cannot be emoji). The model
-// takes at most maxDecisionOptions options, so the line icons stay in the
-// picker only.
-var suggestedEmoji = []struct {
-	DecisionOption
-	emoji string
-}{
-	{DecisionOption{ID: "rocket", Description: "Apps, products, launches or deployment"}, "🚀"},
-	{DecisionOption{ID: "robot", Description: "AI, agents, bots or automation"}, "🤖"},
-	{DecisionOption{ID: "books", Description: "Documentation, guides, notes or learning"}, "📚"},
-	{DecisionOption{ID: "bar-chart", Description: "Reporting, analytics, dashboards or monitoring"}, "📊"},
-	{DecisionOption{ID: "lock", Description: "Security, identity or access"}, "🔒"},
-	{DecisionOption{ID: "globe", Description: "Websites, web apps, APIs or networking"}, "🌐"},
-	{DecisionOption{ID: "disk", Description: "Storage, databases or data tools"}, "💾"},
-	{DecisionOption{ID: "wrench", Description: "Command line tools, scripts, infrastructure or developer tools"}, "🔧"},
-	{DecisionOption{ID: "palette", Description: "Design, user interfaces or graphics"}, "🎨"},
-	{DecisionOption{ID: "package", Description: "Libraries, packages, SDKs or general programming"}, "📦"},
+// suggestedIcons are the icons the decision model chooses a new badge from.
+// It takes at most maxDecisionOptions options.
+var suggestedIcons = []DecisionOption{
+	{ID: "rocket", Description: "Apps, products, launches or deployment"},
+	{ID: "bot", Description: "AI, agents, bots or automation"},
+	{ID: "library", Description: "Documentation, guides, notes or learning"},
+	{ID: "bar-chart", Description: "Reporting, analytics, dashboards or monitoring"},
+	{ID: "lock", Description: "Security, identity or access"},
+	{ID: "app-window", Description: "Websites, web apps, APIs or networking"},
+	{ID: "save", Description: "Storage, databases or data tools"},
+	{ID: "wrench", Description: "Command line tools, scripts, infrastructure or developer tools"},
+	{ID: "palette", Description: "Design, user interfaces or graphics"},
+	{ID: "package", Description: "Libraries, packages, SDKs or general programming"},
 }
 
 func validProjectIcon(icon string) bool {
-	return slices.ContainsFunc(projectIcons, func(o DecisionOption) bool { return o.ID == icon }) ||
-		slices.Contains(projectEmoji, icon)
+	return slices.Contains(projectIcons, icon) || slices.Contains(projectEmoji, icon)
 }
 
 // The browser requests assignment once after creation. Regeneration returns
@@ -77,24 +66,17 @@ func (s *Server) handleProjectIcon(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"icon": project.Badge.Icon, "local": false})
 		return
 	}
-	options := make([]DecisionOption, 0, len(suggestedEmoji))
-	emoji := make(map[string]string, len(suggestedEmoji))
-	for _, o := range suggestedEmoji {
-		if o.emoji != body.Exclude {
-			options = append(options, o.DecisionOption)
-			emoji[o.ID] = o.emoji
-		}
-	}
+	options := slices.DeleteFunc(slices.Clone(suggestedIcons), func(o DecisionOption) bool { return o.ID == body.Exclude })
 	result, err := m.Decide(r.Context(), DecisionRequest{
 		Purpose:      "project-icon",
-		Instructions: "Choose the emoji that best represents the project based only on its name. Abstain if the name gives no useful clue.",
+		Instructions: "Choose the icon that best represents the project based only on its name. Abstain if the name gives no useful clue.",
 		Input:        project.Name,
 		Options:      options,
 	})
-	icon := emoji[result.Choice]
+	icon := result.Choice
 	local := err != nil || result.Abstained
 	if local {
-		icon = emoji[options[randomPick(len(options))].ID]
+		icon = options[randomPick(len(options))].ID
 	}
 	if body.Assign {
 		saved, err := m.patchProject(project.ID, projectPatch{initial: &project, Badge: &badgePatch{Icon: icon, Color: project.Badge.Color}})

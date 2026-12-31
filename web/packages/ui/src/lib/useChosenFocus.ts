@@ -15,7 +15,7 @@ export function useChosenFocus({
   /** The Thread that was chosen; none once its box had its turn. */
   focusTask: RefObject<string | null>;
   /** The Thread on screen. */
-  id: string;
+  id: string | undefined;
   /** It has come, and is not a copy from before. */
   here: boolean;
   /** It takes no message. */

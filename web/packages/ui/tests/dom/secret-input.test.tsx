@@ -26,7 +26,7 @@ describe('a command that waits for a secret', () => {
     expect(composer()).toBeNull(); // no message box for the value to end up in
     expect(send.getAttribute('aria-disabled')).toBe('true');
 
-    const input = box.getByLabelText<HTMLInputElement>('NPM_TOKEN');
+    const input = box.getByLabelText<HTMLInputElement>('NPM_TOKEN', { selector: 'input' });
     expect(input.type).toBe('password');
     await user.type(input, VALUE);
     expect(send.getAttribute('aria-disabled')).toBeNull();
@@ -87,7 +87,7 @@ describe('a command that waits for a secret', () => {
       secret: { program: 'ssh', command: 'ssh build.example.org', input: 'confirm' },
     };
     mock.broadcast('interaction', { session_id: 't-secret', interaction: second });
-    await user.type(box.getByLabelText('NPM_TOKEN'), VALUE);
+    await user.type(box.getByLabelText('NPM_TOKEN', { selector: 'input' }), VALUE);
     expect(screen.queryByText('Are you sure you want to continue connecting?')).toBeNull();
     // The first one ends elsewhere while the owner is about to press Enter.
     mock.broadcast('interaction', {
@@ -103,7 +103,7 @@ describe('a command that waits for a secret', () => {
 
   test('Decline gives no value', async () => {
     const { user, mock, box } = await openSecret('token');
-    await user.type(box.getByLabelText('NPM_TOKEN'), VALUE);
+    await user.type(box.getByLabelText('NPM_TOKEN', { selector: 'input' }), VALUE);
     await user.click(box.getByRole('button', { name: 'Decline' }));
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ reject: true });
@@ -135,7 +135,7 @@ describe('a command that waits for a secret', () => {
     const go = await screen.findByRole('button', { name: 'Answer it' });
     expect(composer().value).toBe('my own words');
     await user.click(go);
-    await screen.findByLabelText('NPM_TOKEN');
+    await screen.findByLabelText('NPM_TOKEN', { selector: 'input' });
     expect(screen.getByText('Draft kept: my own words')).toBeTruthy();
     mock.broadcast('interaction', { session_id: 't1', interaction: { ...asked, state: 'expired' } });
     await waitFor(() => expect(composer()?.value).toBe('my own words'));

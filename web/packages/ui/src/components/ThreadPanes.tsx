@@ -30,9 +30,19 @@ import { ViewLoading } from './Panes';
 import { Contained } from './VisualBoundary';
 
 /** Shows nothing: after the thread it is beside, the message box is there to take the focus. */
-function Opened(chosen: Parameters<typeof useChosenFocus>[0]) {
-  const { id, here } = chosen;
-  useChosenFocus(chosen);
+function Opened({
+  focusTask,
+  choice,
+}: Readonly<{
+  /** The Thread whose message box takes the focus once it is on screen. */
+  focusTask: RefObject<string | null>;
+  /** Counts the choices of a thread. The page of a thread that is behind another one stands still, and does not tell it. */
+  choice: number;
+}>) {
+  const shown = usePane((pane) => pane.shown);
+  const here = usePage((s) => !!shown && shown === s.detail);
+  const id = shown?.id;
+  useChosenFocus({ focusTask, id, here, locked: here && !!shown && readOnly(shown), choice });
   useEffect(() => {
     if (here) threadOpened();
   }, [id, here]);
@@ -46,8 +56,6 @@ const ThreadPane = memo(function ThreadPane({
   leading,
   agentView,
   onSubagent,
-  focusTask,
-  choice,
   beside,
 }: Readonly<{
   live: ReturnType<typeof useLiveThreads>;
@@ -56,16 +64,11 @@ const ThreadPane = memo(function ThreadPane({
   leading: ReactNode;
   agentView: ViewState['agentView'];
   onSubagent: (agent: string | null) => void;
-  /** The Thread whose message box takes the focus once it is on screen. */
-  focusTask: RefObject<string | null>;
-  /** Counts the choices of a thread. The page of a thread that is behind another one stands still, and does not tell it. */
-  choice: number;
   /** The panel fits beside the conversation. A thread that comes back into a window of another width has it at once. */
   beside: boolean;
 }>) {
   const shown = usePane((pane) => pane.shown);
   const stale = usePane((pane) => pane.stale);
-  const here = usePage((s) => !!shown && shown === s.detail);
   const connected = usePage((s) => s.connection === 'connected');
   const connectionLost = !!usePage(lostConnection);
   const generation = usePage((s) => s.detailGeneration);
@@ -83,40 +86,37 @@ const ThreadPane = memo(function ThreadPane({
   const forkSourceLive = usePage((s) => s.sessions.some((one) => one.id === shown?.fork_of));
   if (!shown) return null;
   return (
-    <>
-      <DetailsProvider
-        key={shown.id}
+    <DetailsProvider
+      key={shown.id}
+      session={shown}
+      active={!stale && connected}
+      connectionLost={connectionLost}
+      generation={generation}
+      versions={versions}
+      onAuthLost={onAuthLost}
+    >
+      <Task
         session={shown}
-        active={!stale && connected}
-        connectionLost={connectionLost}
-        generation={generation}
-        versions={versions}
-        onAuthLost={onAuthLost}
-      >
-        <Task
-          session={shown}
-          project={project}
-          snapshotSeq={snapshotSeq}
-          historyGeneration={generation}
-          active={!stale}
-          connected={connected}
-          historyRequest={historyRequest}
-          onHistoryReset={resetHistory}
-          sidePanelInline={beside}
-          changesRequest={changesRequest}
-          onSessionUpdate={onSessionUpdate}
-          onInteractionUpdate={onInteractionUpdate}
-          leading={leading}
-          spawnerName={spawner && taskName(spawner)}
-          spawnerBadge={spawnerBadge}
-          rerunOf={rerunOf}
-          forkSourceLive={forkSourceLive}
-          subagent={agentOf({ agentView }, shown.id)}
-          onSubagent={onSubagent}
-        />
-      </DetailsProvider>
-      <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} choice={choice} />
-    </>
+        project={project}
+        snapshotSeq={snapshotSeq}
+        historyGeneration={generation}
+        active={!stale}
+        connected={connected}
+        historyRequest={historyRequest}
+        onHistoryReset={resetHistory}
+        sidePanelInline={beside}
+        changesRequest={changesRequest}
+        onSessionUpdate={onSessionUpdate}
+        onInteractionUpdate={onInteractionUpdate}
+        leading={leading}
+        spawnerName={spawner && taskName(spawner)}
+        spawnerBadge={spawnerBadge}
+        rerunOf={rerunOf}
+        forkSourceLive={forkSourceLive}
+        subagent={agentOf({ agentView }, shown.id)}
+        onSubagent={onSubagent}
+      />
+    </DetailsProvider>
   );
 });
 
@@ -185,8 +185,10 @@ const Kept = memo(
  */
 export const ThreadPanes = memo(function ThreadPanes({
   memory,
+  focusTask,
   ...props
-}: Omit<Parameters<typeof ThreadPane>[0], 'choice' | 'beside'> & Readonly<{ memory: RecentTasks }>) {
+}: Omit<Parameters<typeof ThreadPane>[0], 'beside'> &
+  Readonly<{ memory: RecentTasks; focusTask: RefObject<string | null> }>) {
   const beside = usePanelStand() === 'beside';
   const id = usePane((pane) => (pane.kind === 'thread' ? pane.shown?.id : undefined));
   const chosen = usePage((s) => s.selectedId);
@@ -212,7 +214,8 @@ export const ThreadPanes = memo(function ThreadPanes({
             slot={slot}
             loading={<ViewLoading leading={props.leading} />}
           >
-            <ThreadPane {...props} choice={choice} beside={beside} />
+            <ThreadPane {...props} beside={beside} />
+            <Opened focusTask={focusTask} choice={choice} />
           </Kept>
         ))}
     </>

@@ -5,7 +5,7 @@ import type { SessionSummary } from '../../src/api';
 import { needsYouOrder } from '../../src/lib/tasks';
 import * as mockData from '../../src/mock/data';
 import type { MockState } from '../../src/mock/data';
-import { composer, openTask, readIt, renderApp, wide } from './render';
+import { composer, openTask, renderApp, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -36,7 +36,6 @@ test('an approval brings the next thread of Needs you with how many wait; a pres
 
 test('an answer from the composer brings it too', async () => {
   const { user } = await openTask('t18');
-  await readIt();
   await user.type(composer(), 'Faster re-attach');
   await user.click(await screen.findByRole('button', { name: 'Answer' }));
   expect((await next()).textContent).toMatch(/^Next: .+ · 8 wait$/);

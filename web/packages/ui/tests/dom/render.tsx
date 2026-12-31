@@ -55,6 +55,24 @@ export function withMouse<U extends ReturnType<typeof userEvent.setup>>(user: U)
   });
 }
 
+/** A user who reads a request before the first press or key in it, as a person does: until then it takes no answer. */
+function withEyes<U extends ReturnType<typeof userEvent.setup>>(user: U): U {
+  let read: Element | null = null;
+  const look = async (target: Element | null) => {
+    const request = document.querySelector('#composer-form [data-request]');
+    if (!request || request === read || !request.closest('form')!.contains(target)) return;
+    read = request;
+    await readIt();
+  };
+  const { click, dblClick, type, keyboard } = user;
+  return Object.assign(user, {
+    click: async (target: Element) => look(target).then(() => click(target)),
+    dblClick: async (target: Element) => look(target).then(() => dblClick(target)),
+    type: async (...what: Parameters<typeof type>) => look(what[0]).then(() => type(...what)),
+    keyboard: async (keys: string) => look(document.activeElement).then(() => keyboard(keys)),
+  });
+}
+
 /** What a check box, a radio button or a switch says of itself: a native one by its state, another by `aria-checked`. */
 export const checked = (el?: Element | null) =>
   el instanceof HTMLInputElement ? String(el.checked) : el?.getAttribute('aria-checked');
@@ -105,9 +123,8 @@ export function renderApp(hash = '', strict = false) {
   forgetFiles();
   const mock = install();
   // Under a stopped clock (clock.ts) its presses move the clock themselves.
-  const user = withMouse(
-    userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) }),
-  );
+  const setup = () =>
+    withMouse(userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) }));
   const view = render(
     strict ? (
       <StrictMode>
@@ -117,7 +134,7 @@ export function renderApp(hash = '', strict = false) {
       <UamApp />
     ),
   );
-  return { user, mock, ...view };
+  return { user: withEyes(setup()), /** Presses before it could read what came. */ hasty: setup(), mock, ...view };
 }
 
 /** The mock with every ended Thread unread, as after a night with no page open. Call before renderApp; restoreAllMocks undoes it. */
@@ -282,8 +299,12 @@ export const composer = () => {
   return field?.checkVisibility() ? field : (null as unknown as HTMLTextAreaElement);
 };
 
-/** A question or a plan that just came takes no Enter: waits until it does. */
-export const readIt = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS)));
+/** A request that just came takes no answer: waits until it does. */
+export const readIt = () =>
+  act(async () => {
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS);
+    else await new Promise<void>((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS));
+  });
 
 /** The transcript's log region. */
 export const log = () => within(document.querySelector<HTMLElement>('[role="log"]') ?? screen.getByRole('log'));
