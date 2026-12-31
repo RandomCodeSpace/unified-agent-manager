@@ -6,7 +6,17 @@ import { api, ApiError } from '../../src/api';
 import { ImageThumbs, Lightbox } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
-import { composer, findNewThread, log, openTask, projectRow, renderApp, rowAction, sidebar } from './render';
+import {
+  composer,
+  findNewThread,
+  log,
+  modelButton,
+  openTask,
+  projectRow,
+  renderApp,
+  rowAction,
+  sidebar,
+} from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -42,9 +52,9 @@ describe('buttons', () => {
 });
 
 describe('tooltips', () => {
-  test('a tip never takes the pointer: the permissions tip over the message box lets a press through to it', async () => {
+  test('a tip never takes the pointer: the tip of the model button over the message box lets a press through to it', async () => {
     const { user } = await openTask('t3');
-    await user.hover(screen.getByRole('button', { name: /^Permissions:/ }));
+    await user.hover(await modelButton());
     await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     const tip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
     expect(tip.textContent).toContain('Permissions: Safe');

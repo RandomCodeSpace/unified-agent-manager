@@ -1,4 +1,5 @@
 import type { Interaction, InteractionState, Item } from '../../api';
+import { allowedFor } from '../requests.ts';
 import { isRealUserTurn } from '../turnState.ts';
 import { ASK_TOOL, CANCELLED, askedText, questionOf, type AskedQuestion } from './asked.ts';
 
@@ -226,7 +227,7 @@ export function sessionGrants(interactions: readonly Interaction[], clearedAt?: 
     if (ix.kind !== 'permission' || ix.state !== 'answered' || !option || ix.resolution !== option.label) continue;
     const at = ix.decided_at ?? ix.time;
     if (clearedAt && at <= clearedAt) continue;
-    const allows = /^Allows (.+) without asking until this Copilot session ends\.$/.exec(option.hint ?? '')?.[1];
+    const allows = allowedFor(option);
     const what = allows ? allows.charAt(0).toUpperCase() + allows.slice(1) : ix.title;
     if (out.some((g) => g.what === what)) continue;
     const first =

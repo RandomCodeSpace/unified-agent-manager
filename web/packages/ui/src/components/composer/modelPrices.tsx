@@ -1,8 +1,8 @@
 import type { Model } from '../../api';
 import { COST_TIER_LABEL, modelDiscount } from '../../lib/cost';
 
-/** The one unit every price column reads in: shown once, above the columns. */
-export const PRICE_UNIT = 'AI credits per 1M tokens';
+/** What the prices of a list of models mean, once above them. */
+export const PRICE_UNIT = 'credits per 1M, in / out';
 const MILLION = 1_000_000;
 
 /** A model's input and output prices in AI credits per 1M tokens, from its own batch size; null where none is reported. */
@@ -43,12 +43,9 @@ export function costNotes(model: Model, effort: string, recent?: Model): string[
   return notes.filter(Boolean);
 }
 
-/** The names of the price columns. */
-export const PRICE_COLUMNS = ['Input', 'Output'] as const;
-
-/** A model's input and output price for the menu's columns; null for one that is not known. Fusion pays the model it takes. */
-export function priceCells(model: Model): [input: string | null, output: string | null] {
+/** A model's input and output price in a list of models: "1 / 5". Fusion pays the model it takes. */
+export function priceWords(model: Model): string {
   const { input, output } = pricePerMillion(model);
-  if (model.id === 'auto' && input === null && output === null) return ['Varies', 'Varies'];
-  return [input === null ? null : priceText(input), output === null ? null : priceText(output)];
+  if (model.id === 'auto' && input === null && output === null) return 'Varies';
+  return `${priceText(input)} / ${priceText(output)}`;
 }

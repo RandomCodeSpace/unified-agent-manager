@@ -2,6 +2,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Page } from '@playwright/test';
+import { closeModels, modelButton, modelMenu, openModels, pickModel, works } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -13,7 +14,7 @@ import {
   test,
   threadState,
 } from './harness';
-import { binaryWith, keepSettings, openSettings, pickModel, readSettings, tag } from './settings-helpers';
+import { binaryWith, keepSettings, openSettings, readSettings, tag } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
@@ -208,11 +209,10 @@ test('a key from an environment variable that is set: the provider says where it
     await openHome(page);
     await newThread(page, own.project);
     await pickModel(page, 'envset-1', name);
-    await page.getByRole('button', { name: 'Model: envset-1' }).click();
-    await page.getByRole('menuitemradio', { name: 'Extra high' }).click();
-    // An effort leaves the menu open for the next choice.
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Model: envset-1 · Extra high effort' })).toBeVisible();
+    await openModels(page);
+    await modelMenu(page).getByRole('listbox', { name: 'Effort' }).getByRole('option', { name: 'Extra high' }).click();
+    await closeModels(page);
+    await expect(modelButton(page)).toHaveAccessibleName(works('envset-1 Extra high'));
     await send(page, 'use the variable key');
     await expect(conversation(page).getByText('Answered with the variable key.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();

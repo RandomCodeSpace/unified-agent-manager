@@ -6,10 +6,13 @@ import { createContext, useContext, useEffect, useEffectEvent, useRef } from 're
 export const Visit = createContext(0);
 export const useVisit = () => useContext(Visit);
 
-/** Calls `leave` as the thread leaves the screen: what was open for this visit only closes, and is not open at the next one. */
-export function useLeave(leave: () => void) {
+/**
+ * Calls `leave` as the thread leaves the screen: what was open for this visit only closes, and is not open at the next
+ * one. It sets state only where something is open: each change draws the thread that nobody sees.
+ */
+export function useLeave(leave: () => unknown) {
   const left = useEffectEvent(leave);
-  useEffect(() => () => left(), []);
+  useEffect(() => () => void left(), []);
 }
 
 /** An effect that acts once for each new `cause`, and not again for the same one as the thread comes back. */

@@ -24,6 +24,7 @@ import {
   rowName,
   settleOf,
 } from './harness';
+import { modelButton, permits, pickMode } from './composer-helpers';
 import { stopThreads } from './settings-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -430,7 +431,7 @@ test('a row counts only the files its own Thread changed, at page load and when 
   );
   model.reply('nothing more to change', 'Nothing changed.');
   await startThread(page, project, 'make the counted file');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Counted file made.')).toBeVisible();
   const row = rowOf(page, 'Counted thread');
   await expect(row).not.toContainText('changed');
@@ -572,9 +573,8 @@ test("changing a Thread's mode, effort or model leaves its time and its place in
   const before = await time.getAttribute('datetime');
 
   await rowOf(page, 'Settings row older').click();
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
-  await page.getByRole('menuitemradio', { name: /^Allow all / }).click();
-  await expect(page.getByRole('button', { name: /^Permissions:.*Allow all/ })).toBeVisible();
+  await pickMode(page, 'Allow all');
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
   await expect(time).toHaveAttribute('datetime', before!);
   await expect(rows.first()).toContainText('Settings row newer');
 

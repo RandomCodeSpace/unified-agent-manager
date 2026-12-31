@@ -83,8 +83,8 @@ model that you hid later. Copilot then takes the first visible one in the alphab
 
 These uses stay:
 
-- A Thread keeps a hidden model and can still spend with it, also in its subagents. The
-  top of its model menu then says **You hid this model** and opens this page.
+- A Thread keeps a hidden model and can still spend with it, also in its subagents. Its
+  model menu then says **You hid this model**. **Manage** there opens this page.
 - A Thread on Fusion has no limit: Copilot chooses the models itself, also for the
   subagents.
 - In **Assisted**, GPT-6 Luna reviews the approvals. If you hide it, a Thread in Assisted
@@ -99,10 +99,9 @@ The effort is how long a model thinks. A higher effort costs more. The
 [[guide/usage-and-budgets#Usage and credits|estimate]] in the model menu helps you to
 compare.
 
-Open the model menu. The track under the list has one stop for each level of the
-chosen model, from **Faster** to **More thorough**. Select a stop. **Default** takes
-your choice back and leaves the level to Copilot. If your plan does not have a level,
-the menu tells why.
+Open the model menu. Beside the list are the levels of the chosen model. **Default**
+marks the one that Copilot uses if you choose none. If your plan does not have a level,
+the menu tells why. On a phone, the levels are below the chosen model.
 
 ## Context size
 

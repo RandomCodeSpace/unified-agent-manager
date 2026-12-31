@@ -1,6 +1,7 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Answer, Interaction, SnapshotData } from '../../src/api';
+import { ask } from './ask';
 import { composer, readIt, renderApp, checked } from './render';
 
 const warning = 'Switch to Fusion for this request? Copilot will choose the models; usage and cost may differ.';
@@ -69,8 +70,10 @@ async function fallback() {
 
 test('Auto fallback stages neither answer in Yolo, and a second request needs a new explicit Yes choice', async () => {
   const { user, replies, request } = await fallback();
-  const box = () => within(composer().form!);
-  expect(box().getByText(warning)).toBeTruthy();
+  // Neither answer is typed, so the message field is away.
+  const box = ask;
+  expect(composer()).toBeNull();
+  expect(box().getAllByText(warning).length).toBeGreaterThan(0);
   expect(box().getAllByRole('radio')).toHaveLength(2);
   expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false');
   expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');

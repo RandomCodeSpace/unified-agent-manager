@@ -11,6 +11,7 @@ function show(name: string) {
   shown = document.createElement('button');
   shown.textContent = name;
   shown.addEventListener('click', () => pressed.push(name));
+  shown.addEventListener('dblclick', () => pressed.push(`${name} twice`));
   document.body.replaceChildren(shown);
 }
 function at(type: string, time: number, x = 100, pointerType = 'mouse') {
@@ -38,6 +39,17 @@ test('a control that comes under a mouse at rest takes no click until it stood t
   expect(pressed).toEqual(['one']);
   at('click', 2201);
   expect(pressed).toEqual(['one', 'two']);
+});
+
+test('a double click whose second click did nothing does nothing itself', () => {
+  at('mouseover', 1050);
+  at('click', 1200);
+  at('dblclick', 1200);
+  expect(pressed).toEqual(['one']);
+  at('click', 2000);
+  at('click', 2150);
+  at('dblclick', 2150);
+  expect(pressed).toEqual(['one', 'two', 'two', 'two twice']);
 });
 
 test('a click on a slow page comes before the word that a control is under the pointer, and presses nothing', () => {

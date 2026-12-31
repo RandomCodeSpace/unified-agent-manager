@@ -186,7 +186,7 @@ function Pages({ session, onOpen }: Readonly<{ session: SessionDetail; onOpen: O
               {all ? 'Delete page' : 'Delete version'}
             </Button>
           }
-          onKeep={() => setDoomed(null)}
+          onCancel={() => setDoomed(null)}
         >
           <div className="flex min-h-8 min-w-0 items-center gap-2 pointer-coarse:min-h-11">
             {newest && <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />}

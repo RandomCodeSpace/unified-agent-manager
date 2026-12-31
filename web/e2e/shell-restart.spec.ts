@@ -1,7 +1,7 @@
 import { savedRoutines, writeRoutines } from './state';
 import path from 'node:path';
+import { pickMode } from './composer-helpers';
 import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
-import { pickMode } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';

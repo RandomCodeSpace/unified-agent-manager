@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
+import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import * as data from '../../src/mock/data';
 import { composer, fill, findNewThread, openTask, readIt, renderApp, type User } from './render';
 
@@ -21,7 +22,8 @@ function seed(change: (state: data.MockState) => void = () => {}) {
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
-const box = () => within(composer().form!);
+const form = () => document.getElementById(COMPOSER_FORM) as HTMLFormElement;
+const box = () => within(form());
 const note = () => box().queryByRole('alert');
 const button = (name: string | RegExp) => box().getByRole<HTMLButtonElement>('button', { name });
 /** Enter, Ctrl+Enter and the button: the ways to send that the note stops. */
@@ -225,21 +227,23 @@ describe('an answer', () => {
     await waitFor(() => expect(mock.received.map((r) => r.body.answers)).toEqual([[[TEXT]]]));
   });
 
-  test('on another tab of a form is held, and Take it out takes it out there', async () => {
+  test('in a field of a form is held, and Take it out takes it out there', async () => {
     seed();
     const { user, mock } = await openTask('t2');
     await user.click(box().getByRole('checkbox', { name: 'GNOME Terminal' }));
-    await user.click(box().getAllByRole('tab')[1]);
-    await fill(user, composer(), TEXT);
-    await user.click(box().getAllByRole('tab')[0]);
-    expect(composer().value).toBe('');
+    const field = box().getByRole<HTMLInputElement>('textbox', { name: /^Anything specific/ });
+    await fill(user, field, TEXT);
     expect(note()).not.toBeNull();
-    await trySending(user, /^Answer\. /);
+    await readIt();
+    await user.keyboard('{Enter}{Control>}{Enter}{/Control}');
+    await user.click(button(/^Answer\. /));
+    fireEvent.submit(form());
     expect(mock.received).toEqual([]);
     await user.click(button('Take it out'));
     expect(note()).toBeNull();
-    // The open tab has no text to change, and the focus still goes to its text box.
-    expect(document.activeElement).toBe(composer());
+    // The owner goes on in the field that changed.
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(TAKEN_OUT);
     await user.click(button('Answer'));
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body.answers).toEqual([['GNOME Terminal'], [TAKEN_OUT]]);
@@ -264,7 +268,7 @@ describe('an answer', () => {
     const { user, mock } = await openTask('t16');
     await fill(user, composer(), TEXT);
     await readIt();
-    await trySending(user, /^Send plan feedback\. /);
+    await trySending(user, /^Send feedback\. /);
     expect(mock.received).toEqual([]);
     await user.click(button('Send anyway'));
     await waitFor(() => expect(mock.received.map((r) => r.body.plan)).toEqual([{ feedback: TEXT }]));

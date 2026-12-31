@@ -92,7 +92,7 @@ export interface State {
   held: SessionDetail | null;
   /** When the owner last had the selected thread on screen, before this visit: "Since you left" counts from it. */
   since: string | undefined;
-  /** How often the selected thread was chosen again while it was on screen: its message box takes the focus each time. */
+  /** How often a thread was chosen, also the one on screen: its message box takes the focus each time. */
   chosen: number;
   /** seq of the latest snapshot; updates with seq <= this are ignored. -1 before any snapshot. */
   snapshotSeq: number;

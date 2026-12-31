@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState } from './harness';
-import { changeList, changedLines, changesPanel, diffLine } from './workspace-helpers';
+import { conversation, expect, request, startThread, test, threadState } from './harness';
+import { allowEach, changeList, changedLines, changesPanel, diffLine } from './workspace-helpers';
 
 test('the files the agent creates and edits are counted and listed in Changes, with their diff', async ({
   page,
@@ -26,12 +26,9 @@ test('the files the agent creates and edits are counted and listed in Changes, w
     'Both files changed.',
   );
   await startThread(page, project, 'make two changes');
-  // Safe mode asks for each write; both requests show at once.
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
-  await expect(allow).toHaveCount(2);
-  await allow.first().click();
-  await expect(allow).toHaveCount(1);
-  await allow.click();
+  // Safe mode asks for each write; one request is open, and the other waits in a line.
+  await expect(request(page, 'Write a file').getByText('1 of 2')).toBeVisible();
+  await allowEach(page, 2);
   await expect(conversation(page).getByText('Both files changed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'notes.txt'), 'utf8')).toBe('first line\nsecond line\n');
@@ -91,7 +88,7 @@ test('a file the agent writes through a link is counted and listed in Changes', 
       'The file changed.',
     );
     await startThread(page, project, 'write through the link');
-    await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+    await page.getByRole('button', { name: 'Allow once' }).click();
     await expect(conversation(page).getByText('The file changed.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(fs.readFileSync(path.join(workdir, 'README.md'), 'utf8')).toBe('# Edited fixture\n');

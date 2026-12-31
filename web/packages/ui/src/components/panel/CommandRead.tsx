@@ -2,6 +2,7 @@ import { CommandLog, Note, type CommandState } from '@nodaic/ui';
 import { useMemo } from 'react';
 import type { SubagentStatus } from '../../api';
 import type { useShellOutput } from '../../lib/useShellOutput';
+import { MarkedCommand } from '../ask/MarkedCommand';
 import { Loading, Markdown } from '../common';
 import { outputHeading, type CommandOutput } from '../../lib/commandOutput';
 import { Button } from '../ui/button';
@@ -72,23 +73,27 @@ export function ShellRead({
   );
 }
 
-/** What a command printed: a check of the last turn, or a `/command` of Copilot. */
+/** What a command printed: a check of the last turn, or a `/command` of Copilot. Or a command that waits, with what it can do. */
 export function CommandRead({ output }: Readonly<{ output: CommandOutput }>) {
   const scroller = useKeptScroll();
   const command = outputHeading(output);
   const entries = useMemo(() => [{ id: output.id, command, output: output.text }], [output.id, command, output.text]);
-  if (output.markdown)
+  if (output.markdown || output.reasons)
     return (
       <div
         key={output.id}
         ref={scroller}
         role="region"
-        aria-label={`Output of ${command}`}
+        aria-label={output.reasons ? command : `Output of ${command}`}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain border-t border-hairline bg-canvas p-3"
       >
-        <Markdown text={output.text} />
+        {output.reasons ? (
+          <MarkedCommand command={output.text} reasons={output.reasons} />
+        ) : (
+          <Markdown text={output.text} />
+        )}
       </div>
     );
   return <CommandLog key={output.id} label={`Output of ${command}`} className="min-h-0 flex-1" entries={entries} />;

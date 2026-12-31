@@ -42,6 +42,9 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 			continue
 		}
 		mo := agentapi.Model{ID: m.ID, Name: m.Name, Efforts: append([]string{}, m.SupportedReasoningEfforts...), ContextSizes: []agentapi.ContextSize{}, Media: media(m.Capabilities), CostTier: costTier(m.ModelPickerPriceCategory)}
+		if e := orEmpty(m.DefaultReasoningEffort); slices.Contains(mo.Efforts, e) {
+			mo.DefaultEffort = e
+		}
 		mo.Issues, mo.CustomModel = modelIssues(m.Issues), modelCustom(m.CustomModel)
 		if m.Billing != nil {
 			if d := m.Billing.DiscountPercent; d != nil && *d > 0 && *d <= 100 {
@@ -128,7 +131,7 @@ func fusionLevel(model, effort string) (level string, ok bool, err error) {
 // plan or a policy turns off, with the catalog's reason. A level the catalog
 // hides from pickers is left out.
 func fusionLevels(m *agentapi.Model, auto *rpc.AutoTierMetadata) {
-	m.Efforts = []string{}
+	m.Efforts, m.DefaultEffort = []string{}, ""
 	if auto == nil {
 		return
 	}
@@ -143,6 +146,9 @@ func fusionLevels(m *agentapi.Model, auto *rpc.AutoTierMetadata) {
 			continue
 		}
 		m.Efforts = append(m.Efforts, effort)
+		if tier.ID == auto.DefaultTier {
+			m.DefaultEffort = effort
+		}
 		// The catalog may announce a promotion early or outlive its expiry.
 		// Keep the window so the picker can evaluate it when displayed.
 		if tier.Billing == nil || tier.Billing.Promo == nil {

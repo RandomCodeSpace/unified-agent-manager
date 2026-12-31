@@ -2,6 +2,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ComputerCommand, type ComputerStatus } from '../../src/api';
+import { askForm, describedBy } from './ask';
 import { composer, renderApp, wide } from './render';
 
 afterEach(() => void vi.restoreAllMocks());
@@ -181,13 +182,13 @@ test.each([
   const { user, mock } = await openThread('ask');
   const button = await screen.findByRole('button', { name });
   const card = within(button.closest('form')!);
-  expect(card.getByText('Run this command on your computer?')).toBeTruthy();
-  expect(card.getByRole('region', { name: 'Command' }).querySelector('pre')!.textContent).toBe(
+  expect(card.getAllByText('Run this command on your computer?').length).toBeGreaterThan(0);
+  expect(card.getByRole('group', { name: 'Command' }).textContent).toBe(
     "Start-Process ssh -ArgumentList '-N -L 5173:localhost:5173 you@server'",
   );
-  expect(card.getByText(/^Always allow adds/).textContent).toBe(
-    "Always allow adds Start-Process ssh -ArgumentList '-N -L * you@server'",
-  );
+  // What a rule allows from now on belongs to its own button.
+  const always = card.getByRole('button', { name: 'Always allow' });
+  expect(describedBy(always)).toBe("Always allow adds Start-Process ssh -ArgumentList '-N -L * you@server'");
   expect(composer()).toBeNull();
   await user.keyboard('{Enter}');
   expect(mock.received).toHaveLength(0);
@@ -199,16 +200,16 @@ test.each([
 
 test('a long command is there with all its lines', async () => {
   await openThread('long');
-  const region = await screen.findByRole('region', { name: 'Command' });
-  expect(region.textContent!.split('\n')).toHaveLength(40);
-  expect(screen.getByText('Always allow adds this exact command.')).toBeTruthy();
+  const command = await screen.findByRole('group', { name: 'Command' });
+  expect(command.textContent!.split('\n')).toHaveLength(40);
+  expect(screen.getAllByText('Always allow adds this exact command.').length).toBeGreaterThan(0);
 });
 
 test('the next question starts at the top, and shows each space of the rule', async () => {
   const { user, mock } = await openThread('long');
-  const first = await screen.findByRole('region', { name: 'Command' });
-  const line = screen.getByText('Always allow adds this exact command.');
-  first.scrollTop = line.scrollTop = 500;
+  await screen.findByRole('group', { name: 'Command' });
+  const area = () => askForm().querySelector('.nd-composer-above')!;
+  area().scrollTop = 500;
   act(() =>
     mock.broadcast('interaction', {
       session_id: 't-computer',
@@ -230,13 +231,13 @@ test('the next question starts at the top, and shows each space of the rule', as
     }),
   );
   await user.click(screen.getByRole('button', { name: 'Run once' }));
-  await waitFor(() =>
-    expect(screen.getByRole('region', { name: 'Command' }).querySelector('pre')!.textContent).toBe('Get-Item  b'),
-  );
-  const rule = screen.getByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'Get-Item  *');
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Command' }).textContent).toBe('Get-Item  b'));
+  const rule = document.getElementById(
+    screen.getByRole('button', { name: 'Always allow' }).getAttribute('aria-describedby')!,
+  )!;
+  expect(rule.textContent).toBe('Always allow adds Get-Item  *');
   expect(rule.className).toContain('whitespace-pre-wrap');
-  expect(screen.getByRole('region', { name: 'Command' }).scrollTop).toBe(0);
-  expect(rule.parentElement!.scrollTop).toBe(0);
+  expect(area().scrollTop).toBe(0);
 });
 
 test('the work column has the name and the number of commands', async () => {

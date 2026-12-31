@@ -1,5 +1,5 @@
 // The foot of the thread, below the conversation: the counts of the work while no turn runs, the way to the next thread that
-// waits, schedules, why a jump did not land, a request that is out of view, and the composer (`children`).
+// waits, schedules, why a jump did not land, the requests while a subagent is on screen, and the composer (`children`).
 
 import { Note } from '@nodaic/ui';
 import { X } from 'lucide-react';
@@ -26,7 +26,6 @@ export function TaskDock({
   onOpenSection,
   history,
   scroller,
-  carded,
   replied,
   onWork,
   onThread,
@@ -43,8 +42,6 @@ export function TaskDock({
   onOpenSection: (section: WorkSection) => void;
   history: TaskHistory;
   scroller: RefObject<HTMLElement | null>;
-  /** Whether a request is a card in the conversation. */
-  carded: (i: Interaction) => boolean;
   /** The owner answered here and did not work on since. */
   replied: boolean;
   onWork: () => void;
@@ -83,15 +80,9 @@ export function TaskDock({
           </div>
         </Note>
       )}
-      {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
+      {/* While a subagent fills the pane, the message field does not have the requests; Show goes back to them. */}
       <WaitingLine
-        waiting={
-          viewed
-            ? session.interactions.filter(awaitsUser)
-            : history.jump
-              ? session.interactions.filter(carded)
-              : NO_WAITING
-        }
+        waiting={viewed ? session.interactions.filter(awaitsUser) : NO_WAITING}
         subagents={session.subagents}
         onShow={() => {
           if (viewed) onThread();

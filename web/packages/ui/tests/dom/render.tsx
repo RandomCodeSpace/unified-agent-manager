@@ -193,11 +193,13 @@ export async function openSearch(user: User) {
   return { box: dialog.getByRole('searchbox', { name: 'Search threads' }), dialog };
 }
 
-/** Renders the app on one Task and waits until its conversation and composer are on screen. */
+/** Renders the app on one Task and waits until its conversation and its message field, or the form of a request in the place of that, are on screen. */
 export async function openTask(id: string) {
   const rendered = renderApp(`#task=${id}`);
   await waitFor(() => expect(document.querySelector('section[aria-label="Conversation"]')).not.toBeNull());
-  await waitFor(() => expect(composer()?.disabled).toBe(false));
+  await waitFor(() =>
+    expect(composer() ? !composer().disabled : !!document.querySelector('[data-request]')).toBe(true),
+  );
   return rendered;
 }
 
@@ -387,6 +389,37 @@ export async function choose(user: User, trigger: string | RegExp, item: string 
   await user.click(await menu.findByRole('menuitemradio', { name: item }));
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+}
+
+/**
+ * The composer's one button for the model, its effort and the permissions, as soon as it says `name`. Without a style
+ * sheet each of its parts is a word of its own, so the comma would stand apart.
+ */
+export const modelButton = (name: string | RegExp = /, Permissions: /) =>
+  screen.findByRole('button', {
+    name: (said, el) => {
+      const words = said.replaceAll(' ,', ',');
+      return el.id === 'composer-model' && (typeof name === 'string' ? words === name : name.test(words));
+    },
+  });
+
+/** Opens the menu of the model and the permissions; it stays open for more than one choice. */
+export async function openModels(user: User) {
+  await user.click(await modelButton());
+  return within(await screen.findByRole('dialog', { name: 'Model and permissions' }));
+}
+export async function closeModels(user: User) {
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Model and permissions' })).toBeNull());
+}
+/** Chooses in the open menu: a model or an effort by its option, a permission by its radio. */
+export async function chooseModel(user: User, name: string | RegExp) {
+  await user.click(await (await openModels(user)).findByRole('option', { name }));
+  await closeModels(user);
+}
+export async function choosePermission(user: User, name: string) {
+  await user.click((await openModels(user)).getByRole('radio', { name }));
+  await closeModels(user);
 }
 
 /** Focuses a field and pastes plain text into it when individual keystrokes are not under test. */

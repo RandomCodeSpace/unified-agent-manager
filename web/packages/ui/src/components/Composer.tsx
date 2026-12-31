@@ -1,30 +1,31 @@
 import { useApi } from '../ApiContext';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
-import { memo, useMemo, useRef } from 'react';
+import { memo, useMemo, useRef, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
+import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
 import { useVisit } from '../lib/visit';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
-import { AnswerCard } from './composer/AnswerCard';
 import { AsideCard, useAsideCard } from './composer/AsideCard';
+import { askOf } from './composer/AskForm';
 import { AttachedFiles } from './composer/AttachedFiles';
 import { CommandResultStrip } from './composer/CommandResultStrip';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
 import { uamMarks, useMessageField } from './composer/useMessageField';
+import { useAsk, useAskHead } from './composer/openRequest';
 import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import {
   COMPOSER_FORM,
   LIMITS_TEXT,
-  asksBrowser,
-  asksComputer,
   sameComposerProps,
   type ComposerProps,
   type ComposerTask,
+  type Requests,
 } from './composer/shared';
 import { useStableHandlers } from './composer/stable';
 import { typedCommand } from './composer/typedCommand';
@@ -43,8 +44,9 @@ import { useFill, useMessageBox, useQuote } from './composer/useMessageBox';
 import { useNextSettings, useSettingsChoices } from './composer/useNextSettings';
 import { usePicks } from './composer/usePicks';
 import { useReopen } from './composer/useReopen';
-import { useRequest } from './composer/useRequest';
+import { focusField, useRequest } from './composer/useRequest';
 import { useSend } from './composer/useSend';
+import { stopLabel } from './composer/StopButton';
 import { useSendRules } from './composer/useSendRules';
 import { useStop } from './composer/useStop';
 import { useComposerTokens } from './composer/useTokens';
@@ -58,13 +60,22 @@ export {
   contextReason,
   effortReason,
   sizeLabel,
-  type Answering,
+  type Asking,
   type Fill,
   type FirstMessage,
   type NewTask,
+  type Requests,
 } from './composer/shared';
 
 const NO_QUEUE: QueuedPrompt[] = [];
+const NO_REQUESTS: Requests = { list: [], open: null, show: () => {} };
+
+/** A browser opens a file that is dropped where nothing takes it, in place of UAM. */
+function refuseFiles(event: DragEvent) {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'none';
+}
 
 export const Composer = memo(function Composer(props: ComposerProps) {
   // The field starts anew with each visit of its thread: what is in it then comes from what the page kept (useKeptDraft).
@@ -82,7 +93,7 @@ function ComposerView({
   onSessionUpdate,
   newTask,
   startControls,
-  answering: asked = null,
+  requests = NO_REQUESTS,
   onCommandOutput,
   editing: editProp = null,
   subagent,
@@ -104,11 +115,14 @@ function ComposerView({
   // An archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers. A settled one has the
   // text field too: what is sent from it reopens the Thread.
   const shut = locked && (!!subagent || session.stage !== 'settled');
-  const head = useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection });
   const box = useMessageBox(session, newTask);
-  const request = useRequest(box.textarea);
-  const { answering, held, take } = useHeldRequest(asked, box.text);
-  const task: ComposerTask = { session, newTask, answering, subagent, live, locked, shut, waiting };
+  const request = useRequest(box.form);
+  const { asking, held, take } = useHeldRequest(requests.open, box.text, !!request.busy?.startsWith('answer'));
+  // A permission leaves the field to the message, which can guide the turn.
+  const answering = asking?.kind === 'permission' ? null : asking;
+  const ask = useAsk(asking, session);
+  const waits = requests.list.map((one) => one.interaction.id);
+  const task: ComposerTask = { session, newTask, asking, answering, subagent, live, locked, shut, waiting };
   const budget = useBudget(session, !!newTask || !!subagent);
   const { text, files, setFiles, textarea } = box;
   const { busy } = request;
@@ -130,13 +144,14 @@ function ComposerView({
     pickers.reopen();
   }
 
-  const picks = usePicks({ task, box, busy });
+  const head = useAskHead(ask, requests, useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection }));
+  const picks = usePicks({ task, waits, box });
   const specKit = useSpecKit(task, { project, spec, kept: box.draft?.specKit });
   const edit = useEditPreview(session, answering || newTask || editProp?.sessionId !== session.id ? null : editProp);
   const { editing } = edit;
   /** What nearly every action of the composer works on. */
   const parts = { task, box, request, settings, attachments, pickers, results };
-  const kept = useKeptDraft({ ...parts, picks, specKit: specKit.choice, editing });
+  const kept = useKeptDraft({ ...parts, picks, waits, specKit: specKit.choice, editing });
   const answer = useAnswer({ ...parts, picks, kept, confirmRisk, clearBuffer });
 
   useFill(box, fill);
@@ -147,8 +162,6 @@ function ComposerView({
     setFiles((f) => pruneFiles(next, f));
     // What the owner types answers the open question, in place of an option chosen before.
     if (answering && next !== text) picks.typing();
-    // Typing keeps the owner on the open question; choosing an option clears the text without that.
-    if (next.trim() && next !== text) picks.stay();
   }
 
   const extend = (next: string) => {
@@ -206,7 +219,6 @@ function ComposerView({
     onTakeTokensOut: tokens.takeOut,
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
-    onChoice: (choice: string) => void answer.send(false, false, choice),
     onOpenUsage: () => {
       if (!tools.current?.open('usage')) request.setError('The usage control is unavailable now.');
     },
@@ -230,7 +242,6 @@ function ComposerView({
     task,
     box,
     pickers,
-    picks,
     rules,
     editing,
     busy,
@@ -239,7 +250,15 @@ function ComposerView({
     onSend: handlers.onSend,
   });
   const { gateNote, attach } = attachments;
-  const taken = shut ? { onFiles: undefined } : { onFiles: attach.addFiles, filesOff: attach.reason || undefined };
+  // Attach stands where a file can go with the text of the field, or could after the answer.
+  const taken =
+    shut || (ask && !ask.field)
+      ? { onFiles: undefined, onDragOverCapture: refuseFiles }
+      : {
+          onFiles: attach.addFiles,
+          filesOff: attach.reason || undefined,
+          accept: attach.answerImages?.mime_types.join(','),
+        };
   const specRow =
     specKit.offered && !(command.draftCmd ?? cmd) ? (
       <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
@@ -253,8 +272,11 @@ function ComposerView({
         />
       )
     );
-  const typed = !shut && !answer.secret && !asksBrowser(answering) && !asksComputer(answering);
-  const dropWords = useMemo(() => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}` }), [gateNote]);
+  const stopWords = stopLabel(stop, settings.autopilot);
+  const words = useMemo(
+    () => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}`, addFiles: 'Attach files', stop: stopWords }),
+    [gateNote, stopWords],
+  );
   const above = (
     <>
       {specRow}
@@ -272,23 +294,12 @@ function ComposerView({
       )}
       {held && (
         <HeldRequest
-          answering={held}
+          asking={held}
+          more={requests.list.length - 1}
           onTake={() => {
             take();
-            textarea.current?.focus();
+            requestAnimationFrame(() => focusField(box.form.current));
           }}
-        />
-      )}
-      {answering && (
-        <AnswerCard
-          task={task}
-          answering={answering}
-          picks={picks}
-          answer={answer}
-          kept={kept}
-          busy={busy}
-          cannotSubmit={rules.cannotSubmit}
-          hasText={!!text.trim()}
         />
       )}
       <ComposerNotices
@@ -330,18 +341,20 @@ function ComposerView({
       />
     </>
   );
-  const bar = (
+  const message = {
+    hasText: !!text.trim(),
+    cmdName: cmd?.name ?? '',
+    cmdArgs: !!cmd?.args,
+    asideOK: pickers.asideOK,
+    editing: !!editing,
+    ownText: !!picks.ownText,
+    staged: picks.staged,
+  };
+  const row = (
     <ComposerToolbar
+      {...(ask && { ask, picks, answer })}
       task={task}
-      message={{
-        hasText: answering ? !!picks.ownText : !!text.trim(),
-        cmdName: cmd?.name ?? '',
-        cmdArgs: !!cmd?.args,
-        asideOK: pickers.asideOK,
-        editing: !!editing,
-        staged: picks.staged,
-        unopened: picks.unopened,
-      }}
+      message={message}
       rules={rules}
       handlers={handlers}
       settings={settings}
@@ -356,8 +369,33 @@ function ComposerView({
       startControls={startControls}
     />
   );
+  // A request has the places of the field. One without a field for a message has them too: a subagent, and an archived Thread.
+  const foot = ask
+    ? {
+        above,
+        ask: askOf({
+          ask,
+          requests,
+          task,
+          picks,
+          answer,
+          kept,
+          message,
+          rules,
+          handlers,
+          busy,
+          onOutput: onCommandOutput,
+          onConfirm: () => void answer.send(rules.cannotSubmit),
+        }),
+        start: row,
+        running: stop.shown && !locked && session.capabilities.cancel,
+        onStop: stop.stop,
+      }
+    : shut
+      ? { ask: { id: session.id, question: above, field: false, yes: row } }
+      : { above, bar: row };
   return (
-    <ChatTranslation words={dropWords}>
+    <ChatTranslation words={words}>
       {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
       {pickers.list}
       {risk.target && <RiskDialog confirm={risk} />}
@@ -366,7 +404,9 @@ function ComposerView({
           {results.announced}
         </p>
       )}
-      {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}
+      {busy && busy !== 'settings' && (
+        <output className="sr-only">{busy.startsWith('answer') ? 'Answering…' : `Updating ${busy}…`}</output>
+      )}
       <MessageComposer
         {...field}
         ref={box.form}
@@ -380,13 +420,20 @@ function ComposerView({
           kept.parked?.text.trim() ||
           kept.parked?.files.length ||
           kept.parked?.uploads.length ||
-          picks.hasTyped ||
+          picks.changed ||
           answer.typedSecret
             ? ''
             : undefined
         }
-        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel.
-        className="@container/toolbar"
+        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel. The second
+        // name is the one that the form of a request has in Nodaic. What to decide takes 60% of the "view" of Nodaic: with
+        // this one, at most 45% of the window, and a low pane keeps a part of the conversation.
+        className={cn(
+          '[container:toolbar_nd-composer/inline-size] focus:outline-none',
+          ask && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          // A press that was on its way as the request came answers nothing (useArrivalGuard).
+          '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
+        )}
         raised
         live={head}
         value={subagent ? '' : text}
@@ -403,14 +450,18 @@ function ComposerView({
         onKeyDownCapture={answer.guard}
         onKeyUpCapture={answer.guard}
         {...taken}
-        inline={!!answering}
-        {...(typed ? { above } : { ask: { question: above, field: false, yes: bar } })}
+        {...(ask && {
+          // Its name and its focus, for a form that has no field; the service checks each answer, with words of its own.
+          'aria-label': `${ask.head.kind}: ${ask.head.title}`,
+          tabIndex: -1,
+          noValidate: true,
+        })}
         attachments={
           (attachments.uploads.length > 0 || files.length > 0) && (
             <AttachedFiles box={box} attachments={attachments} onText={updateText} />
           )
         }
-        bar={bar}
+        {...foot}
       />
     </ChatTranslation>
   );

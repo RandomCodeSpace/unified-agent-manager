@@ -139,9 +139,9 @@ const LOOKS = [
     "the catalog's Loading line has the pickers' 28px height, so the row does not move when they land",
   ],
   [
-    'components/composer/PermissionMenu.tsx',
-    /className=\{cn\(\s*'whitespace-pre',\s*p\.tone \?\? NARROW,/,
-    'in a narrow row the permission button keeps only its risky words (Allow all, Autopilot): Safe is the shield alone',
+    'components/composer/ModelButton.tsx',
+    /className="justify-start overflow-x-clip"/,
+    'in the narrowest row the logo with the marks of the permission and Autopilot stays whole in its button',
   ],
   [
     'components/composer/ComposerToolbar.tsx',

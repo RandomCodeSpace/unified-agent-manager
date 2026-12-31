@@ -1,7 +1,7 @@
 // Helpers of the composer cases (composer-*.spec.ts).
 import type { ChatCompletionRequest, Fixture } from '@copilotkit/aimock';
-import { expect, type Page } from '@playwright/test';
-import { lastUserText, MOCK_MODEL, type ServedRequest } from './harness';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { lastUserText, MOCK_MODEL, switchTarget, type ServedRequest } from './harness';
 
 /** The parts of the harness's worker service these helpers use. */
 type Service = {
@@ -15,6 +15,47 @@ type Service = {
 /** The provider custom models run under, and the mock model's id there (name/model id). */
 const PROVIDER = 'copilot';
 const MOCK_MODEL_ID = `${MOCK_MODEL.name}/${MOCK_MODEL.modelId}`;
+
+/** The composer's one button for the model, its effort and the permissions: "Mock Low, Permissions: Safe, Autopilot". */
+export const modelButton = (root: Page | Locator) => root.locator('#composer-model');
+/** What it says of the model and its effort. */
+export const works = (words: string) => new RegExp(`^${words.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)} ?, `);
+/** What it says of the permissions, and of the mode when it is another one than Interactive. */
+export const permits = (words: string) => new RegExp(`, Permissions: ${words}$`);
+
+/** The menu behind it: the models, the effort and the context of the chosen one, the permissions and Autopilot. */
+export const modelMenu = (page: Page) => page.getByRole('dialog', { name: 'Model and permissions' });
+/** A model by its exact name, of `provider` when given; its price stands beside it. */
+export const modelOption = (page: Page, name: string, provider?: string) =>
+  (provider ? modelMenu(page).getByRole('group', { name: provider }) : modelMenu(page))
+    .getByRole('option')
+    .filter({ has: page.getByText(name, { exact: true }) });
+export const autopilotSwitch = (page: Page) => modelMenu(page).getByRole('switch', { name: /^Autopilot\b/ });
+
+export async function openModels(page: Page) {
+  await modelButton(page).click();
+  await expect(modelMenu(page)).toBeVisible();
+}
+export async function closeModels(page: Page) {
+  await page.keyboard.press('Escape');
+  await expect(modelMenu(page)).toBeHidden();
+}
+
+/** Chooses a model and closes the menu. */
+export async function pickModel(page: Page, name: string, provider?: string) {
+  await openModels(page);
+  await modelOption(page, name, provider).click();
+  await expect(modelButton(page)).toHaveAccessibleName(works(name));
+  await closeModels(page);
+}
+
+/** Chooses a permission ("Allow all", ...), or presses the Autopilot switch, and closes the menu. */
+export async function pickMode(page: Page, item: string) {
+  await openModels(page);
+  if (item === 'Autopilot') await switchTarget(autopilotSwitch(page)).click();
+  else await modelMenu(page).getByRole('radio', { name: item, exact: true }).click();
+  await closeModels(page);
+}
 
 export const systemText = (req: ChatCompletionRequest) =>
   req.messages

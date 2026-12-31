@@ -57,6 +57,7 @@ export function useConfirm<T>() {
   const [anchor, setAnchor] = useState<Element | null>(null);
   const [open, setOpen] = useState(false);
   useLeave(() => {
+    if (target === null) return;
     setOpen(false);
     setTarget(null);
   });

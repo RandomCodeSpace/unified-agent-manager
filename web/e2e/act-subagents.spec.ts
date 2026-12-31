@@ -14,8 +14,10 @@ import {
   turnDetails,
   liveLine,
   stepsSoFar,
+  request,
 } from './harness';
-import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked, subagentEnded } from './activity-helpers';
+import { agentRow, agentsSection, delegate, script, subagentAsked, subagentEnded } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 
 const task = (id: string, name: string, prompt: string) => [
   { id, name: 'task', arguments: { name, description: `Run ${name}`, prompt, agent_type: 'general-purpose' } },
@@ -73,7 +75,7 @@ test('a subagent waiting on permission says so on its row and is answered from t
   await expect(agentRow(page, 'Run writer', 'running')).toHaveAccessibleName(/ Needs permission: Run shell command/);
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'sub.txt'))).toBe(false);
-  const card = conv.getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card).toContainText('printf sub > sub.txt');
   await card.getByRole('button', { name: 'Allow once' }).click();
   await expect(conv.getByText('Subagent wrote it.')).toBeVisible();
@@ -82,7 +84,7 @@ test('a subagent waiting on permission says so on its row and is answered from t
 
   await pickMode(page, 'Allow all');
   await send(page, 'delegate again');
-  // Unanswered, the subagent's request would hold the turn on a card.
+  // Unanswered, the subagent's request would hold the turn.
   await expect(conv.getByText('Second subagent wrote it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(card).toHaveCount(0);

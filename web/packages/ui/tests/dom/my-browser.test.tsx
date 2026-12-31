@@ -142,7 +142,7 @@ test('the card says to press Allow, and its one button goes on without the brows
   const { user, mock } = renderApp();
   const button = await screen.findByRole('button', { name: 'Continue without it' });
   const card = within(button.closest('form')!);
-  expect(card.getByText('This thread needs your browser')).toBeTruthy();
+  expect(card.getAllByText('This thread needs your browser').length).toBeGreaterThan(0);
   expect(card.getByText(/^Press Allow in Edge or Chrome/)).toBeTruthy();
   expect(composer()).toBeNull();
   await user.click(button);

@@ -1,7 +1,7 @@
 import { waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { openMenu, openTask, checked } from './render';
+import { checked, modelButton, openModels, openTask } from './render';
 
 // t1's last permission mode change failed and could not be read back.
 vi.mock('../../src/mock/data', async (importOriginal) => {
@@ -19,20 +19,23 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 
 test('an unread permission mode is shown as unknown, never as the old mode', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Permissions: (.+ · )?Permissions unknown$/);
+  expect(await modelButton(/, Permissions: unknown$/)).toBeTruthy();
+  const menu = await openModels(user);
   expect(menu.getByText(/could not be confirmed\. Nothing is allowed automatically/)).toBeTruthy();
-  for (const name of [/^Safe/, /^Assisted/, /^Allow all/])
-    expect(checked(menu.getByRole('menuitemradio', { name }))).toBe('false');
+  for (const name of ['Safe', 'Assisted', 'Allow all'])
+    expect(checked(menu.getByRole('radio', { name }))).toBe('false');
 });
 
 test('the mode that failed can be chosen again', async () => {
   const { user } = await openTask('t1');
   const save = vi.spyOn(api, 'settings').mockRejectedValue(new Error('No connection'));
   try {
+    const menu = await openModels(user);
     for (const times of [1, 2]) {
-      const menu = await openMenu(user, /^Permissions: /);
-      await user.click(menu.getByRole('menuitemradio', { name: /^Safe/ }));
+      await user.click(menu.getByRole('radio', { name: 'Safe' }));
       await waitFor(() => expect(save).toHaveBeenCalledTimes(times));
+      // It was not saved, so none is chosen again.
+      await waitFor(() => expect(checked(menu.getByRole('radio', { name: 'Safe' }))).toBe('false'));
     }
   } finally {
     save.mockRestore();

@@ -4,7 +4,7 @@ import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { PHONE } from '../../src/lib/phone';
 import { isRed, weightOf } from './look';
-import { composer, fill, log, openFromMenu, openMenu, openTask, menuWords } from './render';
+import { composer, fill, log, modelButton, openFromMenu, openMenu, openTask, menuWords } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -230,7 +230,7 @@ describe('sending', () => {
 
     await send('second');
     // As a menu opens, its button has the focus until the menu takes it; the menu closes when the button loses it.
-    const settings = box().getByRole('button', { name: /^Permissions:/ });
+    const settings = await modelButton();
     settings.focus();
     release();
     await waitFor(() => expect(composer().disabled).toBe(false));

@@ -21,8 +21,8 @@ export function useBranchAndRewind() {
     [],
   );
   useLeave(() => {
-    setFork(null);
-    setRewindAt(null);
+    if (fork) setFork(null);
+    if (rewindAt) setRewindAt(null);
   });
   return {
     fork,

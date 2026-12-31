@@ -1164,6 +1164,7 @@ export function seed(): MockState {
             id: 'auto',
             name: 'Fusion',
             efforts: ['fusion-standard', 'fusion-high'],
+            default_effort: 'fusion-standard',
             context_sizes: [],
             unavailable_efforts: [
               { effort: 'fusion-max', reason: 'Upgrade your Copilot plan to use this preference.' },
@@ -1173,6 +1174,7 @@ export function seed(): MockState {
             id: 'claude-haiku-4.5',
             name: 'Claude Haiku 4.5',
             efforts: ['low', 'medium', 'high'],
+            default_effort: 'medium',
             context_sizes: SIZES,
             media: {
               images: true,
@@ -1184,6 +1186,7 @@ export function seed(): MockState {
             id: 'gpt-5.6-luna',
             name: 'GPT-5.6 Luna',
             efforts: ['low', 'medium', 'high', 'xhigh'],
+            default_effort: 'medium',
             context_sizes: SIZES,
             media: { images: true, pdf: true },
           },

@@ -1,7 +1,8 @@
 // The cache is kept while subagents work: while the main agent waits for its subagents, UAM sends a very small message
 // shortly before the prompt cache expires. The details have one line for it, and the thread goes on waiting.
 import type { Browser, Page } from '@playwright/test';
-import { agentRow, delegate, pickMode, script, subagentAsked } from './activity-helpers';
+import { agentRow, delegate, script, subagentAsked } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 import {
   binary,
   conversation,

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type Capabilities } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { findNewThread, offered, pickOption, projectRow, renderApp, shown } from './render';
+import { findNewThread, modelButton, offered, pickOption, projectRow, renderApp, shown } from './render';
 
 /** The mock's state with New threads defaulting to `mode` and Copilot's capabilities changed by `caps`. */
 function fixture(mode: 'safe' | 'assisted', caps: Partial<Capabilities> = {}) {
@@ -82,7 +82,7 @@ describe('Assisted as the New threads default', () => {
   test('a new thread opens in Assisted from the default', async () => {
     fixture('assisted');
     await newThread();
-    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Assisted/ })).toBeTruthy();
+    expect(await modelButton(/, Permissions: Assisted$/)).toBeTruthy();
     expect(screen.queryByText(/so this thread starts in Safe/)).toBeNull();
   });
 
@@ -118,7 +118,7 @@ describe('Assisted as the New threads default', () => {
   test('a new thread whose provider cannot offer Assisted opens in Safe and says why, never Allow all', async () => {
     fixture('assisted', { assisted_unavailable: 'this account does not offer the gpt-6-luna reviewer model' });
     await newThread();
-    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe/ })).toBeTruthy();
+    expect(await modelButton(/, Permissions: Safe$/)).toBeTruthy();
     expect(
       screen.getByText(
         'Assisted is unavailable (this account does not offer the gpt-6-luna reviewer model), so this thread starts in Safe.',

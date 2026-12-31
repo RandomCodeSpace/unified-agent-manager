@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState, rowName } from './harness';
-import { agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
-import { openTool, systemText, useMockUtility } from './composer-helpers';
+import { agentsSection, delegate, script, subagentAsked } from './activity-helpers';
+import { openTool, systemText, useMockUtility, pickMode } from './composer-helpers';
 
 test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
   page,

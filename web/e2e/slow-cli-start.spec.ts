@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { modelButton, works } from './composer-helpers';
 import {
   binary,
   conversation,
@@ -72,7 +73,7 @@ test('while Copilot is slow to start the page says so and keeps a typed message,
     fs.rmSync(slow);
     // No reload: the page follows the service.
     await expect(waits).toHaveCount(0, { timeout: 90_000 });
-    await expect(page.getByRole('button', { name: `Model: ${MOCK_MODEL.displayName}` })).toBeVisible();
+    await expect(modelButton(page)).toHaveAccessibleName(works(MOCK_MODEL.displayName));
     await expect(box).toHaveValue('typed while it was slow');
     await send.click();
     await expect(conversation(page).getByText('Answered at last.')).toBeVisible();

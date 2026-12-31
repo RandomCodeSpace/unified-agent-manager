@@ -47,6 +47,7 @@ const ThreadPane = memo(function ThreadPane({
   agentView,
   onSubagent,
   focusTask,
+  choice,
   beside,
 }: Readonly<{
   live: ReturnType<typeof useLiveThreads>;
@@ -57,6 +58,8 @@ const ThreadPane = memo(function ThreadPane({
   onSubagent: (agent: string | null) => void;
   /** The Thread whose message box takes the focus once it is on screen. */
   focusTask: RefObject<string | null>;
+  /** Counts the choices of a thread. The page of a thread that is behind another one stands still, and does not tell it. */
+  choice: number;
   /** The panel fits beside the conversation. A thread that comes back into a window of another width has it at once. */
   beside: boolean;
 }>) {
@@ -112,7 +115,7 @@ const ThreadPane = memo(function ThreadPane({
           onSubagent={onSubagent}
         />
       </DetailsProvider>
-      <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
+      <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} choice={choice} />
     </>
   );
 });
@@ -183,10 +186,11 @@ const Kept = memo(
 export const ThreadPanes = memo(function ThreadPanes({
   memory,
   ...props
-}: Omit<Parameters<typeof ThreadPane>[0], 'beside'> & Readonly<{ memory: RecentTasks }>) {
+}: Omit<Parameters<typeof ThreadPane>[0], 'choice' | 'beside'> & Readonly<{ memory: RecentTasks }>) {
   const beside = usePanelStand() === 'beside';
   const id = usePane((pane) => (pane.kind === 'thread' ? pane.shown?.id : undefined));
   const chosen = usePage((s) => s.selectedId);
+  const choice = usePage((s) => s.chosen);
   const { lateLoad } = useContext(PaneContext);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   /** The newest last. */
@@ -208,7 +212,7 @@ export const ThreadPanes = memo(function ThreadPanes({
             slot={slot}
             loading={<ViewLoading leading={props.leading} />}
           >
-            <ThreadPane {...props} beside={beside} />
+            <ThreadPane {...props} choice={choice} beside={beside} />
           </Kept>
         ))}
     </>

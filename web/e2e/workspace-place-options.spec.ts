@@ -140,7 +140,7 @@ test('Settings shows no Remove for a worktree whose Thread is working or that gi
   const id = /#task=([0-9a-f-]{36})$/.exec(page.url())![1];
   const thread = page.url();
   // Safe mode asks before the shell runs: the Thread is working.
-  await expect(conversation(page).getByRole('button', { name: 'Allow once' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Allow once' }).first()).toBeVisible();
 
   await openSettings(page, 'Projects & worktrees');
   const row = page

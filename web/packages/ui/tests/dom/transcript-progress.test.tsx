@@ -1,8 +1,7 @@
-import { fireEvent, render, waitFor, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { fireEvent, render, within } from '@testing-library/react';
+import { expect, test } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type Interaction, type Item, type SessionDetail, type TurnTiming } from '../../src/api';
-import { InteractionCard } from '../../src/components/Interactions';
+import { api, type Interaction, type Item, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import { mergeItems } from '../../src/lib/historyWindow';
 import { countsOf, stepCalled } from './details';
@@ -107,16 +106,8 @@ test('pending permission A and answered question B survive replay with the same 
     questions: [{ text: 'Which folder?', choices: ['docs', 'src'], custom: false }],
     resolution: 'Answered: docs',
   };
-  const session = {
-    id: props.sessionId,
-    workdir: props.workdir,
-    capabilities: { permissions: true },
-    subagents: [],
-  } as SessionDetail;
-  const respond = vi.fn(async () => ({ ...pending, state: 'rejected' as const }));
-  const update = vi.fn();
   const draw = (interactions: Interaction[]) => (
-    <ApiContext.Provider value={{ ...api, respond }}>
+    <ApiContext.Provider value={api}>
       <Transcript
         {...props}
         items={[user, say('m', 'The deploy key has expired.')]}
@@ -125,11 +116,6 @@ test('pending permission A and answered question B survive replay with the same 
         working={false}
         turnTimings={[timing]}
       />
-      {interactions
-        .filter((ix) => ix.state === 'pending')
-        .map((ix) => (
-          <InteractionCard key={ix.id} interaction={ix} session={session} onUpdate={update} />
-        ))}
       <textarea aria-label="Draft" />
     </ApiContext.Provider>
   );
@@ -146,16 +132,12 @@ test('pending permission A and answered question B survive replay with the same 
   expect(answer.getAttribute('aria-expanded')).toBe('true');
   expect(view.getByRole('button', { name: activity }).getAttribute('aria-expanded')).toBe('true');
   expect(view.getAllByRole('region', { name: 'Question' })).toHaveLength(1);
-  expect(view.getByRole('button', { name: 'Allow once' })).toBeTruthy();
   expect(view.getByText('The deploy key has expired.')).toBeTruthy();
-  expect(respond).not.toHaveBeenCalled();
-  fireEvent.click(view.getByRole('button', { name: 'Deny' }));
-  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-  expect(respond).toHaveBeenCalledTimes(1);
-  expect(respond).toHaveBeenCalledWith(props.sessionId, pending.id, { decision: 'deny' });
-  view.rerender(draw([question, { ...pending, state: 'rejected' }]));
-  expect(view.queryByRole('button', { name: 'Allow once' })).toBeNull();
-  expect(respond).toHaveBeenCalledTimes(1);
+  // The open one is on the message field alone.
+  expect(view.queryByText('Publish report')).toBeNull();
+  view.rerender(draw([question, { ...pending, state: 'rejected', resolution: 'Deny' }]));
+  expect(document.activeElement).toBe(draft);
+  expect(answer.getAttribute('aria-expanded')).toBe('true');
 });
 
 test('test failures stay in the steps while work continues, and the end line is no place for them', () => {

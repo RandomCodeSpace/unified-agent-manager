@@ -1,11 +1,11 @@
 // Settings → Models: which models the menus offer, token prices, and a refused save.
 import { type Page } from '@playwright/test';
+import { closeModels, modelButton, modelMenu, modelOption, openModels, pickModel, works } from './composer-helpers';
 import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import {
   addMockModels,
   keepSettings,
   openSettings,
-  pickModel,
   quietBackground,
   readSettings,
   tag,
@@ -97,30 +97,26 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await page.keyboard.press('Escape');
 
     await page.goto(thread);
-    await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
-    // The model menu says why no row of it is checked.
-    const notice = page.getByRole('menuitem', { name: /^You hid this model/ });
-    await page.getByRole('button', { name: `Model: ${name}` }).click();
+    await expect(modelButton(page)).toHaveAccessibleName(works(name));
+    // The menu of this thread keeps it, and says that it is hidden.
+    const notice = modelMenu(page).getByText(/^You hid this model in Settings\./);
+    await openModels(page);
+    await expect(modelOption(page, name)).toHaveAttribute('aria-selected', 'true');
     await expect(notice).toBeVisible();
-    await page.keyboard.press('Escape');
+    await closeModels(page);
     await send(page, 'after it is hidden');
     await expect(conversation(page).getByText('Answered while hidden.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(model.served().map((s) => s.request.model)).toEqual([id, id]);
 
     await newThread(page, project);
-    await page.getByRole('button', { name: /^Model:/ }).click();
-    await expect(page.getByRole('menu')).toBeVisible();
+    await openModels(page);
+    await expect(modelOption(page, 'Mock')).toBeVisible();
     await expect(notice).toHaveCount(0);
-    await expect(
-      page
-        .getByRole('menu')
-        .getByRole('menuitemradio')
-        .filter({ has: page.getByText('Mock', { exact: true }) }),
-    ).toBeVisible();
-    await expect(page.getByRole('menu').getByRole('menuitemradio', { name })).toHaveCount(0);
-    // The menu's last row counts the models Settings hides and opens Settings on Models.
-    await page.getByRole('menu').getByRole('menuitem', { name: '1 hidden model · Manage' }).click();
+    await expect(modelOption(page, name)).toHaveCount(0);
+    // The foot of the list counts the models Settings hides, and Manage opens Settings on Models.
+    await expect(modelMenu(page).getByText(/^1 hidden model/)).toBeVisible();
+    await modelMenu(page).getByRole('button', { name: 'Manage' }).click();
     await expect(
       page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Models', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
