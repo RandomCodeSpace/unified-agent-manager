@@ -277,13 +277,13 @@ test('a risky request has no blue button', async () => {
 });
 
 test('a path request raised by a risky shell command warns as a shell request does; its paths alone do not', async () => {
-  const paths = { ...read, title: 'Access paths outside the workspace', detail: '/home/dev/x\n/home/dev/y' };
+  const paths = { ...read, title: 'Access paths outside the workspace', detail: '/home/user/x\n/home/user/y' };
   const plain = await openAsk(paths);
   expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'primary' });
-  expect(ask().getByRole('group', { name: 'Details' }).textContent).toContain('/home/dev/y');
+  expect(ask().getByRole('group', { name: 'Details' }).textContent).toContain('/home/user/y');
   plain.unmount();
   // Only the command is checked: a safe command keeps the outside paths above it from counting.
-  const safe = await openAsk({ ...paths, detail: '/home/dev/x\n\ntouch notes.txt' });
+  const safe = await openAsk({ ...paths, detail: '/home/user/x\n\ntouch notes.txt' });
   expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'primary' });
   safe.unmount();
   await openAsk({ ...paths, detail: `${paths.detail}\n\nchmod 0644 ~/x && rm -f ~/y` });
