@@ -13,10 +13,12 @@ import {
 } from '../api';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
+import type { Fault } from '../lib/undrawn';
 import { useLeave } from '../lib/visit';
 import type { HistoryRequest } from '../state';
 import { Composer, type Fill } from './Composer';
 import { useWorkColumnOpen } from './WorkColumn';
+import { Contained } from './VisualBoundary';
 import { useApp } from './common';
 import { SinceLine } from './task/SinceLine';
 import { TaskConversation } from './task/TaskConversation';
@@ -123,6 +125,7 @@ export const Task = memo(function Task({
     scrollerRef: scroller,
   });
   const liveDock = useLiveDock();
+  const [fault, setFault] = useState<Fault | null>(null);
   const history = useTaskHistory({
     session,
     compactWindow: session.representation === 'compact-v1',
@@ -236,25 +239,27 @@ export const Task = memo(function Task({
               onBack={backToThread}
             />
           ) : (
-            <TaskHeader
-              spawnerName={spawnerName}
-              spawnerBadge={spawnerBadge}
-              leading={leading}
-              session={session}
-              project={project}
-              state={state}
-              changes={changes}
-              failures={failures}
-              failureCause={stopCause.why?.cause}
-              onOpenChanges={control.openChanges}
-              onRefreshChanges={control.refreshChanges}
-              onOpenFiles={control.openFiles}
-              terminalOpen={control.panel.front === 'terminal'}
-              terminalRuns={control.commandRuns}
-              onTerminal={control.toggleTerminal}
-              evidence={!!work.links.checks}
-              column={column.columnButton}
-            />
+            <Contained what="The head of this thread" of={session.id}>
+              <TaskHeader
+                spawnerName={spawnerName}
+                spawnerBadge={spawnerBadge}
+                leading={leading}
+                session={session}
+                project={project}
+                state={state}
+                changes={changes}
+                failures={failures}
+                failureCause={stopCause.why?.cause}
+                onOpenChanges={control.openChanges}
+                onRefreshChanges={control.refreshChanges}
+                onOpenFiles={control.openFiles}
+                terminalOpen={control.panel.front === 'terminal'}
+                terminalRuns={control.commandRuns}
+                onTerminal={control.toggleTerminal}
+                evidence={!!work.links.checks}
+                column={column.columnButton}
+              />
+            </Contained>
           )}
           {!historyLoading && !viewed && <SinceLine session={session} onJump={(ids) => void history.jumpTo(ids)} />}
           <TaskConversation
@@ -285,6 +290,7 @@ export const Task = memo(function Task({
             onExplain={explain}
             secretAsked={!!requests.open?.interaction.secret}
             liveDock={liveDock}
+            onFault={setFault}
             dock={
               <TaskDock
                 session={session}
@@ -300,6 +306,7 @@ export const Task = memo(function Task({
                 onWork={workOn}
                 onThread={backToThread}
                 liveDock={liveDock}
+                fault={fault}
               >
                 <Composer
                   key={session.id}

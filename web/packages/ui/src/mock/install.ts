@@ -49,6 +49,7 @@ import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
 import { mockBrowser } from './browser';
 import { mockComputer } from './computer';
+import { messagesMock } from './messages';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -442,6 +443,7 @@ export function install(): {
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
   const many = Number(new URLSearchParams(window.location.search).get('threads')) || 0;
   if (many > 0) st.tasks.push(...manyTasks(st.projects.find((p) => p.id === 'p1')!.dir, many));
+  const messages = messagesMock(new URLSearchParams(window.location.search), () => st.tasks);
   // Background AI: today's limit (40 here) is reached, so Settings shows the paused notice.
   st.settings.utility_daily_limit = 40;
   const utility = seedUtility(40);
@@ -998,6 +1000,8 @@ export function install(): {
       sources.add(src);
       const t = src.session ? find(src.session) : undefined;
       if (src.session && !t) {
+        // The service answers 404, and the browser does not try again.
+        src.readyState = FakeEventSource.CLOSED;
         src.onerror?.(new Event('error'));
         return () => sources.delete(src);
       }
@@ -1053,6 +1057,7 @@ export function install(): {
           next_runs: routines.nextRuns(),
           sessions: st.tasks.map(summary),
           session: t ? detail(t) : null,
+          disk_low: messages.diskLow,
         });
       if (slow) later(emitSnapshot, slow);
       else emitSnapshot();
@@ -1246,7 +1251,12 @@ export function install(): {
     const m = (re: RegExp) => path.match(re);
     let r: RegExpMatchArray | null;
 
-    if (path === '/api/auth') return json(200, { authenticated: true, required: false });
+    if (path === '/api/auth') return json(200, { authenticated: !messages.signedOut, required: messages.signedOut });
+    if (path === '/api/login') {
+      if (body.token !== 'right') return fail(401, 'invalid access token');
+      messages.signedOut = false;
+      return json(200, {});
+    }
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());

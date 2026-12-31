@@ -106,7 +106,7 @@ const lost = new WeakSet<SessionSummary>();
 /** Its row says that it could not be shown. */
 export const isLost = (s: SessionSummary) => lost.has(s);
 
-/** What `make` gives, or a row that only opens its Thread when the data of it is wrong: that would take away the list. */
+/** What `make` gives, or a row with only the name when the data of the thread is wrong: that would take away the list. */
 function rowOr(s: SessionSummary, make: () => RowItem): RowItem {
   try {
     const row = make();
@@ -117,7 +117,7 @@ function rowOr(s: SessionSummary, make: () => RowItem): RowItem {
     // The row below says it.
   }
   lost.add(s);
-  return { id: s.id, title: 'This thread could not be shown' };
+  return { id: s.id, title: taskName(s) || 'New thread', detail: 'Its state is not readable' };
 }
 
 /** A thread as a row. */

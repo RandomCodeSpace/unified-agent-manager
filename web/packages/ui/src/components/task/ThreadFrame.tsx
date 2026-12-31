@@ -20,6 +20,7 @@ import { cn } from '../../lib/cn';
 import { movable } from '../../lib/movable';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { Button } from '../ui/button';
+import { Contained } from '../VisualBoundary';
 import { PanelBar, PanelFrameContext, focusLost } from '../ui/side-panel';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
 import { NoWork } from './ThreadPanel';
@@ -276,7 +277,14 @@ export function ThreadFrame({
       </div>
       {(columnMounted || inWork) &&
         work &&
-        createPortal(<WorkBody onLeave={inline ? undefined : leaveWork}>{sections}</WorkBody>, host)}
+        createPortal(
+          <WorkBody onLeave={inline ? undefined : leaveWork}>
+            <Contained what="This list" of={id}>
+              {sections}
+            </Contained>
+          </WorkBody>,
+          host,
+        )}
     </Workspace>
   );
 }

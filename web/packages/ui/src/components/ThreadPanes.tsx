@@ -9,6 +9,7 @@ import {
   useEffect,
   useLayoutEffect,
   useState,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -22,12 +23,15 @@ import { PaneContext, usePane } from '../lib/shownPane';
 import { useChosenFocus } from '../lib/useChosenFocus';
 import type { useLiveThreads } from '../lib/useLiveThreads';
 import { agentOf, type ViewState } from '../lib/useViewState';
-import { Visit } from '../lib/visit';
+import { useVisit, Visit } from '../lib/visit';
 import { pageOfThread } from '../state/pageStore';
 import { DetailsProvider } from './Details';
 import { Task } from './Task';
 import { ViewLoading } from './Panes';
-import { Contained } from './VisualBoundary';
+import { Contained, VisualBoundary } from './VisualBoundary';
+import { lazyAgain } from '../lib/lazyAgain';
+
+const PlainTask = lazyAgain(() => import('./task/PlainTask').then((m) => ({ default: m.PlainTask })));
 
 /** Shows nothing: after the thread it is beside, the message box is there to take the focus. */
 function Opened(chosen: Parameters<typeof useChosenFocus>[0]) {
@@ -38,6 +42,11 @@ function Opened(chosen: Parameters<typeof useChosenFocus>[0]) {
   }, [id, here]);
   return null;
 }
+
+/** One that failed is tried again at the next visit. A visit draws nothing else. */
+const EachVisit = (props: Omit<ComponentProps<typeof VisualBoundary>, 'resetKey'>) => (
+  <VisualBoundary resetKey={useVisit()} {...props} />
+);
 
 const ThreadPane = memo(function ThreadPane({
   live: { resetHistory, onSessionUpdate, onInteractionUpdate },
@@ -93,27 +102,40 @@ const ThreadPane = memo(function ThreadPane({
         versions={versions}
         onAuthLost={onAuthLost}
       >
-        <Task
-          session={shown}
-          project={project}
-          snapshotSeq={snapshotSeq}
-          historyGeneration={generation}
-          active={!stale}
-          connected={connected}
-          historyRequest={historyRequest}
-          onHistoryReset={resetHistory}
-          sidePanelInline={beside}
-          changesRequest={changesRequest}
-          onSessionUpdate={onSessionUpdate}
-          onInteractionUpdate={onInteractionUpdate}
-          leading={leading}
-          spawnerName={spawner && taskName(spawner)}
-          spawnerBadge={spawnerBadge}
-          rerunOf={rerunOf}
-          forkSourceLive={forkSourceLive}
-          subagent={agentOf({ agentView }, shown.id)}
-          onSubagent={onSubagent}
-        />
+        <EachVisit
+          fallback={(fault) => (
+            <PlainTask
+              session={shown}
+              project={project}
+              fault={fault}
+              leading={leading}
+              onSessionUpdate={onSessionUpdate}
+              onInteractionUpdate={onInteractionUpdate}
+            />
+          )}
+        >
+          <Task
+            session={shown}
+            project={project}
+            snapshotSeq={snapshotSeq}
+            historyGeneration={generation}
+            active={!stale}
+            connected={connected}
+            historyRequest={historyRequest}
+            onHistoryReset={resetHistory}
+            sidePanelInline={beside}
+            changesRequest={changesRequest}
+            onSessionUpdate={onSessionUpdate}
+            onInteractionUpdate={onInteractionUpdate}
+            leading={leading}
+            spawnerName={spawner && taskName(spawner)}
+            spawnerBadge={spawnerBadge}
+            rerunOf={rerunOf}
+            forkSourceLive={forkSourceLive}
+            subagent={agentOf({ agentView }, shown.id)}
+            onSubagent={onSubagent}
+          />
+        </EachVisit>
       </DetailsProvider>
       <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} choice={choice} />
     </>
