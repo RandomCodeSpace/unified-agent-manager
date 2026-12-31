@@ -392,7 +392,7 @@ export function PlaceChoice({
           {inTree ? <FolderGit2 aria-hidden="true" /> : <Folder aria-hidden="true" />}
           <span className="flex min-w-0 gap-1">
             <span className="truncate">{face.words}</span>
-            <span className="max-w-60 truncate font-medium text-ink">{face.what}</span>
+            {(!routine || inTree) && <span className="max-w-60 truncate font-medium text-ink">{face.what}</span>}
           </span>
           <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
         </Button>
