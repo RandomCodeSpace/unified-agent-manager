@@ -100,7 +100,7 @@ describe('assist', () => {
     const use = await screen.findByRole('button', { name: 'Take the suggestion' });
     // Shown on every pointer (css.test.ts), so the ghost is never only a keyboard affordance; an arrow alone, named for assistive tech.
     expect(use.textContent).toBe('');
-    expect(use.querySelector('svg')).toBeTruthy();
+    expect(use.querySelector('.nd-icon')).toBeTruthy();
     await user.click(use);
     expect(composer().value).toBe('Run the whole test suite');
     expect(document.activeElement).toBe(composer());

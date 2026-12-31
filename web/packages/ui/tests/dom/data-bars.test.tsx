@@ -101,8 +101,8 @@ test('a two-run comparison draws bars beside durations and matches pipeline stat
     ],
   ]);
   // Each word has an icon in its tone.
-  expect(view.getByRole('cell', { name: 'PASSED' }).querySelector('[data-tone="success"] > svg')).toBeTruthy();
-  expect(view.getByRole('cell', { name: 'FAILED' }).querySelector('[data-tone="danger"] > svg')).toBeTruthy();
+  expect(view.getByRole('cell', { name: 'PASSED' }).querySelector('[data-tone="success"] > .nd-icon')).toBeTruthy();
+  expect(view.getByRole('cell', { name: 'FAILED' }).querySelector('[data-tone="danger"] > .nd-icon')).toBeTruthy();
 });
 
 test('a short comparison keeps the scroll place and the focus through settlement', async () => {

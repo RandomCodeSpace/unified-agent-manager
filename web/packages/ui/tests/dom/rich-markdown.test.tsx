@@ -337,7 +337,7 @@ test('a table column of pass/fail words or marks shows toned labels: each word w
   );
   await ready();
   const cells = [...container.querySelectorAll('tbody tr')].map((tr) =>
-    [...tr.children].slice(1).map((td) => [td.querySelector('svg') ? 'glyph' : '', td.textContent]),
+    [...tr.children].slice(1).map((td) => [td.querySelector('svg, .nd-icon') ? 'glyph' : '', td.textContent]),
   );
   expect(cells).toEqual([
     [
