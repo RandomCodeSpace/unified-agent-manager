@@ -6,7 +6,7 @@ import { describeError, type SessionStats } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { fullNumber } from '../../lib/cost';
 import { cn } from '../../lib/cn';
-import { Note, Skeleton } from '../common';
+import { Note, Skeleton, useMedia } from '../common';
 import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
 import { SectionAction } from '../TaskDefaults';
@@ -593,7 +593,9 @@ export function SessionStatsSettings() {
 
 function ScanActions({ full, children }: Readonly<{ full: boolean; children: ReactNode }>) {
   const controls = <div className="flex flex-wrap items-center gap-2">{children}</div>;
-  return full ? controls : <SectionAction>{controls}</SectionAction>;
+  // On phones the title and help share their line with the actions. Leave room for the help.
+  const narrow = useMedia('(max-width: 52.25rem)');
+  return full || narrow ? controls : <SectionAction>{controls}</SectionAction>;
 }
 
 export function SessionStatsPage() {
