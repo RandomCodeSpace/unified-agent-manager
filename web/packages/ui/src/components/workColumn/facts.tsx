@@ -25,7 +25,8 @@ export function Facts({ rows }: Readonly<{ rows: readonly Fact[] }>) {
             {mark}
             <span>{label}</span>
           </dt>
-          <dd className="flex shrink-0 items-baseline justify-end gap-2 tabular-nums">
+          {/* A long value goes to a second line; a name is never broken in a word. */}
+          <dd className="flex max-w-[65%] shrink-0 items-baseline justify-end gap-2 text-right tabular-nums">
             {more && <span className="text-caption text-muted">{more}</span>}
             <span className={none ? 'text-muted' : 'font-medium text-ink'}>{value}</span>
           </dd>
