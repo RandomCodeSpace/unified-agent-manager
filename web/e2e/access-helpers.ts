@@ -25,9 +25,12 @@ export const reactions = (root: Locator): Promise<Reaction[]> =>
     const found: Reaction[] = [];
     for (const c of el.querySelectorAll<HTMLElement>(selector)) {
       if (!c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
-      // The keyboard skip link is clipped to one pixel until it receives focus, and so is what only a screen reader has.
+      // The skip link and the close button of a sheet of choices are clipped to one pixel until they receive the focus of
+      // the keyboard, and so is what only a screen reader has.
       if (
-        c.closest('[inert], [aria-hidden="true"], .sr-only, .nd-hidden, .nd-skip-link:not(:focus)') ||
+        c.closest(
+          '[inert], [aria-hidden="true"], .sr-only, .nd-hidden, .nd-skip-link:not(:focus), .nd-cm-close:not(:focus)',
+        ) ||
         c.matches(':disabled, [data-disabled], [aria-disabled="true"]')
       )
         continue;

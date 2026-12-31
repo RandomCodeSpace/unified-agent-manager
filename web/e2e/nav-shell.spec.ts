@@ -6,6 +6,7 @@ import {
   expect,
   type Project,
   send,
+  sidebar,
   startThread,
   test,
   threadState,
@@ -76,7 +77,8 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   const at = await scroller.evaluate((el) => el.scrollTop);
   expect(at).toBeGreaterThan(200);
 
-  const gear = threads(page).getByRole('button', { name: 'Settings', exact: true });
+  // Beside an open panel a window of this width has the sidebar as its rail.
+  const gear = sidebar(page).getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
   const sections = settingsPages(page);
   for (const close of ['Escape', 'button']) {
     await gear.click();

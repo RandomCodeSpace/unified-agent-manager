@@ -1,7 +1,7 @@
 // What the agent organises: subagents, the todo list, plan review and autopilot.
 import fs from 'node:fs';
 import path from 'node:path';
-import { modelButton, permits, pickMode } from './composer-helpers';
+import { modelButton, permits, pickMode, pressForm } from './composer-helpers';
 import {
   conversation,
   enterOnRequest,
@@ -354,7 +354,7 @@ test('plan review: Plan ready asks for an answer, feedback revises the plan, and
   const composer = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Your answer' }) });
   await expect(composer.getByText('Plan ready')).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await composer.getByRole('button', { name: 'Read plan' }).click();
+  await pressForm(composer, 'Read plan');
   const reader = page.getByRole('dialog', { name: 'Plan' });
   await expect(reader).toContainText('Add hello.sh');
   // Escape can land before the reader takes focus; its own button cannot.
