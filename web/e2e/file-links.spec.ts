@@ -185,7 +185,7 @@ test("the links of a removed worktree open the same files in the project's folde
   // An image of the reply comes from there, too, and says so when it is opened.
   const shot = conv.getByRole('img', { name: 'the shot' });
   await expect.poll(() => shot.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await conv.getByRole('link', { name: 'the shot' }).click();
+  await conv.getByRole('button', { name: 'the shot' }).click();
   await expect(page.getByRole('dialog', { name: 'the shot' }).getByText(from)).toBeVisible();
 });
 
@@ -210,10 +210,10 @@ test('a name that several files have offers them in a menu, and nothing opens be
   await expect(panel).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'beta/index.ts' }).click();
   await expect(panel).toContainText("export const place = 'beta'");
-  // Closing gives the focus back to the name.
+  // Closing gives the focus back to the thread: the menu does not say which name opened it.
   await expect(panel.getByRole('button', { name: 'Close preview' })).toBeFocused();
   await panel.getByRole('button', { name: 'Close preview' }).click();
-  await expect(chip).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Thread actions' })).toBeFocused();
 });
 
 test('a file of another project opens from its absolute path, and only that file', async ({

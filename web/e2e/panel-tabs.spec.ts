@@ -360,15 +360,16 @@ test.describe('on a touch screen', () => {
 
     await toPhone(page);
     for (const name of [names[1], `${names[0]}:150`]) {
+      const file = name.replace(/:\d+$/, '');
       await link(name).tap();
-      const sheet = page.getByRole('dialog', { name: `Preview ${name.split(' ')[0]}` });
-      await expect(sheet).toContainText(`${name.split(' ')[0]} 200`);
+      const sheet = page.getByRole('dialog', { name: `Preview ${file}` });
+      await expect(sheet).toContainText(`${file} 200`);
       await expect(tab).toHaveCount(0);
       // It slides in.
       await expect.poll(async () => (await sheet.boundingBox())!.x).toBe(0);
       expect(Math.round((await sheet.boundingBox())!.width)).toBe(390);
       expect(await over()).toBeLessThanOrEqual(0);
-      if (name.includes('line')) await expect(cited).toBeInViewport();
+      if (name !== file) await expect(cited).toBeInViewport();
       // Back closes it first.
       await page.goBack();
       await expect(sheet).toHaveCount(0);
