@@ -29,23 +29,24 @@ describe('Settings → Session stats', () => {
   test('QR codes shows all the counts in four codes for one picture', async () => {
     const { user } = await openSettings('Session stats');
     await user.click(await screen.findByRole('button', { name: 'QR codes' }));
-    const dialog = await screen.findByRole('region', {
+    const part = await screen.findByRole('region', {
       name: 'Session stats as QR codes',
       description: /no text of a thread\.$/,
     });
     // One drawing on one white ground; its name counts the codes in it.
-    expect(await within(dialog).findByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
-    expect(within(dialog).getAllByRole('img')).toHaveLength(1);
-    await user.click(within(dialog).getByRole('button', { name: 'Full window' }));
+    expect(await within(part).findByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
+    expect(within(part).getAllByRole('img')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Full window' }));
     const full = within(await screen.findByRole('dialog', { name: 'Session stats as QR codes' }));
     expect(full.getByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
     await user.click(full.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session stats as QR codes' })).toBeNull());
-    await user.click(within(dialog).getByRole('button', { name: 'Enlarge code 3' }));
+    await user.click(within(part).getByRole('button', { name: 'Enlarge code 3' }));
     expect(await screen.findByRole('img', { name: 'Code 3 of 4' })).toBeTruthy();
     await user.keyboard('{Escape}');
-    await user.click(await within(dialog).findByRole('button', { name: 'Back to the stats' }));
+    await user.click(await screen.findByRole('button', { name: 'Back to the stats' }));
     expect(await screen.findByRole('table', { name: 'Permission requests' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'QR codes' }));
   });
 
   test('QR codes says why there are none', async () => {

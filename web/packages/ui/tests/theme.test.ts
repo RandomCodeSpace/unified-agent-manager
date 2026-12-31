@@ -119,12 +119,14 @@ test('every native disclosure draws the app chevron', () => {
   assert.deepEqual(bare, []);
 });
 
-test("a page heading of its own is `title` in a view's bar, and every view header is the shared bar", () => {
+test("a page heading of its own is `title` in a view's bar and `heading` in the head of Settings, and every view header is the shared bar", () => {
   const sizes = [],
     headers = [];
   for (const [file, text] of sources()) {
+    // The head of Settings has two lines: the place, and below it the page.
+    const size = /^components\/(Settings|settings\/parts)\.tsx$/.test(file) ? /\btext-heading\b/ : /\btext-title\b/;
     for (const [, className] of text.matchAll(/<h1\b[^>]*?className="([^"]*)"/g))
-      if (!/\btext-title\b/.test(className)) sizes.push(`${file}: ${className}`);
+      if (!size.test(className)) sizes.push(`${file}: ${className}`);
     if (/<header className="[^"]*h-header/.test(text)) headers.push(file);
   }
   assert.deepEqual(sizes, []);
