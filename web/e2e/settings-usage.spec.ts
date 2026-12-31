@@ -161,7 +161,9 @@ test("a Thread's Tools → Usage tab counts its turns, and still does once the T
     const tools = page.getByRole('dialog', { name: 'Tools' });
     const usage = tools.getByRole('tabpanel', { name: 'Usage' }).getByRole('region', { name: 'This thread' });
     const expectCounts = async () => {
-      await expect(usage.getByText('Tokens in').locator('xpath=following-sibling::*[1]')).toHaveText('2,000');
+      await expect(
+        usage.getByText('Tokens in').locator('xpath=following-sibling::*[1]').getByText('2,000', { exact: true }),
+      ).toBeVisible();
       await expect(usage.getByText('Tokens out').locator('xpath=following-sibling::*[1]')).toHaveText('100');
       await expect(usage.getByText(/^2 calls · /)).toBeVisible();
     };

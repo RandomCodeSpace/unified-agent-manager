@@ -138,6 +138,9 @@ Enter the access token. This browser stays signed in for 30 days.
 Too many wrong tokens block sign-in for up to ten minutes. Wait a few
 minutes, then try again.
 
+If UAM says that the token is not the one of the computer, run `uam web` there again and
+copy the token that it prints.
+
 ### Connect from Windows
 
 UAM listens only on its own machine. From another computer, use an SSH

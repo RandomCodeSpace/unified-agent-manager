@@ -304,8 +304,9 @@ Thread's menu. While work is open, **Settle** tells there what it waits for.
 | **Archive** | Moves the Thread to **Settings → Archived threads**. | **Unarchive** |
 | **Delete** | Removes an archived Thread for good, with its attachments and tool images. Copilot keeps its own record. | No |
 
-Without unsaved work, both act at once. A line at the top of the page then
-offers **Undo** for 5 seconds.
+Without unsaved work, both act at once. **Undo** then stands in the place of the
+row for at least 8 seconds, and the rows below do not move while the pointer is over
+the list. For the Thread that you have open, it stands above the message field.
 
 When the Thread ships, both ask first, because they end the Ship. There is no
 **Undo** after that: **Reopen** and **Unarchive** do not start the Ship again.

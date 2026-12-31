@@ -36,6 +36,9 @@ export function rowAnchor(): Element | null {
   return lastActivated?.closest('li') ?? lastActivated;
 }
 
+/** The press that `anchor` stands for, or the last one, was in a row of a list. */
+export const inRow = (anchor: Element | null = lastActivated) => !!anchor?.closest('.nd-items');
+
 /** The anchor of a confirmation without `useConfirm`: read as it opens, and kept through the exit. */
 export function useOpenAnchor(open: boolean): Element | null {
   const [was, setWas] = useState(false);

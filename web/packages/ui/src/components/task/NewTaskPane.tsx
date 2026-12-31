@@ -19,14 +19,16 @@ import { moveDraft, newTaskKey } from '../../lib/drafts';
 import { usePage } from '../../lib/page';
 import { defaultPlace } from '../../lib/places';
 import { specKitFor } from '../../lib/specKit';
+import { PageNotices } from '../app/PageNotices';
 import { Composer, type FirstMessage, type NewTask } from '../Composer';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from '../OpenIssues';
 import { PlaceChoice } from '../PlacePicker';
 import { StartPicker } from '../StartPicker';
-import { ProjectBadge, useApp } from '../common';
+import { useApp } from '../common';
 import { StartAgent } from '../composer/StartAgent';
 import { ProjectRows } from '../newThread/ProjectRows';
 import { TaskList } from '../taskActions';
+import { PaneTitle } from './PaneTitle';
 
 const noRename = () => {};
 
@@ -137,18 +139,9 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
-        <div className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}>
-          {leading}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">
-              <ProjectBadge badge={project.badge} size="s" />
-              <span className="min-w-0 truncate">{project.name}</span>
-            </div>
-            <h1 className="min-w-0 truncate text-heading text-ink max-sm:text-title">New thread</h1>
-          </div>
-        </div>
-      </header>
+      <PaneTitle leading={leading} project={project}>
+        New thread
+      </PaneTitle>
       {!moving && <NewThread key={project.id} {...all} session={here} onSettings={onSettings} onProject={move} />}
     </div>
   );
@@ -229,6 +222,7 @@ function NewThread({
   );
   return (
     <Conversation place="own" size="large" width="full" label="New thread" atEnd onToEnd={() => {}}>
+      <PageNotices />
       <Composer
         session={session}
         onRename={noRename}

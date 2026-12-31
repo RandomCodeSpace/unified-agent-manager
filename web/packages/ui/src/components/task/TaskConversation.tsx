@@ -26,7 +26,8 @@ import { HistoryStatus } from '../HistoryStatus';
 import { QuoteBar } from '../QuoteBar';
 import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
-import { Contained } from '../VisualBoundary';
+import { PlainConversation, Told } from '../Undrawn';
+import { Contained, VisualBoundary } from '../VisualBoundary';
 import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
 import {
   LivePlace,
@@ -37,6 +38,7 @@ import {
   type LiveDock,
   type LiveNow,
 } from '../transcript/liveLine';
+import type { Fault } from '../../lib/undrawn';
 import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
@@ -110,6 +112,8 @@ interface TaskConversationProps {
   onExplain: (text: string, how?: Fill['how']) => void;
   /** The composer asks for a secret: no quote goes there. */
   secretAsked: boolean;
+  /** The conversation cannot be drawn, and shows its plain text: TaskDock says so. */
+  onFault: (fault: Fault | null) => void;
   /** What stands below the conversation (TaskDock). */
   dock: ReactNode;
   /** Where the dock shows the live line. */
@@ -176,6 +180,7 @@ function Messages({
   stopCause: { cutCall, why, failureDetail, transcriptItems },
   onSessionUpdate,
   onExplain,
+  onFault,
   dock,
   liveDock,
 }: Readonly<TaskConversationProps>) {
@@ -247,10 +252,12 @@ function Messages({
       rail={!historyLoading && <OwnMessagesRail session={session} first={visibleItems[0]} onGo={jumpToMessage} />}
       dock={dock}
       over={
-        // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
+        // No Suspense of its own: it would cover the thread with nothing until the code of the view is here.
         viewed && (
           <LivePlace value={liveDock}>
-            <SubagentView session={session} subagent={viewed} />
+            <Contained what="This subagent" of={viewed.id}>
+              <SubagentView session={session} subagent={viewed} />
+            </Contained>
           </LivePlace>
         )
       }
@@ -323,9 +330,17 @@ function Messages({
           resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`}
           className="flex flex-col gap-3.5"
         >
-          <Contained what="This conversation" of={session.id}>
-            <LivePlace value={viewed ? covered : liveDock}>
-              <LiveStep now={step}>
+          <LivePlace value={viewed ? covered : liveDock}>
+            <LiveStep now={step}>
+              <VisualBoundary
+                resetKey={session.id}
+                fallback={(fault) => (
+                  <>
+                    <Told fault={fault} onFault={onFault} />
+                    <PlainConversation items={transcriptItems} />
+                  </>
+                )}
+              >
                 <Transcript
                   sessionId={session.id}
                   planVersion={session.plan_version}
@@ -387,9 +402,9 @@ function Messages({
                     connected: active && connected,
                   })}
                 />
-              </LiveStep>
-            </LivePlace>
-          </Contained>
+              </VisualBoundary>
+            </LiveStep>
+          </LivePlace>
         </HistoryAnchor>
         {rewindAt && active && connected && (
           <RewindPanel

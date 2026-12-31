@@ -1,6 +1,6 @@
-// The line over every page while a disk UAM writes to is nearly full (DiskNotice.tsx, internal/web/disk_low.go).
+// The line above the message field while a disk UAM writes to is nearly full (lib/usePageLines.ts, internal/web/disk_low.go).
 import type { Page } from '@playwright/test';
-import { expect, openHome, test } from './harness';
+import { expect, newThread, openHome, test } from './harness';
 import { settingsPage } from './settings-helpers';
 
 type DiskLow = { of: string; state: 'look' | 'broken'; free_bytes: number };
@@ -43,25 +43,27 @@ async function disk(page: Page) {
     saved();
     await expect(strip).toHaveCount(0);
   };
-  return { say, taken, line: page.getByRole('group', { name: 'Disk space' }) };
+  return { say, taken, line: page.getByRole('group', { name: /^Disk (space low|almost full):$/ }) };
 }
 
 const GB = 1024 ** 3;
 
-test('a nearly full disk is one line over every page with the way to the worktrees: closed it stays closed until it gets worse, and it goes when there is space', async ({
+test('a nearly full disk is one line above the message field with the way to the worktrees, and one in the head of Home: closed it stays closed until it gets worse, and it goes when there is space', async ({
   page,
+  project,
 }) => {
   const { say, taken, line } = await disk(page);
   await openHome(page);
+  await newThread(page, project);
   await expect(line).toHaveCount(0);
   say({ of: 'worktrees', state: 'look', free_bytes: 1.8 * GB });
-  await expect(line).toHaveText(/^The disk of the worktrees has 1\.8\sGB left\./);
-  // One 28px control, 6px above and below, and the banner's 1px bottom edge.
-  const height = (await line.boundingBox())!.height;
-  expect(Number.isInteger(height)).toBe(true);
-  expect(height).toBeLessThanOrEqual(41);
-  expect((await line.getByText(/^The disk of/).boundingBox())!.height).toBeLessThan(28);
-  const colour = () => line.evaluate((el) => getComputedStyle(el).color);
+  await expect(line).toHaveText(/^Disk space low:\s*1\.8\sGB free\. New worktrees need space\./);
+  // One line, between the conversation and the message field.
+  const box = (await line.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(36);
+  const field = (await page.getByRole('textbox', { name: 'Message' }).boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(field.y);
+  const colour = () => line.evaluate((el) => getComputedStyle(el).backgroundColor);
   const warning = await colour();
 
   await line.getByRole('button', { name: 'Remove old worktrees' }).click();
@@ -79,38 +81,36 @@ test('a nearly full disk is one line over every page with the way to the worktre
   await taken();
   await expect(line).toHaveCount(0);
   say({ of: 'worktrees', state: 'broken', free_bytes: 90 * 1024 ** 2 });
-  await expect(line).toHaveText(/^The disk of the worktrees has 90\sMB left\./);
+  await expect(line).toHaveText(/^Disk almost full:\s*90\sMB free\. New worktrees need space\./);
   expect(await colour()).not.toBe(warning);
 
   say();
   await expect(line).toHaveCount(0);
   say({ of: 'settings', state: 'look', free_bytes: 3 * GB });
   await expect(line.getByRole('button', { name: 'Open Health' })).toBeVisible();
+  await openHome(page);
+  const home = page.getByRole('region', { name: 'Home' });
+  await expect(home.getByRole('status').filter({ hasText: /Disk space low: 3(\.0)?\sGB free\./ })).toBeVisible();
+  await expect(home.getByRole('button', { name: 'Open Health' })).toBeVisible();
 });
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('the line fits, and a finger reaches its link and its close', async ({ page }) => {
+  test('the line fits, and a finger reaches its button and its close', async ({ page, project }) => {
     const { say, line } = await disk(page);
     await openHome(page);
+    await page.getByRole('button', { name: 'Show sidebar' }).click();
+    await newThread(page, project);
     say({ of: 'settings and worktrees', state: 'broken', free_bytes: 90 * 1024 ** 2 });
-    await expect(line).toHaveText(/^The disk has 90\sMB left\./);
-    // One line of text beside the link and the close.
-    expect((await line.boundingBox())!.height).toBeLessThanOrEqual(48);
-    const textLines = await line.getByText(/^The disk has/).evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
-    });
-    expect(textLines).toBe(1);
+    await expect(line).toHaveText(/^Disk almost full:\s*90\sMB free\. New worktrees need space\./);
+    // Two lines of text, and the button under them.
+    expect((await line.boundingBox())!.height).toBeLessThanOrEqual(96);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    const boxes = [];
     for (const name of ['Remove old worktrees', 'Close']) {
       const button = line.getByRole('button', { name });
       const box = (await button.boundingBox())!;
       const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      boxes.push(box);
       // 44 px high for a finger, the button itself being lower: a touch 21 px over or under its middle is still its own.
       for (const dy of [-21, 21])
         expect(
@@ -121,7 +121,6 @@ test.describe('on a phone', () => {
           `${name} ${dy}`,
         ).toBe(true);
     }
-    expect(boxes[1].x).toBeGreaterThanOrEqual(boxes[0].x + boxes[0].width);
     await line.getByRole('button', { name: 'Remove old worktrees' }).tap();
     await expect(page.getByRole('heading', { name: 'Projects and worktrees' })).toBeVisible();
   });

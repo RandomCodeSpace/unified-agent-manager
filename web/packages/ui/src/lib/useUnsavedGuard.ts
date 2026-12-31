@@ -96,7 +96,7 @@ export function useUnsavedGuard() {
   );
   /**
    * Archive, and Settle of a Thread that ships, ask only where something can get lost: the dry run (`check`) reads the
-   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and a message offers Undo (components/Toasts.tsx). With
+   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and Undo stands in its place (lib/usePutAway.ts). With
    * some the question opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
    * (a running turn, an older instance's 405), opens it as the plain question, whose request still meets the service's
    * refusal in place.

@@ -1,10 +1,17 @@
-// The way back after a Settle or an Archive that asked nothing (components/Toasts.tsx offers it).
-import { useCallback, useState } from 'react';
+// The way back after a Settle or an Archive that asked nothing: in the row that was pressed (lib/rowLists.ts), or on the
+// line above the message field (components/app/PageNotices.tsx).
+import { Archive, CheckCheck } from 'lucide-react';
+import { createElement, useCallback, useState } from 'react';
 import { describeError, type ApiClient, type SessionSummary } from '../api';
 import { usePage } from './page';
 import type { UnsavedTarget } from './useUnsavedGuard';
 
-const STAGE = { settle: 'settled', archive: 'archived' } as const;
+export const STAGE = { settle: 'settled', archive: 'archived' } as const;
+/** What stands in the place of the row, beside Undo. */
+export const PUT_AWAY = {
+  settle: { text: 'Settled', icon: createElement(CheckCheck) },
+  archive: { text: 'Archived', icon: createElement(Archive) },
+} as const;
 
 /** A Settle or an Archive that asked nothing, the instance it was on, and the thread as it was before it. */
 export interface PutAway {
@@ -29,11 +36,11 @@ export async function bringBack({ api, kind, was }: PutAway): Promise<{ back: Se
   }
 }
 
-/** The last thread put away, while it stays put away and `api` is the instance it is on. */
+/** The last thread put away without a row to say it in, while it stays put away and `api` is the instance it is on. */
 export function useLastPutAway(api: ApiClient) {
   const [last, setLast] = useState<PutAway | null>(null);
   const stage = usePage((s) => last && s.sessions.find((thread) => thread.id === last.was.id)?.stage);
   if (last && (last.api !== api || stage !== STAGE[last.kind])) setLast(null);
-  const show = useCallback((kind: PutAway['kind'], was: SessionSummary) => setLast({ api, kind, was }), [api]);
-  return { last, show };
+  const end = useCallback(() => setLast(null), []);
+  return { last, show: setLast, end };
 }

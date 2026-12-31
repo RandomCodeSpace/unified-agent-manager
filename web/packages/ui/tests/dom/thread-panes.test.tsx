@@ -35,6 +35,10 @@ vi.mock('../../src/components/Task', () => ({
   },
 }));
 
+vi.mock('../../src/components/task/PlainTask', () => ({
+  PlainTask: ({ session }: { session: SessionDetail }) => `plain ${session.id}`,
+}));
+
 const streams: { url: string; closed: boolean }[] = [];
 beforeEach(() => {
   streams.length = drawn.length = effects.length = 0;
@@ -171,17 +175,19 @@ test('a thread that the page forgot does not stay ready', () => {
   expect(inPage()[0]).not.toBe(first);
 });
 
-test('a thread that cannot be shown fails alone, and is tried again at the next visit', () => {
+test('a thread that cannot be shown fails alone, and is tried again at the next visit', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const { choose, comes } = page();
   const [first] = inPage();
   choose('t2');
   fails = 't2';
   comes('t2');
-  expect(document.body.textContent).toContain('This view could not be shown.');
+  await act(() => vi.dynamicImportSettled());
+  // The whole thread as plain text; its own test is undrawn.test.tsx.
+  expect(document.body.textContent).toContain('plain t2');
   choose('t1');
   expect(inPage()).toEqual([first]);
-  expect(document.body.textContent).not.toContain('could not be shown');
+  expect(document.body.textContent).not.toContain('plain t2');
   fails = '';
   comes('t1');
   choose('t2');

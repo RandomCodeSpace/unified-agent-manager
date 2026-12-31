@@ -115,6 +115,24 @@ button, and a press on the picture does the same.
 
 [[guide/conversation#Conversation]] · [[guide/conversation#Receipts]] · [[guide/agents-and-automation#Subagents]]
 
+## Messages and errors
+
+A message stands where its cause is. Nothing lies over the work.
+
+- After Settle and Archive, Undo stands in the place of the row for 8 seconds or more.
+  No row moves while the pointer is over the list.
+- What concerns the whole of UAM is one line for each fact, above the message field: a
+  strong start, the reason, one button. The start page has it at its foot, and the quiet
+  line and the disk in its head. Red is a loss, amber a danger.
+- A part that cannot be drawn is one line with **Show its text** and **Copy the
+  report**. A conversation shows its plain text, and the message field still works. The
+  full page with **Load again** is only for a fault of the list itself.
+- **Copied** stands beside the tick for a moment. The copy button of a reply always
+  shows.
+- Sign in and the last page have one form, at a fixed height from the top.
+
+[[guide/threads#Settle, archive, and delete]] · [[guide/running-the-service#When the disk is nearly full]]
+
 ## Work column
 
 In a list of agents, threads or commands, what waits for you stands first, then what

@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { api, ApiError } from '../../src/api';
 import { useHashRoute } from '../../src/lib/useHashRoute';
 import { isBehind } from './look';
 import {
@@ -160,15 +161,18 @@ describe('app shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
   });
 
-  test('a stream the service refuses shows the reconnecting banner once it lasts', async () => {
+  test('a stream the service refuses shows the offline line once it lasts', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     onTestFinished(() => void vi.useRealTimers());
+    // Not a thread that is gone: the service has a fault of its own.
+    vi.spyOn(api, 'session').mockRejectedValue(new ApiError(503, 'UAM is stopping'));
+    onTestFinished(() => void vi.restoreAllMocks());
     renderApp('#task=gone');
     expect(await screen.findByLabelText('Loading conversation')).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    await screen.findAllByText('Connection lost, reconnecting. Work continues on the server.');
+    await screen.findAllByText('Offline, retrying. Work continues on the server.');
     const statuses = within(screen.getByRole('main')).getAllByRole('status');
-    expect(statuses.some((s) => s.textContent?.includes('Connection lost, reconnecting.'))).toBe(true);
+    expect(statuses.some((s) => s.textContent?.includes('Offline, retrying.'))).toBe(true);
   });
 
   test('Ctrl+B collapses the sidebar to its rail and brings it back, remembered per browser', async () => {
@@ -336,19 +340,20 @@ describe('sidebar list keyboard', () => {
     expect(document.activeElement).toBe(row('t9'));
   });
 
-  test('settling from the keyboard hands focus to the row now in its place and flashes the closed Settled header', async () => {
+  test('settling from the keyboard hands focus to Undo in the place of the row and flashes the closed Settled header', async () => {
     // Only full motion lights what a jump lands on; the default one shows no animation.
     localStorage.setItem('uam.motion', 'on');
     const { user } = renderApp();
     const side = await sidebar();
-    const next = row('t9').closest('li')!.nextElementSibling!.querySelector<HTMLElement>('[data-key]')!;
     await toRow(user, 't9');
     await user.tab();
     await user.keyboard('{Enter}');
     await waitFor(() =>
       expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-key="t9"]')).toBeNull(),
     );
-    await waitFor(() => expect(document.activeElement).toBe(next));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Undo: Draft release notes, Settled'),
+    );
     expect(side.getByRole('button', { name: /^Settled/ }).closest('[data-nd-flash]')).toBeTruthy();
   });
 

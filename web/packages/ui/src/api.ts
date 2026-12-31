@@ -52,8 +52,10 @@ export type ApiClient = ReturnType<typeof createApiClient>;
 export const api = createApiClient();
 
 /** Display name of a Task: the user's name, else the provider title, else a placeholder. */
-export function taskName(s: Pick<SessionSummary, 'name' | 'title'>): string {
-  return s.name || s.title || '';
+/** The name of a thread as every place of the page shows it. A value that is no text must not take the page away. */
+export function taskName({ name, title }: Pick<SessionSummary, 'name' | 'title'>): string {
+  const shown: unknown = name || title || '';
+  return typeof shown === 'string' ? shown : 'Name not readable';
 }
 
 export function pendingCount(s: SessionSummary): number {

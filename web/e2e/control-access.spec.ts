@@ -37,14 +37,14 @@ async function usable(page: Page, root: Locator): Promise<number> {
   // A control that still slides in or fades is measured once it stands. A popup that has just come is smaller and unseen
   // for a frame before its animation begins; Base UI marks it until then. A line that has just come (ui/collapse.tsx)
   // stands closed for that frame, round content that is not hidden. A part that still loads is marked busy: its controls
-  // are to come.
+  // are to come. A request that has just come takes no press for a moment (lib/arrivalGuard.ts).
   await expect(root).toBeVisible();
   // The soft edges follow the scroll position. Only animations on the document clock can finish here.
   await expect
     .poll(() =>
       page.evaluate(() => {
         const moving = document.querySelectorAll(
-          '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"]',
+          '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"], [data-arrived]',
         );
         const busy = [...document.querySelectorAll('[aria-busy="true"]')].filter(
           (e) =>

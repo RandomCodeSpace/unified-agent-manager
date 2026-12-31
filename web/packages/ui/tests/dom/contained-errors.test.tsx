@@ -30,7 +30,7 @@ vi.mock('../../src/components/Changes', async (original) => {
   };
 });
 
-test('a transcript row that throws is one muted line; the rest of the transcript and the composer stay', async () => {
+test('a transcript row that throws is one line; the rest of the transcript and the composer stay', async () => {
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { mock } = await openTask('t3');
   // A turn's sign-off speaks for the turn's end, which the new message moves: everything else stays as it was.
@@ -46,11 +46,11 @@ test('a transcript row that throws is one muted line; the rest of the transcript
     session_id: 't3',
     item: { id: 'broken', kind: 'assistant', time: new Date().toISOString(), text: 'This reply cannot render.' },
   });
-  expect(await log().findByText('This message could not be shown.')).toBeTruthy();
+  expect(await log().findByText('This part cannot be drawn.')).toBeTruthy();
   for (const text of kept)
     expect(log().getAllByText((_, node) => node?.textContent === text).length).toBeGreaterThan(0);
   expect(log().getAllByRole('button', { name: /this turn's details$/ }).length).toBeGreaterThan(0);
-  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
+  expect(screen.queryByText(withUam('UAM cannot draw this page'))).toBeNull();
   expect(composer().disabled).toBe(false);
   await sidebar();
   // The row draws again once the reply changes.
@@ -59,19 +59,19 @@ test('a transcript row that throws is one muted line; the rest of the transcript
     item: { id: 'broken', kind: 'assistant', time: new Date().toISOString(), text: 'This reply renders now.' },
   });
   expect(await log().findByText('This reply renders now.')).toBeTruthy();
-  expect(log().queryByText('This message could not be shown.')).toBeNull();
+  expect(log().queryByText('This part cannot be drawn.')).toBeNull();
   // React still reports what it caught.
   await waitFor(() => expect(quiet).toHaveBeenCalled());
   quiet.mockRestore();
 });
 
-test('a side panel that throws is one muted line in its place; the conversation stays and the panel draws again in another Thread', async () => {
+test('a side panel that throws is one line in its place; the conversation stays and the panel draws again in another Thread', async () => {
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   panelThrows = true;
   const { user } = await openTask('t1');
   await openChanges(user, /^Changes 3 files\b.*Show them$/);
-  expect(await screen.findByText('This tab could not be shown.')).toBeTruthy();
-  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
+  expect(await screen.findByText('This tab cannot be drawn.')).toBeTruthy();
+  expect(screen.queryByText(withUam('UAM cannot draw this page'))).toBeNull();
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);
   expect(composer().disabled).toBe(false);
   // The list stands behind the panel.
@@ -82,10 +82,10 @@ test('a side panel that throws is one muted line in its place; the conversation 
   const before = title();
   window.location.hash = '#task=t3';
   await waitFor(() => expect(title()).not.toBe(before));
-  await waitFor(() => expect(screen.queryByText('This tab could not be shown.')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('This tab cannot be drawn.')).toBeNull());
   await openFromMenu(user, /^Changes/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
-  expect(screen.queryByText('This tab could not be shown.')).toBeNull();
+  expect(screen.queryByText('This tab cannot be drawn.')).toBeNull();
   quiet.mockRestore();
 });
 
@@ -94,9 +94,9 @@ test('a Changes panel that throws closes from its failure line, and opening it a
   panelThrows = true;
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes 3 files$/);
-  expect(await screen.findByText('This tab could not be shown.')).toBeTruthy();
+  expect(await screen.findByText('This tab cannot be drawn.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
-  await waitFor(() => expect(screen.queryByText('This tab could not be shown.')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('This tab cannot be drawn.')).toBeNull());
   panelThrows = false;
   await openFromMenu(user, /^Changes 3 files$/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();

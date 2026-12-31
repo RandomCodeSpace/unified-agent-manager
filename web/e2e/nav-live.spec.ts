@@ -504,7 +504,7 @@ test('with browser storage refusing every read and write the app renders, opens 
     const was = await shelf.getAttribute('aria-expanded');
     await shelf.click();
     await expect(shelf).toHaveAttribute('aria-expanded', was === 'true' ? 'false' : 'true');
-    await expect(page.getByText('UAM could not show this page')).toHaveCount(0);
+    await expect(page.getByText('UAM cannot draw this page')).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

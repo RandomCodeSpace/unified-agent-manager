@@ -19,7 +19,7 @@ covers:
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/packages/ui/src/components/settings/health.tsx
-  - web/packages/ui/src/components/DiskNotice.tsx
+  - web/packages/ui/src/lib/usePageLines.ts
   - web/e2e/act-restart.spec.ts
   - web/e2e/settings-alerts.spec.ts
   - web/e2e/settings-health.spec.ts
@@ -158,7 +158,7 @@ minutes.
 
 | Free space | What happens |
 |---|---|
-| Less than 10% and less than 10 GB | A line at the top of each page tells which disk it is and how much is left. **Remove old worktrees** opens **Settings → Projects and worktrees**. |
+| Less than 10% and less than 10 GB | A line above the message field, and at the top of the start page, tells how much is left and what needs it. **Remove old worktrees** opens **Settings → Projects and worktrees**. |
 | Less than 100 MB | The line is red. You get one [[#Notifications|notification]], if no page of UAM is open on a screen of yours. The [[#Alerts to a web address|web address for alerts]] gets one also while a page is open. |
 
 There is no second notice until the disk has space again. UAM does not stop anything by

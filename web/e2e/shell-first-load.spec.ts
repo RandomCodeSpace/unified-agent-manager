@@ -217,7 +217,7 @@ test('Settings whose code did not come once opens at the next press', async ({ p
   );
   await openHome(page);
   const settings = page.getByRole('button', { name: 'Settings', exact: true });
-  const failure = page.getByText('Settings could not be shown.');
+  const failure = page.getByText('Settings cannot be drawn.');
   await settings.click();
   await expect(failure).toBeVisible();
   await page.getByRole('button', { name: 'Close Settings' }).click();

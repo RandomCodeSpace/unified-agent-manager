@@ -1,10 +1,9 @@
 import { createTexts } from '@nodaic/ui';
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
-import { FloatingNotices } from './components/app/FloatingNotices';
 import { HomePane } from './components/app/HomePane';
 import { MainPane } from './components/app/MainPane';
-import { PageBars, useProviderBars } from './components/app/PageBars';
+import { FootNotices, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
 import { ProjectPages } from './components/app/ProjectPages';
@@ -12,6 +11,7 @@ import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines
 import { PageFrame, useDrawerToggle } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
 import { LoadingVeil, PaneView } from './components/Panes';
+import type { Offer } from './components/NotifyOffer';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -38,6 +38,7 @@ import { useSubagentPane } from './lib/useSubagentPane';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { forgetThread, useThreadMemory } from './lib/useThreadMemory';
 import { suggestSettle, useThreadRequests } from './lib/useThreadRequests';
+import type { ThreadViews } from './lib/useThreadViews';
 import { useThreadTitle } from './lib/useThreadTitle';
 import { useViewOpeners } from './lib/useViewOpeners';
 import { useViewState } from './lib/useViewState';
@@ -86,7 +87,7 @@ function Views() {
   const size = usePageSize();
   const { phone, narrow } = size;
   const noticeLine = useNoticeLine();
-  const { setNotice } = noticeLine;
+  const { setNotice, setSaid, onGone } = noticeLine;
   const palettes = usePalettes();
   const { filter, setFilter, filterActions } = useProjectFilter();
   const view = useViewState();
@@ -102,7 +103,7 @@ function Views() {
   const { recentTasks, keepLeft } = memory;
   const catalog = useCatalog(api, auth, setNotice);
   const { meta, checkVersion } = catalog;
-  const live = useLiveThreads({ api, signIn, memory, view, checkVersion, setNotice, setFilter });
+  const live = useLiveThreads({ api, signIn, memory, view, checkVersion, onGone, setFilter });
 
   const threadDialogs = useThreadDialogs();
   const { unsaved, askActions } = threadDialogs;
@@ -160,9 +161,10 @@ function Views() {
   const tasks = useRunTask(setNotice);
   const { busyTasks, runTask } = tasks;
   const requests = useThreadRequests({ api, runTask, select, markLooked: live.markLooked });
-  const { putAwayActions, ...putAway } = usePutAway({ api, runTask, select, unsaved });
+  const { putAwayActions, undoLine } = usePutAway({ api, runTask, select, setNotice, unsaved });
   const { rerun, againActions } = useRunAgain({ api, runTask, select, latestStartTask });
-  const { titleToasts, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming });
+  const { titleSpoken, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming, setSaid });
+  const [offer, setOffer] = useState<Offer | null>(null);
   const taskActions: TaskActions = useMemo(
     () => ({
       select: openTask,
@@ -242,83 +244,80 @@ function Views() {
         openTask={openTask}
         taskActions={taskActions}
       >
+        <output className="sr-only">{titleSpoken}</output>
+        {code.views && <Offered views={code.views} onError={setNotice} onOffer={setOffer} />}
         <PaneView view={view} mismatched={mismatched} code={code}>
-          <PageFrame phone={phone} sidebar={sidebar} actions={actions} catalog={catalog} views={code.views}>
-            <div
-              id="main"
-              ref={main}
-              tabIndex={-1}
-              className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden"
-            >
-              <PageBars
-                providers={providers}
-                noticeLine={noticeLine}
-                onAccount={view.settingsOpen ? undefined : openAccount}
-                onSettingsPage={openSettingsPage}
-              />
-              {/* A container, so that what is in it can take a part of the height that the bars above leave (cqh). */}
-              <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
-                <FloatingNotices
-                  area={main}
-                  updated={catalog.updated}
-                  titleToasts={titleToasts}
-                  lastPutAway={putAway.lastPutAway}
-                  covered={sidebar.covers}
-                  tasks={tasks}
-                  setNotice={setNotice}
-                  code={code}
-                />
-                <MainPane
-                  code={code}
-                  leading={leading}
-                  focusTask={focusTask}
-                  onSend={createTask}
-                  onNotice={setNotice}
-                  onAccount={openAccount}
-                  onHome={goHome}
-                  onProject={startTask}
-                  onAddProject={projectActions.onAddProject}
-                  onRoutine={newRoutine}
-                  thread={
-                    code.views && (
-                      <code.views.ThreadPanes
-                        memory={recentTasks}
-                        live={live}
-                        onAuthLost={onAuthLost}
-                        changesRequest={unsaved.changesRequest}
-                        leading={leading}
-                        agentView={agentView}
-                        onSubagent={showAgent}
-                        focusTask={focusTask}
+          <PageNoticesProvider
+            providers={providers}
+            noticeLine={noticeLine}
+            updated={catalog.updated}
+            offer={offer}
+            undo={undoLine}
+            onAccount={view.settingsOpen ? undefined : openAccount}
+            onSettingsPage={openSettingsPage}
+          >
+            <PageFrame phone={phone} sidebar={sidebar} actions={actions} catalog={catalog} views={code.views}>
+              <div
+                id="main"
+                ref={main}
+                tabIndex={-1}
+                className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden"
+              >
+                {/* A container, so that what is in it can take a part of the height that the lines at the foot leave (cqh). */}
+                <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
+                  <MainPane
+                    code={code}
+                    leading={leading}
+                    focusTask={focusTask}
+                    onSend={createTask}
+                    onNotice={setNotice}
+                    onAccount={openAccount}
+                    onHome={goHome}
+                    onProject={startTask}
+                    onAddProject={projectActions.onAddProject}
+                    onRoutine={newRoutine}
+                    thread={
+                      code.views && (
+                        <code.views.ThreadPanes
+                          memory={recentTasks}
+                          live={live}
+                          onAuthLost={onAuthLost}
+                          changesRequest={unsaved.changesRequest}
+                          leading={leading}
+                          agentView={agentView}
+                          onSubagent={showAgent}
+                          focusTask={focusTask}
+                        />
+                      )
+                    }
+                    home={
+                      <HomePane
+                        catalog={catalog}
+                        actions={actions}
+                        onNewTask={openNewTask}
+                        onStartScratch={startTask}
+                        onRoutines={showRoutines}
+                        onSelect={select}
+                        onNotice={setNotice}
                       />
-                    )
-                  }
-                  home={
-                    <HomePane
-                      catalog={catalog}
-                      actions={actions}
-                      onNewTask={openNewTask}
-                      onStartScratch={startTask}
-                      onRoutines={showRoutines}
-                      onSelect={select}
-                      onNotice={setNotice}
-                    />
-                  }
-                />
-                <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
-                <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
-                <ProjectPages
-                  view={view}
-                  openers={openers}
-                  memory={memory}
-                  actions={actions}
-                  leading={leading}
-                  onNotice={setNotice}
-                />
-                <LoadingVeil />
+                    }
+                  />
+                  <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
+                  <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
+                  <ProjectPages
+                    view={view}
+                    openers={openers}
+                    memory={memory}
+                    actions={actions}
+                    leading={leading}
+                    onNotice={setNotice}
+                  />
+                  <LoadingVeil />
+                </div>
+                <FootNotices />
               </div>
-            </div>
-          </PageFrame>
+            </PageFrame>
+          </PageNoticesProvider>
         </PaneView>
         <ThreadDialogs
           dialogs={threadDialogs}
@@ -330,6 +329,20 @@ function Views() {
       </PageContexts>
     </>
   );
+}
+
+/** Watches for the moment when notifications would have helped. */
+function Offered({
+  views,
+  ...told
+}: Readonly<{
+  views: ThreadViews;
+  onError: (notice: string | null) => void;
+  onOffer: (offer: Offer | null) => void;
+}>) {
+  const sessions = usePage((s) => s.sessions);
+  const connected = usePage((s) => s.connection === 'connected');
+  return <views.NotifyOffer sessions={sessions} connected={connected} {...told} />;
 }
 
 /** While the page asks whether this browser is signed in. */
