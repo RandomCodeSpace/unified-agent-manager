@@ -242,9 +242,10 @@ function Lists({
       return { entry, at: all.indexOf(entry), text: text(entry) };
     });
     const next = await onChanged();
-    const left = new Set([...(next?.worktrees ?? []), ...(next?.branches ?? [])].map(keyOf));
-    setGone((was) => [...was, ...places.filter((p) => !left.has(keyOf(p.entry))).sort((a, b) => a.at - b.at)]);
     setBusy(null);
+    if (!next) return;
+    const left = new Set([...next.worktrees, ...(next.branches ?? [])].map(keyOf));
+    setGone((was) => [...was, ...places.filter((p) => !left.has(keyOf(p.entry))).sort((a, b) => a.at - b.at)]);
   }
   const fail = (key: string, again: () => void) => (e: unknown) => setFailed({ key, text: describeError(e), again });
 
@@ -276,7 +277,8 @@ function Lists({
     setCleaned(null);
     run(
       CLEAN,
-      merged,
+      // It looks again, so it can take more than what is known as merged here.
+      [...list.worktrees, ...branches],
       async () => setCleaned(cleanedText(await api.cleanMerged())),
       (entry) => (isWorktree(entry) ? 'Removed' : 'Merged and deleted'),
     ).catch(fail(CLEAN, clean));
