@@ -9,7 +9,7 @@ import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerT
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
 import { Button } from '../ui/button';
-import { AskFoot } from './AskForm';
+import { AskStart } from './AskForm';
 import { AttachButton } from './AttachButton';
 import { ModelPicker, ModelValue } from './ModelPicker';
 import { NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
@@ -121,7 +121,7 @@ function StartRow({
   );
 }
 
-/** The foot of a request that waits: its buttons, with what else the owner can need meanwhile. */
+/** The start of the foot of a request that waits: what else the owner can need meanwhile. */
 function AskRow({
   ask,
   picks,
@@ -133,7 +133,6 @@ function AskRow({
   settings,
   choices,
   execution,
-  attach,
   stop,
   tools,
   busy,
@@ -142,7 +141,7 @@ function AskRow({
   return (
     <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
       {(trigger) => (
-        <AskFoot
+        <AskStart
           ask={ask}
           task={task}
           picks={picks}
@@ -151,9 +150,7 @@ function AskRow({
           message={message}
           rules={rules}
           handlers={handlers}
-          attach={attach}
-          stop={stop}
-          autopilot={settings.autopilot}
+          stopping={stop.stopping}
           tools={trigger}
           permissions={<PermissionChoices {...permission} />}
           extra={

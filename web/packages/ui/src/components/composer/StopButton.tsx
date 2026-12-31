@@ -13,18 +13,17 @@ interface StopProps {
   locked: boolean;
 }
 
-const stopLabel = ({ stop, autopilot }: StopProps) =>
+export const stopLabel = (stop: ComposerStop, autopilot: boolean) =>
   stop.backgroundOnly ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn';
 
 /**
  * Stop, before Send and far enough from it that a press on one is never one on the other: it rises in with what it can
- * stop. `beside`: it stands at the start of a request's foot, where nothing sends.
+ * stop.
  */
-export function StopButton({ beside = false, ...props }: Readonly<StopProps & { beside?: boolean }>) {
-  const { session, stop, busy, locked } = props;
+export function StopButton({ session, stop, autopilot, busy, locked }: Readonly<StopProps>) {
   const { cancel } = session.capabilities;
   return (
-    <Appear show={stop.shown} className={beside ? 'shrink-0' : 'me-5 shrink-0'}>
+    <Appear show={stop.shown} className="me-5 shrink-0">
       <Tip
         label={
           !cancel
@@ -39,7 +38,7 @@ export function StopButton({ beside = false, ...props }: Readonly<StopProps & { 
           round
           variant="secondary"
           tone="danger"
-          label={stopLabel(props)}
+          label={stopLabel(stop, autopilot)}
           busy={busy === 'stop'}
           disabled={stop.waits || locked || !cancel}
           onClick={stop.stop}

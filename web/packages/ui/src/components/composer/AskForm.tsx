@@ -1,10 +1,11 @@
-// The one form of a request that waits, on the message field: the head says what it is, then comes what to decide, then the
-// text line, then the foot with no, the wider yes and yes at the place of Send. This file alone puts it together; what a
-// kind of request asks is in ../ask.
+// The one form of a request that waits, on the message field. The field has a place for each part (`ask` of Nodaic's
+// Composer): the head says what it is, then comes what to decide, the text line, and the foot with no, the wider yes and
+// yes at the place of Send. This file alone fills them; what a kind of request asks is in ../ask.
 
-import { CodeBlock, Menu, MenuSubmenu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
-import { CircleX, Ellipsis, Paperclip, ShieldCheck, SlidersHorizontal } from 'lucide-react';
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import type { ComposerAsk } from '@nodaic/chat';
+import { CodeBlock, Menu, MenuSubmenu, Row, RowList, ScrollArea, Text } from '@nodaic/ui';
+import { CircleX, Ellipsis, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { isTitle, type RequestHead } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
@@ -18,24 +19,19 @@ import { Markdown, Note } from '../common';
 import { ActionItems, type ActionItem } from '../ui/actions';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { AttachButton, FileInput } from './AttachButton';
 import { KeptDraftLine } from './KeptDraftLine';
 import { AnswerButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
-import { StopButton } from './StopButton';
 import {
-  NOTE_MAX,
   buttonsOf,
+  longScope,
   noteOf,
   readAsk,
-  scopeAlone,
-  scopeOf,
   type Ask,
   type AnswerWith,
   type FormProps,
   type Place,
 } from './openRequest';
 import type { Asking, Requests } from './shared';
-import type { AttachControl } from './useComposerAttachments';
 import type { KeptDraft } from './useKeptDraft';
 import type { SendRules } from './useSendRules';
 import type { ComposerStop } from './useStop';
@@ -53,14 +49,15 @@ function copyClass({ kind, title }: RequestHead, several: boolean): string | und
   return undefined;
 }
 
-/**
- * The form takes at most 45% of the window, but shows some of the question also in a low one, and leaves some of the
- * conversation where bars above the pane take room too.
- */
-const HEIGHT = '[--ask-height:min(max(var(--ask-min),45dvh-var(--ask-rest)),max(3.5rem,100cqh-var(--ask-rest)-5rem))]';
+/** The box of the field that scrolls what to decide, while that is higher than its place. */
+function scrollBox(part: HTMLElement | null): HTMLElement | null {
+  for (let box = part?.parentElement; box && box.tagName !== 'FORM'; box = box.parentElement)
+    if (box.scrollHeight > box.clientHeight + 8 && getComputedStyle(box).overflowY === 'auto') return box;
+  return null;
+}
 
-/** What to decide. Only this scrolls. */
-export function AskQuestion({
+/** What to decide: the part between the head and the text line. */
+function AskQuestion({
   requests,
   kept,
   onOutput,
@@ -81,9 +78,9 @@ export function AskQuestion({
   const { session, locked } = task;
   const disabled = !!busy || locked || !permitted;
   const labelId = useId();
-  const area = useRef<HTMLElement>(null);
+  const part = useRef<HTMLDivElement>(null);
   const others = requests.list.filter((one) => one.interaction.id !== interaction.id);
-  const scope = scopeOf(ask);
+  const scope = longScope(ask);
   // A question for a text alone is all in the head, where that has the room.
   const question = asking.kind === 'question' && shape === 'choice' ? asking.questions[0] : undefined;
   const alone =
@@ -92,20 +89,32 @@ export function AskQuestion({
     !question.header &&
     !interaction.detail &&
     !others.length &&
-    ask.head.whole
-      ? copyClass(ask.head, false)
-      : undefined;
+    ask.head.whole;
 
   // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
   // goes on in the form.
+  const goesOn = shape === 'several' || shape === 'fields';
   const sawEnd = useRef(false);
-  const below = () => {
-    const { scrollHeight = 0, clientHeight = 0, scrollTop = 0 } = area.current ?? {};
-    return scrollHeight - clientHeight - scrollTop > 8;
+  /** The box, while there is more of the form below its lower edge. */
+  const more = () => {
+    const box = scrollBox(part.current);
+    return box && box.scrollHeight - box.clientHeight - box.scrollTop > 8 ? box : null;
   };
+  useEffect(() => {
+    const form = goesOn && part.current?.closest('form');
+    if (!form) return;
+    const onScroll = () => {
+      if (!more()) sawEnd.current = true;
+    };
+    // The scroll of a box does not come up to the parts around it.
+    const how = { capture: true, passive: true };
+    form.addEventListener('scroll', onScroll, how);
+    return () => form.removeEventListener('scroll', onScroll, how);
+  }, [goesOn]);
   function goOn(): boolean {
-    if ((shape !== 'several' && shape !== 'fields') || sawEnd.current || !below()) return false;
-    area.current?.scrollBy({ top: area.current.clientHeight * 0.8 });
+    const box = goesOn && !sawEnd.current && more();
+    if (!box) return false;
+    box.scrollBy({ top: box.clientHeight * 0.8 });
     return true;
   }
   function onKeyDownCapture(e: KeyboardEvent<HTMLElement>) {
@@ -118,52 +127,23 @@ export function AskQuestion({
   };
 
   return (
-    <>
-      <div
-        data-request=""
-        className={cn(
-          'flex max-h-(--ask-height) min-h-0 flex-col',
-          HEIGHT,
-          // What stands around it: the head, the text line and the foot, which on a phone has a line for the wider yes or the note.
-          ask.field
-            ? cn(
-                '[--ask-rest:7.875rem]',
-                scope ? '@max-[30rem]/toolbar:[--ask-rest:14.25rem]' : '@max-[30rem]/toolbar:[--ask-rest:11.25rem]',
-              )
-            : '-mb-1.5 [--ask-rest:5.75rem] @max-[30rem]/toolbar:[--ask-rest:9rem]',
-          // Two lines of the others and some of the question, also in a low window.
-          others.length
-            ? '[--ask-min:10rem] @max-[30rem]/toolbar:[--ask-min:13rem]'
-            : '[--ask-min:5rem] @max-[30rem]/toolbar:[--ask-min:7rem]',
-          alone,
-        )}
-      >
-        <ScrollArea
-          ref={area}
-          label="Question"
-          fade
-          more
-          className="flex max-h-none min-h-0 flex-col gap-2 overflow-x-hidden [&>*]:shrink-0"
-          onKeyDownCapture={onKeyDownCapture}
-          onScroll={() => {
-            if (!below()) sawEnd.current = true;
-          }}
-        >
-          <Title ask={ask} labelId={labelId} several={others.length > 0} />
-          {body()}
-          {scope.length > NOTE_MAX && (
-            <Text id={NOTE_ID} size="s" tone="neutral" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {scope}
-            </Text>
-          )}
-          {asking.kind === 'question' && !permitted && <Note>This agent does not take answers from here.</Note>}
-        </ScrollArea>
-        {others.length > 0 && <Separator className="shrink-0" />}
-        {others.length > 0 && <Others others={others} place={session} onOpen={requests.show} />}
-      </div>
+    <div
+      ref={part}
+      data-request=""
+      className={cn('flex flex-col gap-2 [&>*]:min-w-0', alone && copyClass(ask.head, false))}
+      onKeyDownCapture={onKeyDownCapture}
+    >
+      <Title ask={ask} labelId={labelId} several={others.length > 0} />
+      {body()}
+      {scope && (
+        <Text id={SCOPE_ID} size="s" tone="neutral" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {scope}
+        </Text>
+      )}
+      {asking.kind === 'question' && !permitted && <Note>This agent does not take answers from here.</Note>}
+      {others.length > 0 && <Others others={others} place={session} onOpen={requests.show} />}
       <KeptDraftLine kept={kept} busy={busy} disabled={!!busy || locked} />
-      {ask.field && <Separator className={cn('-mt-1 shrink-0', alone)} />}
-    </>
+    </div>
   );
 
   function body(): ReactNode {
@@ -190,7 +170,7 @@ export function AskQuestion({
             secret={interaction.secret!}
             value={answer.typedSecret}
             disabled={disabled}
-            noteId={NOTE_ID}
+            note={noteOf(props, false)}
             onChange={answer.setSecret}
           />
         );
@@ -242,8 +222,8 @@ export function AskQuestion({
   }
 }
 
-/** The one place that says what a wider yes allows, who sees a value, or how much is answered: what it is about names it. */
-const NOTE_ID = 'composer-ask-note';
+/** What a wider yes allows, where that has no room in the foot: the button names it. */
+const SCOPE_ID = 'composer-ask-scope';
 
 /** The words of the head that it cannot show whole, what a server or the agent says about its form, and the question itself. */
 function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; several: boolean }>) {
@@ -301,9 +281,9 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
     </div>
   );
   if (isTitle(reason + text)) return words;
-  // Where the window is low, a long text gives way to the options below it.
+  // A long text scrolls by itself, so that the options below it stay near.
   return (
-    <ScrollArea label="Full text" fade more className="max-h-none min-h-10 !shrink">
+    <ScrollArea label="Full text" fade more className="max-h-24">
       {words}
     </ScrollArea>
   );
@@ -316,7 +296,7 @@ function Others({
   onOpen,
 }: Readonly<{ others: readonly Asking[]; place: Place; onOpen: (id: string) => void }>) {
   return (
-    <RowList label="Other requests" className="max-h-24 shrink-0 overflow-y-auto py-1">
+    <RowList label="Other requests">
       {others.map((one) => {
         const { interaction } = one;
         const { head, facts } = readAsk(one, place);
@@ -338,47 +318,80 @@ function Others({
   );
 }
 
-/**
- * On a phone, a permission with a wider yes has its tools at the end of the text line, which leaves them that room. With
- * one more of them than ⋯, Stop and Send they have a line of their own.
- */
-const TOOLS_ON_TEXT_LINE = cn(
-  '@max-[30rem]/toolbar:order-first @max-[30rem]/toolbar:col-span-full',
-  '@max-[30rem]/toolbar:has-[[data-ask-extra]:empty]:relative @max-[30rem]/toolbar:has-[[data-ask-extra]:empty]:-mt-11.5',
-  '@max-[30rem]/toolbar:has-[[data-ask-extra]:empty]:justify-self-end',
-);
+type FootProps = FormProps & { message: HeldMessage; rules: SendRules; handlers: SendHandlers };
 
-/** The room of the text line for them. */
-export function askFieldClass(ask: Ask | null, hasText: boolean): string | undefined {
-  if (ask?.shape !== 'permission' || !ask.field || !scopeOf(ask)) return undefined;
-  return hasText
-    ? '@max-[30rem]/toolbar:has-[[data-ask-extra]:empty]:[&_.nd-composer-sheet]:pe-38'
-    : '@max-[30rem]/toolbar:has-[[data-ask-extra]:empty]:[&_.nd-composer-sheet]:pe-26';
+/** The open request in the places of the field. */
+export function askOf(
+  props: FootProps & {
+    requests: Requests;
+    kept: KeptDraft;
+    onOutput?: (output: CommandOutput) => void;
+    onConfirm: () => void;
+  },
+): ComposerAsk {
+  const { ask, message } = props;
+  const { shape, asking } = ask;
+  const { id } = asking.interaction;
+  const buttons = asking.permitted ? buttonsOf(props) : null;
+  const scoped = longScope(ask) ? SCOPE_ID : undefined;
+  // New buttons for each request: the page lets no press on the one before count for the next one (lib/pressGuard).
+  const draw = (button: AnswerWith) => (
+    <AskButton key={`${id} ${button.key}`} {...props} button={button} describedBy={button.scope && scoped} />
+  );
+  // The button of the form sends what is picked or typed; a request without an answer of its own has none.
+  const sends = buttons && !buttons.yes && shape !== 'permission' && shape !== 'browser' && shape !== 'computer';
+  return {
+    question: <AskQuestion key={id} {...props} />,
+    field: ask.field,
+    note: noteOf(props, message.hasText) || undefined,
+    no: buttons && inPlace(buttons.no.map(draw)),
+    wider: buttons && inPlace(buttons.wider.map(draw)),
+    yes: sends ? <AnswerButton key={id} {...props} /> : buttons?.yes && draw(buttons.yes),
+  };
 }
 
-/**
- * The foot: tools, a quiet note, no, then with room between them the wider yes and yes. A phone has the wider yes on a line
- * of its own with what it allows, and below it no and yes.
- */
-export function AskFoot({
+/** A place takes one button. More of them stand beside each other in it. */
+const inPlace = (buttons: readonly ReactElement[]) =>
+  buttons.length > 1 ? <span className="flex flex-wrap gap-2 [&>*]:grow">{buttons}</span> : buttons[0];
+
+function AskButton({
+  button,
+  describedBy,
+  answer,
+  task,
+  busy,
+}: Readonly<FormProps & { button: AnswerWith; describedBy?: string }>) {
+  return (
+    <Tip label={button.tip} disabled={!button.tip}>
+      <Button
+        size="md"
+        variant={button.primary ? 'primary' : 'secondary'}
+        aria-describedby={describedBy}
+        loading={answer.waitsFor(button.key)}
+        disabled={!!busy || task.locked}
+        onClick={button.press}
+      >
+        {button.words}
+      </Button>
+    </Tip>
+  );
+}
+
+/** What else the owner can need while a request waits, at the start of the foot. */
+export function AskStart({
+  ask,
+  task,
+  busy,
   message,
   rules,
   handlers,
-  attach,
-  stop,
-  autopilot,
+  stopping,
   tools,
   permissions,
   extra,
-  ...props
 }: Readonly<
-  FormProps & {
-    message: HeldMessage;
-    rules: SendRules;
-    handlers: SendHandlers;
-    attach: AttachControl;
-    stop: ComposerStop;
-    autopilot: boolean;
+  FootProps & {
+    stopping: boolean;
     tools: ToolsTrigger;
     /** What the agent may do from now on, for the menu: it can be changed while a permission waits. */
     permissions: ReactNode;
@@ -386,149 +399,59 @@ export function AskFoot({
     extra: ReactNode;
   }
 >) {
-  const { ask, task, busy } = props;
-  const { asking, shape } = ask;
-  const { interaction, permitted } = asking;
-  const { session, locked } = task;
-  const off = !!busy || locked;
-  const none = { no: [], wider: [], yes: null };
-  const { no, wider, yes } = permitted ? buttonsOf(props) : none;
-  const note = noteOf(props, message.hasText);
-  const permission = shape === 'permission';
-  // The button of the form sends what is picked or typed; a request without an answer of its own has none.
-  const sends = permitted && !yes && !permission && shape !== 'browser' && shape !== 'computer';
-
+  const { interaction, permitted } = ask.asking;
+  const { locked } = task;
+  const permission = ask.shape === 'permission';
   const items: ActionItem[] = [];
   if (tools.tools.length)
     items.push({ key: 'tools', label: 'Tools', icon: <SlidersHorizontal />, onSelect: () => tools.open() });
-  if (permission && !locked)
-    items.push({
-      key: 'attach',
-      label: 'Attach files',
-      icon: <Paperclip />,
-      disabled: !!attach.reason,
-      reason: attach.reason,
-      onSelect: () => attach.fileInput.current?.click(),
-    });
   if (interaction.elicitation && permitted)
     items.push({
       key: 'cancel',
       label: 'Cancel',
       detail: 'Dismiss this form without declining it',
       icon: <CircleX />,
-      disabled: off,
+      disabled: !!busy || locked,
       onSelect: () => handlers.onDecline('cancel'),
     });
-
-  const draw = (button: AnswerWith, className?: string) => (
-    <Tip key={button.key} label={button.tip} disabled={!button.tip}>
-      <Button
-        size="md"
-        variant={button.primary ? 'primary' : 'secondary'}
-        aria-describedby={button.scope ? NOTE_ID : undefined}
-        loading={props.answer.waitsFor(button.key)}
-        disabled={off}
-        className={className}
-        onClick={button.press}
-      >
-        {button.scope ? (
-          <span className="flex min-w-0 flex-col">
-            <span>{button.words}</span>
-            <span
-              aria-hidden="true"
-              className="text-caption font-normal whitespace-pre-wrap text-muted [overflow-wrap:anywhere] @min-[30rem]/toolbar:hidden"
-            >
-              {scopeAlone(button.scope)}
-            </span>
-          </span>
-        ) : (
-          button.words
-        )}
-      </Button>
-    </Tip>
-  );
-
   return (
-    // New buttons for each request: the page lets no press on the one before count for the next one (lib/pressGuard).
-    <div
-      key={interaction.id}
-      className={cn(
-        'flex min-w-0 items-center gap-x-2 @max-[30rem]/toolbar:flex-wrap',
-        wider.length > 0 &&
-          '@max-[30rem]/toolbar:grid @max-[30rem]/toolbar:grid-cols-[1fr_2fr] @max-[30rem]/toolbar:gap-y-2',
+    <>
+      {(items.length > 0 || permission) && (
+        <Menu
+          side="top"
+          align="start"
+          trigger={
+            <Tip label="More actions">
+              <Button
+                ref={tools.anchor}
+                size="icon-md"
+                variant="subtle"
+                aria-label="More actions"
+                tone="neutral"
+                disabled={locked}
+              >
+                <Ellipsis />
+              </Button>
+            </Tip>
+          }
+        >
+          <ActionItems items={items} />
+          {permission && (
+            <MenuSubmenu label="Permissions" icon={<ShieldCheck />}>
+              {permissions}
+            </MenuSubmenu>
+          )}
+        </Menu>
       )}
-    >
-      <span
-        className={cn(
-          'flex shrink-0 items-center gap-1',
-          wider.length > 0 ? TOOLS_ON_TEXT_LINE : '@max-[30rem]/toolbar:me-auto',
-        )}
-      >
-        {(items.length > 0 || permission) && (
-          <Menu
-            side="top"
-            align="start"
-            trigger={
-              <Tip label="More actions">
-                <Button
-                  ref={tools.anchor}
-                  size="icon-md"
-                  variant="subtle"
-                  aria-label="More actions"
-                  tone="neutral"
-                  disabled={locked}
-                >
-                  <Ellipsis />
-                </Button>
-              </Tip>
-            }
-          >
-            <ActionItems items={items} />
-            {permission && (
-              <MenuSubmenu label="Permissions" icon={<ShieldCheck />}>
-                {permissions}
-              </MenuSubmenu>
-            )}
-          </Menu>
-        )}
-        {permission ? <FileInput attach={attach} /> : !locked && <AttachButton task={task} attach={attach} />}
-        <StopButton session={session} stop={stop} autopilot={autopilot} busy={busy} locked={locked} beside />
-        {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
-        <span data-ask-extra="" className="contents">
-          {extra}
-        </span>
-        {permission && !rules.empty && (
-          <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
-        )}
-      </span>
-      {/* Always there, so what it says later is news for a screen reader. */}
-      <Text
-        id={note ? NOTE_ID : undefined}
-        size="s"
-        tone="neutral"
-        aria-live="polite"
-        // A rule keeps each of its spaces.
-        className={cn(
-          'min-w-0 flex-1 px-1 whitespace-pre-wrap [overflow-wrap:anywhere]',
-          wider.length > 0
-            ? '@max-[30rem]/toolbar:hidden'
-            : '@max-[30rem]/toolbar:order-first @max-[30rem]/toolbar:basis-full @max-[30rem]/toolbar:px-2 @max-[30rem]/toolbar:not-empty:pb-1',
-        )}
-      >
-        {note}
-      </Text>
-      {no.map((button) => draw(button))}
-      {/* 24 px between no and yes, so that a slip of the pointer is not the other answer. */}
-      <span className="flex min-w-0 shrink-0 items-center gap-2 not-first:ms-4 empty:hidden @max-[30rem]/toolbar:contents">
-        {wider.map((button) =>
-          draw(
-            button,
-            '@max-[30rem]/toolbar:order-first @max-[30rem]/toolbar:col-span-full @max-[30rem]/toolbar:h-auto',
-          ),
-        )}
-        {yes && draw(yes)}
-        {sends && <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />}
-      </span>
-    </div>
+      {(busy === 'stop' || stopping) && (
+        <Text as="output" size="s" tone="neutral">
+          Stopping…
+        </Text>
+      )}
+      {extra}
+      {permission && !rules.empty && (
+        <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
+      )}
+    </>
   );
 }

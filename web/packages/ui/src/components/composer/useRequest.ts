@@ -11,9 +11,10 @@ const SECOND_CLICK_PX = 24;
  */
 export function focusField(form: HTMLFormElement | null) {
   if (!form) return;
-  const first = form.dataset.hide
-    ? form.querySelector<HTMLInputElement>('[data-request] :is(input, textarea, select):not(:disabled)')
-    : form.querySelector<HTMLElement>('#composer-text');
+  const first =
+    'hide' in form.dataset
+      ? form.querySelector<HTMLInputElement>('[data-request] :is(input, textarea, select):not(:disabled)')
+      : form.querySelector<HTMLElement>('#composer-text');
   const chosen =
     first instanceof HTMLInputElement && first.type === 'radio'
       ? form.querySelector<HTMLElement>(`input[type=radio][name="${CSS.escape(first.name)}"]:checked`)

@@ -74,15 +74,15 @@ export function SecretBody({
   secret,
   value,
   disabled,
-  noteId,
+  note,
   onChange,
 }: Readonly<{
   interaction: Interaction;
   secret: SecretRequest;
   value: string;
   disabled: boolean;
-  /** What says who sees the value. */
-  noteId: string;
+  /** Who sees the value: the foot says it too. */
+  note: string;
   onChange: (value: string) => void;
 }>) {
   const [shown, setShown] = useState(false);
@@ -130,7 +130,7 @@ export function SecretBody({
             id="composer-secret"
             type={masked && !shown ? 'password' : 'text'}
             aria-label={label}
-            aria-describedby={noteId}
+            aria-description={note}
             placeholder={label}
             // Not a sign-in to UAM: a browser must neither fill it nor offer to save it.
             autoComplete={masked ? 'one-time-code' : 'off'}

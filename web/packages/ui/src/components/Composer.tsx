@@ -2,14 +2,13 @@ import { useApi } from '../ApiContext';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
 import { memo, useMemo, useRef } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
-import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { withQuote } from '../lib/quote';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
 import { AsideCard, useAsideCard } from './composer/AsideCard';
-import { AskQuestion, askFieldClass } from './composer/AskForm';
+import { askOf } from './composer/AskForm';
 import { AttachedFiles } from './composer/AttachedFiles';
 import { CommandResultStrip } from './composer/CommandResultStrip';
 import { ComposerNotices } from './composer/ComposerNotices';
@@ -45,6 +44,7 @@ import { usePicks } from './composer/usePicks';
 import { useReopen } from './composer/useReopen';
 import { focusField, useRequest } from './composer/useRequest';
 import { useSend } from './composer/useSend';
+import { stopLabel } from './composer/StopButton';
 import { useSendRules } from './composer/useSendRules';
 import { useStop } from './composer/useStop';
 import { useComposerTokens } from './composer/useTokens';
@@ -238,7 +238,13 @@ function ComposerView({
     onSend: handlers.onSend,
   });
   const { gateNote, attach } = attachments;
-  const taken = shut ? { onFiles: undefined } : { onFiles: attach.addFiles, filesOff: attach.reason || undefined };
+  const taken = shut
+    ? { onFiles: undefined }
+    : {
+        onFiles: attach.addFiles,
+        filesOff: attach.reason || undefined,
+        accept: attach.answerImages?.mime_types.join(','),
+      };
   const specRow =
     specKit.offered && !(command.draftCmd ?? cmd) ? (
       <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
@@ -252,9 +258,130 @@ function ComposerView({
         />
       )
     );
-  const dropWords = useMemo(() => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}` }), [gateNote]);
+  const stopWords = stopLabel(stop, settings.autopilot);
+  const words = useMemo(
+    () => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}`, addFiles: 'Attach files', stop: stopWords }),
+    [gateNote, stopWords],
+  );
+  const above = (
+    <>
+      {specRow}
+      {editing && (
+        <EditStrip
+          workdir={session.workdir}
+          editing={editing}
+          preview={edit.preview}
+          error={edit.error}
+          mode={edit.mode}
+          onMode={edit.setMode}
+          disabled={!!busy}
+          note={edit.note}
+        />
+      )}
+      {held && (
+        <HeldRequest
+          asking={held}
+          more={requests.list.length - 1}
+          onTake={() => {
+            take();
+            requestAnimationFrame(() => focusField(box.form.current));
+          }}
+        />
+      )}
+      <ComposerNotices
+        task={task}
+        rules={rules}
+        budgetWarning={budget.warning}
+        atBudget={budget.reached}
+        failed={failed}
+        last={results.last}
+        error={request.error}
+        notice={request.notice}
+        hasCmd={!!cmd}
+        commandBlocked={command.blocked}
+        commandsError={pickers.shapedCommand ? pickers.commandsError : null}
+        selectionChanged={settings.selectionChanged}
+        busy={!!busy}
+        onTakeTokensOut={handlers.onTakeTokensOut}
+        onSendAnyway={handlers.onSendAnyway}
+        onThread={onThread}
+        onOpenUsage={handlers.onOpenUsage}
+        onRetryCommands={handlers.onRetryCommands}
+      />
+      {!subagent && (
+        <CommandResultStrip
+          result={results.commandResult}
+          disabled={!!busy || locked}
+          onPick={handlers.onPickOption}
+          onDismiss={handlers.onDismissResult}
+        />
+      )}
+      <ComposerQueue
+        session={session}
+        meta={meta}
+        queue={session.queue ?? NO_QUEUE}
+        subagent={!!subagent}
+        busy={busy}
+        locked={locked}
+        action={handlers.action}
+      />
+    </>
+  );
+  const message = {
+    hasText: !!text.trim(),
+    cmdName: cmd?.name ?? '',
+    cmdArgs: !!cmd?.args,
+    asideOK: pickers.asideOK,
+    editing: !!editing,
+    ownText: !!picks.ownText,
+    staged: picks.staged,
+  };
+  const row = (
+    <ComposerToolbar
+      {...(ask && { ask, picks, answer })}
+      task={task}
+      message={message}
+      rules={rules}
+      handlers={handlers}
+      settings={settings}
+      choices={choices}
+      execution={pickers.execution}
+      attach={attachments.attach}
+      stop={stop}
+      reopen={reopen}
+      tools={tools}
+      busy={busy}
+      project={project}
+      startControls={startControls}
+    />
+  );
+  // A request has the places of the field. One without a field for a message has them too: a subagent, and an archived Thread.
+  const foot = ask
+    ? {
+        above,
+        ask: askOf({
+          ask,
+          requests,
+          task,
+          picks,
+          answer,
+          kept,
+          message,
+          rules,
+          handlers,
+          busy,
+          onOutput: onCommandOutput,
+          onConfirm: () => void answer.send(rules.cannotSubmit),
+        }),
+        start: row,
+        running: stop.shown && !locked && session.capabilities.cancel,
+        onStop: stop.stop,
+      }
+    : shut
+      ? { ask: { question: above, field: false, yes: row } }
+      : { above, bar: row };
   return (
-    <ChatTranslation words={dropWords}>
+    <ChatTranslation words={words}>
       {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
       {pickers.list}
       {risk.target && <RiskDialog confirm={risk} />}
@@ -285,7 +412,7 @@ function ComposerView({
             : undefined
         }
         // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel.
-        className={cn('@container/toolbar focus:outline-none', askFieldClass(ask, !!text.trim()))}
+        className="@container/toolbar focus:outline-none"
         raised
         live={head}
         value={subagent ? '' : text}
@@ -302,125 +429,18 @@ function ComposerView({
         onKeyDownCapture={answer.guard}
         onKeyUpCapture={answer.guard}
         {...taken}
-        hide={shut || (ask && !ask.field) ? 'text' : undefined}
         {...(ask && {
           // Its name and its focus, for a form that has no field; the service checks each answer, with words of its own.
           'aria-label': `${ask.head.kind}: ${ask.head.title}`,
           tabIndex: -1,
           noValidate: true,
         })}
-        // What a request asks scrolls by itself; all else here scrolls as one.
-        aboveScroll={!ask}
-        above={
-          <>
-            {specRow}
-            {editing && (
-              <EditStrip
-                workdir={session.workdir}
-                editing={editing}
-                preview={edit.preview}
-                error={edit.error}
-                mode={edit.mode}
-                onMode={edit.setMode}
-                disabled={!!busy}
-                note={edit.note}
-              />
-            )}
-            {held && (
-              <HeldRequest
-                asking={held}
-                more={requests.list.length - 1}
-                onTake={() => {
-                  take();
-                  requestAnimationFrame(() => focusField(box.form.current));
-                }}
-              />
-            )}
-            {ask && (
-              <AskQuestion
-                key={ask.asking.interaction.id}
-                ask={ask}
-                requests={requests}
-                task={task}
-                picks={picks}
-                answer={answer}
-                kept={kept}
-                busy={busy}
-                onOutput={onCommandOutput}
-                onConfirm={() => void answer.send(rules.cannotSubmit)}
-              />
-            )}
-            <ComposerNotices
-              task={task}
-              rules={rules}
-              budgetWarning={budget.warning}
-              atBudget={budget.reached}
-              failed={failed}
-              last={results.last}
-              error={request.error}
-              notice={request.notice}
-              hasCmd={!!cmd}
-              commandBlocked={command.blocked}
-              commandsError={pickers.shapedCommand ? pickers.commandsError : null}
-              selectionChanged={settings.selectionChanged}
-              busy={!!busy}
-              onTakeTokensOut={handlers.onTakeTokensOut}
-              onSendAnyway={handlers.onSendAnyway}
-              onThread={onThread}
-              onOpenUsage={handlers.onOpenUsage}
-              onRetryCommands={handlers.onRetryCommands}
-            />
-            {!subagent && (
-              <CommandResultStrip
-                result={results.commandResult}
-                disabled={!!busy || locked}
-                onPick={handlers.onPickOption}
-                onDismiss={handlers.onDismissResult}
-              />
-            )}
-            <ComposerQueue
-              session={session}
-              meta={meta}
-              queue={session.queue ?? NO_QUEUE}
-              subagent={!!subagent}
-              busy={busy}
-              locked={locked}
-              action={handlers.action}
-            />
-          </>
-        }
         attachments={
           (attachments.uploads.length > 0 || files.length > 0) && (
             <AttachedFiles box={box} attachments={attachments} onText={updateText} />
           )
         }
-        bar={
-          <ComposerToolbar
-            {...(ask && { ask, picks, answer })}
-            task={task}
-            message={{
-              hasText: !!text.trim(),
-              cmdName: cmd?.name ?? '',
-              cmdArgs: !!cmd?.args,
-              asideOK: pickers.asideOK,
-              editing: !!editing,
-              ownText: !!picks.ownText,
-              staged: picks.staged,
-            }}
-            rules={rules}
-            handlers={handlers}
-            settings={settings}
-            choices={choices}
-            execution={pickers.execution}
-            attach={attachments.attach}
-            stop={stop}
-            reopen={reopen}
-            tools={tools}
-            busy={busy}
-            project={project}
-            startControls={startControls}
-          />
-        }
+        {...foot}
       />
     </ChatTranslation>
   );

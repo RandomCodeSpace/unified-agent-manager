@@ -2,7 +2,6 @@
 import { CheckboxGroup, RadioGroup, Text } from '@nodaic/ui';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { choiceParts } from '../../lib/answer';
-import { cn } from '../../lib/cn';
 import { CodeText } from '../transcript/question';
 
 /** Enter on a choice sends the form through its button for that, as the browser does from a radio button. */
@@ -13,22 +12,13 @@ function submitForm(event: KeyboardEvent<HTMLElement>) {
   else form?.requestSubmit();
 }
 
-/** The width of a column, by the letters of the longest choice. A longer one than these has the whole line. */
-const COLUMNS = [
-  [19, 'grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))]'],
-  [28, 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]'],
-  [40, 'grid-cols-[repeat(auto-fill,minmax(19rem,1fr))]'],
-] as const;
+/** Choices that are longer than this have a line of their own. */
+const COLUMN_LETTERS = 28;
 
-function columnsOf(choices: readonly string[]): string {
-  const longest = Math.max(
-    ...choices.map((choice) => {
-      const { label, consequence, recommended, destructive } = choiceParts(choice);
-      return label.length + consequence.length + (recommended ? 12 : 0) + (destructive ? 13 : 0);
-    }),
-  );
-  return COLUMNS.find(([letters]) => longest <= letters)?.[1] ?? '';
-}
+const isShort = (choice: string) => {
+  const { label, consequence, recommended, destructive } = choiceParts(choice);
+  return label.length + consequence.length + (recommended ? 12 : 0) + (destructive ? 13 : 0) <= COLUMN_LETTERS;
+};
 
 /** An agent's choice reads as its label, then what the agent recommends, what destroys something, and what picking it changes. */
 function AgentChoice({ choice }: Readonly<{ choice: string }>) {
@@ -90,7 +80,8 @@ export function Choices({
     ...named,
     name,
     disabled,
-    className: cn('gap-x-2', columnsOf(choices.map((choice) => labels?.[choice] ?? choice)), className),
+    className,
+    columns: choices.every((choice) => isShort(labels?.[choice] ?? choice)),
     options: choices.map((choice) => ({
       value: choice,
       label: agent ? <AgentChoice choice={choice} /> : (labels?.[choice] ?? choice),

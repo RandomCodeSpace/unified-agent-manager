@@ -98,7 +98,7 @@ export function useAskHead(
 }
 
 /** A longer note stands in the body, where all of it can be read. */
-export const NOTE_MAX = 110;
+const NOTE_MAX = 110;
 
 export interface FormProps {
   ask: Ask;
@@ -108,16 +108,21 @@ export interface FormProps {
   busy: string | null;
 }
 
-/** The scope beside the words of its own button, which say that it is for this session. */
-export const scopeAlone = (scope: string) => scope.replace(/^In this session: /, '');
-
-/** What a permission's wider yes, or a rule for the owner's computer, allows from now on. */
-export function scopeOf({ shape, asking: { interaction } }: Ask): string {
-  if (shape === 'computer') return computerRule(interaction.questions?.[0]?.text ?? '');
-  if (shape !== 'permission') return '';
+/** What each wider yes allows from now on: of a permission, or as a rule for the owner's computer. */
+function scopesOf({ shape, asking: { interaction } }: Ask): string[] {
+  if (shape === 'computer') return [computerRule(interaction.questions?.[0]?.text ?? '')];
+  if (shape !== 'permission') return [];
   const wider = permissionButtons(interaction.options ?? [], true).wider.filter((b) => b.scope);
   // One of some names its button, so that nobody reads it as the scope of another.
-  return wider.map((b) => (wider.length > 1 ? `${b.words}: ${scopeAlone(b.scope!)}` : b.scope)).join('. ');
+  return wider.map((b) => (wider.length > 1 ? `${b.words}: ${b.scope!.replace(/^In this session: /, '')}` : b.scope!));
+}
+
+const noteFits = (scopes: readonly string[]) => scopes.length < 2 && (scopes[0] ?? '').length <= NOTE_MAX;
+
+/** The scope that has no room in the foot: it is long, or there is more than one and each belongs to its own button. */
+export function longScope(ask: Ask): string {
+  const scopes = scopesOf(ask);
+  return noteFits(scopes) ? '' : scopes.join('\n');
 }
 
 /** The quiet words before the buttons. */
@@ -125,8 +130,8 @@ export function noteOf({ ask, picks }: FormProps, hasText: boolean): string {
   const { shape, asking } = ask;
   const { interaction } = asking;
   if (!asking.permitted) return '';
-  const scope = scopeOf(ask);
-  if (scope) return scope.length > NOTE_MAX ? '' : scope;
+  const scopes = scopesOf(ask);
+  if (scopes.length) return noteFits(scopes) ? scopes[0] : '';
   if (shape === 'browser') return 'Waiting for your browser';
   if (shape === 'secret') return secretNote(interaction.secret!, interaction.questions?.[0]?.text ?? '');
   if (ask.field && asking.kind !== 'permission' && hasText && !picks.ownText && picks.staged.length)
@@ -151,8 +156,8 @@ export interface AnswerWith {
   /** More about it than its words. */
   tip?: string;
   primary?: boolean;
-  /** What it allows from now on stands in the note, and on a phone in the button. */
-  scope?: string;
+  /** It allows more than this one request: the note or the body says what. */
+  scope?: boolean;
   press: () => void;
 }
 
@@ -170,7 +175,7 @@ export function buttonsOf({ ask, answer, picks }: FormProps): {
       key: option.id,
       words,
       tip: scope ? option.label : option === yes?.option ? 'This request only' : undefined,
-      scope,
+      scope: !!scope,
       primary,
       press: () => void answer.press(option.id, { decision: option.id }),
     });
@@ -192,7 +197,7 @@ export function buttonsOf({ ask, answer, picks }: FormProps): {
         key: choice,
         words: choice,
         primary: i === 0,
-        scope: i > 0 ? scopeOf(ask) : undefined,
+        scope: i > 0,
         press: () => void answer.press(choice, { answers: [[choice]] }),
       }));
       return { no: [decline('Do not run', 'The agent goes on without this command')], wider: more, yes: once ?? null };
@@ -202,19 +207,20 @@ export function buttonsOf({ ask, answer, picks }: FormProps): {
       if (!actions.length) break;
       // An agent that offers its own way out (Cancel, Skip) gets no second one from UAM.
       const ownExit = actions.slice(1).some((a) => /\b(cancel|skip|dismiss)\b/i.test(`${a.id} ${a.label}`));
-      const dismiss = { key: 'cancel', words: 'Dismiss', press: () => void answer.decline('cancel') };
+      const dismiss: AnswerWith = { key: 'cancel', words: 'Dismiss', press: () => void answer.decline('cancel') };
+      // The fields that must have an answer are for the first action; another one goes without them.
+      const others = actions.slice(1).map((a): AnswerWith => ({
+        key: a.id,
+        words: a.label,
+        press: () =>
+          void answer.press(a.id, {
+            decision: a.id,
+            answers: picks.formPicks.map((p) => (p.typed.trim() ? [p.typed.trim()] : [...p.choices])),
+          }),
+      }));
       return {
-        no: ownExit ? [] : [dismiss],
-        // The fields that must have an answer are for the first action; another one goes without them.
-        wider: actions.slice(1).map((a) => ({
-          key: a.id,
-          words: a.label,
-          press: () =>
-            void answer.press(a.id, {
-              decision: a.id,
-              answers: picks.formPicks.map((p) => (p.typed.trim() ? [p.typed.trim()] : [...p.choices])),
-            }),
-        })),
+        no: ownExit ? others : [dismiss, ...others],
+        wider: [],
         yes: null,
       };
     }

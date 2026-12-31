@@ -1,5 +1,5 @@
 // What a permission would do: the change of a file, a command with what is dangerous in it, or the path or address.
-import { Code, CodeBlock, CopyButton, IconButton, Text } from '@nodaic/ui';
+import { Code, CodeBlock, CopyButton, IconButton, Text, type CodeFilesControl } from '@nodaic/ui';
 import { PanelRight, TriangleAlert } from 'lucide-react';
 import { Suspense, useRef, type ReactNode } from 'react';
 import type { SessionDetail } from '../../api';
@@ -14,6 +14,7 @@ import { assistedNote } from '../interactions/permission';
 import { Button } from '../ui/button';
 import type { Asking } from '../composer/shared';
 
+const MarkedCommand = lazyAgain(() => import('./MarkedCommand').then((m) => ({ default: m.MarkedCommand })));
 const InlinePatch = lazyAgain(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
 export function PermissionBody({
@@ -94,7 +95,7 @@ function Command({
   shell: { command, warning, unsandboxed, unsandboxedWhy, outside, reasons },
   onOutput,
 }: Readonly<{ id: string; shell: ShellRequest; onOutput?: (output: CommandOutput) => void }>) {
-  const block = useRef<HTMLElement>(null);
+  const view = useRef<CodeFilesControl>(null);
   const lines = command.split('\n');
   const said = (
     <>
@@ -118,11 +119,7 @@ function Command({
         {reasons.length > 0 && <Warning>{reasons.map((r) => r.words).join(' · ')}</Warning>}
       </>
     );
-  const marked = [...new Set(reasons.flatMap((r) => r.lines))];
   const lead = `${plural(lines.length, 'line')}${outside ? ', outside the project' : ''}`;
-  /** Only the box of the command moves, and the question around it: the page keeps its place. */
-  const goTo = (line: number) =>
-    block.current?.querySelectorAll('pre > code > *')[line - 1]?.scrollIntoView({ block: 'center', inline: 'nearest' });
   return (
     <div className="grid grid-cols-1 gap-x-5 gap-y-2 @min-[53.75rem]/toolbar:grid-cols-[18.5rem_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-1">
@@ -142,7 +139,7 @@ function Command({
                   title: 'The command that waits',
                   text: command,
                   markdown: false,
-                  marked,
+                  marked: [...new Set(reasons.flatMap((r) => r.lines))],
                 })
               }
             >
@@ -168,7 +165,7 @@ function Command({
                           variant="link"
                           quiet
                           aria-label={`${reason.words}: show line ${line}`}
-                          onClick={() => goTo(line)}
+                          onClick={() => view.current?.goTo('command', line)}
                         >
                           {line}
                         </Button>
@@ -184,18 +181,13 @@ function Command({
           </ul>
         )}
       </div>
-      <CodeBlock
-        ref={block}
-        translate="no"
-        variant="quiet"
-        copy="none"
-        wrap
-        lineNumbers
-        marked={marked}
-        label="Command"
-        code={command}
-        className="self-start @min-[53.75rem]/toolbar:[&>pre]:max-h-[calc(var(--ask-height)-0.625rem)]"
-      />
+      <Suspense
+        fallback={
+          <CodeBlock translate="no" variant="quiet" copy="none" wrap lineNumbers label="Command" code={command} />
+        }
+      >
+        <MarkedCommand command={command} reasons={reasons} control={view} />
+      </Suspense>
     </div>
   );
 }
