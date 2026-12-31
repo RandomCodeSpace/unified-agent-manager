@@ -262,12 +262,12 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
   const text = question?.text ?? '';
   // The command behind an approval of UAM is no reason; its body has it.
   const approval = interaction.id.startsWith('uam-approval-');
-  const reason = approval ? '' : said;
+  const reason = approval || stripInlineMarkdown(said) === head.title ? '' : said;
   if (shape === 'several')
     return (
       <>
         {title}
-        {reason && stripInlineMarkdown(reason) !== head.title && <Markdown uam text={reason} />}
+        {reason && <Said text={reason} />}
       </>
     );
   const header = question?.header && question.header !== text && question.header !== head.title && (
@@ -279,7 +279,7 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
     return (
       <>
         {header}
-        {reason && <Markdown uam text={reason} />}
+        {reason && <Said text={reason} />}
         {title}
       </>
     );
@@ -294,14 +294,21 @@ function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; 
       )}
     </div>
   );
-  if (isTitle(reason + text)) return words;
-  // A long text scrolls by itself, so that the options below it stay near.
-  return (
-    <ScrollArea label="Full text" fade more className="max-h-24">
-      {words}
-    </ScrollArea>
-  );
+  return isTitle(reason + text) ? words : <Low>{words}</Low>;
 }
+
+/** The reason of the agent. */
+const Said = ({ text }: Readonly<{ text: string }>) => {
+  const words = <Markdown uam text={text} />;
+  return isTitle(text) ? words : <Low>{words}</Low>;
+};
+
+/** A long text scrolls by itself, so that the options below it stay near. */
+const Low = ({ children }: Readonly<{ children: ReactNode }>) => (
+  <ScrollArea label="Full text" fade more className="max-h-24">
+    {children}
+  </ScrollArea>
+);
 
 /** The other requests that wait, one line each: a press opens that one in the same place. */
 function Others({
