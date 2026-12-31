@@ -1,13 +1,15 @@
 // What cannot work is not offered (docs/guide/git-and-gitlab.md, "Branches and worktrees").
 import fs from 'node:fs';
 import path from 'node:path';
-import { type Page } from '@playwright/test';
+import { type Locator } from '@playwright/test';
 import {
   conversation,
   editProject,
   expect,
   newThread,
   openHome,
+  openPlaces,
+  placeButton,
   send,
   test,
   threadState,
@@ -16,25 +18,13 @@ import {
 import { openSettings } from './settings-helpers';
 import { allowEach, bash, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
-const place = (page: Page) => page.getByRole('radiogroup', { name: 'Where this thread runs' });
-const branchButton = (page: Page) => page.getByRole('button', { name: /^Branch / });
-const toggle = (page: Page) => page.getByRole('button', { name: /^(Local|Remote): / });
+/** The branches of the places whose name starts with `kind`. */
+const branches = (menu: Locator, kind: string) =>
+  menu
+    .getByRole('option', { name: new RegExp(`^${kind}`) })
+    .evaluateAll((els) => els.map((e) => e.querySelector('[title]')?.textContent ?? '').sort());
 
-/** Opens the branch menu and returns its rows' branch names, "New branch from …" first. */
-async function branchRows(page: Page, menu: 'Switch the branch' | 'Worktree branch') {
-  await branchButton(page).click();
-  const dialog = page.getByRole('dialog', { name: menu });
-  await expect(dialog.getByRole('option').first()).toHaveText(/^New branch/);
-  await expect(dialog.getByText('Reading branches…')).toHaveCount(0);
-  const rows = await dialog
-    .getByRole('option')
-    .evaluateAll((els) => els.map((e) => e.querySelector('[title]')?.textContent ?? ''));
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  return rows;
-}
-
-test('a repository without a commit offers no place to choose; one without a remote offers no Local/Remote and no Detect from git remote', async ({
+test('a repository without a commit offers no place to choose; one without a remote offers no place from it and no Detect from git remote', async ({
   page,
   uam,
   project,
@@ -47,22 +37,22 @@ test('a repository without a commit offers no place to choose; one without a rem
   await openHome(page);
   await newThread(page, bare);
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
-  await expect(place(page)).toHaveCount(0);
-  await expect(branchButton(page)).toHaveCount(0);
-  await expect(page.locator('[data-place=""]')).toHaveText('main');
+  await expect(placeButton(page)).toHaveCount(0);
+  await expect(page.locator('[data-place=""]')).toHaveText('Project folder on main');
 
   // The fixture repository has a commit and no remote: a worktree can be made, origin's copy cannot.
   await newThread(page, project);
-  await place(page).getByRole('radio', { name: 'New worktree' }).click();
-  await expect(branchButton(page)).toHaveAccessibleName('Branch New branch from main');
-  await expect(toggle(page)).toHaveCount(0);
+  const menu = await openPlaces(page);
+  expect(await branches(menu, 'New worktree with a new branch')).toEqual(['main']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
 
   const edit = await editProject(page, project.name);
   await expect(edit.getByRole('textbox', { name: 'Branch link' })).toBeVisible();
   await expect(edit.getByRole('button', { name: 'Detect from git remote' })).toHaveCount(0);
 });
 
-test('each branch menu lists only the branches it can use: none checked out in another worktree, no remote branch a local one stands in for', async ({
+test('each place lists only the branches it can use: none checked out in another worktree, no remote branch a local one stands in for', async ({
   page,
   uam,
   project,
@@ -86,12 +76,15 @@ test('each branch menu lists only the branches it can use: none checked out in a
       .not.toContain('worktree_remote');
     await openHome(page);
     await newThread(page, project);
-    expect((await branchRows(page, 'Switch the branch')).slice(1).sort()).toEqual(['free', 'main', 'origin/fresh']);
-    await place(page).getByRole('radio', { name: 'New worktree' }).click();
-    // The folder's own branch cannot be checked out again either.
-    expect((await branchRows(page, 'Worktree branch')).slice(1).sort()).toEqual(['free', 'origin/fresh']);
+    let menu = await openPlaces(page);
+    expect(await branches(menu, 'Switch the folder to')).toEqual(['free', 'origin/fresh']);
     // With an origin and a named branch, origin's copy is on offer.
-    await expect(toggle(page)).toBeVisible();
+    expect(await branches(menu, 'New worktree with a new branch')).toEqual(['main', 'origin/main']);
+    await menu.getByRole('option', { name: /^New worktree with a new branch, from main / }).click();
+    await expect(menu).toBeHidden();
+    menu = await openPlaces(page);
+    // The folder's own branch cannot be checked out again either.
+    expect(await branches(menu, 'New worktree on a branch that exists')).toEqual(['free', 'origin/fresh']);
   } finally {
     git(workdir, 'worktree', 'remove', '--force', other);
   }
@@ -117,19 +110,18 @@ test('with changed files the folder offers only a new branch, and a worktree fro
   await newThread(page, project);
 
   // An existing branch cannot be switched to over changed files, so none is listed; a new branch takes them along.
-  await branchButton(page).click();
-  const menu = page.getByRole('dialog', { name: 'Switch the branch' });
+  const menu = await openPlaces(page);
   await expect(menu).toContainText('1 file not committed. Commit it to switch to another branch.');
-  await expect(menu.getByRole('option')).toHaveText([/^New branch from main/]);
-  await page.keyboard.press('Escape');
+  await expect(menu.getByRole('option', { name: /^Switch the folder to/ })).toHaveCount(0);
+  await expect(menu.getByRole('option', { name: /^Project folder/ })).toHaveText([
+    /^As it is/,
+    /^New branch, from main/,
+  ]);
+  await menu.getByRole('option', { name: /^New worktree with a new branch, from origin\/main/ }).click();
   await expect(menu).toBeHidden();
-
-  await place(page).getByRole('radio', { name: 'New worktree' }).click();
-  await toggle(page).click();
-  await expect(toggle(page)).toHaveAccessibleName(/^Remote: /);
   await send(page, 'start from the remote');
   await expect(page.getByRole('alert').filter({ hasText: 'Could not fetch origin/main' })).toContainText(
-    "Could not fetch origin/main, so no worktree was made. Pick Local to start from the branch of the project's folder, or fix what git reports and send again:",
+    "Could not fetch origin/main, so no worktree was made. Choose a new worktree from the branch of the project's folder, or fix what git reports and send again:",
   );
   // Nothing was made, and the message is still there to send again.
   expect(worktrees(workdir)).toEqual([]);

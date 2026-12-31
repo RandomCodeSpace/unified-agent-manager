@@ -42,6 +42,8 @@ interface ToolbarProps {
   busy: string | null;
   /** The Thread's Project: with it, the branch sits left of the actions. */
   project?: Project;
+  /** A new Thread's own controls, beside the model. */
+  startControls?: ReactNode;
 }
 
 /**
@@ -50,6 +52,7 @@ interface ToolbarProps {
  */
 export const ComposerToolbar = memo(
   function ComposerToolbar(props: Readonly<ToolbarProps>) {
+    if (props.task.newTask) return <StartRow {...props} />;
     return props.task.answering ? <AnswerRow {...props} /> : <ControlRow {...props} />;
   },
   (a, b) =>
@@ -64,6 +67,46 @@ export const ComposerToolbar = memo(
       reopen: sameFacts,
     }),
 );
+
+/** The row of a new Thread: all that is fixed at its start. It goes to more lines where it is narrow, and Send keeps the end of the last one. */
+function StartRow({
+  task,
+  message,
+  rules,
+  handlers,
+  settings,
+  choices,
+  execution,
+  attach,
+  busy,
+  startControls,
+}: Readonly<ToolbarProps>) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
+      <AttachButton task={task} attach={attach} />
+      {settings.catalogPending ? (
+        <div className="relative flex h-7 w-48 items-center overflow-hidden">
+          <Loading label="Loading the model catalog…" className="min-h-0 whitespace-nowrap" />
+        </div>
+      ) : (
+        <>
+          <ModelPicker
+            task={task}
+            settings={settings}
+            disabled={!!busy}
+            busy={!!busy}
+            onSettings={choices.onSettings}
+          />
+          <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
+        </>
+      )}
+      {startControls}
+      <span className="ml-auto flex shrink-0 items-center">
+        <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
+      </span>
+    </div>
+  );
+}
 
 /** A question, a plan or a secret: its buttons sit at the right of the answer's text field (the composer's row). */
 function AnswerRow({
@@ -204,7 +247,7 @@ function ControlRow({
   busy,
   project,
 }: Readonly<ToolbarProps>) {
-  const { session, newTask, subagent, locked, shut } = task;
+  const { session, subagent, locked, shut } = task;
   const settledRow = locked && !subagent;
   const settingsLocked = !!busy || locked;
   const permission = (
@@ -294,7 +337,7 @@ function ControlRow({
             settledRow && '@max-[30rem]/toolbar:hidden',
           )}
         >
-          {project && !newTask && <PlaceFoot session={session} project={project} />}
+          {project && <PlaceFoot session={session} project={project} />}
         </span>
       </span>
       {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves. */}
@@ -327,7 +370,7 @@ function ControlRow({
 
 /** The Tools panel with what opens it on the row; it also answers the composer's `/context` through `tools`. */
 function Tools({
-  task: { session, newTask, subagent, live, locked },
+  task: { session, subagent, live, locked },
   settings,
   choices,
   tools,
@@ -347,10 +390,6 @@ function Tools({
       agentReason={locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined}
       subagent={subagent}
       onAgent={choices.onChooseAgent}
-      onStyle={subagent ? undefined : choices.onChooseStyle}
-      onSkills={subagent ? undefined : choices.onChooseSkills}
-      onBudget={newTask && !subagent ? choices.onChooseBudget : undefined}
-      styleReason={newTask ? undefined : 'Fixed when the thread started.'}
     >
       {children}
     </ComposerTools>

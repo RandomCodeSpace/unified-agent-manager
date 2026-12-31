@@ -57,6 +57,9 @@ export const TOOL_LABEL: Record<Tool, string> = {
   folders: 'Folders',
 };
 
+const FIXED = 'Fixed when the thread started.';
+const nothing = () => {};
+
 /**
  * The composer's Tools: the Task's context, usage and custom agent in one anchored reader (a bottom sheet on phones)
  * with a tab per tool, opened from the ring on the composer's row (`children`). A tool the Task cannot show has no
@@ -73,10 +76,6 @@ export function ComposerTools({
   model,
   agentReason,
   onAgent,
-  onStyle,
-  styleReason,
-  onSkills,
-  onBudget,
   subagent,
   ref,
   children,
@@ -86,14 +85,6 @@ export function ComposerTools({
   /** Why the agent cannot change now. */
   agentReason?: string;
   onAgent: (agent: string) => void;
-  /** Sets a new Thread's output style; the Style tab shows with a style library or a pinned style. */
-  onStyle?: (style: string) => void;
-  /** Why the style cannot change: a started Thread keeps the style it began with. */
-  styleReason?: string;
-  /** Sets a new Thread's skill list; the Skills tab shows for a new Thread or a pinned list. A started Thread keeps it, like its style (`styleReason`). */
-  onSkills?: (skills: string[] | undefined) => void;
-  /** Sets a new Thread's budget, which its launch sets; a started Thread's budget is saved on the service. */
-  onBudget?: (budget: { credits: number; quota_percent: number }) => void;
   subagent?: Subagent;
   ref?: Ref<ToolsHandle>;
   /** What opens the panel (the composer's ring), as the panel's anchor. */
@@ -134,10 +125,9 @@ export function ComposerTools({
   });
   const { settings, meta } = useApp();
   const builtin = meta?.output_styles ?? [];
-  // A new Thread picks from what is on offer; a started one only shows the style it pinned.
-  const styleShown =
-    !!onStyle && (styleReason ? !!session.output_style : !!(settings.output_styles?.length || builtin.length));
-  const skillsShown = !!onSkills && (styleReason ? !!session.skills : true);
+  // A new Thread chooses its style and its skills on its own page (StartAgent); a started one shows what it began with.
+  const styleShown = !subagent && !!session.output_style;
+  const skillsShown = !subagent && !!session.skills;
   const tools: Tool[] = subagent
     ? ['usage', 'agent']
     : [
@@ -189,7 +179,7 @@ export function ComposerTools({
         </ContextTab>
       )}
       {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
-      {tab === 'usage' && <UsageTab session={session} onBudget={onBudget} />}
+      {tab === 'usage' && <UsageTab session={session} />}
       {tab === 'agent' &&
         (skills.length || sandbox || mcp || closes ? (
           <>
@@ -225,23 +215,17 @@ export function ComposerTools({
         ) : (
           <AgentChoices session={session} agents={agents} error={agentsError} reason={agentReason} onChange={onAgent} />
         ))}
-      {tab === 'style' && onStyle && (
+      {tab === 'style' && (
         <StyleChoices
           settings={settings}
           builtin={builtin}
           chosen={session.output_style ?? ''}
-          reason={styleReason}
-          onChange={onStyle}
+          reason={FIXED}
+          onChange={nothing}
         />
       )}
-      {tab === 'skills' && onSkills && (
-        <SkillChoices
-          projectId={session.project_id}
-          value={session.skills}
-          thread
-          reason={styleReason}
-          onChange={onSkills}
-        />
+      {tab === 'skills' && (
+        <SkillChoices projectId={session.project_id} value={session.skills} thread reason={FIXED} onChange={nothing} />
       )}
     </>
   );

@@ -154,7 +154,7 @@ export function readDraft(key: string): Draft | null {
 const unsent = new Map<string, boolean>();
 const watchers = new Set<() => void>();
 /** `hasDraft` as one value, which is a new one each time that it changed for a Thread, while somebody watches. */
-let drafts = { has: hasDraft };
+let drafts = { has: hasDraft, hasNew: hasNewDraft };
 export const knownDrafts = () => drafts;
 const holds = (d: Draft | null): d is Draft => !!d && !draftEmpty({ ...d, settings: undefined });
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
@@ -162,13 +162,19 @@ function note(key: string, has = holds(stored(key))) {
   // Without a watcher nobody hears of another tab's writes either.
   if (!watchers.size || unsent.get(key) === has) return;
   unsent.set(key, has);
-  drafts = { has: hasDraft };
+  drafts = { has: hasDraft, hasNew: hasNewDraft };
   for (const changed of watchers) changed();
 }
 
 /** Whether the Thread has something typed that was not sent; a message on its way is no draft. */
 export function hasDraft(taskId: string): boolean {
-  const key = draftKey(taskId);
+  return unsentAt(draftKey(taskId));
+}
+/** The same of a new Thread of a Project. */
+function hasNewDraft(projectId: string): boolean {
+  return unsentAt(newTaskKey(projectId));
+}
+function unsentAt(key: string): boolean {
   const kept = unsent.get(key);
   if (kept !== undefined) return kept;
   const has = holds(stored(key));
@@ -255,6 +261,20 @@ export function keepDraft(key: string, draft: Draft): Draft | null {
   if (other) readDraft(key);
   writeDraft(key, other ? joinDrafts(other, draft) : draft);
   return other;
+}
+
+/**
+ * A new Thread's draft goes along to another Project, as one that was not sent. The files that it names with `@` are the
+ * Project's own, so they stay as words. False: that Project has a draft itself, and each keeps its own.
+ */
+export function moveDraft(from: string, to: string): boolean {
+  const draft = stored(from);
+  if (!draft || holds(stored(to))) return false;
+  readDraft(to);
+  writeDraft(to, { ...asNew(draft), files: [] });
+  readDraft(from);
+  writeDraft(from, NO_DRAFT);
+  return true;
 }
 
 /**

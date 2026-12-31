@@ -290,6 +290,8 @@ export interface ComposerProps {
   onSessionUpdate: (s: SessionSummary) => void;
   /** Set for a new Task: its settings are `session`'s, changed locally through `onSessionUpdate`. */
   newTask?: NewTask;
+  /** What else is fixed at the start of a new Task, beside the model: where it runs, when it starts, and its agent. */
+  startControls?: ReactNode;
   /** Set while a question is answered from here. */
   answering?: Answering | null;
   /** Shows a command's longer output in the Task's side panel; without it, the output stays under the composer. */
@@ -333,6 +335,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.onRename !== b.onRename ||
     a.onSessionUpdate !== b.onSessionUpdate ||
     a.newTask !== b.newTask ||
+    a.startControls !== b.startControls ||
     a.answering !== b.answering ||
     a.onCommandOutput !== b.onCommandOutput ||
     a.editing !== b.editing ||

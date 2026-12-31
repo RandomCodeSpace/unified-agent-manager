@@ -42,7 +42,7 @@ UAM works in the Git repository of your Project. This page tells how to give a
 Thread its own branch or worktree, how to review and revert what it changed,
 and how to connect GitLab.
 
-- To keep Threads apart, choose **New worktree** before the first message. See
+- To keep Threads apart, choose a new worktree before the first message. See
   [[#Branches and worktrees]].
 - To see what a Thread changed, open **Changes** in its menu. See [[#Changes]].
 - To start work from an issue, see [[#Threads from open issues]].
@@ -50,27 +50,31 @@ and how to connect GitLab.
 ## Branches and worktrees
 
 A new Thread starts in a **new worktree** from the default branch of origin. You
-can choose another place before you send the first message. The choice is below
-the message box. A Project without Git or without a remote starts in its folder.
+can choose another place before you send the first message. The button below the
+message box says where the Thread runs, for example **New worktree from
+origin/main**, and opens the list of the places. A Project without Git or without
+a remote starts in its folder.
 To start each Thread in the Project folder, set **Settings → Threads →
 Projects & worktrees → New threads start in**.
 
 | Choice | What happens |
 |---|---|
-| **Project folder** | The Thread works in the folder as it is. All Threads there share files, local changes and the branch. |
-| **New branch**, in the branch menu | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
-| **New worktree** | The Thread gets its own copy of the repository. Use this for work in parallel. |
+| **New worktree with a new branch** | The Thread gets its own copy of the repository. Use this for work in parallel. |
+| **New worktree on a branch that exists** | The same, on a branch that you select. |
+| **Project folder, as it is** | The Thread works in the folder. All Threads there share files, local changes and the branch. |
+| **Project folder, new branch** | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
+| **Switch the folder to** | UAM switches the folder to a branch that you select. |
 
-You can also select an existing branch. If you change the branch of the shared
+**Find a branch** looks through all of them. If you change the branch of the shared
 folder later, it changes for **every Thread there**. First let their work
 finish, and commit or stash changed files. A Thread in its own worktree keeps
 its branch.
 
-**The base of a new worktree.** **Remote** gets origin's newest commit first. If
-that fails, UAM uses the last copy on this machine, and a line in the Thread says
-so. Without such a copy, your message stays in the message box: correct the Git
-access or choose **Local**. **Local** starts from the branch that the Project
-folder has now, with the commits that you did not push.
+**The base of a new worktree.** **origin/main** gets origin's newest commit first.
+If that fails, UAM uses the last copy on this machine, and a line in the Thread
+says so. Without such a copy, your message stays in the message box: correct the
+Git access or choose the row **as the folder has it**. That one starts from the
+branch that the Project folder has now, with the commits that you did not push.
 Uncommitted changes of the Project folder do not come along. When the Copilot
 setting `worktreeBaseRef` of the repository is `head`, a new worktree starts from
 the branch of the Project folder.
@@ -543,9 +547,9 @@ than eight has a search field. On GitLab there is more: see
 Each Thread uses the model, mode, effort, output style, files and place that
 the composer shows. If you tick more than one issue, UAM selects a new
 worktree for each Thread so that their changes stay apart. You can change
-this below the composer. One issue opens its Thread. Several leave you on the
+this in the button for the place. One issue opens its Thread. Several leave you on the
 page, with the new Threads in the sidebar. With a limit of working Threads, a line
-above the message box tells how many
+below the message box tells how many
 [[guide/threads#Threads that wait to start|wait to start]].
 
 The Thread's name has the issue's number and title. **Issue #12** opens the

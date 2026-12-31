@@ -426,9 +426,15 @@ export async function closeConversation(user: User) {
   await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
 }
 
-/** Opens the composer's Tools on Usage and saves a budget of `credits` AI credits from its form; returns the Budget region. */
-export async function setBudget(user: User, credits: string) {
-  const panel = await openTool(user, 'Usage');
+/** Opens the menu of a new Thread's agent, style, skills and budget. */
+export async function openStartAgent(user: User) {
+  await user.click(screen.getByRole('button', { name: /^Agent: / }));
+  return within(await screen.findByRole('dialog', { name: 'Agent, style, skills and budget' }));
+}
+
+/** Saves a budget of `credits` AI credits from the form in `panel`, else in the composer's Tools; returns the Budget region. */
+export async function setBudget(user: User, credits: string, from?: ReturnType<typeof within>) {
+  const panel = from ?? (await openTool(user, 'Usage'));
   const budget = within(panel.getByRole('region', { name: 'Budget' }));
   await user.click(budget.getByRole('button', { name: 'Set a budget' }));
   await user.type(budget.getByLabelText('Stop after'), credits);
@@ -451,3 +457,15 @@ export const offered = (select: HTMLElement) =>
 export const liveLines = () => [...document.querySelectorAll<HTMLElement>('[data-live-line], .nd-live')];
 /** Its button, which opens the steps so far at the end of the conversation. */
 export const stepsSoFar = (timeout = 4000) => screen.findByRole('button', { name: /Show the steps$/ }, { timeout });
+
+/** The Project of the page of a new Thread, null while another page shows: a Thread that just started has the same title. */
+export function newThreadIn(): string | null {
+  if (!screen.queryByRole('region', { name: 'Project' })) return null;
+  const title = [...document.querySelectorAll('h1')].find((h) => h.textContent === 'New thread');
+  return title?.previousElementSibling?.textContent ?? null;
+}
+/** Waits for the page of a new Thread in `project`. */
+export const findNewThread = (project: string) => waitFor(() => expect(newThreadIn()).toBe(project), { timeout: 4000 });
+/** A row of the projects on the page of a new Thread. */
+export const projectRow = async (name: RegExp) =>
+  within(await screen.findByRole('region', { name: 'Project' })).getByRole('button', { name });

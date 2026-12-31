@@ -10,7 +10,7 @@ import { agentOf, type ViewState } from './useViewState';
 
 export function usePageCode({
   view: { newTask, agentView, settingsOpen, routinesFor },
-  palettes: { paletteOpen, searchOpen, closePalettes },
+  palettes: { searchOpen, closePalettes },
   threadDialogs: { question, tryModel, unsaved, shipConfirm, dropThreadDialogs },
   onCodeLost,
 }: {
@@ -24,8 +24,7 @@ export function usePageCode({
   const selectedId = usePage((s) => (codeHere() ? null : s.selectedId));
   const loaded = usePage((s) => s.loaded);
   const connected = usePage((s) => codeHere() || s.connection === 'connected');
-  const dialogWaits =
-    paletteOpen || searchOpen || question.taskDialogOpen || !!tryModel || unsaved.guard.open || shipConfirm.open;
+  const dialogWaits = searchOpen || question.taskDialogOpen || !!tryModel || unsaved.guard.open || shipConfirm.open;
   const viewWaits = selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
   const dropDialogs = useCallback(() => {
     closePalettes();

@@ -384,11 +384,9 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
   await page.setViewportSize({ width: 375, height: 667 });
   await openHome(page);
   await page.getByRole('region', { name: 'Home' }).getByRole('button', { name: 'New thread', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'New thread', exact: true });
-  await expect(picker.getByText(long)).toBeAttached();
-  expect(await fits(picker)).toEqual({ left: true, right: true, page: 375 });
-  await page.keyboard.press('Escape');
-  await expect(picker).toBeHidden();
+  const rows = page.getByRole('region', { name: 'Project', exact: true });
+  await expect(rows.getByText(long)).toBeAttached();
+  expect(await fits(rows)).toEqual({ left: true, right: true, page: 375 });
   await page.getByRole('button', { name: /^Show sidebar/ }).click();
   await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
   const search = page.getByRole('dialog', { name: 'Search threads' });

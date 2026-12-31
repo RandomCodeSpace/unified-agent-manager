@@ -1,8 +1,9 @@
-// A new thread before its first message: the composer, the folder and branch it will run in, when it starts, and the
-// list of open issues to start from.
+// The page of a new thread: the message field with all that is fixed at the start, the projects, and the open issues to
+// start from.
 
 import { Conversation } from '@nodaic/chat';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   offers,
   provider,
@@ -12,61 +13,54 @@ import {
   type TaskDefaults,
   type ThreadPlace,
 } from '../../api';
+import { cn } from '../../lib/cn';
+import { moveFiles } from '../../lib/draftFiles';
+import { moveDraft, newTaskKey } from '../../lib/drafts';
+import { usePage } from '../../lib/page';
 import { defaultPlace } from '../../lib/places';
 import { specKitFor } from '../../lib/specKit';
 import { Composer, type FirstMessage, type NewTask } from '../Composer';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from '../OpenIssues';
-import { DraftPlaceFoot, PlaceFoot } from '../PlacePicker';
+import { PlaceChoice } from '../PlacePicker';
 import { StartPicker } from '../StartPicker';
-import { BAR_BOX, BAR_ROW, ProjectBadge, useApp } from '../common';
+import { ProjectBadge, useApp } from '../common';
+import { StartAgent } from '../composer/StartAgent';
+import { ProjectRows } from '../newThread/ProjectRows';
 import { TaskList } from '../taskActions';
-import { NewTaskIntro } from './TaskConversation';
-
-/** The row under a new Thread's composer: where the Thread will run (PlacePicker) and when it starts (StartPicker). A Thread's branch and time split are on the composer's control row. */
-function ComposerFoot({ children }: Readonly<{ children: ReactNode }>) {
-  return (
-    // A phone gives the start a line of its own when it does not fit beside the place.
-    <div
-      data-composer-foot=""
-      className="flex h-8 min-w-0 items-center gap-1 pt-1.5 pointer-coarse:h-13 max-sm:h-auto max-sm:min-h-8 max-sm:flex-wrap max-sm:pointer-coarse:h-auto max-sm:pointer-coarse:min-h-13 max-sm:pointer-coarse:gap-y-2 empty:hidden"
-    >
-      {children}
-    </div>
-  );
-}
 
 const noRename = () => {};
 
-/**
- * A new Task before its first message: nothing exists on the service yet, so there is no
- * state, Changes or menu, only the Project's badge and a composer on the Project's
- * defaults. `onSend` creates the Task and delivers the message (App `createTask`).
- */
-export function NewTaskPane({
-  project,
-  defaults,
-  onSend,
-  onNotice,
-  onLeave,
-  leading,
-}: Readonly<{
+interface NewThreadProps {
   project: Project;
   defaults: TaskDefaults;
   /** Creates the Thread and sends its first message, or starts it from an open issue (`StartIssue`). */
   onSend: (projectId: string, first: FirstMessage, issue?: Parameters<StartIssue>[1]) => Promise<string>;
   onNotice: (text: string) => void;
+  /** Opens this page for another Project. */
+  onProject: (id: string) => void;
+  onAddProject: () => void;
+  /** Opens a new routine of the Project, in place of this page. */
+  onRoutine: (projectId: string) => void;
   /** Leaves the empty draft for Home (Esc in its composer). */
   onLeave?: () => void;
-  leading?: ReactNode;
-}>) {
-  const { meta, settings } = useApp();
+}
+
+/**
+ * A new Thread before its first message: nothing exists on the service yet, so there is no state, Changes or menu. The
+ * message field stands at the top, with all that is fixed at the start in its row; under it the Projects, and the open
+ * issues to start from. Another Project takes the text, the files and the settings along (`moveDraft`). `onSend` creates
+ * the Thread and delivers the message (App `createTask`).
+ */
+export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { leading?: ReactNode }>) {
+  const { project, defaults, onProject } = all;
+  const { meta } = useApp();
   const [session, setSession] = useState<SessionDetail>(() => ({
     id: '',
-    project_id: project.id,
+    project_id: '',
     provider: defaults.provider,
     name: '',
     title: '',
-    workdir: project.dir,
+    workdir: '',
     conversation_id: '',
     model: defaults.model,
     last_model: '',
@@ -123,8 +117,62 @@ export function NewTaskPane({
       capabilities: provider(meta, defaults.provider)?.capabilities ?? d.capabilities,
     }));
   }
-  const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
-  // Where the Thread runs: chosen at the composer's foot, applied by the first message.
+  const onSettings = useCallback((s: Partial<SessionSummary>) => setSession((d) => ({ ...d, ...s })), []);
+  const [moving, setMoving] = useState(false);
+  const move = (id: string) => {
+    if (id !== project.id) {
+      // The field closes first: it puts its draft and its files away as it does.
+      flushSync(() => setMoving(true));
+      const [from, to] = [newTaskKey(project.id), newTaskKey(id)];
+      if (moveDraft(from, to)) moveFiles(from, to);
+      // An agent and a list of skills are the Project's own.
+      onSettings({ agent: undefined, skills: undefined });
+      setMoving(false);
+    }
+    onProject(id);
+  };
+  const here = useMemo(
+    () => ({ ...session, project_id: project.id, workdir: project.dir }),
+    [session, project.id, project.dir],
+  );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
+        <div className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}>
+          {leading}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">
+              <ProjectBadge badge={project.badge} size="s" />
+              <span className="min-w-0 truncate">{project.name}</span>
+            </div>
+            <h1 className="min-w-0 truncate text-heading text-ink max-sm:text-title">New thread</h1>
+          </div>
+        </div>
+      </header>
+      {!moving && <NewThread key={project.id} {...all} session={here} onSettings={onSettings} onProject={move} />}
+    </div>
+  );
+}
+
+function NewThread({
+  project,
+  session,
+  onSettings,
+  onSend,
+  onNotice,
+  onProject,
+  onAddProject,
+  onRoutine,
+  onLeave,
+}: Readonly<
+  Omit<NewThreadProps, 'defaults'> & {
+    session: SessionDetail;
+    onSettings: (change: Partial<SessionSummary>) => void;
+  }
+>) {
+  const { settings } = useApp();
+  const projects = usePage((s) => s.projects);
+  // Where the Thread runs: chosen in the field's row, applied by the first message.
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
   const [pickedPlace, setPlace] = useState<ThreadPlace | null>(null);
   const place = pickedPlace ?? defaultPlace(project, settings);
@@ -180,45 +228,44 @@ export function NewTaskPane({
     [project.id, project.scratch, onLeave, filesBase, ticked, specKit],
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className={BAR_ROW}>
-        <div className={BAR_BOX}>
-          {leading}
-          <ProjectBadge badge={project.badge} />
-          <h1 className="min-w-0 truncate text-title text-ink">{`New thread in ${project.name}`}</h1>
-        </div>
-      </header>
-      <Conversation
-        place="own"
-        size="large"
-        width="full"
-        label="New thread"
-        atEnd
-        onToEnd={() => {}}
-        dock={
+    <Conversation place="own" size="large" width="full" label="New thread" atEnd onToEnd={() => {}}>
+      <Composer
+        session={session}
+        onRename={noRename}
+        onSessionUpdate={onSettings}
+        newTask={newTask}
+        startControls={
           <>
-            <OpenIssuesNotes control={issues} />
-            <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
-            <ComposerFoot>
-              {placeable ? (
-                <DraftPlaceFoot
-                  project={project}
-                  place={place}
-                  onPlace={(next) => {
-                    issues.keepPlace();
-                    setPlace(next);
-                  }}
-                />
-              ) : (
-                <PlaceFoot session={session} project={project} />
-              )}
-              <StartPicker projectId={project.id} after={after} onAfter={setAfter} />
-            </ComposerFoot>
+            <PlaceChoice
+              project={project}
+              place={place}
+              count={ticked}
+              onPlace={(next) => {
+                issues.keepPlace();
+                setPlace(next);
+              }}
+            />
+            <StartPicker
+              projectId={project.id}
+              after={after}
+              onAfter={setAfter}
+              onRoutine={() => onRoutine(project.id)}
+            />
+            <StartAgent session={session} onChange={onSettings} />
           </>
         }
-      >
-        {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro />}
-      </Conversation>
-    </div>
+      />
+      {issues.shown ? <OpenIssuesNotes control={issues} /> : <div className="h-4" />}
+      <div className={cn('grid gap-x-8 gap-y-6', issues.shown ? 'lg:grid-cols-[17rem_minmax(0,1fr)]' : 'max-w-175')}>
+        <ProjectRows
+          projects={projects}
+          chosen={project.id}
+          onPick={onProject}
+          onAdd={onAddProject}
+          folders={!issues.shown}
+        />
+        {issues.shown && <OpenIssuesList control={issues} />}
+      </div>
+    </Conversation>
   );
 }

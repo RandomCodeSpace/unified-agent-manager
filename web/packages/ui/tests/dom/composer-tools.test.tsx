@@ -5,7 +5,7 @@ import { api, type ContextInfo, type SessionDetail, type TaskUsageMetrics } from
 import type { AppContextValue } from '../../src/components/common';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import * as data from '../../src/mock/data';
-import { composer, renderApp, setBudget, checked, off } from './render';
+import { checked, composer, findNewThread, off, openStartAgent, projectRow, renderApp, setBudget } from './render';
 import { toolsApp, toolsTree } from './tools';
 
 afterEach(() => vi.restoreAllMocks());
@@ -361,27 +361,6 @@ test('/context opens Tools on its Context tab', async () => {
   expect(panel.getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true');
 });
 
-test("with a style library, the Style tab picks the Thread's output style", async () => {
-  vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
-  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const styled = {
-    ...toolsApp,
-    settings: { output_styles: [{ name: 'Terse', text: 'Be terse.\nNo filler.' }], output_style: 'Terse' },
-  } as unknown as AppContextValue;
-  const onStyle = vi.fn();
-  render(toolsTree({ session, app: styled, onAgent: vi.fn(), onStyle }));
-  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
-  const inherit = panel.getByRole('radio', { name: /Project or default.*\(Terse\)/ });
-  expect(checked(inherit)).toBe('true');
-  await userEvent.click(panel.getByRole('radio', { name: /Terse.*Be terse\./ }));
-  expect(onStyle).toHaveBeenCalledWith('Terse');
-  await userEvent.click(panel.getByRole('radio', { name: /Copilot's own/ }));
-  expect(onStyle).toHaveBeenCalledWith('Copilot');
-});
-
 test('a started Thread shows its pinned style, read only', async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
@@ -395,8 +374,6 @@ test('a started Thread shows its pinned style, read only', async () => {
       session: { ...session, output_style: 'Terse' },
       app: styled,
       onAgent: vi.fn(),
-      onStyle: vi.fn(),
-      styleReason: 'Fixed when the Thread started.',
     }),
   );
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
@@ -405,45 +382,19 @@ test('a started Thread shows its pinned style, read only', async () => {
   const terse = panel.getByRole('radio', { name: /Terse/ });
   expect(checked(terse)).toBe('true');
   expect(off(terse)).toBe(true);
-  expect(panel.getByText('Fixed when the Thread started.')).toBeTruthy();
+  expect(panel.getByText('Fixed when the thread started.')).toBeTruthy();
 });
 
-test('built-in styles from meta give every new Thread a Style tab', async () => {
-  vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
-  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const withBuiltin = {
-    ...toolsApp,
-    meta: {
-      version: 'test',
-      providers: [],
-      output_styles: [{ name: 'Simplified Technical English', text: 'Write in ASD-STE100.' }],
-    },
-  } as unknown as AppContextValue;
-  const onStyle = vi.fn();
-  render(toolsTree({ session, app: withBuiltin, onAgent: vi.fn(), onStyle }));
-  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
-  await userEvent.click(panel.getByRole('radio', { name: /Simplified Technical English/ }));
-  expect(onStyle).toHaveBeenCalledWith('Simplified Technical English');
-});
-
-function drawSkills(selected: SessionDetail, project?: string[], reason?: string) {
+function drawSkills(selected: SessionDetail) {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null);
   vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const read = vi.spyOn(api, 'projectSkills').mockResolvedValue({
+  vi.spyOn(api, 'projectSkills').mockResolvedValue({
     skills: [{ name: 'code-review', description: 'Review a diff' }, { name: 'tdd' }],
-    ...(project && { project_skills: project }),
   });
-  const onSkills = vi.fn();
-  const draw = (s: SessionDetail) =>
-    toolsTree({ session: s, onAgent: vi.fn(), onStyle: vi.fn(), onSkills, styleReason: reason });
-  const view = render(draw(selected));
-  return { onSkills, read, redraw: (s: SessionDetail) => view.rerender(draw(s)) };
+  render(toolsTree({ session: selected }));
 }
 
 async function openSkills() {
@@ -453,50 +404,18 @@ async function openSkills() {
   return panel;
 }
 
-test("a new Thread starts from its Project's skill list and picks its own in the Skills tab", async () => {
-  const { onSkills, read, redraw } = drawSkills(session, ['tdd']);
-  const panel = await openSkills();
-  expect(read).toHaveBeenCalledWith('p1');
-  const tdd = await panel.findByRole('checkbox', { name: 'tdd' });
-  expect(checked(tdd)).toBe('true');
-  expect(checked(panel.getByRole('checkbox', { name: /code-review/ }))).toBe('false');
-  expect(checked(panel.getByRole('switch', { name: 'Every skill' }))).toBe('false');
-  await userEvent.click(panel.getByRole('checkbox', { name: /code-review/ }));
-  expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
-  // Every skill over a Project list names every skill found, since an absent list would inherit the Project's.
-  await userEvent.click(panel.getByRole('switch', { name: 'Every skill' }));
-  expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
-  redraw({ ...session, skills: ['code-review', 'tdd'] } as SessionDetail);
-  await waitFor(() => expect(checked(panel.getByRole('switch', { name: 'Every skill' }))).toBe('true'));
-  expect(panel.queryByRole('checkbox')).toBeNull();
-  // Off again goes back to the Project's list.
-  await userEvent.click(panel.getByRole('switch', { name: 'Every skill' }));
-  expect(onSkills).toHaveBeenLastCalledWith(undefined);
-});
-
-test('without a Project list a new Thread offers every skill until one is unchecked', async () => {
-  const { onSkills } = drawSkills(session);
-  const panel = await openSkills();
-  const every = await panel.findByRole('switch', { name: 'Every skill' });
-  await waitFor(() => expect(off(every)).toBe(false));
-  expect(checked(every)).toBe('true');
-  expect(panel.queryByRole('checkbox')).toBeNull();
-  await userEvent.click(every);
-  expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
-});
-
 test('a started Thread shows its pinned skill list, read only; without one it has no Skills tab', async () => {
-  drawSkills({ ...session, skills: ['code-review'] } as SessionDetail, undefined, 'Fixed when the Thread started.');
+  drawSkills({ ...session, skills: ['code-review'] } as SessionDetail);
   const panel = await openSkills();
   const review = await panel.findByRole('checkbox', { name: /code-review/ });
   expect(checked(review)).toBe('true');
   expect((review as HTMLButtonElement).disabled).toBe(true);
   expect(panel.queryByRole('checkbox', { name: 'tdd' })).toBeNull();
-  expect(panel.getByText(/Fixed when the Thread started\./)).toBeTruthy();
+  expect(panel.getByText(/Fixed when the thread started\./)).toBeTruthy();
 });
 
 test('a started Thread that offers every skill has no Skills tab', async () => {
-  drawSkills(session, undefined, 'Fixed when the Thread started.');
+  drawSkills(session);
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.queryByRole('tab', { name: 'Skills' })).toBeNull();
@@ -526,10 +445,10 @@ test("Set budget in a new Thread's draft keeps the first message unsent; Send th
   const { user } = renderApp();
   const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
   await user.click(await nav.findByRole('button', { name: 'New thread' }));
-  await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-  await screen.findByText('New thread in notes-site');
+  await user.click(await projectRow(/notes-site/));
+  await findNewThread('notes-site');
   await user.type(composer(), 'Hello');
-  const budget = await setBudget(user, '40');
+  const budget = await setBudget(user, '40', await openStartAgent(user));
   expect(await budget.findByText('stops at 40')).toBeTruthy();
   expect(create).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');

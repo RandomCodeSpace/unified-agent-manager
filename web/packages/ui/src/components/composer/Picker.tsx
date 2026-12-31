@@ -41,6 +41,7 @@ export function Picker({
   notice,
   footer,
   below,
+  side = 'top',
   className,
   onChange,
 }: Readonly<{
@@ -70,6 +71,7 @@ export function Picker({
   footer?: { label: string; onSelect: () => void };
   /** What stands under the choices and stays in sight while they scroll. */
   below?: ReactNode;
+  side?: 'top' | 'bottom';
   className?: string;
   onChange: (value: string) => void;
 }>) {
@@ -84,7 +86,7 @@ export function Picker({
   const lists = ungrouped.length || !groups.length ? [{ heading: heading ?? label, of: ungrouped }, ...groups] : groups;
   return (
     <Menu
-      side="top"
+      side={side}
       phone="sheet"
       title={label}
       className={columns ? 'sm:w-128' : below ? 'sm:w-64' : 'sm:w-52'}

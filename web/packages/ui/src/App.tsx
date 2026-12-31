@@ -4,7 +4,6 @@ import { useApi } from './ApiContext';
 import { FloatingNotices } from './components/app/FloatingNotices';
 import { HomePane } from './components/app/HomePane';
 import { MainPane } from './components/app/MainPane';
-import { NewPalette } from './components/app/NewPalette';
 import { PageBars, useProviderBars } from './components/app/PageBars';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
@@ -30,7 +29,7 @@ import { COARSE, useNewTask } from './lib/useNewTask';
 import { useNoticeLine } from './lib/useNoticeLine';
 import { usePageCode } from './lib/usePageCode';
 import { usePageSize } from './lib/usePageSize';
-import { useOpenPalette, usePalettes } from './lib/usePalettes';
+import { useOpenNew, usePalettes } from './lib/usePalettes';
 import { useProjectFilter } from './lib/useProjectFilter';
 import { usePutAway } from './lib/usePutAway';
 import { useRunAgain } from './lib/useRunAgain';
@@ -137,11 +136,19 @@ function Views() {
   const showAgent = useSubagentPane({ view, pushView });
   const openers = useViewOpeners({ view, pushView, code, closeSidebar, sidebarOpener: palettes.sidebarOpener });
   const { closeView, openAccount, openModels, openSettingsPage, showRoutines, viewActions } = openers;
+  const newRoutine = useCallback((projectId: string) => showRoutines(projectId, true), [showRoutines]);
   const providers = useProviderBars(meta);
   const { mismatched } = providers;
   const drafts = useNewTask({ api, catalog, view, select, noticeLine, code });
   const { startTask, latestStartTask, createTask } = drafts;
-  const { openPalette, openNewTask } = useOpenPalette({ palettes, mismatched, select, startTask });
+  const openNewTask = useOpenNew({
+    mismatched,
+    select,
+    startTask,
+    filter,
+    draftProject: view.newTask?.projectId,
+    onAddProject: projectActions.onAddProject,
+  });
   useThreadKeys({ auth, openNewTask, filter, select });
 
   const tasks = useRunTask(setNotice);
@@ -171,7 +178,7 @@ function Views() {
       ...filterActions,
       ...sidebar.toggleActions,
       ...viewActions,
-      onNewTask: openPalette,
+      onNewTask: openNewTask,
       onHome: goHome,
       onSuggestSettle: () => suggestSettle(api, setNotice),
     }),
@@ -181,7 +188,7 @@ function Views() {
       filterActions,
       sidebar.toggleActions,
       viewActions,
-      openPalette,
+      openNewTask,
       goHome,
       api,
       setNotice,
@@ -267,6 +274,9 @@ function Views() {
                   onNotice={setNotice}
                   onAccount={openAccount}
                   onHome={goHome}
+                  onProject={startTask}
+                  onAddProject={projectActions.onAddProject}
+                  onRoutine={newRoutine}
                   thread={
                     <ThreadPane
                       views={code.views}
@@ -300,14 +310,6 @@ function Views() {
             </div>
           </PageFrame>
         </PaneView>
-        <NewPalette
-          NewTaskPalette={code.views?.NewTaskPalette}
-          palettes={palettes}
-          blocked={!!mismatched}
-          actions={actions}
-          onPick={startTask}
-          showRoutines={showRoutines}
-        />
         <ProjectDialogs
           {...projectDialog}
           onHome={goHome}

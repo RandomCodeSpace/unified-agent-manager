@@ -5,6 +5,7 @@ import {
   conversation,
   expect,
   newThread,
+  newThreadPage,
   openHome,
   send,
   startThread,
@@ -89,7 +90,7 @@ test("a new Thread's draft on a page without its code waits for it, then takes t
   await expect(page.getByLabel('Loading', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
   answer();
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await expect(newThreadPage(page, project)).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 });
 

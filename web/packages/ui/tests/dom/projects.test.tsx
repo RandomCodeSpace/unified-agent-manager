@@ -7,12 +7,22 @@ import { AppProvider, ProjectBadge, type AppContextValue } from '../../src/compo
 import type { Connection } from '../../src/state';
 import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
 import { install } from '../../src/mock/install';
-import { openMenu, openSearch, openTask, renderApp, sidebar, type User, pickOption, openSubmenu } from './render';
+import {
+  openMenu,
+  openSearch,
+  openTask,
+  projectRow,
+  renderApp,
+  sidebar,
+  type User,
+  pickOption,
+  openSubmenu,
+} from './render';
 
 async function addProjectDialog(user: User) {
   const side = await sidebar();
   await user.click(side.getByRole('button', { name: 'New thread' }));
-  await user.click(await screen.findByRole('button', { name: 'Add project' }));
+  await user.click(await projectRow(/^Add a project/));
   return within(await screen.findByRole('dialog', { name: 'Choose a project folder' }));
 }
 

@@ -104,7 +104,7 @@ there is no estimate.
 ## Budget
 
 A budget stops a Thread before it spends too much. Set it in **Tools → Usage**, also
-during a turn or before the first message.
+during a turn. For a new Thread, set it in **Default agent** below the message box.
 
 - **AI credits**: the Thread can spend this many more credits from now on.
 - **Account quota**: the Thread stops when your account has used this share. Other

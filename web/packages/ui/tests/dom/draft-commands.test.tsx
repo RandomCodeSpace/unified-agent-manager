@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openMenu, renderApp, setBudget } from './render';
+import { composer, findNewThread, openMenu, openStartAgent, renderApp, setBudget } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -15,7 +15,7 @@ async function draft(text = '') {
     .mockResolvedValue({ request_id: 'plan', status: 'accepted', time: new Date().toISOString() });
   const prompt = vi.spyOn(api, 'prompt');
   const rendered = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   if (text) await rendered.user.type(composer(), text);
   return { ...rendered, create, command, prompt };
 }
@@ -47,7 +47,7 @@ test("/plan as the first message keeps the draft's budget and Autopilot in the T
   await user.click(menu.getByRole('menuitemcheckbox', { name: /^Autopilot/ }));
   await user.keyboard('{Escape}');
   expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
-  const budget = await setBudget(user, '40');
+  const budget = await setBudget(user, '40', await openStartAgent(user));
   expect(await budget.findByText('stops at 40')).toBeTruthy();
   await user.keyboard('{Escape}');
   await user.type(composer(), '/plan Add a file named PLAN-TEST.md');

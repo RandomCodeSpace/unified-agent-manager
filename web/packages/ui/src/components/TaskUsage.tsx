@@ -123,7 +123,7 @@ function limit(text: string): number {
  * may be used. At either the Thread wraps up with a handoff; it then takes no messages until the budget changes.
  * A set budget is a meter; the form opens under it on Change (Set a budget without one) and closes once saved.
  */
-function Budget({
+export function Budget({
   session,
   onBudget,
 }: Readonly<{
@@ -310,14 +310,7 @@ function Budget({
  * only while shown. The native metrics live only inside the open reader: close/navigation aborts and drops them, and
  * they are read again when the Thread's pushed usage, context report or state changes, so the counts stay current.
  */
-export function UsageTab({
-  session,
-  onBudget,
-}: Readonly<{
-  session: SessionDetail;
-  /** A draft's budget setter: the draft shows the budget form too, held for the launch. */
-  onBudget?: (budget: { credits: number; quota_percent: number }) => void;
-}>) {
+export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
   const api = useApi();
   const { meta } = useApp();
   // The picker's name for a reported model id; the raw id stays in the tooltip.
@@ -399,7 +392,7 @@ export function UsageTab({
     : [];
   return (
     <>
-      {((session.id && !inactive) || onBudget) && <Budget session={session} onBudget={onBudget} />}
+      {session.id && !inactive && <Budget session={session} />}
       <PanelSection
         label="This thread"
         meta={

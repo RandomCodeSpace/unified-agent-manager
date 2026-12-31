@@ -112,14 +112,15 @@ back to **Default** when the new model does not have them.
 
 ## Agent
 
-A Project can have its own Copilot agents. Choose one in **Tools → Agent** while
-the Thread is idle. The agent can limit the tools. If its file disappears, the
+A Project can have its own Copilot agents. For a new Thread, choose one in
+**Default agent** below the message box. Later, choose one in **Tools → Agent**
+while the Thread is idle. The agent can limit the tools. If its file disappears, the
 Thread cannot open: choose another agent or **Default**.
 
 ## Skills
 
 **Edit project** decides which skills new Threads get. For one new Thread, use
-**Tools → Skills** before the first message. The agent loads a skill when it needs
+**Default agent → Skills** below the message box before the first message. The agent loads a skill when it needs
 it. **Tools → Agent** shows which ones it loaded. This list does not protect
 private data: if UAM cannot read the skills, an agent can get all of them.
 

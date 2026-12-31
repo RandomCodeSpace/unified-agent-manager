@@ -12,6 +12,7 @@ import {
   toggleDetails,
   turnDetails,
   rowName,
+  newThreadPage,
 } from './harness';
 import { stopThreads } from './settings-helpers';
 
@@ -132,10 +133,8 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await page.keyboard.press('Escape');
   await expect(title).toBeVisible();
   await rail.getByRole('button', { name: 'New thread', exact: true }).click();
-  const palette = page.getByRole('dialog', { name: 'New thread' });
-  await expect(palette).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(palette).toBeHidden();
+  await expect(newThreadPage(page, project)).toBeVisible();
+  await page.goBack();
   await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
   await expect(title).toBeVisible();
 

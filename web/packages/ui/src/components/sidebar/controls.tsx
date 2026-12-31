@@ -58,7 +58,7 @@ export function NewTaskButton({
       side={side}
       label={
         <>
-          New thread, project or routine<span className="block text-muted">New thread · Alt+N</span>
+          New thread<span className="block text-muted">Alt+N</span>
         </>
       }
     >
@@ -67,8 +67,6 @@ export function NewTaskButton({
         variant="ghost"
         size="icon"
         aria-label="New thread"
-        aria-description="Also add a project or manage routines"
-        aria-haspopup="dialog"
         aria-keyshortcuts="Alt+N"
         tone="neutral"
         onClick={actions.onNewTask}

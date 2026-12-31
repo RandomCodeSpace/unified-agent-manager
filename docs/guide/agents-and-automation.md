@@ -279,12 +279,13 @@ it.** A link in it can send data to any host.
 
 A routine starts a Thread with the same message at set times.
 
-1. Choose **New thread → New routine**.
-2. Choose the Project, a name, the message, the time and the model.
+1. Choose **New thread**. Below the message box, open **Start** and choose **On a
+   schedule: new routine…**.
+2. Enter a name, the message, the time and the model.
 3. Check the mode, the folder and the limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**All routines** in the same menu lists them. The menu of a routine has **Pause**,
+**All routines** on [[guide/threads#Home|Home]] lists them. The menu of a routine has **Pause**,
 **Edit**, **History** and **Delete**.
 
 A good first routine looks for flaky tests every weekday and reports new failures. You
@@ -326,8 +327,8 @@ its Thread is like any other when its conversation opens again. The
 
 **Runs in** decides the folder.
 
-- **Project folder** uses the branch and the local changes that are there.
-- **New worktree** gives each run its own branch, from the default branch of origin, and
+- **The Project folder** has the branch and the local changes that are there.
+- **A new worktree** gives each run its own branch, from the default branch of origin, and
   [[guide/git-and-gitlab#Worktree setup|prepares it]]. You cannot select another
   branch. When ten earlier
   worktrees are still there, UAM skips the run. Settle old Threads to free them.

@@ -104,7 +104,6 @@ export function useSettingsChoices({
 
   /** The custom agent changes between turns only; a new Task keeps it for its create. */
   function chooseAgent(agent: string) {
-    if (newTask) return onSessionUpdate({ ...session, agent });
     return action('settings', async () => onSessionUpdate(await api.settings(session.id, { agent })));
   }
 
@@ -143,21 +142,6 @@ export function useSettingsChoices({
   return useStableHandlers({
     onSettings: (body: Parameters<typeof settings>[0]) => void settings(body),
     onChooseAgent: (agent: string) => void chooseAgent(agent),
-    onChooseStyle: (output_style: string) => {
-      if (newTask) onSessionUpdate({ ...session, output_style });
-    },
-    onChooseSkills: (skills: string[] | undefined) => {
-      if (newTask) onSessionUpdate({ ...session, skills });
-    },
-    /** A new Thread's budget, held in its draft until the launch sets it; both limits zero is none. */
-    onChooseBudget: (budget: { credits: number; quota_percent: number }) => {
-      if (!newTask) return;
-      const none = !budget.credits && !budget.quota_percent;
-      onSessionUpdate({
-        ...session,
-        budget: none ? undefined : { credits: budget.credits, quota_percent: budget.quota_percent, spent: 0 },
-      });
-    },
     // Yolo with autopilot is the riskiest pair: every way into it is confirmed first.
     onChooseMode: (next: PermissionMode) => {
       if (next === 'yolo' && mode !== 'yolo' && autopilot) confirmRisk(() => void settings({ mode: next }));

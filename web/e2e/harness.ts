@@ -471,15 +471,72 @@ export async function toPhone(page: Page, size = { width: 390, height: 844 }) {
   await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
 }
 
+/** Opens the page of a new Thread, in the Project last in use, and returns its list of Projects. */
 export async function openNewThread(page: Page) {
   await sidebarButton(page, 'New thread').click();
-  return page.getByRole('dialog', { name: 'New thread', exact: true });
+  const projects = page.getByRole('region', { name: 'Project', exact: true });
+  await expect(projects).toBeVisible();
+  return projects;
 }
 
-export async function openRoutines(page: Page) {
-  const palette = await openNewThread(page);
-  await palette.getByRole('button', { name: 'All routines', exact: true }).click();
-  await expect(palette).toBeHidden();
+/** The page of a new Thread in `project`. */
+export const newThreadPage = (page: Page, project: Pick<Project, 'name'>) =>
+  page
+    .locator('header')
+    .filter({ has: page.getByRole('heading', { level: 1, name: 'New thread', exact: true }) })
+    .getByText(project.name, { exact: true });
+
+/** The row of a Project on that page, which lists the last eight of many: the field there finds the others. */
+export async function projectRow(page: Page, project: Pick<Project, 'name'>) {
+  const projects = page.getByRole('region', { name: 'Project', exact: true });
+  const find = projects.getByRole('searchbox', { name: 'Find a project' });
+  if (await find.isVisible()) await find.fill(project.name);
+  return projects.getByRole('button', { name: new RegExp(`^${project.name}( |$)`) });
+}
+
+/** The control that says where a new Thread, or each run of a routine, works. */
+export const placeButton = (page: Page) => page.getByRole('button', { name: /^Place: / });
+
+/** Opens the list of the places, with the branches read. */
+export async function openPlaces(page: Page) {
+  await placeButton(page).click();
+  const menu = page.getByRole('dialog', { name: /^Where (the thread runs|each run works)$/ });
+  await expect(menu.getByRole('option').first()).toBeVisible();
+  await expect(menu.getByText('Reading branches…')).toHaveCount(0);
+  return menu;
+}
+
+/** Chooses the place whose row starts with `name`: its kind, then its branch. */
+export async function pickPlace(page: Page, name: RegExp) {
+  const menu = await openPlaces(page);
+  await menu.getByRole('option', { name }).click();
+  await expect(menu).toBeHidden();
+}
+
+/** Opens the folder picker of Add project: from the page of a new Thread, or at once where no Project is yet. */
+export async function openAddProject(page: Page) {
+  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
+  const row = page.getByRole('button', { name: /^Add a project/ });
+  await sidebarButton(page, 'New thread').click();
+  await expect(picker.or(row)).toBeVisible();
+  if (await row.isVisible()) await row.click();
+  await expect(picker).toBeVisible();
+  return picker;
+}
+
+/** The list of every Project's routines, from Home; with `project`, that Project's from Search, over the open Thread. */
+export async function openRoutines(page: Page, project?: Pick<Project, 'name'>) {
+  if (project) {
+    const { dialog } = await openSearch(page);
+    await dialog.getByRole('button', { name: new RegExp(`^${project.name}($| /)`) }).hover();
+    await dialog.getByRole('button', { name: `Routines of ${project.name}`, exact: true }).click();
+    return;
+  }
+  await sidebarButton(page, /^Needs you(, \d+)?$/).click();
+  await page
+    .getByRole('region', { name: 'Home', exact: true })
+    .getByRole('button', { name: 'All routines', exact: true })
+    .click();
 }
 
 export async function openSearch(page: Page) {
@@ -497,12 +554,12 @@ export async function editProject(page: Page, name: string) {
   return page.getByRole('dialog', { name: /Edit project/ });
 }
 
-/** Opens a new Thread draft in `project` through the sidebar palette. */
+/** Opens a new Thread draft in `project`. */
 export async function newThread(page: Page, project: Project) {
-  const palette = await openNewThread(page);
-  await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
-  await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await openNewThread(page);
+  const here = newThreadPage(page, project);
+  if (!(await here.isVisible())) await (await projectRow(page, project)).click();
+  await expect(here).toBeVisible();
 }
 
 /** Types `text` into the composer and sends it. */

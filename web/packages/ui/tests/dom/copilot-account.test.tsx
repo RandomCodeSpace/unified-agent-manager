@@ -6,7 +6,7 @@ import { CopilotAccount } from '../../src/components/CopilotAccount';
 import { AppProvider } from '../../src/components/common';
 import { DEFAULT_SETTINGS } from '../../src/state/connection';
 import { install } from '../../src/mock/install';
-import { fill, renderApp, sidebar, withUam } from './render';
+import { fill, projectRow, renderApp, sidebar, withUam } from './render';
 
 async function account() {
   (await screen.findByRole('button', { name: 'GitHub Copilot', exact: true })).click();
@@ -91,7 +91,7 @@ describe('GitHub Copilot sign-in', () => {
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await user.click(await projectRow(/notes-site/));
     const box = await screen.findByRole('textbox', { name: 'Message' });
     await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));

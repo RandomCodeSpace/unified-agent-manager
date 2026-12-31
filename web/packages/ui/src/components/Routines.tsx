@@ -61,7 +61,7 @@ import {
 import { PHONE } from '../lib/phone';
 import { Note, ProjectBadge, Skeleton, timeAgo, useApp, useMedia, useMinuteTick } from './common';
 import { RISKS } from './composer/shared';
-import { DraftPlaceFoot } from './PlacePicker';
+import { PlaceChoice } from './PlacePicker';
 import { RoutinesProjectPicker } from './ProjectPicker';
 import { Field, choiceLabel } from './TaskDefaults';
 import { Button } from './ui/button';
@@ -654,7 +654,7 @@ function RunSwitch({
  * Create or edit a routine. A new one runs with the model New task starts with, in Allow all (nobody watches a run)
  * and without Autopilot, until changed here: Autopilot is each routine's own choice, whatever Settings says of a
  * Thread's. An existing one keeps the mode and the Autopilot choice it was saved with. Where each run works is New thread's
- * choice (`DraftPlaceFoot`): the Project folder, as before the choice existed, or a new worktree for every run.
+ * choice (`PlaceChoice`): the Project folder, as before the choice existed, or a new worktree for every run.
  * Without a `project` (New routine over every Project) the form asks which one, while there are several.
  */
 function RoutineDialog({
@@ -985,7 +985,7 @@ function RoutineDialog({
         {target && placeable && (
           <div className="flex flex-col gap-1">
             <span className="text-caption text-muted">Runs in</span>
-            <DraftPlaceFoot routine project={target} place={place} onPlace={setPlace} />
+            <PlaceChoice routine project={target} place={place} onPlace={setPlace} />
             <Note>{placeHint}</Note>
           </div>
         )}

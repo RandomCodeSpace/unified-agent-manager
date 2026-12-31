@@ -6,7 +6,7 @@ import { api, ApiError } from '../../src/api';
 import { ImageThumbs, Lightbox } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
-import { composer, log, openTask, renderApp, rowAction, sidebar } from './render';
+import { composer, findNewThread, log, openTask, projectRow, renderApp, rowAction, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -125,8 +125,8 @@ describe('composer attachments', () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^New thread in /));
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['not really a png\n'], 'fake.png', { type: 'image/png' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
@@ -143,8 +143,8 @@ describe('composer attachments', () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^New thread in /));
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     await user.type(composer(), 'Summarize the build log');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));

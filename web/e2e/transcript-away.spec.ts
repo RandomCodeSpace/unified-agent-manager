@@ -148,7 +148,7 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await backAsLeft();
 
-  await openRoutines(page);
+  await openRoutines(page, project);
   await expect(page.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();
   await expect(conv).toBeHidden();
   await page.keyboard.press('Escape');
@@ -157,7 +157,7 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   // A turn that ends while Routines covers the Thread is not news when it comes back.
   await send(page, 'say more');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await openRoutines(page);
+  await openRoutines(page, project);
   await expect(conv).toBeHidden();
   await expect(
     page

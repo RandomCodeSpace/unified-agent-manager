@@ -36,7 +36,7 @@ test('a handoff shows uam facts under the reply, and Continue only opens a new T
 
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(card.getByRole('button', { name: 'Continue in a new thread' }));
-  await screen.findByRole('heading', { name: /^New thread in / });
+  await screen.findByRole('heading', { name: 'New thread' });
   await waitFor(() =>
     expect(composer().value).toContain(
       'Continue the work from this handoff. It comes from the Thread "Split the dashboard tone table"',

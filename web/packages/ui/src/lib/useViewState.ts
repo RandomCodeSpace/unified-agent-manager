@@ -45,7 +45,6 @@ export function useViewState() {
     setRoutinesFor(projectId);
     setNewRoutineRequest((request) => (create ? request + 1 : 0));
     setSettingsOpen(false);
-    setNewTask(null);
   }, []);
   /** Everything here gives way to the Thread `id`, or to Home. */
   const leaveFor = useCallback((id: string | null) => {

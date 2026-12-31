@@ -3,7 +3,18 @@ import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { useHashRoute } from '../../src/lib/useHashRoute';
 import { isBehind } from './look';
-import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar, taskRow } from './render';
+import {
+  fill,
+  findNewThread,
+  newThreadIn,
+  openSearch,
+  openSubagentIndex,
+  openTask,
+  projectRow,
+  renderApp,
+  sidebar,
+  taskRow,
+} from './render';
 const visibleH1s = () =>
   Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
 const header = () => visibleH1s()[0] ?? screen.getByRole('heading', { level: 1 });
@@ -235,9 +246,9 @@ describe('app shell', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(gear));
-    const opener = side.getByRole('button', { name: 'New thread' });
+    const opener = side.getByRole('button', { name: 'Search threads' });
     await user.click(opener);
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
+    await user.click(await screen.findByRole('button', { name: 'Routines of unified-agent-manager' }));
     await waitFor(() => expect(header().textContent).toBe('Routines'));
     await user.click(screen.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(hasHeading('Routines')).toBe(false));
@@ -451,13 +462,12 @@ describe('collapsed sidebar rail', () => {
     expect(nav.getByRole('button', { name: 'All threads' }).textContent).toBe('');
   });
 
-  test("New task opens the palette and the chosen project's draft", async () => {
+  test('New thread opens its page, where another project is one press away', async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
+    expect(newThreadIn()).toBe('notes-site');
   });
 
   test('Search keeps the chosen project across sidebar widths', async () => {
@@ -499,7 +509,7 @@ describe('collapsed sidebar rail', () => {
   test('Add project opens the Add project dialog', async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'New thread' }));
-    await user.click(await screen.findByRole('button', { name: 'Add project' }));
+    await user.click(await projectRow(/^Add a project/));
     expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
   });
 

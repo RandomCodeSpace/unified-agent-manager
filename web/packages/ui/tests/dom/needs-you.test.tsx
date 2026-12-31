@@ -292,7 +292,7 @@ describe('the Task list', () => {
     const search = side.getByRole('button', { name: 'Search threads' });
     const bar = within(search.closest('header')!);
     expect(search.textContent).toBe('Search');
-    expect(bar.getByRole('button', { name: 'New thread' }).getAttribute('aria-haspopup')).toBe('dialog');
+    expect(bar.getByRole('button', { name: 'New thread' }).hasAttribute('aria-haspopup')).toBe(false);
     expect(bar.queryByRole('button', { name: /^(Add project|Project filter|Routines|Usage)/ })).toBeNull();
   });
 
@@ -475,7 +475,7 @@ describe('the Task list', () => {
     await user.hover(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
     fireEvent.keyDown(document.body, { code: 'KeyN', key: 'n', altKey: true });
-    expect(await screen.findByRole('dialog', { name: /New thread/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New thread' })).toBeTruthy();
   });
 
   test('Alt+J pressed the moment the Needs you rows appear opens the first of them', async () => {

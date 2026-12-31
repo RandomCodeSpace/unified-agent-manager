@@ -181,7 +181,7 @@ gives the Thread an empty folder of its own.
 
 A Thread is one conversation with Copilot in a Project.
 
-1. Choose **New thread**. Select your Project.
+1. Choose **New thread**. The name of your Project is at the top.
 2. Keep the model and **Safe**.
 3. Type "Explain what this project does" and press Enter.
 

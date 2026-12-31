@@ -8,6 +8,7 @@ import {
   conversation,
   expect,
   newThread,
+  newThreadPage,
   openHome,
   searchableTools,
   send,
@@ -20,6 +21,9 @@ import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Tools' });
+/** The control of a new Thread for its agent, style, skills and budget, and its menu. */
+const startAgent = (page: Page) => page.getByRole('button', { name: /^Agent: / });
+const startMenu = (page: Page) => page.getByRole('dialog', { name: 'Agent, style, skills and budget' });
 
 async function closeTools(page: Page) {
   await page.keyboard.press('Escape');
@@ -417,16 +421,18 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   await openHome(page);
   await newThread(page, project);
   const box = page.getByRole('textbox', { name: 'Message' });
-  const budget = panel(page).getByRole('region', { name: 'Budget' });
+  const budget = startMenu(page).getByRole('region', { name: 'Budget' });
   await box.fill('keep this turn');
-  await openTools(page, 'Usage');
+  await startAgent(page).click();
   await budget.getByRole('button', { name: 'Set a budget' }).click();
   await budget.getByRole('textbox', { name: 'Stop after' }).fill('12.5');
   await budget.getByRole('button', { name: 'Set budget' }).click();
   await expect(budget).toContainText('stops at 12.5');
-  await closeTools(page);
+  await page.keyboard.press('Escape');
+  await expect(startMenu(page)).toBeHidden();
+  await expect(startAgent(page)).toHaveAccessibleName('Agent: Default agent, with a budget');
   expect(sent).toEqual([]);
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await expect(newThreadPage(page, project)).toBeVisible();
   await expect(box).toHaveValue('keep this turn');
 
   // Send starts the Thread with the budget set in the draft.
@@ -542,7 +548,7 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   await closeTools(page);
 });
 
-test("an output style added in Settings is offered in a new Thread's Style tab, reaches the agent, and is fixed once the Thread starts", async ({
+test('an output style added in Settings is offered to a new Thread, reaches the agent, and is fixed once the Thread starts', async ({
   page,
   uam,
   project,
@@ -561,14 +567,15 @@ test("an output style added in Settings is offered in a new Thread's Style tab, 
 
     await openHome(page);
     await newThread(page, project);
-    await openTools(page, 'Style');
-    const styles = panel(page).getByRole('radiogroup', { name: 'Output style' });
+    await startAgent(page).click();
+    const styles = page.getByRole('radiogroup', { name: 'Output style' });
     const captain = styles.getByRole('radio', { name: /^Captain/ });
     await expect(captain).toHaveAccessibleName(`Captain ${text}`);
     await expect(captain).not.toBeChecked();
     await captain.click();
     await expect(captain).toBeChecked();
-    await closeTools(page);
+    await page.keyboard.press('Escape');
+    await expect(startAgent(page)).toHaveAccessibleName('Agent: Default agent, Captain');
     await send(page, 'style check');
     await expect(conversation(page).getByText('Aye.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();

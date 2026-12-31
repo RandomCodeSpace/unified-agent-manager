@@ -404,16 +404,6 @@ const LOOKS = [
     'an HTML preview sits on white in either theme, so a page with no colours of its own stays readable; a published page gets those of the theme',
   ],
   [
-    'components/PlacePicker.tsx',
-    /<span className="max-sm:sr-only">\{remote \? 'Remote' : 'Local'\}<\/span>/,
-    'on a phone Local and Remote keep their glyph alone, leaving the new worktree its base branch name',
-  ],
-  [
-    'components/PlacePicker.tsx',
-    /<GitBranchPlus aria-hidden="true" className=\{cn\('text-muted', worktree && 'max-sm:hidden'\)\} \/>/,
-    "on a phone a new worktree's branch button drops its glyph for the base branch name",
-  ],
-  [
     'components/SettingsNav.tsx',
     /<span id=\{`\$\{id\}-values`\} aria-hidden="true" className="line-clamp-2">/,
     "on a phone a Settings page's values take two lines before they are cut",
@@ -520,7 +510,7 @@ const LOOKS = [
   ],
   [
     'components/StartPicker.tsx',
-    /after && 'min-w-0 shrink'/,
+    /after && 'max-w-72 min-w-0 shrink'/,
     '"Start now" is never cut; only the name of a Thread to wait for gives way',
   ],
 ];

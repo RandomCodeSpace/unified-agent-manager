@@ -285,7 +285,8 @@ export function useComposerPickers({
         field={box.textarea}
         anchor={box.form}
         open
-        side="top"
+        // A new Thread's field stands at the top of the page.
+        side={newTask ? 'bottom' : 'top'}
         onClose={close}
         label={describePickerTitle()}
         // The commands, the skills and the files have a title each.

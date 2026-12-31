@@ -30,12 +30,13 @@ start and find Threads, and put them away when the work is done.
 To start work:
 
 1. Choose **New thread** (the plus button, or Alt+N).
-2. Select the Project. For a new folder, choose **Add project**.
+2. Look at the name of the Project at the top. To change it, select another one
+   below the message box. For a new folder, choose **Add a project…** there.
 3. Write your message and press Enter.
 
 ## Projects
 
-To add a Project, choose **New thread → Add project**.
+To add a Project, choose **New thread → Add a project…**.
 
 1. Select a folder, or enter its full path in **Folder path**. **New folder**
    makes one. **Show hidden** also lists folders whose name starts with a dot.
@@ -72,10 +73,16 @@ Threads can disappear from UAM within a minute, and UAM cannot restore it.
 
 ## Threads
 
-Choose **New thread** and select a Project. Type to search the Projects, or
-press Alt+1 to Alt+9 for the first nine. Before you send, you can choose the
-model, the effort, the context size and the mode. In a repository, you can
-also choose [[guide/git-and-gitlab#Branches and worktrees|where the work runs]].
+**New thread** opens a page with the message box in the Project of the Thread that
+is open. The Projects are below the message box. Select another one, or press
+Alt+1 to Alt+9 for the first nine: your text goes with you. **Draft** marks a
+Project for which you have text that you did not send. With more than ten
+Projects, the page shows the last eight that you used and a search field.
+
+Before you send, you can choose the model, the effort, the context size and the
+mode. **Default agent** opens the [[guide/copilot#Agent|agent]], the style of the
+answers, the skills and the [[guide/usage-and-budgets#Budget|budget]]. In a
+repository, you can also choose [[guide/git-and-gitlab#Branches and worktrees|where the work runs]].
 Threads in the same folder see each other's changes.
 
 Your first message creates the Thread. Until you send it, UAM keeps the text
@@ -115,8 +122,8 @@ starts by itself. What you typed goes first, then the oldest.
   paused. If the account is signed out, **Sign in** is there in place of **Start now**.
 
 **Start a Thread after another one.** Below the message box of a new Thread, open
-**Start now** and choose a Thread under **After**. You see this only while another
-Thread of the Project has not finished. The new Thread starts when that one has ended
+**Start now** and choose a Thread under **When this thread has finished**. The list
+has the Threads of the Project whose work has not ended. The new Thread starts when that one has ended
 its turn and has no queued message and no background work. If that one fails, or if
 you stop, archive or delete it, the new one keeps waiting and says so. Choose **Start
 now**, or continue the other Thread. If you remove the waiting message, your next one
@@ -221,11 +228,13 @@ When nothing needs you, Home also shows what goes on, each part only when it has
 something:
 
 - **In progress:** the Threads that work, wait to start or try again.
-- **Next routines:** the next three runs. Open a row to see the routine.
 - **Last finished:** the last three Threads that you have seen.
 
 **Budgets** lists the active Threads that have a
 [[guide/usage-and-budgets#Budget|budget]], with what they spent.
+
+**Next routines** has the next three runs. Open a row to see the routine, or
+**All routines** to see all of them.
 
 ## States shown for each session
 

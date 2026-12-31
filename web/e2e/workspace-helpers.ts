@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import { pickMode } from './activity-helpers';
-import { conversation, newThread, openHome, send, type Model, type Project } from './harness';
+import { conversation, newThread, openHome, openPlaces, placeButton, send, type Model, type Project } from './harness';
 
 /** Starts a Thread in Yolo mode, so a shell round asks for no permission, and returns its URL. */
 export async function startYoloThread(page: Page, project: Project, prompt: string) {
@@ -24,15 +24,23 @@ export async function startWorktreeThread(page: Page, project: Project, prompt: 
   const before = worktrees(project.dir).map((w) => w.path);
   await openHome(page);
   await newThread(page, project);
-  await page
-    .getByRole('radiogroup', { name: 'Where this thread runs' })
-    .getByRole('radio', { name: 'New worktree' })
-    .click();
+  await pickNewWorktree(page);
   if (yolo) await pickMode(page, 'Allow all');
   await send(page, prompt);
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   await expect.poll(() => worktrees(project.dir).length).toBe(before.length + 1);
   return worktrees(project.dir).find((w) => !before.includes(w.path))!;
+}
+
+/** Puts a new Thread in a new worktree with a new branch, unless it has that place: from origin's branch, or from the folder's without an origin. */
+export async function pickNewWorktree(page: Page) {
+  if (/^Place: New worktree from /.test((await placeButton(page).getAttribute('aria-label'))!)) return;
+  const menu = await openPlaces(page);
+  await menu
+    .getByRole('option', { name: /^New worktree with a new branch, from / })
+    .first()
+    .click();
+  await expect(menu).toBeHidden();
 }
 
 /** Runs git in `dir` and returns its trimmed output. */
