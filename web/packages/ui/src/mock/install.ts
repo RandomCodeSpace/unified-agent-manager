@@ -268,6 +268,9 @@ awk -F';' '{ split($2, w, " "); n[w[1]]++ } END { for (k in n) print n[k], k }' 
 
 Want me to remove them from \`.zshrc\`?`;
 
+/** The names in the archive folder of the folder tree: many, and some of them long. */
+const oldFolder = (i: number) =>
+  `${2018 + (i % 8)}-${String(i).padStart(3, '0')}-${i % 25 ? 'site' : 'a-website-with-a-very-long-name-that-does-not-fit-on-one-line-of-a-narrow-window-or-of-a-phone'}`;
 const now = () => new Date().toISOString();
 let counter = 1000;
 const nextId = (prefix: string) => `${prefix}${++counter}`;
@@ -1203,7 +1206,9 @@ export function install(): {
     `${HOME}/.config`,
     `${HOME}/.cache`,
     `${HOME}/projects/unified-agent-manager/.git`,
+    ...Array.from({ length: 200 }, (_, i) => `${HOME}/projects/archive/${oldFolder(i)}`),
   ]);
+  const access = new Map<string, string[]>([['projects/p3', [`${HOME}/shared/assets`]]]);
   const gitFolders = new Set(st.meta.recent_workdirs);
   const parentDir = (p: string) => (p === '/' ? undefined : p.slice(0, p.lastIndexOf('/')) || '/');
   const cleanDir = (p: string) =>
@@ -1938,6 +1943,22 @@ export function install(): {
     // Recorded CLI conversations that are not Tasks yet; importing one makes it a completed Task with its history.
     const notLinked = (p: Project) =>
       (st.previous[p.id] ?? []).filter((s) => !st.tasks.some((t) => t.conversation_id === s.conversation_id));
+    if ((r = m(/^\/api\/((projects|sessions)\/([^/]+))\/directories$/))) {
+      const [, key, scope, id] = r;
+      const dirs = access.get(key) ?? [];
+      if (method === 'POST') {
+        const dir = String(body.dir ?? '');
+        if (!dir.startsWith('/')) return fail(400, 'dir must be an absolute path');
+        const next = dirs.filter((d) => d !== dir);
+        access.set(key, body.action === 'grant' ? [...next, dir] : next);
+        return json(200, { directories: access.get(key) });
+      }
+      const of = scope === 'sessions' && st.tasks.find((t) => t.id === id)?.project_id;
+      return json(200, {
+        directories: dirs,
+        ...(of ? { project_id: of, project_directories: access.get(`projects/${of}`) ?? [] } : {}),
+      });
+    }
     if ((r = m(/^\/api\/projects\/([^/]+)\/previous$/)) && method === 'GET') {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       return p ? json(200, notLinked(p)) : fail(404, 'project not found');

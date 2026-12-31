@@ -182,7 +182,7 @@ describe('Home', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('clean no-project first run offers Open a project and opens the existing project dialog', async () => {
+  test('clean no-project first run offers Open a project and opens the page that adds one', async () => {
     const state = data.seed();
     state.projects = [];
     state.tasks = [];
@@ -195,8 +195,8 @@ describe('Home', () => {
     expect(main.queryByRole('region', { name: 'Needs you' })).toBeNull();
     expect(main.queryByRole('button', { name: 'Start without a project' })).toBeNull();
     await user.click(main.getByRole('button', { name: 'Open a project' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Choose a project folder' }));
-    expect(await dialog.findByRole('textbox', { name: 'Folder path' })).toBeTruthy();
+    const page = within(await screen.findByRole('region', { name: 'Add a project' }));
+    expect(await page.findByRole('textbox', { name: 'Folder path' })).toBeTruthy();
   });
 
   test('clean first run with built-in scratch project offers both Open a project and Start without a project', async () => {

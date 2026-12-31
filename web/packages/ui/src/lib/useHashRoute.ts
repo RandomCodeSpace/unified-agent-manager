@@ -10,6 +10,11 @@ export const ROUTINES_PREFIX = '#routines=';
 export const ALL_ROUTINES = 'all';
 /** A new Thread draft for a Project: `#new=<project id>`. */
 export const NEW_PREFIX = '#new=';
+/** The page that adds a Project, and the one that edits a Project: `#project=<project id>`. */
+export const ADD_PROJECT_HASH = '#add-project';
+export const PROJECT_PREFIX = '#project=';
+/** What stands in the place of a Project's id for the page that adds one. */
+export const ADD_PROJECT = 'add';
 
 /** The view last shown in this browser, as its fragment ('' for Home). */
 export const LAST_VIEW_KEY = 'uam.lastView';
@@ -39,6 +44,13 @@ export function hashNewTask(path = window.location.hash): string | null {
   return h.startsWith(NEW_PREFIX) ? decodePath(h.slice(NEW_PREFIX.length)) || null : null;
 }
 
+/** The Project whose page the fragment shows, `ADD_PROJECT`, or null for another view. */
+export function hashProject(path = window.location.hash): string | null {
+  const h = path.split('&')[0];
+  if (h === ADD_PROJECT_HASH) return ADD_PROJECT;
+  return h.startsWith(PROJECT_PREFIX) ? decodePath(h.slice(PROJECT_PREFIX.length)) || null : null;
+}
+
 export function hashSelection(path = window.location.hash): string | null {
   const h = path.split('&')[0];
   return h.startsWith(HASH_PREFIX) ? new URLSearchParams(h.slice(1)).get('task') || null : null;
@@ -61,10 +73,12 @@ export function useHashRoute({
   shownAgent,
   settingsOpen,
   routinesFor,
+  projectPage,
   newTaskFor,
   select,
   showSettings,
   showRoutines,
+  showProject,
   startTask,
   setAgentView,
 }: {
@@ -74,19 +88,24 @@ export function useHashRoute({
   shownAgent: string | null;
   settingsOpen: boolean;
   routinesFor: string | null;
+  /** The Project whose page is open, or `ADD_PROJECT`. */
+  projectPage: string | null;
   /** The Project of the new Thread draft on screen. */
   newTaskFor: string | null;
   select: (id: string | null) => void;
   showSettings: () => void;
   showRoutines: (projectId: string) => void;
+  showProject: (page: string) => void;
   startTask: (projectId: string) => void;
   setAgentView: Dispatch<SetStateAction<{ task: string; agent: string } | null>>;
 }) {
-  // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#routines…`, `#new=…`, else the selected task.
+  // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#routines…`, `#project=…`, `#new=…`, else the selected task.
   let viewHash = '';
   if (settingsOpen) viewHash = SETTINGS_HASH;
   else if (routinesFor)
     viewHash = routinesFor === ALL_ROUTINES ? ROUTINES_HASH : `${ROUTINES_PREFIX}${encodeURIComponent(routinesFor)}`;
+  else if (projectPage)
+    viewHash = projectPage === ADD_PROJECT ? ADD_PROJECT_HASH : `${PROJECT_PREFIX}${encodeURIComponent(projectPage)}`;
   else if (newTaskFor) viewHash = `${NEW_PREFIX}${encodeURIComponent(newTaskFor)}`;
   else if (selectedId)
     viewHash = `${HASH_PREFIX}${encodeURIComponent(selectedId)}${shownAgent ? `&agent=${encodeURIComponent(shownAgent)}` : ''}`;
@@ -125,14 +144,16 @@ export function useHashRoute({
   const followHash = useEffectEvent((h: string, force = false) => {
     if (!force && h === viewHash) return;
     const routines = hashRoutines(h);
+    const project = hashProject(h);
     const draft = hashNewTask(h);
     if (h === SETTINGS_HASH) showSettings();
     else if (routines) showRoutines(routines);
+    else if (project) showProject(project);
     else if (draft) startTask(draft);
     else {
       // Back from a subagent to its Thread (or Forward again) keeps the Thread selected.
       const id = hashSelection(h);
-      if (id !== selectedId || settingsOpen || routinesFor || newTaskFor) select(id);
+      if (id !== selectedId || settingsOpen || routinesFor || projectPage || newTaskFor) select(id);
       setAgentView(hashAgent(h));
     }
     // The entry is already in history.

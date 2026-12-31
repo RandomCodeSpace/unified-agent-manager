@@ -7,7 +7,7 @@ import { MainPane } from './components/app/MainPane';
 import { PageBars, useProviderBars } from './components/app/PageBars';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
-import { ProjectDialogs, useProjectDialog } from './components/app/ProjectDialogs';
+import { ProjectPages } from './components/app/ProjectPages';
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
 import { PageFrame, useDrawerToggle, useOpenUsage } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
@@ -36,7 +36,7 @@ import { useSidebar } from './lib/useSidebar';
 import { useSignIn, useSignOut } from './lib/useSignIn';
 import { useSubagentPane } from './lib/useSubagentPane';
 import { useThreadKeys } from './lib/useThreadKeys';
-import { forgetProject, forgetThread, useThreadMemory } from './lib/useThreadMemory';
+import { forgetThread, useThreadMemory } from './lib/useThreadMemory';
 import { suggestSettle, useThreadRequests } from './lib/useThreadRequests';
 import { useThreadTitle } from './lib/useThreadTitle';
 import { useViewOpeners } from './lib/useViewOpeners';
@@ -98,7 +98,6 @@ function Views() {
   const { auth } = signIn;
   const sidebar = useSidebar({ auth, size, emptyWorkspace, loaded });
   const { closeSidebar } = sidebar;
-  const { editProject, projectActions, projectDialog } = useProjectDialog(closeSidebar);
   const memory = useThreadMemory(auth);
   const { recentTasks, keepLeft } = memory;
   const catalog = useCatalog(api, auth, setNotice);
@@ -112,7 +111,7 @@ function Views() {
   const focusTask = useRef<string | null>(null);
   const { logout, onAuthLost } = useSignOut({ api, signIn, memory, view });
 
-  // A move between views (a Task, Settings, Routines) adds a history entry, so Back and
+  // A move between views (a Task, Settings, Routines, a Project) adds a history entry, so Back and
   // Forward retrace it; a correction the app makes on its own (a stale or unknown fragment) replaces the entry.
   const pushView = useRef(false);
   const select = useCallback(
@@ -132,7 +131,7 @@ function Views() {
   const goHome = useCallback(() => select(null), [select]);
   const showAgent = useSubagentPane({ view, pushView });
   const openers = useViewOpeners({ view, pushView, code, closeSidebar, sidebarOpener: palettes.sidebarOpener });
-  const { closeView, openAccount, openModels, openSettingsPage, showRoutines, viewActions } = openers;
+  const { closeView, openAccount, openModels, openSettingsPage, showRoutines, projectActions, viewActions } = openers;
   const newRoutine = useCallback((projectId: string) => showRoutines(projectId, true), [showRoutines]);
   const providers = useProviderBars(meta);
   const { mismatched } = providers;
@@ -158,14 +157,14 @@ function Views() {
     () => ({
       select: openTask,
       busy: busyTasks,
-      editProject,
+      editProject: projectActions.showProject,
       ...titleActions,
       ...requests,
       ...putAwayActions,
       ...againActions,
       ...askActions,
     }),
-    [openTask, busyTasks, editProject, titleActions, requests, putAwayActions, againActions, askActions],
+    [openTask, busyTasks, projectActions, titleActions, requests, putAwayActions, againActions, askActions],
   );
   const { searchActions } = palettes;
   const actions: WorkspaceActions = useMemo(
@@ -306,18 +305,19 @@ function Views() {
                 />
                 <SettingsOver view={view} onClose={closeView} onLogout={logout} />
                 <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
+                <ProjectPages
+                  view={view}
+                  openers={openers}
+                  memory={memory}
+                  actions={actions}
+                  leading={leading}
+                  onNotice={setNotice}
+                />
                 <LoadingVeil />
               </div>
             </div>
           </PageFrame>
         </PaneView>
-        <ProjectDialogs
-          {...projectDialog}
-          onHome={goHome}
-          onFilter={filterActions.onFilter}
-          onRoutines={showRoutines}
-          onRemoved={(id) => forgetProject(memory, id)}
-        />
         <ThreadDialogs
           dialogs={threadDialogs}
           views={code.views}

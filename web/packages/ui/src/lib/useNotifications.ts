@@ -7,7 +7,7 @@ import type { ViewState } from './useViewState';
 export function useNotifications(
   auth: Auth,
   selectedId: string | null,
-  { settingsOpen, routinesFor }: ViewState,
+  { viewOpen }: ViewState,
   /** The provider signed in as another account, which blocks the app. */
   mismatched: object | null,
 ) {
@@ -17,6 +17,6 @@ export function useNotifications(
   // The Task on screen is not announced while this page is visible; Settings and Routines cover it. It changes together
   // with the screen: a notice in between would count as seen, and no tab would tell it.
   useLayoutEffect(() => {
-    if (auth === 'in') setViewing(settingsOpen || routinesFor || mismatched ? null : selectedId);
-  }, [auth, selectedId, settingsOpen, routinesFor, mismatched]);
+    if (auth === 'in') setViewing(viewOpen || mismatched ? null : selectedId);
+  }, [auth, selectedId, viewOpen, mismatched]);
 }

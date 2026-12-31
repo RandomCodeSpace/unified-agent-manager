@@ -465,12 +465,6 @@ const LOOKS = [
     'a file to look at with care is amber: red is for what is lost',
   ],
   [
-    'components/Projects.tsx',
-    /\bbg-primary\b/,
-    "the steps of Add project wear the main button's ink blue, not black",
-    false,
-  ],
-  [
     'components/common/status.tsx',
     /<NodaicDot tone=\{NODAIC_TONE\[tone\]\}/,
     'the dot of a good state is the success green of the look',

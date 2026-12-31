@@ -8,8 +8,9 @@ import { lazyAgain } from '../lib/lazyAgain';
 
 const FolderPicker = lazyAgain(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
-type AccessProps = Readonly<{ id: string; project?: boolean; collapsed?: boolean; pending?: boolean }>;
+type AccessProps = Readonly<{ id: string; collapsed?: boolean; pending?: boolean }>;
 
+/** The folders that a thread can use besides its own. Those of a project are in Edit project (project/ProjectFolders.tsx). */
 export function DirectoryAccess(props: AccessProps) {
   const [open, setOpen] = useState(!props.collapsed);
   return (
@@ -30,12 +31,10 @@ export function DirectoryAccess(props: AccessProps) {
   );
 }
 
-function FolderGrants({ id, project, pending }: AccessProps) {
+/** The folders of a thread or of a project, and what gives and takes the access; each change is saved at once. */
+export function useFolderAccess(id: string, project: boolean) {
   const api = useApi();
-  const picker = useId();
   const [access, setAccess] = useState<Awaited<ReturnType<typeof api.directoryAccess>>>();
-  const [dir, setDir] = useState('');
-  const [browse, setBrowse] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -52,14 +51,11 @@ function FolderGrants({ id, project, pending }: AccessProps) {
     );
     return () => controller.abort();
   }, [api, id, project]);
+  const projectId = project ? id : access?.project_id;
 
-  if (!access) return <Note role={error ? 'alert' : 'status'}>{error || 'Loading folder access…'}</Note>;
-  const projectId = project ? id : access.project_id;
-  const shared = (project ? access.directories : access.project_directories) ?? [];
-  const local = project ? [] : (access.directories ?? []);
-
-  async function change(action: 'grant' | 'revoke', path: string, all: boolean) {
-    if (busy || !access || (all && !projectId)) return;
+  /** `all`: for the complete project. Resolves with whether it is done. */
+  async function change(action: 'grant' | 'revoke', path: string, all: boolean): Promise<boolean> {
+    if (busy || !access || (all && !projectId)) return false;
     setBusy(true);
     setError('');
     setNotice('');
@@ -70,7 +66,6 @@ function FolderGrants({ id, project, pending }: AccessProps) {
           ? { ...access, project_directories: result.directories ?? [] }
           : { ...access, directories: result.directories },
       );
-      if (action === 'grant') setDir('');
       setNotice(
         result.deferred
           ? 'Saved. Copilot could not confirm the change for every open thread. Reopen affected threads to apply it.'
@@ -78,12 +73,37 @@ function FolderGrants({ id, project, pending }: AccessProps) {
             ? 'Folder access saved.'
             : 'Grant removed. Other grants and Copilot permissions still apply.',
       );
+      return true;
     } catch (e) {
       setError(describeError(e));
+      return false;
     } finally {
       setBusy(false);
     }
   }
+  return {
+    loaded: !!access,
+    /** Of the project. */
+    shared: (project ? access?.directories : access?.project_directories) ?? [],
+    /** Of the thread alone. */
+    local: project ? [] : (access?.directories ?? []),
+    projectId,
+    busy,
+    error,
+    notice,
+    change,
+  };
+}
+
+function FolderGrants({ id, pending }: AccessProps) {
+  const picker = useId();
+  const { loaded, shared, local, projectId, busy, error, notice, change } = useFolderAccess(id, false);
+  const [dir, setDir] = useState('');
+  const [browse, setBrowse] = useState(false);
+  if (!loaded) return <Note role={error ? 'alert' : 'status'}>{error || 'Loading folder access…'}</Note>;
+  const grant = async (all: boolean) => {
+    if (await change('grant', dir, all)) setDir('');
+  };
   return (
     <>
       <p className="text-caption text-muted">
@@ -141,21 +161,11 @@ function FolderGrants({ id, project, pending }: AccessProps) {
         </Suspense>
       )}
       <div className="flex flex-wrap gap-2">
-        {!project && (
-          <Button
-            variant="secondary"
-            disabled={busy || !dir || local.includes(dir)}
-            onClick={() => void change('grant', dir, false)}
-          >
-            Allow for this thread
-          </Button>
-        )}
+        <Button variant="secondary" disabled={busy || !dir || local.includes(dir)} onClick={() => void grant(false)}>
+          Allow for this thread
+        </Button>
         {projectId && (
-          <Button
-            variant="secondary"
-            disabled={busy || !dir || shared.includes(dir)}
-            onClick={() => void change('grant', dir, true)}
-          >
+          <Button variant="secondary" disabled={busy || !dir || shared.includes(dir)} onClick={() => void grant(true)}>
             Allow for this Project
           </Button>
         )}

@@ -375,11 +375,15 @@ export async function suggestTitle(user: User) {
   await user.click(await screen.findByRole('button', { name: 'Suggest a title' }));
 }
 
-/** Opens Edit project for the Project `name` from the sidebar's Search. */
+/** Opens the page of the Project `name` from the sidebar's Search. */
 export async function editProject(user: User, name: string) {
   await user.click((await openSearch(user)).dialog.getByRole('button', { name: `Edit ${name}` }));
-  return within(await screen.findByRole('dialog', { name: /Edit project/ }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  return within(await screen.findByRole('region', { name: 'Edit project' }));
 }
+
+/** The page that adds a Project. */
+export const addPage = async () => within(await screen.findByRole('region', { name: 'Add a project' }));
 
 /** Picks a radio item in a menu (radio items keep the menu open), then closes the menu with Escape. */
 export async function choose(user: User, trigger: string | RegExp, item: string | RegExp) {
