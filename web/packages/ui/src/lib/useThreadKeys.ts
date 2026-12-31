@@ -27,7 +27,7 @@ export function useThreadKeys({
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyN' || e.defaultPrevented || keysTaken())
         return;
-      if (e.target instanceof Element && e.target.closest('[data-command-runner]')) return;
+      if (e.target instanceof Element && e.target.closest('[data-terminal]')) return;
       e.preventDefault();
       openNewTask();
     };
@@ -65,7 +65,7 @@ export function useThreadKeys({
       )
         return;
       const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest('[data-command-runner]')) return;
+      if (target?.closest('[data-terminal]')) return;
       const field =
         target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select'));
       if (field && e.key.toLowerCase() !== (e.code === 'KeyJ' ? 'j' : 'k')) return;

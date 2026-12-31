@@ -1,6 +1,6 @@
 import { ConfirmDialog, IconLink, Menu, MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuSeparator } from '@nodaic/ui';
-import { AppWindow, ChevronDown, Download, Ellipsis, ExternalLink, RotateCw, Trash2 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { ChevronDown, Download, Ellipsis, ExternalLink, RotateCw, Trash2 } from 'lucide-react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
 import { downloadUrl } from '../lib/preview';
@@ -9,18 +9,19 @@ import { useArtifacts, versionFacts, versionTarget } from '../lib/useArtifacts';
 import { Note } from './common';
 import { Button } from './ui/button';
 import { useConfirm } from './ui/confirm';
-import { PanelHeader, usePanelWidth } from './ui/side-panel';
+import type { OpenNames } from './FilePreview';
+import { NameMenu } from './panel/NameMenu';
+import { PanelBar } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
 
-/**
- * The head of a published page's panel, and all of its controls: the version, with the others in its menu, and what is
- * used rarely in the menu before Close.
- */
-export function PublishedHead({
+/** The line above a published page, and all of its controls: the version, with the others in its menu, and what is used rarely in the last menu. */
+export function PublishedBar({
   sessionId,
   target,
   published,
   open,
+  back,
+  names,
   onReload,
   source,
   onSource,
@@ -33,6 +34,8 @@ export function PublishedHead({
   published: NonNullable<PreviewTarget['published']>;
   /** False while the panel leaves. */
   open: boolean;
+  back?: ReactNode;
+  names?: OpenNames;
   onReload?: () => void;
   /** Whether the page shows as its source; without `onSource` it has none. */
   source: boolean;
@@ -43,7 +46,6 @@ export function PublishedHead({
 }>) {
   const api = useApi();
   const preview = usePreview();
-  const width = usePanelWidth();
   const { list } = useArtifacts(sessionId, useContext(ArtifactsRevisionContext));
   const artifact = list?.find((a) => a.id === published.artifact);
   const versions = [...(artifact?.versions ?? [])].reverse();
@@ -84,17 +86,16 @@ export function PublishedHead({
   };
   return (
     <>
-      <PanelHeader
-        ownWidth
-        title={
-          <>
-            <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
-            <h2 className="min-w-0 truncate text-title text-ink" title={target.description}>
-              {target.name}
-            </h2>
-          </>
-        }
-      >
+      <PanelBar>
+        {back}
+        <NameMenu
+          name={target.name}
+          title={target.description}
+          what="another file"
+          value={names?.value ?? ''}
+          groups={names?.groups ?? []}
+          onShow={(key) => names?.onShow(key)}
+        />
         {versions.some((v) => v.version !== published.version) ? (
           <Menu
             trigger={
@@ -135,13 +136,13 @@ export function PublishedHead({
         >
           {onReload && (
             <MenuItem icon={<RotateCw />} onClick={onReload}>
-              Reload
+              Read again
             </MenuItem>
           )}
           <MenuItem icon={<Download />} href={downloadUrl(target.url)} download={target.name}>
             Download
           </MenuItem>
-          {(onSource || onPhone || width) && <MenuSeparator />}
+          {(onSource || onPhone) && <MenuSeparator />}
           {onSource && (
             <MenuCheckboxItem mark="switch" checked={source} onCheckedChange={onSource}>
               Source
@@ -150,11 +151,6 @@ export function PublishedHead({
           {onPhone && (
             <MenuCheckboxItem mark="switch" checked={phone} onCheckedChange={onPhone}>
               Phone width
-            </MenuCheckboxItem>
-          )}
-          {width && (
-            <MenuCheckboxItem mark="switch" checked={width.wide} onCheckedChange={width.toggleWide}>
-              Wide panel
             </MenuCheckboxItem>
           )}
           {!gone && (
@@ -166,7 +162,7 @@ export function PublishedHead({
             </>
           )}
         </Menu>
-      </PanelHeader>
+      </PanelBar>
       {gone && (
         <Note tone="warn" role="status" className="mx-3 mb-2">
           This version is no longer kept.

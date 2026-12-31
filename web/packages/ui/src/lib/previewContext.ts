@@ -12,8 +12,8 @@ interface PreviewDetails {
   /** A drawing's own size (a diagram): the lightbox scales it up to fill the room. */
   size?: { width: number; height: number };
   temporary?: boolean;
-  /** The folder listing a file was opened from ("" is the top): the preview offers a way back to it. */
-  from?: string;
+  /** Changes opened it: the way back leads there. */
+  fromChanges?: boolean;
   /** The version of a published page that it is: the panel offers its other versions. */
   published?: { artifact: string; version: number };
   /** A short tag after the name, such as the project of a file outside the Thread's folder. */

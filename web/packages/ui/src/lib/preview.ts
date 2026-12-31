@@ -1,4 +1,5 @@
 import type { FromProject } from '../api';
+import { CODE_EXTENSIONS } from './codeExtensions.ts';
 import { localPath, splitLine, taskFile } from './filePaths.ts';
 
 /** Both the response prefix and its decoded UTF-8 text stay within this budget. */
@@ -20,48 +21,6 @@ export interface TextPreview {
 }
 
 export type FileFormat = 'image' | 'pdf' | 'code' | 'data' | 'archive' | 'audio' | 'video' | 'sheet' | 'text' | 'file';
-
-/** Extensions (lower case) shown as code. */
-export const CODE_EXTENSIONS = new Set([
-  'html',
-  'htm',
-  'css',
-  'scss',
-  'less',
-  'js',
-  'mjs',
-  'cjs',
-  'jsx',
-  'ts',
-  'tsx',
-  'go',
-  'rs',
-  'py',
-  'rb',
-  'php',
-  'java',
-  'kt',
-  'swift',
-  'c',
-  'h',
-  'cc',
-  'cpp',
-  'hpp',
-  'cs',
-  'sh',
-  'bash',
-  'zsh',
-  'fish',
-  'ps1',
-  'sql',
-  'proto',
-  'graphql',
-  'gql',
-  'tf',
-  'vue',
-  'svelte',
-  'astro',
-]);
 
 /** Display hints only. MIME and the server's checks still decide how a file is opened. */
 export function fileLabel(path: string): { path: string; name: string; format: FileFormat } {

@@ -421,7 +421,7 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const regenerate = () => suggestTitle(user);
-    const toast = (name: string) => screen.queryByRole('dialog', { name });
+    const toast = (name: string) => screen.queryByRole('group', { name });
     await regenerate();
     // Nothing is said while the title is made.
     expect(toast('Title updated')).toBeNull();
@@ -464,7 +464,7 @@ describe('task lifecycle', () => {
     });
     await suggestTitle(user);
     await waitFor(
-      () => expect(screen.queryByRole('dialog', { name: 'Title updated' })?.textContent).toContain('Regenerated title'),
+      () => expect(screen.queryByRole('group', { name: 'Title updated' })?.textContent).toContain('Regenerated title'),
       { timeout: 4000 },
     );
     await user.click(await screen.findByRole('button', { name: 'Rename thread' }));

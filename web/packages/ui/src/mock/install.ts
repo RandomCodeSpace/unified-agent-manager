@@ -69,6 +69,7 @@ import {
 import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { manyChanges } from './manyChanges';
+import { publishedPages } from './pages';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
@@ -2389,6 +2390,11 @@ export function install(): {
         },
       });
     }
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/artifacts$/)) && method === 'GET') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      return json(200, { artifacts: t.artifacts ? publishedPages(t.updated_at) : [] });
+    }
     // One folder of a Task's directory for the Files panel: folders first, then files.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/files\/tree$/)) && method === 'GET') {
       const t = find(decodeURIComponent(r[1]));
@@ -2400,7 +2406,11 @@ export function install(): {
       const prefix = dir ? `${dir}/` : '';
       const names = new Set(tree.filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length).split('/')[0]));
       const files = [...names]
-        .map((name) => ({ path: prefix + name, type: isDir(t.project_id, prefix + name) ? 'directory' : 'file' }))
+        .map((name) =>
+          isDir(t.project_id, prefix + name)
+            ? { path: prefix + name, type: 'directory' }
+            : { path: prefix + name, type: 'file', size: 180 * (name.length ** 2 % 57) + 40 },
+        )
         .sort((a, b) => (a.type === b.type ? (a.path < b.path ? -1 : 1) : a.type === 'directory' ? -1 : 1));
       return json(200, { files, reason: '' });
     }

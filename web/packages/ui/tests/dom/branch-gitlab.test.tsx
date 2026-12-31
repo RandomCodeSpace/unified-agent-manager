@@ -95,16 +95,19 @@ const words = (row: Element) => row.textContent.replaceAll(/\s+/g, ' ').trim();
 test('a merge request is a direct link to GitLab in a new tab, with its state', () => {
   show(base({ merge_requests: [mr(128)] }));
   const [link] = mrLinks();
-  expect(link.getAttribute('title')).toBe('Change 128');
   expect(link.getAttribute('href')).toBe(`${P}/merge_requests/128`);
   expect(link.getAttribute('target')).toBe('_blank');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(words(link)).toBe('Merge request !128 Open');
+  expect(words(link)).toBe('Merge request !128 Open, Change 128');
 });
 
 test('several merge requests: one row each, the open ones first, newest first, at most three', () => {
   show(base({ merge_requests: [mr(5), mr(6), mr(7, 'merged'), mr(4, 'closed')] }));
-  expect(mrLinks().map(words)).toEqual(['Merge request !6 Open', 'Merge request !5 Open', 'Merge request !7 Merged']);
+  expect(mrLinks().map(words)).toEqual([
+    'Merge request !6 Open, Change 6',
+    'Merge request !5 Open, Change 5',
+    'Merge request !7 Merged, Change 7',
+  ]);
 });
 
 test('the pipeline opens its jobs: each links to GitLab, a failed one shows its failure and opens its log', async () => {
@@ -296,7 +299,7 @@ test('the merge request is a row of the work column, and the actions menu holds 
   wide();
   vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ merge_requests: [mr(42)] }));
   const { user } = await openTask('t20');
-  expect(await screen.findByRole('link', { name: 'Merge request !42 Open' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: /^Merge request !42 Open ?, ./ })).toBeTruthy();
   const header = screen.getByRole('group', { name: /^State: / });
   expect(within(header).queryByRole('link')).toBeNull();
   await openMenu(user, 'Thread actions');
@@ -392,5 +395,5 @@ test("the work column follows the service's gitlab event without a reload", asyn
   expect(screen.queryByRole('link', { name: /^Merge request/ })).toBeNull();
   read.mockResolvedValue(base({ merge_requests: [mr(42)] }));
   mock.broadcast('gitlab', { session_id: 't20' });
-  expect(await screen.findByRole('link', { name: 'Merge request !42 Open' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: /^Merge request !42 Open ?, ./ })).toBeTruthy();
 });

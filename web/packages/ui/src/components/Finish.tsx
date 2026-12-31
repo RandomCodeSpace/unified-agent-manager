@@ -14,7 +14,7 @@ import {
 import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import { formatMs } from '../lib/transcript';
-import type { CommandOutput } from './CommandOutput';
+import type { CommandOutput } from '../lib/commandOutput';
 import { useBodyRead } from './Details';
 import { Button } from './ui/button';
 import { LineCounts } from './common';

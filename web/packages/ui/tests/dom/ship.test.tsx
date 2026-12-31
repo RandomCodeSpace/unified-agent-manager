@@ -227,8 +227,8 @@ test('the merge request row says the state of its Ship, and why it needs you', (
       { iid: 4, title: 'Older', state: 'merged', draft: false, web_url: `${url}4` },
     ],
   );
-  expect(screen.getByRole('link', { name: 'Merge request !5 Needs you' }).getAttribute('href')).toBe(url);
-  expect(screen.getByRole('link', { name: 'Merge request !4 Merged' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /^Merge request !5\b.* Needs you$/ }).getAttribute('href')).toBe(url);
+  expect(screen.getByRole('link', { name: /^Merge request !4 Merged ?, Older$/ })).toBeTruthy();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(box.textContent).toMatch(/Needs you\s*the conflict with main is still there/);
 });

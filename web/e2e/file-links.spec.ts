@@ -1,7 +1,19 @@
 // The file links in a reply: when they come, that they stay, and that nothing moves when they do.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
+import {
+  closePanel,
+  conversation,
+  expect,
+  panel as panelOf,
+  panelShows,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 import { PNG } from './composer-helpers';
 import { yolo } from './transcript-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
@@ -110,7 +122,7 @@ test('a link stays a link after its file is gone, and the panel says so', async 
   ]);
   expect(await page.evaluate(() => (window as never as { fewestLinks: number }).fewestLinks)).toBe(1);
   await link.click();
-  const panel = page.getByRole('complementary', { name: 'Preview notes.txt' });
+  const panel = panelShows(page, 'Files', 'notes.txt');
   await expect(panel.getByText('This file is no longer available.')).toBeVisible();
   await expect(panel.getByRole('link')).toHaveCount(0);
 });
@@ -142,7 +154,7 @@ test("the links of a removed worktree open the same files in the project's folde
   let place = '';
   const file = (name: string) => conv.getByRole('link', { name: `Open ${name}${place}`, exact: true });
   await file('site/style.css').click();
-  const panel = page.getByRole('complementary', { name: /^Preview / });
+  const panel = panelOf(page, 'Files');
   await expect(panel).toContainText('color: rgb');
   await expect(panel).not.toContainText("From the project's folder");
 
@@ -166,7 +178,9 @@ test("the links of a removed worktree open the same files in the project's folde
   await expect(title).toBeVisible();
   await expect(title).toHaveCSS('color', 'rgb(0, 0, 0)');
   await expect(panel.getByText('Only this file is open. The page does not have the files beside it.')).toBeVisible();
-  const download = await panel.getByRole('link', { name: 'Download' }).getAttribute('href');
+  await panel.getByRole('button', { name: 'File actions' }).click();
+  const download = await page.getByRole('menuitem', { name: 'Download' }).getAttribute('href');
+  await page.keyboard.press('Escape');
   expect(await page.evaluate((url) => fetch(url!).then((r) => r.text()), download)).toContain('Site title');
   await expect(conv.locator('code', { hasText: 'docs/none.md' })).toBeVisible();
   // An image of the reply comes from there, too, and says so when it is opened.
@@ -193,13 +207,13 @@ test('a name that several files have offers them in a menu, and nothing opens be
   await chip.click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText(['alpha/index.ts', 'beta/index.ts']);
-  const panel = page.getByRole('complementary', { name: 'Preview index.ts' });
+  const panel = panelShows(page, 'Files', 'index.ts');
   await expect(panel).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'beta/index.ts' }).click();
   await expect(panel).toContainText("export const place = 'beta'");
   // Closing gives the focus back to the name.
-  await expect(panel.getByRole('button', { name: 'Close preview' })).toBeFocused();
-  await panel.getByRole('button', { name: 'Close preview' }).click();
+  await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
+  await closePanel(page);
   await expect(chip).toBeFocused();
 });
 
@@ -226,8 +240,8 @@ test('a file of another project opens from its absolute path, and only that file
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
   await conv.getByRole('link', { name: `Open page.html of the project ${other.name}` }).click();
-  const panel = page.getByRole('complementary', { name: 'Preview page.html' });
-  await expect(panel.getByRole('heading', { name: 'page.html' })).toContainText(other.name);
+  const panel = panelShows(page, 'Files', 'page.html');
+  await expect(panel.getByText(other.name, { exact: true })).toBeVisible();
   const title = panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Shop page' });
   await expect(title).toBeVisible();
   // The page asked for the style sheet beside it, and did not get it.
@@ -253,7 +267,24 @@ test('a path in plain text is a link only when exactly that file is there', asyn
   await expect(line).toHaveText('I changed tools/lib/gen.py:1, not lib/gen.py or docs/later.md.');
   await expect(line.getByRole('link')).toHaveCount(1);
   await line.getByRole('link', { name: 'Open tools/lib/gen.py at line 1' }).click();
-  await expect(page.getByRole('complementary', { name: 'Preview gen.py' })).toContainText('print(1)');
+  await expect(panelShows(page, 'Files', 'gen.py')).toContainText('print(1)');
+});
+
+test('a link to a line far down in a long file shows that line at once', async ({ page, project, model, workdir }) => {
+  const lines = Array.from({ length: 4000 }, (_, i) => `entry ${i + 1}`);
+  fs.writeFileSync(path.join(workdir, 'long.txt'), `${lines.join('\n')}\n`);
+  model.reply('name files', 'It is in `long.txt:3200`, and before that in `long.txt:900`.');
+  await startThread(page, project, 'name files');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const file = panelShows(page, 'Files', 'long.txt');
+  for (const line of [3200, 900]) {
+    await conversation(page)
+      .getByRole('link', { name: `Open long.txt at line ${line}` })
+      .click();
+    const cited = file.locator('[aria-current="location"]');
+    await expect(cited).toContainText(`entry ${line}`);
+    await expect(cited).toBeInViewport();
+  }
 });
 
 test('every file link is one chip that keeps the height of its line: in prose, a table, a step row and the work column', async ({
@@ -328,10 +359,10 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   const step = made.getByRole('button', { name: /\bCreated Done\b/ });
   expect((await made.boundingBox())!.height).toBe(30);
   await made.getByRole('link', { name: 'Open store/store.go' }).click();
-  const panel = page.getByRole('complementary', { name: 'Preview store.go' });
+  const panel = panelShows(page, 'Files', 'store.go');
   await expect(panel).toContainText('func A()');
   await expect(step).toHaveAttribute('aria-expanded', 'false');
-  await panel.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
   await step.click({ position: { x: 4, y: 15 } });
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 

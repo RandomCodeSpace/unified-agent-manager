@@ -8,7 +8,7 @@ import { expect, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { forgetFiles } from '../../src/lib/filesAway';
-import { rememberedTabs } from '../../src/lib/panelTabs';
+import { clearKept } from '../../src/lib/kept';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
@@ -83,18 +83,11 @@ export const said = (choice: string) => {
   return new RegExp(`^${label.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: |$)`);
 };
 
-/** The whole label of the tab of an open panel; a long one is drawn in two parts, and a count follows it. */
+/** The words of a tab of the panel, without the count that follows them. */
 export const tabLabel = (tab: Element) => {
   const name = tab.querySelector('.nd-document-tab-name');
   return (name?.querySelector('.nd-hidden') ?? name)?.textContent;
 };
-
-/** The × of the tab of an open panel, which a screen reader does not see: there Delete closes it. */
-export const tabClose = (label: string) =>
-  screen
-    .getAllByRole('tab')
-    .find((tab) => tabLabel(tab) === label)!
-    .querySelector('.nd-document-tab-close');
 
 /** What a tip says of a control while the mouse is on it. */
 export async function tipOf(user: Pick<User, 'hover' | 'unhover'>, control: Element) {
@@ -108,7 +101,7 @@ export async function tipOf(user: Pick<User, 'hover' | 'unhover'>, control: Elem
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
   // As a page just loaded.
-  rememberedTabs.clear();
+  clearKept();
   forgetFiles();
   const mock = install();
   // Under a stopped clock (clock.ts) its presses move the clock themselves.
@@ -453,7 +446,15 @@ export const offered = (select: HTMLElement) =>
 /** The live line of the Thread: it stands over the message field, outside the conversation. */
 export const liveLines = () => [...document.querySelectorAll<HTMLElement>('[data-live-line], .nd-live')];
 /** Its button, which opens the steps so far at the end of the conversation. */
-export const stepsSoFar = (timeout = 4000) => screen.findByRole('button', { name: /Show the steps$/ }, { timeout });
+export const stepsSoFar = (timeout = 4000) =>
+  waitFor(
+    () => {
+      const line = liveLines().flatMap((live) => within(live).queryAllByRole('button', { expanded: false }))[0];
+      expect(line).toBeTruthy();
+      return line;
+    },
+    { timeout },
+  );
 
 /** The Project of the page of a new Thread, null while another page shows: a Thread that just started has the same title. */
 export function newThreadIn(): string | null {

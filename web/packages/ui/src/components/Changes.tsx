@@ -15,7 +15,7 @@ import { useApi } from '../ApiContext';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
-import { markPlace, placeName, type PanelPlace } from '../lib/panelTabs';
+import { markPlace, placeName, type PanelPlace } from '../lib/threadPanel';
 import { plural } from '../lib/plural';
 import { turnFile } from '../lib/review';
 import { readJSON, writeJSON } from '../lib/storage';
@@ -28,7 +28,7 @@ import { RevertDialog, useReverts } from './changes/useReverts';
 import { Skeleton } from './common';
 import { ShipButton } from './ShipDialog';
 import { Button } from './ui/button';
-import { PanelHeader } from './ui/side-panel';
+import { PanelBar } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
 
 /** What Changes opens on: a turn's edited files (it goes to the first one), or one file and line to comment on (Lens). */
@@ -197,10 +197,11 @@ export function ChangesSheet({
       }}
       role="presentation"
     >
-      <PanelHeader className="gap-1" title={<h2 className="sr-only">Changes</h2>}>
+      <PanelBar>
+        <h2 className="sr-only">Changes</h2>
         {!!files.length &&
           (expanded ? (
-            <Text as="span" size="s" className="px-2 font-semibold">
+            <Text as="span" size="s" strong className="ml-2.5">
               {total}
             </Text>
           ) : (
@@ -255,7 +256,7 @@ export function ChangesSheet({
             Read again
           </MenuItem>
         </Menu>
-      </PanelHeader>
+      </PanelBar>
       {changesError && (
         <Note
           role="alert"
@@ -319,9 +320,9 @@ export function ChangesSheet({
 
 /** The one line in place of the files. */
 const Said = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <Text tone="neutral" className="flex-1 px-3 py-2">
-    {children}
-  </Text>
+  <div className="flex-1 px-3 py-2">
+    <Text tone="neutral">{children}</Text>
+  </div>
 );
 
 /** What goes out from here: the comments that wait, and the work itself. */

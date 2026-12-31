@@ -58,7 +58,7 @@ import { SubagentRetry } from './StatusLine';
 import { Button } from './ui/button';
 import { useConfirm } from './ui/confirm';
 import { PHONE } from '../lib/phone';
-import type { CommandOutput } from './CommandOutput';
+import { shellOutput, type CommandOutput } from '../lib/commandOutput';
 import type { RowKind } from './subagents/listRows';
 import { ToolText, uamText } from './ui/uam';
 
@@ -907,16 +907,7 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
           <span className="sr-only">, {word}. Show its output</span>
         </>
       }
-      onClick={() =>
-        actions.output({
-          id: `shell:${c.id}`,
-          name: 'shell',
-          title: c.command,
-          text: '',
-          markdown: false,
-          shell: { sessionId, taskId: c.id },
-        })
-      }
+      onClick={() => actions.output(shellOutput(sessionId, c))}
     />
   );
 }

@@ -6,7 +6,7 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId, type TurnEvidence } from '../../src/api';
 import { install } from '../../src/mock/install';
 import * as data from '../../src/mock/data';
-import { composer, log, openChanges, openFromMenu, openTask, sidebar, tabClose, wide } from './render';
+import { composer, log, openChanges, openFromMenu, openTask, sidebar, wide } from './render';
 
 /** The finished turn's checks in the work column (`wide`): they say the evidence has come. */
 const checks = () => screen.findByRole('button', { name: /Show the evidence$/ });
@@ -314,9 +314,10 @@ describe('evidence inside Changes', () => {
     await openChanges(user);
     const tests = (await screen.findByText('Ran the tests')).closest('li')!;
     await user.click(within(tests).getByRole('button', { name: 'Show output' }));
-    const output = await screen.findByRole('region', { name: 'Output of go test ./internal/vterm/... -run Redraw' });
-    expect(output.textContent).toContain('--- PASS: TestRedrawReplaysFocusEvents');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
+    const output = within(await screen.findByRole('dialog', { name: 'Terminal' }));
+    expect(await output.findByText(/--- PASS: TestRedrawReplaysFocusEvents/)).toBeTruthy();
+    expect(output.getByRole('heading', { level: 2 }).textContent).toContain('go test ./internal/vterm/... -run Redraw');
+    expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull();
   });
 
   test('a chat-only turn has no checks row and opens Changes from the menu', async () => {
@@ -347,8 +348,8 @@ describe('evidence inside Changes', () => {
     const folded = (await evidence()).querySelector('details')!;
     expect(folded.open).toBe(false);
     expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks: result unknown');
-    await user.click(screen.getByRole('button', { name: 'Close changes' }));
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+    await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
     await user.click(row.isConnected ? row : await checks());
     expect((await evidence()).querySelector('details')!.open).toBe(true);
     // Work and back leaves it open; once folded, the row opens it again.
@@ -363,8 +364,8 @@ describe('evidence inside Changes', () => {
     // Closed and opened from the menu it is folded, also when another tab stayed open.
     await user.click((await screen.findAllByRole('button', { name: /^Actions for .+\..+/ }))[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Open file' }));
-    await screen.findByRole('complementary', { name: /^Preview / });
-    await user.click(tabClose('Changes')!);
+    await screen.findByRole('tabpanel', { name: 'Files' });
+    await user.click(screen.getByRole('button', { name: 'Close the panel' }));
     await openFromMenu(user, /^Changes/);
     expect((await evidence()).querySelector('details')!.open).toBe(false);
   });

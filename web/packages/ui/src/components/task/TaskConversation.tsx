@@ -43,7 +43,7 @@ import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
-import type { TaskPanels } from './TaskSidePanels';
+import type { ThreadPanelControl } from './useThreadPanel';
 import { OwnMessagesRail } from './OwnMessagesRail';
 import type { useBranchAndRewind } from './useBranchAndRewind';
 import type { useEditResend } from './useEditResend';
@@ -105,7 +105,7 @@ interface TaskConversationProps {
   compacting: boolean;
   noGit: Project['no_git'];
   answering: boolean;
-  panels: TaskPanels;
+  control: ThreadPanelControl;
   branching: ReturnType<typeof useBranchAndRewind>;
   editResend: ReturnType<typeof useEditResend>;
   requests: ReturnType<typeof useRequestCards>;
@@ -176,7 +176,7 @@ function Messages({
   compacting,
   noGit,
   answering,
-  panels: { openTurnChanges, openChanges },
+  control: { openTurnChanges, openChanges },
   branching: { fork, chooseFork, closeFork, rewindAt, chooseRewind, closeRewind },
   editResend: { chooseEdit, editError },
   requests: { cards, carded, removeCard },

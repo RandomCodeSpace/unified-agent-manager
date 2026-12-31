@@ -1,17 +1,14 @@
-// The thread in the main pane: what the page gives its conversation, header, side panels and terminal button (Task.tsx).
+// The thread in the main pane: what the page gives its conversation, header, and panel (Task.tsx).
 import { usePanelStand } from '@nodaic/ui';
 import { memo, useEffect, type ReactNode, type RefObject } from 'react';
 import { readOnly, taskName, type SessionDetail } from '../../api';
 import { threadOpened } from '../../lib/arrive';
 import { lostConnection, usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
-import type { useExpandedChanges } from '../../lib/useChangesSheet';
 import { useChosenFocus } from '../../lib/useChosenFocus';
 import type { useLiveThreads } from '../../lib/useLiveThreads';
 import type { ThreadViews } from '../../lib/useThreadViews';
 import { agentOf, type ViewState } from '../../lib/useViewState';
-import { useApp } from '../common/primitives';
-import type { useTerminalDock } from '../Panes';
 
 /** Shows nothing: after the thread it is beside, the message box is there to take the focus. */
 function Opened(chosen: Parameters<typeof useChosenFocus>[0]) {
@@ -35,9 +32,7 @@ export const ThreadPane = memo(function ThreadPane({
   views,
   live: { resetHistory, onSessionUpdate, onInteractionUpdate },
   onAuthLost,
-  changes: { expanded, expand, cover },
   changesRequest,
-  terminal: { terminalProject, toggleTerminal },
   leading,
   agentView,
   onSubagent,
@@ -47,18 +42,14 @@ export const ThreadPane = memo(function ThreadPane({
   views: ThreadViews | null;
   live: ReturnType<typeof useLiveThreads>;
   onAuthLost: () => void;
-  /** Whether Changes covers the page. */
-  changes: ReturnType<typeof useExpandedChanges>;
   changesRequest: { id: string; at: number } | null;
-  terminal: ReturnType<typeof useTerminalDock>;
   leading: ReactNode;
   agentView: ViewState['agentView'];
   onSubagent: (agent: string | null) => void;
   /** The Thread whose message box takes the focus once it is on screen. */
   focusTask: RefObject<string | null>;
 }>) {
-  const { narrow } = useApp();
-  // Side panels fit beside the conversation.
+  // The panel fits beside the conversation.
   const sheetInline = usePanelStand() === 'beside';
   const shown = usePane((pane) => pane.shown);
   const stale = usePane((pane) => pane.stale);
@@ -105,13 +96,8 @@ export const ThreadPane = memo(function ThreadPane({
             historyRequest={historyRequest}
             itemSeq={itemSeq}
             onHistoryReset={resetHistory}
-            expanded={expanded}
-            onExpand={narrow ? undefined : expand}
-            onCover={cover}
             sidePanelInline={sheetInline}
             changesRequest={changesRequest}
-            terminalOpen={!!terminalProject}
-            onTerminal={toggleTerminal}
             onSessionUpdate={onSessionUpdate}
             onInteractionUpdate={onInteractionUpdate}
             leading={leading}

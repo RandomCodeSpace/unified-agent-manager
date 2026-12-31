@@ -1,15 +1,24 @@
 import { Activity, useState, type ComponentProps } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import type { Changes, Item } from '../../src/api';
+import type { Changes, Item, SessionDetail } from '../../src/api';
 import { FileReferencesProvider } from '../../src/components/FileReferences';
 import { Markdown, PlainText, SessionContext, WorkdirContext } from '../../src/components/common';
 import { FilePreview } from '../../src/components/FilePreview';
+import { FilesTab } from '../../src/components/panel/FilesTab';
 import { Transcript } from '../../src/components/Transcript';
 import { ToolRow } from '../../src/components/transcript/toolStep';
 import { PanelWidth, PreviewBeside } from './panelWidth';
-import { PlaceContext, type PanelPlace } from '../../src/lib/panelTabs';
-import { PreviewContext, TempRootContext, type PreviewTarget } from '../../src/lib/previewContext';
+import {
+  PlaceContext,
+  newPanel,
+  openFile,
+  openFolder,
+  showOpened,
+  type FileTarget,
+  type PanelPlace,
+} from '../../src/lib/threadPanel';
+import { PreviewContext, TempRootContext, type OpenPreview, type PreviewTarget } from '../../src/lib/previewContext';
 import { stepName } from './details';
 import { isBehind } from './look';
 import { checked, wide } from './render';
@@ -31,37 +40,51 @@ const items: Item[] = [
 ];
 const text = '# Code review\n\nThe report contents are available.';
 
-/** `behind`: the file's tab is behind another. */
+const session = { id: 'task', workdir: '/repo' } as SessionDetail;
+const none = () => {};
+
+/** The conversation with the tab Files beside it. `behind`: that is behind another tab. */
 function Conversation({
   entries = items,
   working = false,
   behind = false,
-  changes,
+  changes = null,
 }: {
   entries?: Item[];
   working?: boolean;
   behind?: boolean;
-  changes?: Changes;
+  changes?: Changes | null;
 }) {
-  const [target, setTarget] = useState<PreviewTarget | null>(null);
+  const [panel, setPanel] = useState(newPanel);
+  const [image, setImage] = useState<{ target: FileTarget; from?: HTMLElement } | null>(null);
+  const open: OpenPreview = (target, from) => {
+    if (target.folder !== undefined) setPanel((p) => openFolder(p, target.folder));
+    else if (target.image) setImage({ target, from });
+    else setPanel((p) => openFile(p, { target, opener: null }));
+  };
+  const shown = panel.files.docs.find(({ key }) => key === panel.files.shown);
   return (
     <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={entries}>
-      <PreviewContext.Provider value={setTarget}>
+      <PreviewContext.Provider value={open}>
         <PreviewBeside
-          name={target && target.name}
-          onClose={() => setTarget(null)}
+          name={panel.front && (shown?.target.name ?? 'files')}
+          onClose={() => setPanel(newPanel())}
           file={
-            target && (
+            panel.front && (
               <Activity mode={behind ? 'hidden' : 'visible'}>
-                <FilePreview
-                  target={target}
-                  open
-                  sessionId="task"
-                  workdir="/repo"
+                <FilesTab
+                  session={session}
+                  panel={panel}
+                  shown={!behind}
+                  active
                   inline
-                  onClose={() => setTarget(null)}
-                  onClosed={() => {}}
                   changes={changes}
+                  onShow={(key) => setPanel((p) => ({ ...p, files: showOpened(p.files, key) }))}
+                  onOpen={open}
+                  onClose={() => setPanel(newPanel())}
+                  onChanges={none}
+                  onComment={none}
+                  onReverted={none}
                 />
               </Activity>
             )
@@ -77,6 +100,18 @@ function Conversation({
             working={working}
           />
         </PreviewBeside>
+        {image && (
+          <FilePreview
+            target={image.target}
+            open
+            session={session}
+            inline
+            onClose={() => {
+              setImage(null);
+              image.from?.focus();
+            }}
+          />
+        )}
       </PreviewContext.Provider>
     </FileReferencesProvider>
   );
@@ -123,6 +158,12 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** An entry of the menu of the open file. */
+async function action(name: string) {
+  fireEvent.click(await screen.findByRole('button', { name: 'File actions' }));
+  return screen.findByRole('menuitem', { name });
+}
 
 /** The number of the line that the view marks and goes to. */
 const marked = (root: ParentNode = document) =>
@@ -242,7 +283,7 @@ test('a name that several files have offers them, and the chosen one opens at th
   ).toEqual(matches);
   fireEvent.click(within(menu).getByRole('menuitem', { name: 'b/dup.txt' }));
   const panel = await screen.findByRole('complementary', { name: 'Preview dup.txt' });
-  expect(within(panel).getByText('b/dup.txt', { exact: false })).toBeTruthy();
+  expect(within(panel).getByRole('heading').title).toBe('b/dup.txt');
   await waitFor(() => expect(marked(panel)).toBe('2'));
 });
 
@@ -376,7 +417,8 @@ test('an absolute path into another project links to that file, named with its p
   expect(asked).toEqual(['/shop/web/page.html', '/shop/logo.png', '/etc/hosts.txt']);
   fireEvent.click(link);
   const panel = await screen.findByRole('complementary', { name: 'Preview page.html' });
-  expect(within(panel).getByRole('heading').textContent).toBe('page.htmlShop');
+  expect(within(panel).getByRole('heading').textContent).toBe('page.htmlweb/page.html');
+  expect(within(panel).getByText('Shop')).toBeTruthy();
   expect(await within(panel).findByText(/^Only this file is open\./)).toBeTruthy();
 });
 
@@ -677,7 +719,7 @@ test('an open preview reloads when a tool in the Thread changes its file', async
   view.rerender(<Conversation entries={[...items, edit]} />);
   expect(await screen.findByText('second version')).toBeTruthy();
   body = 'third version';
-  fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  fireEvent.click(await action('Read again'));
   expect(await screen.findByText('third version')).toBeTruthy();
 });
 
@@ -722,20 +764,11 @@ function OpenFile({
   target,
   behind = false,
   ...props
-}: Partial<ComponentProps<typeof FilePreview>> & { target: PreviewTarget; behind?: boolean }) {
+}: Partial<ComponentProps<typeof FilePreview>> & { target: FileTarget; behind?: boolean }) {
   return (
     <PanelWidth>
       <Activity mode={behind ? 'hidden' : 'visible'}>
-        <FilePreview
-          open
-          sessionId="task"
-          workdir="/repo"
-          inline
-          onClose={() => {}}
-          onClosed={() => {}}
-          target={target}
-          {...props}
-        />
+        <FilePreview open session={session} inline onClose={none} target={target} {...props} />
       </Activity>
     </PanelWidth>
   );
@@ -821,7 +854,7 @@ test('while the server cannot be reached a file keeps its text, unless the reade
   await waitFor(() => expect(reads()).toBeGreaterThan(before));
   await act(async () => {});
   expect(screen.getByText('still here')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  fireEvent.click(await action('Read again'));
   expect(await screen.findByText('Could not reach the server')).toBeTruthy();
 });
 
@@ -876,13 +909,13 @@ test('a cited line shows before the changes of its file, and no new version take
   const box = () => screen.getByRole('group', { name: 'File text' });
   const view = render(drawn('1'));
   // The bar has the change next to that line.
-  expect(await screen.findByText('Change 2 of 2')).toBeTruthy();
+  expect(await screen.findByText('2 of 2')).toBeTruthy();
   await waitFor(() => expect(marked()).toBe('20'));
   await act(async () => {});
   const at20 = box().scrollTop;
   expect(at20).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: 'Previous change' }));
-  expect(screen.getByText('Change 1 of 2')).toBeTruthy();
+  expect(screen.getByText('1 of 2')).toBeTruthy();
   await waitFor(() => expect(marked()).toBe('5'));
   expect(box().scrollTop).toBeLessThan(at20);
   // The reader is elsewhere as the agent moves that change.
@@ -891,7 +924,7 @@ test('a cited line shows before the changes of its file, and no new version take
   expect(place.top).toBe(400);
   Object.assign(now, { body: text('new'), lines: [8, 33, 40] });
   view.rerender(drawn('2'));
-  expect(await screen.findByText('Change 1 of 3')).toBeTruthy();
+  expect(await screen.findByText('1 of 3')).toBeTruthy();
   await act(async () => {});
   expect(box().scrollTop).toBe(400);
   // The link again.
@@ -916,10 +949,10 @@ test('back in front, a changed file has its marks at once and asks for its diff 
     <OpenFile target={target} behind={behind} changes={listed({ path: 'a.txt', digest })} />
   );
   const view = render(drawn(false));
-  await screen.findByText('Change 1 of 1');
+  await screen.findByText('1 of 1');
   view.rerender(drawn(true));
   view.rerender(drawn(false));
-  expect(screen.getByText('Change 1 of 1')).toBeTruthy();
+  expect(screen.getByText('1 of 1')).toBeTruthy();
   await act(async () => {});
   expect(diffs).toBe(1);
   view.rerender(drawn(false, '2'));
@@ -994,16 +1027,14 @@ test("a temporary file's access ends behind another tab and starts again in fron
   const view = render(draw(false));
   expect(await screen.findByText('temp')).toBeTruthy();
   expect(
-    screen.getByText(/expires after five minutes, or when this preview closes or goes behind another tab/),
+    screen.getByText(/expires after five minutes, or when this preview closes or goes behind something else/),
   ).toBeTruthy();
   view.rerender(draw(true));
   await waitFor(() => expect(calls).toEqual(['grant 1', 'revoke g1']));
   view.rerender(draw(false));
   expect(screen.getByText('temp')).toBeTruthy();
   await waitFor(() => expect(calls).toEqual(['grant 1', 'revoke g1', 'grant 2']));
-  await waitFor(() =>
-    expect(screen.getByRole('link', { name: 'Open in new tab' }).getAttribute('href')).toContain('g2'),
-  );
+  expect((await action('Open in new tab')).getAttribute('href')).toContain('g2');
 });
 
 test('a PDF opens in place', async () => {
@@ -1098,7 +1129,7 @@ test("the row's menu opens each file with a recorded edit, which has no key of i
   expect(opens).toEqual(['Open one/a.go', 'Open two/a.go', 'Open b.go']);
   fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open two/a.go' }));
   const panel = await screen.findByRole('complementary', { name: 'Preview a.go' });
-  expect(within(panel).getByText('src/two/a.go', { exact: false })).toBeTruthy();
+  expect(within(panel).getByRole('heading').title).toBe('src/two/a.go');
 });
 
 /** A reply of a Thread whose temporary folder is `/tmp`. */
@@ -1377,15 +1408,18 @@ test('a page reloads when a file in its folder changes, and shows its source or 
   view.rerender(<Conversation entries={[...entries, style, elsewhere]} />);
   expect(screen.getByTitle('Preview index.html')).toBe(reloaded);
 
-  fireEvent.click(screen.getByRole('radio', { name: 'Phone' }));
+  fireEvent.click(await action('Show at the width of a phone'));
   expect(screen.getByTitle('Preview index.html').className).toContain('w-phone');
+  fireEvent.click(await action('Fit the panel'));
+  expect(screen.getByTitle('Preview index.html').className).not.toContain('w-phone');
   fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
   expect(await screen.findByText('Site', { exact: false, selector: '.nd-listing-text' })).toBeTruthy();
   expect(screen.queryByTitle('Preview index.html')).toBeNull();
-  expect(screen.queryByRole('radio', { name: 'Phone' })).toBeNull();
+  await action('Read again');
+  expect(screen.queryByRole('menuitem', { name: 'Show at the width of a phone' })).toBeNull();
 });
 
-test('a folder reference opens its listing in the preview: files open, folders list in place, up goes back', async () => {
+test('a folder reference opens its listing in Files: files open, folders list in place, up goes back', async () => {
   const trees: string[] = [];
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost');
@@ -1422,9 +1456,9 @@ test('a folder reference opens its listing in the preview: files open, folders l
   expect(chips.map((chip) => chip.textContent)).toEqual(['src/', 'the sources']);
   fireEvent.click(chips[0]);
   const listing = await screen.findByRole('list', { name: 'Files in src' });
-  expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
-  expect(within(listing).getByRole('button', { name: 'src/app.go modified' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'src/lib/' }));
+  expect(screen.getByRole('complementary', { name: 'Preview files' })).toBeTruthy();
+  expect(within(listing).getByRole('button', { name: 'app.go modified' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'lib/' }));
   expect(await screen.findByRole('list', { name: 'Files in src/lib' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Up to src' }));
   await screen.findByRole('list', { name: 'Files in src' });
@@ -1443,7 +1477,7 @@ test('a folder reference opens its listing in the preview: files open, folders l
   expect(screen.getByRole('list', { name: 'Files in src', hidden: true })).toBeTruthy();
   fireEvent.click(within(lightbox).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
+  expect(screen.getByRole('complementary', { name: 'Preview files' })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(logo));
   fireEvent.click(
     within(await screen.findByRole('list', { name: 'Files in src' })).getByRole('button', { name: /app\.go/ }),
@@ -1451,7 +1485,7 @@ test('a folder reference opens its listing in the preview: files open, folders l
   const file = await screen.findByRole('complementary', { name: 'Preview app.go' });
   await waitFor(() => expect(file.textContent).toContain('package app'));
   // A file opened from the list goes back up to that list.
-  fireEvent.click(within(file).getByRole('button', { name: 'Up to src' }));
+  fireEvent.click(within(file).getByRole('button', { name: 'All files' }));
   expect(await screen.findByRole('list', { name: 'Files in src' })).toBeTruthy();
-  expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
+  expect(screen.getByRole('complementary', { name: 'Preview files' })).toBeTruthy();
 });

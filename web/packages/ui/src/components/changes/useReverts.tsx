@@ -1,7 +1,7 @@
 // Revert in Changes: it acts at once and leaves a line with Undo at its place (`reverted` of Nodaic's CodeFiles). Where it
 // cannot be undone, it asks first. Work can be lost here.
 import { ConfirmDialog, type CodeReverted } from '@nodaic/ui';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, errorCode, readOnly, type ChangeFile, type FileDiff, type SessionSummary } from '../../api';
 import { keptMap } from '../../lib/kept';
@@ -11,6 +11,13 @@ import type { DiffHunk } from './patch';
 
 /** They are there again when the Thread is; the service keeps what they need for longer. */
 const kept = keptMap<readonly CodeReverted[]>(32);
+/** Changes and an open file both show them. */
+const readers = new Set<() => void>();
+const NONE: readonly CodeReverted[] = [];
+const subscribe = (read: () => void) => {
+  readers.add(read);
+  return () => void readers.delete(read);
+};
 
 /** A part of a diff that somebody reverts. */
 export interface Part {
@@ -31,11 +38,13 @@ const count = (h: DiffHunk, sign: string) => h.lines.filter((line) => line[0] ==
 export function useReverts(session: SessionSummary, refresh: () => void) {
   const api = useApi();
   const { id } = session;
-  const [list, setList] = useState<readonly CodeReverted[]>(() => kept.get(id) ?? []);
+  const list = useSyncExternalStore(
+    subscribe,
+    useCallback(() => kept.get(id) ?? NONE, [id]),
+  );
   const change = (next: (was: readonly CodeReverted[]) => readonly CodeReverted[]) => {
-    const now = next(kept.get(id) ?? []);
-    kept.set(id, now);
-    setList(now);
+    kept.set(id, next(kept.get(id) ?? NONE));
+    for (const read of readers) read();
   };
   const confirm = useConfirm<Asked>();
   const [error, setError] = useState<string | null>(null);

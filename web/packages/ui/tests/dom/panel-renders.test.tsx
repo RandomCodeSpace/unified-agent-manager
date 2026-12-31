@@ -5,7 +5,7 @@ import { api } from '../../src/api';
 import { seed } from '../../src/mock/data';
 import { log, openFromMenu, openTask, openWhole, wide } from './render';
 
-/** How often each panel, a panel's head and its row of tabs, the rows of the diff and the code of a file were drawn. */
+/** How often each tab, a tab's line and the row of tabs, the rows of the diff and the code of a file were drawn. */
 const drawn = vi.hoisted(() => ({ count: {} as Record<string, number> }));
 const rowsOf = vi.hoisted(() => new Set<unknown>());
 const counted = vi.hoisted(() => (name: string) => {
@@ -26,7 +26,7 @@ vi.mock('../../src/components/FilePreview', async (original) => {
   return {
     ...actual,
     FilePreview: (props: Parameters<typeof actual.FilePreview>[0]) => {
-      counted(`Preview ${props.target.name}`);
+      counted(`File ${props.target.name}`);
       return actual.FilePreview(props);
     },
   };
@@ -35,19 +35,19 @@ vi.mock('../../src/components/ui/side-panel', async (original) => {
   const actual = await original<typeof import('../../src/components/ui/side-panel')>();
   return {
     ...actual,
-    PanelHeader: (props: Parameters<typeof actual.PanelHeader>[0]) => {
+    PanelBar: (props: Parameters<typeof actual.PanelBar>[0]) => {
       counted('head');
-      return actual.PanelHeader(props);
+      return actual.PanelBar(props);
     },
   };
 });
-vi.mock('../../src/components/task/TabStrip', async (original) => {
-  const actual = await original<typeof import('../../src/components/task/TabStrip')>();
+vi.mock('../../src/components/task/ThreadTabs', async (original) => {
+  const actual = await original<typeof import('../../src/components/task/ThreadTabs')>();
   return {
     ...actual,
-    TabStrip: (props: Parameters<typeof actual.TabStrip>[0]) => {
+    ThreadTabs: (props: Parameters<typeof actual.ThreadTabs>[0]) => {
       counted('tabs');
-      return actual.TabStrip(props);
+      return actual.ThreadTabs(props);
     },
   };
 });
@@ -85,16 +85,16 @@ afterEach(() => {
 const frame = (ms = 25) => act(() => vi.advanceTimersByTimeAsync(ms));
 const path = 'internal/vterm/redraw_test.go';
 
-/** t1 with Changes on a file, and that file whole in a second tab, both at rest. */
+/** t1 with Changes, and one of its files whole in Files, both at rest. */
 async function twoTabs() {
   wide();
   const { mock, user } = await openTask('t1');
   const diffs = vi.spyOn(api, 'changeFile');
   await openFromMenu(user, /^Changes/);
-  await screen.findByRole('complementary', { name: 'Changes' });
+  await screen.findByRole('tabpanel', { name: /^Changes/ });
   await openWhole(user, path);
-  const file = await screen.findByRole('complementary', { name: 'Preview redraw_test.go' });
-  await within(file).findByText(/^Change 1 of/);
+  const file = await screen.findByRole('tabpanel', { name: 'Files' });
+  await within(file).findByText(/^1 of \d/);
   // The colours of the code come later, and draw it one time more.
   await waitFor(() => expect(file.querySelector('.nd-listing-text > span[class]')).not.toBeNull());
   mock.broadcast('item', {
@@ -123,8 +123,8 @@ test('streamed words draw no panel, whichever tab is in front, and no tab reads 
   await user.click(screen.getByRole('tab', { name: /^Changes/ }));
   await frame(200);
   expect(await stream(200)).toEqual({});
-  await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
-  expect(await screen.findByText(/^Change 1 of/)).toBeTruthy();
+  await user.click(screen.getByRole('tab', { name: 'Files' }));
+  expect(await screen.findByText(/^1 of \d/)).toBeTruthy();
   await frame(200);
   expect(await stream(300)).toEqual({});
   await user.click(screen.getByRole('tab', { name: /^Work/ }));
@@ -139,7 +139,7 @@ test('a press on a tab draws the panel that comes and the one that leaves once e
   await user.click(screen.getByRole('tab', { name: /^Changes/ }));
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Changes/ }));
   await frame(100);
-  expect(drawn.count['Preview redraw_test.go']).toBe(1);
+  expect(drawn.count['File redraw_test.go']).toBe(1);
   expect(drawn.count.Changes).toBe(1);
 });
 

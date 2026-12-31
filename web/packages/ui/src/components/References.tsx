@@ -145,7 +145,6 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
     <li id={id} className={cn('min-w-0', bad && 'text-error')}>
       <Row
         size="small"
-        title={jump ? 'Show where this thread defined it' : undefined}
         onClick={jump ? () => locate(target) : undefined}
         mark={resolved ? <Dot tone={DOT[tone]} /> : <CircleDashed aria-hidden="true" className="size-2.5 text-faint" />}
         end={state ? <Blocks items={chip} /> : undefined}
@@ -166,7 +165,7 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
             const jumpTo = c.item_id && locate ? () => locate(c.item_id!) : undefined;
             return (
               <li key={`${c.item_id ?? ''}:${k}`} className="min-w-0">
-                <Row size="small" title={jumpTo ? 'Show where this thread defined it' : undefined} onClick={jumpTo}>
+                <Row size="small" onClick={jumpTo}>
                   <span className="block break-words whitespace-normal text-body">
                     {c.noun ? <span className="text-muted">{c.noun} · </span> : null}
                     {c.title}

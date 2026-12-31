@@ -9,6 +9,8 @@ export interface ActionItem {
   onSelect?: () => void;
   /** Opens this address in a new tab, as a link: the browser's own menu can copy it. */
   href?: string;
+  /** The address is a file to save under this name. */
+  download?: string;
   disabled?: boolean;
   /** Why it is disabled; shown under the item so the rule is visible, not guessed. */
   reason?: string;
@@ -110,7 +112,9 @@ export function ActionItems({ items }: Readonly<{ items: ActionItem[] }>) {
             movesFocus={takesFocus}
             disabled={!!disabled}
             reason={reason}
-            {...(look.href ? { href: look.href, target: '_blank' } : { onClick: () => onSelect?.() })}
+            {...(look.href
+              ? { href: look.href, ...(look.download ? { download: look.download } : { target: '_blank' as const }) }
+              : { onClick: () => onSelect?.() })}
           >
             {label}
           </MenuItem>

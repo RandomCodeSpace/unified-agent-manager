@@ -11,7 +11,6 @@ export { Task } from './Task';
 export { NewTaskPane } from './task/NewTaskPane';
 export { SettleGuard } from './SettleGuard';
 export { ShipDialog } from './ShipDialog';
-export { CommandRunner } from './CommandRunner';
 export { RestartConfirm } from './UamService';
 export { Toasts } from './Toasts';
 export { ConfirmDialog } from '@nodaic/ui';

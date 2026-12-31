@@ -1,11 +1,5 @@
 import { streamSse } from '../lib/commandRunner.ts';
-import {
-  PREVIEW_BYTES,
-  previewMetadata,
-  readTextPreview,
-  type PreviewMetadata,
-  type TextPreview,
-} from '../lib/preview.ts';
+import type { PreviewMetadata, TextPreview } from '../lib/preview.ts';
 import { foregroundRead } from '../lib/reads.ts';
 import type { BodyReference } from './types-events.ts';
 import type { Attachment } from './types-platform.ts';
@@ -292,6 +286,8 @@ export function createTransport() {
     return foregroundRead(
       () =>
         bounded(cancelled, async (signal) => {
+          // With the first file: the page starts without it.
+          const { PREVIEW_BYTES, previewMetadata, readTextPreview } = await import('../lib/preview.ts');
           const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
             let response: Response;
             try {

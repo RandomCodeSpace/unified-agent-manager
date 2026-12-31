@@ -121,7 +121,7 @@ test.each([1024, 1440])(
     expect(document.querySelector('[data-draft=""]')?.contains(draft)).toBe(true);
     const lines = draft.closest<HTMLElement>('.nd-listing')!;
     const top = lines.scrollTop;
-    await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
+    await user.click(sheet.getByRole('button', { name: 'Full width' }));
     // The list has its place beside the lines, and needs no button.
     expect(sheet.getByRole('list', { name: 'Changed files' })).toBeTruthy();
     expect(sheet.queryByRole('button', { name: '3 files' })).toBeNull();
@@ -130,7 +130,8 @@ test.each([1024, 1440])(
     expect(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }).textContent?.trim()).toBe(
       'Show beside the thread Esc',
     );
-    expect(sheet.getByRole('button', { name: 'Close changes' }).title).toBe('Close changes');
+    const close = width === 1440 ? 'Close the panel' : 'Close changes';
+    expect(sheet.getByRole('button', { name: close }).title).toBe(close);
     // The sidebar's list of threads, which the expanded panel covers too.
     const threads = () => document.querySelector('nav[aria-label="Threads"]')!.closest('[inert]');
     if (width === 1440) {
@@ -138,8 +139,8 @@ test.each([1024, 1440])(
       expect(threads()).toBeTruthy();
     }
     await user.keyboard('{Escape}');
-    expect(await sheet.findByRole('button', { name: 'Expand changes' })).toBeTruthy();
-    expect(sheet.getByRole('button', { name: 'Close changes' }).title).toBe('Close changes (Esc)');
+    expect(await sheet.findByRole('button', { name: 'Full width' })).toBeTruthy();
+    expect(sheet.getByRole('button', { name: close }).title).toBe(`${close} (Esc)`);
     // Back from expanded, the list is behind its button again.
     expect(sheet.queryByRole('list', { name: 'Changed files' })).toBeNull();
     expect(file.getByRole('textbox')).toBe(draft);
@@ -195,7 +196,7 @@ test('the file viewer offers no Revert for a file the service will not revert', 
   await (await changedFile(path)).findByText(/func TestRedrawReplaysFocusEvents/);
   expect((await changedFile(path)).queryByRole('button', { name: 'Revert' })).toBeNull();
   await openWhole(user, path);
-  const viewer = within(await screen.findByRole('dialog', { name: 'Preview redraw_test.go' }));
-  expect(await viewer.findByText(/^Change 1 of \d+$/, {}, { timeout: 8000 })).toBeTruthy();
+  const viewer = within(await screen.findByRole('dialog', { name: 'Files' }));
+  expect(await viewer.findByText(/^1 of \d+$/, {}, { timeout: 8000 })).toBeTruthy();
   expect(viewer.queryByRole('button', { name: 'Revert', exact: true })).toBeNull();
 });

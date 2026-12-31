@@ -21,7 +21,7 @@ import { readJSON } from './storage';
 import { keepAside, rereadAsides } from './asides';
 import { backupEventsFor } from './backupEvents';
 import { reviewKey, staleReviewKeys } from './reviewKeys';
-import { forgetThread } from './kept';
+import { forget } from './kept';
 
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;
@@ -313,12 +313,13 @@ export function useEventStream({
         if (data.name === 'session_removed' || data.name === 'project_removed') sweptMembership.current = null;
         if (data.name === 'session_removed') {
           forgetArchive(data.session_id);
-          forgetThread(data.session_id);
+          forget(data.session_id);
           dropDraft(draftKey(data.session_id), reviewKey(data.session_id));
         }
         if (data.name === 'project_removed') {
           dropDraft(newTaskKey(data.project_id));
-          for (const s of store.now().sessions) if (s.project_id === data.project_id) forgetThread(s.id);
+          forget(data.project_id);
+          for (const s of store.now().sessions) if (s.project_id === data.project_id) forget(s.id);
         }
         // A rewind may drop recorded events that cached archive pages still hold.
         if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);

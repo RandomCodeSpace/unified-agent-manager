@@ -46,6 +46,8 @@ type FileEntry struct {
 	// it ("modified", "added", "untracked", "deleted", ...), or "changed" for a
 	// folder that holds changed files. Empty when unchanged or unknown.
 	Status string `json:"status,omitempty"`
+	// Size is set by Tree only, for a file: its bytes.
+	Size int64 `json:"size,omitempty"`
 }
 
 // FileList answers GET /api/sessions/{id}/files and
@@ -410,7 +412,7 @@ func listDir(ctx context.Context, workdir, dir string) (FileList, error) {
 		case info.IsDir():
 			out.Files = append(out.Files, FileEntry{Path: rel, Type: "directory", Status: status[name]})
 		case info.Mode().IsRegular():
-			out.Files = append(out.Files, FileEntry{Path: rel, Type: "file", Status: status[name]})
+			out.Files = append(out.Files, FileEntry{Path: rel, Type: "file", Status: status[name], Size: info.Size()})
 		}
 	}
 	sort.Slice(out.Files, func(i, j int) bool {

@@ -72,7 +72,7 @@ export function useViewFocus({
     if (!viewOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || keysTaken() || editing()) return;
-      if (e.target instanceof Element && e.target.closest('[data-command-runner]')) return;
+      if (e.target instanceof Element && e.target.closest('[data-terminal]')) return;
       closeView();
     };
     document.addEventListener('keydown', onKey);

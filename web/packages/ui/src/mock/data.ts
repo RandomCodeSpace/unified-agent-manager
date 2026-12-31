@@ -2181,6 +2181,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: "Chart this month's commits",
       title: '',
       state: 'completed',
+      artifacts: 2,
       created_at: ago(14),
       updated_at: ago(11),
       items: [
@@ -3567,7 +3568,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
   }
   // The repository's unsaved git work, shared by its Tasks (SessionSummary.git_pending): p1's changed files and the commit mock/git.ts has it ahead by.
   for (const t of tasks)
-    if (t.project_id === 'p1' && !t.worktree && !t.git_pending) t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
+    if (t.project_id === 'p1' && !t.worktree && !t.git_pending)
+      t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
 
   return {
     meta,

@@ -5,7 +5,7 @@ import { expect, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type ChangeFile, type Changes, type FileDiff, type SessionSummary } from '../../src/api';
 import { ChangesSheet } from '../../src/components/Changes';
-import type { PanelPlace } from '../../src/lib/panelTabs';
+import type { PanelPlace } from '../../src/lib/threadPanel';
 
 export const changed = (path: string, more: Partial<ChangeFile> = {}): ChangeFile => ({
   path,

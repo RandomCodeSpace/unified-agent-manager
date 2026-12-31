@@ -1,9 +1,8 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { ApiError, describeError, type FileGrant } from '../api';
-import { fileKey } from './panelTabs';
+import { fileKey, type FileTarget } from './threadPanel';
 import { previewMetadata, PreviewOwner, type PreviewMetadata, type TextPreview } from './preview';
-import type { PreviewTarget } from './previewContext';
 
 /** What was read of a file. */
 interface FileRead {
@@ -21,13 +20,13 @@ interface FileRead {
 }
 
 /**
- * The body of one open file. It is read as the file comes to the front, which another tab hid, and again when `edits`
+ * The body of one open file. It is read as the file comes to the front, which something else hid, and again when `edits`
  * or `digest`, what Changes says of the file, moves; what is shown stays until the new read answers. A temporary file's
  * access ends when it leaves the front. A link to another line of the file reads nothing.
  */
 export function useFilePreview(
   sessionId: string,
-  target: PreviewTarget,
+  target: FileTarget,
   active: boolean,
   { edits, digest }: { edits: number; digest?: string },
 ) {
@@ -42,7 +41,7 @@ export function useFilePreview(
   if (digest !== undefined && digest !== moved.digest)
     setMoved({ digest, n: moved.digest === undefined ? moved.n : moved.n + 1 });
   const { grant } = read;
-  const shown = useMemo<PreviewTarget>(
+  const shown = useMemo<FileTarget>(
     () =>
       target.tempPath === undefined || !grant
         ? target
@@ -58,7 +57,7 @@ export function useFilePreview(
 
   const load = async (asked: boolean) => {
     // An image shows at once; one that is a file is asked for as well.
-    if ((target.image && !target.file) || target.folder !== undefined) return;
+    if (target.image && !target.file) return;
     const controller = requests.start();
     const answer = (next: (was: FileRead) => Partial<FileRead>) => {
       if (requests.owns(controller))

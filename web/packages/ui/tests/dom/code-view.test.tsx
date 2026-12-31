@@ -10,20 +10,24 @@ vi.mock('../../src/lib/highlight', async (load) => {
   return { ...real, highlight: vi.fn(real.highlight) };
 });
 
+// That it goes to a cited line far from the start is in e2e/file-links.spec.ts: here nothing has a size.
 test('a long file is there at once, and each part of it gets its colours a slice per frame', async () => {
   const lines = 1000;
   const text =
     Array.from({ length: lines }, (_, i) => `export const value${i + 1} = compute("line ${i + 1}");`).join('\n') + '\n';
-  const { container } = render(<CodeView path="src/big.ts" text={text} line={lines} />);
+  const { container } = render(<CodeView path="src/big.ts" text={text} line={3} />);
   const shown = () => [...container.querySelectorAll('.nd-listing-line')];
-  await waitFor(() => expect(shown().at(-1)!.textContent).toContain(`line ${lines}`));
-  expect(shown().at(-1)!.getAttribute('aria-current')).toBe('location');
+  await waitFor(() => expect(shown().length).toBeGreaterThan(100));
+  expect(shown()[2].textContent).toContain('line 3');
+  expect(shown()[2].getAttribute('aria-current')).toBe('location');
   // The highlighter loads, then the slices light up in turn until the last line has its colours.
+  const slices = () => vi.mocked(highlighter.highlight).mock.calls.map(([, code]) => code.split('\n').length);
+  await waitFor(() => expect(slices().reduce((sum, n) => sum + n, 0)).toBe(lines));
+  expect(Math.max(...slices())).toBe(150);
+  const last = shown().length;
   await waitFor(() =>
-    expect(shown().at(-1)!.querySelector('[data-kind="string"]')?.textContent).toBe(`"line ${lines}"`),
+    expect(shown().at(-1)!.querySelector('[data-kind="string"]')?.textContent).toBe(`"line ${last}"`),
   );
-  const slices = vi.mocked(highlighter.highlight).mock.calls.map(([, code]) => code.split('\n').length);
-  expect(Math.max(...slices)).toBe(150);
 });
 
 test('opening the removed lines of a change makes it the change in view, and closing them does not', async () => {

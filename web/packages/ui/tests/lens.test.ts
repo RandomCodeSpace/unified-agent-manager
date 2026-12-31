@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parsePatch } from 'diff';
-import { hunkText, lensChanges, runText } from '../src/lib/lens.ts';
+import { hunkText, lensChanges, runHunk } from '../src/lib/lens.ts';
+
+const runText = (hunk, run) => hunkText(runHunk(hunk, run));
 
 const before = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].join('\n') + '\n';
 // Two runs in one hunk: b changed, then e removed and e2 + e3 added.
@@ -49,14 +51,14 @@ test('lensChanges marks each run on the new file, with the lines it removed', ()
     );
   }));
 
-test('runText reverses one run and leaves the others in the file', () =>
+test('runHunk reverses one run and leaves the others in the file', () =>
   repo(({ patch, apply, read }) => {
     const [h] = parsePatch(patch)[0].hunks;
     apply(runText(h, 1));
     assert.equal(read(), ['a', 'B', 'c', 'd', 'e', 'f', 'g'].join('\n') + '\n');
   }));
 
-test('runText of the first run, then hunkText of the rest, takes the file back to HEAD', () =>
+test('runHunk of the first run, then hunkText of the rest, takes the file back to HEAD', () =>
   repo(({ patch, apply, read }) => {
     const [h] = parsePatch(patch)[0].hunks;
     apply(runText(h, 0));

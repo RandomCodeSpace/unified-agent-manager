@@ -151,13 +151,7 @@ export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Rece
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
                 {s.item_id && locate ? (
-                  <Row
-                    size="tiny"
-                    className="w-fit max-w-full"
-                    mark={glyph}
-                    title="Show the call."
-                    onClick={() => void locate(s.item_id!)}
-                  >
+                  <Row size="tiny" className="w-fit max-w-full" mark={glyph} onClick={() => void locate(s.item_id!)}>
                     {words}
                   </Row>
                 ) : (

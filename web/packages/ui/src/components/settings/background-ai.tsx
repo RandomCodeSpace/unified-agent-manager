@@ -82,7 +82,6 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
           call.outcome === 'error' &&
           call.reason && <span className="text-caption text-error [overflow-wrap:anywhere]">{call.reason}</span>
         }
-        title={task && 'Open the thread'}
         onClick={task && (() => openTask(task.id))}
       >
         <span className="font-medium">{purposeLabel(call.purpose)}</span>{' '}

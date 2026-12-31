@@ -625,9 +625,10 @@ test("a background command opens its output, and the count line opens the column
   );
   // A row that opens a panel closes the sheet.
   await waitFor(() => expect(workSheet()).toBeNull());
-  const output = await screen.findByRole('dialog', { name: 'Command output' });
-  await user.click(within(output).getByRole('button', { name: 'Close command output' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command output' })).toBeNull());
+  const output = await screen.findByRole('dialog', { name: 'Terminal' });
+  expect(await within(output).findByRole('heading', { level: 2, name: /Repeat the redraw tests/ })).toBeTruthy();
+  await user.click(within(output).getByRole('button', { name: 'Close terminal' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Terminal' })).toBeNull());
   await openChanges(user);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
 });
@@ -832,8 +833,8 @@ describe('a folder without git', () => {
       const { user } = await openTask('t20');
       const row = await screen.findByRole('button', { name: new RegExp(`^${words}.*Show the evidence$`) });
       await user.click(row);
-      expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
-      await user.click(screen.getByRole('button', { name: 'Close changes' }));
+      expect(await screen.findByRole('tabpanel', { name: /^Changes/ })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Close the panel' }));
       const menu = await openMenu(user, 'Thread actions');
       expect(menu.getByRole('menuitem', { name: 'Evidence' })).toBeTruthy();
     },

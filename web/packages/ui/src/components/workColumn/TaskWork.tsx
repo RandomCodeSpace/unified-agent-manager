@@ -4,7 +4,7 @@
 import { readOnly, type Project, type SessionDetail } from '../../api';
 import { turnBusy } from '../../lib/turnState';
 import { SpecSection } from '../SpecKit';
-import type { TaskPanels } from '../task/TaskSidePanels';
+import type { ThreadPanelControl } from '../task/useThreadPanel';
 import { AgentsSection } from './agents';
 import { ChangesSection } from './changes';
 import { CommandsSection } from './commands';
@@ -19,13 +19,13 @@ export function TaskWork({
   noGit,
   content: { todos, spec, links, counts },
   actions,
-  panels: { changes, openChangedFile },
+  control: { changes, openChangedFile },
 }: Readonly<{
   session: SessionDetail;
   noGit: Project['no_git'];
   content: WorkContent;
   actions: WorkActions;
-  panels: TaskPanels;
+  control: ThreadPanelControl;
 }>) {
   const working = turnBusy(session.state);
   const fusion = !!session.turn_activity?.fusion || (session.model === 'auto' && !!session.turn_timings?.length);

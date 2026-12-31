@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import type { CommandResult, SessionDetail, Submission } from '../../api';
-import { isPanelOutput, panelOutput, type CommandOutput } from '../CommandOutput';
+import { isPanelOutput, panelOutput, type CommandOutput } from '../../lib/commandOutput';
 import type { ToolsHandle } from '../ComposerTools';
 import { useApp } from '../common';
 import type { ComposerRequest } from './useRequest';

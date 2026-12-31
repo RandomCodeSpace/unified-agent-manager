@@ -3,7 +3,7 @@ import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
 import { memo, useMemo, useRef } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { pruneFiles } from '../lib/composer';
-import { withQuote } from '../lib/quote';
+import { after, withQuote } from '../lib/quote';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
@@ -148,12 +148,13 @@ function ComposerView({
     if (next.trim() && next !== text) picks.stay();
   }
 
+  const extend = (next: string) => {
+    box.placeCaret(next.length);
+    updateText(next, next.length);
+  };
   useQuote(box, fill, !!busy, {
-    quote: (quote) => {
-      const next = withQuote(text, quote);
-      box.placeCaret(next.length);
-      updateText(next, next.length);
-    },
+    quote: (quote) => extend(withQuote(text, quote)),
+    text: (more) => extend(after(text, more)),
     aside: kept.askAside,
   });
 

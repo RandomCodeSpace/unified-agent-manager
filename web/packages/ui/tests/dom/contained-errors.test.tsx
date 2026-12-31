@@ -70,7 +70,7 @@ test('a side panel that throws is one muted line in its place; the conversation 
   panelThrows = true;
   const { user } = await openTask('t1');
   await openChanges(user, /^Changes 3 files\b.*Show them$/);
-  expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
+  expect(await screen.findByText('This tab could not be shown.')).toBeTruthy();
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);
   expect(composer().disabled).toBe(false);
@@ -82,10 +82,10 @@ test('a side panel that throws is one muted line in its place; the conversation 
   const before = title();
   window.location.hash = '#task=t3';
   await waitFor(() => expect(title()).not.toBe(before));
-  await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('This tab could not be shown.')).toBeNull());
   await openFromMenu(user, /^Changes/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
-  expect(screen.queryByText('This panel could not be shown.')).toBeNull();
+  expect(screen.queryByText('This tab could not be shown.')).toBeNull();
   quiet.mockRestore();
 });
 
@@ -94,9 +94,9 @@ test('a Changes panel that throws closes from its failure line, and opening it a
   panelThrows = true;
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes 3 files$/);
-  expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Close changes' }));
-  await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
+  expect(await screen.findByText('This tab could not be shown.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  await waitFor(() => expect(screen.queryByText('This tab could not be shown.')).toBeNull());
   panelThrows = false;
   await openFromMenu(user, /^Changes 3 files$/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();

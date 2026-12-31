@@ -24,9 +24,9 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
-// The web terminal (docs/reference/web-design-notes.md, "Web terminal (opt-in)"): while Settings →
-// Terminal is on, a POST at a Project runs one command in a shell there and
-// streams what it prints as server-sent events. There is no PTY and no input:
+// The web terminal (docs/reference/web-design-notes.md, "Web terminal"): a POST at a Project
+// runs one command in a shell there and streams what it prints as server-sent
+// events. There is no PTY and no input:
 // each command is a shell of its own, and the page carries the directory a
 // command ended in to the next one. A command lives exactly as long as its
 // request.

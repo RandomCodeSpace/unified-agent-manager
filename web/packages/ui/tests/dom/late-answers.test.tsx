@@ -7,7 +7,7 @@ import type { ApiClient, Aside, Changes, GitLabPipelineState, SessionDetail, Tod
 import { ApiContext } from '../../src/ApiContext';
 import { useTaskAsides } from '../../src/components/AskAside';
 import { useGitLabOrigin } from '../../src/components/GitLabStrip';
-import { useTaskSidePanels } from '../../src/components/task/TaskSidePanels';
+import { useThreadPanel } from '../../src/components/task/useThreadPanel';
 import { useTodoRecords } from '../../src/components/workColumn/useTodos';
 import { threadOpened } from '../../src/lib/arrive';
 import { forgetAsides, rereadAsides } from '../../src/lib/asides';
@@ -94,19 +94,9 @@ test('changes: the first list shows with the other answers', async () => {
   const list = { supported: true, files: [] } as unknown as Changes;
   const session = { id: 't1', items: [], turn_timings: [] } as unknown as SessionDetail;
   const scrollerRef = { current: null };
-  const onCover = () => {};
   threadOpened();
   const { result } = renderHook(
-    () =>
-      useTaskSidePanels({
-        session,
-        live: false,
-        active: true,
-        expanded: false,
-        onCover,
-        sidePanelInline: true,
-        scrollerRef,
-      }),
+    () => useThreadPanel({ session, live: false, active: true, inline: true, scrollerRef }),
     around({ changes: read }),
   );
   await answer(0, list);

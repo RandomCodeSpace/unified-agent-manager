@@ -230,6 +230,10 @@ export type BackgroundCommand = BackgroundTasks['tasks'][number];
 export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) =>
   c.status !== 'completed' && c.status !== 'failed' && c.status !== 'cancelled';
 
+/** How a background command is, in the words of a subagent. */
+export const commandStatus = (c: Pick<BackgroundCommand, 'status'>): SubagentStatus =>
+  commandRunning(c) ? 'running' : (c.status as SubagentStatus);
+
 /** The background commands among the provider's shells, leaving out the ones an agent waits on; none while unknown. */
 export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] =>
   tasks?.known ? tasks.tasks.filter((c) => !c.sync) : [];

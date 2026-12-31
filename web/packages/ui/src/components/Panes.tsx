@@ -1,16 +1,14 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { Project } from '../api';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { BAR_BOX, BAR_ROW } from './common/status';
 import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
 import { Spinner } from './ui/spinner';
 import { NO_DRAFT, draftKey, keepDraft, readDraft } from '../lib/drafts';
-import { lostConnection, usePage, useStore } from '../lib/page';
+import { lostConnection, usePage } from '../lib/page';
 import { PaneContext, usePane, type PaneView as PaneFacts } from '../lib/shownPane';
 import type { PageCode } from '../lib/usePageCode';
 import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
 import type { ViewState } from '../lib/useViewState';
 import { Appear } from './ui/appear';
-import type { TerminalHandle } from './CommandRunner';
 import { Tag } from '@nodaic/ui';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
@@ -251,53 +249,4 @@ export function PaneView({
     [settingsOpen, routinesFor, newTask, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
   );
   return <PaneContext value={pane}>{children}</PaneContext>;
-}
-
-/** The terminal below the thread (app/PageFrame.tsx): the folder it runs in, a Project's or a worktree Thread's, and the button in the header that opens, moves or closes it. */
-export function useTerminalDock() {
-  const store = useStore();
-  // The Project it runs in, or null.
-  const [terminalId, setTerminalId] = useState<string | null>(null);
-  // The worktree Thread whose folder it runs in instead of the Project's, or null.
-  const [terminalTask, setTerminalTask] = useState<string | null>(null);
-  const nextTerminalTask = useRef<string | null>(null);
-  // Each opening is a terminal of its own.
-  const [terminalOpens, setTerminalOpens] = useState(0);
-  // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
-  const terminalPanel = useRef<TerminalHandle>(null);
-  const toggleTerminal = useCallback(
-    (projectId: string) => {
-      const { sessions, selectedId, projects } = store.now();
-      const pressed = sessions.find((s) => s.id === selectedId);
-      // A Thread in a worktree opens the terminal in its worktree.
-      const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
-      const to = terminalId === projectId && terminalTask === task ? null : projects.find((p) => p.id === projectId);
-      nextTerminalTask.current = task;
-      // A dock not yet mounted has no command to confirm for.
-      if (terminalId && terminalPanel.current && to !== undefined) terminalPanel.current.end(to);
-      else {
-        if (!terminalId) setTerminalOpens((n) => n + 1);
-        setTerminalId(to === null ? null : projectId);
-        setTerminalTask(to === null ? null : task);
-      }
-    },
-    [store, terminalId, terminalTask],
-  );
-  const closeTerminal = useCallback((to: Project | null) => {
-    setTerminalId(to?.id ?? null);
-    setTerminalTask(to ? nextTerminalTask.current : null);
-    if (!to) document.getElementById('terminal-link')?.focus();
-  }, []);
-  // A removed Project takes its terminal: the dock leaves.
-  const terminalProject = usePage((s) => (terminalId ? s.projects.find((p) => p.id === terminalId) : undefined));
-  return {
-    terminalId,
-    setTerminalId,
-    terminalProject,
-    terminalTask,
-    terminalOpens,
-    terminalPanel,
-    toggleTerminal,
-    closeTerminal,
-  };
 }

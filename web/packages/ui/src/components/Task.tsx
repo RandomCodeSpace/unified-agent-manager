@@ -22,7 +22,7 @@ import { TaskConversation } from './task/TaskConversation';
 import { TaskDock } from './task/TaskDock';
 import { TaskHeader } from './task/TaskHeader';
 import { TaskLinks } from './task/TaskLinks';
-import { OpenImage, TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
+import { OpenImage, ThreadPanel } from './task/ThreadPanel';
 import { ThreadFrame } from './task/ThreadFrame';
 import { useAnswering } from './task/useAnswering';
 import { useBranchAndRewind } from './task/useBranchAndRewind';
@@ -33,6 +33,7 @@ import { useRequestCards } from './task/useRequestCards';
 import { useStopCause } from './task/useStopCause';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
+import { useThreadPanel } from './task/useThreadPanel';
 import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
 import { useLiveDock } from './transcript/liveLine';
@@ -56,17 +57,10 @@ interface Props {
   /** The newest frame that changed the transcript's items (State.itemSeq): a page read ahead is used only if read after it. */
   itemSeq: number;
   onHistoryReset: (id: string) => void;
-  expanded: boolean;
-  onExpand?: (expanded: boolean) => void;
-  /** Changes covers the page, or not; as it opens (no value) the window decides. */
-  onCover: (cover?: boolean) => void;
-  /** Side panels (Changes, Files) sit beside the column (wide) rather than over it. */
+  /** The panel sits beside the conversation (wide) rather than over it. */
   sidePanelInline: boolean;
   /** A request from outside (the unsaved-work confirmation) to open this Thread's Changes, with when it was made. */
   changesRequest?: { id: string; at: number } | null;
-  /** The terminal docked under the app (App.tsx): whether it is open, and the toggle that opens it in a Project's folder or closes it. */
-  terminalOpen: boolean;
-  onTerminal: (projectId: string) => void;
   onSessionUpdate: (s: SessionSummary) => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
   /** Leading header control (the drawer button on narrow screens). */
@@ -96,13 +90,8 @@ export const Task = memo(function Task({
   historyRequest,
   itemSeq,
   onHistoryReset,
-  expanded,
-  onExpand,
-  onCover,
   sidePanelInline,
   changesRequest,
-  terminalOpen,
-  onTerminal,
   onSessionUpdate,
   onInteractionUpdate,
   leading,
@@ -130,13 +119,12 @@ export const Task = memo(function Task({
   const { setSinceMark } = sinceLeft;
 
   const scroller = useRef<HTMLElement>(null);
-  const panels = useTaskSidePanels({
+  const control = useThreadPanel({
     session,
+    project,
     live,
     active,
-    expanded,
-    onCover,
-    sidePanelInline,
+    inline: sidePanelInline,
     changesRequest,
     scrollerRef: scroller,
   });
@@ -173,6 +161,15 @@ export const Task = memo(function Task({
     (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
     [],
   );
+  const { leave, expanded } = control;
+  const addToMessage = useCallback(
+    (text: string) => {
+      explain(text, 'text');
+      // The message is under the panel.
+      if (!sidePanelInline || expanded) leave();
+    },
+    [explain, sidePanelInline, expanded, leave],
+  );
   const { question, answering, replied, workOn, onCardDecided } = useAnswering({
     session,
     autopilotOffered: !!settings.autopilot,
@@ -183,7 +180,7 @@ export const Task = memo(function Task({
   const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
   const requests = useRequestCards(session, answering?.interaction.id);
   const stopCause = useStopCause(session, liveItems, history.visibleItems, settings.custom_models);
-  const { changes } = panels;
+  const { changes } = control;
   const { historyLoading, state, compacting, turnEvidence, failures, line } = useTaskStatus({
     session,
     live,
@@ -195,12 +192,10 @@ export const Task = memo(function Task({
 
   const columnOpen = useWorkColumnOpen();
   const work = useWorkContent({ session, live, changes, noGit, turnEvidence, gitlabState });
-  const { evidence, workActions } = useEvidence(turnEvidence, liveItems, panels, !!work.counts.changes);
-  const column = useWorkColumn(columnOpen, work.any, sidePanelInline, panels);
-  // What opens a published page besides the actions menu: the work column, also closed, or the count
-  // line's Links, which is away while the composer edits or shows a plan.
+  const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control, !!work.counts.changes);
+  const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
+  // The count line is away while the composer edits or shows a plan.
   const countsHidden = !!editing || answering?.kind === 'plan';
-  const linksReached = (sidePanelInline && work.any) || (!!work.counts.links && !countsHidden);
   useKeepPlace(scroller);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
@@ -213,27 +208,26 @@ export const Task = memo(function Task({
       scroller={scroller}
       gitlabItems={gitlabItems}
       history={history}
-      panels={panels}
+      control={control}
       column={column}
       todos={work.todos}
       onSubagent={onSubagent}
     >
       <ThreadFrame
         inline={sidePanelInline}
-        expanded={expanded}
-        onExpand={onExpand}
-        panels={panels}
+        control={control}
         column={column}
         work={work.tab}
-        sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} panels={panels} />}
-        documents={
-          <TaskSidePanels
+        sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} control={control} />}
+        tabs={
+          <ThreadPanel
             session={session}
+            project={project}
             active={active}
-            expanded={expanded}
-            sidePanelInline={sidePanelInline}
+            inline={sidePanelInline}
             evidence={evidence}
-            panels={panels}
+            control={control}
+            onAdd={addToMessage}
           />
         }
       >
@@ -257,13 +251,12 @@ export const Task = memo(function Task({
               changes={changes}
               failures={failures}
               failureCause={stopCause.why?.cause}
-              onOpenChanges={panels.openChanges}
-              onRefreshChanges={panels.refreshChanges}
-              artifactsOpen={panels.artifactsOpen}
-              onToggleArtifacts={panels.toggleArtifacts}
-              terminalOpen={terminalOpen}
-              onTerminal={onTerminal}
-              linksShown={linksReached}
+              onOpenChanges={control.openChanges}
+              onRefreshChanges={control.refreshChanges}
+              onOpenFiles={control.openFiles}
+              terminalOpen={control.panel.front === 'terminal'}
+              terminalRuns={control.commandRuns}
+              onTerminal={control.toggleTerminal}
               evidence={!!work.links.checks}
               column={column.columnButton}
             />
@@ -289,7 +282,7 @@ export const Task = memo(function Task({
             compacting={compacting}
             noGit={noGit}
             answering={!!answering}
-            panels={panels}
+            control={control}
             branching={branching}
             editResend={editResend}
             requests={requests}
@@ -322,7 +315,7 @@ export const Task = memo(function Task({
                   onRename={renameInHeader}
                   onSessionUpdate={onSessionUpdate}
                   answering={viewed ? null : answering}
-                  onCommandOutput={panels.showOutput}
+                  onCommandOutput={control.openOutput}
                   editing={editing?.sessionId === session.id && !viewed ? editing : null}
                   subagent={viewed}
                   onThread={backToThread}
@@ -339,7 +332,7 @@ export const Task = memo(function Task({
             }
           />
         </div>
-        <OpenImage session={session} panels={panels} />
+        <OpenImage session={session} control={control} />
       </ThreadFrame>
     </TaskLinks>
   );
