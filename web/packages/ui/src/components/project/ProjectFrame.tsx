@@ -83,8 +83,8 @@ export function ProjectFrame({
           label={columnLabel}
           className={
             fixed
-              ? 'shrink-0 @max-2xl/page:-ms-px @max-2xl/page:max-h-1/2 @2xl/page:col-start-2 @2xl/page:row-span-2 @2xl/page:row-start-1 @2xl/page:w-70 @4xl/page:w-78 min-[85rem]:w-90'
-              : 'shrink-0 grow @max-3xl/page:-ms-px @3xl/page:col-start-2 @3xl/page:row-span-2 @3xl/page:row-start-1 @3xl/page:w-78 min-[85rem]:w-90'
+              ? 'shrink-0 @max-2xl/page:-ms-px @max-2xl/page:max-h-1/2 @2xl/page:col-start-2 @2xl/page:row-span-2 @2xl/page:row-start-1 @2xl/page:w-70 @4xl/page:w-78 @5xl/page:w-90'
+              : 'shrink-0 grow @max-3xl/page:-ms-px @3xl/page:col-start-2 @3xl/page:row-span-2 @3xl/page:row-start-1 @3xl/page:w-78 @5xl/page:w-90'
           }
         >
           <div className="flex flex-col gap-5 px-4 py-3 sm:px-4.5 sm:pt-2.5 sm:pb-4">{column}</div>
