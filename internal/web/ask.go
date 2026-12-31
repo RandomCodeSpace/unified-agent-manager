@@ -3,9 +3,11 @@ package web
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
 const (
@@ -105,14 +107,18 @@ func askOf(ix agentapi.Interaction) Ask {
 		a.permission(ix)
 	case ix.Kind == agentapi.InteractionQuestion && ix.Secret == nil:
 		a.question(ix)
-	case len(ix.Questions) > 0:
-		// A password request has its title only.
-		a.Title = questionTitle(ix)
 	default:
+		// The words of a program that asks for a password stay in the Thread.
 		a.Title = ix.Title
 	}
 	a.Title = clipRunes(a.Title, maxAskRunes)
 	return a
+}
+
+// showsNothing reports whether r takes no place on the screen, so that a text
+// with it is not the one that a person reads.
+func showsNothing(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // permission fills a in for a permission request.
@@ -138,7 +144,11 @@ func (a *Ask) permission(ix agentapi.Interaction) {
 	} else if d, _, _ := strings.Cut(about, "\n\n"); d != "" && d[0] != '{' && d[0] != '[' {
 		a.Detail = clipRunes(d, maxAskRunes)
 	}
-	a.Cut = a.Detail != about || tooLong(a.Title)
+	// The text must be all of the command, or of the one address, and show each
+	// sign of it.
+	command := strings.TrimSpace(ix.Command)
+	a.Cut = a.Detail != about || tooLong(a.Title) || command != "" && command != about || displaytext.SanitizeText(about) != about || strings.ContainsFunc(about, showsNothing) ||
+		slices.ContainsFunc(ix.URLs, func(url string) bool { return strings.TrimSpace(url) != about })
 	if len(ix.Options) > maxAskChoices || slices.ContainsFunc(ix.Options, func(o agentapi.Option) bool { return tooLong(o.Label) || tooLong(o.Hint) }) {
 		a.Cut = true
 		return

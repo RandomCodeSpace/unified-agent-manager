@@ -46,11 +46,12 @@ export function revertsMock(changes: () => Record<string, MockChange[]>) {
     if (i < 0) return refuse(410, 'undo_gone', 'This revert is undone already, or it is too old to undo.');
     const { project, before, at, left } = kept[i];
     const { path } = before;
-    if (patchOf(project, path) !== left)
+    const later = kept.slice(i + 1).some((u) => u.project === project && u.before.path === path);
+    if (later || patchOf(project, path) !== left)
       return refuse(
         409,
         'undo_changed',
-        kept.slice(i + 1).some((u) => u.project === project && u.before.path === path)
+        later
           ? `Undo the later revert of ${path} first.`
           : `${path} changed after the revert. Undo would lose that change.`,
         path,

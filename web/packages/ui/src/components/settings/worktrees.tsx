@@ -443,7 +443,7 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
 /** What of the list is being confirmed: a worktree with files that would be lost, or a branch nothing proves merged. */
 type Asked =
   | { worktree: WorktreeEntry; uncommitted: Uncommitted; branch?: undefined }
-  | { branch: KeptBranch; worktree?: undefined };
+  | { branch: KeptBranch; worktree?: undefined; uncommitted?: undefined };
 
 /** The worktrees biggest first, then the branches UAM made that have no folder, each with why it stays, and one clean-up of all that is merged. */
 function WorktreeList({
@@ -489,12 +489,12 @@ function WorktreeList({
         // The service names what would be lost, as it is now.
         const uncommitted = uncommittedRefusal(e);
         if (!uncommitted || force) throw e;
-        confirm.ask({ worktree: { ...w, uncommitted: uncommitted.total }, uncommitted });
+        confirm.ask({ worktree: w, uncommitted });
       }
     });
   const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b));
   const projectOf = (id?: string) => projects.find((p) => p.id === id);
-  const { worktree, branch } = confirm.target ?? {};
+  const { worktree, uncommitted, branch } = confirm.target ?? {};
   return (
     <section aria-labelledby="worktrees-title" className={cn(card, 'gap-2')}>
       {/* On a phone the button is a row of its own: 18px below, the 44px that it and the help above react on just meet. */}
@@ -570,7 +570,7 @@ function WorktreeList({
       <ConfirmDialog
         {...confirm.props}
         title={branch ? 'Delete this branch?' : 'Remove this worktree?'}
-        description={branch ? branchLoss(branch) : worktree && worktreeLoss(worktree)}
+        description={branch ? branchLoss(branch) : uncommitted && worktreeLoss(uncommitted)}
         confirmLabel={branch ? 'Delete branch' : 'Remove worktree'}
         variant="danger"
         errorText={error ?? undefined}
@@ -593,8 +593,11 @@ function WorktreeList({
   );
 }
 
-const worktreeLoss = (w: WorktreeEntry) =>
-  `${w.uncommitted} ${w.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`;
+function worktreeLoss({ total, incomplete }: Uncommitted) {
+  if (!total) return 'UAM could not read what is not committed here. All files in this folder will be lost.';
+  const files = `${total} ${total === 1 ? 'file is' : 'files are'} not committed and will be lost.`;
+  return incomplete ? `At least ${files} UAM could not read all of them.` : files;
+}
 
 /**
  * What deleting an unproven branch loses, by the commits that are nowhere else. What a reset or an amend took off it is

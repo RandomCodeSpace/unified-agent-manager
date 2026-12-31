@@ -315,7 +315,8 @@ without Autopilot.
 
 **Review unsaved work before confirming.** UAM warns you when work can get
 lost. **Open Changes** shows it. **Settle anyway** and **Archive anyway** do
-not commit or push anything.
+not commit or push anything. When UAM cannot read all the changes, it asks too,
+and says so.
 
 | Folder | What UAM checks |
 |---|---|

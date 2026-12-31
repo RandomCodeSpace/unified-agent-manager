@@ -1,7 +1,7 @@
 // Settings → Worktrees (src/mock/worktrees.ts): the disk, the Thread worktrees biggest first, and the removal log.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api, type Worktrees } from '../../src/api';
+import { api, ApiError, type Worktrees } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { TaskList } from '../../src/components/taskActions';
 import { WorktreesSettings } from '../../src/components/settings/worktrees';
@@ -68,6 +68,37 @@ describe('Settings → Worktrees', () => {
     expect(confirm.getByText(/stays, with 3 commits not pushed/)).toBeTruthy();
     await user.click(confirm.getByRole('button', { name: 'Remove worktree' }));
     await waitFor(() => expect(list.queryByText('Fix re-attach redraw regression')).toBeNull());
+  });
+
+  test('a worktree whose files UAM could not read says so, and goes only after the question says it too', async () => {
+    const { user, list } = await openWorktrees('?worktree=unread');
+    const remove = vi.spyOn(api, 'removeWorktree');
+    const row = rowOf(list, /Doctor/);
+    expect(row.getByText('Could not be read')).toBeTruthy();
+    expect(row.queryByText('Saved')).toBeNull();
+    const button = row.getByRole('button', { name: 'Remove worktree uam/doctor-terminal-line' });
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    await user.click(button);
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Remove this worktree?' }));
+    const says = 'UAM could not read what is not committed here. All files in this folder will be lost.';
+    expect(confirm.getByText(says)).toBeTruthy();
+    expect(remove.mock.calls.map(([, force]) => force)).toEqual([false]);
+    await user.click(confirm.getByRole('button', { name: 'Remove worktree' }));
+    await waitFor(() => expect(list.queryByText('Doctor: add terminal line')).toBeNull());
+    expect(remove.mock.calls.map(([, force]) => force)).toEqual([false, true]);
+  });
+
+  test('where UAM read only some of the files, the question says at least how many', async () => {
+    const { user, list } = await openWorktrees();
+    const files = [{ path: 'a.go', status: 'modified' }];
+    vi.spyOn(api, 'removeWorktree').mockRejectedValueOnce(
+      new ApiError(409, 'no', { code: 'worktree_unsaved', uncommitted: { total: 1, files, incomplete: true } }),
+    );
+    await user.click(rowOf(list, /Doctor/).getByRole('button', { name: /^Remove worktree/ }));
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Remove this worktree?' }));
+    expect(
+      confirm.getByText('At least 1 file is not committed and will be lost. UAM could not read all of them.'),
+    ).toBeTruthy();
   });
 
   test('each row of finished work says why it stays; the request it waits for is a link', async () => {

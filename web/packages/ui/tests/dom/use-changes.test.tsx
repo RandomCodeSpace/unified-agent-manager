@@ -1,9 +1,13 @@
 // When the page reads the list of changed files: once for each `files` event, as it comes back to the front, and once a
 // minute while Changes is open.
 import { act, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, type Changes, type SessionDetail } from '../../src/api';
 import { SLOW_LOOK_MS, useChanges } from '../../src/components/changes/useChanges';
+import { Page } from '../../src/lib/page';
+import { createPageStore, type PageStore } from '../../src/state/pageStore';
+import { initialState, type Connection } from '../../src/state';
 
 const list = (n: number) =>
   ({
@@ -16,7 +20,9 @@ const list = (n: number) =>
 /** The answers that the page waits for, in the order in which it asked. */
 let asked: { signal?: AbortSignal; answer: (n: number) => Promise<void>; fail: () => Promise<void> }[] = [];
 let visible: DocumentVisibilityState = 'visible';
+let page: PageStore;
 beforeEach(() => {
+  page = createPageStore(initialState, { append: () => {}, set: () => {}, delete: () => {} });
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-31T00:00:00Z'));
   asked = [];
@@ -42,13 +48,17 @@ const look = async (state: DocumentVisibilityState) => {
   visible = state;
   await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
 };
+const connection = (status: Connection) => act(async () => page.dispatch({ type: 'connection', status }));
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 async function thread(first: Partial<{ at: string; live: boolean; open: boolean }> = {}) {
   const view = renderHook(
     ({ at, live = false, open = false }: Partial<{ at: string; live: boolean; open: boolean }>) =>
       useChanges({ id: 't1', files_at: at } as SessionDetail, live, open),
-    { initialProps: first },
+    {
+      initialProps: first,
+      wrapper: ({ children }: { children: ReactNode }) => <Page.Provider value={page}>{children}</Page.Provider>,
+    },
   );
   // The answers of a Thread that opens show in one picture (lib/arrive).
   await asked[0].answer(1);
@@ -150,6 +160,37 @@ test('open Changes keeps its list under the error of a failed read, and a closed
   await t.props({ at: 'd', open: false });
   await asked[3].answer(4);
   expect([t.shown(), t.result.current.changesError]).toEqual(['4.go', null]);
+});
+
+test('a read that failed is done again when the connection is back, also with Changes closed', async () => {
+  const t = await thread({ at: 'a' });
+  await connection('reconnecting');
+  await t.props({ at: 'b' });
+  await asked[1].fail();
+  await connection('connected');
+  expect(asked).toHaveLength(3);
+  await asked[2].answer(3);
+  expect([t.shown(), t.result.current.changesError]).toEqual(['3.go', null]);
+  await connection('offline');
+  await connection('connected');
+  await wait(3 * SLOW_LOOK_MS);
+  expect(asked, 'a list without an error needs no other').toHaveLength(3);
+});
+
+test('a read that failed is done again a minute later, and as the page comes to the front', async () => {
+  const t = await thread({ at: 'a' });
+  await t.props({ at: 'b' });
+  await asked[1].fail();
+  await wait(SLOW_LOOK_MS - 10);
+  expect(asked).toHaveLength(2);
+  await wait(10);
+  await asked[2].fail();
+  await look('hidden');
+  await look('visible');
+  await asked[3].answer(4);
+  expect(t.shown()).toBe('4.go');
+  await wait(3 * SLOW_LOOK_MS);
+  expect(asked).toHaveLength(4);
 });
 
 test('with an older service, which sends no event, the start and the end of a turn are the sign', async () => {

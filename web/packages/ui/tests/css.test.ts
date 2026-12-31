@@ -193,7 +193,7 @@ const LOOKS = [
   ],
   [
     '@nodaic/ui/css/rows.css',
-    /\.nd-items-row\[data-current\]\{[^}]*background:var\(--nd-over\)/,
+    /\.nd-items-row\[data-current\]\{--nd-items-over:var\(--nd-row-selected\);background:var\(--nd-items-over\)/,
     'the open Thread row, or the card that hides it, has the selected ground',
   ],
   [

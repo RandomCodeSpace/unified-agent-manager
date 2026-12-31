@@ -98,6 +98,7 @@ export function WorktreeRow({
   asked: boolean;
   onRemove: () => void;
 }>) {
+  const asks = w.uncommitted > 0 || !!w.incomplete;
   return (
     <Row
       entry={w}
@@ -125,7 +126,7 @@ export function WorktreeRow({
         <>
           <Pending
             items={[
-              { icon: CircleDot, count: w.uncommitted, text: 'not committed' },
+              { icon: CircleDot, count: w.uncommitted, least: w.incomplete, text: 'not committed' },
               { icon: ArrowUp, count: w.unpushed, text: 'not pushed' },
             ]}
           />
@@ -136,8 +137,8 @@ export function WorktreeRow({
               className="sm:justify-self-end"
               aria-label={`Remove worktree ${w.branch || w.path}`}
               // Without files to lose it goes at once.
-              aria-haspopup={asked || w.uncommitted > 0 ? 'dialog' : undefined}
-              aria-expanded={asked || w.uncommitted > 0 ? asked : undefined}
+              aria-haspopup={asked || asks ? 'dialog' : undefined}
+              aria-expanded={asked || asks ? asked : undefined}
               disabled={busy}
               onClick={onRemove}
             >
@@ -190,9 +191,11 @@ export function BranchRow({
   );
 }
 
-/** What removing loses, in words with a shape per kind, or a muted Saved. */
-function Pending({ items }: Readonly<{ items: { icon: typeof Check; count: number; text: string }[] }>) {
-  const lost = items.filter((i) => i.count > 0);
+/** What removing loses, in words with a shape per kind, or a muted Saved. `least`: there can be more than `count`. */
+function Pending({
+  items,
+}: Readonly<{ items: { icon: typeof Check; count: number; least?: boolean; text: string }[] }>) {
+  const lost = items.filter((i) => i.count > 0 || i.least);
   if (!lost.length) {
     return (
       <span className="flex shrink-0 items-center gap-1 text-caption text-muted">
@@ -203,10 +206,10 @@ function Pending({ items }: Readonly<{ items: { icon: typeof Check; count: numbe
   }
   return (
     <span className="flex shrink-0 flex-col gap-0.5 text-caption text-warning">
-      {lost.map(({ icon: Icon, count, text }) => (
+      {lost.map(({ icon: Icon, count, least, text }) => (
         <span key={text} className="flex items-center gap-1 whitespace-nowrap">
           <Icon aria-hidden="true" className="size-3.5" />
-          {count} {text}
+          {least ? (count ? `At least ${count} ${text}` : 'Could not be read') : `${count} ${text}`}
         </span>
       ))}
     </span>

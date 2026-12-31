@@ -46,6 +46,18 @@ test('the demo refuses a revert without undo where one was promised, and does it
   assert.equal(state.p1.length, 2);
 });
 
+test('the demo undoes the later revert first, also where both left the same text', () => {
+  const { revert, undoRevert, state } = demo();
+  const undos = ['a.go', 'a.go'].map((path) => {
+    const [, answer] = revert('t1', 'p1', { path, undo: true });
+    state.p1.push(change('a.go'));
+    return (answer as { undo: string }).undo;
+  });
+  state.p1.pop();
+  assert.equal(undoRevert('t1', undos[0])[0], 409);
+  assert.equal(undoRevert('t1', undos[1])[0], 204);
+});
+
 test('the client sends that the page offers Undo, and the name of the undo', async () => {
   const sent: { url: string; body: unknown }[] = [];
   const before = globalThis.fetch;

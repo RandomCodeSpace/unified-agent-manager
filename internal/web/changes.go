@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -436,42 +435,74 @@ func (r *gitRepo) status(ctx context.Context) ([]statusEntry, bool, error) {
 // statusWith is status with git's --untracked-files as given: "no" leaves out
 // the files git does not track. more are other options of git status.
 func (r *gitRepo) statusWith(ctx context.Context, untracked string, more ...string) ([]statusEntry, bool, error) {
-	args := append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=" + untracked}, more...)
-	out, code, stderr, err := runGit(ctx, r.git, r.top, maxStatusBytes+1, args...)
-	if err != nil {
-		return nil, false, err
-	}
-	if code != 0 {
-		return nil, false, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
-	}
-	truncated := len(out) > maxStatusBytes
-	if truncated {
-		// The last record may be cut short: keep only whole ones.
-		out = out[:bytes.LastIndexByte(out[:maxStatusBytes], 0)+1]
-	}
-	return parseStatus(out), truncated, nil
+	var entries []statusEntry
+	size := 0
+	err := r.eachStatus(ctx, func(e statusEntry) {
+		if size += len(e.path) + len(e.orig) + 4; size <= maxStatusBytes {
+			entries = append(entries, e)
+		}
+	}, untracked, more...)
+	return entries, size > maxStatusBytes, err
 }
 
-// parseStatus reads `git status --porcelain=v1 -z`: "XY path\0", with the
-// original path following as its own field for renames and copies.
-func parseStatus(out []byte) []statusEntry {
-	var entries []statusEntry
-	fields := strings.Split(string(out), "\x00")
-	for i := 0; i < len(fields); i++ {
-		f := fields[i]
-		if len(f) < 4 || f[2] != ' ' {
-			continue
-		}
-		x, y := f[0], f[1]
-		e := statusEntry{path: f[3:], status: statusName(x, y), x: x, y: y, untracked: x == '?' && y == '?'}
-		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
-			i++ // the original path
-			if x == 'R' && i < len(fields) {
-				e.orig = fields[i]
-			}
-		}
-		entries = append(entries, e)
+// eachStatus gives visit each changed path, so a list of any length is read to
+// its end and need not be held. Its options are those of statusWith.
+func (r *gitRepo) eachStatus(ctx context.Context, visit func(statusEntry), untracked string, more ...string) error {
+	args := append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=" + untracked}, more...)
+	code, stderr, err := runGitTo(ctx, r.git, r.top, nil, nil, &statusReader{visit: visit}, args...)
+	if err == nil && code != 0 {
+		err = newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
 	}
+	return err
+}
+
+// statusReader reads `git status --porcelain=v1 -z` as it comes: "XY path\0",
+// with the original path following as its own field for renames and copies.
+type statusReader struct {
+	visit func(statusEntry)
+	part  []byte
+	// moved waits for its original path.
+	moved *statusEntry
+}
+
+func (s *statusReader) Write(p []byte) (int, error) {
+	s.part = append(s.part, p...)
+	rest := s.part
+	for {
+		field, after, whole := bytes.Cut(rest, []byte{0})
+		if !whole {
+			break
+		}
+		s.field(string(field))
+		rest = after
+	}
+	s.part = append(s.part[:0], rest...)
+	return len(p), nil
+}
+
+func (s *statusReader) field(f string) {
+	if e := s.moved; e != nil {
+		if s.moved = nil; e.x == 'R' {
+			e.orig = f
+		}
+		s.visit(*e)
+		return
+	}
+	if len(f) < 4 || f[2] != ' ' {
+		return
+	}
+	x, y := f[0], f[1]
+	e := statusEntry{path: f[3:], status: statusName(x, y), x: x, y: y, untracked: x == '?' && y == '?'}
+	if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+		s.moved = &e
+		return
+	}
+	s.visit(e)
+}
+
+// parseStatus reads what git status printed.
+func parseStatus(out []byte) (entries []statusEntry) {
+	_, _ = (&statusReader{visit: func(e statusEntry) { entries = append(entries, e) }}).Write(out)
 	return entries
 }
 
@@ -788,6 +819,16 @@ func runGitInput(ctx context.Context, git, dir string, stdin io.Reader, limit in
 
 // runGitEnv is runGitInput with env added to git's environment.
 func runGitEnv(ctx context.Context, git, dir string, env []string, stdin io.Reader, limit int, args ...string) ([]byte, int, string, error) {
+	stdout := &cappedBuffer{limit: limit}
+	code, stderr, err := runGitTo(ctx, git, dir, env, stdin, stdout, args...)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	return stdout.buf.Bytes(), code, stderr, nil
+}
+
+// runGitTo is runGitEnv with git's standard output, whole, to stdout.
+func runGitTo(ctx context.Context, git, dir string, env []string, stdin io.Reader, stdout io.Writer, args ...string) (int, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	argv := append([]string{"-C", dir}, gitBase...)
@@ -796,22 +837,21 @@ func runGitEnv(ctx context.Context, git, dir string, env []string, stdin io.Read
 	cmd.Stdin = stdin
 	// Optional locks off keeps `git status` from rewriting the index.
 	cmd.Env = append(append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_PAGER=cat"), gitCeiling(dir)...), env...)
-	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: 4096}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 5 * time.Second // longer than a busy machine needs to close the output
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return nil, 0, "", newError(http.StatusGatewayTimeout, "git did not finish in time")
+		return 0, "", newError(http.StatusGatewayTimeout, "git did not finish in time")
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return stdout.buf.Bytes(), exitErr.ExitCode(), stderr.buf.String(), nil
+		return exitErr.ExitCode(), stderr.buf.String(), nil
 	}
 	if err != nil {
-		return nil, 0, "", newError(http.StatusBadGateway, "git failed: %s", shortError(err))
+		return 0, "", newError(http.StatusBadGateway, "git failed: %s", shortError(err))
 	}
-	return stdout.buf.Bytes(), 0, stderr.buf.String(), nil
+	return 0, stderr.buf.String(), nil
 }
 
 // maxGitText is the longest output that gitText gives.
@@ -870,58 +910,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// repoPaths names a Thread's files as git lists them in one work tree.
-type repoPaths struct {
-	top, dir string            // resolved: the work tree and the Thread's folder
-	folders  map[string]string // resolved folders, by the path given
-}
-
-func newRepoPaths(top, dir string) repoPaths {
-	return repoPaths{resolvedPath(top), resolvedPath(dir), map[string]string{}}
-}
-
-// of returns the names in the work tree, slash-separated, of the file a tool
-// gave as p, relative to the Thread's folder or absolute: its place once the
-// links on the way to it are followed, then the path as written, which a
-// folder since replaced by a link still has in git. A path outside the work
-// tree has none. A link to a file is named itself, not its target.
-func (r repoPaths) of(p string) []string {
-	return r.names(r.real(p), rawJoin(r.dir, p))
-}
-
-// written is of for a file an edit tool wrote. Writing to a link changes
-// the file it points to, so that file is named first.
-func (r repoPaths) written(p string) []string {
-	raw := rawJoin(r.dir, p)
-	return r.names(resolvedPath(raw), r.real(p), raw)
-}
-
-// real is p with the links in its folder resolved.
-func (r repoPaths) real(p string) string {
-	folder, name := filepath.Split(rawJoin(r.dir, p))
-	real, ok := r.folders[folder]
-	if !ok {
-		real = resolvedPath(folder)
-		r.folders[folder] = real
-	}
-	return filepath.Join(real, name)
-}
-
-// names are the paths inside the work tree, relative to it, each once.
-func (r repoPaths) names(paths ...string) []string {
-	var names []string
-	for _, p := range paths {
-		rel, err := filepath.Rel(r.top, p)
-		if err != nil || !filepath.IsLocal(rel) || rel == "." {
-			continue
-		}
-		if rel = filepath.ToSlash(rel); !slices.Contains(names, rel) {
-			names = append(names, rel)
-		}
-	}
-	return names
 }
 
 func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {

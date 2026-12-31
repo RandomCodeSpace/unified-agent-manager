@@ -2,23 +2,19 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
-	"io"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
-	"path/filepath"
 	"slices"
 	"syscall"
 )
 
 // The undo of a revert (docs/guide/git-and-gitlab.md#Changes). What a revert
-// takes away can be in no commit, so it is kept before the revert writes, in
-// memory, with the Thread. An undo writes it back only where each file is
-// still as the revert left it: so it never takes away what came after.
+// takes away can be in no commit, so it is kept in memory, with the Thread. An
+// undo writes it back only where each file is still as the revert left it: so it
+// never takes away what came after.
 
 const (
 	// maxUndoFile is the largest file that is kept, maxUndoBytes and maxUndos
@@ -37,268 +33,48 @@ const (
 	codeUndoChanged = "undo_changed"
 )
 
-var errNotKept = errors.New("cannot be kept for an undo")
-
-// revertUndo is what brings back one revert.
+// revertUndo is what brings back one revert. seq grows with each revert of any
+// Thread.
 type revertUndo struct {
 	id, top string
+	seq     uint64
 	files   []undoFile
 }
 
 func (u *revertUndo) size() (n int) {
 	for _, f := range u.files {
-		n += len(f.before.data) + len(f.inWay.data)
+		n += len(f.before.data)
 	}
 	return n
 }
 
-// has reports whether the revert changed path.
-func (u *revertUndo) has(path string) bool {
-	return slices.ContainsFunc(u.files, func(f undoFile) bool { return f.path == path })
+// complete reports whether u has all that it needs to bring the revert back.
+func (u *revertUndo) complete() bool {
+	return u.size() <= maxUndoBytes && !slices.ContainsFunc(u.files, func(f undoFile) bool { return !f.before.kept || len(f.before.data) > maxUndoFile })
 }
 
-// undoFile is one path that a revert changes: how it was before, and how the
-// revert left it.
+// changed reports whether the revert changed path.
+func (u *revertUndo) changed(path string) bool {
+	return slices.ContainsFunc(u.files, func(f undoFile) bool { return f.path == path && !f.before.same(f.after) })
+}
+
+// undoFile is one path that a revert changed: how it was before, and how the
+// revert left it. made are the folders of path that the revert made, the outer
+// ones first.
 type undoFile struct {
-	path string
-	// folder is the folder of path with its links resolved: an undo writes
-	// where the revert did, or not at all.
-	folder        string
+	path          string
 	before, after pathState
-	// way is a file or a link that was in the place of a folder of path, which
-	// Git deletes to restore path (inTheWay), and inWay how it was; "" for none.
-	way   string
-	inWay pathState
-	// made are the folders of path that were not there, the outer ones first.
-	made []string
-}
-
-// pathState is what is at a path: nothing, a file or a link. sum is of the
-// bytes of a file or the target of a link, which data has when they are kept.
-type pathState struct {
-	there bool
-	mode  fs.FileMode
-	sum   [sha256.Size]byte
-	data  []byte
-}
-
-func (s pathState) same(o pathState) bool {
-	return s.there == o.there && s.mode == o.mode && s.sum == o.sum
-}
-
-// readState reads what is at path without following a link there. It keeps the
-// content when keep is set; errNotKept says that it cannot: the file is larger
-// than maxUndoFile, or it is a folder or a special file.
-func readState(root *os.Root, path string, keep bool) (pathState, error) {
-	info, err := root.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return pathState{}, nil
-	}
-	if err != nil {
-		return pathState{}, err
-	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		target, err := root.Readlink(path)
-		return pathState{there: true, mode: info.Mode().Type(), sum: sha256.Sum256([]byte(target)), data: []byte(target)}, err
-	}
-	if !info.Mode().IsRegular() {
-		return pathState{}, errNotKept
-	}
-	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return pathState{}, err
-	}
-	defer func() { _ = f.Close() }()
-	if info, err = f.Stat(); err != nil {
-		return pathState{}, err
-	}
-	if !info.Mode().IsRegular() || keep && info.Size() > maxUndoFile {
-		return pathState{}, errNotKept
-	}
-	state := pathState{there: true, mode: info.Mode()}
-	if !keep {
-		hash := sha256.New()
-		_, err = io.Copy(hash, f)
-		hash.Sum(state.sum[:0])
-		return state, err
-	}
-	if state.data, err = io.ReadAll(io.LimitReader(f, maxUndoFile+1)); err == nil && len(state.data) > maxUndoFile {
-		err = errNotKept
-	}
-	state.sum = sha256.Sum256(state.data)
-	return state, err
+	made          []string
 }
 
 // undoable reports whether a revert of path can have an undo, as the listing
-// says before the owner reverts. keepForRevert decides.
+// says before the owner reverts. RevertChange decides.
 func undoable(root *os.Root, path string) bool {
 	info, err := root.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true
-	}
 	if err != nil {
-		at, err := inTheWay(root, path)
-		return err == nil && at != path && (at == "" || undoable(root, at))
+		return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 	}
 	return info.Mode()&fs.ModeSymlink != 0 || info.Mode().IsRegular() && info.Size() <= maxUndoFile
-}
-
-// keepForRevert keeps what is at paths now, before a revert writes there. An
-// error says that this revert can have no undo.
-func (r *gitRepo) keepForRevert(paths ...string) (*revertUndo, error) {
-	root, err := os.OpenRoot(r.top)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	u := &revertUndo{id: rand.Text(), top: r.top}
-	for _, p := range paths {
-		f := undoFile{path: p, folder: resolvedFolder(r.top, p)}
-		at, err := inTheWay(root, p)
-		if err != nil {
-			return nil, err
-		}
-		if at != "" && at != p {
-			f.way = at
-			if f.inWay, err = readState(root, at, true); err != nil {
-				return nil, err
-			}
-		}
-		// Behind a link in the way there can be another file at p, which a
-		// restore leaves alone and the removal of a new file takes away. One that
-		// cannot even be looked at, as outside the repository, is not removed.
-		if f.before, err = readState(root, p, true); err != nil {
-			if _, unseen := root.Lstat(p); f.way == "" || unseen == nil {
-				return nil, err
-			}
-		}
-		for i, c := range p {
-			if c != '/' {
-				continue
-			}
-			if _, err := root.Lstat(p[:i]); f.way != "" && i >= len(f.way) || errors.Is(err, fs.ErrNotExist) {
-				f.made = append(f.made, p[:i])
-			}
-		}
-		u.files = append(u.files, f)
-	}
-	if u.size() > maxUndoBytes {
-		return nil, errNotKept
-	}
-	return u, nil
-}
-
-// resolvedFolder is the folder of name in the work tree top, with its links resolved.
-func resolvedFolder(top, name string) string {
-	return resolvedPath(filepath.Join(top, filepath.FromSlash(path.Dir(name))))
-}
-
-// left notes how the revert left the files.
-func (u *revertUndo) left() error {
-	root, err := os.OpenRoot(u.top)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	for i := range u.files {
-		f := &u.files[i]
-		if f.way != "" {
-			now, err := readState(root, f.way, false)
-			if err == nil && now.same(f.inWay) {
-				f.way, f.inWay, f.made = "", pathState{}, nil // the revert went through the link
-			} else {
-				f.before, f.folder = pathState{}, resolvedFolder(u.top, f.path) // the other file is still where the link leads
-			}
-		}
-		if f.after, err = readState(root, f.path, false); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// changed is the first path that is not as the revert left it, "" for none.
-func (u *revertUndo) changed(root *os.Root) string {
-	for _, f := range u.files {
-		if now, err := readState(root, f.path, false); err != nil || !now.same(f.after) || resolvedFolder(u.top, f.path) != f.folder {
-			return f.path
-		}
-		if f.way == "" {
-			continue
-		}
-		// What was in the way comes back in the place of the folders that the
-		// revert made, so nothing else may be in them.
-		for i, dir := range f.made {
-			next := f.path
-			if i+1 < len(f.made) {
-				next = f.made[i+1]
-			}
-			if names, err := fs.ReadDir(root.FS(), dir); err != nil || len(names) != 1 || path.Join(dir, names[0].Name()) != next {
-				return dir
-			}
-		}
-	}
-	return ""
-}
-
-// restore writes back what the revert took away. The last file of the revert
-// is first: a rename's new path is there again before its old one goes, so
-// that a failure in between loses neither.
-func (u *revertUndo) restore(root *os.Root) error {
-	for _, f := range slices.Backward(u.files) {
-		if f.before.there {
-			if err := root.MkdirAll(path.Dir(f.path), 0o755); err != nil {
-				return err
-			}
-			if err := f.before.write(root, f.path); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := root.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		for _, dir := range slices.Backward(f.made) {
-			// A folder that has another file by now stays.
-			if err := root.Remove(dir); err != nil && f.way != "" {
-				return err
-			}
-		}
-		if f.way != "" {
-			if err := f.inWay.write(root, f.way); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// write puts the state at name, in one step: a failure leaves what is there.
-func (s pathState) write(root *os.Root, name string) (err error) {
-	next := path.Join(path.Dir(name), ".uam-undo-"+rand.Text())
-	defer func() {
-		if err != nil {
-			_ = root.Remove(next)
-		}
-	}()
-	if s.mode&fs.ModeSymlink != 0 {
-		if err := root.Symlink(string(s.data), next); err != nil {
-			return err
-		}
-		return root.Rename(next, name)
-	}
-	f, err := root.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(s.data)
-	if err == nil {
-		err = f.Chmod(s.mode)
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	return root.Rename(next, name)
 }
 
 // keepUndo keeps u with the Thread and lets the oldest go. The caller holds
@@ -314,6 +90,28 @@ func (files *threadChangedFiles) keepUndo(u *revertUndo) {
 	}
 }
 
+// laterRevertLocked is the path of u that a later revert of any Thread changed
+// too, "" for none: what that one took away is in between. A settled Thread
+// cannot undo its own, so nothing waits for it. The caller holds Manager.mu.
+func (m *Manager) laterRevertLocked(u *revertUndo) string {
+	for _, s := range m.sessions {
+		if s.readOnlyLocked() != nil {
+			continue
+		}
+		for _, later := range s.files.undos {
+			if later.top != u.top || later.seq <= u.seq {
+				continue
+			}
+			for _, f := range u.files {
+				if later.changed(f.path) {
+					return f.path
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // UndoRevert brings back what the revert named undo took away: bytes, mode,
 // kind and old name. It changes nothing, and says why, when a file is not as
 // the revert left it. Two reverts of one file are undone the last one first.
@@ -326,33 +124,23 @@ func (m *Manager) UndoRevert(ctx context.Context, id, undo string) error {
 	files := &t.session.files
 	m.mu.Lock()
 	err = t.session.readOnlyLocked()
-	at := slices.IndexFunc(files.undos, func(u *revertUndo) bool { return u.id == undo && u.top == repo.top })
 	var u *revertUndo
-	var later []*revertUndo
-	if at >= 0 {
-		u, later = files.undos[at], slices.Clone(files.undos[at+1:])
+	later := ""
+	if at := slices.IndexFunc(files.undos, func(u *revertUndo) bool { return u.id == undo && u.top == repo.top }); at >= 0 {
+		u = files.undos[at]
+		later = m.laterRevertLocked(u)
 	}
 	m.mu.Unlock()
-	if err != nil {
+	switch {
+	case err != nil:
 		return err
-	}
-	if u == nil {
+	case u == nil:
 		return &Error{Status: http.StatusGone, Code: codeUndoGone, Message: "This revert is undone already, or it is too old to undo."}
+	case later != "":
+		return undoRefused(later, "Undo the later revert of "+later+" first.")
 	}
-	root, err := os.OpenRoot(repo.top)
-	if err != nil {
-		return newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
-	}
-	defer func() { _ = root.Close() }()
-	if changed := u.changed(root); changed != "" {
-		message := changed + " changed after the revert. Undo would lose that change."
-		if slices.ContainsFunc(later, func(l *revertUndo) bool { return l.has(changed) }) {
-			message = "Undo the later revert of " + changed + " first."
-		}
-		return &Error{Status: http.StatusConflict, Code: codeUndoChanged, Refs: []string{changed}, Message: message}
-	}
-	if err := u.restore(root); err != nil {
-		return newError(http.StatusConflict, "could not undo the revert: %s", shortError(err))
+	if err := u.bringBack(); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	files.undos = slices.DeleteFunc(files.undos, func(o *revertUndo) bool { return o == u })
@@ -360,6 +148,63 @@ func (m *Manager) UndoRevert(ctx context.Context, id, undo string) error {
 	m.mu.Unlock()
 	m.refreshBranches(ctx, true, t.projectID)
 	return nil
+}
+
+func undoRefused(path, message string) error {
+	return &Error{Status: http.StatusConflict, Code: codeUndoChanged, Refs: []string{path}, Message: message}
+}
+
+// bringBack puts each file back as it was before the revert, or changes none.
+// The last file of the revert is first: a rename's new path is there again
+// before its old one goes.
+func (u *revertUndo) bringBack() error {
+	root, err := os.OpenRoot(u.top)
+	if err != nil {
+		return newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
+	}
+	defer func() { _ = root.Close() }()
+	var puts []*filePut
+	for _, f := range slices.Backward(u.files) {
+		put, err := openPut(root, f.path, 0)
+		if err == nil {
+			defer put.close()
+			if !put.from.same(f.after) {
+				err = &changedError{path: f.path}
+			} else if puts = append(puts, put); f.before.there {
+				err = put.stage(f.before.mode, true, fillWith(f.before.data))
+			}
+		}
+		if err != nil {
+			return undoFailed(f.path, err)
+		}
+	}
+	if err := putFiles(puts); err != nil {
+		return undoFailed(u.files[0].path, err)
+	}
+	for _, f := range u.files {
+		for _, dir := range slices.Backward(f.made) {
+			_ = root.Remove(dir) // one that has another file by now stays
+		}
+	}
+	return nil
+}
+
+// undoFailed says why an undo of the revert of path changed nothing.
+func undoFailed(path string, err error) error {
+	var changed *changedError
+	var blocked *blockedError
+	switch {
+	case errors.As(err, &blocked):
+		path = blocked.at
+	case errors.As(err, &changed):
+		path = changed.path
+		if len(changed.left) > 0 {
+			return undoRefused(path, fmt.Sprintf("%s changed during the undo. The other text is in %s.", path, changed.left))
+		}
+	case !errors.Is(err, errNotAFile):
+		return newError(http.StatusConflict, "could not undo the revert: %s", shortError(err))
+	}
+	return undoRefused(path, path+" changed after the revert. Undo would lose that change.")
 }
 
 func (s *Server) handleUndoRevert(w http.ResponseWriter, r *http.Request) {
