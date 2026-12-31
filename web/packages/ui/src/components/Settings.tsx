@@ -23,7 +23,8 @@ import { HealthPage } from './settings/health';
 import { LookPage } from './settings/look';
 import { ModelsPage } from './settings/models';
 import { NewThreadsPage } from './settings/new-threads';
-import { CloseButton, PageFrameContext } from './settings/parts';
+import { PageHead } from './common/PageHead';
+import { PageFrameContext } from './settings/parts';
 import { SettingsRows } from './settings/save';
 import { SessionStatsPage } from './settings/session-stats';
 import { pageStates, pageWords } from './settings/summary';
@@ -185,10 +186,7 @@ export function SettingsView({
         )}
         {!page && (
           <div className="flex min-w-0 flex-1 flex-col">
-            <header className="flex h-14 shrink-0 items-center border-b border-hairline pr-2 pl-4">
-              <h1 className="flex-1 text-heading text-ink">Settings</h1>
-              <CloseButton onClose={onClose} />
-            </header>
+            <PageHead title="Settings" close="Close Settings" onClose={onClose} />
             {list}
           </div>
         )}

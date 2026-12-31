@@ -24,7 +24,6 @@ import {
   Plus,
   Timer,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -71,7 +70,7 @@ import {
 } from './routineFields';
 import { ActionItems, type ActionItem } from './ui/actions';
 import { Button } from './ui/button';
-import { ActivityHeader } from './ActivityHeader';
+import { PageHead } from './common/PageHead';
 
 const POLL_MS = 5000;
 
@@ -241,9 +240,9 @@ export function RoutinesView({
     .sort((a, b) => Date.parse(b.run.at) - Date.parse(a.run.at));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ActivityHeader
+      <PageHead
         leading={leading}
-        owner={
+        above={
           <RoutinesProjectPicker
             projects={projects}
             value={project?.id ?? null}
@@ -256,6 +255,8 @@ export function RoutinesView({
         }
         title="Routines"
         count={routines ? (counts.get(scope ?? 'all') ?? 0) : undefined}
+        close="Close routines"
+        onClose={onClose}
       >
         {routines && (
           <Button variant="primary" aria-label="New routine" onClick={() => setAdding(true)}>
@@ -265,10 +266,7 @@ export function RoutinesView({
             </span>
           </Button>
         )}
-        <Button size="icon-md" aria-label="Close routines" tone="neutral" onClick={onClose}>
-          <X />
-        </Button>
-      </ActivityHeader>
+      </PageHead>
       <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 text-ui sm:px-3">
         {deleteError && (
           <Note tone="error" role="alert">

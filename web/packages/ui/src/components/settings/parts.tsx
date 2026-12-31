@@ -1,6 +1,6 @@
 // What every page of Settings shares: its head, its rows, and the rows that save.
 import { AlertIcon, CircleCrossIcon, Disclosure, flash, List, ListItem, Note as NdNote, Setting } from '@nodaic/ui';
-import { ChevronLeft, Settings as Gear, X } from 'lucide-react';
+import { ChevronLeft, Settings as Gear } from 'lucide-react';
 import {
   createContext,
   useContext,
@@ -18,6 +18,7 @@ import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
 import { Note, Skeleton, useApp } from '../common';
 import type { settingSearch } from '../SettingsNav';
+import { PageHead } from '../common/PageHead';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Tip } from '../ui/tooltip';
@@ -86,28 +87,32 @@ export function Page({
   }, [part]);
   return (
     <section ref={area} aria-label={title} className="@container/page flex min-w-0 flex-1 flex-col">
-      <header className="flex min-h-[3.8125rem] shrink-0 flex-wrap items-center gap-2 border-b border-hairline pr-3 pl-6 max-[820px]:min-h-14 max-[820px]:gap-1 max-[820px]:pr-2 max-[820px]:pl-1">
-        {onList && (
-          <Tip label="All settings">
-            <Button ref={back} size="icon-md" tone="neutral" aria-label="All settings" onClick={onList}>
-              <ChevronLeft />
-            </Button>
-          </Tip>
-        )}
-        <div className="min-w-0 flex-1 py-1.5 max-[820px]:py-0">
-          <p className="flex h-5 items-center gap-1.5 text-meta text-muted">
+      <PageHead
+        leading={
+          onList && (
+            <Tip label="All settings">
+              <Button ref={back} size="icon-md" tone="neutral" aria-label="All settings" onClick={onList}>
+                <ChevronLeft />
+              </Button>
+            </Tip>
+          )
+        }
+        above={
+          <>
             <Gear aria-hidden="true" className="size-4" />
             {part ? `Settings, ${title}` : 'Settings'}
-          </p>
-          <h1 className="truncate text-heading text-ink">{part ?? title}</h1>
-        </div>
+          </>
+        }
+        title={part ?? title}
+        close="Close Settings"
+        onClose={onClose}
+      >
         {!onList && tools && (
-          <div className="flex flex-wrap items-center gap-2 @max-[40rem]/page:order-1 @max-[40rem]/page:w-full @max-[40rem]/page:pb-2.5">
+          <div className="flex flex-wrap items-center gap-2 @max-[40rem]/page:order-1 @max-[40rem]/page:w-full @max-[40rem]/page:pb-1">
             {tools}
           </div>
         )}
-        <CloseButton onClose={onClose} />
-      </header>
+      </PageHead>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1">
         {/* The space at the end is in the content, so that the foot of a long form stands on the lower edge. */}
         <div className="flex max-w-[96rem] flex-col gap-3 pb-8 max-[820px]:pb-6">
@@ -120,16 +125,6 @@ export function Page({
         </div>
       </div>
     </section>
-  );
-}
-
-export function CloseButton({ onClose }: Readonly<{ onClose: () => void }>) {
-  return (
-    <Tip label="Close Settings">
-      <Button size="icon-md" tone="neutral" aria-label="Close Settings" onClick={onClose}>
-        <X />
-      </Button>
-    </Tip>
   );
 }
 

@@ -1,11 +1,10 @@
 // The frame of the two pages of a project, as that of a thread: the head, the sheet with what the owner changes, and the
 // quiet column with what belongs to it. In a narrow place the column stands below the sheet.
 import { Heading, Pane, Separator } from '@nodaic/ui';
-import { X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { editing, keysTaken } from '../../lib/overlays';
-import { Button } from '../ui/button';
+import { PageHead } from '../common/PageHead';
 
 export function ProjectFrame({
   label,
@@ -61,22 +60,15 @@ export function ProjectFrame({
             : 'overflow-x-hidden overflow-y-auto @3xl/page:grid @3xl/page:grid-cols-[minmax(0,1fr)_auto] @3xl/page:grid-rows-[auto_minmax(0,1fr)] @3xl/page:overflow-hidden',
         )}
       >
-        {/* The measures of the head of a thread (task/TaskHeader.tsx). */}
-        <header className="sticky top-0 z-10 flex shrink-0 border-b border-hairline bg-canvas px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
-          <div className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}>
-            {leading}
-            <div className="flex min-w-0 flex-1 flex-col">
-              <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">{small}</div>
-              <h1 className="min-w-0 truncate text-heading text-ink max-sm:text-title" title={title}>
-                {title}
-              </h1>
-            </div>
-            {note && <span className="shrink-0 px-2 text-caption text-muted max-sm:hidden">{note}</span>}
-            <Button size="icon-md" aria-label="Close" title="Close (Esc)" tone="neutral" onClick={onClose}>
-              <X />
-            </Button>
-          </div>
-        </header>
+        <PageHead
+          leading={leading}
+          above={small}
+          title={title}
+          onClose={onClose}
+          className="sticky top-0 z-10 bg-canvas"
+        >
+          {note && <span className="shrink-0 px-2 text-caption text-muted max-sm:hidden">{note}</span>}
+        </PageHead>
         {children}
         <Separator className={fixed ? '@2xl/page:hidden' : '@3xl/page:hidden'} />
         <Pane

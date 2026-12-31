@@ -19,7 +19,7 @@ import {
 const visibleH1s = () =>
   Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
 const header = () => visibleH1s()[0] ?? screen.getByRole('heading', { level: 1 });
-const hasHeading = (name: string) => visibleH1s().some((h) => h.textContent === name);
+const hasHeading = (name: string) => visibleH1s().some((h) => h.textContent!.startsWith(name));
 
 /** Watches the page from now on; the returned check says whether an element matching `match` was ever added. */
 function seen(match: (el: Element) => boolean) {
@@ -220,7 +220,7 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toBe('Features'));
     history.pushState(null, '', '/#routines');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(header().textContent).toBe('Routines'));
+    await waitFor(() => expect(header().textContent).toMatch(/^Routines/));
   });
 
   test('a fragment that opens a view over the Thread closes the Thread reader floating outside the pane', async () => {
@@ -229,7 +229,7 @@ describe('app shell', () => {
     history.pushState(null, '', '/#routines');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Agents and commands"]')).toBeNull());
-    await waitFor(() => expect(header().textContent).toBe('Routines'));
+    await waitFor(() => expect(header().textContent).toMatch(/^Routines/));
   });
 
   test('a fragment the app does not know is replaced, not added', async () => {
@@ -253,7 +253,7 @@ describe('app shell', () => {
     const opener = side.getByRole('button', { name: 'Search threads' });
     await user.click(opener);
     await user.click(await screen.findByRole('button', { name: 'Routines of unified-agent-manager' }));
-    await waitFor(() => expect(header().textContent).toBe('Routines'));
+    await waitFor(() => expect(header().textContent).toMatch(/^Routines/));
     await user.click(screen.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(hasHeading('Routines')).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(opener));

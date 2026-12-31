@@ -211,7 +211,7 @@ describe('notifications', () => {
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
     );
-    await screen.findByRole('heading', { level: 1, name: 'Routines' });
+    await screen.findByRole('heading', { level: 1, name: /^Routines/ });
     await told;
     expect(shown.map((n) => n.title)).toEqual(['Fix it: Needs answer']);
   });

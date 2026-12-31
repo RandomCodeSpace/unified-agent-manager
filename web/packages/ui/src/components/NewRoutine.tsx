@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, resolveTaskDefaults, type Project, type Routine } from '../api';
@@ -19,7 +18,7 @@ import {
 } from './routineFields';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { ActivityHeader } from './ActivityHeader';
+import { PageHead } from './common/PageHead';
 
 export function NewRoutine({
   leading,
@@ -112,9 +111,9 @@ export function NewRoutine({
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @4xl:flex-row @4xl:overflow-hidden">
         <div className="flex min-w-0 flex-col @4xl:flex-1">
-          <ActivityHeader
+          <PageHead
             leading={leading}
-            owner={
+            above={
               <RoutinesProjectPicker
                 projects={projects}
                 value={projectId}
@@ -124,12 +123,11 @@ export function NewRoutine({
               />
             }
             title="New routine"
+            close="Close new routine"
+            onClose={onClose}
           >
             {submit(true)}
-            <Button size="icon-md" tone="neutral" aria-label="Close new routine" onClick={onClose}>
-              <X />
-            </Button>
-          </ActivityHeader>
+          </PageHead>
           <div className="min-h-0 px-4 py-4 @4xl:overflow-y-auto @4xl:px-6">
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
               <RoutinePrompt fields={fields} action={submit(false)} />
