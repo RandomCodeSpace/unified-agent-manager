@@ -95,7 +95,9 @@ that matters: say the rule again.
 
 The **Usage** button at the bottom of the sidebar shows how much is left on your Copilot
 account, in percent. Other programs use the same account. **Tools → Usage** shows what
-this Thread spent, with its subagents.
+this Thread spent, with its subagents. You can also open **Context and usage**
+in **Work**. **Scheduled** in **Work** lists the schedules the provider runs
+while the conversation is open. Select the time rule to see its exact value.
 
 The estimate in the model menu is the price of the input of **one request**. One
 message can make many requests, and the output costs too. Without a known price,
@@ -135,7 +137,8 @@ send. In a shared folder, it can list commits of others.
 ## Time split
 
 **Tools → Usage** also shows **Model time** and **Local time**. **Local time by
-tool** finds slow commands. Time that waits for you does not count.
+tool** finds slow commands. The bar also shows time spent waiting for you.
+The percentages compare model and local time only.
 
 ## Session stats
 
@@ -143,6 +146,8 @@ tool** finds slow commands. Time that waits for you does not count.
 permissions over all Copilot sessions of the machine. It has no text, commands or
 paths, but names of models and tools. **Scan again** updates it. The AI
 credits are those that Copilot reports. Your own models use none.
+The first line says how many sessions UAM read again. It uses saved counts
+for sessions that did not change.
 
 In **Every counter**, `calls_only_todos` and `calls_only_read_agent` count the model
 calls of the main agent that only used its todo list or only read a subagent's result.
@@ -177,7 +182,8 @@ names are:
 | `uam.computer_` | [[guide/my-computer|My computer]]: its `threads`, its `commands`, how many of them `failed`, and `not_there`: how often an agent wanted it and did not get it |
 
 To share the counts from a computer that lets no file out, select **QR codes** and take one
-picture of the four codes. They hold the same lines as **Copy**, compressed but not
+picture of the four codes. Use **Full window** to make them larger or enlarge
+one code at a time. **Back to the stats** returns to the report. The codes hold the same lines as **Copy**, compressed but not
 encrypted. On the other computer, `uam stats read` turns the text of the codes back into
 the lines:
 
@@ -210,6 +216,12 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
 **Usage** beside Settings compares tokens and cost over time and by model. It
 includes UAM and the local records of Copilot, Claude Code, Codex and OpenCode on
 this machine. Deleting a Thread does not change the totals.
+
+Choose **Today**, **7 days**, **30 days** or **Lifetime**. Each bar shows the
+model's share of all tokens. The input column excludes cache reads and writes.
+The cache rate is the share of all input that came from cache reads. **Token
+prices** opens the price settings. If a read fails, **Try again** asks for a
+new report. The account allowance comes from a separate source.
 
 UAM reads these records when you open **Usage**, then at most once a minute while it
 stays open, and else once a day. The page shows the last totals at once, and

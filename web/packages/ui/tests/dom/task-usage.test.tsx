@@ -64,8 +64,8 @@ async function openUsage() {
   if (tab.getAttribute('aria-selected') !== 'true') await userEvent.click(tab);
 }
 
-/** A tile's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).closest('dl')!.textContent;
+/** A summary row's whole text: its label, figure and sub line. */
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
 
 const draw = (selected = session, client = api) => drawTools(selected, client);
 
@@ -78,9 +78,9 @@ test('native usage reads on open, on pushed usage changes and on Refresh, preser
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
   // The chosen route, then the model it ran; the raw id stays in the tooltip.
   expect((await screen.findByText('Current model: auto → native-current')).title).toBe('native-current');
-  // The recorded figure is the tile; the native one stays apart in the caption, never added to it.
+  // The recorded figure is in the summary; the native one stays apart in the caption, never added to it.
   expect(tile('AI credits')).toBe('AI credits9.01 request');
-  expect(screen.getByText('AI credits', { selector: 'dt' }).closest('dl')!.hasAttribute('data-tile')).toBe(true);
+  expect(screen.getByText('AI credits', { selector: 'dt' }).closest('dl')!.hasAttribute('data-compact')).toBe(true);
   expect(screen.getByText(/^Native AI credits 2\.0 · Premium request cost 0\.5 · Model API time 700 ms$/)).toBeTruthy();
   expect(screen.getAllByText('2.0').length).toBe(1); // the agent's row; the model's AI credits are not reported
   await userEvent.click(screen.getByText('By model'));
@@ -159,20 +159,21 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   await userEvent.click(budget.getByRole('button', { name: 'Change' }));
   expect((budget.getByLabelText(/Stop after/) as HTMLInputElement).value).toBe('20');
   expect(budget.getByRole('button', { name: 'Set budget' })).toBeTruthy();
-  // Six tiles, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
-  const tiles = [
-    ...within(panel).getByText('Model time', { selector: 'dt' }).closest('dl')!.parentElement!.children,
-  ].map(shownText);
+  const timeBar = screen.getByRole('img', { name: /Time in this thread/ });
+  expect(timeBar.getAttribute('aria-label')).toMatch(/Model 4m 12s, Tools 6m 51s, Waited for you 2m 58s/);
+  // The counts, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
+  const tiles = [...within(panel).getByText('Model time', { selector: 'dt' }).closest('dl')!.children].map(shownText);
   expect(tiles).toEqual([
     'AI credits9.012 requests',
     'Model time4m 12s47 calls · 38%',
     'Local time6m 51s112 runs · 62%',
+    'Waited for you2m 58s3 requests',
     'Tokens in1.2M900.1K from cache',
     'Tokens out41.9K12K reasoning',
     'Code4 files+120−33',
   ]);
   expect(screen.getByRole('region', { name: 'This thread' }).textContent).toContain(
-    '2m 58s waiting on you (3 requests), not counted',
+    'The percentages exclude time waiting for you.',
   );
   // Four folds, closed, each with its table.
   const folds = [...panel.querySelectorAll<HTMLElement>(':scope > div > [data-panel-fold]')];
@@ -225,7 +226,7 @@ test('requests answered at once (auto-approved, under a second in all) put no wa
   await openUsage();
   await screen.findByText('Current model: auto → native-current');
   await waitFor(() => expect(tile('Local time')).toContain('112 runs'));
-  expect(screen.getByRole('region', { name: 'This thread' }).textContent).not.toContain('waiting on you');
+  expect(screen.getByRole('region', { name: 'This thread' }).textContent).not.toContain('Waited for you');
 });
 
 test('a subagent row is named by what it was asked to do, with its kind, not its ID', async () => {

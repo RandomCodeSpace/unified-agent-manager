@@ -99,6 +99,7 @@ function WorkBody({
         if (
           control &&
           e.currentTarget.contains(control) &&
+          !control.closest('[data-work-reader]') &&
           !control.matches('[aria-expanded], [aria-haspopup]:not([data-work-head])')
         )
           onLeave?.();
