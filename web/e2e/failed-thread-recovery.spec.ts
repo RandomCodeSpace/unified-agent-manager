@@ -14,9 +14,11 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
   await startThread(page, project, 'check credentials');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
   // The harness runs Threads on its custom provider model: a Copilot sign-in cannot fix that provider's key.
-  await expect(conversation(page).getByRole('alert')).toHaveText(
-    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
-  );
+  const cause =
+    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.';
+  await expect(conversation(page).getByText(`Failed: ${cause}`, { exact: true })).toBeVisible();
+  // A screen reader is told it at once.
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText(cause);
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
   await toggleDetails(turnDetails(page));
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();
