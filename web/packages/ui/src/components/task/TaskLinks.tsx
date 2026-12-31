@@ -1,5 +1,5 @@
 // What a press opens anywhere in the thread (the conversation, the composer, the work column, a panel): a file path, a
-// published page, a GitLab number, a subagent or its call, a command's output, an earlier turn's todos.
+// published page, a GitLab number, a subagent or its call, a command's output, a page of the work column.
 
 import { useMemo, type ReactNode, type RefObject } from 'react';
 import type { SessionDetail } from '../../api';
@@ -10,7 +10,6 @@ import { GitLabItemsContext, type GitLabItems } from '../GitLabStrip';
 import { SubagentScope } from '../Subagents';
 import { SessionContext, WorkdirContext, useApp } from '../common';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
-import type { WorkContent } from '../workColumn/useWorkContent';
 import type { ThreadPanelControl } from './useThreadPanel';
 import type { TaskHistory } from './useTaskHistory';
 
@@ -23,8 +22,8 @@ export function TaskLinks({
   gitlabItems,
   history,
   control,
-  column: { openColumn, leaveWork },
-  todos,
+  column: { openPage, leaveWork },
+  shown,
   onSubagent,
   children,
 }: Readonly<{
@@ -37,7 +36,8 @@ export function TaskLinks({
   history: TaskHistory;
   control: ThreadPanelControl;
   column: WorkColumnPlace;
-  todos: WorkContent['todos'];
+  /** The subagent in the place of the conversation, while the work is beside it. */
+  shown: string | undefined;
   onSubagent: (agentId: string | null) => void;
   children: ReactNode;
 }>) {
@@ -70,7 +70,8 @@ export function TaskLinks({
                     agents={agents}
                     agentSteps={agentSteps}
                     snapshotSeq={Math.max(snapshotSeq, session.seq ?? -1)}
-                    // Each leads out of the work over the page, also from a reader that it opened.
+                    shown={shown}
+                    // Each leads out of the work over the page.
                     onLocate={(id) => {
                       leaveWork();
                       void history.locate(id);
@@ -84,10 +85,7 @@ export function TaskLinks({
                       onSubagent(id);
                     }}
                     onOutput={control.openOutput}
-                    onTodos={(turn) => {
-                      todos.onEarlierOpen({ ...todos.earlierOpen, asked: turn });
-                      openColumn();
-                    }}
+                    onOpen={openPage}
                   >
                     <GitLabItemsContext.Provider value={gitlabItems}>{children}</GitLabItemsContext.Provider>
                   </SubagentScope>

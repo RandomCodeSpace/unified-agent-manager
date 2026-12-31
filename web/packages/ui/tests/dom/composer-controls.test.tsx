@@ -16,7 +16,7 @@ import {
   openMenu,
   openModels,
   openTask,
-  openTool,
+  openUsage,
   openWork,
   renderApp,
   withUam,
@@ -320,7 +320,7 @@ describe('settings in the toolbar', () => {
     expect(screen.queryByText('Loading the model catalog…')).toBeNull();
   });
 
-  test('the row holds Attach, the model with the permission, the Tools, the branch, Stop and Send, in that order and nothing else', async () => {
+  test('the row holds Attach, the model with the permission, the pages of the thread, the branch, Stop and Send, in that order and nothing else', async () => {
     await openTask('t1');
     const model = await modelButton();
     const row = model.closest('.nd-composer-own')!;
@@ -328,8 +328,8 @@ describe('settings in the toolbar', () => {
     expect(names).toEqual([
       expect.stringMatching(/^Attach files/),
       'Fusion Standard, Permissions: Safe',
-      // The Tools under the name of their one tab: this thread has no figures of its context yet.
-      'Agent',
+      // Without the ring: this thread has no figures of its context yet.
+      'Agent and MCP servers',
       expect.stringMatching(/^(?:Branch|.*feat\/)/),
       'Stop turn',
       'Send now',
@@ -533,23 +533,23 @@ describe('attachments', () => {
 describe("background commands (the work column's Commands section)", () => {
   const section = async () => within(await screen.findByRole('region', { name: 'Commands' }));
   const STOP = 'Stop background command: Repeat the redraw tests';
+  const ROW = /^Repeat the redraw tests .*, background command, running$/;
 
   test('a running command is stopped from its row after a question, and focus stays in the section', async () => {
     wide();
     const { user } = await openTask('t1');
     const commands = await section();
+    // A press on the row opens it, with the complete command and its Stop.
+    await user.click(commands.getByRole('button', { name: ROW }));
     await user.click(commands.getByRole('button', { name: STOP }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Stop “Repeat the redraw tests”?' });
     expect(within(confirm).getByText('go test ./internal/vterm/... -run Redraw -count=200')).toBeTruthy();
     await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
     await waitFor(() => expect(commands.queryByRole('button', { name: STOP })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(commands.getByRole('button', { name: /^Commands / })));
-    await user.click(commands.getByRole('button', { name: '2 finished · 1 stopped' }));
-    expect(
-      commands.getByRole('button', {
-        name: /^Repeat the redraw tests +go test \.\/internal\/vterm\/\.\.\. -run Redraw -count=200 .*background command, stopped\. Show its output\s*$/,
-      }),
-    ).toBeTruthy();
+    // It stays open where it was, and the focus with it.
+    const stopped = commands.getByRole('button', { name: /^Repeat the redraw tests .*, background command, stopped$/ });
+    expect(stopped.getAttribute('aria-expanded')).toBe('true');
+    await waitFor(() => expect(document.activeElement).toBe(stopped));
   });
 
   test('a stop that failed is no longer shown once the command has ended', async () => {
@@ -559,6 +559,7 @@ describe("background commands (the work column's Commands section)", () => {
     wide();
     const { user, mock } = await openTask('t1');
     const commands = await section();
+    await user.click(commands.getByRole('button', { name: ROW }));
     await user.click(commands.getByRole('button', { name: STOP }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop command' }));
     expect((await commands.findByRole('alert')).textContent).toBe(refusal);
@@ -568,7 +569,7 @@ describe("background commands (the work column's Commands section)", () => {
       session_id: 't1',
       background_tasks: { known: true, tasks: tasks.map((t) => ({ ...t, status: 'completed' })) },
     });
-    await commands.findByRole('button', { name: '3 finished' });
+    await commands.findByRole('button', { name: /^Repeat the redraw tests .*, background command, finished$/ });
     expect(commands.queryByRole('alert')).toBeNull();
   });
 
@@ -589,6 +590,7 @@ describe("background commands (the work column's Commands section)", () => {
     const commands = await section();
     expect(commands.queryByText('Run the unit tests')).toBeNull();
     expect(commands.getAllByText('npm run watch')).toHaveLength(1);
+    await user.click(commands.getByRole('button', { name: /^npm run watch.*, background command, running$/ }));
     await user.click(commands.getByRole('button', { name: 'Stop background command: npm run watch' }));
     expect(await screen.findByRole('alertdialog', { name: 'Stop this command?' })).toBeTruthy();
   });
@@ -597,6 +599,7 @@ describe("background commands (the work column's Commands section)", () => {
     const { user } = await openTask('t1');
     await openWork(user, 'commands');
     const commands = await section();
+    await user.click(commands.getByRole('button', { name: ROW }));
     await user.click(commands.getByRole('button', { name: STOP }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -782,13 +785,12 @@ describe('composer menus and notices', () => {
     await waitFor(() => expect(document.activeElement).toBe(model));
   });
 
-  test('the toolbar has no empty Tools menu and Attach has a clean name', async () => {
+  test('Attach has a clean name', async () => {
     await openTask('t4');
-    expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
     expect(screen.getByRole('button', { name: /^Attach files/ }).getAttribute('aria-label')).not.toMatch(/\.$/);
   });
 
-  test('a settled task has Reopen first on its row, working Tools and no disabled pickers; Reopen focuses the text field', async () => {
+  test('a settled task has Reopen first on its row, its pages and no disabled pickers; Reopen focuses the text field', async () => {
     const { user } = renderApp('#task=t11');
     const reopen = await screen.findByRole('button', { name: 'Reopen' });
     const row = reopen.parentElement!;
@@ -800,7 +802,7 @@ describe('composer menus and notices', () => {
       [...row.querySelectorAll('[aria-disabled="true"], :disabled')].map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Send']);
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
-    await openTool(user, 'Usage');
+    await openUsage(user);
     await user.keyboard('{Escape}');
     await user.click(reopen);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());

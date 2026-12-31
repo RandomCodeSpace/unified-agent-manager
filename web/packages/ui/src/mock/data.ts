@@ -1702,6 +1702,33 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       usage: { ai_units: 1.84 },
       // Opus, Sonnet and Haiku: the service sends one row per brand, named by the model with the most use.
       models_used: [{ model: 'claude-opus-5.5', ai_units: 1.84, requests: 5 }],
+      fusionTurns: [
+        {
+          id: 'fusion-t3',
+          level: 'standard',
+          pattern: 'critique',
+          started_at: ago(43),
+          models: ['gpt-5.6-luna', 'claude-haiku-4.5'],
+          phases: [
+            { kind: 'draft', model: 'gpt-5.6-luna', status: 'succeeded', started_at: ago(43), ended_at: ago(42.8) },
+            {
+              kind: 'critic',
+              model: 'claude-haiku-4.5',
+              status: 'succeeded',
+              verdict: 'revise',
+              started_at: ago(42.8),
+              ended_at: ago(42.65),
+            },
+            {
+              kind: 'revision',
+              model: 'gpt-5.6-luna',
+              status: 'succeeded',
+              started_at: ago(42.65),
+              ended_at: ago(42),
+            },
+          ],
+        },
+      ],
       outcome: 'Explained how a dumb terminal is reported',
       created_at: ago(60),
       updated_at: ago(42),
@@ -3294,7 +3321,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         tool(
           'sa1-g3',
           4.5,
-          { name: 'grep', title: 'Search "export" in internal/store', status: 'completed', output: '3 matches' },
+          {
+            name: 'grep',
+            title: 'Search "export" in internal/store',
+            input: JSON.stringify({ pattern: 'export', path: 'internal/store' }),
+            status: 'completed',
+            output: '3 matches',
+          },
           'sa1',
         ),
       );
@@ -3655,6 +3688,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       // t8's three turns: the first wrote the list, the second blocked one row, finished two (one the agents later removed) and started one, the third started another.
       'tt-t8-1': {
         timing_id: 'tt-t8-1',
+        prompt: 'Plan the accessibility pass',
         ended_at: ago(40),
         intent: 'Planning the audit',
         counts: { done: 1, total: 3, pending: 2, open: 2 },
@@ -3671,6 +3705,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       'tt-t8-2': {
         timing_id: 'tt-t8-2',
+        prompt: 'Go on with the contrast of the theme tokens',
         ended_at: ago(28),
         intent: 'Fixing the markup',
         counts: { done: 2, total: 6, blocked: 1, in_progress: 1, pending: 2, open: 3 },
@@ -3707,6 +3742,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       'tt-t8-3': {
         timing_id: 'tt-t8-3',
+        prompt: 'Check the headings, then run the linter',
         ended_at: ago(16),
         intent: 'Checking the contrast',
         counts: { total: 4, blocked: 1, in_progress: 2, pending: 1, open: 3 },

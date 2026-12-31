@@ -1,13 +1,13 @@
 import { useApi } from '../ApiContext';
+import { useActions } from './Subagents';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
-import { memo, useMemo, useRef, type DragEvent } from 'react';
+import { memo, useMemo, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
 import { useVisit } from '../lib/visit';
 import { useApp } from './common';
-import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
 import { AsideCard, useAsideCard } from './composer/AsideCard';
 import { askOf } from './composer/AskForm';
@@ -128,8 +128,8 @@ function ComposerView({
   const { text, files, setFiles, textarea } = box;
   const { busy } = request;
   const settings = useNextSettings(session, newTask, box.draft?.settings);
-  const tools = useRef<ToolsHandle>(null);
-  const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
+  const pages = useActions();
+  const results = useCommandResults({ session, onCommandOutput, onRename, request });
   const risk = useRiskConfirm();
   const confirmRisk = (run: () => void) => risk.ask({ run });
   const asides = useAsideCard(session, live);
@@ -220,9 +220,7 @@ function ComposerView({
     onTakeTokensOut: tokens.takeOut,
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
-    onOpenUsage: () => {
-      if (!tools.current?.open('usage')) request.setError('The usage control is unavailable now.');
-    },
+    onOpenUsage: () => pages?.open({ kind: 'usage' }),
     onRetryCommands: () => {
       pickers.reloadCommands();
       pickers.reopen();
@@ -364,7 +362,6 @@ function ComposerView({
       attach={attachments.attach}
       stop={stop}
       reopen={reopen}
-      tools={tools}
       busy={busy}
       project={project}
       startControls={startControls}

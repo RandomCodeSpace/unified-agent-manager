@@ -8,7 +8,7 @@ import {
   openChanges,
   openFromMenu,
   openMenu,
-  openSubagentIndex,
+  openPage,
   openSubmenu,
   openTask,
   openWork,
@@ -256,13 +256,12 @@ describe('one working ring per place', () => {
     [...root.querySelectorAll(DOTS)].filter(
       (mark) => !mark.closest('[data-live-line], .nd-live, [data-state="running"]'),
     );
-  // A subagent opens from the strip's sheet (the live rows left the transcript for the work column).
+  // A subagent opens from the page Agents of the work column.
   const openSubagent = async (user: User, name: RegExp) => {
-    const index = await openSubagentIndex(user);
-    const all = index.queryByRole('button', { name: /^All \d/ });
-    if (all && all.getAttribute('aria-pressed') !== 'true') await user.click(all);
+    const index = await openPage(user, 'Agents');
+    for (const fold of index.queryAllByRole('button', { name: /^\d+ finished$/ })) await user.click(fold);
     await user.click(index.getByRole('button', { name }));
-    await user.click(await screen.findByRole('button', { name: 'Open as conversation' }));
+    await user.click(index.getByRole('button', { name: 'Open the conversation' }));
   };
 
   test("while subagents run, only the live line's mark moves: the header, their rows and the count line have none", async () => {
@@ -311,12 +310,12 @@ describe('one working ring per place', () => {
   });
   test("a running background command's row has the still mark of work, its time and its Stop", async () => {
     wide();
-    await openTask('t1');
-    const row = (
-      await screen.findByRole('button', { name: /^Repeat the redraw tests .*background command, running/ })
-    ).closest('li')!;
+    const { user } = await openTask('t1');
+    const name = await screen.findByRole('button', { name: /^Repeat the redraw tests .*background command, running/ });
+    const row = name.closest('li')!;
     expect(row.querySelectorAll('[data-working]')).toHaveLength(1);
     expect(rings(row)).toHaveLength(0);
+    await user.click(name);
     expect(within(row).getByRole('button', { name: 'Stop background command: Repeat the redraw tests' })).toBeTruthy();
   });
 });

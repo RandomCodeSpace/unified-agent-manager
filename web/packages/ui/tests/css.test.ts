@@ -96,9 +96,9 @@ test('the parent Thread crumb shrinks in a narrow header instead of spilling ove
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
   [
-    'components/Todos.tsx',
-    /const LINK_TONE = \{ loop: 'info', wait: 'warning', link: 'neutral' \}/,
-    "a loop's line beside the todo list has the accent, a blocked row's wait the warning tone",
+    'components/workColumn/todoRow.tsx',
+    /in_progress: <Circle[^>]*\btext-activity\b/,
+    'the mark of a todo in progress has the color of what works',
   ],
   ['components/Plan.tsx', /\bborder-[bt]\b/, 'the plan reader has no hairlines', false],
   ['components/ui/panel.tsx', /\bborder-[bt]\b/, "the anchored reader's parts have no hairlines", false],
@@ -124,11 +124,6 @@ const LOOKS = [
     "compaction in the background is words only, in the line's muted caption",
   ],
   [
-    'components/ComposerTools.tsx',
-    /<div className="flex h-\[[^"]*\] flex-col max-sm:h-\[[^"]*\]">\s*<Tabs\b/,
-    "every Tools tab has one fixed height: the body never takes its content's height",
-  ],
-  [
     'components/composer/useComposerPickers.tsx',
     /disabled: !!reason,\s*reason,/,
     "a command that cannot run is a disabled choice of Nodaic's ChoicePopup, with its reason",
@@ -145,7 +140,7 @@ const LOOKS = [
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /data-composer-foot=""\s+className=\{cn\(\s*'[^']*@max-\[9\.5rem\]\/room:\[&_\.truncate\]:sr-only',\s+session\.agent \? '@max-\[7rem\]\/room:hidden' : '@max-\[5\.75rem\]\/room:hidden'/,
+    /data-composer-foot=""\s+className=\{cn\(\s*'[^']*@max-\[11\.5rem\]\/room:\[&_\.truncate\]:sr-only',\s+session\.agent \? '@max-\[9rem\]\/room:hidden' : '@max-\[5\.75rem\]\/room:hidden'/,
     'in a narrow composer the branch gives way first: to its glyph, with its name for screen readers, then whole',
   ],
   [
@@ -209,19 +204,14 @@ const LOOKS = [
     'the pinned Threads lie in a tray of their own tone',
   ],
   [
-    'components/Todos.tsx',
-    /\{now && <span className="[^"]*\btext-activity">now<\/span>\}/,
-    'the row the work is at is marked "now" in the activity blue',
-  ],
-  [
     '@nodaic/ui/css/code-files.css',
     /\.nd-listing-path\[data-full\]\{[^}]*overflow-wrap:anywhere/,
     'a file with a new name shows both paths whole, wrapping rather than clipping',
   ],
   [
-    'components/Subagents.tsx',
-    /s\.status === 'failed' \? 'text-error' : needsYou\(text\) \? 'text-warning' : 'text-muted'/,
-    "a failed subagent's caption is its error, in the error tone",
+    'components/workColumn/agentRow.tsx',
+    /<span className="text-error" title=\{s\.error\}>/,
+    'the second line of a failed agent is its error, in the error tone',
   ],
   [
     'components/task/TaskHeader.tsx',
@@ -432,8 +422,8 @@ const LOOKS = [
   ],
   [
     'components/task/ThreadFrame.tsx',
-    /<aside aria-label="Work" hidden=\{open\} className=\{cn\('w-78 shrink-0 bg-rail'[^>]*>\s*<Separator orientation="vertical" \/>/,
-    'the work column is 312px wide, on the ground of the list, parted from the conversation by one line',
+    /<Pane label="Work" hidden=\{open\} className=\{cn\('w-78 shrink-0'/,
+    "the work column is Nodaic's pane, 312px wide",
   ],
   [
     '@nodaic/ui/css/task-list.css',

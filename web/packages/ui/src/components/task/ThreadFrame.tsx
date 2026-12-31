@@ -2,7 +2,7 @@
 // `Workspace`: beside the conversation, or over the page in a narrow window. The panel has four tabs above it (task/
 // ThreadTabs.tsx); the work column is the first of them while the panel has its place, and what the others show is in
 // task/ThreadPanel.tsx. Over the page there are no tabs: it shows one of them alone.
-import { PaneFoot, Separator, Workspace } from '@nodaic/ui';
+import { Pane, PaneFoot, Workspace } from '@nodaic/ui';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   useCallback,
@@ -19,11 +19,13 @@ import { createPortal } from 'react-dom';
 import { cn } from '../../lib/cn';
 import { movable } from '../../lib/movable';
 import { THREAD_ACTIONS } from '../../lib/overlays';
+import { PlaceContext, type PanelPlace } from '../../lib/threadPanel';
+import { useWorkPage, type WorkPages } from '../../lib/workPages';
 import { Button } from '../ui/button';
 import { Contained } from '../VisualBoundary';
-import { PanelBar, PanelFrameContext, focusLost } from '../ui/side-panel';
+import { PanelBar, PanelFrameContext, focusLost, useKeptScroll } from '../ui/side-panel';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
-import { NoWork } from './ThreadPanel';
+import { NoWork, Tab } from './ThreadPanel';
 import { TAB_NAME, ThreadTabs, frontTab, tabIds, type WorkFacts } from './ThreadTabs';
 import type { ThreadPanelControl } from './useThreadPanel';
 
@@ -71,33 +73,26 @@ function PanelEnd({
 }
 
 /** The sections of Work, where they scroll. */
-function WorkBody({
-  onLeave,
-  children,
-}: Readonly<{
-  /** Over the page: a row that opens something elsewhere (the subagent's view) closes it. */
-  onLeave?: () => void;
-  children: ReactNode;
-}>) {
+function Sections({ onPress, children }: Readonly<{ onPress?: () => void; children: ReactNode }>) {
+  const kept = useKeptScroll();
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- The press is a button's or a link's inside it, which the keyboard presses too.
     <div
+      ref={kept}
       data-work-column=""
       className={cn(
         'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pt-2',
-        onLeave ? 'px-3.5' : 'px-4.5',
+        onPress ? 'px-3.5' : 'px-4.5',
       )}
-      // After the row's own action. A fold or a reader keeps the panel, and so does a press in what the column opened
-      // elsewhere on the page, which comes here too.
+      // After the row's own action. A press in what the column opened elsewhere on the page comes here too.
       onClick={(e) => {
         const control = (e.target as Element).closest('button, a');
         if (
           control &&
           e.currentTarget.contains(control) &&
-          !control.closest('[data-work-reader]') &&
-          !control.matches('[aria-expanded], [aria-haspopup]:not([data-work-head])')
+          !control.matches('[aria-expanded], [aria-haspopup], [data-row-content] *')
         )
-          onLeave?.();
+          onPress?.();
       }}
     >
       {children}
@@ -105,12 +100,55 @@ function WorkBody({
   );
 }
 
+/** What is in Work: its sections, or one page in their place. Behind it they stay as they were, and at their place. */
+function WorkBody({
+  pages,
+  page,
+  onLeave,
+  children,
+}: Readonly<{
+  pages: WorkPages;
+  page: ReactNode;
+  /** Over the page: a row that opens something elsewhere (another thread, a file) closes it. */
+  onLeave?: () => void;
+  children: ReactNode;
+}>) {
+  const open = useWorkPage(pages) !== null;
+  const [place] = useState<PanelPlace>(() => ({ top: 0 }));
+  return (
+    <>
+      <PlaceContext value={place}>
+        <Tab shown={!open}>
+          <Sections
+            // A head that opens a page stays here.
+            onPress={onLeave && (() => pages.now() || onLeave())}
+          >
+            {children}
+          </Sections>
+        </Tab>
+      </PlaceContext>
+      {open && page}
+    </>
+  );
+}
+
+/** The line over Work in a narrow window. A page has its own. */
+function WorkHead({ pages }: Readonly<{ pages: WorkPages }>) {
+  if (useWorkPage(pages)) return null;
+  return (
+    <PanelBar className="pl-3.5">
+      <h2 className="min-w-0 flex-1 truncate text-title text-ink">Work</h2>
+    </PanelBar>
+  );
+}
+
 export function ThreadFrame({
   inline,
   control: c,
-  column: { columnMounted, leaveWork },
+  column: { columnMounted, leaveWork, pages },
   work,
   sections,
+  page,
   tabs,
   field,
   children,
@@ -123,6 +161,8 @@ export function ThreadFrame({
   work?: WorkFacts;
   /** What is in the work column. */
   sections: ReactNode;
+  /** The page of the column that is open. */
+  page: ReactNode;
   /** The other tabs, of which one shows. */
   tabs: ReactNode;
   /** The place of the message field at the foot of the panel, while that covers the conversation. */
@@ -253,12 +293,8 @@ export function ThreadFrame({
         focusFallback: actions,
         content: (
           <PanelFrameContext value={frame}>
-            {inWork && !inline && (
-              <PanelBar className="pl-3.5">
-                <h2 className="min-w-0 flex-1 truncate text-title text-ink">Work</h2>
-              </PanelBar>
-            )}
-            {inWork && (work ? <div ref={place} className="flex min-h-0 flex-1 flex-col" /> : <NoWork />)}
+            {inWork && !inline && <WorkHead pages={pages} />}
+            {inWork && <div ref={place} className="flex min-h-0 flex-1 flex-col" />}
             {tabs}
             {/* Changes has it beside its own buttons. */}
             {field && shown !== 'changes' && <PaneFoot fills start={field} />}
@@ -270,19 +306,17 @@ export function ThreadFrame({
       <div className="isolate flex min-h-0 flex-1">
         {children}
         {columnMounted && (
-          <aside aria-label="Work" hidden={open} className={cn('w-78 shrink-0 bg-rail', !open && 'flex')}>
-            <Separator orientation="vertical" />
+          <Pane label="Work" hidden={open} className={cn('w-78 shrink-0', !open && 'flex')}>
             <h2 className="sr-only">Work</h2>
             <div ref={inWork ? null : place} className="flex min-h-0 min-w-0 flex-1 flex-col" />
-          </aside>
+          </Pane>
         )}
       </div>
       {(columnMounted || inWork) &&
-        work &&
         createPortal(
-          <WorkBody onLeave={inline ? undefined : leaveWork}>
+          <WorkBody pages={pages} page={page} onLeave={inline ? undefined : leaveWork}>
             <Contained what="This list" of={id}>
-              {sections}
+              {work ? sections : <NoWork />}
             </Contained>
           </WorkBody>,
           host,

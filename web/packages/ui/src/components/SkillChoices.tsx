@@ -35,15 +35,14 @@ export function useSkillOptions(projectId: string): Options {
 export function SkillList({
   skills,
   chosen,
-  disabled,
   onToggle,
-}: Readonly<{ skills: SkillOption[]; chosen: string[]; disabled?: boolean; onToggle: (name: string) => void }>) {
+}: Readonly<{ skills: SkillOption[]; chosen: string[]; onToggle: (name: string) => void }>) {
   const missing = chosen.filter((name) => !skills.some((s) => s.name === name));
   return (
     <ul aria-label="Skills" className="flex flex-col gap-1">
       {skills.map((s) => (
         <li key={s.name}>
-          <Checkbox checked={chosen.includes(s.name)} disabled={disabled} onCheckedChange={() => onToggle(s.name)}>
+          <Checkbox checked={chosen.includes(s.name)} onCheckedChange={() => onToggle(s.name)}>
             <span className="flex min-w-0 flex-col">
               <span>{s.name} </span>
               {s.description && <span className="line-clamp-2 text-caption text-muted">{s.description}</span>}
@@ -73,14 +72,11 @@ export const withSkill = (from: string[], name: string) =>
 export function SkillChoices({
   projectId,
   value,
-  reason,
   onChange,
 }: Readonly<{
   projectId: string;
   /** The chosen names; absent offers the Project's list. */
   value?: string[];
-  /** Why the list cannot change: a started Thread keeps the list it began with. */
-  reason?: string;
   onChange: (value: string[] | undefined) => void;
 }>) {
   const id = useId();
@@ -108,7 +104,7 @@ export function SkillChoices({
           aria-label="Every skill"
           aria-describedby={`${id}-note`}
           checked={every}
-          disabled={!!reason || !skills}
+          disabled={!skills}
           onCheckedChange={setEvery}
         />
       </div>
@@ -118,19 +114,11 @@ export function SkillChoices({
         </Note>
       )}
       {!skills && !error && <Spinner className="size-4 self-center text-muted" />}
-      {skills && !every && (
-        <SkillList
-          // A started Thread lists only what it pinned.
-          skills={reason ? skills.filter((s) => effective.includes(s.name)) : skills}
-          chosen={effective}
-          disabled={!!reason}
-          onToggle={toggle}
-        />
-      )}
+      {skills && !every && <SkillList skills={skills} chosen={effective} onToggle={toggle} />}
       <p id={`${id}-note`} className="text-caption text-muted">
         {skills && !every && `${effective.filter((n) => names.includes(n)).length} of ${names.length} offered. `}
         UAM's own skills are always offered. A skill costs a request only its name.
-        {reason ? ` ${reason}` : ' Fixed when the thread starts. The Project default is in Edit project.'}
+        {' Fixed when the thread starts. The Project default is in Edit project.'}
       </p>
     </div>
   );

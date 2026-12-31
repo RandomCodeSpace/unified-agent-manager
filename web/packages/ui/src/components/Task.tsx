@@ -41,6 +41,7 @@ import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
 import { useLiveDock } from './transcript/liveLine';
 import { TaskWork } from './workColumn/TaskWork';
+import { OpenPage } from './workColumn/OpenPage';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
 import { useWorkContent } from './workColumn/useWorkContent';
@@ -205,7 +206,7 @@ export const Task = memo(function Task({
       history={history}
       control={control}
       column={column}
-      todos={work.todos}
+      shown={sidePanelInline ? viewed?.id : undefined}
       onSubagent={onSubagent}
     >
       <ThreadFrame
@@ -215,6 +216,7 @@ export const Task = memo(function Task({
         field={foot}
         work={work.tab}
         sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} control={control} />}
+        page={<OpenPage column={column} session={session} todos={work.todos} />}
         tabs={
           <ThreadPanel
             session={session}

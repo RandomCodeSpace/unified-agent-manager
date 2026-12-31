@@ -125,9 +125,9 @@ describe('edit and resend', () => {
     expect(resend).not.toHaveBeenCalled();
     expect(rewind).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
-    // Escape closes Tools only; the edit is still open behind it.
+    // Escape closes the page only; the edit is still open.
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Context and usage' })).toBeNull());
     expect(screen.getByRole('group', { name: 'Editing a past prompt' })).toBeTruthy();
     expect(composer().value).toContain('Does it handle `TERM=dumb`?');
   });

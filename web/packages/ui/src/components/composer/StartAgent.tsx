@@ -6,7 +6,7 @@ import { plural } from '../../lib/plural';
 import { StyleChoices } from '../OutputStyles';
 import { SkillChoices } from '../SkillChoices';
 import { AgentChoices, useTaskAgents } from '../TaskAgent';
-import { Budget } from '../TaskUsage';
+import { NewBudget } from '../Budget';
 import { useApp } from '../common';
 import { Button } from '../ui/button';
 import { PanelSection } from '../ui/panel';
@@ -79,7 +79,7 @@ export function StartAgent({
         <PanelSection label="Skills">
           <SkillChoices projectId={session.project_id} value={skills} onChange={(next) => onChange({ skills: next })} />
         </PanelSection>
-        <Budget
+        <NewBudget
           session={session}
           // Held until the launch sets it; both limits zero is none.
           onBudget={({ credits, quota_percent }) =>

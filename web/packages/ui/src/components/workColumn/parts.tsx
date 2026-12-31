@@ -1,6 +1,6 @@
 // What the sections of the work column share: their classes, their head, their folds and the way to a row.
 import { Row } from '@nodaic/ui';
-import { useId, type ReactNode } from 'react';
+import { useCallback, useId, useState, type ReactNode } from 'react';
 import { useDisclosure } from '../Details';
 
 export const SECTION = 'flex min-w-0 flex-col pb-4';
@@ -15,21 +15,17 @@ export function Head({
   right,
   onOpen,
   title,
-  popup,
   action,
 }: Readonly<{
   label: string;
   right?: ReactNode;
   onOpen?: (e: HTMLElement) => void;
   title?: string;
-  /** The head opens a dialog (the agents sheet) rather than a panel. */
-  popup?: 'dialog';
   /** What the head button opens, read after its words. */
   action?: string;
 }>) {
   const press = onOpen && {
     'data-work-head': '',
-    'aria-haspopup': popup,
     title,
     onClick: (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget),
   };
@@ -108,6 +104,30 @@ export function KeptFold({
   const [open, setOpen] = useDisclosure(`work:${storageKey}`);
   return <Fold {...fold} open={open} onOpen={setOpen} />;
 }
+
+/** The row of a list that is open in its place, one at a time, and what a row says as it opens or closes. */
+export function useOpened(first?: string) {
+  const [opened, setOpened] = useState(first ?? null);
+  const onOpen = useCallback(
+    (id: string, open: boolean) => setOpened((was) => (open ? id : was === id ? null : was)),
+    [],
+  );
+  return [opened, onOpen] as const;
+}
+
+/** The open row that a fold does not take away as it ends: it had not ended as it opened, or the page opened at it. */
+export function useStays(opened: string | null, ended: boolean) {
+  const [at, setAt] = useState({ opened, stays: true });
+  if (at.opened !== opened) setAt({ opened, stays: !ended });
+  return at.opened === opened && at.stays ? opened : null;
+}
+
+/** What a row holds while it is open. Over the page, a press in it keeps Work: what leads away says so itself. */
+export const RowContent = ({ children }: Readonly<{ children: ReactNode }>) => (
+  <div data-row-content="" className="flex flex-col gap-2">
+    {children}
+  </div>
+);
 
 /** Brings a row or a section into view and moves the focus to its first control. */
 export function showRow(el?: HTMLElement | null) {

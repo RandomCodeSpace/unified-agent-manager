@@ -13,7 +13,6 @@ afterEach(() => {
 });
 
 const TASK = 'Asides in this thread';
-const TURN = 'Asides in this turn';
 const reader = (name = TASK) => screen.queryByRole('dialog', { name });
 /** t3's three kept asides (src/mock/asides.ts), oldest first. */
 const KEPT = [
@@ -145,7 +144,7 @@ describe('/btw', () => {
     expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']);
   });
 
-  test('chips each turn with its asides, and the chip lists them oldest first', async () => {
+  test('chips each turn with its asides, and a press opens the page Asides at them, each below its message', async () => {
     const { user } = await openTask('t3');
     await waitFor(() =>
       expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([
@@ -154,14 +153,20 @@ describe('/btw', () => {
       ]),
     );
     const [first] = chips();
-    expect(first.chip.textContent).toBe('btw 2 asides in this turn');
     await user.click(first.chip);
-    const dialog = await screen.findByRole('dialog', { name: TURN });
-    expect(questions(dialog)).toEqual(KEPT.slice(0, 2));
-    expect(within(dialog).getByText('while the agent worked')).toBeTruthy();
-    expect(within(dialog).getByText('after the turn ended')).toBeTruthy();
-    expect(within(dialog).getByText(/^From the CPR probe/)).toBeTruthy();
-    await dismiss(user, TURN);
+    const page = () => within(screen.getByRole('region', { name: 'Asides' }));
+    // By message, the newest first, all of this turn open.
+    const asked = () => page().getAllByRole('button', { expanded: true });
+    await waitFor(() => expect(asked().map((row) => row.textContent!.trim())).toEqual([KEPT[2], KEPT[1], KEPT[0]]));
+    expect(page().getAllByText(/while the agent worked$/)).toHaveLength(1);
+    expect(page().getAllByText(/after the turn ended$/)).toHaveLength(2);
+    expect(page().getByText(/^From the CPR probe/)).toBeTruthy();
+    // A press closes one, and Escape goes back to the chip.
+    await user.click(asked()[1]);
+    expect(page().queryByText(/^From the CPR probe/)).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Asides' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(first.chip));
   });
 
   test("a turn without a reply foot yet carries its chip in its message's foot", async () => {

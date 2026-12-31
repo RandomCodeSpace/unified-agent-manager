@@ -1,7 +1,7 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 import type { CommandResult, SessionDetail, Submission } from '../../api';
 import { isPanelOutput, panelOutput, type CommandOutput } from '../../lib/commandOutput';
-import type { ToolsHandle } from '../ComposerTools';
+import { useActions } from '../Subagents';
 import { useApp } from '../common';
 import type { ComposerRequest } from './useRequest';
 
@@ -17,15 +17,14 @@ export function useCommandResults({
   onCommandOutput,
   onRename,
   request: { busy, setError },
-  tools,
 }: {
   session: SessionDetail;
   onCommandOutput?: (output: CommandOutput) => void;
   onRename: () => void;
   request: ComposerRequest;
-  tools: RefObject<ToolsHandle | null>;
 }) {
   const { openUsage } = useApp();
+  const pages = useActions();
   const [outcome, setOutcome] = useState<Submission | null>(null);
   const storageKey = `uam:command-result-dismissed:${session.id}`;
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
@@ -85,7 +84,7 @@ export function useCommandResults({
         return;
       }
       if (targetAction === 'context') {
-        if (!tools.current?.open('context')) setError('The context control is unavailable now.');
+        pages?.open({ kind: 'usage' });
         return;
       }
       // The model and the permissions are in one menu.
@@ -97,7 +96,7 @@ export function useCommandResults({
       target.click();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [busy, commandAction, onRename, openUsage, setError, tools]);
+  }, [busy, commandAction, onRename, openUsage, setError, pages]);
 
   return { setOutcome, last, commandResult, announced, dismiss, show };
 }

@@ -38,32 +38,27 @@ async function commands(user: User) {
 }
 
 async function openOutput(user: User, task: string, command: string) {
-  await user.click(
-    (await commands(user)).getByRole('button', {
-      name: new RegExp(`^${task} .*background command, .*Show its output( |$)`),
-    }),
-  );
+  const section = await commands(user);
+  await user.click(section.getByRole('button', { name: new RegExp(`^${task} .*, background command, `) }));
+  await user.click(section.getByRole('button', { name: 'Show the output' }));
   return within(await screen.findByRole('group', { name: `Output of ${command}` }));
 }
 
-test('only a command whose output can be read opens it; a snapshot without the field keeps it', async () => {
+test('only a command whose output can be read has a way to it; a snapshot without the field keeps it', async () => {
   wide();
   const { user } = await openTask('t1');
   const section = await commands(user);
-  // The mock's lint shell is attached: listed, and its row opens nothing.
-  expect(section.getByRole('group', { name: 'Background command Lint the web package, finished' })).toBeTruthy();
-  expect(section.queryByRole('button', { name: /Lint the web package/ })).toBeNull();
+  const open = (name: RegExp) => user.click(section.getByRole('button', { name }));
+  const output = () => section.queryByRole('button', { name: 'Show the output' });
+  // The mock's lint shell is attached: its row says the complete command, and has no output to show.
+  await open(/^Lint the web package .*, background command, finished$/);
+  expect(section.getByRole('button', { name: 'Copy the command' })).toBeTruthy();
+  expect(output()).toBeNull();
   // The other two carry no field, as from an older server.
-  expect(
-    section.getByRole('button', {
-      name: /^Repeat the redraw tests .*background command, running\. Show its output( |$)/,
-    }),
-  ).toBeTruthy();
-  expect(
-    section.getByRole('button', {
-      name: /^Serve the docs preview .*background command, finished\. Show its output( |$)/,
-    }),
-  ).toBeTruthy();
+  await open(/^Repeat the redraw tests .*, background command, running$/);
+  expect(output()).toBeTruthy();
+  await open(/^Serve the docs preview .*, background command, finished$/);
+  expect(output()).toBeTruthy();
 });
 
 test('a running background command opens at the end of its output, and is followed until the panel closes', async () => {

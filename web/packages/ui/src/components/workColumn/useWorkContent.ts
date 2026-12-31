@@ -15,6 +15,7 @@ import { TaskList } from '../taskActions';
 import { childRow } from '../transcript/childThread';
 import { hasAgents } from './agents';
 import { changeTotals } from './changes';
+import { hasSetup, hasUsage } from './hasSetup';
 import { hasLinks, type WorkLinks } from './links';
 import { useCurrentTodos, useSame } from './useTodos';
 
@@ -76,10 +77,10 @@ export function useWorkContent({
     !!totals ||
     !!session.computer ||
     linksShown;
-  const usage = !!(session.usage || session.capabilities.usage_metrics || session.capabilities.usage);
-  const tab = useSame<WorkFacts | undefined>(any || usage ? { todos: counts.todos } : undefined);
+  const tab = useSame<WorkFacts | undefined>(
+    any || hasUsage(session) || hasSetup(session) ? { todos: counts.todos } : undefined,
+  );
   return {
-    usage,
     todos,
     spec,
     links,

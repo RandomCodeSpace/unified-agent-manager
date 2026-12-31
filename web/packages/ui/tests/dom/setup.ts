@@ -91,6 +91,12 @@ Object.defineProperty(navigator, 'clipboard', {
   value: { writeText: async () => {}, readText: async () => '' },
 });
 
+// happy-dom does not say whether the person used the page. In a test they do.
+Object.defineProperty(navigator, 'userActivation', {
+  configurable: true,
+  value: { hasBeenActive: true, isActive: true },
+});
+
 // happy-dom loads no picture, but says that each one is done with no width: Nodaic would take it for a broken one.
 Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, get: () => false });
 

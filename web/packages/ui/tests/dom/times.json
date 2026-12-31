@@ -71,7 +71,7 @@
     "branch-gitlab.test.tsx": 4,
     "conversation-details.test.tsx": 4,
     "worktrees-settings.test.tsx": 4,
-    "todo-reader.test.tsx": 4,
+    "todos-page.test.tsx": 4,
     "new.test.tsx": 4,
     "sidebar-transition.test.tsx": 4,
     "uam-word.test.tsx": 4,

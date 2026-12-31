@@ -6,14 +6,12 @@ import {
   families,
   followUps,
   indexGroups,
-  inFilter,
   mainCall,
   matches,
   mergeOutline,
   namedSubagent,
   parentMap,
   replyIndex,
-  runLines,
   subagentName,
   totalTokens,
   workCount,
@@ -146,33 +144,7 @@ test('background commands join the reply whose span holds their start, Fusion tu
   );
 });
 
-test('a subagent with several runs lists each: when, who started it, and how it ended', () => {
-  assert.deepEqual(
-    runLines(agent('a', 'c', 'running', { runs: [{ started_at: at(5), status: 'running', trigger: 'spawn' }] })),
-    [],
-  );
-  const lines = runLines(
-    agent('a', 'c', 'running', {
-      runs: [
-        { started_at: at(5), ended_at: '2026-10-02T17:07:40Z', status: 'completed', trigger: 'spawn' },
-        { started_at: at(14), ended_at: at(15), status: 'failed', trigger: 'user' },
-        { started_at: at(20), ended_at: at(21), status: 'cancelled', trigger: 'agent' },
-        { started_at: at(26), status: 'running', trigger: 'agent' },
-      ],
-    }),
-  );
-  assert.deepEqual(
-    lines.map((l) => [l.n, l.started_at, l.trigger, l.outcome, l.tone]),
-    [
-      [1, at(5), 'started by the agent', '✓ 2m 40s', 'success'],
-      [2, at(14), 'your follow-up', '✗ failed · 1m 0s', 'error'],
-      [3, at(20), 'resumed by the agent', 'stopped', 'muted'],
-      [4, at(26), 'resumed by the agent', 'running', 'accent'],
-    ],
-  );
-});
-
-test('the filter reads name and summary; the index filters by status', () => {
+test('the filter reads name and summary', () => {
   assert.equal(matches(agent('a', 'c', 'completed', { name: 'Audit internal/Store' }), '', 'store'), true);
   assert.equal(matches(agent('a', 'c'), 'go vet: undefined: pageCursor', 'PAGECURSOR'), true);
   assert.equal(matches(agent('a', 'c'), 'nothing', 'store'), false);
@@ -183,11 +155,6 @@ test('the filter reads name and summary; the index filters by status', () => {
   assert.equal(matches(named, '', 'bug-review'), true);
   assert.equal(subagentName(named), 'Inventory bug review');
   assert.equal(subagentName(agent('a', 'c', 'completed', { name: 'inventory-bug-review' })), 'inventory-bug-review');
-  assert.equal(inFilter(agent('a', 'c', 'idle'), 'done'), true);
-  assert.equal(inFilter(agent('a', 'c', 'cancelled'), 'done'), false);
-  assert.equal(inFilter(agent('a', 'c', 'cancelled'), 'all'), true);
-  assert.equal(inFilter(agent('a', 'c', 'cancelled'), 'stopped'), true);
-  assert.equal(inFilter(agent('a', 'c', 'failed'), 'stopped'), false);
 });
 
 test('the header index groups subagents by the user message that started their reply, newest first, never by turn number', () => {
@@ -223,46 +190,6 @@ test('the header index groups subagents by the user message that started their r
   assert.deepEqual(
     indexGroups(bare, [], [agent('a1', 'c1')]).map((g) => [g.key, g.text, g.time]),
     [['u1', '', at(0)]],
-  );
-});
-
-test('a full run record marks where earlier runs were dropped', () => {
-  const run = (m, trigger = 'agent') => ({
-    started_at: at(m % 60),
-    ended_at: at(m % 60),
-    status: 'completed',
-    trigger,
-  });
-  const full = agent('a', 'c', 'completed', {
-    runs: [run(0, 'spawn'), ...Array.from({ length: 49 }, (_, i) => run(i + 1))],
-  });
-  const lines = runLines(full);
-  assert.deepEqual(
-    lines.slice(0, 3).map((l) => [l.n, l.gapBefore]),
-    [
-      [1, false],
-      [null, true],
-      [null, false],
-    ],
-  );
-  assert.equal(lines.at(-1).n, null);
-});
-
-test('a run without a recorded start keeps its line without a time', () => {
-  const lines = runLines(
-    agent('a', 'c', 'running', {
-      runs: [
-        { status: 'completed', trigger: 'spawn' },
-        { started_at: at(20), status: 'running', trigger: 'user' },
-      ],
-    }),
-  );
-  assert.deepEqual(
-    lines.map((l) => [l.n, l.started_at, l.outcome]),
-    [
-      [1, undefined, '✓'],
-      [2, at(20), 'running'],
-    ],
   );
 });
 
@@ -324,7 +251,7 @@ test("the server's outline places subagents whose reply is not loaded; loaded it
   );
 });
 
-test('a list draws families: each subagent then the ones it spawned, running families first, then failed, done and stopped ones, else in spawn order', () => {
+test('a list draws families: each subagent then the ones it spawned, failed families first, then running, done and stopped ones, else in spawn order', () => {
   const list = [
     agent('stop1', 'c0', 'cancelled'),
     agent('done1', 'c1'),
@@ -336,12 +263,7 @@ test('a list draws families: each subagent then the ones it spawned, running fam
   ];
   assert.deepEqual(
     families(list).map((f) => f.rows.map((r) => `${r.subagent.id}:${r.depth}`)),
-    [['run1:0'], ['outer:0', 'inner:1', 'deeper:2'], ['done1:0'], ['orphan:0'], ['stop1:0']],
-  );
-  // Unranked, they nest the same way but keep spawn order.
-  assert.deepEqual(
-    families(list, false).map((f) => f.head.id),
-    ['stop1', 'done1', 'outer', 'run1', 'orphan'],
+    [['outer:0', 'inner:1', 'deeper:2'], ['run1:0'], ['done1:0'], ['orphan:0'], ['stop1:0']],
   );
   assert.equal(
     totalTokens([

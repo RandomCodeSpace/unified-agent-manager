@@ -68,7 +68,7 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   expect(await screen.findByRole('button', { name: /^Critic reviewing/, expanded: true })).toBeTruthy();
 });
 
-test('a Fusion Thread with no agents keeps a Fusion steps row that opens the agents sheet', async () => {
+test('a Fusion Thread with no agents keeps a Fusion steps row that opens the page Agents', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't8')!;
   task.subagents = [];
@@ -81,7 +81,8 @@ test('a Fusion Thread with no agents keeps a Fusion steps row that opens the age
   const agents = within(await screen.findByRole('region', { name: 'Agents' }));
   expect(agents.getByRole('button', { name: /^Agents ?\. Show the Fusion steps$/ })).toBeTruthy();
   await user.click(agents.getByRole('button', { name: 'Fusion steps' }));
-  expect(await screen.findByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
+  await screen.findByRole('button', { name: 'Back' });
+  expect(await screen.findByText('No agent ran in this thread.')).toBeTruthy();
 });
 
 test('a Fusion Standard turn names the model it picked and why in its details, with no phase rows', async () => {

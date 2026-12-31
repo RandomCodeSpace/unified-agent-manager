@@ -26,18 +26,7 @@ import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { countsOf, openDetails as openEach, ownButtons, shownText, stepCalled, stepName, titleOf } from './details';
-import {
-  withUam,
-  composer,
-  fill,
-  liveLines,
-  log,
-  openMenu,
-  openSubagentIndex,
-  openTask,
-  renderApp,
-  stepsSoFar,
-} from './render';
+import { withUam, composer, fill, liveLines, log, openMenu, openPage, openTask, renderApp, stepsSoFar } from './render';
 
 // These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
 beforeEach(() => {
@@ -3379,9 +3368,10 @@ describe('history', () => {
 
   test("a subagent picked from the strip's list opens in the pane as a conversation; its Thread crumb finds where in its reply, paging the history in", async () => {
     const { user } = await openTask('t15');
-    const index = await openSubagentIndex(user);
+    const index = await openPage(user, 'Agents');
+    for (const fold of index.getAllByRole('button', { name: /^\d+ finished$/ })) await user.click(fold);
     await user.click(index.getByRole('button', { name: /^Audit the remaining packages/ }));
-    await user.click(await screen.findByRole('button', { name: 'Open as conversation' }));
+    await user.click(index.getByRole('button', { name: 'Open the conversation' }));
     expect(await screen.findByRole('region', { name: 'Transcript of Audit the remaining packages' })).toBeTruthy();
     await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());

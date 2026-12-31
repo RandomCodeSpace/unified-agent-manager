@@ -1,20 +1,25 @@
+// What fills the context of the open conversation, on the page "Context and usage": the bar with its parts, where it
+// compacts, Compact now, and the details, which are read as their fold opens.
+import { MeterColor, ShareMeter } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
+  DEFAULT_COMPACT_THRESHOLD,
   LIVE,
   describeError,
   newRequestId,
   ranModelName,
   type ContextAttribution,
-  type ContextBreakdown,
+  type Model,
   type SessionDetail,
 } from '../api';
-import { formatCount } from '../lib/cost';
-import { Num, useApp } from './common';
-import { contextLabel } from './ComposerUsage';
-import { PanelFold } from './PanelFold';
+import { contextText, estimateTurnCost, formatCount, formatCredits } from '../lib/cost';
+import { plural } from '../lib/plural';
+import { Num, useApp, useSettings } from './common';
 import { Button } from './ui/button';
-import { PanelSection } from './ui/panel';
+import { Tip } from './ui/tooltip';
+import { PageSection } from './workColumn/ColumnPage';
+import { Facts, ItemFold, Quiet } from './workColumn/facts';
 
 const tokens = (n: number) => (
   <>
@@ -22,16 +27,26 @@ const tokens = (n: number) => (
   </>
 );
 
-function Counts({ rows }: Readonly<{ rows: readonly (readonly [string, number])[] }>) {
+/** Names and what each one takes. */
+function Amounts({
+  label,
+  rows,
+}: Readonly<{
+  label: string;
+  rows: readonly { key: string; name: ReactNode; note?: ReactNode; amount: ReactNode }[];
+}>) {
   return (
-    <dl className="space-y-1 tabular-nums">
-      {rows.map(([label, count]) => (
-        <div key={label} className="flex items-start justify-between gap-4">
-          <dt className="text-muted">{label}</dt>
-          <dd className="shrink-0 text-body">{tokens(count)}</dd>
-        </div>
+    <ul aria-label={label} className="flex flex-col gap-1.5">
+      {rows.map(({ key, name, note, amount }) => (
+        <li key={key} className="flex items-start justify-between gap-3 text-ui">
+          <span className="min-w-0 break-words">
+            {name}
+            {note && <span className="block text-caption text-muted">{note}</span>}
+          </span>
+          <span className="shrink-0 text-muted tabular-nums">{amount}</span>
+        </li>
       ))}
-    </dl>
+    </ul>
   );
 }
 
@@ -41,45 +56,31 @@ function Sources({ attribution }: Readonly<{ attribution: ContextAttribution }>)
   const names = new Map(attribution.entries.map((entry) => [entry.id, entry.label || entry.kind || 'Source']));
   for (const entry of attribution.entries) {
     const kind = entry.kind || 'Other';
-    const group = groups.get(kind) ?? [];
-    group.push(entry);
-    groups.set(kind, group);
+    groups.set(kind, [...(groups.get(kind) ?? []), entry]);
   }
   return (
     <>
-      <p className="text-caption text-muted">
-        Source counts can overlap. A parent includes its children; do not add these rows together.
-      </p>
+      <Quiet>Source counts can overlap. A parent includes its children; do not add these rows together.</Quiet>
       {[...groups].map(([kind, entries]) => (
-        <PanelFold key={kind} label={kind} end={entries.length} defaultOpen={groups.size === 1}>
-          <ul className="space-y-2">
-            {entries.map((entry) => (
-              <li key={entry.id} className="flex items-start justify-between gap-4">
-                <span className="min-w-0 break-words text-ui">
-                  {entry.label || entry.kind || 'Source'}
-                  {entry.parent_id && (
-                    <span className="block text-caption text-muted">
-                      Included in {names.get(entry.parent_id) || 'another source'}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 text-caption tabular-nums">{tokens(entry.tokens)}</span>
-              </li>
-            ))}
-          </ul>
-        </PanelFold>
+        <ItemFold key={kind} label={kind} right={entries.length} openAtStart={groups.size === 1}>
+          <Amounts
+            label={kind}
+            rows={entries.map((entry) => ({
+              key: entry.id,
+              name: entry.label || entry.kind || 'Source',
+              note: entry.parent_id && `Included in ${names.get(entry.parent_id) || 'another source'}`,
+              amount: tokens(entry.tokens),
+            }))}
+          />
+        </ItemFold>
       ))}
-      {!attribution.entries.length && <p className="text-caption text-muted">No source entries reported.</p>}
-      {attribution.truncated && (
-        <p className="text-caption text-muted">
-          Some source entries are not shown. The reported total remains unchanged.
-        </p>
-      )}
+      {!attribution.entries.length && <Quiet>No source entries reported.</Quiet>}
+      {attribution.truncated && <Quiet>Some source entries are not shown. The reported total remains unchanged.</Quiet>}
     </>
   );
 }
 
-/** Read once per opening of the tab (and again after Compact now), never polled. */
+/** Read as its fold opens and when `key` changes, never polled. */
 function useContextLoad<T>(load: (signal: AbortSignal) => Promise<T>, key: string) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
@@ -108,25 +109,21 @@ function Heaviest({ session, version }: Readonly<{ session: SessionDetail; versi
     (signal) => api.contextHeaviest(session.id, signal),
     `${session.id}:${version}`,
   );
-  let status = '';
-  if (error) status = error;
-  else if (data === undefined) status = 'Loading the largest messages…';
-  else if (!data?.messages.length) status = 'No messages reported.';
-  if (status)
+  if (error || data === undefined || !data?.messages.length)
     return (
-      <p role="status" className="text-caption text-muted">
-        {status}
-      </p>
+      <Quiet role="status">
+        {error || (data === undefined ? 'Loading the largest messages…' : 'No messages reported.')}
+      </Quiet>
     );
   return (
-    <ul className="space-y-2">
-      {data!.messages.map((message) => (
-        <li key={message.id} className="flex items-start justify-between gap-4">
-          <span className="min-w-0 break-words text-ui">{message.label || message.role || 'Message'}</span>
-          <span className="shrink-0 text-caption tabular-nums">{tokens(message.tokens)}</span>
-        </li>
-      ))}
-    </ul>
+    <Amounts
+      label="Largest messages"
+      rows={data.messages.map((m) => ({
+        key: m.id,
+        name: m.label || m.role || 'Message',
+        amount: tokens(m.tokens),
+      }))}
+    />
   );
 }
 
@@ -139,79 +136,58 @@ const LOCATIONS: Record<string, string> = {
 
 /**
  * What every model call carries before the conversation: MCP tool definitions per server and the loaded instruction
- * files. Read once per opening (a model change closes the panel); a half the runtime cannot report is left out, not shown as an error.
+ * files. A half the runtime cannot report is left out, not shown as an error.
  */
 function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
   const api = useApi();
   const { data, error } = useContextLoad((signal) => api.contextPrefix(session.id, signal), session.id);
-  if (error)
-    return (
-      <PanelSection label="Prompt prefix">
-        <p role="status" className="text-caption text-muted">
-          {error}
-        </p>
-      </PanelSection>
-    );
-  if (!data) return null;
+  if (error || !data) return <Quiet role="status">{error || 'Loading what each request carries…'}</Quiet>;
   const { mcp_servers: servers, instructions } = data;
   return (
     <>
       {servers && (
-        <PanelSection label="MCP tool cost">
-          <p className="text-caption text-muted">
+        <section aria-label="MCP tool cost" className="flex flex-col">
+          <Quiet>
             {servers.length
               ? 'Tool definitions sent with every model call, by server. A tool loaded on demand costs nothing until it is used.'
               : "No MCP tools in this thread's tool set."}
-          </p>
+          </Quiet>
           {servers.map((server) => (
-            <PanelFold
-              key={server.name}
-              label={
-                <>
-                  {server.name} <span className="font-normal text-muted">({server.tools.length})</span>
-                </>
-              }
-              end={<span className="tabular-nums">{tokens(server.tokens)}</span>}
-            >
-              <ul aria-label={`${server.name} tools`} className="space-y-2">
-                {server.tools.map((tool) => (
-                  <li key={tool.name} className="flex items-start justify-between gap-4">
-                    <span className="min-w-0 break-words text-ui">{tool.name}</span>
-                    <span className="shrink-0 text-caption tabular-nums">
-                      {tool.deferred ? 'On demand' : tokens(tool.tokens)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </PanelFold>
+            <ItemFold key={server.name} label={`${server.name} (${server.tools.length})`} right={tokens(server.tokens)}>
+              <Amounts
+                label={`${server.name} tools`}
+                rows={server.tools.map((tool) => ({
+                  key: tool.name,
+                  name: tool.name,
+                  amount: tool.deferred ? 'On demand' : tokens(tool.tokens),
+                }))}
+              />
+            </ItemFold>
           ))}
-        </PanelSection>
+        </section>
       )}
       {instructions && (
-        <PanelSection label="Instruction files">
+        <section aria-label="Instruction files" className="flex flex-col gap-1.5">
           {instructions.length ? (
-            <ul className="space-y-2">
-              {instructions.map((file, i) => (
-                <li key={`${file.path}\u0000${i}`} className="flex items-start justify-between gap-4">
-                  <span className="min-w-0 break-words text-ui">
-                    {file.path || file.label || 'Instructions'}
-                    <span className="block text-caption text-muted">
-                      {LOCATIONS[file.location] ?? file.location}
-                      {file.conditional && ' · only for matching files'}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-caption tabular-nums">
+            <Amounts
+              label="Instruction files"
+              rows={instructions.map((file, i) => ({
+                key: `${file.path}\u0000${i}`,
+                name: file.path || file.label || 'Instructions',
+                note: `${LOCATIONS[file.location] ?? file.location}${file.conditional ? ', only for matching files' : ''}`,
+                amount: (
+                  <>
                     <Num value={file.chars} /> chars
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  </>
+                ),
+              }))}
+            />
           ) : (
-            <p className="text-caption text-muted">No instruction files loaded.</p>
+            <Quiet>No instruction files loaded.</Quiet>
           )}
-        </PanelSection>
+        </section>
       )}
-      {data.truncated && <p className="text-caption text-muted">Some prompt prefix entries are not shown.</p>}
+      {data.truncated && <Quiet>Some prompt prefix entries are not shown.</Quiet>}
     </>
   );
 }
@@ -248,55 +224,38 @@ function CompactNow({
     }
   }
   return (
-    <div className="mt-2 space-y-1">
-      <Button
-        size="sm"
-        variant="secondary"
-        disabled={turn || running}
-        onClick={() => void run()}
-        aria-describedby="compact-now-help"
-      >
-        {running ? 'Compacting…' : 'Compact now'}
-      </Button>
-      <p id="compact-now-help" className="text-caption text-muted">
-        Between turns only. Summarizes older messages, which uses model tokens.
-      </p>
-      {note && (
-        <p role="status" className="text-caption text-muted">
-          {note}
-        </p>
-      )}
-    </div>
+    <>
+      <Tip label="Summarizes older messages, which uses model tokens. Between turns only.">
+        <Button
+          size="sm"
+          variant="secondary"
+          className="self-start"
+          disabled={turn || running}
+          onClick={() => void run()}
+        >
+          {running ? 'Compacting…' : 'Compact now'}
+        </Button>
+      </Tip>
+      {turn && <Quiet>Compact now waits for the end of the turn.</Quiet>}
+      {note && <Quiet role="status">{note}</Quiet>}
+    </>
   );
 }
 
 /**
- * Mounted only while the reader is open. Closing, navigating or changing selection aborts and drops the data.
- * It reads again when the Task's pushed context report or state changes, so the counts stay current while open; the
- * largest messages are read again only when a turn ends and after Compact now.
+ * The parts of the context, read as the page opens and again when the pushed report or the state changes, so that they
+ * stay current. Closing the page, another conversation or another selection ends the read.
  */
-function Breakdown({
-  session,
-  children,
-}: Readonly<{ session: SessionDetail; children: (compactAt?: number) => ReactNode }>) {
-  const { meta } = useApp();
+function useBreakdown(session: SessionDetail, asked: number) {
   const api = useApi();
-  const [view, setView] = useState<ContextBreakdown | null>(null);
+  const [view, setView] = useState<{ attribution?: ContextAttribution } | null>(null);
   const [error, setError] = useState('');
-  const [sources, setSources] = useState(false);
-  // Each Compact now and each turn's end reads the largest messages again.
-  const [heaviestReads, setHeaviestReads] = useState(0);
-  const running = LIVE.includes(session.state);
-  const [wasRunning, setWasRunning] = useState(running);
-  if (running !== wasRunning) {
-    setWasRunning(running);
-    if (!running) setHeaviestReads((n) => n + 1);
-  }
+  const reads = !!session.capabilities.context_breakdown;
   const live = [session.context?.used, session.context?.limit, session.state, session.compacting].join('\u0000');
   useEffect(() => {
-    if (!session.open) return;
+    if (!session.open || !reads) return;
     const controller = new AbortController();
-    api.contextBreakdown(session.id, sources, controller.signal).then(
+    api.contextBreakdown(session.id, true, controller.signal).then(
       (data) => {
         if (!controller.signal.aborted) {
           setView(data);
@@ -308,135 +267,163 @@ function Breakdown({
       },
     );
     return () => controller.abort();
-  }, [api, session.id, session.open, sources, live]);
-  const info = view ? (view.attribution ?? view.info) : undefined;
-  let status = '';
-  // A draft (NewTaskPane) has no id yet: it is not closed, it has not started.
-  if (!session.id) status = 'Context breakdown is reported once the thread starts.';
-  else if (!session.open) status = 'Context breakdown is unavailable for a closed thread.';
-  else if (error) status = error;
-  else if (!view) status = 'Loading context breakdown…';
-  else if (!info) status = 'Context breakdown has not been initialized by this conversation.';
-  const shown = !status && info;
-  // The composer's meter counts against the live usage report's window; the headline uses it too, so the two agree.
-  const limit = session.context?.limit || (shown ? shown.limit : 0);
-  const attribution = view?.attribution;
-  const occupied: readonly (readonly [string, number])[] = attribution
-    ? [
-        ['System prompt', attribution.categories.system_prompt],
-        ['Custom instructions', attribution.categories.custom_instructions],
-        ['System tools', attribution.categories.system_tools],
-        ['MCP tools', attribution.categories.mcp_tools],
-        ['Messages', attribution.categories.messages],
-      ]
-    : view?.info
-      ? [
-          ['System and instructions', view.info.system_tokens],
-          ['Messages', view.info.conversation_tokens],
-          ['Tool definitions', view.info.tool_definition_tokens],
-          ['Including MCP tools', view.info.mcp_tools_tokens],
-        ]
-      : [];
+  }, [api, session.id, session.open, reads, live, asked]);
+  if (!reads) return { status: '' };
+  if (!session.open) return { status: 'The parts are not available for a closed conversation.' };
+  if (error) return { status: error };
+  if (!view) return { status: 'Reading the parts…' };
+  const shown = view.attribution;
+  return { shown, status: shown ? '' : 'This conversation has not reported its context yet.' };
+}
+
+/** What grows is first: the first part of the bar is the dark one. */
+const PARTS = [
+  ['Messages', 'messages'],
+  ['System tools', 'system_tools'],
+  ['MCP tools', 'mcp_tools'],
+  ['System prompt', 'system_prompt'],
+  ['Custom instructions', 'custom_instructions'],
+] as const;
+
+export function ContextPart({
+  session,
+  model,
+  asked,
+}: Readonly<{ session: SessionDetail; model?: Model; /** Counts the presses on Refresh. */ asked: number }>) {
+  const settings = useSettings();
+  const { shown, status } = useBreakdown(session, asked);
+  const context = session.context && session.context.limit > 0 ? session.context : undefined;
+  // The composer's meter counts against the live usage report's window; the bar uses it too, so the two agree.
+  const limit = context?.limit || shown?.limit || 0;
+  const used = shown?.total_tokens ?? context?.used ?? 0;
+  // What the open conversation uses, else the setting that it will open with. The CLI's own threshold wins over both.
+  const threshold = session.compact_threshold ?? settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD;
+  const compactAt = shown?.compaction_threshold || Math.round((limit * threshold) / 100);
+  // Each Compact now and each turn's end reads the largest messages again.
+  const [reads, setReads] = useState(0);
+  const again = () => setReads((n) => n + 1);
+  const running = LIVE.includes(session.state);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) {
+    setWasRunning(running);
+    if (!running) again();
+  }
+  const { prompt, cached } = session.context ?? {};
   return (
-    <>
-      <PanelSection label="Context">
-        <div className="space-y-1 tabular-nums">
-          <p className="text-ui text-ink">
-            {shown ? (
-              limit > 0 ? (
+    <PageSection
+      label="Context"
+      end={
+        limit > 0 ? (
+          <>
+            <Num value={used} /> of {tokens(limit)}
+          </>
+        ) : shown ? (
+          <>{tokens(used)}, limit not reported</>
+        ) : (
+          'Not reported yet'
+        )
+      }
+    >
+      {limit > 0 && (
+        <ShareMeter
+          label={`Context, ${contextText({ used, limit })}`}
+          tone="neutral"
+          parts={[
+            ...(shown
+              ? PARTS.map(([label, key]) => ({ label, value: shown.categories[key] }))
+              : [{ label: 'Used', value: used }]),
+            { label: 'Free', value: Math.max(0, limit - used), free: true as const },
+          ]}
+          limit={compactAt}
+        />
+      )}
+      {shown && (
+        <Facts
+          rows={PARTS.map(([label, key], i) => ({
+            label,
+            mark: <MeterColor part={(i + 1) as 1 | 2 | 3 | 4 | 5} tone="neutral" />,
+            value: <Num value={shown.categories[key]} />,
+          }))}
+        />
+      )}
+      {(limit > 0 || prompt !== undefined) && (
+        <Quiet>
+          {limit > 0 && (
+            <>
+              Compacts at <Num value={compactAt} />.{' '}
+            </>
+          )}
+          {prompt !== undefined && (
+            <>
+              Latest prompt <Num value={prompt} />
+              {cached !== undefined && (
                 <>
-                  <Num value={shown.total_tokens} /> of {tokens(limit)}
+                  , <Num value={cached} /> of it from the cache
                 </>
-              ) : (
-                <>{tokens(shown.total_tokens)}; capacity not reported</>
-              )
-            ) : (
-              contextLabel(session)
-            )}
-          </p>
-          {shown && (
-            <p className="text-caption text-muted">
-              Total of the breakdown below. The meter and the Tools button count from the latest usage report, so they
-              can differ.
-            </p>
+              )}
+              .
+            </>
           )}
-          {status && (
-            <p role="status" className="text-caption text-muted">
-              {status}
-            </p>
-          )}
-          {shown && shown.model && (
-            <p className="text-caption text-muted">
-              Counted for <span title={shown.model}>{ranModelName(meta, session.model, shown.model)}</span>
-            </p>
-          )}
-          {children(shown ? shown.compaction_threshold || undefined : undefined)}
-        </div>
-        {shown && (
-          <div className="mt-2">
-            <Counts rows={occupied} />
-          </div>
-        )}
-        {shown && (
-          <CompactNow session={session} total={shown.total_tokens} onDone={() => setHeaviestReads((n) => n + 1)} />
-        )}
-      </PanelSection>
+        </Quiet>
+      )}
+      {status && <Quiet role="status">{status}</Quiet>}
       {shown && (
         <>
-          <PanelSection label="Capacity">
-            <Counts
-              rows={[
-                ['Effective prompt budget', shown.prompt_token_limit],
-                ['Compaction starts at', shown.compaction_threshold],
-                ['Output and compaction buffer', shown.buffer_tokens],
-                ...(attribution ? [['Free space', attribution.categories.free_space] as const] : []),
-              ]}
-            />
-            {attribution && (
-              <p className="mt-2 text-caption text-muted">
-                <Num value={attribution.compactions} /> compactions reported.
-              </p>
-            )}
-          </PanelSection>
-          <PanelSection label="Sources">
-            {attribution ? (
-              <Sources attribution={attribution} />
-            ) : sources ? (
-              <p role="status" className="text-caption text-muted">
-                Loading context sources…
-              </p>
-            ) : (
-              <Button size="sm" variant="subtle" onClick={() => setSources(true)}>
-                Show sources
-              </Button>
-            )}
-          </PanelSection>
-          <Prefix session={session} />
-          <PanelSection label="Largest messages">
-            <Heaviest session={session} version={heaviestReads} />
-          </PanelSection>
+          <CompactNow session={session} total={shown.total_tokens} onDone={again} />
+          <ItemFold label="Context in detail">
+            <Detail session={session} model={model} shown={shown} reads={reads} />
+          </ItemFold>
         </>
       )}
-    </>
+    </PageSection>
   );
 }
 
-/**
- * The Tools panel's Context tab: one Context section with the headline, the latest report's lines
- * (`children`, given the CLI's compaction threshold when it reports one) and, where the provider
- * reads one, the native breakdown. Mounted only while shown.
- */
-export function ContextTab({
+function Detail({
   session,
-  children,
-}: Readonly<{ session: SessionDetail; children: (compactAt?: number) => ReactNode }>) {
-  if (session.capabilities.context_breakdown) return <Breakdown session={session}>{children}</Breakdown>;
+  model,
+  shown,
+  reads,
+}: Readonly<{ session: SessionDetail; model?: Model; shown: ContextAttribution; reads: number }>) {
+  const { meta } = useApp();
+  const cost = estimateTurnCost(model, session.context, session.context_size);
   return (
-    <PanelSection label="Context">
-      <div className="space-y-1 tabular-nums">
-        <p className="text-ui text-ink">{contextLabel(session)}</p>
-        {children()}
-      </div>
-    </PanelSection>
+    <>
+      <Facts
+        rows={[
+          ...(shown.model
+            ? [
+                {
+                  label: 'Counted for',
+                  value: <span title={shown.model}>{ranModelName(meta, session.model, shown.model)}</span>,
+                },
+              ]
+            : []),
+          { label: 'Effective prompt budget', value: <Num value={shown.prompt_token_limit} /> },
+          { label: 'Output and compaction buffer', value: <Num value={shown.buffer_tokens} /> },
+          { label: 'Free space', value: <Num value={shown.categories.free_space} /> },
+        ]}
+      />
+      <Quiet>
+        {plural(shown.compactions, 'compaction')} reported. The ring of the message field counts from the latest usage
+        report, so it can differ from the sum of the parts.
+      </Quiet>
+      {cost !== null && session.context && (
+        <Quiet>
+          Estimate: ≈ <Num value={cost} format={formatCredits} /> AI credits per model request at{' '}
+          <Num value={session.context.used} /> context tokens, input only. A prompt makes one or more requests. Reported
+          cached tokens use the cache-read price; actual usage may differ.
+        </Quiet>
+      )}
+      <ItemFold label="Sources" right={shown.entries.length}>
+        <Sources attribution={shown} />
+      </ItemFold>
+      <ItemFold label="MCP tools and instruction files">
+        <Prefix session={session} />
+      </ItemFold>
+      <ItemFold label="Largest messages">
+        <Heaviest session={session} version={reads} />
+      </ItemFold>
+    </>
   );
 }

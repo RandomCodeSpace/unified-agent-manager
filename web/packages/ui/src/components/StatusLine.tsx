@@ -8,7 +8,7 @@
 
 import { DiffCount } from '@nodaic/ui';
 import { Check, CircleStop, Minus, Pause, RotateCw, X } from 'lucide-react';
-import { Suspense, memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { sameOutsideTranscript } from '../state/same';
 import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail, type SpecFeature } from '../api';
 import { cn } from '../lib/cn';
@@ -21,14 +21,9 @@ import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } 
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
 import { asked } from './WaitingLine';
-import { useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
-const SubagentSheetBody = lazyAgain(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
 import { Button } from './ui/button';
 import { plural } from '../lib/plural';
-import { AnchoredReader } from './ui/reader';
-import { focusLost } from './ui/side-panel';
 import { sameData } from '../lib/sameProps';
-import { lazyAgain } from '../lib/lazyAgain';
 
 export type Line =
   | {
@@ -259,7 +254,7 @@ const NUM = 'font-medium tabular-nums text-ink';
 export const anyCount = ({ todos, agents, threads, commands, schedules, spec, changes, links }: WorkCounts) =>
   !!(todos || agents || threads || commands || schedules || spec || changes || links);
 
-/** What the work column holds, each count a button that opens the column (or its sheet) there. The live head of the message field has the todos itself. */
+/** What the work column holds, each count a button that opens the column there. The live head of the message field has the todos itself. */
 export function Counts({
   counts,
   onOpen,
@@ -342,7 +337,7 @@ export function Counts({
 /**
  * The count line: the counts (`counts`, while `showCounts`: the column is not on screen), then what stopped
  * or paused the work, a retry, or the background work that just ended.
- * `hidden` gives its place to another strip (the agents sheet then opens from the bottom). `error`: why the last jump to a subagent did not land, said in the sheet.
+ * `hidden` gives its place to another strip.
  */
 export const CountLine = memo(
   function CountLine({
@@ -351,7 +346,6 @@ export const CountLine = memo(
     counts,
     showCounts,
     hidden,
-    error,
     onOpen,
   }: Readonly<{
     line: Line | null;
@@ -359,7 +353,6 @@ export const CountLine = memo(
     counts: WorkCounts;
     showCounts: boolean;
     hidden: boolean;
-    error?: string;
     onOpen: (section: WorkSection, opener: HTMLElement) => void;
   }>) {
     const ended = useEnded(session);
@@ -397,7 +390,6 @@ export const CountLine = memo(
             {any && <Counts counts={shownCounts} onOpen={onOpen} />}
           </div>
         )}
-        <AgentsSheet session={session} error={error} />
       </>
     );
   },
@@ -453,74 +445,6 @@ function lineWords(line: Line): string {
 function retrySentence(retry: Retry): string {
   const { lead, parts } = retryWords(retry);
   return `${lead}${parts.length ? `: ${parts.join(', ')}` : ''}`;
-}
-
-/**
- * The agents sheet (DESIGN.md subagent sheet): the Thread's subagents, background commands and Fusion turns,
- * opened by the work column's Agents or Commands head or a reply's chip (`useSheetRequest`), on that reply's list; a
- * subagent itself opens in the Conversation pane, and a jump into the conversation closes the sheet.
- */
-function AgentsSheet({ session, error }: Readonly<{ session: SessionDetail; error?: string }>) {
-  const index = useSubagentIndex();
-  const listable =
-    !!index &&
-    (!!index.subagents.length ||
-      session.subagents.length > 0 ||
-      backgroundCommands(session.background_tasks).length > 0 ||
-      !!session.turn_activity?.fusion ||
-      (session.model === 'auto' && !!session.turn_timings?.length));
-  const [reader, setReader] = useState<{
-    open: boolean;
-    opener: HTMLElement | null;
-    to: SheetTo | null;
-    n: number;
-    leaving: boolean;
-  } | null>(null);
-  const confirming = useStopConfirming();
-  if (reader && !listable) setReader(null);
-  const request = useSheetRequest();
-  const [seen, setSeen] = useState(request?.n);
-  if (request && request.n !== seen) {
-    setSeen(request.n);
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (request.to)
-      setReader({
-        open: true,
-        opener,
-        to: request.to,
-        n: (reader?.n ?? 0) + 1,
-        leaving: false,
-      });
-    else if (reader?.open) setReader({ ...reader, open: false, leaving: true });
-  }
-  // A stop's confirmation sits outside the sheet: a press there is not a press away from it.
-  const close = () => {
-    if (!confirming) setReader((r) => r && { ...r, open: false });
-  };
-  if (!reader) return null;
-  return (
-    <AnchoredReader
-      id="agents-sheet"
-      open={reader.open}
-      anchor={reader.opener}
-      title="Agents and commands"
-      hints={[
-        { keys: 'Esc', label: 'close' },
-        { keys: '↑ ↓', label: 'move' },
-        { keys: '↵', label: 'open' },
-      ]}
-      className="sm:w-[600px]"
-      // The list takes the focus on its first row before the reader notes what had it, so the opener is named. A subagent
-      // that opened in the pane has the focus already and keeps it.
-      finalFocus={reader.leaving ? false : () => (focusLost(document.activeElement) ? reader.opener : null)}
-      onClose={close}
-      onClosed={() => setReader(null)}
-    >
-      <Suspense fallback={null}>
-        <SubagentSheetBody key={reader.n} to={reader.to} error={error} />
-      </Suspense>
-    </AnchoredReader>
-  );
 }
 
 function Stopped({ line }: Readonly<{ line: Extract<Line, { kind: 'stopped' }> }>) {

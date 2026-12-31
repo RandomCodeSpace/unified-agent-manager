@@ -194,7 +194,7 @@ export const TurnHead = memo(
       `${at}:${entries.length}:${subagents.map((s) => s.status).join()}`,
     );
     const locate = useLocateItem();
-    const showTodos = useActions()?.todos;
+    const openPage = useActions()?.open;
     // The todo list the turn left, once it changed one: the work column shows its rows.
     const todo = !working && !agentId && timing?.todo?.total ? timing.todo : undefined;
     const lastCheck =
@@ -309,11 +309,11 @@ export const TurnHead = memo(
                     {check.text}
                   </Button>
                 )}
-                {todo && showTodos && (
+                {todo && openPage && (
                   <Button
                     {...LINE_BUTTON}
                     tone="neutral"
-                    onClick={() => showTodos(timing!.id)}
+                    onClick={() => openPage({ kind: 'todos', turn: timing!.id })}
                     aria-label={`Todos ${todo.done ?? 0} of ${todo.total} done in this turn. Show them`}
                   >
                     {`Todos ${todo.done ?? 0} of ${todo.total}`}

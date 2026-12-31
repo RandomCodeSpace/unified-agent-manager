@@ -65,7 +65,6 @@ export function TaskDock({
           counts={counts}
           showCounts={showCounts && !live}
           hidden={countsHidden}
-          error={history.locateError}
           onOpen={onOpenSection}
         />
         {replied && !viewed && !session.interactions.some(awaitsUser) && (
