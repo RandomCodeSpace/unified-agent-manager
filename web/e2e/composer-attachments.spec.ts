@@ -338,7 +338,10 @@ test('a file that is not an image, a PDF or text is sent as a path for the agent
   await expect(conv.getByText('Looked.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   // The stored copy is found again by its content, so the chip opens it.
-  await expect(conv.getByRole('link', { name: /bundle\.zip/ })).toHaveAttribute('href', /\/attachments\//);
+  await conv.getByRole('button', { name: /^bundle\.zip/ }).click();
+  const preview = page.getByRole('complementary', { name: 'Preview bundle.zip' });
+  for (const name of ['Open in new tab', 'Download'])
+    await expect(preview.getByRole('link', { name })).toHaveAttribute('href', /\/attachments\//);
 
   // The model gets the file's path under the upload store, never its bytes.
   const sent = JSON.stringify(model.served()[1].request.messages);
