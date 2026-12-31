@@ -422,12 +422,11 @@ function ComposerView({
             : undefined
         }
         // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel. The second
-        // name is the one that the form of a request has in Nodaic.
-        // What to decide takes 60% of the "view" of Nodaic: with this one, at most 45% of the window, and the form stays in
-        // the pane when bars stand above it.
+        // name is the one that the form of a request has in Nodaic. What to decide takes 60% of the "view" of Nodaic: with
+        // this one, at most 45% of the window, and a low pane keeps a part of the conversation.
         className={cn(
           '[container:toolbar_nd-composer/inline-size] focus:outline-none',
-          ask && '[--nd-composer-view:min(75dvh,100cqh-3rem)]',
+          ask && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
         )}
         raised
         live={head}

@@ -305,7 +305,7 @@ const Said = ({ text }: Readonly<{ text: string }>) => {
 
 /** A long text scrolls by itself, so that the options below it stay near. */
 const Low = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <ScrollArea label="Full text" fade more className="max-h-24">
+  <ScrollArea label="Full text" fade more className="max-h-[min(6rem,15dvh)]">
     {children}
   </ScrollArea>
 );
