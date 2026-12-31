@@ -120,7 +120,7 @@ test('on a phone a page shows its title once, in the head, and a switch sits on 
   const media = vi
     .spyOn(window, 'matchMedia')
     .mockImplementation((query) =>
-      query === '(min-width: 768px)'
+      query === '(min-width: 837px)'
         ? ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
         : original(query),
     );

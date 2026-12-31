@@ -178,7 +178,7 @@ export function RestartConfirm({
  * busy Threads and offers "Restart now", "Restart when idle" and "Cancel". While waiting or restarting, status polls
  * every 2 s; a changed `started_at` or version reports the completed restart and any Threads forced to stop.
  */
-export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
+export function UamService() {
   const api = useApi();
   const { meta, refreshMeta } = useApp();
   const [status, setStatus] = useState<ServiceStatus | null>(null);
@@ -199,11 +199,6 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
   useEffect(() => {
     refresh.current = refreshMeta;
   });
-  const [wasShown, setWasShown] = useState(shown);
-  if (shown !== wasShown) {
-    setWasShown(shown);
-    if (shown) setReads((n) => n + 1);
-  }
 
   function follow(next: ServiceStatus) {
     const receipt = readRestartReceipt();

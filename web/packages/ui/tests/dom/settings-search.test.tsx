@@ -9,7 +9,9 @@ const LIST = 'li, [role="group"][aria-label$=" models"]';
 
 /** What the open page has on screen of `selector`: beside the rail, in no hidden page or closed part. */
 const onPage = (selector: string) =>
-  [...document.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest('nav, [hidden], [inert]'));
+  [...document.querySelectorAll<HTMLElement>(selector)].filter(
+    (el) => !el.closest('nav, [hidden], [inert], [style*="display: none"]'),
+  );
 
 /** What a label says, without the description that some labels hold as well. */
 function labelText(label: HTMLElement) {

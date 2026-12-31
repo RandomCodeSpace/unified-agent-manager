@@ -141,7 +141,8 @@ export function useInlineForm<T extends HTMLElement>(onCancel: () => void, open 
   useEffect(() => {
     const form = ref.current;
     if (!form) return;
-    // Taken once per form element: the second StrictMode run must not take the first field for the opener.
+    // Once per form element: the second StrictMode run must not take the first field for the opener, and a form that
+    // comes back with its page takes no focus.
     if (opened.current !== form) {
       opened.current = form;
       const active =
@@ -149,11 +150,11 @@ export function useInlineForm<T extends HTMLElement>(onCancel: () => void, open 
           ? document.activeElement
           : lastClicked;
       opener.current = active?.isConnected && !form.contains(active) ? active : null;
+      const first = [...form.querySelectorAll<HTMLElement & { disabled?: boolean; type?: string }>(FIELD)].find(
+        (el) => !el.disabled && el.type !== 'hidden' && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true',
+      );
+      first?.focus();
     }
-    const first = [...form.querySelectorAll<HTMLElement & { disabled?: boolean; type?: string }>(FIELD)].find(
-      (el) => !el.disabled && el.type !== 'hidden' && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true',
-    );
-    first?.focus();
     const card = form.closest('section');
     // A native listener: a menu's popup is portalled out of the form, so its own Escape never reaches here.
     const onKeyDown = (e: KeyboardEvent) => {

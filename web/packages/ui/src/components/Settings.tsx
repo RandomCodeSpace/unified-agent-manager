@@ -1,7 +1,9 @@
 import { useBackButton } from '@nodaic/ui';
 import { ViewBar } from './ui/viewBar';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useApi } from '../ApiContext';
+import type { UtilityLog } from '../api';
 import { cn } from '../lib/cn';
 import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
 import { loadTheme } from '../lib/theme';
@@ -36,9 +38,11 @@ import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 import { restartOffered } from '../lib/restart';
 
-/** Minimum Settings pane width for the rail beside the page (keeps >= 512px for cards beside the 256px rail). */
-const WIDE_PX = 768;
-const WIDE = `(min-width: ${WIDE_PX}px)`;
+/**
+ * Room for the rail beside the page: the window of Settings takes 92 % of this width (app/SettingsAndRoutines.tsx), 768px
+ * inside its border, which keeps 512px for the cards beside the rail of 256px. Asked as a fact, so nothing is measured.
+ */
+const WIDE = '(min-width: 837px)';
 
 /** The pages mounted only while on screen. */
 const ON_SCREEN_ONLY: readonly SettingsPage[] = [
@@ -54,53 +58,51 @@ const ON_SCREEN_ONLY: readonly SettingsPage[] = [
 ];
 
 /**
- * Whether a page's cards are in the tree: on screen, or shown once before and kept (hidden) with its forms and lists;
- * Background AI from the start, since the rail's dot reads it.
+ * One page in the scroll area: its breadcrumb while searching (a button to open it), then its cards. A page that is not on
+ * screen keeps its forms and lists, but it does not run: no clock, no request, and nothing new is drawn until it shows.
  */
-function pageMounted(id: SettingsPage, on: boolean, visited: ReadonlySet<SettingsPage>): boolean {
-  if (on) return true;
-  if (ON_SCREEN_ONLY.includes(id)) return false;
-  return id === 'background-ai' || visited.has(id);
-}
-
-/** One page in the scroll area: its breadcrumb while searching (a button to open it), then its cards. */
-function PageSlot({
-  page,
-  on,
-  searching,
-  onOpen,
-  children,
-}: Readonly<{
-  page: (typeof SETTINGS_PAGES)[number];
-  on: boolean;
-  searching: boolean;
-  onOpen: (id: SettingsPage) => void;
-  children: ReactNode;
-}>) {
-  let head: ReactNode = null;
-  if (searching) {
-    head = (
-      // The words start at the edge of the headings below, which have the same padding.
-      <div className="px-1">
-        <Button size="xs" flush tone="neutral" onClick={() => onOpen(page.id)}>
-          {pagePath(page) !== page.label && (
-            <>
-              {page.group.label}
-              <ChevronRight aria-hidden="true" className="size-3.5" />
-            </>
-          )}
-          <span className="font-medium text-ink">{page.label}</span>
-        </Button>
-      </div>
+const PageSlot = memo(
+  function PageSlot({
+    page,
+    on,
+    searching,
+    onOpen,
+    children,
+  }: Readonly<{
+    page: (typeof SETTINGS_PAGES)[number];
+    on: boolean;
+    searching: boolean;
+    onOpen: (id: SettingsPage) => void;
+    children: ReactNode;
+  }>) {
+    let head: ReactNode = null;
+    if (searching) {
+      head = (
+        // The words start at the edge of the headings below, which have the same padding.
+        <div className="px-1">
+          <Button size="xs" flush tone="neutral" onClick={() => onOpen(page.id)}>
+            {pagePath(page) !== page.label && (
+              <>
+                {page.group.label}
+                <ChevronRight aria-hidden="true" className="size-3.5" />
+              </>
+            )}
+            <span className="font-medium text-ink">{page.label}</span>
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <Activity mode={on ? 'visible' : 'hidden'}>
+        <div className="flex flex-col gap-4">
+          {head}
+          {children}
+        </div>
+      </Activity>
     );
-  }
-  return (
-    <div hidden={!on} className="flex flex-col gap-4">
-      {head}
-      {children}
-    </div>
-  );
-}
+  },
+  (was, now) => !was.on && !now.on,
+);
 
 /**
  * The Settings view (issue #183): a page in the main pane, not a dialog, reached from the
@@ -131,22 +133,7 @@ export function SettingsView({
   const { settings, meta, loaded } = useApp();
   const { saving, error, save, saveList, saveChecked } = useSettingsSave();
   const projectFolder = useProjectFolder();
-  // Measure the available width inside the safe area before placing the Settings rail beside the cards.
-  const mediaWide = useMedia(WIDE);
-  const [paneWidth, setPaneWidth] = useState(0);
-  const paneRef = useCallback((el: HTMLDivElement | null) => {
-    if (!el) return;
-    const measure = () => setPaneWidth(Math.floor(el.getBoundingClientRect().width));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width;
-      if (w !== undefined) setPaneWidth(Math.floor(w));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const wide = paneWidth > 0 ? paneWidth >= WIDE_PX : mediaWide;
+  const wide = useMedia(WIDE);
   // Opened for Token costs, or on a provider's account (`focusAccount`, the blocked app's Open Settings); none is the
   // phone's list, or Features beside the rail.
   const [chosen, setPage] = useState<SettingsPage | null>(() => {
@@ -204,17 +191,29 @@ export function SettingsView({
   // The one-time reduced-motion dot on This browser, due when Settings opens and gone once that page has been on screen.
   const [motionDue] = useState(motionNoticeDue);
   const [theme, setTheme] = useState(loadTheme);
+  // Background AI today, for the marks in the rail: paused at its limit, or some of its purposes (joined by commas, so
+  // that the same answer draws nothing) after unusable answers. Read once here; its own page reads it again and again.
+  const api = useApi();
   const [utilityPaused, setUtilityPaused] = useState(false);
-  // Background AI purposes paused after unusable answers, and when they resume.
-  const [pausedPurposes, setPausedPurposes] = useState<{ purposes: string[]; resetsAt: string }>({
-    purposes: [],
-    resetsAt: '',
-  });
-  const onPausedPurposes = useCallback(
-    (purposes: string[], resetsAt: string) => setPausedPurposes({ purposes, resetsAt }),
-    [],
-  );
-  const repliesPaused = settings.suggest_replies !== false && pausedPurposes.purposes.includes('suggest-replies');
+  const [purposes, setPurposes] = useState('');
+  const [resetsAt, setResetsAt] = useState('');
+  const onToday = useCallback((today: UtilityLog['today']) => {
+    setUtilityPaused(today.paused);
+    setPurposes(today.paused_purposes?.join(',') ?? '');
+    setResetsAt(today.resets_at);
+  }, []);
+  useEffect(() => {
+    let over = false;
+    api.utility(undefined, 1).then(
+      (log) => over || onToday(log.today),
+      () => {},
+    );
+    return () => {
+      over = true;
+    };
+  }, [api, onToday]);
+  const pausedPurposes = purposes ? purposes.split(',') : [];
+  const repliesPaused = settings.suggest_replies !== false && pausedPurposes.includes('suggest-replies');
   // A phone opening a page moves focus to its back button; going back returns it to the page's row.
   const back = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<SettingsPage | null>(null);
@@ -269,7 +268,7 @@ export function SettingsView({
     meta,
     restart: restartOffered(meta?.service),
     utilityPaused,
-    pausedPurposes: pausedPurposes.purposes,
+    pausedPurposes,
     repliesPaused,
     motionNotice: motionDue && !visited.has('browser'),
   });
@@ -290,34 +289,23 @@ export function SettingsView({
   const railCurrent = searching ? (matches[0]?.id ?? null) : shown;
   const current = pages.find((p) => p.id === shown);
 
-  // Each page's cards. Archived, GitLab and Projects & worktrees mount only while on screen, as does
-  // Token costs on Models; Background AI from the start (the rail's dot reads it); the rest from their first showing,
-  // then stay mounted, hidden.
+  // Each page's cards. The pages of ON_SCREEN_ONLY are there only while on screen, as is Token costs on Models; the rest
+  // from their first showing, then they stay, hidden.
   const cards: Record<SettingsPage, ReactNode> = {
     features: <FeaturesPage saving={saving} save={save} open={open} />,
     'new-tasks': <NewTasksPage saving={saving} save={save} />,
-    composer: (
-      <ComposerPage saving={saving} save={save} repliesPaused={repliesPaused} resetsAt={pausedPurposes.resetsAt} />
-    ),
+    composer: <ComposerPage saving={saving} save={save} repliesPaused={repliesPaused} resetsAt={resetsAt} />,
     worktrees: <WorktreesPage saving={saving} save={save} folder={projectFolder} />,
     archived: <ArchivedPage />,
     git: <GitPage saving={saving} save={save} />,
     pipelines: <PipelinesPage saving={saving} save={save} />,
     models: <ModelsPage saving={saving} save={save} onScreen={visible.has('models')} />,
-    'background-ai': (
-      <BackgroundAIPage
-        onScreen={visible.has('background-ai')}
-        saving={saving}
-        save={save}
-        onPaused={setUtilityPaused}
-        onPausedPurposes={onPausedPurposes}
-      />
-    ),
+    'background-ai': <BackgroundAIPage saving={saving} save={save} onToday={onToday} />,
     providers: <ProvidersPage saving={saving} saveList={saveList} />,
     copilot: <CopilotPage />,
     gitlab: <GitLabPage saving={saving} saveList={saveList} />,
     'output-styles': <OutputStylesPage saving={saving} save={save} />,
-    uam: <UamPage saving={saving} saveChecked={saveChecked} onScreen={visible.has('uam')} onLogout={onLogout} />,
+    uam: <UamPage saving={saving} saveChecked={saveChecked} onLogout={onLogout} />,
     health: <HealthPage searching={searching} open={open} />,
     alerts: <AlertsPage />,
     'my-browser': <MyBrowserPage saving={saving} save={save} />,
@@ -328,7 +316,7 @@ export function SettingsView({
   };
   return (
     <FieldHelpProvider>
-      <div ref={paneRef} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         <ViewBar of={scrollArea}>
           <div className="flex min-w-0 flex-1 items-center gap-1">
             {!wide && current ? (
@@ -374,7 +362,7 @@ export function SettingsView({
               list={!wide}
             />
           )}
-          {/* Mounted under the phone's list too: hidden cards keep their forms, and Background AI keeps reading today's state for the rail. */}
+          {/* It stays under the phone's list, so that hidden cards keep their forms. */}
           <div
             ref={scrollArea}
             onBlur={(e) => {
@@ -396,7 +384,7 @@ export function SettingsView({
               {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}
               {pages.map((p) => {
                 const on = visible.has(p.id);
-                if (!pageMounted(p.id, on, visited)) return null;
+                if (!on && (ON_SCREEN_ONLY.includes(p.id) || !visited.has(p.id))) return null;
                 return (
                   <PageSlot key={p.id} page={p} on={on} searching={searching} onOpen={open}>
                     {cards[p.id]}

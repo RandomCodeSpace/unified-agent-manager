@@ -190,16 +190,15 @@ export function searchUam(add: AddSetting, { settings, access }: SearchSources) 
 export function UamPage({
   saving,
   saveChecked,
-  onScreen,
   onLogout,
-}: Readonly<Pick<SettingsSave, 'saving' | 'saveChecked'> & { onScreen: boolean; onLogout?: () => void }>) {
+}: Readonly<Pick<SettingsSave, 'saving' | 'saveChecked'> & { onLogout?: () => void }>) {
   const { settings, meta, loaded } = useApp();
   return (
     <>
       {/* A service too old to report its binary has no card: nothing to show or restart. */}
       {meta?.service && (
         <Section id="uam" title="UAM">
-          <UamService shown={onScreen} />
+          <UamService />
         </Section>
       )}
       {loaded && (

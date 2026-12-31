@@ -101,35 +101,18 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
  * load page by page, so every call kept stays reachable.
  */
 export function BackgroundAI({
-  onScreen,
   limitSetting,
   saving,
   onSaveLimit,
-  onPaused,
-  onPausedPurposes,
+  onToday,
 }: Readonly<{
-  /** Its page is the one Settings shows: only then is it read again and again. */ onScreen: boolean;
   /** The saved limit; a change of it reads today's count again. */ limitSetting?: number | null;
   saving: boolean;
   onSaveLimit: (limit: number | null) => Promise<unknown>;
-  /** Today's calls are paused at the limit, as last read (Settings marks the page). */ onPaused?: (
-    paused: boolean,
-  ) => void;
-  /** The purposes paused after unusable answers and when they resume, as last read. */ onPausedPurposes?: (
-    purposes: string[],
-    resetsAt: string,
-  ) => void;
+  /** Today as last read: Settings marks what is paused. */ onToday?: (today: UtilityLog['today']) => void;
 }>) {
   const api = useApi();
   const [log, setLog] = useState<UtilityLog | null>(null);
-  const paused = !!log?.today.paused;
-  useEffect(() => onPaused?.(paused), [paused, onPaused]);
-  const pausedPurposes = log?.today.paused_purposes?.join(',') ?? '';
-  const resetsAt = log?.today.resets_at ?? '';
-  useEffect(
-    () => onPausedPurposes?.(pausedPurposes ? pausedPurposes.split(',') : [], resetsAt),
-    [pausedPurposes, resetsAt, onPausedPurposes],
-  );
   const [calls, setCalls] = useState<UtilityCall[]>([]);
   const [next, setNext] = useState<number | undefined>();
   const [error, setError] = useState<string | null>(null);
@@ -141,16 +124,20 @@ export function BackgroundAI({
   // Bumped to read again at once: Retry, a saved limit.
   const [reads, setReads] = useState(0);
   const refresh = () => setReads((n) => n + 1);
-  const apply = useCallback((page: UtilityLog, withCalls: boolean) => {
-    if (withCalls) {
-      shown.current = mergeCalls(shown.current.calls, shown.current.next, page.calls, page.next);
-      setCalls(shown.current.calls);
-      setNext(shown.current.next);
-      setLogRead(true);
-    }
-    setLog(page);
-    setError(null);
-  }, []);
+  const apply = useCallback(
+    (page: UtilityLog, withCalls: boolean) => {
+      if (withCalls) {
+        shown.current = mergeCalls(shown.current.calls, shown.current.next, page.calls, page.next);
+        setCalls(shown.current.calls);
+        setNext(shown.current.next);
+        setLogRead(true);
+      }
+      setLog(page);
+      onToday?.(page.today);
+      setError(null);
+    },
+    [onToday],
+  );
 
   useEffect(() => {
     let current = true;
@@ -163,8 +150,6 @@ export function BackgroundAI({
           if (current) setError(describeError(e));
         });
     void read();
-    // Off screen (another page of Settings, a hidden tab) one read is enough, until it shows again.
-    if (!onScreen) return () => void (current = false);
     const reread = () => document.visibilityState === 'visible' && void read();
     const timer = window.setInterval(reread, REFRESH_MS);
     document.addEventListener('visibilitychange', reread);
@@ -173,7 +158,7 @@ export function BackgroundAI({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', reread);
     };
-  }, [apply, limitSetting, reads, open, onScreen, api]);
+  }, [apply, limitSetting, reads, open, api]);
 
   async function loadOlder() {
     if (next === undefined) return;
@@ -458,16 +443,12 @@ export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSo
 }
 
 export function BackgroundAIPage({
-  onScreen,
   saving,
   save,
-  onPaused,
-  onPausedPurposes,
+  onToday,
 }: Readonly<
   Pick<SettingsSave, 'saving' | 'save'> & {
-    onScreen: boolean;
-    onPaused: (paused: boolean) => void;
-    onPausedPurposes: (purposes: string[], resetsAt: string) => void;
+    onToday: (today: UtilityLog['today']) => void;
   }
 >) {
   const { settings, meta, metaError, loaded } = useApp();
@@ -537,12 +518,10 @@ export function BackgroundAIPage({
         onChange={(retitle_threads) => void save({ retitle_threads })}
       />
       <BackgroundAI
-        onScreen={onScreen}
         limitSetting={settings.utility_daily_limit}
         saving={saving}
         onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}
-        onPaused={onPaused}
-        onPausedPurposes={onPausedPurposes}
+        onToday={onToday}
       />
     </Section>
   );

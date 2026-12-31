@@ -77,7 +77,7 @@ function wide() {
   return vi
     .spyOn(window, 'matchMedia')
     .mockImplementation((query) =>
-      query === '(min-width: 768px)'
+      query === '(min-width: 837px)'
         ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
         : original(query),
     );
@@ -249,7 +249,7 @@ describe('settings', () => {
     const media = vi
       .spyOn(window, 'matchMedia')
       .mockImplementation((query) =>
-        query === '(min-width: 768px)'
+        query === '(min-width: 837px)'
           ? ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
           : narrow(query),
       );
@@ -299,17 +299,19 @@ describe('settings', () => {
     expect(prefix).toHaveProperty('value', 'uam/');
   });
 
-  test('a page mounts on its first visit and stays mounted after it; Background AI from the start', async () => {
+  test('a page mounts on its first visit and stays mounted after it, hidden', async () => {
     const media = wide();
     try {
       const { user } = await openSettings();
-      expect(document.getElementById('background-ai-title')).not.toBeNull();
+      expect(document.getElementById('background-ai-title')).toBeNull();
       expect(document.getElementById('browser-title')).toBeNull();
       await user.click(page_('Appearance & notifications'));
       await section('Appearance & notifications');
       await user.click(page_('New threads'));
       await section('New threads');
-      expect(document.getElementById('browser-title')).not.toBeNull();
+      const kept = document.getElementById('browser-title')!;
+      expect(kept).not.toBeNull();
+      expect(kept.closest<HTMLElement>('[style*="display: none"]')).not.toBeNull();
     } finally {
       media.mockRestore();
     }
