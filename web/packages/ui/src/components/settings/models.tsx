@@ -25,6 +25,10 @@ import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices, PRICES } f
 import { ProviderForm, draftOf, useProviderDraft } from './provider-form';
 import { useRows } from './save';
 
+/** For a finger, the price of a narrow list stands beside the switch: above it, the areas of the two would be one on the other. */
+const PRICE_CELL =
+  'pointer-coarse:@max-[40rem]/nd-list:col-[2/3] pointer-coarse:@max-[40rem]/nd-list:row-auto pointer-coarse:@max-[40rem]/nd-list:-ms-[11px] pointer-coarse:@max-[40rem]/nd-list:justify-self-start';
+
 interface ModelGroup {
   key: string;
   label: string;
@@ -254,7 +258,7 @@ function ModelList({
                 <>
                   {/* A hidden model that the catalog lists no more has its ID as its name. */}
                   <ListCell width="xl">{m.name !== m.id && <Mono>{m.id}</Mono>}</ListCell>
-                  <ListCell numeric width="l">
+                  <ListCell numeric width="l" className={PRICE_CELL}>
                     <PriceButton prices={prices} provider={owner} id={m.id} name={m.name} model={billed} />
                   </ListCell>
                 </>
