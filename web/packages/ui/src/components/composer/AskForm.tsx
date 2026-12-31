@@ -18,6 +18,7 @@ import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
 import { isTitle, type RequestHead } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
+import { submitForm } from '../ask/Choices';
 import { FieldsBody } from '../ask/FieldsBody';
 import { LinkBody, PlanBody, SecretBody } from '../ask/OtherBodies';
 import { PermissionBody } from '../ask/PermissionBody';
@@ -126,8 +127,15 @@ function AskQuestion({
     box.scrollBy({ top: box.clientHeight * 0.8 });
     return true;
   }
+  /** Enter in a line of text answers. Nodaic leaves that to Ctrl+Enter. */
   function onKeyDownCapture(e: KeyboardEvent<HTMLElement>) {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement) || !goOn()) return;
+    const { target } = e;
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || !(target instanceof HTMLInputElement))
+      return;
+    if (!goOn()) {
+      if (target.matches('[type=radio], [type=checkbox]')) return;
+      submitForm(e);
+    }
     e.preventDefault();
     e.stopPropagation();
   }

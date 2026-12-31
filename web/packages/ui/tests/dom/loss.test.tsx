@@ -2,10 +2,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { checked, composer, openTask, renderApp, sidebar, taskRow, withUam } from './render';
 
-const readIt = () => new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
 const box = () => within(composer().form!);
 
 test('ArrowUp in an answer loads no old message, and the recommended choice stays', async () => {
@@ -38,7 +36,6 @@ test('a choice keeps the typed answer, the last one of the two is sent, and a de
   expect(box().getByText('Your text stays here. The choice above is sent, not the text.')).toBeTruthy();
   await user.type(composer(), ', longer');
   expect(checked(first)).toBe('false');
-  await readIt();
   await user.click(box().getByRole('button', { name: 'Answer' }));
   await waitFor(() => expect(mock.received).toHaveLength(1));
   expect(mock.received[0].body).toEqual({ answers: [['my own answer, longer']] });
