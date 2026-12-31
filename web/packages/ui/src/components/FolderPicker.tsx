@@ -446,7 +446,10 @@ export function FolderPicker({
   const choice = useFolderChoice({ start, fallback: true });
   const { target, first } = choice;
   const use = () => target && onUse(target);
-  const seen = useEffectEvent(() => choice.root.current?.scrollIntoView({ block: 'nearest' }));
+  const seen = useEffectEvent(() => {
+    // Newer browsers give back a promise, which is no clean-up of the effect.
+    choice.root.current?.scrollIntoView({ block: 'nearest' });
+  });
   // On a phone the picker scrolls into view. The list takes the focus itself, so the arrow keys work at once.
   useEffect(() => seen(), []);
   return (

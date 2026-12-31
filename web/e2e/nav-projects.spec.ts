@@ -152,6 +152,36 @@ test('all of Edit project is in view at 1280x600, and a thread comes back as it 
   await expect(message).toHaveValue('not sent yet');
 });
 
+test('Browse in Edit project gives a folder to the access of the Project, and Escape closes only the list', async ({
+  page,
+  uam,
+  project,
+  workdir,
+}) => {
+  const shared = path.join(workdir, 'shared');
+  fs.mkdirSync(shared);
+  await openHome(page);
+  const edit = await editProject(page, project.name);
+  const browse = edit.getByRole('button', { name: 'Browse' });
+  const folders = edit.getByRole('listbox', { name: 'Folders' });
+  await browse.click();
+  await expect(folders).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(folders).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  const dir = edit.getByRole('textbox', { name: 'Path of one more folder' });
+  await dir.fill(workdir);
+  await browse.click();
+  await folders.getByRole('option', { name: 'shared' }).click();
+  await edit.getByRole('button', { name: 'Use this folder' }).click();
+  await expect(dir).toHaveValue(shared);
+  await edit.getByRole('button', { name: 'Allow' }).click();
+  await expect(edit.getByRole('button', { name: `Revoke access to ${shared}` })).toBeVisible();
+  await expect(dir).toHaveValue('');
+  const access = (await uam.api('GET', `/api/projects/${project.id}/directories`)) as { directories: string[] };
+  expect(access.directories).toEqual([shared]);
+});
+
 test('Edit project renames it everywhere, kept after a reload; Remove waits until every Thread is archived', async ({
   page,
   uam,
