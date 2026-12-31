@@ -153,7 +153,7 @@ test('the page Agents groups by message, its counts filter, and a press opens an
   // In its row: what it was asked and its result. The conversation of the thread stays.
   await quick.click();
   await expect(group).toContainText('Quick result here.');
-  await expect(conversation(page).getByText('Both started.')).toBeVisible();
+  await expect(conversation(page).getByText('delegate two jobs')).toBeVisible();
   // Its own conversation takes the place in the middle, and the page stays beside it.
   await group.getByRole('button', { name: 'Open the conversation' }).click();
   await expect(page.getByRole('region', { name: 'Transcript of Run quick' })).toBeVisible();
