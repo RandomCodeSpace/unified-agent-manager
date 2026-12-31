@@ -1,7 +1,18 @@
 // A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState, toggleDetails, liveLine } from './harness';
+import {
+  conversation,
+  expect,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  liveLine,
+  closePanel,
+  panel as panelOf,
+  panelShows,
+} from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -147,7 +158,7 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await expect(conv.getByRole('link', { name: /^Open \S*src\/app\.go at line 20$/ })).toBeVisible();
   await expect(conv.getByRole('link', { name: /^Open \S*app\/\[id\]\/page\.tsx$/ })).toBeVisible();
   await tag.click();
-  const preview = page.getByRole('complementary', { name: 'Preview app.go' });
+  const preview = panelShows(page, 'Files', 'app.go');
   await expect(preview).toBeVisible();
   await expect(preview.getByText('// line 12', { exact: true })).toBeVisible();
   const marked = preview.locator('[aria-current="location"]');
@@ -159,12 +170,13 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await expect(tag).toBeFocused();
 
   await conv.getByRole('link', { name: /README\.md/ }).click();
-  const readme = page.getByRole('complementary', { name: 'Preview README.md' });
+  const readme = panelShows(page, 'Files', 'README.md');
   await expect(readme).toBeVisible();
-  await expect(page.getByRole('complementary', { name: /^Preview / })).toHaveCount(1);
+  // One file shows at a time.
+  await expect(preview).toHaveCount(0);
 });
 
-test("a background command's output opens in the Command output panel, and Jump to latest shows its end", async ({
+test("a background command's output opens at its end in the tab Terminal, and can be read from its start", async ({
   page,
   project,
   model,
@@ -184,18 +196,34 @@ test("a background command's output opens in the Command output panel, and Jump 
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
   await page.getByRole('button', { name: /^Count to 5000 .*background command, running\. Show its output$/ }).click();
-  const panel = page
-    .getByRole('complementary', { name: 'Command output' })
-    .or(page.getByRole('dialog', { name: 'Command output' }));
-  const out = panel.getByRole('region', { name: 'Output of seq 1 5000; sleep 20' });
-  // The panel reads from the start in chunks; Jump to latest reads the newest chunk and stays at the end.
-  await expect(out.locator('pre')).toContainText(/^1\n2\n3\n/);
-  await out.getByRole('button', { name: 'Jump to latest' }).click();
-  await expect(out.locator('pre')).toHaveText(/\n4999\n5000\s*$/);
-  await expect(out.getByText('Running. New output appears here.')).toBeVisible();
-  await expect.poll(() => out.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(24);
+  const panel = panelShows(page, 'Terminal', /Count to 5000/);
+  const out = panel.getByRole('group', { name: 'Output of seq 1 5000; sleep 20' });
+  // The log draws only the lines near the view.
+  const lines = out.locator('pre');
+  const atEnd = async () => {
+    await expect(lines.last()).toHaveText(/\n4999\n5000\s*$/);
+    await expect(out.getByText('Running. New lines appear here.')).toBeInViewport();
+    await expect.poll(() => out.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(24);
+  };
+  await atEnd();
+  // From the start it is read in parts; Jump to latest reads the newest one and stays at the end.
+  await panel.getByRole('button', { name: 'Read it from the start' }).click();
+  await expect(panel.getByRole('button', { name: 'Load more' })).toBeVisible();
+  const place = () => out.evaluate((el) => el.scrollTop);
+  await expect(lines.first()).toHaveText(/^1\n2\n3\n/);
+  await expect(lines.first()).toBeInViewport();
+  expect(await place()).toBe(0);
+  // More of it does not take the reader away from the lines that they read.
+  await out.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const [read, whole] = [await place(), await out.evaluate((el) => el.scrollHeight)];
+  await panel.getByRole('button', { name: 'Load more' }).click();
+  await expect.poll(() => out.evaluate((el) => el.scrollHeight)).toBeGreaterThan(whole + 1000);
+  await expect(panel.getByRole('button', { name: 'Load more' })).toBeVisible();
+  expect(Math.abs((await place()) - read)).toBeLessThan(4);
+  await panel.getByRole('button', { name: 'Jump to latest' }).click();
+  await atEnd();
   const before = await conv.evaluate((el) => el.scrollTop);
-  await panel.getByRole('button', { name: 'Close command output' }).click();
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   expect(Math.abs((await conv.evaluate((el) => el.scrollTop)) - before)).toBeLessThanOrEqual(2);
 });
@@ -277,8 +305,7 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/^b\.py\s*1 added\s*\+1$/);
 
   await rows.nth(0).getByRole('button', { name: 'Show output' }).click();
-  const output = page
-    .getByRole('complementary', { name: 'Command output' })
-    .or(page.getByRole('dialog', { name: 'Command output' }));
-  await expect(output.getByRole('region', { name: 'Output of npm run build' })).toContainText('exit 1');
+  await expect(panelOf(page, 'Terminal').getByRole('group', { name: 'Output of npm run build' })).toContainText(
+    'exit 1',
+  );
 });

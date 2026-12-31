@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, toPhone } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toPhone, panelShows } from './harness';
 import { yolo } from './transcript-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -473,7 +473,7 @@ test('a reply too long to keep leaves the newer turn in reach, and a file its fu
   await conv.getByRole('button', { name: 'Show full message' }).click();
   await conv.locator('[data-file-reference="notes.txt"]').scrollIntoViewIfNeeded();
   await conv.getByRole('link', { name: 'Open notes.txt' }).click();
-  await expect(page.getByRole('complementary', { name: 'Preview notes.txt' })).toBeVisible();
+  await expect(panelShows(page, 'Files', 'notes.txt')).toBeVisible();
 });
 
 test('plain code in my message stays still under the pointer, a phone table gives paths the width, and the conversation marks only keyboard focus', async ({

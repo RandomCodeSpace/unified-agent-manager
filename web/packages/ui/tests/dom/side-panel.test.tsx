@@ -35,7 +35,12 @@ test('the line of the panel changes its width, also with the keys, and the brows
 
 test('full width ends as the panel closes, and as the window has no room for the button', async () => {
   const { user } = await openPanel();
+  // The button that takes the place of the one that was pressed has the focus.
   await user.click(screen.getByRole('button', { name: 'Full width' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show beside the thread, Esc' }));
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Full width' }));
+  await user.keyboard('{Enter}');
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
   await openFromMenu(user, /^Changes/);

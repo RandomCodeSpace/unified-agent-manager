@@ -1,5 +1,5 @@
 import { Activity } from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { useShellOutput } from '../../src/lib/useShellOutput';
@@ -9,6 +9,13 @@ const panel = () => within(screen.getByRole('tabpanel', { name: /^Terminal/ }));
 /** The last lines of the output, which are drawn at its end. */
 const lines = () =>
   [...document.querySelectorAll('.nd-log-lines')].flatMap((piece) => piece.textContent.split('\n')).filter(Boolean);
+
+/** Gives a log a height by its lines, of which 200px are in view: happy-dom lays nothing out. */
+function withHeight(box: HTMLElement) {
+  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => 200 + (box.textContent ?? '').length });
+  return { box, end: () => box.scrollHeight - 200 };
+}
 
 /** The `cursor` of each output read so far, in order. */
 const cursors = (fetch: { mock: { calls: unknown[][] } }) =>
@@ -93,12 +100,18 @@ test('a finished one is read from its start on request, a part at a time, and on
   const fetch = vi.spyOn(window, 'fetch');
   await openOutput(user, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');
   await waitFor(() => expect(lines().at(-1)).toBe('bg-docs output line 1000'));
+  const { box, end } = withHeight(panel().getByRole('group', { name: /^Output of npx vite/ }));
+  box.scrollTop = end();
   expect(panel().getByText('Only the end is here.')).toBeTruthy();
   await user.click(panel().getByRole('button', { name: 'Read it from the start' }));
   await waitFor(() => expect(lines().at(-1)).toBe('bg-docs output line 40'));
   expect(panel().queryByText('Only the end is here.')).toBeNull();
+  // It shows the start, and more of it leaves the reader where they are.
+  await waitFor(() => expect(box.scrollTop).toBe(0));
+  box.scrollTop = 70;
   await user.click(await panel().findByRole('button', { name: 'Load more' }));
   await waitFor(() => expect(lines().at(-1)).toBe('bg-docs output line 80'));
+  await waitFor(() => expect(box.scrollTop).toBe(70));
   expect(cursors(fetch)).toEqual(['', 'latest:1', '', '1']);
   const read = cursors(fetch).length;
 
@@ -123,6 +136,29 @@ test('a finished one is read from its start on request, a part at a time, and on
     (await openMenu(user, /, choose another output$/)).getByRole('menuitemradio', { name: 'Your terminal' }),
   );
   expect(panel().getByRole('textbox', { name: 'Command' })).toBeTruthy();
+});
+
+test('behind another tab a log keeps the place of a reader who went up', async () => {
+  wide();
+  const { user } = await openTask('t1');
+  await openOutput(user, 'Serve the docs preview', 'npx vite --host 127.0.0.1 --port 8765 docs');
+  await waitFor(() => expect(lines().at(-1)).toBe('bg-docs output line 1000'));
+  const { box, end } = withHeight(panel().getByRole('group', { name: /^Output of npx vite/ }));
+  const away = async () => {
+    await user.click(screen.getByRole('tab', { name: 'Files' }));
+    // The log goes to its end as it comes back.
+    box.scrollTop = end();
+    await user.click(screen.getByRole('tab', { name: /^Terminal/ }));
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+  };
+  box.scrollTop = 60;
+  fireEvent.scroll(box);
+  await away();
+  expect(box.scrollTop).toBe(60);
+  box.scrollTop = end();
+  fireEvent.scroll(box);
+  await away();
+  expect(box.scrollTop).toBeGreaterThan(500);
 });
 
 test('back from behind another tab, output is asked for only where a running command can have printed more', async () => {

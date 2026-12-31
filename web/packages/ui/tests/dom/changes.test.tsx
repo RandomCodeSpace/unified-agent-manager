@@ -73,6 +73,19 @@ test('Revert acts at once: the part goes, Undo brings it back, and the foot coun
   expect(sheet.queryByText(/^You reverted/)).toBeNull();
 });
 
+test('Revert of the last part of an open file leaves its Undo there, also once Changes does not list the file', async () => {
+  const { user } = await changes('t8');
+  await openWhole(user, 'assets/theme.css');
+  const viewer = within(await screen.findByRole('dialog', { name: 'Files' }));
+  await user.click(await viewer.findByRole('button', { name: 'Revert' }, { timeout: 8000 }));
+  expect(await viewer.findByText('You reverted this part')).toBeTruthy();
+  await waitFor(() => expect(viewer.queryByRole('button', { name: 'Revert' })).toBeNull());
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await user.click(viewer.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(viewer.queryByText('You reverted this part')).toBeNull());
+  expect(await viewer.findByRole('button', { name: 'Revert' }, { timeout: 8000 })).toBeTruthy();
+});
+
 test("a turn's files part opens the same sheet at that turn's file, and focus comes back to it", async () => {
   // An ended turn without a captured change (the running turn has no end line): its edit of one file opens Changes.
   const state = mockData.seed();

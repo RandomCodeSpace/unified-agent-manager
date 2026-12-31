@@ -41,10 +41,19 @@ function PanelEnd({
   expanded: boolean;
   onExpand?: (expanded: boolean) => void;
 }>) {
+  // With words it is another element than without. The focus goes on to the one that takes its place.
+  const button = useRef<HTMLButtonElement>(null);
+  const hadFocus = useRef(false);
+  const expandRef = useCallback((el: HTMLButtonElement | null) => {
+    if (!el) hadFocus.current = document.activeElement === button.current;
+    else if (hadFocus.current) el.focus({ preventScroll: true });
+    button.current = el;
+  }, []);
   return (
     <>
       {onExpand && (
         <Button
+          ref={expandRef}
           size={expanded ? 'md' : 'icon-md'}
           aria-label={expanded ? 'Show beside the thread, Esc' : 'Full width'}
           title={expanded ? 'Show beside the thread (Esc)' : 'Full width'}

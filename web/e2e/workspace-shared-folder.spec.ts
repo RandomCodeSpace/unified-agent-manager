@@ -1,7 +1,7 @@
 // In a shared folder, Rewind with files is refused and Revert file is refused for a file another Thread also edited; worktrees keep both working.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, test, threadState } from './harness';
+import { conversation, expect, send, test, threadState, closePanel } from './harness';
 import {
   capturedTurn,
   changedFile,
@@ -81,7 +81,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   // The file only Thread A touched reverts, although Thread B shares the folder.
   await revertFile('only-a.txt');
   await expect.poll(() => fs.existsSync(onlyA)).toBe(false);
-  await panel.getByRole('button', { name: 'Close changes' }).click();
+  await closePanel(page);
 
   // A Thread in its own worktree keeps both whole-file Revert and Rewind with files working.
   model.reply('start isolated worktree', 'Worktree ready.');

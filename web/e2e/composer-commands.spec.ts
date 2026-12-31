@@ -27,6 +27,9 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  closePanel,
+  panel,
+  panelShows,
 } from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
@@ -85,17 +88,29 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
     await page.keyboard.press('Enter');
   };
   await run('/context');
-  const output = page.getByRole('complementary', { name: 'Command output' });
-  await expect(output.getByRole('region', { name: 'Output of /context' })).toContainText('mock/mock-1');
+  const terminal = panel(page, 'Terminal');
+  const context = terminal.getByRole('group', { name: 'Output of /context' });
+  await expect(context).toContainText('mock/mock-1');
   await expect(box).toHaveValue('');
 
   await run('/env');
-  const env = output.getByRole('region', { name: 'Output of /env' });
+  const env = terminal.getByRole('region', { name: 'Output of /env' });
   await expect(env.getByText('Custom Instructions', { exact: true })).toBeVisible();
   await expect(env.getByRole('listitem').first()).toBeVisible();
-  // Each output has a tab of its own.
-  await output.getByRole('button', { name: 'Close all tabs' }).click();
-  await expect(output).toBeHidden();
+  // The name at the top has the other outputs, and the owner's terminal.
+  const pick = async (from: string, to: string) => {
+    await panelShows(page, 'Terminal', from)
+      .getByRole('button', { name: /, choose another output$/ })
+      .click();
+    await page.getByRole('menuitemradio', { name: to }).click();
+  };
+  await pick('/env', '/context');
+  await expect(context).toContainText('mock/mock-1');
+  await expect(env).toBeHidden();
+  await pick('/context', 'Your terminal');
+  await expect(terminal.getByRole('textbox', { name: 'Command' })).toBeVisible();
+  await closePanel(page);
+  await expect(terminal).toBeHidden();
 
   // Commands add nothing to the conversation and ask the model nothing.
   await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);

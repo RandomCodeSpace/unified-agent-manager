@@ -7,19 +7,16 @@ const typing = (target: EventTarget) => target instanceof HTMLTextAreaElement ||
 
 /**
  * A capture-phase key handler (key down and key up) for the element holding a request: for ARRIVAL_GUARD_MS after
- * `id` appears or changes it swallows Enter, and Space outside a text field, so a key already on its way cannot
- * answer a request nobody has read. Its `form` says so (`data-arrived`), and takes no press on an answer meanwhile. A
- * request that the page opens with has no such moment for a press: nothing stood in its place.
+ * `id` appears or changes, and after its thread comes to the screen, it swallows Enter, and Space outside a text field,
+ * so a key already on its way cannot answer a request nobody has read. Its `form` says so (`data-arrived`), and takes no
+ * press meanwhile.
  */
 export function useArrivalGuard(id: string | null, form: RefObject<HTMLFormElement | null>) {
   const at = useRef(-Infinity);
-  const before = useRef(id);
   useLayoutEffect(() => {
     at.current = id ? performance.now() : -Infinity;
     const box = form.current;
-    if (before.current === id || !box) return;
-    before.current = id;
-    if (!id) return;
+    if (!id || !box) return;
     box.toggleAttribute('data-arrived', true);
     const read = setTimeout(() => box.toggleAttribute('data-arrived', false), ARRIVAL_GUARD_MS);
     return () => {
