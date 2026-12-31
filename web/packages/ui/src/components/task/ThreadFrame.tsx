@@ -2,7 +2,7 @@
 // `Workspace`: beside the conversation, or over the page in a narrow window. The panel has four tabs above it (task/
 // ThreadTabs.tsx); the work column is the first of them while the panel has its place, and what the others show is in
 // task/ThreadPanel.tsx. Over the page there are no tabs: it shows one of them alone.
-import { Kbd, Separator, Workspace } from '@nodaic/ui';
+import { Separator, Workspace } from '@nodaic/ui';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   useCallback,
@@ -41,32 +41,17 @@ function PanelEnd({
   expanded: boolean;
   onExpand?: (expanded: boolean) => void;
 }>) {
-  // With words it is another element than without. The focus goes on to the one that takes its place.
-  const button = useRef<HTMLButtonElement>(null);
-  const hadFocus = useRef(false);
-  const expandRef = useCallback((el: HTMLButtonElement | null) => {
-    if (!el) hadFocus.current = document.activeElement === button.current;
-    else if (hadFocus.current) el.focus({ preventScroll: true });
-    button.current = el;
-  }, []);
   return (
     <>
       {onExpand && (
         <Button
-          ref={expandRef}
-          size={expanded ? 'md' : 'icon-md'}
+          size="icon-md"
           aria-label={expanded ? 'Show beside the thread, Esc' : 'Full width'}
           title={expanded ? 'Show beside the thread (Esc)' : 'Full width'}
           tone="neutral"
           onClick={() => onExpand(!expanded)}
         >
-          {expanded ? (
-            <>
-              <Minimize2 /> Show beside the thread <Kbd quiet>Esc</Kbd>
-            </>
-          ) : (
-            <Maximize2 />
-          )}
+          {expanded ? <Minimize2 /> : <Maximize2 />}
         </Button>
       )}
       {/* Esc shows a wide one beside the thread again, and does not close it. */}
@@ -108,6 +93,7 @@ function WorkBody({
         if (
           control &&
           e.currentTarget.contains(control) &&
+          !control.closest('[data-work-reader]') &&
           !control.matches('[aria-expanded], [aria-haspopup]:not([data-work-head])')
         )
           onLeave?.();
@@ -257,7 +243,8 @@ export function ThreadFrame({
         onClosed: c.dropClosed,
         header,
         tab: inline ? tabIds(rowId, shown).tab : undefined,
-        expanded,
+        // The list of threads stays beside it.
+        expanded: expanded && 'content',
         focusFallback: actions,
         content: (
           <PanelFrameContext value={frame}>

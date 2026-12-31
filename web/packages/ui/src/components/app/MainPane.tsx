@@ -42,11 +42,11 @@ function Place({ children }: Readonly<{ children: ReactNode }>) {
   const stale = usePane((pane) => pane.stale);
   const own = usePane((pane) => pane.own);
   const covered = usePane((pane) => pane.covered);
-  const hidden = usePane((pane) => pane.routinesShown || pane.projectShown);
+  const pageShown = usePane((pane) => pane.pageShown);
   return (
-    // Settings dims the workspace. Routines and the page of a project cover all of it, so it can skip its paint.
+    // Settings dims the workspace. Routines, Usage and the page of a project cover all of it, so it can skip its paint.
     <WorkspacePane
-      className={cn('flex min-h-0 flex-1 flex-col', hidden && '[content-visibility:hidden]')}
+      className={cn('flex min-h-0 flex-1 flex-col', pageShown && '[content-visibility:hidden]')}
       stale={stale}
       own={own}
       covered={covered}

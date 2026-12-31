@@ -1,9 +1,11 @@
 // Settings (a dialog) and Routines (a page), drawn over the thread, which stays mounted behind them.
-import { Suspense, useLayoutEffect } from 'react';
+import { Suspense, useLayoutEffect, useState } from 'react';
+import type { NewRoutine, RoutineDraft } from '../routineFields';
 import { usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
 import type { ViewState } from '../../lib/useViewState';
+import { UsagePage } from '../UsageButton';
 import { ConnectionBanner } from './PageBars';
 import { ViewLoading } from '../Panes';
 import { useWindows } from '../ui/late';
@@ -68,7 +70,7 @@ function Routines(shown: Readonly<Omit<Parameters<typeof RoutinesView>[0], 'proj
 }
 
 export function RoutinesOver({
-  view: { routinesFor, newRoutineRequest, set },
+  view: { usageOpen, routinesFor, newRoutineRequest, set },
   leading,
   onOpenTask,
   onClose,
@@ -78,7 +80,9 @@ export function RoutinesOver({
   onOpenTask: (id: string) => void;
   onClose: () => void;
 }>) {
-  const shown = usePane((pane) => pane.routinesShown && pane.covered);
+  const [drafts] = useState(() => new Map<string, NewRoutine>());
+  const [unsaved] = useState(() => new Map<string, Partial<RoutineDraft>>());
+  const shown = usePane((pane) => pane.pageShown && !pane.projectShown);
   const lost = usePane((pane) => pane.routinesLost);
   const { setRoutinesFor } = set;
   useLayoutEffect(() => {
@@ -95,14 +99,25 @@ export function RoutinesOver({
       {shown && (
         <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
           <Contained what="This view" of={routinesFor}>
-            <Routines
-              leading={leading}
-              newRoutineRequest={newRoutineRequest}
-              scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
-              onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
-              onOpenTask={onOpenTask}
-              onClose={onClose}
-            />
+            {usageOpen ? (
+              <UsagePage
+                leading={leading}
+                onClose={onClose}
+                onAddPrices={() => set.putSettings({ tokenPrices: true }, true)}
+              />
+            ) : (
+              <Routines
+                leading={leading}
+                drafts={drafts}
+                unsaved={unsaved}
+                onBackups={() => set.putSettings({ page: { page: 'backups' } }, true)}
+                newRoutineRequest={newRoutineRequest}
+                scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
+                onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
+                onOpenTask={onOpenTask}
+                onClose={onClose}
+              />
+            )}
           </Contained>
         </div>
       )}

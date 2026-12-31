@@ -5,10 +5,16 @@
  * of history scrolling on a phone. They keep the locale and time zone the page loaded with.
  */
 const formats = new Map<string, Intl.DateTimeFormat>();
-function formatted(at: Date | string, name: string, options: Intl.DateTimeFormatOptions): string {
+export function formatted(
+  at: Date | string,
+  name: string,
+  options: Intl.DateTimeFormatOptions,
+  locale?: string,
+): string {
   const date = new Date(at);
   // As the Date methods: an unreadable time reads "Invalid Date" (a formatter would throw).
   if (Number.isNaN(date.getTime())) return 'Invalid Date';
+  if (locale !== undefined) return date.toLocaleString(locale, options);
   let format = formats.get(name);
   if (!format) formats.set(name, (format = new Intl.DateTimeFormat(undefined, options)));
   return format.format(date);

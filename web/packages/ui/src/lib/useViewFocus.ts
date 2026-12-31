@@ -23,6 +23,7 @@ export function useViewFocus({
   viewOpen,
   viewShown,
   pushView: pushViewRef,
+  setUsageOpen,
   setSettingsOpen,
   setRoutinesFor,
   setProjectPage,
@@ -32,6 +33,7 @@ export function useViewFocus({
   viewShown: RefObject<boolean>;
   /** Set by a move between views (see useHashRoute). */
   pushView: RefObject<boolean>;
+  setUsageOpen: Dispatch<SetStateAction<boolean>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setRoutinesFor: Dispatch<SetStateAction<string | null>>;
   setProjectPage: Dispatch<SetStateAction<string | null>>;
@@ -56,11 +58,12 @@ export function useViewFocus({
     restoreTo.current ??= opener.current;
     opener.current = null;
     startTransition(() => {
+      setUsageOpen(false);
       setSettingsOpen(false);
       setRoutinesFor(null);
       setProjectPage(null);
     });
-  }, [pushViewRef, setSettingsOpen, setRoutinesFor, setProjectPage]);
+  }, [pushViewRef, setUsageOpen, setSettingsOpen, setRoutinesFor, setProjectPage]);
   // After the close commits: until then the Thread is still inert under the view.
   useEffect(() => {
     if (viewOpen || restoreTo.current === undefined) return;

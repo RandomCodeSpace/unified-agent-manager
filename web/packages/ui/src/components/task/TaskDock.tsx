@@ -1,5 +1,5 @@
 // The foot of the thread, below the conversation: the counts of the work while no turn runs, the way to the next thread that
-// waits, schedules, why a jump did not land, the requests while a subagent is on screen, and the composer (`children`).
+// waits, why a jump did not land, the requests while a subagent is on screen, and the composer (`children`).
 
 import { Note } from '@nodaic/ui';
 import { X } from 'lucide-react';
@@ -7,7 +7,6 @@ import type { ReactNode, RefObject } from 'react';
 import type { Interaction, SessionDetail, Subagent } from '../../api';
 import { awaitsUser } from '../../lib/transcript';
 import { NextThread } from '../NextThread';
-import { Schedules } from '../Schedules';
 import { CountLine, type Line, type WorkCounts, type WorkSection } from '../StatusLine';
 import { WaitingLine } from '../WaitingLine';
 import { Button } from '../ui/button';
@@ -68,7 +67,6 @@ export function TaskDock({
         {replied && !viewed && !session.interactions.some(awaitsUser) && (
           <NextThread after={session.id} scroller={scroller} onWork={onWork} />
         )}
-        <Schedules snapshot={session.schedules} open={session.open} />
       </div>
       {history.locateError && (
         <Note ref={history.locateNote} tabIndex={-1} role="alert" tone="warning" className="mb-2">

@@ -1,108 +1,95 @@
 import {
   Card,
-  ConfirmDialog,
-  DescriptionList,
-  Dialog,
+  Editable,
   EmptyState,
   Link,
+  List,
+  ListItem,
   Menu,
   RowGround,
   RowPress,
   Separator,
-  Tag,
-  Text,
-  Timeline,
-  TimelineItem,
-  type Tone,
+  Switch,
 } from '@nodaic/ui';
-import { ViewBar } from './ui/viewBar';
-import { useApi } from '../ApiContext';
-import { ChevronRight, Clock, Ellipsis, History, Pause, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type SubmitEvent } from 'react';
+import {
+  Check,
+  CircleMinus,
+  CircleX,
+  Clock,
+  Ellipsis,
+  History,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Timer,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { useApi } from '../ApiContext';
 import {
   describeError,
-  offers,
   modelCatalog,
-  resolveTaskDefaults,
   type Project,
   type Routine,
   type RoutineInput,
   type RoutineRun,
   type SessionSummary,
-  type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
-import { modelChoices } from '../lib/models';
+import { keysTaken } from '../lib/overlays';
 import {
-  EVENT_KINDS,
-  ROUTINE_MODES,
-  SCHEDULE_KINDS,
-  TRIGGER_LABEL,
-  WEEKDAYS,
-  clockText,
   describeSchedule,
   doneRun,
   doneText,
   isEvent,
   outcomeLabel,
   outcomeTone,
-  placeLabel,
-  autopilotHint,
   routineModeLabel,
   runTime,
-  scheduleOf,
+  TRIGGER_LABEL,
   untilText,
   weekTime,
-  type OutcomeTone,
-  type RoutineMode,
-  type ScheduleKind,
 } from '../lib/routines';
-import { PHONE } from '../lib/phone';
-import { Note, ProjectBadge, Skeleton, timeAgo, useApp, useMedia, useMinuteTick } from './common';
-import { RISKS } from './composer/shared';
-import { PlaceChoice } from './PlacePicker';
+import { Note, ProjectBadge, Skeleton, timeAgo, useApp, useMinuteTick } from './common';
+import { NewRoutine } from './NewRoutine';
 import { RoutinesProjectPicker } from './ProjectPicker';
-import { Field, choiceLabel } from './TaskDefaults';
-import { Button } from './ui/button';
-import { Collapse, usePresence } from './ui/collapse';
-import { useConfirm } from './ui/confirm';
-import { Input } from './ui/input';
+import {
+  changeOf,
+  invalidField,
+  routineDraft,
+  RoutineAccess,
+  RoutineLimits,
+  RoutinePrompt,
+  RoutineWhen,
+  type DraftKey,
+  type Fields,
+  type NewRoutine as Draft,
+  type RoutineDraft,
+} from './routineFields';
 import { ActionItems, type ActionItem } from './ui/actions';
-import { Segmented } from './ui/segmented';
-import { Select } from './ui/select';
-import { Switch } from './ui/switch';
-import { Textarea } from './ui/textarea';
-import { Tip } from './ui/tooltip';
+import { Button } from './ui/button';
+import { ActivityHeader } from './ActivityHeader';
 
-/** How often the open view reads the routines again, for next runs and outcomes. */
 const POLL_MS = 5000;
 
-const TONE: Record<OutcomeTone, string> = {
-  accent: 'text-activity',
-  attention: 'text-attention',
-  error: 'text-error',
-  warning: 'text-warning',
-  muted: 'text-muted',
-  ink: 'text-ink',
-};
+function lastRun(r: Routine) {
+  return r.runs.find((run) => run.outcome !== 'skipped') ?? r.runs.find((run) => run.id !== r.done_run);
+}
 
-/** The stop of a run in the history; a finished one needs no colour. */
-const STOP: Record<OutcomeTone, Tone> = {
-  accent: 'work',
-  attention: 'attention',
-  error: 'danger',
-  warning: 'warning',
-  muted: 'neutral',
-  ink: 'neutral',
-};
+function order(a: Routine, b: Routine) {
+  const rank = (r: Routine) => (!r.enabled ? 2 : lastRun(r)?.outcome === 'failed' ? 0 : 1);
+  return (
+    rank(a) - rank(b) ||
+    (a.next_run ? Date.parse(a.next_run) : Infinity) - (b.next_run ? Date.parse(b.next_run) : Infinity)
+  );
+}
 
-/**
- * Routines (docs/guide/agents-and-automation.md, Routines): a view in the main pane like Settings. `#routines` lists every
- * Project's routines, one card per Project; the header's Project filter narrows it to one, `#routines=<project>`. Each
- * routine is a row with its schedule, next run and last outcome, Run now and a menu (Pause or Resume, Edit, History,
- * Delete); a press on it opens its limits, place, prompt and run history. Each run is a normal Task in the Project.
- */
+type Unsaved = Map<string, Partial<RoutineDraft>>;
+type Removal = { routine: Routine; undo: () => void; finish: () => void };
+
 export function RoutinesView({
   leading,
   newRoutineRequest = 0,
@@ -112,945 +99,709 @@ export function RoutinesView({
   sessions,
   onOpenTask,
   onClose,
+  onBackups,
+  drafts,
+  unsaved,
 }: Readonly<{
-  leading?: React.ReactNode;
+  leading?: ReactNode;
   newRoutineRequest?: number;
   projects: Project[];
-  /** The Project the view is filtered to; null lists every Project. */ scope: string | null;
+  scope: string | null;
   onScope: (id: string | null) => void;
   sessions: SessionSummary[];
   onOpenTask: (id: string) => void;
   onClose: () => void;
+  onBackups?: () => void;
+  drafts?: Map<string, Draft>;
+  unsaved?: Unsaved;
 }>) {
   const api = useApi();
+  const [changes] = useState(() => unsaved ?? new Map<string, Partial<RoutineDraft>>());
+  const [memory] = useState(() => drafts ?? new Map<string, Draft>());
   const [routines, setRoutines] = useState<Routine[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ routine?: Routine; project?: Project } | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
-  const removal = useConfirm<Routine>();
-  const [removeError, setRemoveError] = useState<string | null>(null);
-  const project = scope ? projects.find((p) => p.id === scope) : undefined;
-
-  const area = useRef<HTMLDivElement>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [removed, setRemoved] = useState<Removal[]>([]);
+  const [open, setOpen] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [handled, setHandled] = useState(0);
+  if (handled !== newRoutineRequest) {
+    setHandled(newRoutineRequest);
+    setAdding(!!newRoutineRequest);
+  }
   const [tick, setTick] = useState(0);
   const load = () => setTick((n) => n + 1);
+  const project = projects.find((p) => p.id === scope);
+  const revision = useRef(0);
+  useMinuteTick();
 
-  // One list for every Project, filtered here; read again every few seconds while the page is visible.
+  // A read that started before a save must not put the old value back.
   useEffect(() => {
+    const serial = ++revision.current;
     let current = true;
-    api
-      .allRoutines()
-      .then((res) => {
-        if (!current) return;
+    api.allRoutines().then(
+      (res) => {
+        if (!current || serial !== revision.current) return;
         setRoutines(res.routines);
-        setLoadError(null);
-      })
-      .catch((e: unknown) => current && setLoadError(describeError(e)));
+        setLoadError('');
+      },
+      (e: unknown) => {
+        if (current && serial === revision.current) setLoadError(describeError(e));
+      },
+    );
     return () => {
       current = false;
     };
   }, [api, tick]);
   useEffect(() => {
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && setTick((n) => n + 1), POLL_MS);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, POLL_MS);
     return () => window.clearInterval(timer);
   }, []);
 
-  const put = (r: Routine) =>
+  function put(r: Routine) {
+    revision.current++;
     setRoutines((list) =>
-      (list ?? []).some((x) => x.id === r.id) ? (list ?? []).map((x) => (x.id === r.id ? r : x)) : [...(list ?? []), r],
+      list?.some((x) => x.id === r.id) ? list.map((x) => (x.id === r.id ? r : x)) : [...(list ?? []), r],
     );
-  const edit = (routine?: Routine, target?: Project) => {
-    setEditing({ routine, project: target ?? (routine ? projects.find((p) => p.id === routine.project_id) : project) });
-    setEditOpen(true);
-  };
-  // Sidebar New can request the editor again while this view is already open.
-  const [handledRequest, setHandledRequest] = useState(0);
-  if (handledRequest !== newRoutineRequest) {
-    setHandledRequest(newRoutineRequest);
-    if (newRoutineRequest) edit();
   }
 
-  async function remove() {
-    const r = removal.target;
-    if (!r) return;
-    setRemoveError(null);
-    try {
-      await api.deleteRoutine(r.id);
-      setRoutines((list) => (list ?? []).filter((x) => x.id !== r.id));
-    } catch (e) {
-      setRemoveError(describeError(e));
-      // The question stays open, with the reason.
-      throw e;
+  // Delete has no inverse on the server. Stop launches immediately. Only discard the record
+  // when Undo goes away, so Undo keeps the ID, run history and daily counters.
+  function remove(r: Routine) {
+    setDeleteError('');
+    revision.current++;
+    let done = false;
+    const clear = () => setRemoved((all) => all.filter((x) => x.routine.id !== r.id));
+    const fail = (e: unknown) => {
+      done = true;
+      clear();
+      setDeleteError(describeError(e));
+      load();
+    };
+    // Mount the Undo row before the pause returns. Leaving the page also ends its timer.
+    const stopped = r.enabled ? api.updateRoutine(r.id, { enabled: false }) : Promise.resolve(r);
+    void stopped.catch(fail);
+    function end(undo: boolean) {
+      if (done) return;
+      done = true;
+      void stopped
+        .then(
+          async () => {
+            if (undo) {
+              if (r.enabled) put(await api.updateRoutine(r.id, { enabled: true }));
+            } else {
+              await api.deleteRoutine(r.id);
+              changes.delete(r.id);
+              revision.current++;
+              setRoutines((list) => list?.filter((x) => x.id !== r.id) ?? null);
+            }
+            clear();
+          },
+          () => {},
+        )
+        .catch(fail);
     }
+    setRemoved((all) => [...all, { routine: r, undo: () => end(true), finish: () => end(false) }]);
+    if (open === r.id) setOpen('');
   }
 
-  const rows = (of: Routine[], heading: 'h2' | 'h3') => (
-    <ul className="flex flex-col">
-      {of.map((r, i) => (
-        <li key={r.id}>
-          {i > 0 && <Separator />}
-          <RoutineRow
-            routine={r}
-            heading={heading}
-            scratch={projects.find((p) => p.id === r.project_id)?.scratch}
-            sessions={sessions}
-            onChange={put}
-            onEdit={() => edit(r)}
-            onDelete={() => {
-              removal.ask(r);
-            }}
-            onOpenTask={onOpenTask}
-          />
-        </li>
-      ))}
-    </ul>
-  );
-  // The filtered Project's routines, or every listed Project's in the sidebar's order.
-  const groups = projects
-    .filter((p) => !project || p.id === project.id)
-    .map((p) => ({ project: p, routines: (routines ?? []).filter((r) => r.project_id === p.id) }))
-    .filter((g) => g.routines.length > 0);
+  if (adding)
+    return (
+      <NewRoutine
+        key={scope}
+        leading={leading}
+        projects={projects}
+        project={project}
+        drafts={memory}
+        onClose={() => setAdding(false)}
+        onSaved={(r) => {
+          put(r);
+          setAdding(false);
+          setOpen('');
+          if (scope && scope !== r.project_id) onScope(r.project_id);
+        }}
+      />
+    );
 
-  let body: React.ReactNode;
-  if (routines === null && loadError) {
-    body = (
-      <div className="flex flex-col items-start gap-2">
-        <Note tone="error" role="alert">
-          Could not load the routines: {loadError}
-        </Note>
-        <Button variant="secondary" onClick={load}>
-          Retry
-        </Button>
-      </div>
-    );
-  } else if (routines === null) {
-    body = (
-      <Card aria-busy="true">
-        <Skeleton label="Loading routines…" rows={3} />
-      </Card>
-    );
-  } else if (groups.length === 0) {
-    body = (
-      <Card>
-        <EmptyState
-          title="No routines yet"
-          action={
-            <Button variant="primary" onClick={() => edit()}>
-              <Plus />
-              New routine
-            </Button>
-          }
-        >
-          <p>Start a thread on a schedule, for example weekdays at {clockText('09:00')} to check dependencies.</p>
-        </EmptyState>
-      </Card>
-    );
-  } else if (project) {
-    body = (
-      <Card padding="none" className="@container">
-        {rows(groups[0].routines, 'h2')}
-      </Card>
-    );
-  } else {
-    body = groups.map((g) => (
-      <section key={g.project.id} aria-labelledby={`routines-${g.project.id}`}>
-        <Card padding="none" className="@container">
-          <div className="flex min-w-0 items-center gap-2 py-2 pr-4 pl-4">
-            <ProjectBadge badge={g.project.badge} className="shrink-0" />
-            <h2 id={`routines-${g.project.id}`} className="min-w-0 truncate text-title text-ink">
-              {g.project.name}
-            </h2>
-            <span className="text-caption tabular-nums text-muted">{g.routines.length}</span>
-            <span className="flex-1" />
-            <Tip label={`New routine in ${g.project.name}`}>
-              <Button
-                size="icon"
-                variant="subtle"
-                aria-label={`New routine in ${g.project.name}`}
-                tone="neutral"
-                onClick={() => edit(undefined, g.project)}
-              >
-                <Plus />
-              </Button>
-            </Tip>
-          </div>
-          <Separator />
-          {rows(g.routines, 'h3')}
-        </Card>
-      </section>
-    ));
-  }
-
+  const byProject = new Map(projects.map((p) => [p.id, p]));
+  const rows = (routines ?? [])
+    .filter((r) => byProject.has(r.project_id))
+    .map((r) => removed.find((x) => x.routine.id === r.id)?.routine ?? r)
+    .sort(order);
+  const counts = new Map<string, number>();
+  for (const r of rows)
+    if (!removed.some((x) => x.routine.id === r.id)) counts.set(r.project_id, (counts.get(r.project_id) ?? 0) + 1);
+  counts.set('all', rows.length - removed.length);
+  const shown = rows.filter((r) => !project || project.id === r.project_id);
+  const history = shown
+    .filter((r) => r.id !== open && !removed.some((x) => x.routine.id === r.id))
+    .flatMap((r) => r.runs.map((run) => ({ run, r })))
+    .sort((a, b) => Date.parse(b.run.at) - Date.parse(a.run.at));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ViewBar of={area}>
-        {leading}
-        <Clock aria-hidden="true" className="size-4 shrink-0 text-muted max-sm:hidden" />
-        <h1 className="shrink-0 text-title text-ink">Routines</h1>
-        <RoutinesProjectPicker projects={projects} value={project?.id ?? null} onPick={onScope} />
-        <span className="flex-1" />
-        {loadError && routines !== null && (
-          <Tip label={`Could not refresh: ${loadError}`}>
-            <span className="text-caption text-warning">Not refreshed</span>
-          </Tip>
-        )}
-        {groups.length > 0 && (
-          <Button variant="secondary" aria-label="New routine" onClick={() => edit()}>
+      <ActivityHeader
+        leading={leading}
+        owner={
+          <RoutinesProjectPicker
+            projects={projects}
+            value={project?.id ?? null}
+            counts={counts}
+            onPick={(id) => {
+              setOpen('');
+              onScope(id);
+            }}
+          />
+        }
+        title="Routines"
+        count={routines ? (counts.get(scope ?? 'all') ?? 0) : undefined}
+      >
+        {routines && (
+          <Button variant="primary" aria-label="New routine" onClick={() => setAdding(true)}>
             <Plus />
-            <span className="max-[480px]:hidden">New routine</span>
+            <span>
+              New<span className="max-sm:hidden"> routine</span>
+            </span>
           </Button>
         )}
-        <Tip label="Close routines">
-          <Button size="icon-md" aria-label="Close routines" tone="neutral" onClick={onClose}>
-            <X />
-          </Button>
-        </Tip>
-      </ViewBar>
-      <div ref={area} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-        <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">{body}</div>
+        <Button size="icon-md" aria-label="Close routines" tone="neutral" onClick={onClose}>
+          <X />
+        </Button>
+      </ActivityHeader>
+      <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 text-ui sm:px-3">
+        {deleteError && (
+          <Note tone="error" role="alert">
+            {deleteError}
+          </Note>
+        )}
+        {loadError && (
+          <Note role="alert" tone="error" className="mx-3 my-2">
+            <strong>{routines ? 'Could not refresh the routines' : 'The routines cannot be read'}</strong>
+            <p>{loadError}</p>
+            {onBackups && (
+              <Button size="sm" variant="secondary" onClick={onBackups}>
+                Open Backups
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={load}>
+              Try again
+            </Button>
+          </Note>
+        )}
+        {!routines && !loadError && <Skeleton label="Loading routines…" rows={3} />}
+        {routines && !shown.length && (
+          <EmptyState title="No routines yet">
+            Start a thread on a schedule, for example each weekday to check dependencies.
+          </EmptyState>
+        )}
+        {!!shown.length && (
+          <ul aria-label="Routines">
+            {shown.map((r, i) => {
+              const gone = removed.find((x) => x.routine.id === r.id);
+              return (
+                <li key={r.id}>
+                  {i > 0 && open !== r.id && open !== shown[i - 1].id && <Separator />}
+                  {gone ? (
+                    <Deleted item={gone} />
+                  ) : (
+                    <RoutineRow
+                      r={r}
+                      changes={changes}
+                      project={byProject.get(r.project_id)!}
+                      open={open === r.id}
+                      onOpen={(next) => setOpen(next ? r.id : '')}
+                      onChange={put}
+                      onDelete={remove}
+                      sessions={sessions}
+                      onOpenTask={onOpenTask}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {!!history.length && (
+          <section className="mx-3 mt-7">
+            <h2 className="mb-1 font-semibold">Last runs</h2>
+            <ul>
+              {history.map(({ run, r }) => (
+                <RunRow key={r.id + run.id} run={run} routine={r.name} sessions={sessions} onOpenTask={onOpenTask} />
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
-      {editing && (
-        <RoutineDialog
-          key={editing.routine?.id ?? `new:${editing.project?.id ?? ''}`}
-          open={editOpen}
-          projects={projects}
-          project={editing.project}
-          routine={editing.routine}
-          onClose={() => setEditOpen(false)}
-          onClosed={() => setEditing(null)}
-          onSaved={put}
-        />
-      )}
-      <ConfirmDialog
-        {...removal.props}
-        title={`Delete ${removal.target?.name ?? 'this routine'}?`}
-        description="It stops running and its run history goes with it. The threads its runs started stay."
-        confirmLabel="Delete routine"
-        variant="danger"
-        errorText={removeError ?? undefined}
-        onConfirm={remove}
-      />
     </div>
   );
 }
 
-/** The browser's date of tomorrow, as a date field writes it. */
-function tomorrow(): string {
-  const d = new Date();
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 1)).toISOString().slice(0, 10);
+function Deleted({ item }: Readonly<{ item: Removal }>) {
+  const row = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = row.current;
+    return () => {
+      if (!list?.isConnected) item.finish();
+    };
+  }, [item]);
+  return (
+    <List ref={row} compact className="max-w-md">
+      <ListItem
+        title={item.routine.name}
+        gone={{
+          icon: <Trash2 />,
+          text: 'Deleted. The threads of its runs stay.',
+          onUndo: item.undo,
+          onEnd: item.finish,
+        }}
+      />
+    </List>
+  );
 }
 
-/** One routine: a two-line row whose press opens the rest of it, its limits, place, prompt and runs, in place. */
+type HistoryProps = { sessions: SessionSummary[]; onOpenTask: (id: string) => void };
+
 function RoutineRow({
-  routine: r,
-  heading: Heading,
-  scratch,
-  sessions,
+  r,
+  changes,
+  project,
+  open,
+  onOpen,
   onChange,
-  onEdit,
   onDelete,
+  sessions,
   onOpenTask,
-}: Readonly<{
-  routine: Routine;
-  /** h3 under a Project's heading. */ heading: 'h2' | 'h3';
-  /** The routine is No Project's: each run gets a new folder. */
-  scratch?: boolean;
-  sessions: SessionSummary[];
-  onChange: (r: Routine) => void;
-  onEdit: () => void;
-  onDelete: () => void;
-  onOpenTask: (id: string) => void;
-}>) {
+}: Readonly<
+  HistoryProps & {
+    r: Routine;
+    changes: Unsaved;
+    project: Project;
+    open: boolean;
+    onOpen: (open: boolean) => void;
+    onChange: (r: Routine) => void;
+    onDelete: (r: Routine) => void;
+  }
+>) {
   const api = useApi();
   const { meta, settings } = useApp();
-  useMinuteTick();
-  const [busy, setBusy] = useState<'run' | 'pause' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const details = usePresence(open);
-  const phone = useMedia(PHONE);
-  const history = useRef<HTMLOListElement>(null);
-  // A one-time routine that is done says how it went in place of its schedule, a skip with its reason.
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [restored] = useState(() => changes.has(r.id));
+  const [edits, setEdits] = useState<Partial<RoutineDraft>>(() => changes.get(r.id) ?? {});
+  function keep(patch: Partial<RoutineDraft>) {
+    if (Object.keys(patch).length) changes.set(r.id, patch);
+    else changes.delete(r.id);
+    setEdits(patch);
+  }
+  function clearField(key: DraftKey, value: RoutineDraft) {
+    const rest = { ...changes.get(r.id) };
+    for (const name of Object.keys(rest) as DraftKey[]) {
+      if (
+        (name === key || (changeOf(value, key).schedule && changeOf(value, name).schedule)) &&
+        rest[name] === value[name]
+      )
+        delete rest[name];
+    }
+    keep(rest);
+  }
+  const [saved, setSaved] = useState<{ key: DraftKey; undo: Partial<RoutineInput> } | null>(null);
+  const [saving, setSaving] = useState(0);
+  const queue = useRef(Promise.resolve());
+  const history = useRef<HTMLUListElement>(null);
+  const base = routineDraft(r.provider, r.model, r);
+  const draft = { ...base, ...edits };
+  const last = lastRun(r);
   const done = doneRun(r);
-  const unrun = done?.outcome === 'skipped' ? done : undefined;
-  // The last run is the newest that started a Task (or tried to); a newer skip shows under the row.
-  const last = r.runs.find((run) => run.outcome !== 'skipped') ?? r.runs.find((run) => run !== unrun);
-  const skip = r.runs[0] !== last && r.runs[0] !== unrun ? r.runs[0] : undefined;
-  const lastState = last?.task_id ? sessions.find((s) => s.id === last.task_id)?.state : undefined;
+  const skipped = r.runs[0] !== last && r.runs[0] !== done ? r.runs[0] : undefined;
   const model = modelCatalog(meta, r.provider).find((m) => m.id === r.model)?.name ?? r.model;
-  // A mode that asks for attention is a mark beside the name, and is not said again after the model.
-  const marked = r.mode === 'yolo' || r.autopilot;
-  // The composer's shield for the same permission.
-  const Shield = RISKS[(r.mode === 'yolo' ? 2 : 0) + (r.autopilot ? 1 : 0)].Icon;
-  // What a run has of the owner's own: only what is on in Settings too.
-  const devices = [
-    settings.my_computer && r.my_computer && 'My computer',
-    settings.my_browser && r.my_browser && 'My browser',
-  ].filter(Boolean);
-  const titleId = `routine-${r.id}-title`;
-  const detailsId = `routine-${r.id}-details`;
-  // Closed, a line is cut to keep every row two lines high; open, it shows whole.
-  const line = open ? '[overflow-wrap:anywhere]' : 'truncate';
+  const pause = r.enabled ? 'Pause' : 'Resume';
+  const event = isEvent(r.schedule.kind);
+  const next =
+    event && !settings.routine_events
+      ? 'Off: turn on Event triggers for routines in Settings'
+      : done
+        ? done.reason
+        : !r.enabled
+          ? event
+            ? 'Not checked'
+            : 'Paused'
+          : event
+            ? 'Checked every 5 minutes'
+            : r.next_run
+              ? `${untilText(r.next_run)}, ${weekTime(r.next_run)}`
+              : 'No next run';
 
-  async function act(kind: 'run' | 'pause', call: () => Promise<Routine>) {
+  function save(key: DraftKey, value = draft, undo?: Partial<RoutineInput>) {
+    const patch = undo ?? changeOf(value, key);
+    const before = changeOf(base, key);
+    const invalid = undo ? '' : invalidField(value, key);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    if (!undo && !saving && JSON.stringify(patch) === JSON.stringify(before)) {
+      clearField(key, value);
+      setError('');
+      return;
+    }
+    setSaved(null);
+    setError('');
+    setSaving((n) => n + 1);
+    queue.current = queue.current.then(async () => {
+      try {
+        const result = await api.updateRoutine(r.id, patch);
+        onChange(result);
+        if (!undo) clearField(key, value);
+        setSaved(undo ? null : { key, undo: before });
+      } catch (e) {
+        setError(describeError(e));
+      } finally {
+        setSaving((n) => n - 1);
+      }
+    });
+  }
+
+  const fields: Fields = {
+    target: project,
+    edit: true,
+    draft,
+    save: (key) => {
+      if (edits[key] !== undefined) save(key);
+    },
+    change: (key, patch, send) => {
+      keep({ ...changes.get(r.id), ...patch });
+      setSaved(null);
+      if (send) save(key, { ...draft, ...patch });
+    },
+  };
+
+  async function act(kind: string, call: () => Promise<Routine | void>) {
     setBusy(kind);
-    setError(null);
+    setError('');
     try {
-      onChange(await call());
+      await queue.current;
+      if (kind === 'run' && changes.has(r.id)) {
+        setError('Save your changes before you start a run.');
+        onOpen(true);
+        return;
+      }
+      const result = await call();
+      if (result) onChange(result);
     } catch (e) {
       setError(describeError(e));
     } finally {
-      setBusy(null);
+      setBusy('');
     }
   }
-
-  let next: string;
-  if (isEvent(r.schedule.kind)) {
-    if (!settings.routine_events) next = 'Off: turn on Event triggers for routines in Settings';
-    else next = r.enabled ? 'Checked every 5 minutes' : 'Not checked';
-  } else if (r.done_run) {
-    next = unrun?.reason ?? 'Once';
-  } else {
-    next = r.enabled && r.next_run ? `Next ${untilText(r.next_run)} · ${weekTime(r.next_run)}` : 'No next run';
-  }
-
+  const run = () => void act('run', () => api.runRoutine(r.id));
+  const toggle = () => void act('pause', () => api.updateRoutine(r.id, { enabled: !r.enabled }));
   const items: ActionItem[] = [
+    { key: 'run', label: 'Run now', icon: <Play />, disabled: !!busy, onSelect: run },
+    {
+      key: 'edit',
+      label: 'Edit',
+      icon: <Pencil />,
+      takesFocus: true,
+      onSelect: () => {
+        flushSync(() => onOpen(true));
+        document.getElementById('routine-prompt')?.focus();
+      },
+    },
     {
       key: 'pause',
-      label: r.enabled ? 'Pause' : 'Resume',
+      label: pause,
       icon: r.enabled ? <Pause /> : <Play />,
       disabled: !!busy || !!r.done_run,
       reason: r.done_run ? 'Done. Edit it to set a new time' : undefined,
-      onSelect: () => void act('pause', () => api.updateRoutine(r.id, { enabled: !r.enabled })),
+      onSelect: toggle,
     },
-    { key: 'edit', label: 'Edit', icon: <Pencil />, onSelect: onEdit },
     {
       key: 'history',
       label: 'History',
       icon: <History />,
-      disabled: r.runs.length === 0,
+      disabled: !r.runs.length,
       reason: 'Not run yet',
       takesFocus: true,
       onSelect: () => {
-        flushSync(() => setOpen(true));
+        flushSync(() => onOpen(true));
         history.current?.focus();
       },
     },
-    { key: 'delete', label: 'Delete', icon: <Trash2 />, separator: true, onSelect: onDelete },
+    {
+      key: 'delete',
+      label: 'Delete',
+      icon: <Trash2 />,
+      separator: true,
+      danger: true,
+      disabled: !!busy || !!saving,
+      onSelect: () => onDelete(r),
+    },
   ];
-
-  return (
-    <section aria-labelledby={titleId}>
-      {/* A press anywhere on the row opens the details; Run now and the menu sit over it. */}
-      <RowGround className="m-1">
-        <div className="flex flex-col gap-x-5 gap-y-2 px-0.5 py-1 @2xl:grid @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto]">
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <Heading className="flex min-w-0 text-ui font-semibold">
-                <RowPress
-                  aria-expanded={open}
-                  aria-controls={details.mounted ? detailsId : undefined}
-                  className="flex min-w-0 items-center gap-2"
-                  onClick={() => setOpen((o) => !o)}
-                >
-                  <ChevronRight
-                    aria-hidden="true"
-                    className={cn('size-4 shrink-0 text-muted', open && 'rotate-z-90')}
-                  />
-                  <span id={titleId} className="min-w-0 truncate">
-                    {r.name}
-                  </span>
-                </RowPress>
-              </Heading>
-              {!r.enabled && !r.done_run && (
-                <Tag>
-                  <Pause aria-hidden="true" className="size-3" />
-                  Paused
-                </Tag>
-              )}
-              {marked && (
-                <Tag tone="warning" variant="plain">
-                  <Shield aria-hidden="true" className="size-3" />
-                  {routineModeLabel(r)}
-                </Tag>
-              )}
-            </div>
-            {/* Open, the details show it whole. */}
-            {!open && <p className="truncate pl-6 text-caption text-muted">{r.prompt}</p>}
-          </div>
-          <div className="min-w-0 @max-2xl:pl-6">
-            <p className={cn('text-ui text-ink', line)}>{doneText(r) ?? describeSchedule(r.schedule)}</p>
-            <p className={cn('text-caption text-muted', line)}>{next}</p>
-          </div>
-          <div className="min-w-0 @max-2xl:pl-6">
-            <p className={cn('text-ui text-muted', line)}>
-              {last ? (
-                <>
-                  <span className={cn('font-medium', TONE[outcomeTone(last, lastState)])}>
-                    {outcomeLabel(last, lastState)}
-                  </span>{' '}
-                  <time dateTime={last.at}>{timeAgo(last.at)}</time>
-                </>
-              ) : (
-                'Not run yet'
-              )}
-            </p>
-            <p className={cn('text-caption text-muted', line)}>
-              {marked ? model : `${model} · ${routineModeLabel(r)}`}
-            </p>
-          </div>
-          <div className="flex items-center gap-1 self-center @max-2xl:self-start @max-2xl:pl-6">
-            <Button
-              variant="secondary"
-              loading={busy === 'run'}
-              disabled={!!busy}
-              onClick={() => void act('run', () => api.runRoutine(r.id))}
-            >
-              <Play />
-              Run now
-            </Button>
-            <Menu
-              align="end"
-              trigger={
-                <Button size="icon-md" aria-label={`Actions for ${r.name}`} tone="neutral">
-                  <Ellipsis />
-                </Button>
-              }
-            >
-              {() => <ActionItems items={items} />}
-            </Menu>
-          </div>
-        </div>
-      </RowGround>
-      {!open && skip && (
-        <p className="truncate px-4 pb-3 pl-10 text-caption text-muted">
-          Skipped {runTime(skip.at)}: {skip.reason}
+  const head = (
+    <RowGround className="group grid min-h-13 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 @3xl:grid-cols-[auto_minmax(0,1fr)_21%_13%_14%_7rem]">
+      <RowPress
+        aria-label={r.name}
+        aria-expanded={open}
+        onClick={() => onOpen(!open)}
+        className="row-span-3 @3xl:row-span-1"
+      >
+        <ProjectBadge size="m" badge={project.badge} />
+      </RowPress>
+      <div className="min-w-0 flex-1">
+        <h2 className="flex min-w-0 items-center font-medium">
+          {!open && <span className="truncate">{r.name}</span>}
+          {open && (
+            <Editable
+              aria-label="Name"
+              value={draft.name}
+              onValueChange={(name) => fields.change('name', { name }, true)}
+            />
+          )}
+        </h2>
+        <p className={cn('truncate text-caption', !open && last?.outcome === 'failed' ? 'text-error' : 'text-muted')}>
+          {open
+            ? project.name
+            : last?.outcome === 'failed'
+              ? last.reason || r.prompt
+              : skipped
+                ? `Skipped ${runTime(skipped.at)}: ${skipped.reason ?? ''}`
+                : r.prompt}
         </p>
+      </div>
+      <div className="min-w-0 [overflow-wrap:anywhere] @max-3xl:col-start-2 @max-3xl:text-caption">
+        <p>{doneText(r) ?? describeSchedule(r.schedule)}</p>
+        <p className="text-caption text-muted">{next}</p>
+      </div>
+      <div className="min-w-0 @max-3xl:col-start-2 @max-3xl:flex @max-3xl:gap-2 @max-3xl:text-caption">
+        {last ? (
+          <>
+            <RunResult run={last} sessions={sessions} />
+            <p className="text-caption text-muted">{timeAgo(last.at)}</p>
+          </>
+        ) : (
+          'Not run yet'
+        )}
+      </div>
+      <div className="min-w-0 @max-3xl:hidden">
+        <p className="truncate" title={model}>
+          {model}
+        </p>
+        <p className="text-caption text-muted">{routineModeLabel(r)}</p>
+      </div>
+      <div className="flex items-center justify-end gap-2 @max-3xl:col-start-3 @max-3xl:row-span-3 @max-3xl:row-start-1">
+        {!open && (
+          <Button
+            aria-label="Run now"
+            size="icon"
+            tone="neutral"
+            className="group-hover:visible group-focus-within:visible [@media(hover:hover)]:invisible @max-3xl:hidden"
+            loading={busy === 'run'}
+            disabled={!!busy}
+            onClick={run}
+          >
+            <Play />
+          </Button>
+        )}
+        <Switch
+          aria-label={`${pause} ${r.name}`}
+          checked={r.enabled}
+          disabled={!!busy || !!r.done_run}
+          onCheckedChange={toggle}
+        />
+        <Menu
+          align="end"
+          trigger={
+            <Button size="icon" aria-label={`Actions for ${r.name}`} tone="neutral">
+              <Ellipsis />
+            </Button>
+          }
+        >
+          {() => <ActionItems items={items} />}
+        </Menu>
+      </div>
+    </RowGround>
+  );
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the editor from any field
+    <section
+      aria-label={r.name}
+      onKeyDown={(e) => {
+        if (open && e.key === 'Escape' && !e.defaultPrevented && !keysTaken() && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          const row = e.currentTarget;
+          flushSync(() => onOpen(false));
+          row.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
+        }
+      }}
+    >
+      {open ? (
+        <Card padding="none" className="my-1">
+          {head}
+          <div className="grid min-w-0 gap-5 px-3 pb-5 @4xl:grid-cols-[minmax(0,1fr)_minmax(16rem,32%)] @4xl:pl-12">
+            <div className="@container min-w-0 space-y-2">
+              <RoutinePrompt fields={fields} />
+              <div className="grid items-center gap-2 @md:grid-cols-[4.5rem_minmax(0,1fr)]">
+                <span className="text-caption text-muted">When</span>
+                <RoutineWhen {...fields} />
+                <span className="text-caption text-muted">Limits</span>
+                <RoutineLimits {...fields} />
+                {r.budget?.quota_percent && (
+                  <Note className="col-span-full">Stops at {r.budget.quota_percent}% of the account quota.</Note>
+                )}
+                <span className="text-caption text-muted">Can use</span>
+                <RoutineAccess {...fields} />
+              </div>
+              <div role="status" className="flex items-center gap-2 text-caption">
+                {saving
+                  ? 'Saving…'
+                  : saved && (
+                      <>
+                        <Check className="size-4 text-success" />
+                        Saved
+                        <Button variant="link" quiet onClick={() => save(saved.key, draft, saved.undo)}>
+                          Undo
+                        </Button>
+                      </>
+                    )}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-semibold">Runs</h3>
+                <Button size="sm" variant="secondary" loading={busy === 'run'} disabled={!!busy} onClick={run}>
+                  <Play />
+                  Run now
+                </Button>
+              </div>
+              <ul ref={history} tabIndex={-1} aria-label={`${r.name} runs`}>
+                {r.runs.map((run) => (
+                  <RunRow key={run.id} run={run} sessions={sessions} onOpenTask={onOpenTask} />
+                ))}
+              </ul>
+              {!r.runs.length && <Note>Not run yet</Note>}
+            </div>
+          </div>
+        </Card>
+      ) : (
+        head
+      )}
+      {!saving && Object.keys(edits).length > 0 && (error || !open || restored) && (
+        <div className="flex items-center gap-2 px-3 text-caption">
+          Unsaved changes
+          <Button
+            variant="link"
+            quiet
+            onClick={() => {
+              onOpen(true);
+              const fields = new Set<string>();
+              for (const key of Object.keys(edits) as DraftKey[]) {
+                const part = changeOf(draft, key).schedule ? 'schedule' : key;
+                if (!fields.has(part)) save(key);
+                fields.add(part);
+              }
+            }}
+          >
+            Save changes
+          </Button>
+        </div>
       )}
       {error && (
-        <Note tone="error" role="alert" className="mr-4 mb-3 ml-10">
+        <Note tone="error" role="alert">
           {error}
         </Note>
-      )}
-      {details.mounted && (
-        <Collapse open={open} onClosed={details.onClosed} inner="px-4 pb-4 pl-10">
-          <div id={detailsId} className="flex flex-col gap-2 text-ui">
-            <DescriptionList
-              compact
-              // On a phone, a column of names would leave the words half the line.
-              orientation={phone ? 'vertical' : 'horizontal'}
-              items={[
-                {
-                  key: 'prompt',
-                  label: 'Prompt',
-                  value: <span className="whitespace-pre-line">{r.prompt}</span>,
-                },
-                {
-                  key: 'limits',
-                  label: 'Limits',
-                  value: (
-                    <>
-                      At most {r.max_runs_per_day} {r.max_runs_per_day === 1 ? 'run' : 'runs'} a day, stopped after{' '}
-                      {r.max_minutes} min
-                      {r.budget?.credits ? `, budget ${r.budget.credits} AI credits a run` : ''}
-                      {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
-                      {r.subagents === false ? ', without subagents' : ''}
-                      {devices.length > 0 ? `, with ${devices.join(' and ')}` : ''}
-                    </>
-                  ),
-                },
-                { key: 'place', label: 'Runs in', value: placeLabel(r.place, scratch) },
-              ]}
-            />
-            {r.runs.length > 0 && (
-              <>
-                <Text caption>History</Text>
-                <Timeline ref={history} tabIndex={-1} aria-label={`${r.name} runs`}>
-                  {r.runs.map((run) => (
-                    <RunRow key={run.id} run={run} sessions={sessions} onOpenTask={onOpenTask} />
-                  ))}
-                </Timeline>
-              </>
-            )}
-          </div>
-        </Collapse>
       )}
     </section>
   );
 }
 
-/** One run of the history: when, how it went and why, and what fired it, each in its column where there is room. */
+function RunResult({ run, sessions }: Readonly<{ run: RoutineRun; sessions: SessionSummary[] }>) {
+  const state = run.task_id ? sessions.find((s) => s.id === run.task_id)?.state : undefined;
+  const tone = outcomeTone(run, state);
+  const Icon = {
+    finished: Check,
+    failed: CircleX,
+    skipped: CircleMinus,
+    time_limit: Timer,
+    cancelled: CircleMinus,
+    running: Clock,
+  }[run.outcome];
+  return (
+    <span
+      className={cn(
+        'inline-flex items-baseline gap-2',
+        tone === 'error' && 'text-error',
+        tone === 'accent' && 'text-activity',
+        tone === 'attention' && 'text-attention',
+      )}
+    >
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          'size-4 shrink-0 self-center',
+          run.outcome === 'finished' && 'text-success',
+          tone === 'warning' && 'text-warning',
+        )}
+      />
+      {run.outcome === 'time_limit' ? 'Stopped' : outcomeLabel(run, state)}
+    </span>
+  );
+}
+
 function RunRow({
   run,
+  routine,
   sessions,
   onOpenTask,
-}: Readonly<{ run: RoutineRun; sessions: SessionSummary[]; onOpenTask: (id: string) => void }>) {
+}: Readonly<HistoryProps & { run: RoutineRun; routine?: string }>) {
   const task = run.task_id ? sessions.find((s) => s.id === run.task_id) : undefined;
-  const tone = outcomeTone(run, task?.state);
+  const time = runTime(run.at);
   return (
-    <TimelineItem
-      tone={STOP[tone]}
-      title={
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 font-normal @2xl:grid @2xl:grid-cols-[10rem_minmax(0,1fr)_auto]">
-          <span className="whitespace-nowrap tabular-nums text-body">{runTime(run.at)}</span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <span className={cn('font-medium', TONE[tone])}>{outcomeLabel(run, task?.state)}</span>
-            {run.reason && <span className="ml-3 text-body">{run.reason}</span>}
-            {task && (
-              <Button variant="subtle" size="sm" className="-my-1 ml-1" tone="info" onClick={() => onOpenTask(task.id)}>
-                Open thread
-              </Button>
-            )}
-          </span>
-          <span className="ml-auto text-caption text-muted">
-            {run.event?.url ? (
-              <Link href={run.event.url} target="_blank" rel="noreferrer" title={run.event.title}>
-                {run.event.ref}
-              </Link>
-            ) : (
-              (run.event?.ref ?? TRIGGER_LABEL[run.trigger])
-            )}
-          </span>
-        </span>
-      }
-    />
-  );
-}
-
-/** A choice of the form about what a run can use, with what it means now. A `risk` that is on warns, as Autopilot does. */
-function RunSwitch({
-  id,
-  label,
-  checked,
-  onChange,
-  risk,
-  on,
-  off,
-}: Readonly<{
-  id: string;
-  label: string;
-  checked: boolean;
-  onChange: (on: boolean) => void;
-  risk?: boolean;
-  on: string;
-  off: string;
-}>) {
-  const warns = risk && checked;
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex min-h-8 items-center gap-2">
-        <span className="flex-1 text-caption text-muted">{label}</span>
-        <Switch aria-label={label} aria-describedby={`${id}-hint`} checked={checked} onCheckedChange={onChange} />
-      </div>
-      <Note id={`${id}-hint`} {...(warns ? { tone: 'warn', role: 'status' } : {})}>
-        {warns && 'High risk. '}
-        {checked ? on : off}
-      </Note>
-    </div>
-  );
-}
-
-/**
- * Create or edit a routine. A new one runs with the model New task starts with, in Allow all (nobody watches a run)
- * and without Autopilot, until changed here: Autopilot is each routine's own choice, whatever Settings says of a
- * Thread's. An existing one keeps the mode and the Autopilot choice it was saved with. Where each run works is New thread's
- * choice (`PlaceChoice`): the Project folder, as before the choice existed, or a new worktree for every run.
- * Without a `project` (New routine over every Project) the form asks which one, while there are several.
- */
-function RoutineDialog({
-  open,
-  projects,
-  project,
-  routine,
-  onClose,
-  onClosed,
-  onSaved,
-}: Readonly<{
-  open: boolean;
-  projects: Project[];
-  project?: Project;
-  routine?: Routine;
-  onClose: () => void;
-  onClosed: () => void;
-  onSaved: (r: Routine) => void;
-}>) {
-  const api = useApi();
-  const { meta, settings } = useApp();
-  const [projectId, setProjectId] = useState(project?.id ?? projects[0]?.id ?? '');
-  const target = projects.find((p) => p.id === projectId);
-  // With several Projects to pick from, the Project field names the target; the subtitle would only repeat it.
-  const pickProject = !routine && !project && projects.length > 1;
-  const first = useRef<HTMLInputElement>(null);
-  const defaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
-  const providerName = routine?.provider ?? defaults?.provider ?? '';
-  const catalog = modelCatalog(meta, providerName);
-  const s = routine?.schedule;
-  const [name, setName] = useState(routine?.name ?? '');
-  const [prompt, setPrompt] = useState(routine?.prompt ?? '');
-  const [model, setModel] = useState(routine?.model ?? defaults?.model ?? '');
-  const [kind, setKind] = useState<ScheduleKind>(s?.kind ?? 'weekdays');
-  const [time, setTime] = useState(s && 'time' in s ? s.time : '09:00');
-  const [date, setDate] = useState(s?.kind === 'once' ? s.date : tomorrow);
-  const [label, setLabel] = useState(s?.kind === 'issue_label' ? s.label : '');
-  const event = isEvent(kind);
-  const [weekday, setWeekday] = useState(s?.kind === 'weekly' ? s.weekday : 1);
-  const [hours, setHours] = useState(String(s?.kind === 'hours' ? s.hours : 6));
-  const [mode, setMode] = useState<RoutineMode>(routine?.mode ?? 'yolo');
-  const [autopilot, setAutopilot] = useState(routine?.autopilot ?? false);
-  const [subagents, setSubagents] = useState(routine ? routine.subagents !== false : false);
-  const [myComputer, setMyComputer] = useState(routine?.my_computer ?? false);
-  const [myBrowser, setMyBrowser] = useState(routine?.my_browser ?? false);
-  const modeHint = ROUTINE_MODES.find((m) => m.value === mode)?.hint;
-  const [perDay, setPerDay] = useState(String(routine?.max_runs_per_day ?? 24));
-  const [minutes, setMinutes] = useState(String(routine?.max_minutes ?? 30));
-  const [credits, setCredits] = useState(routine?.budget?.credits ? String(routine.budget.credits) : '');
-  const [chosenPlace, setPlace] = useState<ThreadPlace>(routine?.place ?? { mode: 'current' });
-  // Where no worktree can be made there is no choice to show: a run works in the Project folder.
-  const placeable = !!target && !target.no_git && offers(target, 'worktree');
-  const place: ThreadPlace = placeable ? chosenPlace : { mode: 'current' };
-  const placeHint =
-    place.mode === 'worktree'
-      ? 'Each run gets its own worktree and branch. Settling its thread removes the worktree, and the branch once it is merged.'
-      : 'Each run works in the Project folder, beside the threads open there.';
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const choices = modelChoices(catalog, settings.hidden_models?.[providerName], model);
-
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    const body: Omit<RoutineInput, 'enabled'> = {
-      name: name.trim(),
-      prompt,
-      model,
-      schedule: scheduleOf(kind, time, weekday, Number(hours), label, date),
-      mode,
-      autopilot,
-      subagents,
-      my_computer: myComputer,
-      my_browser: myBrowser,
-      max_runs_per_day: Number(perDay),
-      max_minutes: Number(minutes),
-      place,
-      // Only a credit limit this form changed is sent, and alone: the service keeps the limits a request leaves out, so a
-      // quota limit set through the API meanwhile is not written over. Emptied, it is 0, which removes the credit limit.
-      ...(Number(credits) !== (routine?.budget?.credits ?? 0) ? { budget: { credits: Number(credits) } } : {}),
-    };
-    try {
-      onSaved(
-        routine
-          ? await api.updateRoutine(routine.id, body)
-          : await api.createRoutine(projectId, { ...body, enabled: true }),
-      );
-      onClose();
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      onClosed={onClosed}
-      initialFocus={first}
-      more
-      title={routine ? 'Edit routine' : 'New routine'}
-      description={
-        target &&
-        !pickProject && (
-          <span className="flex min-w-0 items-center gap-1.5">
-            <ProjectBadge badge={target.badge} />
-            <span className="truncate">Each run starts a thread in {target.name}.</span>
-          </span>
-        )
-      }
-      actions={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            form="routine-form"
-            variant="primary"
-            loading={busy}
-            disabled={!name.trim() || !prompt.trim() || !model || !target || (kind === 'issue_label' && !label.trim())}
-          >
-            {routine ? 'Save' : 'Create routine'}
-          </Button>
-        </>
-      }
+    <li
+      className={cn(
+        'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 py-1',
+        routine && '@3xl:grid-cols-[7rem_12rem_minmax(0,1fr)_auto]',
+      )}
     >
-      <form id="routine-form" className="flex flex-col gap-4" onSubmit={submit}>
-        {pickProject && (
-          <Field id="routine-project" label="Project">
-            {/* A worktree's source branch is one Project's: another Project starts without it. */}
-            <Select
-              id="routine-project"
-              wide
-              value={projectId}
-              items={projects.map((p) => ({ value: p.id, label: p.name }))}
-              onValueChange={(id) => {
-                setProjectId(id);
-                setPlace((p) => ({ mode: p.mode }));
-              }}
-            />
-          </Field>
+      <RunResult run={run} sessions={sessions} />
+      {routine && <span className="truncate @max-3xl:col-span-2 @max-3xl:row-start-2">{routine}</span>}
+      <span
+        className={cn(
+          'min-w-0 text-caption text-muted [overflow-wrap:anywhere]',
+          routine ? '@max-3xl:col-span-2 @3xl:truncate' : 'col-span-2 row-start-2 pl-6',
         )}
-        <Field id="routine-name" label="Name" hint="Each run's thread is named after it, with the date.">
-          <Input
-            id="routine-name"
-            ref={first}
-            required
-            aria-describedby="routine-name-hint"
-            placeholder="Dependency check"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
-        <Field id="routine-prompt" label="What the agent should do">
-          <Textarea
-            id="routine-prompt"
-            required
-            // In a low window the next field shows under it, so the form reads as longer than the dialog.
-            className="min-h-28 [@media(height<700px)]:min-h-20"
-            placeholder="Check the dependencies for updates and write a short summary of what changed."
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-          />
-        </Field>
-        <div className="grid gap-x-3 gap-y-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <Field
-              id="routine-when"
-              label="When"
-              hint={
-                event
-                  ? "Checked every 5 minutes with gh or glab for this Project's repository."
-                  : kind === 'once'
-                    ? 'In the local time of the host UAM runs on. If UAM is off then, it runs at the next start, up to 12 hours later.'
-                    : 'In the local time of the host UAM runs on. A run is skipped while the previous one is still running.'
-              }
-            >
-              <Select
-                id="routine-when"
-                wide
-                aria-describedby="routine-when-hint"
-                value={kind}
-                // Off in Settings, the events are not offered; a stored one still shows as chosen.
-                items={[...SCHEDULE_KINDS, ...EVENT_KINDS.map((k) => ({ ...k, hidden: !settings.routine_events }))]}
-                onValueChange={(k) => setKind(k as ScheduleKind)}
-              />
-            </Field>
-          </div>
-          {kind === 'issue_label' && (
-            <div className="sm:col-span-2">
-              <Field id="routine-label" label="Label">
-                <Input
-                  id="routine-label"
-                  required
-                  maxLength={100}
-                  spellCheck={false}
-                  placeholder="bug"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                />
-              </Field>
-            </div>
-          )}
-          {kind === 'weekly' && (
-            <Field id="routine-day" label="Day">
-              <Select
-                id="routine-day"
-                wide
-                value={String(weekday)}
-                items={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: WEEKDAYS[d] }))}
-                onValueChange={(d) => setWeekday(Number(d))}
-              />
-            </Field>
-          )}
-          {kind === 'once' && (
-            <Field id="routine-date" label="Date">
-              <Input id="routine-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
-            </Field>
-          )}
-          {event ? null : kind === 'hours' ? (
-            <Field id="routine-hours" label="Every how many hours (1 to 24)">
-              <Input
-                id="routine-hours"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={24}
-                required
-                value={hours}
-                onChange={(e) => setHours(e.target.value)}
-              />
-            </Field>
-          ) : (
-            <Field id="routine-time" label="At">
-              <Input id="routine-time" type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
-            </Field>
-          )}
-        </div>
-        <Field id="routine-model" label="Model">
-          <Select
-            id="routine-model"
-            wide
-            value={model}
-            items={choices.map(({ model: m, note }) => ({
-              value: m.id,
-              label: choiceLabel(m.name, note),
-              hidden: !!note,
-            }))}
-            onValueChange={setModel}
-          />
-        </Field>
-        <div className="flex flex-col gap-1">
-          <span id="routine-mode-label" className="text-caption text-muted">
-            Mode
-          </span>
-          <Segmented
-            wide="phone"
-            aria-labelledby="routine-mode-label"
-            aria-describedby="routine-mode-hint"
-            className="self-start max-sm:self-stretch"
-            value={mode}
-            items={ROUTINE_MODES.map(({ value, label }) => ({ value, label }))}
-            onValueChange={(v) => setMode(v as RoutineMode)}
-          />
-          {mode === 'safe' ? (
-            <Note id="routine-mode-hint">{modeHint}</Note>
-          ) : (
-            <Note id="routine-mode-hint" tone="warn" role="status">
-              {modeHint} The agent can run commands and edit files while unattended. Git safeguards and spending limits
-              still apply.
-            </Note>
-          )}
-        </div>
-        <div className="flex flex-col gap-1">
-          <div className="flex min-h-8 items-center gap-2">
-            <span className="flex-1 text-caption text-muted">Autopilot</span>
-            <Switch
-              aria-label="Autopilot"
-              aria-describedby="routine-autopilot-hint"
-              checked={autopilot}
-              onCheckedChange={setAutopilot}
-            />
-          </div>
-          {autopilot ? (
-            <Note id="routine-autopilot-hint" tone="warn" role="status">
-              High risk. {autopilotHint(true)} Nobody is there to stop it sooner
-              {mode === 'yolo' ? '. Allow all approves eligible permission requests automatically' : ''}.
-            </Note>
-          ) : (
-            <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
-          )}
-        </div>
-        <RunSwitch
-          id="routine-subagents"
-          label="Subagents"
-          checked={subagents}
-          onChange={setSubagents}
-          on="The agent can start subagents when the message asks for them. They cost more and use the budget of the run."
-          off="The agent does all the work itself."
-        />
-        {/* Off in Settings, no run has them, so there is nothing to choose; the saved choice stays as it is. */}
-        {settings.my_computer && (
-          <RunSwitch
-            id="routine-my-computer"
-            label="My computer"
-            checked={myComputer}
-            onChange={setMyComputer}
-            risk
-            on="The agent runs the commands on your list on your Windows computer, and nobody watches. It asks you before each other command."
-            off="The agent cannot use your computer."
-          />
+        title={run.reason}
+      >
+        {run.reason && <span>{run.reason}</span>}
+        {run.reason && (run.event?.ref || run.trigger !== 'schedule') && ' · '}
+        {run.event?.url ? (
+          <Link href={run.event.url} target="_blank" rel="noreferrer" title={run.event.title}>
+            {run.event.ref}
+          </Link>
+        ) : (
+          (run.event?.ref ?? (run.trigger !== 'schedule' ? TRIGGER_LABEL[run.trigger] : ''))
         )}
-        {settings.my_browser && (
-          <RunSwitch
-            id="routine-my-browser"
-            label="My browser"
-            checked={myBrowser}
-            onChange={setMyBrowser}
-            risk
-            on="The agent uses the Edge or Chrome on your computer, with your sign-ins, and nobody watches."
-            off="The agent cannot use the browser on your computer."
-          />
+      </span>
+      <span
+        className={cn(
+          'text-caption text-muted',
+          routine ? '@max-3xl:col-start-2 @max-3xl:row-start-1' : 'col-start-2 row-start-1',
         )}
-        {target && placeable && (
-          <div className="flex flex-col gap-1">
-            <span className="text-caption text-muted">Runs in</span>
-            <PlaceChoice routine project={target} place={place} onPlace={setPlace} />
-            <Note>{placeHint}</Note>
-          </div>
-        )}
-        <div className="grid gap-x-3 gap-y-3 sm:grid-cols-2">
-          <Field
-            id="routine-per-day"
-            label="Daily run limit"
-            hint={
-              kind === 'hours'
-                ? 'Scheduled runs and Run now both count.'
-                : 'The schedule runs at most once a day; this caps Run now too.'
-            }
+      >
+        {task ? (
+          <Button
+            size="xs"
+            variant="link"
+            quiet
+            aria-label={`Open thread: ${time}`}
+            onClick={() => onOpenTask(task.id)}
           >
-            <Input
-              id="routine-per-day"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={100}
-              required
-              aria-describedby="routine-per-day-hint"
-              value={perDay}
-              onChange={(e) => setPerDay(e.target.value)}
-            />
-          </Field>
-          <Field id="routine-minutes" label="Stop a run after (minutes)" hint="A turn still running then is cancelled.">
-            <Input
-              id="routine-minutes"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={720}
-              required
-              aria-describedby="routine-minutes-hint"
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
-            />
-          </Field>
-          <div className="sm:col-span-2">
-            <Field
-              id="routine-budget"
-              label="Budget for each run (AI credits)"
-              hint="At it the run's thread wraps up with a handoff and takes no more messages. Empty is no limit."
-            >
-              <Input
-                id="routine-budget"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={1000000}
-                step="any"
-                placeholder="No limit"
-                aria-describedby="routine-budget-hint"
-                value={credits}
-                onChange={(e) => setCredits(e.target.value)}
-              />
-            </Field>
-          </div>
-        </div>
-        {error && (
-          <Note tone="error" role="alert">
-            {error}
-          </Note>
+            {time}
+          </Button>
+        ) : (
+          time
         )}
-      </form>
-    </Dialog>
+      </span>
+    </li>
   );
 }

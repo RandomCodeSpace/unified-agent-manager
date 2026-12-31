@@ -34,14 +34,16 @@ test('the header count opens every file of the Thread in one scroll, and its lis
   expect((await changedFile('.github/workflows/ci.yml')).getByText('CI workflow')).toBeTruthy();
   // Only this Thread's changes: no scopes to pick, no commit form.
   expect(sheet.queryByRole('region', { name: 'Commit' })).toBeNull();
+  // What is committed stands below the rest, under its commits.
+  const committed = within(sheet.getByRole('list', { name: 'Commits' }));
+  expect(sheet.getByText('1 file, 2 commits')).toBeTruthy();
+  expect(committed.getByText('test(vterm): replay focus events on redraw')).toBeTruthy();
   await user.click(total);
   expect(total.getAttribute('aria-expanded')).toBe('true');
   const list = within(sheet.getByRole('list', { name: 'Changed files' }));
   expect(list.getAllByRole('button', { name: /^redraw|^ci/ })).toHaveLength(3);
   expect(sheet.getByText('Not committed')).toBeTruthy();
-  expect(sheet.getByText('Committed')).toBeTruthy();
-  await user.click(sheet.getByText('2 commits'));
-  expect(sheet.getByText('test(vterm): replay focus events on redraw')).toBeTruthy();
+  expect(sheet.getAllByText('Committed')).toHaveLength(2);
   // Esc leaves the list, not the panel.
   await user.keyboard('{Escape}');
   expect(sheet.queryByRole('list', { name: 'Changed files' })).toBeNull();
@@ -53,6 +55,44 @@ test('the header count opens every file of the Thread in one scroll, and its lis
   expect(filesShown()).toContain('internal/vterm/redraw_test.go');
   await user.click(sheet.getByRole('button', { name: 'Close changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
+});
+
+test('one press shows only the files of the last turn, and the next one shows all again', async () => {
+  const { user, sheet } = await changes('t1');
+  await sheet.findByRole('button', { name: '3 files' });
+  const only = sheet.getByRole('button', { name: '2 in the last turn' });
+  await user.click(only);
+  await waitFor(() => expect(filesShown()).toEqual(['.github/workflows/ci.yml', 'internal/vterm/redraw_test.go']));
+  expect(sheet.getByRole('button', { name: '2 files' })).toBeTruthy();
+  // What is said of all the files stays: the last turn is a view of them.
+  expect(sheet.getByText('2 files not committed')).toBeTruthy();
+  await user.click(only);
+  await waitFor(() => expect(filesShown()).toHaveLength(3));
+});
+
+test('the old lines stand beside the new ones unless the reader turns that off, and this browser keeps it', async () => {
+  const { user, sheet } = await changes('t1');
+  const row = async () => {
+    await user.click(sheet.getByRole('button', { name: 'More for Changes' }));
+    return screen.findByRole('menuitemcheckbox', { name: /^Old and new side by side/ });
+  };
+  expect(checked(await row())).toBe('true');
+  await user.click(await screen.findByRole('menuitemcheckbox', { name: /^Old and new side by side/ }));
+  expect(localStorage.getItem('uam.changes.sideBySide')).toBe('false');
+});
+
+test('all files fold and open in one press', async () => {
+  const { user, sheet } = await changes('t1');
+  await changedFile('internal/vterm/redraw.go');
+  const press = async (name: string) => {
+    await user.click(sheet.getByRole('button', { name: 'More for Changes' }));
+    await user.click(await screen.findByRole('menuitem', { name }));
+  };
+  await waitFor(() => expect(linesOf('internal/vterm/redraw.go').length).toBeGreaterThan(0));
+  await press('Fold all files');
+  await waitFor(() => expect(linesOf('internal/vterm/redraw.go')).toHaveLength(0));
+  await press('Open all files');
+  await waitFor(() => expect(linesOf('internal/vterm/redraw.go').length).toBeGreaterThan(0));
 });
 
 test('Revert acts at once: the part goes, Undo brings it back, and the foot counts again', async () => {
@@ -140,16 +180,16 @@ test.each([1024, 1440])(
     expect(sheet.queryByRole('button', { name: '3 files' })).toBeNull();
     expect(sheet.getByText('1 viewed')).toBeTruthy();
     // Esc is named by the control that does the same: beside the thread first, then Close.
-    expect(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }).textContent?.trim()).toBe(
-      'Show beside the thread Esc',
+    expect(sheet.getByRole('button', { name: 'Show beside the thread, Esc' }).title).toBe(
+      'Show beside the thread (Esc)',
     );
     const close = width === 1440 ? 'Close the panel' : 'Close changes';
     expect(sheet.getByRole('button', { name: close }).title).toBe(close);
-    // The sidebar's list of threads, which the expanded panel covers too.
+    // The sidebar's list of threads stays in use beside it.
     const threads = () => document.querySelector('nav[aria-label="Threads"]')!.closest('[inert]');
     if (width === 1440) {
       expect(conversation.closest('[inert]')).toBeTruthy();
-      expect(threads()).toBeTruthy();
+      expect(threads()).toBeNull();
     }
     await user.keyboard('{Escape}');
     expect(await sheet.findByRole('button', { name: 'Full width' })).toBeTruthy();

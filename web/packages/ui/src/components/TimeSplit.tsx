@@ -55,7 +55,7 @@ export function ToolTimes({ split }: Readonly<{ split: TimeSplit }>) {
   const tool = (t: TimeSplit['tools'][number]) => (
     <div key={t.name} className="contents">
       <span className="min-w-0 truncate text-body">{t.name}</span>
-      <Meter aria-hidden="true" label="Local time" size="small" tone="success" value={t.ms} max={scale || 1} />
+      <Meter aria-hidden="true" label="Local time" size="small" tone="neutral" value={t.ms} max={scale || 1} />
       <span className="text-right text-body">{time(t.ms)}</span>
       <span className="text-right text-muted">{plural(t.runs, 'run')}</span>
     </div>

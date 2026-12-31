@@ -8,8 +8,8 @@ import type { ViewOpeners } from './useViewOpeners';
 import { agentOf, type ViewState } from './useViewState';
 
 export function useViewHistory({
-  view: { agentView, settingsOpen, routinesFor, projectPage, newTask, set },
-  openers: { showSettings, showRoutines, showProject },
+  view: { agentView, settingsOpen, usageOpen, routinesFor, projectPage, newTask, set },
+  openers: { showSettings, openUsage, showRoutines, showProject },
   pushView: pushViewRef,
   select,
   startTask,
@@ -31,11 +31,13 @@ export function useViewHistory({
     selectedId,
     shownAgent: agentOf({ agentView }, selectedId),
     settingsOpen,
+    usageOpen,
     routinesFor,
     projectPage,
     newTaskFor: newTask?.projectId ?? null,
     select,
     showSettings,
+    openUsage,
     showRoutines,
     showProject,
     startTask,

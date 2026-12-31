@@ -266,8 +266,8 @@ const LOOKS = [
   ],
   [
     'components/UsageButton.tsx',
-    /'aria-expanded': open && !!usage,[^]*<Button\s+\{\.\.\.opener\}\s+size=\{rail \? 'sm' : 'xs'\}/,
-    'the Usage gauge is a button that says it is open, which Nodaic tints',
+    /<Button\s+onClick=\{openUsage\}\s+aria-current=\{usageOpen \? 'page' : undefined\}\s+size=\{rail \? 'sm' : 'xs'\}/,
+    'the Usage gauge marks the current page in the sidebar and rail',
   ],
   [
     'components/Sidebar.tsx',
@@ -312,19 +312,18 @@ const LOOKS = [
   ],
   [
     'components/Usage.tsx',
-    /<div className="[^"]*\bflex-wrap\b[^"]*\bpointer-coarse:gap-y-7\.5\b/,
-    'the lines of the Usage footer stand 30px apart to a touch: the 44px of two of its controls do not meet',
+    /<Link\s+className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"\s+href="#settings"/,
+    'the link to token prices takes a 24px press, 44px to a touch',
+  ],
+  [
+    'components/UsageModels.tsx',
+    /<Button\s+size="xs"\s+variant="link"\s+aria-label=\{.Add prices for /,
+    'the Add prices control beside each model has the touch area of a Nodaic button',
   ],
   [
     'components/Usage.tsx',
-    /href="#settings"[^]{0,200}?className="relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\] pointer-coarse:after:inset-\[min\(0px,calc\(50%-22px\)\)\]"/,
-    "the Usage footer's Add prices takes a 24px press, 44px to a touch",
-  ],
-  [
-    'components/Usage.tsx',
-    // The hit area is the Button's own, at every size.
-    /<Button size="xs" variant="ghost" tone="neutral">\s*<Info /,
-    "the Usage footer's Estimates takes a 24px press, 44px to a touch",
+    /<Button size="sm" onClick=\{[^\n]*\}>\s*Retry prices/,
+    'the note has a Nodaic button to retry the price estimate',
   ],
   [
     'components/settings/worktree-rows.tsx',

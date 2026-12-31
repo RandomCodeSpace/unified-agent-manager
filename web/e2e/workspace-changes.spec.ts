@@ -177,15 +177,15 @@ test('a file the Thread committed stays in Changes, and the list holds it apart 
   await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
   await expect(panel.getByText('1 file not committed')).toBeVisible();
+  // What is committed stands below the rest, under its commits.
+  await expect(panel.getByText('1 file, 1 commit')).toBeVisible();
+  await expect(panel.getByRole('list', { name: 'Commits' })).toContainText('feat: add c1');
   const list = await changeList(panel);
   await expect(list.getByRole('button')).toHaveText([/^Not committed 1$/, /^c2\.txt/, /^Committed 1$/, /^c1\.txt/]);
   // Each part folds.
   await list.getByRole('button', { name: /^Not committed/ }).click();
   await expect(changeRow(panel, 'c2.txt')).toHaveCount(0);
   await expect(changeRow(panel, 'c1.txt')).toBeVisible();
-  await expect(panel.getByText('feat: add c1')).toBeHidden();
-  await panel.getByText('1 commit', { exact: true }).click();
-  await expect(panel.getByText('feat: add c1')).toBeVisible();
 });
 
 test('in a low window Changes opens beside the conversation and its lines have most of the height', async ({
