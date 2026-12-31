@@ -162,7 +162,7 @@ test('Try again takes no open form with it: the page offers Reload, and the Thre
   held = new Promise<never>((_, reject) => (gone = () => reject(lost())));
   await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  await screen.findByRole('dialog', { name: 'Settings' });
+  await screen.findByRole('navigation', { name: 'Settings pages' });
   await act(async () => gone());
   expect(await screen.findByText(withUam('UAM was updated.'))).toBeTruthy();
   expect(reload).not.toHaveBeenCalled();

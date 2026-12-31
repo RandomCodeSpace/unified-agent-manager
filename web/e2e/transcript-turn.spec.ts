@@ -285,7 +285,7 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
 
   // The work column says how the checks went; the row opens Changes, where the evidence is.
   await page.getByRole('button', { name: /^Checks failed .*Show the evidence$/ }).click();
-  const card = page.getByRole('region', { name: 'Finished — check the evidence' });
+  const card = page.getByRole('dialog', { name: 'Evidence of the last turn' });
   await expect(card).toContainText('2 claims not verified');
   const rows = card.getByRole('listitem');
   // The checks first, failures first, each with its command, exit status and output.

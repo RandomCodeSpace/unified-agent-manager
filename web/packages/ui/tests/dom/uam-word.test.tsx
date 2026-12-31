@@ -6,24 +6,20 @@ import { Note } from '../../src/components/common';
 import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import { Dialog } from '@nodaic/ui';
 import { renderApp, sidebar } from './render';
+import { openSettings, toPage } from './settings-page';
 
 const marks = (root: ParentNode = document) => root.querySelectorAll('[data-uam-name]').length;
 
 test('no Settings page draws the mark in its name, its labels or its help', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const dialog = screen.getByRole('dialog', { name: 'Settings' });
-  for (const page of SETTINGS_PAGES) {
-    // Backups has a page only while its feature is on.
-    const open = screen.queryByRole('button', { name: page.label, exact: true });
-    if (!open) continue;
-    await user.click(open);
-    // What is folded away (the log of Background AI) waits until it is opened.
-    const busy = () => [...dialog.querySelectorAll('[aria-busy=true]')].filter((el) => !el.closest('[inert]'));
-    await waitFor(() => expect(busy()).toEqual([]));
-    expect(marks(dialog), page.label).toBe(0);
+  const { user } = await openSettings();
+  for (const { label } of SETTINGS_PAGES) {
+    await toPage(user, label);
+    const page = screen.getByRole('region', { name: label });
+    await waitFor(() => expect(page.querySelector('[aria-busy=true]')).toBeNull());
+    expect(marks(page), label).toBe(0);
   }
-  expect(screen.getByRole('button', { name: 'UAM and access' }).textContent).toContain('UAM and access');
+  await toPage(user, 'Health');
+  expect(await screen.findByRole('heading', { name: /^UAM .* is running$/ })).toBeTruthy();
 });
 
 test('dialogs and help lines write the word', async () => {

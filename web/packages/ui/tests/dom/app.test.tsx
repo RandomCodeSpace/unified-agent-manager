@@ -53,7 +53,7 @@ describe('app shell', () => {
     const side = await sidebar();
     expect(await screen.findByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
     expect(side.getByRole('button', { name: /Fix re-attach redraw regression/ })).toBeTruthy();
-    // Archived Tasks are in Settings → Archived, not on a shelf.
+    // Archived Tasks are in Settings → Archived threads, not on a shelf.
     expect(side.queryByRole('button', { name: /^Archived/ })).toBeNull();
     expect(side.getByText('Connected')).toBeTruthy();
     // Seven tasks wait for the user: two for permission, five for an answer.
@@ -106,10 +106,10 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toBe('Bump GitHub Actions pins'));
     expect(window.location.hash).toBe('#task=t4');
     // Any view comes back, Settings too.
-    navigate('#settings');
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    navigate('#settings/models');
+    await waitFor(() => expect(header().textContent).toBe('Models'));
     view = reopen(view);
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    await waitFor(() => expect(header().textContent).toBe('Models'));
     // A link that names a view opens it, not the last one.
     view = reopen(view, '#task=t10');
     await waitFor(() => expect(header().textContent).toBe('Bump dependencies'));
@@ -193,14 +193,14 @@ describe('app shell', () => {
     expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
   });
 
-  test('the gear opens Settings in the pane, kept in the URL as #settings', async () => {
+  test('the gear opens Settings in the pane, kept in the URL with its page', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
-    expect(window.location.hash).toBe('#settings');
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(hasHeading('Settings')).toBe(false));
+    await waitFor(() => expect(header().textContent).toBe('Features'));
+    expect(window.location.hash).toBe('#settings/features');
+    await user.click(screen.getByRole('button', { name: 'Close Settings' }));
+    await waitFor(() => expect(hasHeading('Features')).toBe(false));
     expect(window.location.hash).toBe('');
   });
 
@@ -211,7 +211,7 @@ describe('app shell', () => {
     await user.click(taskRow('t3')!);
     await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
     await user.click((await sidebar()).getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(window.location.hash).toBe('#settings'));
+    await waitFor(() => expect(window.location.hash).toBe('#settings/features'));
     expect(history.length).toBe(start + 2);
     // Back: the browser restores the fragment and reports it.
     history.replaceState(null, '', '/#task=t3');
@@ -221,7 +221,7 @@ describe('app shell', () => {
     // An edited fragment opens Settings or Routines.
     history.pushState(null, '', '/#settings');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    await waitFor(() => expect(header().textContent).toBe('Features'));
     history.pushState(null, '', '/#routines');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(header().textContent).toBe('Routines'));
@@ -249,10 +249,10 @@ describe('app shell', () => {
     // Home gives its place to a view, and comes back with it: the same button has the focus again.
     const gear = async () => (await sidebar()).getByRole('button', { name: 'Settings' });
     await user.click(await gear());
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    await waitFor(() => expect(header().textContent).toBe('Features'));
     await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(hasHeading('Settings')).toBe(false));
+    await waitFor(() => expect(hasHeading('Features')).toBe(false));
     const back = await gear();
     await waitFor(() => expect(document.activeElement).toBe(back));
     await user.click((await openProjects(user)).getByRole('button', { name: 'Routines of unified-agent-manager' }));
@@ -283,24 +283,23 @@ describe('app shell', () => {
       'Doctor: add terminal line',
     );
     await user.click(side.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    await waitFor(() => expect(header().textContent).toBe('Features'));
     expect(section.closest('[inert][aria-hidden="true"]')).not.toBeNull();
-    // The modal keeps the selected row in place while taking the background out of keyboard navigation.
-    const behind = document.querySelector('nav[aria-label="Threads"] [aria-current="true"]');
-    expect(behind?.textContent).toContain('Doctor: add terminal line');
-    expect(behind?.closest('[inert], [aria-hidden="true"]')).toBeTruthy();
-    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    // The thread list stays in view and in use, with the open thread; only the conversation is out of the way of the keys.
+    const row = document.querySelector('nav[aria-label="Threads"] [aria-current="true"]');
+    expect(row?.textContent).toContain('Doctor: add terminal line');
+    expect(row?.closest('[inert], [aria-hidden="true"]')).toBeNull();
     screen.getByRole('searchbox', { name: 'Find a setting' }).focus();
     for (let i = 0; i < 4; i++) {
       await user.tab({ shift: true });
-      await waitFor(() => expect(settings.contains(document.activeElement)).toBe(true));
+      expect(section.contains(document.activeElement)).toBe(false);
     }
     await user.keyboard('{Alt>}p{/Alt}');
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(document.querySelector('[role="dialog"][aria-label="Go to file"]')).toBeNull();
     await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(hasHeading('Settings')).toBe(false));
+    await waitFor(() => expect(hasHeading('Features')).toBe(false));
     expect(screen.getByRole('region', { name: 'Conversation' })).toBe(section);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain(
@@ -563,9 +562,9 @@ describe('collapsed sidebar rail', () => {
     expect(nav.getByRole('status').textContent).toContain('Connected');
     const gear = nav.getByRole('button', { name: 'Settings' });
     await user.click(gear);
-    await waitFor(() => expect(header().textContent).toBe('Settings'));
+    await waitFor(() => expect(header().textContent).toBe('Features'));
     expect(gear.getAttribute('aria-pressed')).toBe('true');
-    expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar', hidden: true }))).toBe(true);
+    expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar', hidden: true }))).toBe(false);
   });
 });
 

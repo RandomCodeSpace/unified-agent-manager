@@ -4,6 +4,7 @@ import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState, rowName } from './harness';
 import { agentsSection, delegate, script, subagentAsked } from './activity-helpers';
 import { openTool, systemText, useMockUtility, pickMode } from './composer-helpers';
+import { openSettings } from './settings-helpers';
 
 test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
   page,
@@ -292,13 +293,9 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     ).toContainText('There are 3 files.');
     const id = page.url().split('#task=')[1];
 
-    await page.goto('/#settings');
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Background AI' })
-      .click();
+    await openSettings(page, 'Background AI');
     const section = page.getByRole('region', { name: 'Background AI' });
-    await section.getByRole('button', { name: 'Show log' }).click();
+    await section.getByText('Log of the last 30 days').click();
     await expect(section.getByText('Thread title', { exact: true }).first()).toBeVisible();
     // The log's own record: only the title asked a model.
     const log = (await uam.api('GET', '/api/utility')) as { calls: { purpose: string; task_id?: string }[] };

@@ -329,7 +329,7 @@ turn. It is off when the message has another model, effort or context size, and
 its tooltip says so. With a limit of working Threads, the line also tells
 [[guide/threads#Threads that wait to start|why the message waits]].
 
-**Settings → Threads → Conversation → Enter while a thread is running** sets
+**Settings → Conversation → Enter while a thread is running** sets
 what Enter and Send do. The default is **Send now**. Ctrl+Enter (Cmd+Enter on a
 Mac) does the other. The arrow beside Send opens a menu with both.
 
@@ -354,7 +354,7 @@ The check gate runs your Project's tests after a turn that changed files, and
 sends the failures back to the agent. It works only in Threads in **Allow all**.
 
 1. Turn on **Settings → Features → Check gate**. It is off by default.
-2. Choose **Check commands** there and look at the command of each Project. UAM
+2. Open **Check command of each project** there and look at the commands. UAM
    suggests a test target of a Makefile, a test script of a package, or
    `go test ./...`. Without a command there is no check.
 
@@ -375,7 +375,7 @@ prompt** puts the last message back into the message box. Nothing is sent until
 you do it.
 
 **UAM continues some turns by itself.** This is on by default. To turn it off, use
-**Settings → Threads → Conversation → Retry failed turns**. UAM asks the agent to
+**Settings → Conversation → Retry failed turns**. UAM asks the agent to
 continue. It never sends a message again that the agent has. Messages that wait in
 the queue follow. The queue waits for you when it was paused before that turn, or
 when one of its messages may have arrived: the failed turn gave it back, and then
@@ -406,7 +406,7 @@ When UAM gives up, the Thread shows **Error**, you get the notification, and the
 queue stays paused. UAM gives up after the last try, when you are signed out, when
 compacting fails, or when the agent possibly has the retry already.
 
-**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Threads → Conversation → Offer
+**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Conversation → Offer
 Fusion when a model is rate-limited**, Copilot asks you if Fusion may finish the
 request. It is off by default. The question is **Fusion fallback**. The cost
 on Fusion can be different. This is a preview feature of Copilot. Open Threads get
@@ -422,8 +422,7 @@ stops it and tells the main agent. If the main agent waits, UAM starts a new tur
 
 UAM can suggest your next message in the empty message box. Press Right Arrow,
 or tap the arrow, to take it. Nothing is sent. The Utility model writes it, which
-costs credits. Turn it off with **Settings → Threads → Conversation → Suggest
-replies**.
+costs credits. Turn it off with **Settings → Conversation → Suggest replies**.
 
 ## Outcome line
 

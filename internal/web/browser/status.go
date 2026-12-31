@@ -1,6 +1,6 @@
 package browser
 
-// What Settings, Server, My browser shows, and its buttons.
+// What Settings → Browser and computer shows, and its buttons.
 
 import (
 	"context"

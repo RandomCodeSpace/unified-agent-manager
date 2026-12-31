@@ -306,7 +306,7 @@ func (f *Feature) fire(r *store.WebRoutine, trigger string, now time.Time) (star
 	case r.RunsOnDay >= r.MaxRunsPerDay:
 		run.Outcome, run.Reason, run.EndedAt = skipped, fmt.Sprintf("the limit of %d %s a day was reached", r.MaxRunsPerDay, feature.Plural(r.MaxRunsPerDay, "run", "runs")), now
 	case r.Place != nil && f.core.RunWorktrees(r.ID) >= maxWorktrees:
-		run.Outcome, run.Reason, run.EndedAt = skipped, fmt.Sprintf("%d earlier runs still have worktrees. Settle those threads, or remove the worktrees in Settings → Projects & worktrees.", maxWorktrees), now
+		run.Outcome, run.Reason, run.EndedAt = skipped, fmt.Sprintf("%d earlier runs still have worktrees. Settle the threads, or remove the worktrees in Settings → Projects and worktrees.", maxWorktrees), now
 	default:
 		r.RunsOnDay++
 		run.Outcome = running

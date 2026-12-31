@@ -143,7 +143,11 @@ describe('changes', () => {
     const { user } = await openTask('t20');
     const work = await openWork(user, 'links');
     await user.click(await work.findByRole('button', { name: /^Checks: result unknown .*Show the evidence$/ }));
-    expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+    // Without files it stands in their place.
+    const evidence = await within(await screen.findByRole('dialog', { name: 'Changes' })).findByRole('region', {
+      name: 'Evidence',
+    });
+    expect(within(evidence).getByText('Ran the tests')).toBeTruthy();
   });
 
   test('a Thread whose worktree was removed still opens Changes, which says so', async () => {
@@ -228,10 +232,10 @@ describe('changes', () => {
     const front = () => screen.queryByRole('tab', { selected: true, hidden: true })?.textContent ?? null;
     const overSettings = async (user: User, label: RegExp) => {
       await user.click((await sidebar()).getByRole('button', { name: 'Settings' }));
-      await screen.findByRole('heading', { level: 1, name: 'Settings' });
+      await screen.findByRole('navigation', { name: 'Settings pages' });
       await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
       expect(front()).toMatch(label);
       // Focus came back to the sidebar's Settings; a panel takes Esc from the page, not from another region.
       (document.activeElement as HTMLElement).blur();

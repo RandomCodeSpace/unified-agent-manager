@@ -1,6 +1,6 @@
 // What the page has to say, as one line for each fact: above the message field of a thread, in the head of Home, and at
 // the foot of a view without a message field. Nothing lies over the work.
-import { Banner, Note, type NoteProps } from '@nodaic/ui';
+import { Note, type NoteProps } from '@nodaic/ui';
 import { CircleX, TriangleAlert } from 'lucide-react';
 import { createContext, memo, Suspense, useContext, useMemo, type ReactElement, type ReactNode, type Ref } from 'react';
 import type { Meta } from '../../api';
@@ -300,16 +300,5 @@ export function FootNotices() {
       home={listShown}
       className="flex shrink-0 flex-col gap-1.5 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6"
     />
-  );
-}
-
-/** In Settings, which covers the page: a short loss is not told. */
-export function ConnectionBanner() {
-  const { connection } = useContext(PaneContext);
-  if (connection === 'connected') return null;
-  return (
-    <Banner lasting role="status" tone={connection === 'offline' ? 'danger' : 'warning'}>
-      <ConnectionWords connection={connection} />
-    </Banner>
   );
 }

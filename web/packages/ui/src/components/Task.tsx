@@ -185,7 +185,7 @@ export const Task = memo(function Task({
 
   const columnOpen = useWorkColumnOpen();
   const work = useWorkContent({ session, live, changes, noGit, turnEvidence, gitlabState });
-  const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control, !!work.counts.changes);
+  const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control);
   const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
   // The count line is away while the composer edits or shows a plan.
   const countsHidden = !!editing || requests.open?.kind === 'plan';

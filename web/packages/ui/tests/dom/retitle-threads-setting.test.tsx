@@ -1,52 +1,33 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import * as data from '../../src/mock/data';
-import { renderApp, checked } from './render';
+import { waitFor } from '@testing-library/react';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { checked } from './render';
+import { lastPatch, openSettings, pageList, savedSettings } from './settings-page';
 
-describe('Retitle Threads setting', () => {
-  test('Retitle threads as they change is off by default in Background AI, saves on, and shows a stored on', async () => {
-    const opened = async () => {
-      const view = renderApp('#settings');
-      await view.user.click(await screen.findByRole('button', { name: 'Background AI', exact: true }));
-      const section = within(await screen.findByRole('region', { name: 'Background AI' }));
-      return { ...view, toggle: section.getByRole('switch', { name: 'Retitle threads as they change' }) };
-    };
+const name = 'Retitle threads as they change';
 
-    const { user, toggle, unmount } = await opened();
-    expect(checked(toggle)).toBe('false');
-    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /Every third reply, the Decision model checks the title/,
-    );
+test('Retitle threads as they change is off by default in Background AI, saves on, and shows a stored on', async () => {
+  const { user, page, unmount } = await openSettings('Background AI');
+  const toggle = page.getByRole('switch', { name });
+  expect(checked(toggle)).toBe('false');
+  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
+    /Checks the title at every third reply/,
+  );
+  const fetch = vi.spyOn(window, 'fetch');
+  onTestFinished(() => fetch.mockRestore());
+  await user.click(toggle);
+  await waitFor(() => expect(lastPatch(fetch)).toBe('{"retitle_threads":true}'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
+  fetch.mockRestore();
+  unmount();
 
-    const fetch = vi.spyOn(window, 'fetch');
-    onTestFinished(() => fetch.mockRestore());
-    await user.click(toggle);
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(
-          ([url, init]) =>
-            url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"retitle_threads":true}',
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() => expect(checked(toggle)).toBe('true'));
-    fetch.mockRestore();
-    unmount();
+  savedSettings({ retitle_threads: true });
+  expect(checked((await openSettings('Background AI')).page.getByRole('switch', { name }))).toBe('true');
+});
 
-    // A service that stored the setting on shows it on from the start.
-    const state = data.seed();
-    state.settings.retitle_threads = true;
-    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
-    onTestFinished(() => seed.mockRestore());
-    expect(checked((await opened()).toggle)).toBe('true');
-  });
-
-  test('Find a setting finds the switch on the Background AI page', async () => {
-    const { user } = renderApp('#settings');
-    const rail = () => within(screen.getByRole('navigation', { name: 'Settings sections' }));
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.type(rail().getByRole('searchbox', { name: 'Find a setting' }), 'retitle');
-    expect(rail().getByRole('button', { name: 'Background AI' })).toBeTruthy();
-    expect(rail().queryByRole('button', { name: 'Conversation', exact: true })).toBeNull();
-  });
+test('Find a setting finds the switch on the Background AI page', async () => {
+  const { user } = await openSettings();
+  const list = await pageList();
+  await user.type(list.getByRole('searchbox', { name: 'Find a setting' }), 'retitle');
+  expect(await list.findByRole('option', { name: `Background AI ${name} Now: Off` })).toBeTruthy();
+  expect(list.queryByRole('option', { name: /^Conversation/ })).toBeNull();
 });

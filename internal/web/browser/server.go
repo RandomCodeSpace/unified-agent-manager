@@ -27,8 +27,8 @@ import (
 const startTimeout = 20 * time.Second
 
 var (
-	errNoChrome  = errors.New("there is no Chrome or Chromium on this server. Tell the owner that Settings, My browser, says what to do, and continue without it")
-	errNoSandbox = errors.New("chrome cannot make its sandbox on this server, so it did not start. Tell the owner that Settings, My browser, says what to do, and continue without it")
+	errNoChrome  = errors.New("there is no Chrome or Chromium on this server. Tell the owner that Settings → Browser and computer says what to do, and continue without it")
+	errNoSandbox = errors.New("chrome cannot make its sandbox on this server, so it did not start. Tell the owner that Settings → Browser and computer says what to do, and continue without it")
 	errExited    = errors.New("it ended at once")
 )
 

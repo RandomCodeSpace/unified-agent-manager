@@ -149,7 +149,7 @@ func TestTheSetupIsNotReady(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, c.port(t))
-			f.must(f.use(threadA, onOwner), true, c.says, "Settings, My browser")
+			f.must(f.use(threadA, onOwner), true, c.says, "Settings → Browser and computer")
 			if s := f.http(http.MethodGet, "/api/browser"); s.Owner.PortState != c.state || s.Owner.Threads != 0 {
 				t.Errorf("status %+v", s.Owner)
 			}

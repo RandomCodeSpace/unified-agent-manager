@@ -14,7 +14,7 @@ import {
   rowName,
   newThreadPage,
 } from './harness';
-import { stopThreads } from './settings-helpers';
+import { closeSettings, settingsPages, stopThreads } from './settings-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -75,7 +75,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   expect(at).toBeGreaterThan(200);
 
   const gear = threads(page).getByRole('button', { name: 'Settings', exact: true });
-  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  const sections = settingsPages(page);
   for (const close of ['Escape', 'button']) {
     await gear.click();
     await expect(sections).toBeVisible();
@@ -83,11 +83,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
     // The Thread stays mounted under Settings, out of reach.
     await expect(conversation(page)).toBeHidden();
     if (close === 'Escape') await page.keyboard.press('Escape');
-    else
-      await page
-        .getByRole('dialog', { name: 'Settings', exact: true })
-        .getByRole('button', { name: 'Close', exact: true })
-        .click();
+    else await closeSettings(page);
     await expect(sections).toBeHidden();
     await expect(page).toHaveURL(/#task=/);
     await expect(gear).toBeFocused();
@@ -130,7 +126,7 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toHaveCount(0);
   await expect(rail.getByRole('button', { name: 'Search threads', exact: true })).toBeFocused();
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(settingsPages(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(title).toBeVisible();
   await rail.getByRole('button', { name: 'New thread', exact: true }).click();

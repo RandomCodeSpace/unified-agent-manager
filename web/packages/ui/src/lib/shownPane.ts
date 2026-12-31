@@ -109,6 +109,7 @@ export function shownPane(
     /** The page of a Project that is gone. */
     projectLost: !!projectPage && state.loaded && !projectKnown,
     projectShown,
+    /** Routines, Usage or the page of a Project. */
     pageShown: under && !settingsOpen,
     covered,
     home,

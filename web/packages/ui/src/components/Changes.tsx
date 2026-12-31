@@ -208,7 +208,7 @@ export function ChangesSheet({
 }: Readonly<{
   turn?: ChangesTurn | null;
   /** The checks of the last turn. */
-  evidence?: ReactNode;
+  evidence?: (inFoot: boolean) => ReactNode;
   session: SessionSummary;
   changes: ChangesData | null;
   /** Why the list failed to load; null while it loads or once it has. */
@@ -237,6 +237,8 @@ export function ChangesSheet({
   const sideBySide = useKeptSwitch(SIDES_KEY, true);
   const [listed, setListed] = useState(false);
   const [only, setOnly] = useState<'turn' | null>(null);
+  // The checks are those of the last turn: an older turn's files show without them.
+  const checks = !turn || turn.latest ? evidence : undefined;
   const inTurn = changes?.counts?.turn ?? 0;
   /** The last turn changed some of the files, and not all. */
   const canChoose = inTurn > 0 && inTurn < files.length;
@@ -410,9 +412,14 @@ export function ChangesSheet({
           </div>
         </div>
       )}
-      {/* The checks are those of the last turn: an older turn's files show without them. */}
-      {(!turn || turn.latest) && evidence}
-      <Foot session={session} review={review} editable={editable} loose={loose} />
+      {!files.length && checks?.(false)}
+      <Foot
+        session={session}
+        review={review}
+        editable={editable}
+        loose={loose}
+        checks={files.length > 0 && checks?.(true)}
+      />
       <RevertDialog confirm={reverts.confirm} send={reverts.send} />
     </div>
   );
@@ -425,9 +432,9 @@ export function ChangesSheet({
 
 const NONE: readonly string[] = [];
 const NO_FILES = 'This thread changed no files.';
-/** The one line in place of the files. */
+/** The one line in place of the files. The evidence can stand below it. */
 const Said = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <div className="flex-1 px-3 py-2">
+  <div className="flex-1 px-3 py-2 has-[+section]:flex-none">
     <Text tone="neutral">{children}</Text>
   </div>
 );
@@ -438,17 +445,20 @@ function Foot({
   review: { comments, sending, sendNote, sendComments },
   editable,
   loose,
+  checks,
 }: Readonly<{
   session: SessionSummary;
   review: ReturnType<typeof useReview>;
   editable: boolean;
   /** How many files are not committed. */
   loose: number;
+  /** How the checks of the last turn went. */
+  checks: ReactNode;
 }>) {
   const n = editable ? comments.length : 0;
   const working = LIVE.includes(session.state);
   const { field } = useContext(PanelFrameContext);
-  if (!field && !n && !sendNote && !session.ship_base && !loose) return null;
+  if (!field && !n && !sendNote && !session.ship_base && !loose && !checks) return null;
   const send = n > 0 && (
     <Tip label={working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}>
       <Button variant="secondary" loading={sending} onClick={() => sendComments()}>
@@ -469,6 +479,7 @@ function Foot({
       )}
       <PaneFoot fills={!!field} start={field ?? send} note={loose > 0 && `${plural(loose, 'file')} not committed`}>
         {field && send}
+        {checks}
         <ShipButton session={session} />
       </PaneFoot>
     </>

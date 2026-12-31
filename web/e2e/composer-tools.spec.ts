@@ -561,12 +561,12 @@ test('an output style added in Settings is offered to a new Thread, reaches the 
   try {
     const text = 'Answer as a ship captain would, in one line.';
     model.reply('style check', 'Aye.');
-    await openSettings(page, 'Output styles');
-    const library = page.getByRole('region', { name: 'Output styles' });
+    await openSettings(page, 'New threads');
+    const library = page.getByRole('group', { name: 'Output styles' });
     await library.getByRole('button', { name: 'Add style' }).click();
     await library.getByRole('textbox', { name: 'Style name' }).fill('Captain');
     await library.getByRole('textbox', { name: 'Style text' }).fill(text);
-    await library.getByRole('button', { name: 'Save library' }).click();
+    await library.getByRole('button', { name: 'Save style' }).click();
     await expect.poll(async () => (await readSettings(uam)).output_styles).toEqual([{ name: 'Captain', text }]);
 
     await openHome(page);

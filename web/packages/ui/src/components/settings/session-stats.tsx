@@ -1,17 +1,26 @@
-import { Dialog, Table, Heading as NdHeading, Meter, MeterKey, ShareMeter, Spinner, type Tone } from '@nodaic/ui';
-import { Check, Copy, QrCode, RefreshCw } from 'lucide-react';
+// Session stats: counts over every Copilot session of the server, as charts and as a list.
+import {
+  CheckIcon,
+  CopyIcon,
+  Heading as NdHeading,
+  Meter,
+  MeterKey,
+  RefreshIcon,
+  ShareMeter,
+  Table,
+  type Tone,
+} from '@nodaic/ui';
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionStats } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { fullNumber } from '../../lib/cost';
-import { cn } from '../../lib/cn';
-import { Note, Skeleton, useMedia } from '../common';
+import { lazyAgain } from '../../lib/lazyAgain';
+import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
-import { SectionAction } from '../TaskDefaults';
-import { Section } from './parts';
-import { lazyAgain } from '../../lib/lazyAgain';
+import { Page, Refusal } from './parts';
 
 const StatsCodes = lazyAgain(() => import('./stats-codes').then((m) => ({ default: m.StatsCodes })));
 
@@ -48,7 +57,7 @@ const lines = (stats: SessionStats) =>
 function Card({ title, children, className }: Readonly<{ title: string; children: ReactNode; className?: string }>) {
   return (
     <section aria-label={title} className={`flex min-w-0 flex-col gap-2 ${className ?? ''}`}>
-      <NdHeading level={3} size="caption">
+      <NdHeading level={2} size="s">
         {title}
       </NdHeading>
       {children}
@@ -374,14 +383,13 @@ function EveryCounter({ list, allTime }: Readonly<{ list: Stat[]; allTime: Set<s
     groups.set(group, [...(groups.get(group) ?? []), { name: key.slice(dot + 1), value }]);
   }
   return (
-    // Columns, not a grid: each column fills the height it is given before the next starts, so the list spreads across
-    // the screen and scrolls sideways, never down. A group runs on into the next column; its heading stays with its rows.
-    <div className="min-h-64 flex-1 columns-[10rem] gap-x-4 overflow-x-auto overflow-y-hidden [column-fill:auto]">
+    // Columns, not a grid: a group runs on into the next one, and its heading stays with its rows.
+    <div className="columns-[14rem] gap-x-6">
       {[...groups].map(([group, rows]) => {
         const max = Math.max(0, ...rows.map((r) => Number(r.value) || 0));
         return (
           <section key={group} aria-labelledby={`session-stats-${group}`} className="mb-3 flex min-w-0 flex-col">
-            <NdHeading level={3} size="caption" id={`session-stats-${group}`} className="break-after-avoid">
+            <NdHeading level={2} size="caption" id={`session-stats-${group}`} className="break-after-avoid">
               {group}
               {allTime.has(group) && ' · all time'}
             </NdHeading>
@@ -397,6 +405,7 @@ function EveryCounter({ list, allTime }: Readonly<{ list: Stat[]; allTime: Set<s
                     <Meter
                       aria-hidden="true"
                       label={row.name}
+                      tone="neutral"
                       size="small"
                       value={Number(row.value) || 0}
                       max={max}
@@ -414,21 +423,16 @@ function EveryCounter({ list, allTime }: Readonly<{ list: Stat[]; allTime: Set<s
 }
 
 /**
- * Settings → Session stats: counts over every Copilot session journal on the server, drawn as charts on Work and Spend
- * and listed whole on Every counter, which opens over the whole screen: its columns need the width the Settings page
- * does not have. Work and Spend each fit one 14-inch laptop screen for a screenshot. Last 7 days swaps in
- * the journal counts of that window; uam's own counts and the configuration have no window. The page shows the last
- * scan as stored; the server scans again in the background when that is over an hour old or on Scan again, reading only
- * the sessions that changed, and the page asks again until the new counts are in.
+ * Last 7 days swaps in the counts of that window; UAM's own counts and the configuration have none. The page shows the
+ * last scan as stored; the server scans again in the background when that is over an hour old or on Scan again, reading
+ * only the sessions that changed, and the page asks again until the new counts are in.
  */
-export function SessionStatsSettings() {
+export function SessionStatsPage() {
   const api = useApi();
   const [stats, setStats] = useState<SessionStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startingScan, setStartingScan] = useState(false);
   const [view, setView] = useState('work');
-  // Every counter is shown over the screen; closing it returns to the chart view it was opened from.
-  const [every, setEvery] = useState(false);
   const [range, setRange] = useState('all');
   const mounted = useRef(true);
   useEffect(() => {
@@ -474,20 +478,44 @@ export function SessionStatsSettings() {
       clearTimeout(timer);
     };
   }, [serverScanning, load]);
+  function scan() {
+    setStartingScan(true);
+    void load(true).finally(() => mounted.current && setStartingScan(false));
+  }
   const [copied, copy] = useCopied();
   const [codes, setCodes] = useState(false);
+  const codesButton = useRef<HTMLButtonElement>(null);
   if (!stats?.stats.length)
-    return error && !scanning ? (
-      <Note tone="error" role="alert">
-        Could not read the sessions: {error}
-      </Note>
-    ) : (
-      <Skeleton label="Reading every session…" rows={4} />
+    return (
+      <Page>
+        {error && !scanning ? (
+          <Refusal text={`Could not read the sessions: ${error}`} again={scan} />
+        ) : (
+          <Skeleton label="Reading every session…" rows={4} />
+        )}
+      </Page>
     );
+  if (codes) {
+    const back = () => {
+      flushSync(() => setCodes(false));
+      codesButton.current?.focus();
+    };
+    return (
+      <Suspense
+        fallback={
+          <Page part="QR codes">
+            <Skeleton label="Making the codes…" rows={4} />
+          </Page>
+        }
+      >
+        <StatsCodes lines={lines(stats)} onClose={back} />
+      </Suspense>
+    );
+  }
   const all: Counts = new Map(stats.stats.map((s) => [s.key, s.value]));
   const recent = range === 'recent' && stats.recent ? stats.recent : null;
   const c: Counts = recent ? new Map(recent.map((s) => [s.key, s.value])) : all;
-  // uam's counts and the configuration have no window: Every counter keeps their all-time rows.
+  // UAM's counts and the configuration have no window: Every counter keeps their all-time rows.
   const allTime = new Set(['uam', 'actions', 'config']);
   const list = recent
     ? [
@@ -495,117 +523,65 @@ export function SessionStatsSettings() {
         ...stats.stats.filter((s) => allTime.has(s.key.slice(0, s.key.indexOf('.')))),
       ]
     : stats.stats;
-  const body = codes ? (
-    <Suspense fallback={<Skeleton label="Making the codes…" rows={4} />}>
-      <StatsCodes lines={lines(stats)} onClose={() => setCodes(false)} />
-    </Suspense>
-  ) : (
-    <div className={cn('flex flex-col gap-4', every && 'h-full')}>
-      <p className="text-caption text-muted [overflow-wrap:anywhere]">
+  let body = <WorkView c={c} all={all} />;
+  if (recent && !num(c, 'sessions.total')) body = <Note>No session has events from the last 7 days.</Note>;
+  else if (view === 'every') body = <EveryCounter list={list} allTime={recent ? allTime : new Set()} />;
+  else if (view === 'spend') body = <SpendView c={c} />;
+  return (
+    <Page
+      tools={
+        <>
+          <Button size="sm" variant="secondary" loading={scanning} onClick={scan}>
+            <RefreshIcon />
+            Scan again
+          </Button>
+          {/* The same key=value lines as the file, for pasting where the file cannot go. */}
+          <Button size="sm" variant="secondary" onClick={() => copy(lines(stats))}>
+            {copied ? <CheckIcon /> : <CopyIcon />}
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+          <Button ref={codesButton} size="sm" variant="secondary" onClick={() => setCodes(true)}>
+            QR codes
+          </Button>
+        </>
+      }
+    >
+      <p className="pt-2 text-caption text-muted [overflow-wrap:anywhere]">
         {all.has('scan.journals_read') && all.has('scan.journals') && (
           <strong className="text-ink">
             {all.get('scan.journals_read')} of {all.get('scan.journals')} sessions read on the last scan.{' '}
           </strong>
         )}
-        {all.has('scan.at') && `Scanned ${all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')} · `}
+        {all.has('scan.at') && `Scanned ${all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')}, from `}
         <span>{stats.path}</span>
-        {num(all, 'scan.skipped') > 0 && ` · ${all.get('scan.skipped')} unreadable lines skipped`}
-        {scanning && ' · scanning again…'}
+        {num(all, 'scan.skipped') > 0 && `, ${all.get('scan.skipped')} unreadable lines skipped`}
+        {scanning && ', scanning again…'}
       </p>
-      <ScanActions full={every}>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={scanning}
-          onClick={() => {
-            setStartingScan(true);
-            void load(true).finally(() => {
-              if (mounted.current) setStartingScan(false);
-            });
-          }}
-        >
-          {scanning ? <Spinner /> : <RefreshCw aria-hidden="true" />}
-          Scan again
-        </Button>
-        {/* The same key=value lines as the file, for pasting where the file cannot go. */}
-        <Button size="sm" variant="secondary" onClick={() => copy(lines(stats))}>
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
-        <Button size="sm" variant="secondary" onClick={() => setCodes(true)}>
-          <QrCode aria-hidden="true" />
-          QR codes
-        </Button>
-      </ScanActions>
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <Segmented
           aria-label="View"
-          className="max-sm:w-full"
-          value={every ? 'every' : view}
-          onValueChange={(v) => {
-            setEvery(v === 'every');
-            if (v !== 'every') setView(v);
-          }}
+          value={view}
+          onValueChange={setView}
           items={[
             { value: 'work', label: 'Work' },
             { value: 'spend', label: 'Spend' },
             { value: 'every', label: 'Every counter' },
           ]}
-          wide="phone"
         />
         {stats.recent && (
           <Segmented
             aria-label="Window"
-            className="max-sm:w-full"
             value={range}
             onValueChange={setRange}
             items={[
               { value: 'recent', label: 'Last 7 days' },
               { value: 'all', label: 'All time' },
             ]}
-            wide="phone"
           />
         )}
       </div>
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      {recent && !num(c, 'sessions.total') ? (
-        <Note>No session has events from the last 7 days.</Note>
-      ) : every ? (
-        <EveryCounter list={list} allTime={recent ? allTime : new Set()} />
-      ) : view === 'work' ? (
-        <WorkView c={c} all={all} />
-      ) : (
-        <SpendView c={c} />
-      )}
-    </div>
-  );
-  if (!every) return body;
-  return (
-    <Dialog open onOpenChange={(open) => setEvery(open)} title="Session stats" size="full">
+      {error && <Refusal text={error} />}
       {body}
-    </Dialog>
-  );
-}
-
-function ScanActions({ full, children }: Readonly<{ full: boolean; children: ReactNode }>) {
-  const controls = <div className="flex flex-wrap items-center gap-2">{children}</div>;
-  // On phones the title and help share their line with the actions. Leave room for the help.
-  const narrow = useMedia('(max-width: 52.25rem)');
-  return full || narrow ? controls : <SectionAction>{controls}</SectionAction>;
-}
-
-export function SessionStatsPage() {
-  return (
-    <Section
-      id="session-stats"
-      title="Session stats"
-      help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. To share it from a computer that lets no file out, take a picture of the QR codes."
-    >
-      <SessionStatsSettings />
-    </Section>
+    </Page>
   );
 }

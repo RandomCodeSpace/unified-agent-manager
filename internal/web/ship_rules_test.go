@@ -51,7 +51,7 @@ func TestShipSwitch(t *testing.T) {
 		Error string `json:"error"`
 	}
 	noErr(t, json.Unmarshal(h.ts.want(t, http.StatusConflict, http.MethodPost, path, `{"merge":true}`, withCookie(h.ts)).Body.Bytes(), &refusal))
-	if refusal.Error != "Turn on Ship under Settings › Threads › Pipelines & reviews first" {
+	if refusal.Error != "Turn on Ship in Settings → Git and pipelines first" {
 		t.Fatalf("off: %s", refusal.Error)
 	}
 	patch(`{"ship":null}`, http.StatusBadRequest)

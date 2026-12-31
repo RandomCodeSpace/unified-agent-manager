@@ -13,7 +13,7 @@ import { BUILD_VERSION, shortVersion } from '../../lib/update';
 import { diskLowText } from '../../lib/worktrees';
 import { Dot } from '../common/status';
 import { useApp } from '../common/primitives';
-import type { SettingsPage } from '../SettingsNav';
+import type { SettingsPlace } from '../../lib/useViewState';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { UamMark } from '../ui/uam';
@@ -44,7 +44,7 @@ export interface WorkspaceActions {
   onHome: () => void;
   settingsOpen: boolean;
   /** Opens Settings, or with a target on that page: Token costs' prices, or a page at one of its settings. */
-  onSettings: (target?: 'token-prices' | { page: SettingsPage; setting?: string }) => void;
+  onSettings: (at?: SettingsPlace) => void;
   /** Starts the settle check of every finished Thread not checked yet and resolves to how many it checks; rejects once the failure is shown. From the logo's right-click menu. */
   onSuggestSettle?: () => Promise<number>;
 }

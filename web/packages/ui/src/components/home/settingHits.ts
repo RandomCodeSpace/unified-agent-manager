@@ -4,8 +4,8 @@ import type { RowItem } from '@nodaic/ui';
 import type { Meta, Settings } from '../../api';
 import { loadMotion } from '../../lib/motion';
 import { loadTheme } from '../../lib/theme';
-import type { SettingResult } from '../SettingsNav';
-import { findSettings, offeredPages } from '../settings/find';
+import { SETTINGS_PAGES, type SettingResult } from '../SettingsNav';
+import { findSettings } from '../settings/find';
 
 /** The most rows the search gives to Settings. */
 const CAP = 5;
@@ -24,11 +24,7 @@ export function settingHits(query: string, settings: Settings, meta: Meta | null
     motion: loadMotion(),
     access: false,
   });
-  const pages = offeredPages(meta, settings).map((page): Hit => ({
-    page: page.id,
-    path: page.group.label,
-    label: page.label,
-  }));
+  const pages = SETTINGS_PAGES.map((page): Hit => ({ page: page.id, path: 'Page', label: page.label }));
   return [...found.filter(named), ...pages.filter(named), ...found.filter((hit) => !named(hit))]
     .slice(0, CAP)
     .map((hit) => ({

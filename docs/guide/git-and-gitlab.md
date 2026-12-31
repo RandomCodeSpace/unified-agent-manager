@@ -54,8 +54,8 @@ can choose another place before you send the first message. The button below the
 message box says where the Thread runs, for example **New worktree from
 origin/main**, and opens the list of the places. A Project without Git or without
 a remote starts in its folder.
-To start each Thread in the Project folder, set **Settings → Threads →
-Projects & worktrees → New threads start in**.
+To start each Thread in the Project folder, set **Settings → Projects and
+worktrees → New threads start in**.
 
 | Choice | What happens |
 |---|---|
@@ -90,15 +90,15 @@ message: "Add dark mode" becomes `uam/add-dark-mode`. Only for a message in anot
 alphabet does it ask the [[guide/usage-and-budgets#Background AI|Utility model]] for
 an English name. A new name of the Thread does not change the branch.
 
-**Settings → Threads → Projects & worktrees → Branch prefix** changes `uam/` for
+**Settings → Projects and worktrees → Branch prefix** changes `uam/` for
 later branches. **Edit project → Branch prefix** does this for one Project.
 
 A new branch is not on origin yet. To publish it, run `git push -u origin HEAD` in its
 folder.
 
 Worktrees are in `<repository>/.worktrees/`, unless `worktreePathTemplate` in
-your Copilot user settings names another place. **Settings → Threads →
-Projects & worktrees** lists them with their size and unsaved work, and the
+your Copilot user settings names another place. **Settings → Projects and
+worktrees** lists them with their size and unsaved work, and the
 branches that UAM made.
 
 **Branching the conversation.** [[guide/conversation#Branch from here]] in a
@@ -146,18 +146,17 @@ when its name starts with `uam/`.
 
 **The branch on origin** goes too. Before that, UAM asks origin and GitHub or GitLab
 again: the same commit must be merged at that moment, and no open request may be from
-the branch or merge into it. In doubt it stays, and **Projects & worktrees** says why,
+the branch or merge into it. In doubt it stays, and **Projects and worktrees** says why,
 for example when somebody pushed to it, when the server does not allow it, or when the
 remote pushes to another address or SSH port. **Clean up merged** makes UAM try again.
 
 Before the first one, a line at the top of the page tells you about it, and UAM waits at
 least 10 minutes. To keep all of them, set **Delete merged branches on the remote too**
-to off in **Projects & worktrees**. If you turn it on again, UAM uses the
+to off in **Projects and worktrees**. If you turn it on again, UAM uses the
 commit it recorded when it removed the local branch. It leaves a branch
 alone if it has only the name from an older version.
 
-**Branches that stay.** The list **Worktrees and branches** in **Settings →
-Threads → Projects & worktrees** says for each one why it is still there:
+**Branches that stay.** The lists in **Settings → Projects and worktrees** say for each one why it is still there:
 
 | Reason | What you can do |
 |---|---|
@@ -200,8 +199,8 @@ as `.env`. It never copies a tracked file or a link that leads out of the
 Project. If more than 500 files or 100 MB match, UAM copies none. A note in the
 Thread tells what UAM did not copy.
 
-**Run a setup command.** Open **Settings → Threads → Projects & worktrees →
-Worktree setup** and choose **Set** beside a Project. Enter one command, such
+**Run a setup command.** Open **Settings → Projects and worktrees → Setup
+command of each project** and choose **Set** beside a Project. Enter one command, such
 as `npm ci`. Only you can set it: UAM does not read it from the repository, and
 an agent cannot change it.
 
@@ -300,7 +299,7 @@ another Thread that is not settled made it.
 **Ship** takes a Thread's work to a merged pull request or merge request with one
 click: the agent commits, pushes and opens the request, and UAM follows and merges it.
 
-1. Turn on **Settings → Threads → Pipelines & reviews → Ship**. It is off by default.
+1. Turn on **Settings → Git and pipelines → Ship**. It is off by default.
 2. Choose **Ship** in the Thread's menu or at the foot of **Changes**.
 3. Check what the question says: the files that the agent commits, the branch that it
    pushes, and the branch that takes them. Then choose **Ship**. It allows the push and
@@ -470,7 +469,7 @@ UAM reads merge requests, pipelines and issues from GitLab with your account.
 1. Open **Settings → Accounts → GitLab**. Choose **Add host**.
 2. Enter the host, with its port if the address has one: `example.com:8443`. Choose
    how UAM signs in, or keep **Auto**.
-3. Choose **Save hosts**, then **Check access**.
+3. Choose **Save host**. UAM checks the sign-in at once, and again with **Check again**.
 
 **Auto** tries a saved token, then `GITLAB_TOKEN` or `GL_TOKEN` of the service,
 then Git Credential Manager, then `glab`. UAM uses the two variables only for
@@ -478,7 +477,7 @@ then Git Credential Manager, then `glab`. UAM uses the two variables only for
 your hosts need different tokens, choose a source for each. A sign-in is for one host
 and one port: UAM does not send it to another port of the same host.
 
-**Check access** tests the first host of the list. It shows the account, the
+**Check again** tests the first host of the list. It shows the account, the
 rights of the token and its end date. It does not test a Project.
 
 Ship and **Merge when green** merge with `glab`. It must be on the PATH of the
@@ -497,7 +496,7 @@ this:
   subfolder gitlab --host example.com`. If the sign-in of `glab` has no port, tell it
   the port in the same way: `api_host example.com:8443`.
 
-**Check access** makes UAM read the settings of `glab` again.
+**Check again** makes UAM read the settings of `glab` again.
 
 ## GitLab links and pipelines
 
@@ -507,12 +506,12 @@ job, or choose **Investigate** to start a Thread that looks for the cause.
 Check the commit before you act: the pipeline can belong to a commit that the
 Thread did not make. **No pipeline** tells why none shows.
 
-Two switches in **Settings → Threads → Pipelines & reviews** act on a failure
+Two switches in **Settings → Git and pipelines** act on a failure
 by themselves. Both are off by default and cost credits.
 
 - **Investigate failed GitLab pipelines** starts a Thread that investigates. It
   does not start one when only the runner failed.
-- **Send failed pipelines back to the thread** sends the failed jobs to the
+- **Failed pipelines** sends the failed jobs to the
   Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
 
 **Links in a reply.** A link to the GitLab of the Project has the mark of GitLab, also
@@ -554,12 +553,12 @@ What UAM asks by itself has a limit for each GitLab host: 120 requests an hour, 
 time. Over the limit it waits. What you select does not wait. UAM also waits as long as
 GitLab tells it to, and after errors of the host for 1, 2, 4 and up to 30 minutes. The
 pipeline of the Thread shows when UAM checked it, and until when it waits.
-**Settings → Server → Health** shows the requests of the last hour and of today, the last
+**Settings → Health** shows the requests of the last hour and of today, the last
 error and how long UAM waits. Commands of `glab` and `git` are not in these numbers.
 
 ## Threads from open issues
 
-**Settings → Threads → New threads → Open issues on the new thread page**,
+**Settings → New threads → Open issues on the new thread page**,
 off by default, lists open issues when you open a new Thread. The Project's
 `origin` must be on GitHub or GitLab. A list has at most 30 issues, with the
 newest activity first.

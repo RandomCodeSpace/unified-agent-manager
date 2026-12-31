@@ -121,14 +121,24 @@ export async function addMockModels(
   });
 }
 
-/** Opens Settings on the page named `label` in its rail. */
+/** The list of the pages of Settings, with Find a setting. */
+export const settingsPages = (page: Page) => page.getByRole('navigation', { name: 'Settings pages' });
+
+/** The row of the page `label`: a link that says its name, and at its end what needs the owner. */
+export const settingsPage = (page: Page, label: string) =>
+  settingsPages(page).getByRole('link', { name: new RegExp(`^${label}( |$)`) });
+
+/** Opens Settings on the page `label` of its list. */
 export async function openSettings(page: Page, label: string) {
-  if (!page.url().endsWith('#settings')) await page.goto('/#settings');
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('button', { name: label, exact: true })
-    .click();
+  if (!page.url().includes('#settings')) await page.goto('/#settings');
+  await settingsPage(page, label).click();
 }
+
+/** Goes back to the thread, or to the page that was open before Settings. */
+export const closeSettings = (page: Page) => page.getByRole('button', { name: 'Close Settings' }).click();
+
+/** What a row of Settings says about its last change: saved, or why not. */
+export const answers = (page: Page) => page.getByRole('main').getByRole('alert');
 
 /** The Usage button at the foot of the list, or on the rail of a closed sidebar. */
 export const usageButton = (page: Page) => sidebar(page).getByRole('button', { name: /^Usage/ });

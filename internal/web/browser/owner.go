@@ -52,7 +52,7 @@ var (
 	errRefused  = errors.New("the owner refused the connection in the browser. Do not ask again: continue without the browser")
 	errWithout  = errors.New("the owner chose to continue without the browser. Do not ask for it again: go on without it, and say what you could not do")
 	errNoAllow  = errors.New("nobody pressed Allow in the browser. Continue without it, and say what you could not do")
-	errStaysCut = errors.New("the owner disconnected the browser. Only the owner can connect it again, in Settings, My browser. Continue without the browser")
+	errStaysCut = errors.New("the owner disconnected the browser. Only the owner can connect it again, in Settings → Browser and computer. Continue without the browser")
 	errAttached = errors.New("attached")
 )
 
@@ -113,7 +113,7 @@ func (f *Feature) attach(ctx context.Context, cli string, s *session, call agent
 		return context.Cause(ctx)
 	}
 	if state != portReady {
-		return fmt.Errorf("the owner's browser is not connected: "+portProblems[state]+". Tell the owner that Settings, My browser, shows what to do. Continue without the browser, and say what you could not do", port)
+		return fmt.Errorf("the owner's browser is not connected: "+portProblems[state]+". Tell the owner that Settings → Browser and computer shows what to do. Continue without the browser, and say what you could not do", port)
 	}
 	f.mu.Lock()
 	cut := f.cut

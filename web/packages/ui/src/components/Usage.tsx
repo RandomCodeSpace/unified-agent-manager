@@ -204,7 +204,7 @@ export function UsagePanel({
                 Costs use{' '}
                 <Link
                   className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
-                  href="#settings"
+                  href="#settings/models"
                   onClick={(e) => {
                     e.preventDefault();
                     onAddPrices();

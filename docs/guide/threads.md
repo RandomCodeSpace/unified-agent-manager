@@ -103,7 +103,7 @@ resend the message from the composer.
 The page can also list the repository's open issues, so that you can
 [[guide/git-and-gitlab#Threads from open issues|start a Thread from each]].
 
-Set the first choices in **Settings → Threads → New threads**. Until you do, a new Thread
+Set the first choices in **Settings → New threads**. Until you do, a new Thread
 starts on **Fusion**, with which Copilot chooses the models itself. It has the default
 effort and context size, in **Safe**. If the chosen model is not available, look at the
 model that UAM shows before you send.
@@ -111,8 +111,8 @@ model that UAM shows before you send.
 ## Threads that wait to start
 
 Many Threads at once compete for memory, for processor time and for the rate limit
-of your account. To limit them, turn on **Settings → Threads → Conversation →
-Threads that work at the same time** and choose a number from 1 to 20. It is off by
+of your account. To limit them, turn on **Settings → Conversation → Limit the
+threads that work at the same time** and choose a number from 1 to 20. It is off by
 default and starts with 4.
 
 When that many Threads work, the next turns wait: your messages, queued messages,
@@ -155,7 +155,7 @@ a name you typed. While
 [[guide/usage-and-budgets#Background AI|Background AI]] is off or paused, UAM
 refuses and tells why.
 
-**Settings → Models & AI → Background AI → Retitle threads as they change**
+**Settings → Background AI → Retitle threads as they change**
 does this check after every third reply. It is off by default. It does not
 touch Threads that you renamed, pinned or settled.
 
@@ -313,7 +313,7 @@ Thread's menu. While work is open, **Settle** tells there what it waits for.
 | Action | Result | To undo |
 |---|---|---|
 | **Settle** | Closes the conversation and moves the Thread to **Settled**. | Send a message, or **Reopen** |
-| **Archive** | Moves the Thread to **Settings → Threads → Archived**. | **Unarchive** |
+| **Archive** | Moves the Thread to **Settings → Archived threads**. | **Unarchive** |
 | **Delete** | Removes an archived Thread for good, with its attachments and tool images. Copilot keeps its own record. | No |
 
 Without unsaved work, both act at once. **Undo** then stands in the place of the
@@ -374,8 +374,8 @@ the last exchange, the open work and the todos. UAM does this every 15 minutes. 
 Thread with unsaved work waits until you save that work. A new turn or a rewind removes
 the suggestion.
 
-- Change the interval or turn this off with **Settings → Threads → Conversation →
-  Suggest settling**. The automatic settlement above stays.
+- Change the interval or turn this off with **Settings → Conversation → Suggest
+  settling**. The automatic settlement above stays.
 - To check all finished Threads now, right-click or long-press the UAM logo and choose
   **Suggest auto settle**. For one Thread, also one that was checked, select its state
   beside its name, such as **Finished**, **Can settle** or **Budget reached**, and
@@ -387,7 +387,7 @@ check.
 
 ## Archived
 
-**Settings → Threads → Archived** lists your archived Threads. Open one to read
+**Settings → Archived threads** lists your archived Threads. Open one to read
 it. Its menu exports it, runs it again, unarchives it or deletes it. **Search**
 finds archived Threads too.
 

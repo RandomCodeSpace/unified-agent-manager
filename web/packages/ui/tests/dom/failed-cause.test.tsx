@@ -6,6 +6,7 @@ import { retryText } from '../../src/lib/failure';
 import * as data from '../../src/mock/data';
 import { toneOf } from './look';
 import { log, openTask, renderApp, checked, wordsOf } from './render';
+import { openPage, openSettings, setting } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -87,8 +88,8 @@ test('a backend-classified authentication failure offers Sign in again and opens
   expect(await screen.findByRole('heading', { name: 'GitHub Copilot' })).toBeTruthy();
 });
 
-test('on a custom provider model a refused key is worded for that provider, and Check provider opens Custom providers', async () => {
-  // The mock's custom model (Settings, Custom providers): openrouter serving qwen/qwen3-coder.
+test('on a custom provider model a refused key is worded for that provider, and Check provider opens Models', async () => {
+  // The mock's custom model (Settings, Models): openrouter serving qwen/qwen3-coder.
   withFailed((t) => {
     t.model = 'openrouter/qwen/qwen3-coder';
     t.failure_kind = 'authentication';
@@ -97,7 +98,7 @@ test('on a custom provider model a refused key is worded for that provider, and 
   });
   const { user } = await openTask('t4');
   expect((await screen.findByRole('alert')).textContent).toBe(
-    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
+    'The custom provider refused its API key; check the key in Settings, Models, then send your message again.',
   );
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Provider key refused');
@@ -109,8 +110,8 @@ test('on a custom provider model a refused key is worded for that provider, and 
   expect(document.querySelector('[role="tooltip"]')?.textContent).not.toContain('Sign-in needed');
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Check provider' }));
-  expect(await screen.findByRole('region', { name: 'Custom providers', exact: true })).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'GitHub Copilot' })).toBeNull();
+  const models = await openPage('Models');
+  expect(await models.findByRole('group', { name: 'openrouter' })).toBeTruthy();
 });
 
 // The CLI reports a custom provider's quota and context errors as provider (query) errors; their text says which.
@@ -238,14 +239,11 @@ test('a due retry that waits for a place says why in place of the time, and leav
 });
 
 test('Retry failed turns is on by default and saves off', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
   expect(checked(toggle)).toBe('true');
-  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /never sends your message again/,
-  );
+  await user.click(within(setting('failure-retry')).getByRole('button', { name: /^More/ }));
+  expect(within(setting('failure-retry')).getByText(/never sends your message again/)).toBeTruthy();
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(toggle);
   await waitFor(() =>
@@ -259,9 +257,7 @@ test('Retry failed turns is on by default and saves off', async () => {
 });
 
 test('Offer Fusion when a model is rate-limited is off by default and saves on', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const toggle = await screen.findByRole('switch', { name: 'Offer Fusion when a model is rate-limited' });
   expect(checked(toggle)).toBe('false');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
@@ -281,9 +277,7 @@ test('Offer Fusion when a model is rate-limited is off by default and saves on',
 });
 
 test('Resume interrupted turns is Never, In Allow all or Always, with In Allow all as the default', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const choices = within(await screen.findByRole('radiogroup', { name: 'Resume interrupted turns' }));
   expect(choices.getAllByRole('radio').map(wordsOf)).toEqual(['Never', 'In Allow all', 'Always']);
   const chosen = () =>

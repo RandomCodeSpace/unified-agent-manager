@@ -1,112 +1,117 @@
-// Settings → UAM and access, Access: signing out the other browsers and making a new access token, both confirmed first.
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ApiContext } from '../../src/ApiContext';
+// Settings → Access: signing out the other browsers and making a new access token, both asked first in their row.
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { AccessSettings } from '../../src/components/AccessSettings';
-import { FieldHelpProvider } from '../../src/components/TaskDefaults';
 import { isRed } from './look';
+import { openSettings, setting } from './settings-page';
 
 const TOKEN = 'a1'.repeat(32);
 
-function show(client: Partial<typeof api>) {
-  const onLogout = vi.fn();
-  render(
-    <ApiContext.Provider value={{ ...api, ...client }}>
-      <FieldHelpProvider>
-        <AccessSettings onLogout={onLogout} />
-      </FieldHelpProvider>
-    </ApiContext.Provider>,
-  );
-  return { user: userEvent.setup(), onLogout };
+/** Settings on Access, for a service that asks for a sign-in. */
+async function show(client: Partial<Pick<typeof api, 'signOutOthers' | 'newAccessToken' | 'logout'>>) {
+  for (const [name, answer] of Object.entries(client))
+    vi.spyOn(api, name as 'signOutOthers').mockImplementation(answer as never);
+  onTestFinished(() => void vi.restoreAllMocks());
+  return openSettings('Access');
 }
+const others = () => within(setting('logout-others'));
+const token = () => within(setting('access-token'));
 
 /** Gives this browser a push subscription at `endpoint`. */
 function subscribed(endpoint: string) {
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ endpoint }) } }) },
+    value: {
+      addEventListener() {},
+      removeEventListener() {},
+      startMessages() {},
+      getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ endpoint }) } }),
+    },
   });
 }
 
+beforeEach(() => {
+  vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
+});
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'serviceWorker');
 });
 
-describe('Settings → UAM and access → Access', () => {
-  test('signs out all other browsers after a confirmation, and keeps this one’s notifications', async () => {
+describe('Settings → Access', () => {
+  test('signs out all other browsers after a question in the row, and keeps this one’s notifications', async () => {
     subscribed('https://push.example/this');
     const signOutOthers = vi.fn(async () => {});
-    const { user, onLogout } = show({ signOutOthers });
-    // Red is for the confirm step only.
-    for (const name of ['Sign out all other browsers', 'Make a new access token'])
-      expect(isRed(screen.getByRole('button', { name }))).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Sign out all other browsers' }));
-    const ask = await screen.findByRole('alertdialog', { name: 'Sign out all other browsers?' });
-    expect(isRed(within(ask).getByRole('button', { name: 'Sign out others' }))).toBe(true);
+    const logout = vi.fn(async () => {});
+    const { user, page } = await show({ signOutOthers, logout });
+    const ask = page.getByRole('button', { name: 'Sign out all others…' });
+    // Red is for the question only.
+    for (const button of [ask, page.getByRole('button', { name: 'Make a new token…' })])
+      expect(isRed(button)).toBe(false);
+    await user.click(ask);
+    expect(others().getByText('All other browsers are signed out.')).toBeTruthy();
+    expect(isRed(others().getByRole('button', { name: 'Sign out others' }))).toBe(true);
+    // Cancel changes nothing.
+    await user.click(others().getByRole('button', { name: /^Cancel/ }));
+    expect(others().queryByRole('button', { name: 'Sign out others' })).toBeNull();
+    await user.click(page.getByRole('button', { name: 'Sign out all others…' }));
     expect(signOutOthers).not.toHaveBeenCalled();
-    await user.click(within(ask).getByRole('button', { name: 'Sign out others' }));
-    expect(await screen.findByText('All other browsers are signed out.')).toBeTruthy();
+    await user.click(others().getByRole('button', { name: 'Sign out others' }));
+    expect(await others().findByText('All other browsers are signed out')).toBeTruthy();
     expect(signOutOthers).toHaveBeenCalledExactlyOnceWith('https://push.example/this');
-    expect(onLogout).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Log out' }));
-    expect(onLogout).toHaveBeenCalledOnce();
+    expect(logout).not.toHaveBeenCalled();
+    await user.click(page.getByRole('button', { name: 'Log out' }));
+    await waitFor(() => expect(logout).toHaveBeenCalledOnce());
   });
 
   test('shows a new access token once, with a copy button', async () => {
     const newAccessToken = vi.fn(async () => ({ token: TOKEN }));
-    const { user } = show({ newAccessToken });
+    const { user, page } = await show({ newAccessToken });
     const written: string[] = [];
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: async (t: string) => void written.push(t) },
     });
-    await user.click(screen.getByRole('button', { name: 'Make a new access token' }));
-    const ask = await screen.findByRole('alertdialog', { name: 'Make a new access token?' });
-    await user.click(within(ask).getByRole('button', { name: 'Make a new token' }));
-    expect(await screen.findByText(TOKEN)).toBeTruthy();
+    await user.click(page.getByRole('button', { name: 'Make a new token…' }));
+    await user.click(token().getByRole('button', { name: 'Make a new token' }));
+    expect(await page.findByText(TOKEN)).toBeTruthy();
     // Without a push subscription there is none to keep.
     expect(newAccessToken).toHaveBeenCalledExactlyOnceWith('');
-    await user.click(screen.getByRole('button', { name: 'Copy the new access token' }));
+    await user.click(page.getByRole('button', { name: 'Copy the new access token' }));
     await waitFor(() => expect(written).toEqual([TOKEN]));
-    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(page.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(TOKEN)).toBeNull();
   });
 
   test('reports unsaved notifications and still shows a new token', async () => {
     const warning = 'Other browsers are signed out, but their notifications may continue.';
-    const send = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(Response.json({ code: 'notifications_not_saved', error: warning }, { status: 500 }))
-      .mockResolvedValueOnce(Response.json({ token: TOKEN, warning }));
-    try {
-      const { user } = show({});
-      await user.click(screen.getByRole('button', { name: 'Sign out all other browsers' }));
-      await user.click(await screen.findByRole('button', { name: 'Sign out others' }));
-      expect((await screen.findByRole('alert')).textContent).toBe(warning);
-      expect(screen.queryByText('All other browsers are signed out.')).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Make a new access token' }));
-      await user.click(await screen.findByRole('button', { name: 'Make a new token' }));
-      expect(await screen.findByText(TOKEN)).toBeTruthy();
-      expect(screen.getByRole('alert').textContent).toBe(warning);
-    } finally {
-      send.mockRestore();
-    }
+    const { user, page } = await show({
+      signOutOthers: async () => {
+        throw new ApiError(500, warning, { code: 'notifications_not_saved' });
+      },
+      newAccessToken: async () => ({ token: TOKEN, warning }),
+    });
+    await user.click(page.getByRole('button', { name: 'Sign out all others…' }));
+    await user.click(others().getByRole('button', { name: 'Sign out others' }));
+    expect(await others().findByText(warning)).toBeTruthy();
+    expect(others().queryByText('All other browsers are signed out')).toBeNull();
+    await user.click(page.getByRole('button', { name: 'Make a new token…' }));
+    await user.click(token().getByRole('button', { name: 'Make a new token' }));
+    const card = (await page.findByText(TOKEN)).closest<HTMLElement>('[role="status"]')!;
+    expect(within(card).getByRole('alert').textContent).toBe(warning);
   });
 
-  test('a failure says why and claims nothing', async () => {
+  test('a failure says why at its row and claims nothing', async () => {
     const fail = async () => {
       throw new ApiError(500, 'the new key could not be saved, so nothing changed');
     };
-    const { user } = show({ signOutOthers: fail, newAccessToken: fail });
-    await user.click(screen.getByRole('button', { name: 'Sign out all other browsers' }));
-    await user.click(await screen.findByRole('button', { name: 'Sign out others' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('so nothing changed');
-    expect(screen.queryByText('All other browsers are signed out.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Make a new access token' }));
-    await user.click(await screen.findByRole('button', { name: 'Make a new token' }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/^Could not make a new access token/));
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    const { user, page } = await show({ signOutOthers: fail, newAccessToken: fail });
+    await user.click(page.getByRole('button', { name: 'Sign out all others…' }));
+    await user.click(others().getByRole('button', { name: 'Sign out others' }));
+    expect(await others().findByText(/^Could not sign out the other browsers.*so nothing changed/)).toBeTruthy();
+    expect(others().queryByText('All other browsers are signed out')).toBeNull();
+    await user.click(page.getByRole('button', { name: 'Make a new token…' }));
+    await user.click(token().getByRole('button', { name: 'Make a new token' }));
+    expect(await token().findByText(/^Could not make a new access token/)).toBeTruthy();
+    expect(page.queryByRole('button', { name: 'Done' })).toBeNull();
   });
 });

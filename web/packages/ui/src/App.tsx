@@ -91,7 +91,7 @@ function Views() {
   const { searchOpen, searchOpener, listActions, closeSearch } = useListView();
   const { filter, setFilter, filterActions } = useProjectFilter();
   const view = useViewState();
-  const { settingsOpen, agentView } = view;
+  const { agentView } = view;
   const { leaveFor } = view.set;
   const [renaming, setRenaming] = useState<Renaming | null>(null);
 
@@ -137,8 +137,17 @@ function Views() {
   const { goHome, homeFocus } = useGoHome(select);
   const showAgent = useSubagentPane({ view, pushView });
   const openers = useViewOpeners({ view, pushView, code, closeSidebar: closeList, searchOpener });
-  const { closeView, openUsage, openAccount, openModels, openSettingsPage, showRoutines, projectActions, viewActions } =
-    openers;
+  const {
+    closeView,
+    turnSettings,
+    openUsage,
+    openAccount,
+    openModels,
+    openSettingsPage,
+    showRoutines,
+    projectActions,
+    viewActions,
+  } = openers;
   const newRoutine = useCallback((projectId: string) => showRoutines(projectId, true), [showRoutines]);
   const providers = useProviderBars(meta);
   const { mismatched } = providers;
@@ -239,10 +248,10 @@ function Views() {
             updated={catalog.updated}
             offer={offer}
             undo={undoLine}
-            onAccount={settingsOpen ? undefined : openAccount}
+            onAccount={view.settingsOpen ? undefined : openAccount}
             onSettingsPage={openSettingsPage}
           >
-            <PageFrame phone={phone} sidebar={sidebar} settingsOpen={settingsOpen} actions={actions} catalog={catalog}>
+            <PageFrame phone={phone} sidebar={sidebar} actions={actions} catalog={catalog}>
               <div id="main" tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden">
                 {/* A container, so that what is in it can take a part of the height that the lines at the foot leave (cqh). */}
                 <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
@@ -273,7 +282,7 @@ function Views() {
                     }
                   />
                   <div className="contents" inert={searchOpen}>
-                    <SettingsOver view={view} onClose={closeView} onLogout={logout} />
+                    <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
                     <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
                     <ProjectPages
                       view={view}

@@ -14,11 +14,10 @@ const saved = () => readJSON<boolean>(SIDEBAR_KEY, true);
 export function useSidebar({ auth, size: { phone, narrow, over } }: { auth: Auth; size: PageSize }) {
   const [open, setOpen] = useState(() => !narrow && saved());
   // Nodaic does the same, but not while Home has the list in the full width: then there is no sidebar for it to close.
-  const [was, setWas] = useState(narrow);
-  if (was !== narrow) {
-    setWas(narrow);
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- It must come after what Nodaic says of the same new width.
     setOpen(!narrow && saved());
-  }
+  }, [narrow]);
 
   // Focus on the sidebar or the rail moves to the other's toggle, so a keyboard user is never left on a part that is
   // now inert or gone.

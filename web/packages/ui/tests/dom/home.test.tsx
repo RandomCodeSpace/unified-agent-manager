@@ -19,6 +19,7 @@ import {
   type User,
   wide,
 } from './render';
+import { pageRow } from './settings-page';
 
 // The words of a row stand beside its name.
 beforeEach(() => wide());
@@ -489,9 +490,6 @@ describe('Home', () => {
     );
     expect(await screen.findByText(/Disk space low: 2(\.0)? GB free/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Remove old worktrees' }));
-    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
-    await waitFor(() =>
-      expect(document.querySelector('[data-settings-page="worktrees"]')?.getAttribute('aria-current')).toBe('page'),
-    );
+    expect((await pageRow('Projects and worktrees')).getAttribute('aria-current')).toBe('page');
   });
 });

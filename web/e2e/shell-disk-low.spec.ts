@@ -1,6 +1,7 @@
 // The line above the message field while a disk UAM writes to is nearly full (lib/usePageLines.ts, internal/web/disk_low.go).
 import type { Page } from '@playwright/test';
 import { expect, newThread, openHome, test, threadList } from './harness';
+import { settingsPage } from './settings-helpers';
 
 type DiskLow = { of: string; state: 'look' | 'broken'; free_bytes: number };
 
@@ -66,8 +67,8 @@ test('a nearly full disk is one line above the message field with the way to the
   const warning = await colour();
 
   await line.getByRole('button', { name: 'Remove old worktrees' }).click();
-  await expect(page.getByRole('button', { name: 'Projects & worktrees' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Folder for new worktrees' })).toBeVisible();
+  await expect(settingsPage(page, 'Projects and worktrees')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('Folder for new worktrees')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await line.getByRole('button', { name: 'Close' }).click();
@@ -120,6 +121,6 @@ test.describe('on a phone', () => {
         ).toBe(true);
     }
     await line.getByRole('button', { name: 'Remove old worktrees' }).tap();
-    await expect(page.getByRole('heading', { name: 'Projects & worktrees' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects and worktrees' })).toBeVisible();
   });
 });

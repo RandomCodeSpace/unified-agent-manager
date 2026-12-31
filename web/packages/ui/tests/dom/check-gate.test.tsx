@@ -1,11 +1,12 @@
-// The check gate (check_gate.go): its Settings card in Projects & worktrees, and its note in the transcript.
-import { render, screen, waitFor, within } from '@testing-library/react';
+// The check gate (check_gate.go): its commands in Settings, Projects and worktrees, and its note in the transcript.
+import { render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import { openDetails, titleOf } from './details';
-import { renderApp, checked } from './render';
+import { checked } from './render';
+import { openPage, openSettings, toPage } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,22 +15,19 @@ const patched = (calls: Parameters<typeof window.fetch>[], url: string, body: st
 
 describe('Check gate', () => {
   test('is off by default; on, each Project shows its found command, and Set saves one', async () => {
-    const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
-    expect(await screen.findByRole('region', { name: 'Folders' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Check commands' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
-    const features = within(await screen.findByRole('region', { name: 'Features' }));
+    const { user, page } = await openSettings('Projects and worktrees');
+    expect(page.queryByText('Check command of each project')).toBeNull();
+    const features = await toPage(user, 'Features');
     const toggle = features.getByRole('switch', { name: 'Check gate' });
     expect(checked(toggle)).toBe('false');
     expect(features.queryByRole('button', { name: 'Check commands' })).toBeNull();
     const fetch = vi.spyOn(window, 'fetch');
     await user.click(toggle);
     await waitFor(() => expect(patched(fetch.mock.calls, '/api/settings', '{"check_gate":true}')).toBe(true));
-    await user.click(features.getByRole('button', { name: 'Check commands' }));
-    const card = within(await screen.findByRole('region', { name: 'Check commands' }));
-    const rows = within(await card.findByRole('list', { name: 'Check commands' }));
+    await user.click(await features.findByRole('button', { name: 'Check commands' }));
+    const rows = within(
+      await (await openPage('Projects and worktrees')).findByRole('list', { name: 'Check commands', hidden: true }),
+    );
     await waitFor(() => expect(rows.getAllByRole('listitem')[2].textContent).toMatch(/Found in Makefile/));
     // By name, whatever the order the service has them in.
     const [dotfiles, notes, uam] = rows.getAllByRole('listitem').map((li) => within(li));
@@ -37,10 +35,10 @@ describe('Check gate', () => {
     expect(uam.getByRole('button', { name: 'Change the check command of unified-agent-manager' })).toBeTruthy();
     expect(dotfiles.getByText('Found in package.json')).toBeTruthy();
     expect(dotfiles.getByText('pnpm test')).toBeTruthy();
-    expect(notes.getByText('No check command found; the gate skips this Project.')).toBeTruthy();
+    expect(notes.getByText('No check command found; the gate skips this project.')).toBeTruthy();
     await user.click(notes.getByRole('button', { name: 'Set the check command of notes-site' }));
     const field = notes.getByRole('textbox', { name: 'Check command of notes-site' });
-    expect(document.activeElement).toBe(field);
+    await waitFor(() => expect(document.activeElement).toBe(field));
     await user.type(field, 'go test ./...{Enter}');
     await waitFor(() =>
       expect(patched(fetch.mock.calls, '/api/projects/p3', '{"check_command":"go test ./..."}')).toBe(true),

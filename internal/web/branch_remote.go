@@ -20,7 +20,7 @@ import (
 // rules, as others can see and use it: deleteRemoteBranch has them. What is
 // still to do is kept in the store (store.WebRemoteBranch), so a restart or a
 // day without the network loses nothing. A copy that origin does not let uam
-// delete is named in Settings → Projects & worktrees with the reason.
+// delete is named in Settings → Projects and worktrees with the reason.
 
 const (
 	// maxRemoteDeletes bounds the copies one sweep looks at, and

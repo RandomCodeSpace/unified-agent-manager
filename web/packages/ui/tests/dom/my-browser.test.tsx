@@ -16,6 +16,7 @@ import {
 import { inspectAddresses } from '../../src/components/CopyRow';
 import { questionOf } from '../../src/lib/transcript';
 import { composer, renderApp, checked } from './render';
+import { openSettings, pageRow, setting, toPage } from './settings-page';
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -29,30 +30,30 @@ const status = (
   server: { program: '/bin/chrome', version: 'Chrome 149', runs: false, threads: 0, ...server },
 });
 
-/** The page, with the owner's browser turned on for `name`. */
-async function openPage(first?: BrowserStatus, name = 'My browser') {
+const OWNER = 'my-browser-state';
+const SERVER = 'server-browser-state';
+
+/** The page Browser and computer, with the owner's browser turned on unless `on` is false. */
+async function openPage(first?: BrowserStatus, on = true) {
   const read = vi.spyOn(api, 'browserStatus');
   if (first) read.mockResolvedValue(first);
-  const { user } = renderApp('#settings');
-  const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-  if (name === 'My browser') {
-    await user.click(rail.getByRole('button', { name: 'Features' }));
-    await user.click(await screen.findByRole('switch', { name }));
-  }
-  await user.click(await rail.findByRole('button', { name: 'My browser' }));
-  const page = within(await screen.findByRole('region', { name }));
-  return { user, read, page, cli: within(screen.getByRole('region', { name: 'playwright-cli' })) };
+  const { user } = await openSettings('Features');
+  if (on) await user.click(screen.getByRole('switch', { name: 'My browser' }));
+  await toPage(user, 'Browser and computer');
+  return { user, read, page: within(setting(OWNER)), server: within(setting(SERVER)) };
 }
 
-test('the page shows both parts of the setup; Disconnect takes the browser from the threads until Check again', async () => {
-  const { user, page } = await openPage();
-  expect(await screen.findByText('Version 0.1.26 at /usr/local/bin/playwright-cli')).toBeTruthy();
-  expect(page.getByText('Port 9222 leads to a browser')).toBeTruthy();
+test('a browser that is connected says who can use it; Disconnect asks, and takes it from the threads until Check again', async () => {
+  const { user, page, server } = await openPage();
+  expect(await server.findByText(/, driven by playwright-cli 0\.1\.26/)).toBeTruthy();
+  expect(page.getByText(/^Port 9222 leads to a browser\./)).toBeTruthy();
   expect(page.getByText('The browser connects without a question')).toBeTruthy();
-  expect(page.getByText('Connected: 2 threads')).toBeTruthy();
-  await user.click(page.getByRole('button', { name: 'Disconnect' }));
+  expect(page.getByText(/2 threads use it now\./)).toBeTruthy();
+  await user.click(page.getByRole('button', { name: 'Disconnect…' }));
+  const asks = within(await page.findByRole('group', { name: '2 threads lose the browser at once.' }));
+  await user.click(asks.getByRole('button', { name: 'Disconnect the browser' }));
   expect(await page.findByText('You disconnected the browser')).toBeTruthy();
-  expect(page.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+  expect(page.queryByRole('button', { name: /^Disconnect/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Check again' }));
   expect(await page.findByText('The browser connects without a question')).toBeTruthy();
 });
@@ -66,7 +67,7 @@ test.each<[Partial<OwnerBrowser>, string, boolean]>([
   const { user, page } = await openPage(status(state));
   expect(await page.findByText(text)).toBeTruthy();
   expect(!!page.queryByRole('button', { name: 'Copy -R 9222:localhost:9222' })).toBe(state.port_state === 'closed');
-  expect(!!page.queryByText('Connected: 1 thread')).toBe(!!state.threads);
+  expect(!!page.queryByText(/^1 thread uses it now\./)).toBe(!!state.threads);
   const address = page.queryByRole('button', { name: 'Copy edge://inspect/#remote-debugging' });
   expect(!!address).toBe(start);
   if (!address) return;
@@ -83,20 +84,20 @@ test.each<[Partial<PlaywrightCli>, string, string, boolean]>([
     'UAM looked in /usr/bin:/bin',
     true,
   ],
-  [{ state: 'old', version: '0.1.9' }, 'Version 0.1.9 is too old', 'UAM needs 0.1.20 or later', true],
+  [{ state: 'old', version: '0.1.9' }, 'playwright-cli 0.1.9 is too old', 'UAM needs 0.1.20 or later', true],
   [{ state: 'broken', detail: 'env: node' }, 'playwright-cli does not start', 'It said: env: node', false],
 ])('playwright-cli: %o says what to do, also at the switch', async (state, title, what, install) => {
   const check = vi.spyOn(api, 'checkBrowser').mockResolvedValue(status());
-  const { user, read, cli } = await openPage(status({}, state));
-  expect(await cli.findByText(title)).toBeTruthy();
-  expect(cli.getByText((_, el) => el?.tagName === 'SPAN' && !!el.textContent?.includes(what))).toBeTruthy();
-  expect(!!cli.queryByRole('button', { name: 'Copy npm install -g @playwright/cli@latest' })).toBe(install);
-  await user.click(screen.getByRole('button', { name: 'Features' }));
-  expect(await screen.findByText(/^This does not work yet: UAM finds no/)).toBeTruthy();
+  const { user, read, server } = await openPage(status({}, state));
+  expect(await server.findByText(title)).toBeTruthy();
+  expect(server.getByText((_, el) => el?.tagName === 'SPAN' && !!el.textContent?.includes(what))).toBeTruthy();
+  expect(!!server.queryByRole('button', { name: 'Copy npm install -g @playwright/cli@latest' })).toBe(install);
+  await user.click(await pageRow('Features'));
+  expect(await screen.findByText(/It does not work yet: the server has no playwright-cli/)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Connect the browser' }));
   read.mockResolvedValue(status());
   await user.click(await screen.findByRole('button', { name: 'Check again' }));
-  expect(await screen.findByText('Version 0.1.26 at /bin/playwright-cli')).toBeTruthy();
+  expect(await screen.findByText(/, driven by playwright-cli 0\.1\.26/)).toBeTruthy();
   expect(check).toHaveBeenCalledOnce();
 });
 
@@ -160,38 +161,39 @@ test('a call that waited for the browser stays a call in the conversation, not a
   }
 });
 
-test('the Chrome on the server is there without a switch, says what it is and does, and Close it ends it', async () => {
-  const { user, page } = await openPage(undefined, 'Browser on the server');
-  expect(page.queryByRole('switch')).toBeNull();
-  expect(screen.queryByRole('region', { name: 'My browser' })).toBeNull();
-  expect(await page.findByText('Chrome 149 at /usr/bin/google-chrome')).toBeTruthy();
-  expect(await page.findByText('Runs, 3 threads')).toBeTruthy();
-  await user.click(page.getByRole('button', { name: 'Close it' }));
-  await waitFor(() => expect(page.queryByRole('button', { name: 'Close it' })).toBeNull());
+test('the Chrome on the server is there without a switch, says what it is and does, and Close Chrome… ends it after a question', async () => {
+  const { user, page, server } = await openPage(undefined, false);
+  expect(page.getByText('Off. Agents cannot use the browser on your computer.')).toBeTruthy();
+  expect(server.queryByRole('switch')).toBeNull();
+  expect(await server.findByText('Chrome 149')).toBeTruthy();
+  expect(await server.findByText(/3 threads use it now\./)).toBeTruthy();
+  await user.click(server.getByRole('button', { name: 'Close Chrome…' }));
+  const asks = within(await server.findByRole('group', { name: '3 threads lose their tabs.' }));
+  await user.click(asks.getByRole('button', { name: 'Close Chrome' }));
+  await waitFor(() => expect(server.queryByRole('button', { name: /^Close Chrome/ })).toBeNull());
+  expect(server.getByText(/It does not run now\./)).toBeTruthy();
 });
 
-test.each<[Partial<ServerBrowserStatus>, string]>([
+test.each<[Partial<ServerBrowserStatus>, string | RegExp]>([
   [{ program: undefined }, 'No Chrome or Chromium found'],
   [{ problem: 'sandbox' }, 'Chrome cannot make its sandbox'],
   [{ problem: 'start', detail: 'no libnss3' }, 'no libnss3'],
-  [{ runs: true, threads: 1 }, 'Runs, 1 thread'],
+  [{ runs: true, threads: 1 }, /1 thread uses it now\./],
 ])('the Chrome on the server: %o has its own words', async (state, text) => {
-  await openPage(status({}, {}, state));
-  const page = within(await screen.findByRole('region', { name: 'Browser on the server' }));
-  expect(await page.findByText(text)).toBeTruthy();
+  const { server } = await openPage(status({}, {}, state));
+  expect(await server.findByText(text)).toBeTruthy();
 });
 
 test('the switch for a Chrome without its sandbox is there only when it can be necessary, or while it is on', async () => {
   const save = vi.spyOn(api, 'updateWebSettings');
-  const { user, read } = await openPage(status());
-  const page = within(await screen.findByRole('region', { name: 'Browser on the server' }));
+  const { user, read, server } = await openPage(status());
   const name = 'Start Chrome without its sandbox';
-  expect(await page.findByText('Chrome 149 at /bin/chrome')).toBeTruthy();
-  expect(page.queryByRole('switch', { name })).toBeNull();
+  expect(await server.findByText('Chrome 149')).toBeTruthy();
+  expect(server.queryByRole('switch', { name })).toBeNull();
   read.mockResolvedValue(status({}, {}, { problem: 'sandbox' }));
-  await user.click(await page.findByRole('switch', { name }, { timeout: 4000 }));
+  await user.click(await server.findByRole('switch', { name }, { timeout: 4000 }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ server_browser_no_sandbox: true }));
   read.mockResolvedValue(status());
-  await waitFor(() => expect(page.queryByText('Chrome cannot make its sandbox')).toBeNull(), { timeout: 4000 });
-  expect(checked(page.getByRole('switch', { name }))).toBe('true');
+  await waitFor(() => expect(server.queryByText('Chrome cannot make its sandbox')).toBeNull(), { timeout: 4000 });
+  expect(checked(server.getByRole('switch', { name }))).toBe('true');
 });

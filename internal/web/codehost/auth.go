@@ -56,7 +56,7 @@ func (e noCredentials) Error() string {
 func (noCredentials) Is(err error) bool { return err == ErrNoCredentials }
 
 func signInTo(host string) string {
-	return "Run glab auth login --hostname " + host + ", add a token for " + host + " in Settings → GitLab, or set GITLAB_HOST and GITLAB_TOKEN"
+	return "Run glab auth login --hostname " + host + ", add a token for " + host + " in Settings → Accounts, or set GITLAB_HOST and GITLAB_TOKEN"
 }
 
 // credential is a resolved credential. done is set while a resolve runs, so

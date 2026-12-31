@@ -445,7 +445,7 @@ export function GitHubMark({ className }: Readonly<{ className?: string }>) {
   );
 }
 
-/** The mark of the host a web link opens: GitHub's; GitLab's for a host Settings → GitLab names, or by its address (GitLab's tree paths have `/-/`); a plain external link otherwise. */
+/** The mark of the host a web link opens: GitHub's; GitLab's for a host Settings → Accounts names, or by its address (GitLab's tree paths have `/-/`); a plain external link otherwise. */
 export function HostMark({ href, branchLink }: Readonly<{ href: string; branchLink?: string }>) {
   const hosts = useSettings().gitlab_hosts;
   if (href.startsWith('https://github.com/')) return <GitHubMark />;

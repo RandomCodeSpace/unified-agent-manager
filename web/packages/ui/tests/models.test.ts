@@ -29,9 +29,9 @@ test('the unset utility model names the cheapest model the service picked, or sa
       { id: 'raw', name: '' },
     ],
   };
-  assert.equal(cheapestLabel({ ...provider, cheapest_model: 'gpt-6-luna' }), 'Cheapest (currently GPT-6 Luna)');
-  assert.equal(cheapestLabel({ ...provider, cheapest_model: 'raw' }), 'Cheapest (currently raw)');
-  assert.equal(cheapestLabel({ ...provider, cheapest_model: 'unlisted' }), 'Cheapest (currently unlisted)');
+  assert.equal(cheapestLabel({ ...provider, cheapest_model: 'gpt-6-luna' }), 'Cheapest (now GPT-6 Luna)');
+  assert.equal(cheapestLabel({ ...provider, cheapest_model: 'raw' }), 'Cheapest (now raw)');
+  assert.equal(cheapestLabel({ ...provider, cheapest_model: 'unlisted' }), 'Cheapest (now unlisted)');
   assert.equal(cheapestLabel(provider), 'Cheapest (none priced)');
 });
 test('models sort by display name with numbers compared as numbers, so versions sit together', () => {
